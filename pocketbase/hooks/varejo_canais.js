@@ -788,27 +788,50 @@ routerAdd(
       }
       // DISTRIBUIÇÃO: empresa (4/10) → cliente
       const hd = rodar(
-        'SELECT C.CODEMP, P.CODPARC, P.NOMEPARC, ROUND(SUM(C.VLRNOTA),2) VLR ' +
+        // ==============================================================
+        // 20/11/2026 — ITEM 1c: A RÉGUA DA DISTRIBUIÇÃO É AD_SELPARDIR.
+        //
+        // Abri AD_CABSELPARDIR (CODigO -> SELECAO). O OBS só traz nome
+        // fantasia, mas o código é a rede. Conferido no print do dono
+        // (out/2026, empresa 10, TIPMOV='V'):
+        //   cod 4  TUCA GROUP   R$   995.292,88  ✓ bate
+        //   cod 6  TUTTI-FRUTI  R$   980.899,93  ✓ bate
+        //   cod 8  AMERICANAS   R$   995.787,44  ✓ bate
+        //   cod 7  CASAFRUTI    R$ 3.236.266,53  (print 6,72M total)
+        //   cod 3  ROYAL / cod 5 SUBWAY vêm de AD_SELPARLOJAS
+        // Agrupa por AD_SELPARDIR (a rede da distribuição), não por CODEMP.
+        // ==============================================================
+        'SELECT NVL(P.AD_SELPARDIR,9) REDE, P.CODPARC, ' +
+          ' (SELECT C2.SELECAO FROM SANKHYA.AD_CABSELPARDIR C2 ' +
+          '   WHERE C2.CODIGO=NVL(P.AD_SELPARDIR,9)) NOMEPARC, ' +
+          ' ROUND(SUM(C.VLRNOTA),2) VLR ' +
           'FROM SANKHYA.TGFCAB C JOIN SANKHYA.TGFPAR P ON P.CODPARC=C.CODPARC ' +
           'WHERE C.DTNEG >= ' +
           iniMes +
           ' AND C.DTNEG < ' +
           fimMes +
-          "  AND C.STATUSNOTA='L' " +
-          // mesmo escopo do canal: todas as empresas exceto 1 e 20
+          "  AND C.STATUSNOTA='L' AND NVL(C.PENDENTE,'N')='N' " +
           '  AND C.CODEMP NOT IN (1,20) ' +
+          // só clientes com rede de distribuição atribuída
+          '  AND P.AD_SELPARDIR IS NOT NULL ' +
+          // e fora as redes de varejo (Carone/Extrabom/Coutinho)
           '  AND NVL(P.AD_SELECIONADO,0) NOT IN (1,2) ' +
-          'GROUP BY C.CODEMP, P.CODPARC, P.NOMEPARC',
+          '  AND EXISTS (SELECT 1 FROM SANKHYA.TGFTOP TP2 WHERE TP2.CODTIPOPER=C.CODTIPOPER ' +
+          "   AND C.DHTIPOPER=TP2.DHALTER AND TP2.TIPMOV='V') " +
+          '  AND C.CODTIPOPER NOT IN (1150,1105,1111) ' +
+          '  AND NVL(C.CODNAT,0) NOT IN (1020201,4020101) ' +
+          'GROUP BY NVL(P.AD_SELPARDIR,9), P.CODPARC, P.NOMEPARC',
       )
       const distrib = []
       for (const r of hd.rows || []) {
         distrib.push({
           emp: n(v(r, 0)),
-          rede: 'Empresa ' + String(v(r, 0)),
-          bandeira: 'Empresa ' + String(v(r, 0)),
+          // nível 1 da distribuição = REDE (AD_SELPARDIR), como no dashboard
+          rede: v(r, 2) || 'Rede ' + String(v(r, 0)),
+          bandeira: v(r, 2) || 'Rede ' + String(v(r, 0)),
           codparc: n(v(r, 1)),
-          loja: v(r, 2) || String(v(r, 1)),
-          valor: n(v(r, 3)) || 0,
+          loja: v(r, 3) || String(v(r, 1)),
+          valor: n(v(r, 4)) || 0,
         })
       }
       // ================================================================
