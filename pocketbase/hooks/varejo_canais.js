@@ -698,7 +698,11 @@ routerAdd(
       // distribuição: ano anterior por parceiro (item 1c: % A.A. em empresa
       // e AD_SELECIONADO)
       const hdAA = rodar(
-        'SELECT P.CODPARC, ROUND(SUM(C.VLRNOTA),2) VLR ' +
+        // 20/11/2026 — o SELECT precisa trazer CODEMP: o agrupamento passou a
+        // ser CODEMP|CODPARC e o loop lê n(v(r,0))=CODEMP, n(v(r,1))=CODPARC,
+        // n(v(r,2))=VLR. Com só 2 colunas, 'Empresa 4' e 'Empresa 10' liam
+        // valores trocados e o % A.A. saía vazio.
+        'SELECT C.CODEMP, P.CODPARC, ROUND(SUM(C.VLRNOTA),2) VLR ' +
           'FROM SANKHYA.TGFCAB C JOIN SANKHYA.TGFPAR P ON P.CODPARC=C.CODPARC ' +
           'WHERE C.DTNEG >= ' +
           "TO_DATE('01/" +
