@@ -464,6 +464,53 @@ routerAdd(
     const devAtV = n(v(primeiraLinha(devAtR), 0)) || 0
     const metaAtacado = n(v(primeiraLinha(metaAtacadoR), 0)) || 0
     const metaVarejo = n(v(primeiraLinha(metaVarejoR), 0)) || 0
+    // ==================================================================
+    // 20/11/2026 — ITEM 2: QUANTIDADE POR CANAL (card "Qtde/Kg").
+    //
+    // A coluna 1 do KPI não é quantidade — é o número de CUPONS/notas
+    // (atacado saía com 2.206, que são notas, não kg). Cada canal tem uma
+    // fonte de quantidade diferente:
+    //   atacado/distribuição -> TGFITE.QTDNEG das notas de venda
+    //   varejo               -> AD_VENDASPLV.QTDNEG (base do BI)
+    // ==================================================================
+    const sqlQtdCanal = function (filtroEmp, filtroRedes, anoRef, mesRef, usarFiltroVenda) {
+      const iniQ =
+        "TO_DATE('01/" + String(mesRef).padStart(2, '0') + '/' + anoRef + "','DD/MM/YYYY')"
+      const proxQ = mesRef === 12 ? 1 : mesRef + 1
+      const anoQ = mesRef === 12 ? anoRef + 1 : anoRef
+      const fimQ = "TO_DATE('01/" + String(proxQ).padStart(2, '0') + '/' + anoQ + "','DD/MM/YYYY')"
+      return rodar(
+        'SELECT NVL(SUM(I.QTDNEG),0) QTD FROM SANKHYA.TGFCAB C ' +
+          'JOIN SANKHYA.TGFITE I ON I.NUNOTA=C.NUNOTA ' +
+          'LEFT JOIN SANKHYA.TGFPAR P ON P.CODPARC=C.CODPARC ' +
+          'WHERE C.DTNEG >= ' +
+          iniQ +
+          ' AND C.DTNEG < ' +
+          fimQ +
+          "  AND C.STATUSNOTA='L' AND NVL(C.PENDENTE,'N')='N' " +
+          '  AND C.CODEMP IN (' +
+          filtroEmp +
+          ') ' +
+          filtroRedes +
+          (usarFiltroVenda
+            ? ' AND EXISTS (SELECT 1 FROM SANKHYA.TGFTOP TP WHERE TP.CODTIPOPER=C.CODTIPOPER ' +
+              "   AND C.DHTIPOPER=TP.DHALTER AND TP.TIPMOV='V') " +
+              ' AND C.CODTIPOPER NOT IN (1150,1105,1111) ' +
+              ' AND NVL(C.CODNAT,0) NOT IN (1020201,4020101) '
+            : ''),
+      )
+    }
+    const qtdVarejoR = rodar(
+      'SELECT NVL(SUM(PLV.QTDNEG),0) QTD FROM SANKHYA.AD_VENDASPLV PLV ' +
+        'JOIN SANKHYA.TGFPAR P ON P.CODPARC=PLV.CODPARC ' +
+        'WHERE PLV.DTNEG >= ' +
+        iniMes +
+        ' AND PLV.DTNEG < ' +
+        fimMes +
+        '  AND P.AD_SELECIONADO IN (1,2) AND PLV.CODPARC NOT IN (36,37,6959) ' +
+        '  AND PLV.VLRTOT > 0 ' +
+        filtroVarejoP.replace(/P\./g, 'P.'),
+    )
     const mk = function (nome, cur, aa, cmvCur, cmvAA, meta) {
       let realizado =
         cmvCur !== undefined && cmvCur !== null ? cmvCur : n(v(primeiraLinha(cur), 0)) || 0
@@ -473,16 +520,30 @@ routerAdd(
       const anterior =
         cmvAA !== undefined && cmvAA !== null ? cmvAA : n(v(primeiraLinha(aa), 0)) || 0
       const temMeta = meta !== null && meta !== undefined && meta > 0
+      // quantidade do canal, calculada FORA do objeto (evita aninhamento)
+      let qtdCanal = 0
+      try {
+        if (nome === 'Varejo') {
+          qtdCanal = n(v(primeiraLinha(qtdVarejoR), 0)) || 0
+        } else {
+          const rQ = sqlQtdCanal(
+            nome === 'Atacado' ? '1' : '2,3,4,5,7,8,10,11,12',
+            nome === 'Atacado' ? '' : REDES_FORA,
+            ano,
+            mes,
+            true,
+          )
+          qtdCanal = n(v(primeiraLinha(rQ), 0)) || 0
+        }
+      } catch (eQ) {
+        qtdCanal = 0
+      }
       return {
         canal: nome,
         meta: temMeta ? Number(meta.toFixed(2)) : null,
         realizado: Number(realizado.toFixed(2)),
-        // item 2 — card Qtde/Kg no nível CANAL
-        qtd: (function () {
-          const rr = primeiraLinha(cur)
-          return rr ? Number((n(v(rr, 1)) || 0).toFixed(3)) : 0
-        })(),
         anterior: Number(anterior.toFixed(2)),
+        qtd: Number(qtdCanal.toFixed(3)),
         variacao_aa:
           anterior > 0 ? Number((((realizado - anterior) / anterior) * 100).toFixed(2)) : null,
         // % meta = realizado ÷ meta (só quando há meta real)
