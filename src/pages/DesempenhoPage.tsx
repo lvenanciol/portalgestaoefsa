@@ -1859,7 +1859,30 @@ export default function DesempenhoPage() {
           </button>
         </div>
         <div className="overflow-auto p-3">
-          <table className="w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
+          {/* 20/11/2026 — o modal abria só com o cabeçalho: a tabela lia
+              `dadosCanais?.canais` e, no primeiro render, a resposta ainda não
+              tinha chegado. Agora há estado explícito de carregando/erro/vazio,
+              então nunca fica em branco sem explicação. */}
+          {carregandoCanais && (
+            <p className="text-[11px] py-3 text-center" style={{ color: T.muted }}>
+              Carregando quantidades…
+            </p>
+          )}
+          {!carregandoCanais && (dadosCanais?.canais || []).length === 0 && (
+            <p className="text-[11px] py-3 text-center" style={{ color: T.muted }}>
+              {dadosCanais?.erro
+                ? 'Erro: ' + dadosCanais.erro
+                : 'Sem dados de quantidade para este período.'}
+            </p>
+          )}
+          <table
+            className="w-full text-[11px]"
+            style={{
+              tableLayout: 'fixed',
+              display:
+                carregandoCanais || (dadosCanais?.canais || []).length === 0 ? 'none' : 'table',
+            }}
+          >
             <thead>
               <tr style={{ background: T.input, color: T.muted }}>
                 <th className="text-left px-1 py-1 font-bold" style={{ width: '46%' }}>
