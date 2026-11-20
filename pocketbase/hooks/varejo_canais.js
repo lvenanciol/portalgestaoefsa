@@ -308,8 +308,8 @@ routerAdd(
     // item 1b: a chave do cache precisa carregar o RECORTE — sem isso um
     // filtro por Carone receberia o cache consolidado de todas as redes.
     const chaveCache =
-      // v6: meta do atacado (METALOJA) e escopo da distribuição mudaram
-      'canais_v6_' +
+      // v7: hierarquia ganhou qtd/qtd_anterior e `itens` deixou de ser a qtd
+      'canais_v7_' +
       metrica +
       '_' +
       ano +
