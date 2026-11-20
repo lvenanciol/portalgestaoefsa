@@ -1967,103 +1967,195 @@ export default function DesempenhoPage() {
                     </tr>
                     {abC && cd.canal === 'Varejo' && (
                       <>
-                        {(h.varejo_bandeiras || []).map((bd: any) => {
-                          const chB = 'qt:Varejo|' + bd.nome
-                          const abB = drillAberto.includes(chB)
+                        {/* 20/11/2026 — NÍVEL "REDE" (item 2): o pedido é
+                            Canal → Rede → Bandeira → Loja. Ele faltava: o canal
+                            abria direto nas bandeiras. */}
+                        {['Carone', 'Coutinho'].map((nomeRede: string) => {
+                          const lojasRede = (h.varejo || []).filter((l: any) => l.rede === nomeRede)
+                          if (!lojasRede.length) return null
+                          const chR = 'qtR:' + nomeRede
+                          const abR = drillAberto.includes(chR)
+                          const qR = lojasRede.reduce(
+                            (a: number, l: any) => a + (Number(l.qtd) || 0),
+                            0,
+                          )
+                          const qaR = lojasRede.reduce(
+                            (a: number, l: any) => a + (Number(l.qtd_anterior) || 0),
+                            0,
+                          )
                           return (
-                            <Fragment key={chB}>
-                              <tr style={{ background: T.input }}>
+                            <Fragment key={chR}>
+                              <tr style={{ background: '#eef2f5' }}>
                                 <td className="px-1 py-0.5 pl-4">
                                   <button
                                     type="button"
-                                    onClick={() => alternarDrill(chB)}
+                                    onClick={() => alternarDrill(chR)}
                                     className="flex items-center gap-1.5 text-left w-full"
                                   >
                                     <span
                                       className="inline-flex items-center justify-center h-3 w-3 rounded border text-[8px] font-bold shrink-0"
                                       style={{ borderColor: T.border, color: T.muted }}
                                     >
-                                      {abB ? '−' : '+'}
+                                      {abR ? '−' : '+'}
                                     </span>
                                     <span className="font-semibold" style={{ color: T.text }}>
-                                      {bd.nome}
+                                      {nomeRede}
                                     </span>
                                     <span className="text-[9px]" style={{ color: T.muted }}>
-                                      ({bd.itens} lojas)
+                                      ({lojasRede.length} lojas)
                                     </span>
                                   </button>
                                 </td>
                                 <td
-                                  className="text-right px-1 py-0.5 tabular-nums"
+                                  className="text-right px-1 py-0.5 tabular-nums font-semibold"
                                   style={{ color: T.text }}
                                 >
-                                  {n(bd.qtd)}
+                                  {n(qR)}
                                 </td>
                                 <td
                                   className="text-right px-1 py-0.5 tabular-nums"
                                   style={{ color: T.muted }}
                                 >
-                                  {n(bd.qtd_anterior)}
+                                  {qaR > 0 ? n(qaR) : '—'}
                                 </td>
                                 <td
                                   className="text-right px-1 py-0.5 tabular-nums font-semibold"
-                                  style={{ color: (bd.variacao_qtd_aa || 0) >= 0 ? T.pos : T.neg }}
+                                  style={{
+                                    color: qaR > 0 && qR >= qaR ? T.pos : qaR > 0 ? T.neg : T.muted,
+                                  }}
                                 >
-                                  {bd.variacao_qtd_aa === null || bd.variacao_qtd_aa === undefined
-                                    ? '—'
-                                    : (bd.variacao_qtd_aa >= 0 ? '+' : '') +
-                                      pct(bd.variacao_qtd_aa)}
+                                  {qaR > 0
+                                    ? (qR >= qaR ? '+' : '') + pct(((qR - qaR) / qaR) * 100)
+                                    : '—'}
                                 </td>
                               </tr>
-                              {abB &&
-                                (h.varejo || [])
-                                  .filter((l: any) => l.bandeira === bd.nome)
-                                  .sort(
-                                    (a: any, b: any) => (Number(b.qtd) || 0) - (Number(a.qtd) || 0),
-                                  )
-                                  .map((l: any) => (
-                                    <tr
-                                      key={chB + l.codparc}
-                                      className="border-t"
-                                      style={{ borderColor: T.border }}
-                                    >
-                                      <td
-                                        className="px-1 py-0.5 pl-9 text-[10px]"
-                                        style={{ color: T.text }}
-                                      >
-                                        {l.loja}
-                                      </td>
-                                      <td
-                                        className="text-right px-1 py-0.5 tabular-nums"
-                                        style={{ color: T.text }}
-                                      >
-                                        {n(l.qtd)}
-                                      </td>
-                                      <td
-                                        className="text-right px-1 py-0.5 tabular-nums"
-                                        style={{ color: T.muted }}
-                                      >
-                                        {n(l.qtd_anterior)}
-                                      </td>
-                                      <td
-                                        className="text-right px-1 py-0.5 tabular-nums font-semibold"
-                                        style={{
-                                          color:
-                                            (l.qtd_anterior || 0) > 0 &&
-                                            (l.qtd || 0) >= (l.qtd_anterior || 0)
-                                              ? T.pos
-                                              : (l.qtd_anterior || 0) > 0
-                                                ? T.neg
-                                                : T.muted,
-                                        }}
-                                      >
-                                        {(l.qtd_anterior || 0) > 0
-                                          ? ((l.qtd || 0) >= l.qtd_anterior ? '+' : '') +
-                                            pct(((l.qtd - l.qtd_anterior) / l.qtd_anterior) * 100)
-                                          : '—'}
-                                      </td>
-                                    </tr>
-                                  ))}
+                              {abR && (
+                                <>
+                                  {(h.varejo_bandeiras || [])
+                                    .filter((bd: any) =>
+                                      (h.varejo || []).some(
+                                        (l: any) => l.bandeira === bd.nome && l.rede === nomeRede,
+                                      ),
+                                    )
+                                    .map((bd: any) => {
+                                      const chB = 'qtR:' + nomeRede + '|' + bd.nome
+                                      const abB = drillAberto.includes(chB)
+                                      return (
+                                        <Fragment key={chB}>
+                                          <tr style={{ background: T.input }}>
+                                            <td className="px-1 py-0.5 pl-4">
+                                              <button
+                                                type="button"
+                                                onClick={() => alternarDrill(chB)}
+                                                className="flex items-center gap-1.5 text-left w-full"
+                                              >
+                                                <span
+                                                  className="inline-flex items-center justify-center h-3 w-3 rounded border text-[8px] font-bold shrink-0"
+                                                  style={{ borderColor: T.border, color: T.muted }}
+                                                >
+                                                  {abB ? '−' : '+'}
+                                                </span>
+                                                <span
+                                                  className="font-semibold"
+                                                  style={{ color: T.text }}
+                                                >
+                                                  {bd.nome}
+                                                </span>
+                                                <span
+                                                  className="text-[9px]"
+                                                  style={{ color: T.muted }}
+                                                >
+                                                  ({bd.itens} lojas)
+                                                </span>
+                                              </button>
+                                            </td>
+                                            <td
+                                              className="text-right px-1 py-0.5 tabular-nums"
+                                              style={{ color: T.text }}
+                                            >
+                                              {n(bd.qtd)}
+                                            </td>
+                                            <td
+                                              className="text-right px-1 py-0.5 tabular-nums"
+                                              style={{ color: T.muted }}
+                                            >
+                                              {n(bd.qtd_anterior)}
+                                            </td>
+                                            <td
+                                              className="text-right px-1 py-0.5 tabular-nums font-semibold"
+                                              style={{
+                                                color:
+                                                  (bd.variacao_qtd_aa || 0) >= 0 ? T.pos : T.neg,
+                                              }}
+                                            >
+                                              {bd.variacao_qtd_aa === null ||
+                                              bd.variacao_qtd_aa === undefined
+                                                ? '—'
+                                                : (bd.variacao_qtd_aa >= 0 ? '+' : '') +
+                                                  pct(bd.variacao_qtd_aa)}
+                                            </td>
+                                          </tr>
+                                          {abB &&
+                                            (h.varejo || [])
+                                              .filter((l: any) => l.bandeira === bd.nome)
+                                              .sort(
+                                                (a: any, b: any) =>
+                                                  (Number(b.qtd) || 0) - (Number(a.qtd) || 0),
+                                              )
+                                              .map((l: any) => (
+                                                <tr
+                                                  key={chB + l.codparc}
+                                                  className="border-t"
+                                                  style={{ borderColor: T.border }}
+                                                >
+                                                  <td
+                                                    className="px-1 py-0.5 pl-9 text-[10px]"
+                                                    style={{ color: T.text }}
+                                                  >
+                                                    {l.loja}
+                                                  </td>
+                                                  <td
+                                                    className="text-right px-1 py-0.5 tabular-nums"
+                                                    style={{ color: T.text }}
+                                                  >
+                                                    {n(l.qtd)}
+                                                  </td>
+                                                  <td
+                                                    className="text-right px-1 py-0.5 tabular-nums"
+                                                    style={{ color: T.muted }}
+                                                  >
+                                                    {n(l.qtd_anterior)}
+                                                  </td>
+                                                  <td
+                                                    className="text-right px-1 py-0.5 tabular-nums font-semibold"
+                                                    style={{
+                                                      color:
+                                                        (l.qtd_anterior || 0) > 0 &&
+                                                        (l.qtd || 0) >= (l.qtd_anterior || 0)
+                                                          ? T.pos
+                                                          : (l.qtd_anterior || 0) > 0
+                                                            ? T.neg
+                                                            : T.muted,
+                                                    }}
+                                                  >
+                                                    {(l.qtd_anterior || 0) > 0
+                                                      ? ((l.qtd || 0) >= l.qtd_anterior
+                                                          ? '+'
+                                                          : '') +
+                                                        pct(
+                                                          ((l.qtd - l.qtd_anterior) /
+                                                            l.qtd_anterior) *
+                                                            100,
+                                                        )
+                                                      : '—'}
+                                                  </td>
+                                                </tr>
+                                              ))}
+                                        </Fragment>
+                                      )
+                                    })}
+                                </>
+                              )}
                             </Fragment>
                           )
                         })}
