@@ -2170,26 +2170,74 @@ export default function DesempenhoPage() {
             )
             return (
               <div className="mb-1">
-                <button
-                  type="button"
-                  onClick={() => alternarDrill(chCanal)}
-                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded text-left"
-                  style={{ background: '#dbe7ee' }}
-                >
-                  <span
-                    className="inline-flex items-center justify-center h-4 w-4 rounded border text-[11px] font-bold"
-                    style={{ borderColor: T.border, color: T.muted }}
-                  >
-                    {abCanal ? '−' : '+'}
-                  </span>
-                  <span className="text-[12px] font-bold" style={{ color: T.text }}>
-                    Varejo (Redes)
-                  </span>
-                  <span className="text-[10px] ml-auto tabular-nums" style={{ color: T.muted }}>
-                    {totItens > 0 ? totItens + ' itens · ' : ''}
-                    {brl(totValor)}
-                  </span>
-                </button>
+                {/* item 2d: nível CANAL como linha de tabela, com as colunas
+                    pedidas (qtd de itens, valor total, % quebra) — antes era um
+                    botão sem colunas nem % do canal. */}
+                <table className="w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
+                  <tbody>
+                    <tr style={{ background: '#dbe7ee' }}>
+                      <td className="px-1 py-1.5" style={{ width: '36%' }}>
+                        <button
+                          type="button"
+                          onClick={() => alternarDrill(chCanal)}
+                          className="flex items-center gap-1.5 text-left w-full"
+                        >
+                          <span
+                            className="inline-flex items-center justify-center h-3.5 w-3.5 rounded border text-[9px] font-bold shrink-0"
+                            style={{ borderColor: T.border, color: T.muted }}
+                          >
+                            {abCanal ? '−' : '+'}
+                          </span>
+                          <span className="font-bold truncate" style={{ color: T.text }}>
+                            Varejo (Redes)
+                          </span>
+                          <span className="text-[9px] shrink-0" style={{ color: T.muted }}>
+                            ({grupos.reduce((a, g) => a + g.nLojas, 0)} lojas)
+                          </span>
+                        </button>
+                      </td>
+                      <td
+                        className="px-1 py-1.5 text-right tabular-nums"
+                        style={{ color: totItens > 0 ? T.text : T.muted }}
+                        title="Qtd de itens com quebra no canal (só o que já foi carregado)"
+                      >
+                        {totItens > 0 ? n(totItens) : '—'}
+                      </td>
+                      <td
+                        className="px-1 py-1.5 text-right tabular-nums font-semibold"
+                        style={{ color: T.text }}
+                      >
+                        {brl(totValor)}
+                      </td>
+                      <td
+                        className="px-1 py-1.5 text-right tabular-nums font-semibold"
+                        style={{ color: T.neg }}
+                        title="% Quebra do canal = Qtd Quebra ÷ (EI + Recebido − EF) dos itens carregados"
+                      >
+                        {(() => {
+                          let q = 0
+                          let base = 0
+                          for (const gg of grupos)
+                            for (const bb of gg.bandeiras)
+                              for (const ll of bb.lojas) {
+                                const det =
+                                  itensCarregados[String(ll.codparc)] ||
+                                  itensPorLoja[String(ll.codparc)] ||
+                                  []
+                                for (const x of det) {
+                                  q += Number(x.qtd_quebra) || 0
+                                  base +=
+                                    (Number(x.ei) || 0) +
+                                    (Number(x.recebido) || 0) -
+                                    (Number(x.ef) || 0)
+                                }
+                              }
+                          return base > 0 ? pct(Math.min(100, Math.abs((q / base) * 100))) : '—'
+                        })()}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
                 {abCanal && (
                   <p className="ml-6 px-2 py-1 text-[10px]" style={{ color: T.muted }}>
                     Quebra por inventário existe apenas para o varejo (contagem por loja). Atacado e
@@ -2500,11 +2548,23 @@ export default function DesempenhoPage() {
                                             >
                                               {n(it.ef, 0)}
                                             </td>
+                                            {/* item 2d: a coluna Vendas existe e
+                                                agora avisa quando a venda não foi
+                                                capturada naquele código (o que
+                                                distorce a quebra do item). */}
                                             <td
                                               className="text-right tabular-nums"
-                                              style={{ color: T.muted }}
+                                              style={{
+                                                color: it.venda_ausente ? T.warn : T.muted,
+                                              }}
+                                              title={
+                                                it.venda_ausente
+                                                  ? 'Recebeu quantidade e não tem venda neste código: a quebra deste item fica inflada. A venda pode estar em outro SKU (transferência entra num código e vende em outro).'
+                                                  : undefined
+                                              }
                                             >
                                               {n(it.vendas, 0)}
+                                              {it.venda_ausente ? ' ⚠' : ''}
                                             </td>
                                             <td
                                               className="text-right tabular-nums"

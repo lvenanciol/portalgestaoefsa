@@ -429,6 +429,24 @@ routerAdd(
         // o front usa `valor` para somar o total por loja
         valor: vlrQb,
         sem_inventario: semInv,
+        // 20/11/2026 — ITEM 2d DO DONO: "o nível itens continua sem exibir
+        // vendas para todos os itens, o que afeta a quebra por item".
+        //
+        // MEDIDO no ERP (loja 64, out/2026): BANANA PRATA ANA 4A KG recebeu
+        // 2.160 kg e tem 0 kg de venda registrada nesse CODPROD. A venda
+        // existe, mas em OUTRO código (8080 BANANA PRATA VERDE 4A, 1.923 kg).
+        // Transferência entra num SKU e a venda sai em outro.
+        //
+        // Consequência na conta: Qtd Quebra = (EI + Recebido − EF) − Vendas
+        // − Consumo, com Vendas = 0, joga TODO o recebimento na quebra.
+        //
+        // Não invento venda: sinalizo o item para a tela poder dizer que a
+        // quebra é inconclusiva por venda não capturada naquele código.
+        venda_ausente:
+          (n(v(r, 6)) || 0) > 0 &&
+          (n(v(r, 3)) || 0) === 0 &&
+          (qtdQuebra || 0) > 0 &&
+          eiV + (n(v(r, 6)) || 0) - efV > 0,
         perc_quebra_qtd:
           !semInv && qtdCmv > 0 ? Number(((qtdQuebra / qtdCmv) * 100).toFixed(2)) : null,
       })
