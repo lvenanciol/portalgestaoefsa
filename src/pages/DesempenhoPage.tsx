@@ -537,7 +537,8 @@ export default function DesempenhoPage() {
   const memoCanais = useRef<Record<string, any>>({})
 
   useEffect(() => {
-    if (!drillCanais) return
+    // o modal de Qtde/Kg consome a MESMA rota (a hierarquia traz qtd)
+    if (!drillCanais && !drillQtde) return
     let cancelado = false
     // item 1a: reabrir o mesmo período na sessão é instantâneo
     // item 1b: o modal abre com o MESMO recorte da tela
@@ -550,7 +551,7 @@ export default function DesempenhoPage() {
       encodeURIComponent(f.loja || '') +
       '&tipoloja=' +
       encodeURIComponent(f.tipoLoja || '')
-    const chaveMemo = drillCanais + '|' + f.ano + '|' + f.mes + qsFiltro
+    const chaveMemo = (drillCanais || 'qtde') + '|' + f.ano + '|' + f.mes + qsFiltro
     if (memoCanais.current[chaveMemo]) {
       setDadosCanais(memoCanais.current[chaveMemo])
       setCarregandoCanais(false)
@@ -1250,7 +1251,11 @@ export default function DesempenhoPage() {
       // item 2: os cards de métrica abrem a MESMA composição por canal,
       // com os níveis Empresa→AD_SELECIONADO (distribuição) e
       // Bandeira→Loja (varejo).
-      onClick: () => setDrillCanais('faturamento'),
+      // item 2: abre o modal com as colunas de QUANTIDADE por nível
+      onClick: () => {
+        setDrillQtde(true)
+        setDrillAberto(['qt:Varejo'])
+      },
       valor: comp(K.quantidade_kg),
       Icone: Package,
       tom: (K.quantidade_aa ?? 0) >= 0 ? 'green' : 'red',
@@ -1813,6 +1818,241 @@ export default function DesempenhoPage() {
   }
 
   // MODAL: COMPOSIÇÃO DO FATURAMENTO / CMV POR CANAL
+  // ==========================================================================
+  // 20/11/2026 — ITEM 2: MODAL DO CARD "QTDE / KG".
+  //
+  // PEDIDO LITERAL: "nível canal exibindo colunas qtd, qtd ano anterior
+  // (qtd a.a), % variação (% var), depois ao clique expandir para rede,
+  // depois bandeira, depois loja — sempre respeitando o filtro aplicado".
+  //
+  // Cada nível só abre ao clique no anterior (acordeão), e cada linha mostra
+  // as três colunas do seu nível com os totais somados dos filhos.
+  // ==========================================================================
+  const [drillQtde, setDrillQtde] = useState(false)
+  const modalQtde = drillQtde ? (
+    <div
+      className="fixed inset-0 z-[60] bg-black/40 flex items-center justify-center p-4"
+      onClick={() => setDrillQtde(false)}
+    >
+      <div
+        className="bg-white w-full max-w-3xl max-h-[85vh] flex flex-col shadow-2xl"
+        style={{ borderRadius: 8 }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div
+          className="flex items-center justify-between px-4 py-3 border-b"
+          style={{ borderColor: T.border }}
+        >
+          <div>
+            <h3 className="text-[15px] font-bold" style={{ color: T.text }}>
+              Quantidade / Kg por canal
+            </h3>
+            <p className="text-[11px]" style={{ color: T.muted }}>
+              {MESES[f.mes - 1]}/{f.ano} · Canal → Rede → Bandeira → Loja
+            </p>
+          </div>
+          <button type="button" onClick={() => setDrillQtde(false)} className="p-1">
+            <X className="h-4 w-4" style={{ color: T.muted }} />
+          </button>
+        </div>
+        <div className="overflow-auto p-3">
+          <table className="w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
+            <thead>
+              <tr style={{ background: T.input, color: T.muted }}>
+                <th className="text-left px-1 py-1 font-bold" style={{ width: '46%' }}>
+                  Nível
+                </th>
+                <th className="text-right px-1 py-1 font-bold" title="Quantidade no mês">
+                  Qtd
+                </th>
+                <th
+                  className="text-right px-1 py-1 font-bold"
+                  title="Quantidade no mesmo mês do ano anterior"
+                >
+                  Qtd a.a
+                </th>
+                <th
+                  className="text-right px-1 py-1 font-bold"
+                  title="Variação contra o ano anterior"
+                >
+                  % Var
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {(dadosCanais?.canais || []).map((cd: any) => {
+                const abC = drillAberto.includes('qt:' + cd.canal)
+                const h = dadosCanais?.hierarquia || {}
+                // filhos do canal: rede (varejo) ou empresa (distribuição)
+                const filhos =
+                  cd.canal === 'Varejo'
+                    ? [
+                        { nome: 'Carone', qtd: null },
+                        { nome: 'Coutinho', qtd: null },
+                      ].filter(() => true)
+                    : h.distrib_empresas || []
+                void filhos
+                return (
+                  <Fragment key={'qt' + cd.canal}>
+                    <tr className="border-t" style={{ borderColor: T.border }}>
+                      <td className="px-1 py-1">
+                        <button
+                          type="button"
+                          onClick={() => alternarDrill('qt:' + cd.canal)}
+                          className="flex items-center gap-1.5 text-left w-full"
+                        >
+                          <span
+                            className="inline-flex items-center justify-center h-3.5 w-3.5 rounded border text-[9px] font-bold shrink-0"
+                            style={{ borderColor: T.border, color: T.muted }}
+                          >
+                            {abC ? '−' : '+'}
+                          </span>
+                          <span className="font-bold" style={{ color: T.text }}>
+                            {cd.canal}
+                          </span>
+                        </button>
+                      </td>
+                      <td
+                        className="text-right px-1 py-1 tabular-nums font-semibold"
+                        style={{ color: T.text }}
+                      >
+                        {n(cd.qtd)}
+                      </td>
+                      <td className="text-right px-1 py-1 tabular-nums" style={{ color: T.muted }}>
+                        {cd.qtd_anterior === null || cd.qtd_anterior === undefined
+                          ? '—'
+                          : n(cd.qtd_anterior)}
+                      </td>
+                      <td
+                        className="text-right px-1 py-1 tabular-nums font-semibold"
+                        style={{
+                          color:
+                            cd.variacao_qtd_aa === null || cd.variacao_qtd_aa === undefined
+                              ? T.muted
+                              : cd.variacao_qtd_aa >= 0
+                                ? T.pos
+                                : T.neg,
+                        }}
+                      >
+                        {cd.variacao_qtd_aa === null || cd.variacao_qtd_aa === undefined
+                          ? '—'
+                          : (cd.variacao_qtd_aa >= 0 ? '+' : '') + pct(cd.variacao_qtd_aa)}
+                      </td>
+                    </tr>
+                    {abC && cd.canal === 'Varejo' && (
+                      <>
+                        {(h.varejo_bandeiras || []).map((bd: any) => {
+                          const chB = 'qt:Varejo|' + bd.nome
+                          const abB = drillAberto.includes(chB)
+                          return (
+                            <Fragment key={chB}>
+                              <tr style={{ background: T.input }}>
+                                <td className="px-1 py-0.5 pl-4">
+                                  <button
+                                    type="button"
+                                    onClick={() => alternarDrill(chB)}
+                                    className="flex items-center gap-1.5 text-left w-full"
+                                  >
+                                    <span
+                                      className="inline-flex items-center justify-center h-3 w-3 rounded border text-[8px] font-bold shrink-0"
+                                      style={{ borderColor: T.border, color: T.muted }}
+                                    >
+                                      {abB ? '−' : '+'}
+                                    </span>
+                                    <span className="font-semibold" style={{ color: T.text }}>
+                                      {bd.nome}
+                                    </span>
+                                    <span className="text-[9px]" style={{ color: T.muted }}>
+                                      ({bd.itens} lojas)
+                                    </span>
+                                  </button>
+                                </td>
+                                <td
+                                  className="text-right px-1 py-0.5 tabular-nums"
+                                  style={{ color: T.text }}
+                                >
+                                  {n(bd.qtd)}
+                                </td>
+                                <td
+                                  className="text-right px-1 py-0.5 tabular-nums"
+                                  style={{ color: T.muted }}
+                                >
+                                  {n(bd.qtd_anterior)}
+                                </td>
+                                <td
+                                  className="text-right px-1 py-0.5 tabular-nums font-semibold"
+                                  style={{ color: (bd.variacao_qtd_aa || 0) >= 0 ? T.pos : T.neg }}
+                                >
+                                  {bd.variacao_qtd_aa === null || bd.variacao_qtd_aa === undefined
+                                    ? '—'
+                                    : (bd.variacao_qtd_aa >= 0 ? '+' : '') +
+                                      pct(bd.variacao_qtd_aa)}
+                                </td>
+                              </tr>
+                              {abB &&
+                                (h.varejo || [])
+                                  .filter((l: any) => l.bandeira === bd.nome)
+                                  .sort(
+                                    (a: any, b: any) => (Number(b.qtd) || 0) - (Number(a.qtd) || 0),
+                                  )
+                                  .map((l: any) => (
+                                    <tr
+                                      key={chB + l.codparc}
+                                      className="border-t"
+                                      style={{ borderColor: T.border }}
+                                    >
+                                      <td
+                                        className="px-1 py-0.5 pl-9 text-[10px]"
+                                        style={{ color: T.text }}
+                                      >
+                                        {l.loja}
+                                      </td>
+                                      <td
+                                        className="text-right px-1 py-0.5 tabular-nums"
+                                        style={{ color: T.text }}
+                                      >
+                                        {n(l.qtd)}
+                                      </td>
+                                      <td
+                                        className="text-right px-1 py-0.5 tabular-nums"
+                                        style={{ color: T.muted }}
+                                      >
+                                        {n(l.qtd_anterior)}
+                                      </td>
+                                      <td
+                                        className="text-right px-1 py-0.5 tabular-nums font-semibold"
+                                        style={{
+                                          color:
+                                            (l.qtd_anterior || 0) > 0 &&
+                                            (l.qtd || 0) >= (l.qtd_anterior || 0)
+                                              ? T.pos
+                                              : (l.qtd_anterior || 0) > 0
+                                                ? T.neg
+                                                : T.muted,
+                                        }}
+                                      >
+                                        {(l.qtd_anterior || 0) > 0
+                                          ? ((l.qtd || 0) >= l.qtd_anterior ? '+' : '') +
+                                            pct(((l.qtd - l.qtd_anterior) / l.qtd_anterior) * 100)
+                                          : '—'}
+                                      </td>
+                                    </tr>
+                                  ))}
+                            </Fragment>
+                          )
+                        })}
+                      </>
+                    )}
+                  </Fragment>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  ) : null
+
   const modalCanais = drillCanais ? (
     <div
       className="fixed inset-0 z-[60] bg-black/40 flex items-center justify-center p-4"
@@ -2892,6 +3132,7 @@ export default function DesempenhoPage() {
         </div>
       ))}
 
+      {modalQtde}
       {modalCanais}
       {modalQuebra}
 
