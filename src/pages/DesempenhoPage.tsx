@@ -1921,8 +1921,24 @@ export default function DesempenhoPage() {
                         >
                           {pm === null || pm === undefined ? '—' : pct(pm)}
                         </td>
-                        <td className="text-right tabular-nums" style={{ color: T.muted }}>
-                          —
+                        {/* 20/11/2026 — ITENS 1c/1d: esta coluna estava FIXA em
+                            "—" no JSX. O backend já manda `variacao_aa` em todos
+                            os níveis; faltava exibir. */}
+                        <td
+                          className="text-right tabular-nums font-semibold"
+                          style={{
+                            color:
+                              linha.variacao_aa === null || linha.variacao_aa === undefined
+                                ? T.muted
+                                : linha.variacao_aa >= 0
+                                  ? T.pos
+                                  : T.neg,
+                          }}
+                          title="Variação contra o mesmo mês do ano anterior"
+                        >
+                          {linha.variacao_aa === null || linha.variacao_aa === undefined
+                            ? '—'
+                            : (linha.variacao_aa >= 0 ? '+' : '') + pct(linha.variacao_aa)}
                         </td>
                       </>
                     )
