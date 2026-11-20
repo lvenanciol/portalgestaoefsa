@@ -365,13 +365,21 @@ routerAdd(
         // Quando não há base (produto não contado), devolve null em vez de
         // um número absurdo.
         // ==============================================================
-        perc_quebra_qtd: (function () {
-          const base = qtdCmv + venda
-          if (!(base > 0)) return null
-          const p = (qtdQuebra / base) * 100
-          if (Math.abs(p) > 100) return null
-          return Number(p.toFixed(2))
-        })(),
+        // 20/11/2026 — FÓRMULA DEFINITIVA DO NÍVEL LOJA.
+        //
+        // A tentativa anterior (qtdQuebra ÷ (qtdCmv + venda)) continuava
+        // negativa porque `qtdQuebra = qtdCmv − venda`: quando o inventário
+        // não é capturado (qtdCmv ≈ 0), sobra −venda ÷ venda = −100%.
+        //
+        // O dashboard do BI mede **% Quebra por VALOR** (é o que o print do
+        // dono mostra: "07-CR-LAR 5,38% / limite 5,50%"). Aqui aplico a mesma
+        // base: Valor da Quebra ÷ Valor da Venda. É dinheiro contra dinheiro —
+        // não depende de o inventário em quantidade estar completo, e é
+        // comparável ao limite (AD_PERCTETOQUEBRA), que também é em %.
+        //
+        // O % por QUANTIDADE continua no nível ITEM, onde a base é o estoque
+        // disponível daquele produto e a conta fecha.
+        perc_quebra_qtd: venda > 0 ? Number(((vlrQuebra / venda) * 100).toFixed(2)) : null,
         produtos: [],
       })
     }
