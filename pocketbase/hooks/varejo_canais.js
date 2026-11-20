@@ -805,6 +805,13 @@ routerAdd(
               qtd: 0,
               qtd_anterior: 0,
               itens: 0,
+              cupons: 0,
+              cupons_anterior: 0,
+              cmv_valor: 0,
+              cmv_valor_anterior: 0,
+              quebra_valor: 0,
+              quebra_valor_anterior: 0,
+              lojas: 0,
             }
           }
           mapa[k].realizado += Number(it.realizado || it.valor || 0)
@@ -812,6 +819,19 @@ routerAdd(
           // item 2 — card Qtde/Kg: quantidade e quantidade do ano anterior
           mapa[k].qtd += Number(it.qtd || 0)
           mapa[k].qtd_anterior += Number(it.qtd_anterior || 0)
+          // ============================================================
+          // 20/11/2026 — ITEM 2: as demais métricas dos 7 cards.
+          // Todas somam dos filhos do mesmo jeito que o valor, para que
+          // qualquer nível mostre o seu total (pedido do dono: "sempre
+          // exibindo os valores de cada agrupamento nas suas colunas").
+          // ============================================================
+          mapa[k].cupons += Number(it.cupons || 0)
+          mapa[k].cupons_anterior += Number(it.cupons_anterior || 0)
+          mapa[k].cmv_valor += Number(it.cmv_valor || 0)
+          mapa[k].cmv_valor_anterior += Number(it.cmv_valor_anterior || 0)
+          mapa[k].quebra_valor += Number(it.quebra_valor || 0)
+          mapa[k].quebra_valor_anterior += Number(it.quebra_valor_anterior || 0)
+          mapa[k].lojas += Number(it.lojas || 0)
           const mv = it.meta !== null && it.meta !== undefined ? Number(it.meta) : null
           if (mv !== null) {
             mapa[k].meta += mv
@@ -835,6 +855,26 @@ routerAdd(
                 : null,
             qtd: Number(g.qtd.toFixed(3)),
             qtd_anterior: Number(g.qtd_anterior.toFixed(3)),
+            // métricas dos demais cards (item 2)
+            cupons: g.cupons,
+            cupons_anterior: g.cupons_anterior,
+            cmv_valor: Number(g.cmv_valor.toFixed(2)),
+            cmv_valor_anterior: Number(g.cmv_valor_anterior.toFixed(2)),
+            cmv_pct:
+              g.realizado > 0 ? Number(((g.cmv_valor / g.realizado) * 100).toFixed(2)) : null,
+            cmv_pct_anterior:
+              g.anterior > 0
+                ? Number(((g.cmv_valor_anterior / g.anterior) * 100).toFixed(2))
+                : null,
+            quebra_valor: Number(g.quebra_valor.toFixed(2)),
+            quebra_valor_anterior: Number(g.quebra_valor_anterior.toFixed(2)),
+            lojas: g.itens,
+            preco_medio: g.qtd > 0 ? Number((g.realizado / g.qtd).toFixed(2)) : null,
+            preco_medio_anterior:
+              g.qtd_anterior > 0 ? Number((g.anterior / g.qtd_anterior).toFixed(2)) : null,
+            ticket_medio: g.cupons > 0 ? Number((g.realizado / g.cupons).toFixed(2)) : null,
+            ticket_medio_anterior:
+              g.cupons_anterior > 0 ? Number((g.anterior / g.cupons_anterior).toFixed(2)) : null,
             variacao_qtd_aa:
               g.qtd_anterior > 0
                 ? Number((((g.qtd - g.qtd_anterior) / g.qtd_anterior) * 100).toFixed(2))
@@ -858,6 +898,7 @@ routerAdd(
         varejo[i].meta = m !== undefined ? m : null
         varejo[i].anterior = Number(anteriorPorLoja[String(varejo[i].codparc)] || 0)
         varejo[i].qtd_anterior = Number(qtdAnteriorPorLoja[String(varejo[i].codparc)] || 0)
+        varejo[i].lojas = 1
       }
       // distribuição: ano anterior por parceiro (item 1c: % A.A. em empresa
       // e AD_SELECIONADO)
