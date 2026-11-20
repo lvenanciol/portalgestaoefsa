@@ -2100,16 +2100,20 @@ export default function DesempenhoPage() {
                           className="text-right px-1 py-1 tabular-nums font-semibold"
                           style={{
                             color:
-                              cd.variacao_qtd_aa === null || cd.variacao_qtd_aa === undefined
+                              variacaoDe(lerCampo(cd, mm.campo), lerCampo(cd, mm.campoAA)) === null
                                 ? T.muted
-                                : cd.variacao_qtd_aa >= 0
+                                : (variacaoDe(
+                                      lerCampo(cd, mm.campo),
+                                      lerCampo(cd, mm.campoAA),
+                                    ) as number) >= 0
                                   ? T.pos
                                   : T.neg,
                           }}
                         >
-                          {cd.variacao_qtd_aa === null || cd.variacao_qtd_aa === undefined
-                            ? '—'
-                            : (cd.variacao_qtd_aa >= 0 ? '+' : '') + pct(cd.variacao_qtd_aa)}
+                          {(() => {
+                            const vv = variacaoDe(lerCampo(cd, mm.campo), lerCampo(cd, mm.campoAA))
+                            return vv === null ? '—' : (vv >= 0 ? '+' : '') + pct(vv)
+                          })()}
                         </td>
                       </tr>
                       {abC && cd.canal === 'Varejo' && (
