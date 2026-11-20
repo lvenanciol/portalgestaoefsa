@@ -213,15 +213,23 @@ routerAdd(
         // O JOIN é em TGFTOP com DHTIPOPER because a tabela é HISTÓRICA: o
         // mesmo CODTIPOPER muda de natureza ao longo do tempo.
         // ==============================================================
-        '  JOIN SANKHYA.TGFTOP TP ON TP.CODTIPOPER=C.CODTIPOPER AND C.DHTIPOPER=TP.DHALTER ' +
-        "   AND TP.TIPMOV='V' " +
-        '  AND C.CODTIPOPER NOT IN (1150,1105,1111) ' +
         '  AND C.CODEMP IN (' +
         filtroEmp +
         ') ' +
         filtroRedes
       )
     }
+    // 20/11/2026 — ITEM (a)/(b): o recorte de VENDA é aplicado como EXISTS,
+    // não como JOIN no WHERE (o JOIN dentro do WHERE derrubava a consulta e
+    // os canais saíam ZERO). Regra validada contra os prints do Sankhya:
+    //   TIPMOV='V', CODTIPOPER NOT IN (1150,1105,1111)
+    //   e fora as devoluções de venda (CODNAT 1020201).
+    const FILTRO_VENDA =
+      ' AND EXISTS (SELECT 1 FROM SANKHYA.TGFTOP TP ' +
+      '  WHERE TP.CODTIPOPER=C.CODTIPOPER AND C.DHTIPOPER=TP.DHALTER ' +
+      "    AND TP.TIPMOV='V') " +
+      ' AND C.CODTIPOPER NOT IN (1150,1105,1111) ' +
+      ' AND NVL(C.CODNAT,0) <> 1020201 '
     const sqlEmpresasAA = function (filtroEmp, filtroRedes) {
       return (
         'SELECT NVL(SUM(' +
@@ -407,16 +415,16 @@ routerAdd(
     )
 
     // --- ATACADO ---
-    const at = rodar(sqlEmpresas('1', ''))
-    const atAA = rodar(sqlEmpresasAA('1', ''))
+    const at = rodar(sqlEmpresas('1', '') + FILTRO_VENDA)
+    const atAA = rodar(sqlEmpresasAA('1', '') + FILTRO_VENDA)
     // --- DISTRIBUIÇÃO (exceto Carone e Coutinho) ---
     // 20/11/2026 — ITEM 1c: ESCOPO DEFINIDO PELO DONO — "todas as empresas,
     // exceto 1 e 20, exceto redes Carone e Extrabom (Coutinho)".
     // Antes eu limitava a (4,10) e faltavam as empresas 11 (R$ 18,7M),
     // 5 (R$ 11,8M), 12, 3, 8, 2 e 7. Medido out/2026 com o escopo correto:
     // R$ 174.146.603,87 em 1.046 clientes (contra R$ 139,9M antes).
-    const di = rodar(sqlEmpresas('2,3,4,5,7,8,10,11,12', REDES_FORA))
-    const diAA = rodar(sqlEmpresasAA('2,3,4,5,7,8,10,11,12', REDES_FORA))
+    const di = rodar(sqlEmpresas('2,3,4,5,7,8,10,11,12', REDES_FORA) + FILTRO_VENDA)
+    const diAA = rodar(sqlEmpresasAA('2,3,4,5,7,8,10,11,12', REDES_FORA) + FILTRO_VENDA)
     // --- VAREJO ---
     const va = rodar(sqlVarejo(iniMes, fimMes))
     const vaAA = rodar(sqlVarejo(iniAA, fimAA))
