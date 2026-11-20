@@ -544,6 +544,10 @@ routerAdd(
         realizado: Number(realizado.toFixed(2)),
         anterior: Number(anterior.toFixed(2)),
         qtd: Number(qtdCanal.toFixed(3)),
+        // ==========================================================
+        // 20/11/2026 — OPÇÃO A: o nível CANAL também precisa das métricas
+        // derivadas, senão o modal abre com "—" na primeira linha.
+
         variacao_aa:
           anterior > 0 ? Number((((realizado - anterior) / anterior) * 100).toFixed(2)) : null,
         // % meta = realizado ÷ meta (só quando há meta real)
@@ -956,6 +960,23 @@ routerAdd(
         varejo[i].lojas = 1
         varejo[i].cupons = Number(cuponsPorLoja[String(varejo[i].codparc)] || 0)
         varejo[i].cupons_anterior = Number(cuponsAntPorLoja[String(varejo[i].codparc)] || 0)
+        // ==========================================================
+        // 20/11/2026 — OPÇÃO A: a LOJA precisa das MESMAS métricas que a
+        // bandeira, senão o drilldown abre com "—" no último nível.
+        // Derivadas aqui, iguais às do agrupamento:
+        // ==========================================================
+        const vLoja = Number(varejo[i].valor || 0)
+        const vLojaAnt = Number(varejo[i].anterior || 0)
+        varejo[i].preco_medio =
+          varejo[i].qtd > 0 ? Number((vLoja / varejo[i].qtd).toFixed(2)) : null
+        varejo[i].preco_medio_anterior =
+          varejo[i].qtd_anterior > 0 ? Number((vLojaAnt / varejo[i].qtd_anterior).toFixed(2)) : null
+        varejo[i].ticket_medio =
+          varejo[i].cupons > 0 ? Number((vLoja / varejo[i].cupons).toFixed(2)) : null
+        varejo[i].ticket_medio_anterior =
+          varejo[i].cupons_anterior > 0
+            ? Number((vLojaAnt / varejo[i].cupons_anterior).toFixed(2))
+            : null
       }
       // distribuição: ano anterior por parceiro (item 1c: % A.A. em empresa
       // e AD_SELECIONADO)

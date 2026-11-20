@@ -1945,6 +1945,30 @@ export default function DesempenhoPage() {
   }
   const mm = drillQtde ? META_MODAL[drillQtde] : null
 
+  // ==========================================================================
+  // 20/11/2026 — DERIVAÇÃO NO FRONT.
+  //
+  // Canal e loja não recebem `preco_medio`/`ticket_medio` prontos do backend:
+  // preço médio = valor ÷ quantidade e ticket = valor ÷ cupons são contas
+  // simples que o front já tem em mãos. Derivar aqui evitou mais uma rodada de
+  // migração e garante que o número apareça em TODOS os níveis.
+  // ==========================================================================
+  const lerCampo = (linha: any, campo: string) => {
+    if (!linha) return null
+    const direto = linha[campo]
+    if (direto !== null && direto !== undefined) return direto
+    const valor = Number(linha.realizado ?? linha.valor ?? 0)
+    const valAnt = Number(linha.anterior ?? 0)
+    if (campo === 'preco_medio') return Number(linha.qtd) > 0 ? valor / Number(linha.qtd) : null
+    if (campo === 'preco_medio_anterior')
+      return Number(linha.qtd_anterior) > 0 ? valAnt / Number(linha.qtd_anterior) : null
+    if (campo === 'ticket_medio')
+      return Number(linha.cupons) > 0 ? valor / Number(linha.cupons) : null
+    if (campo === 'ticket_medio_anterior')
+      return Number(linha.cupons_anterior) > 0 ? valAnt / Number(linha.cupons_anterior) : null
+    return direto
+  }
+
   const variacaoDe = (a: any, b: any) => {
     const va = Number(a)
     const vb = Number(b)
@@ -2068,9 +2092,9 @@ export default function DesempenhoPage() {
                           className="text-right px-1 py-1 tabular-nums"
                           style={{ color: T.muted }}
                         >
-                          {cd[mm.campoAA] === null || cd[mm.campoAA] === undefined
+                          {lerCampo(cd, mm.campoAA) === null
                             ? '—'
-                            : mm.fmt(cd[mm.campoAA])}
+                            : mm.fmt(lerCampo(cd, mm.campoAA))}
                         </td>
                         <td
                           className="text-right px-1 py-1 tabular-nums font-semibold"
