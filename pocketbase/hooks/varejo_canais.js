@@ -736,6 +736,37 @@ routerAdd(
           filtroVarejoP +
           'GROUP BY PLV.CODPARC',
       )
+      // ==============================================================
+      // 20/11/2026 — ITEM 2: CUPONS POR LOJA (cards Cupons e Ticket).
+      // FONTE: AD_TKTMEDLOJA (CODPARC, DTTKT, QTDTICKET) — a mesma do BI.
+      // Busco o mês e o mesmo mês do ano anterior numa consulta só.
+      // ==============================================================
+      const cuponsPorLoja = {}
+      const cuponsAntPorLoja = {}
+      const ck = rodar(
+        'SELECT CODPARC, ' +
+          " SUM(CASE WHEN TO_CHAR(DTTKT,'MM')='" +
+          mm +
+          "' AND TO_CHAR(DTTKT,'YYYY')='" +
+          ano +
+          "' THEN NVL(QTDTICKET,0) ELSE 0 END) C_ATUAL, " +
+          " SUM(CASE WHEN TO_CHAR(DTTKT,'MM')='" +
+          mm +
+          "' AND TO_CHAR(DTTKT,'YYYY')='" +
+          (ano - 1) +
+          "' THEN NVL(QTDTICKET,0) ELSE 0 END) C_ANT " +
+          'FROM SANKHYA.AD_TKTMEDLOJA ' +
+          "WHERE TO_CHAR(DTTKT,'YYYY') IN ('" +
+          ano +
+          "','" +
+          (ano - 1) +
+          "') " +
+          'GROUP BY CODPARC',
+      )
+      for (const r of ck.rows || []) {
+        cuponsPorLoja[String(n(v(r, 0)))] = n(v(r, 1)) || 0
+        cuponsAntPorLoja[String(n(v(r, 0)))] = n(v(r, 2)) || 0
+      }
       const anteriorPorLoja = {}
       const qtdAnteriorPorLoja = {}
       for (const r of hvAA.rows || []) {
@@ -899,6 +930,8 @@ routerAdd(
         varejo[i].anterior = Number(anteriorPorLoja[String(varejo[i].codparc)] || 0)
         varejo[i].qtd_anterior = Number(qtdAnteriorPorLoja[String(varejo[i].codparc)] || 0)
         varejo[i].lojas = 1
+        varejo[i].cupons = Number(cuponsPorLoja[String(varejo[i].codparc)] || 0)
+        varejo[i].cupons_anterior = Number(cuponsAntPorLoja[String(varejo[i].codparc)] || 0)
       }
       // distribuição: ano anterior por parceiro (item 1c: % A.A. em empresa
       // e AD_SELECIONADO)
