@@ -726,8 +726,18 @@ routerAdd(
           'GROUP BY C.CODEMP, P.CODPARC',
       )
       const anteriorPorParceiro = {}
+      // 20/11/2026 — ANO ANTERIOR POR EMPRESA, calculado DIRETO da query.
+      //
+      // Somar `anterior` percorrendo os itens de `distrib` (que é o mês
+      // CORRENTE) perde os clientes que compraram em 2025 e não compraram em
+      // 2026: a Empresa 10 aparecia com R$ 101,4M de ano anterior em vez de
+      // R$ 121,4M (ERP). Aqui totalizo por CODEMP sem depender do mês atual.
+      const anteriorPorEmpresa = {}
       for (const r of hdAA.rows || []) {
-        anteriorPorParceiro[String(n(v(r, 0))) + '|' + String(n(v(r, 1)))] = n(v(r, 2)) || 0
+        const kEmp = String(n(v(r, 0)))
+        anteriorPorParceiro[kEmp + '|' + String(n(v(r, 1)))] = n(v(r, 2)) || 0
+        anteriorPorEmpresa['Empresa ' + kEmp] =
+          (anteriorPorEmpresa['Empresa ' + kEmp] || 0) + (n(v(r, 2)) || 0)
       }
       for (let i = 0; i < distrib.length; i++) {
         distrib[i].realizado = Number(distrib[i].valor || 0)
@@ -741,7 +751,16 @@ routerAdd(
         varejo: varejo,
         distribuicao: distrib,
         varejo_bandeiras: agrega(varejo, 'bandeira', 'bandeira'),
-        distrib_empresas: agrega(distrib, 'rede', 'empresa'),
+        // nível empresa: o ANTERIOR vem do total por CODEMP (não da soma dos
+        // clientes do mês corrente), senão perde quem não comprou em 2026.
+        distrib_empresas: agrega(distrib, 'rede', 'empresa').map(function (e) {
+          const ant = anteriorPorEmpresa[e.nome]
+          if (ant !== undefined) {
+            e.anterior = Number(ant.toFixed(2))
+            e.variacao_aa = ant > 0 ? Number((((e.realizado - ant) / ant) * 100).toFixed(2)) : null
+          }
+          return e
+        }),
       }
       if (hv.erro) falhas.push('hierarquia_varejo: ' + hv.erro)
       if (hd.erro) falhas.push('hierarquia_distribuicao: ' + hd.erro)
