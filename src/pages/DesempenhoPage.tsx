@@ -566,8 +566,10 @@ export default function DesempenhoPage() {
         f.ano +
         '&mes=' +
         f.mes +
+        // quando o modal é o de Qtde/Kg, drillCanais é null e a URL saía com
+        // `metrica=null`, devolvendo canais vazios (tabela só com cabeçalho).
         '&metrica=' +
-        drillCanais +
+        (drillCanais || 'faturamento') +
         qsFiltro,
       { method: 'GET' },
     )
