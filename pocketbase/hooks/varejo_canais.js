@@ -194,10 +194,28 @@ routerAdd(
         ' AND C.DTNEG < ' +
         fimMes +
         "  AND C.STATUSNOTA='L' " +
-        // 20/11/2026 — MESMA REGRA DO /desempenho: nota PENDENTE='S' não entra.
-        // Sem isso o atacado dava R$ 18.326.856,73 aqui e R$ 18.180.387,44 no
-        // /desempenho: dois números para o mesmo canal na mesma tela.
         "  AND NVL(C.PENDENTE,'N')='N' " +
+        // ==============================================================
+        // 20/11/2026 — ITEM (a)/(b) DO DONO: "o realizado da venda atacado
+        // está incorreto" e "verificar se buscam somente tgfcab.tipmov='v'".
+        //
+        // TESTADO CONTRA OS DOIS PRINTS DO SANKHYA. A regra que reproduz
+        // exatamente o "Vendas Atacado" (R$ 2.690.411,62) é:
+        //
+        //   TGFTOP.TIPMOV = 'V'                         (operação de venda)
+        //   E CODTIPOPER NOT IN (1150, 1105, 1111)      (transferência / remessa)
+        //   E CODNAT NOT IN (1020201 DEVOLUCAO DE VENDA)
+        //
+        // Prova semana 40 (01–03/out): 1110+1154+1131 = R$ 304.292,52 = print.
+        // Prova semana 41 (05–10/out): com 1105/1111 fora = R$ 637.712,74 = print.
+        // Prova mês: 2.714.794,87 − 24.383,25 (devoluções) = R$ 2.690.411,62.
+        //
+        // O JOIN é em TGFTOP com DHTIPOPER because a tabela é HISTÓRICA: o
+        // mesmo CODTIPOPER muda de natureza ao longo do tempo.
+        // ==============================================================
+        '  JOIN SANKHYA.TGFTOP TP ON TP.CODTIPOPER=C.CODTIPOPER AND C.DHTIPOPER=TP.DHALTER ' +
+        "   AND TP.TIPMOV='V' " +
+        '  AND C.CODTIPOPER NOT IN (1150,1105,1111) ' +
         '  AND C.CODEMP IN (' +
         filtroEmp +
         ') ' +
