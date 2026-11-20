@@ -420,17 +420,6 @@ routerAdd(
     )
 
     // --- ATACADO ---
-    // realizado do atacado = VENDAS − DEVOLUÇÕES (o print não soma a devolução)
-    const devAt = rodar(
-      'SELECT NVL(SUM(C.VLRNOTA),0) VLR FROM SANKHYA.TGFCAB C ' +
-        'WHERE C.DTNEG >= ' +
-        iniMes +
-        ' AND C.DTNEG < ' +
-        fimMes +
-        "  AND C.STATUSNOTA='L' AND NVL(C.PENDENTE,'N')='N' " +
-        '  AND C.CODEMP=1 AND C.CODNAT=1020201',
-    )
-    const devAtV = n(v(primeiraLinha(devAt), 0)) || 0
     const at = rodar(sqlEmpresas('1', '') + FILTRO_VENDA)
     const atAA = rodar(sqlEmpresasAA('1', '') + FILTRO_VENDA)
     // --- DISTRIBUIÇÃO (exceto Carone e Coutinho) ---
@@ -461,6 +450,18 @@ routerAdd(
       const rows = (res && res.rows) || []
       return rows.length ? rows[0] : null
     }
+    // realizado do atacado = VENDAS − DEVOLUÇÕES (o print não soma a devolução).
+    // Declarado AQUI porque usa `primeiraLinha`, que só existe acima.
+    const devAtR = rodar(
+      'SELECT NVL(SUM(C.VLRNOTA),0) VLR FROM SANKHYA.TGFCAB C ' +
+        'WHERE C.DTNEG >= ' +
+        iniMes +
+        ' AND C.DTNEG < ' +
+        fimMes +
+        "  AND C.STATUSNOTA='L' AND NVL(C.PENDENTE,'N')='N' " +
+        '  AND C.CODEMP=1 AND C.CODNAT=1020201',
+    )
+    const devAtV = n(v(primeiraLinha(devAtR), 0)) || 0
     const metaAtacado = n(v(primeiraLinha(metaAtacadoR), 0)) || 0
     const metaVarejo = n(v(primeiraLinha(metaVarejoR), 0)) || 0
     const mk = function (nome, cur, aa, cmvCur, cmvAA, meta) {
