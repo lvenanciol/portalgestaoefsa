@@ -528,9 +528,16 @@ routerAdd(
           // item 1b: os níveis têm de respeitar o MESMO recorte do card.
           // Aqui o alias é P (não PAR) — usar filtroVarejo daria ORA-00904.
           filtroVarejoP +
+          // ==========================================================
+          // 20/11/2026 — ITEM 1d: a bandeira "Atacado Vem" NÃO aparecia.
+          // O CASE jogava tudo que não era -ST/-EB em 'Carone', inclusive as
+          // 9 lojas "-ATV -" (conferido no ERP: Carone 11, Atacado Vem 9,
+          // Extrabom 46, Sempre Tem 11 = 77 lojas).
+          // ==========================================================
           "GROUP BY CASE WHEN PLV.CODCENCUS >= 10106000 THEN 'Carone' ELSE 'Coutinho' END, " +
           " CASE WHEN P.NOMEPARC LIKE '%-ST -%' THEN 'Sempre Tem' " +
           "      WHEN P.NOMEPARC LIKE '%-EB -%' THEN 'Extrabom' " +
+          "      WHEN P.NOMEPARC LIKE '%-ATV -%' THEN 'Atacado Vem' " +
           "      ELSE 'Carone' END, PLV.CODPARC, P.NOMEPARC",
       )
       // meta por loja (para cada linha e para agregar por bandeira)
