@@ -531,6 +531,8 @@ export default function DesempenhoPage() {
   const [erroComposicao, setErroComposicao] = useState<string>('')
 
   const [drillCanais, setDrillCanais] = useState<'faturamento' | 'cmv' | null>(null)
+  // item 2: modal do card Qtde/Kg (hooks SEMPRE no topo, nunca condicionais)
+  const [drillQtde, setDrillQtde] = useState(false)
   const [dadosCanais, setDadosCanais] = useState<any | null>(null)
   const [carregandoCanais, setCarregandoCanais] = useState(false)
   // cache em memória por período+métrica (item 1a: reabrir é instantâneo)
@@ -1828,7 +1830,6 @@ export default function DesempenhoPage() {
   // Cada nível só abre ao clique no anterior (acordeão), e cada linha mostra
   // as três colunas do seu nível com os totais somados dos filhos.
   // ==========================================================================
-  const [drillQtde, setDrillQtde] = useState(false)
   const modalQtde = drillQtde ? (
     <div
       className="fixed inset-0 z-[60] bg-black/40 flex items-center justify-center p-4"
