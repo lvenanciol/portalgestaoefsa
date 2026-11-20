@@ -277,7 +277,8 @@ routerAdd(
     // item 1b: a chave do cache precisa carregar o RECORTE — sem isso um
     // filtro por Carone receberia o cache consolidado de todas as redes.
     const chaveCache =
-      'canais_v5_' +
+      // v6: meta do atacado (METALOJA) e escopo da distribuição mudaram
+      'canais_v6_' +
       metrica +
       '_' +
       ano +
@@ -364,8 +365,20 @@ routerAdd(
     // extração da linha acontece depois de `primeiraLinha` ser declarada —
     // usar a função antes da declaração (hoisting de const) derrubava a rota
     // com HTTP 400.
+    // ==================================================================
+    // 20/11/2026 — ITEM 1a: META DO ATACADO NA COLUNA ERRADA.
+    //
+    // O print "Vendas Atacado" do Sankhya mostra R$ 2.005.473 em out/2026 —
+    // esse é exatamente o valor de METALOJAOUT. Eu lia METAVENDOUT, que é a
+    // meta INDIVIDUAL do vendedor (6 vendedores ⇒ soma 3.108.483,15).
+    //
+    // METALOJA* = meta única da EMPRESA no mês (repetida em cada linha de
+    //             vendedor) → MAX, nunca SUM.
+    // METAVENDA* = meta por vendedor → é o que faria sentido se o card fosse
+    //             por vendedor, mas o card é do CANAL.
+    // ==================================================================
     const metaAtacadoR = rodar(
-      'SELECT NVL(SUM(METAVEND' +
+      'SELECT NVL(MAX(METALOJA' +
         colMes +
         '),0) VLR FROM SANKHYA.AD_ITEMETASATACADO WHERE ANO = ' +
         ano,
@@ -379,8 +392,13 @@ routerAdd(
     const at = rodar(sqlEmpresas('1', ''))
     const atAA = rodar(sqlEmpresasAA('1', ''))
     // --- DISTRIBUIÇÃO (exceto Carone e Coutinho) ---
-    const di = rodar(sqlEmpresas('4,10', REDES_FORA))
-    const diAA = rodar(sqlEmpresasAA('4,10', REDES_FORA))
+    // 20/11/2026 — ITEM 1c: ESCOPO DEFINIDO PELO DONO — "todas as empresas,
+    // exceto 1 e 20, exceto redes Carone e Extrabom (Coutinho)".
+    // Antes eu limitava a (4,10) e faltavam as empresas 11 (R$ 18,7M),
+    // 5 (R$ 11,8M), 12, 3, 8, 2 e 7. Medido out/2026 com o escopo correto:
+    // R$ 174.146.603,87 em 1.046 clientes (contra R$ 139,9M antes).
+    const di = rodar(sqlEmpresas('2,3,4,5,7,8,10,11,12', REDES_FORA))
+    const diAA = rodar(sqlEmpresasAA('2,3,4,5,7,8,10,11,12', REDES_FORA))
     // --- VAREJO ---
     const va = rodar(sqlVarejo(iniMes, fimMes))
     const vaAA = rodar(sqlVarejo(iniAA, fimAA))
@@ -624,7 +642,9 @@ routerAdd(
           iniMes +
           ' AND C.DTNEG < ' +
           fimMes +
-          "  AND C.STATUSNOTA='L' AND C.CODEMP IN (4,10) " +
+          "  AND C.STATUSNOTA='L' " +
+          // mesmo escopo do canal: todas as empresas exceto 1 e 20
+          '  AND C.CODEMP NOT IN (1,20) ' +
           '  AND NVL(P.AD_SELECIONADO,0) NOT IN (1,2) ' +
           'GROUP BY C.CODEMP, P.CODPARC, P.NOMEPARC',
       )
@@ -727,7 +747,8 @@ routerAdd(
           '/' +
           (mes === 12 ? ano : ano - 1) +
           "','DD/MM/YYYY')" +
-          "  AND C.STATUSNOTA='L' AND NVL(C.PENDENTE,'N')='N' AND C.CODEMP IN (4,10) " +
+          "  AND C.STATUSNOTA='L' AND NVL(C.PENDENTE,'N')='N' " +
+          '  AND C.CODEMP NOT IN (1,20) ' +
           '  AND NVL(P.AD_SELECIONADO,0) NOT IN (1,2) ' +
           // 20/11/2026 — TEM DE AGRUPAR POR CODEMP TAMBÉM.
           // Um mesmo CODPARC negocia com a empresa 4 E com a 10. Somando só
