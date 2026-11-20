@@ -88,7 +88,10 @@ routerAdd(
         // 19/11/2026 — SUBIU PARA 8: ticket passou a dividir o VALOR DO CUPOM
         // (AD_TKTMEDLOJA) pelos cupons da mesma tabela. Sem subir a chave, o
         // cache serviria o ticket de R$ 76,11 depois do deploy.
-        if (p && p.schema_v === 8 && idade >= 0 && idade < TTL_STALE) {
+        // 20/11/2026 — schema_v 9: os KPIs de Atacado e Distribuição estavam
+        // servindo o número do VAREJO. Sem subir a versão, o cache antigo
+        // (até 7 dias) continuaria entregando o valor errado.
+        if (p && p.schema_v === 9 && idade >= 0 && idade < TTL_STALE) {
           return e.json(
             200,
             Object.assign({}, p, {
@@ -1035,7 +1038,7 @@ routerAdd(
     }
 
     const out = {
-      schema_v: 8,
+      schema_v: 9,
       ok: true,
       aba: aba,
       periodo: 'Mês ' + mm + '/' + ano,
@@ -1064,19 +1067,55 @@ routerAdd(
         //   Coutinho (Extrabom): R$ 32.579.193 / 3.324.909 un  vs BI 32.573.219
         //   Carone:              R$ 27.007.758 / 2.584.054 un
         // ------------------------------------------------------------------
-        faturamento: plvVenda !== null ? plvVenda : resumoVenda !== null ? resumoVenda : fat,
+        // ==============================================================
+        // 20/11/2026 — ITEM 1a DO DONO: "ao filtrar canal = atacado em
+        // out/26 o sistema não filtra corretamente".
+        //
+        // ACHADO: `plvVenda` é o faturamento do VAREJO (AD_VENDASPLV) e era
+        // calculado SEM olhar a aba. Como ele nunca é null, o `||` sempre o
+        // escolhia — então as abas Atacado e Distribuição exibiam o número do
+        // VAREJO (R$ 59,55 Mi em vez de R$ 18,33 Mi).
+        //
+        // Agora cada aba usa a SUA fonte:
+        //   varejo       -> AD_VENDASPLV (base do BI)
+        //   atacado      -> TGFCAB empresa 1, sem Carone/Coutinho
+        //   distribuicao -> TGFCAB empresas 4 e 10, sem Carone/Coutinho
+        // ==============================================================
+        faturamento:
+          aba === 'varejo'
+            ? plvVenda !== null
+              ? plvVenda
+              : resumoVenda !== null
+                ? resumoVenda
+                : fat
+            : fat,
         faturamento_resumo_lojas: resumoVenda,
         faturamento_tgfcab: fat,
         cmv_resumo_pct: resumoCmvPct,
         cmv_resumo_aa: resumoCmvPctAnt,
-        quantidade_kg: plvQtd !== null ? plvQtd : qtd,
-        preco_medio: plvVenda && plvQtd ? Number((plvVenda / plvQtd).toFixed(2)) : preco,
+        quantidade_kg: aba === 'varejo' ? (plvQtd !== null ? plvQtd : qtd) : qtd,
+        preco_medio:
+          aba === 'varejo'
+            ? plvVenda && plvQtd
+              ? Number((plvVenda / plvQtd).toFixed(2))
+              : preco
+            : fat && qtd
+              ? Number((fat / qtd).toFixed(2))
+              : null,
         // Cupom: só Carone tem fonte. Coutinho fica null -> tela mostra "—"
-        cupons: plvCupons,
-        cupons_fonte: cupomFonte,
-        cupons_obs: cupomObs,
+        // 20/11/2026 — mesma correção do faturamento: cupons/ticket do varejo
+        // não valem para Atacado e Distribuição. Nessas abas o cupom não tem
+        // fonte (AD_TKTMEDLOJA é por loja), então mostram "—" em vez de herdar
+        // o número do varejo.
+        cupons: aba === 'varejo' ? plvCupons : null,
+        cupons_fonte:
+          aba === 'varejo' ? cupomFonte : 'Sem fonte para este canal (AD_TKTMEDLOJA é por loja)',
+        cupons_obs: aba === 'varejo' ? cupomObs : 'Cupom/ticket só existem por loja no Sankhya.',
         // Ticket = Venda ÷ Cupom (confirmado nos 4 meses de Excel do BI)
-        ticket_medio: plvVenda && plvCupons ? Number((plvVenda / plvCupons).toFixed(2)) : null,
+        ticket_medio:
+          aba === 'varejo' && plvVenda && plvCupons
+            ? Number((plvVenda / plvCupons).toFixed(2))
+            : null,
         cmv_pct: cmvPct,
         quebra_pct: quebraPct,
         quebra_geral_pct: quebraGeralPct,
