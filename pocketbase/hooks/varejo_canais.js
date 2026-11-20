@@ -228,8 +228,13 @@ routerAdd(
       ' AND EXISTS (SELECT 1 FROM SANKHYA.TGFTOP TP ' +
       '  WHERE TP.CODTIPOPER=C.CODTIPOPER AND C.DHTIPOPER=TP.DHALTER ' +
       "    AND TP.TIPMOV='V') " +
-      ' AND C.CODTIPOPER NOT IN (1150,1105,1111) ' +
-      ' AND NVL(C.CODNAT,0) <> 1020201 '
+      ' AND C.CODTIPOPER NOT IN (1150,1105,1111) '
+    // DEVOLUÇÕES: a natureza 1020201 ("DEVOLUÇÃO DE VENDA") não tem
+    // CODTIPOPER de venda, então NÃO entra no filtro acima — ela é subtraída.
+    // É o último centavo que separa 2.929.854,41 de 2.690.411,62 (o print).
+    const FILTRO_DEVOLUCAO =
+      ' AND EXISTS (SELECT 1 FROM SANKHYA.TGFNAT NT ' +
+      '  WHERE NT.CODNAT=C.CODNAT AND NT.CODNAT=1020201) '
     const sqlEmpresasAA = function (filtroEmp, filtroRedes) {
       return (
         'SELECT NVL(SUM(' +
@@ -415,6 +420,17 @@ routerAdd(
     )
 
     // --- ATACADO ---
+    // realizado do atacado = VENDAS − DEVOLUÇÕES (o print não soma a devolução)
+    const devAt = rodar(
+      'SELECT NVL(SUM(C.VLRNOTA),0) VLR FROM SANKHYA.TGFCAB C ' +
+        'WHERE C.DTNEG >= ' +
+        iniMes +
+        ' AND C.DTNEG < ' +
+        fimMes +
+        "  AND C.STATUSNOTA='L' AND NVL(C.PENDENTE,'N')='N' " +
+        '  AND C.CODEMP=1 AND C.CODNAT=1020201',
+    )
+    const devAtV = n(v(primeiraLinha(devAt), 0)) || 0
     const at = rodar(sqlEmpresas('1', '') + FILTRO_VENDA)
     const atAA = rodar(sqlEmpresasAA('1', '') + FILTRO_VENDA)
     // --- DISTRIBUIÇÃO (exceto Carone e Coutinho) ---
@@ -448,8 +464,11 @@ routerAdd(
     const metaAtacado = n(v(primeiraLinha(metaAtacadoR), 0)) || 0
     const metaVarejo = n(v(primeiraLinha(metaVarejoR), 0)) || 0
     const mk = function (nome, cur, aa, cmvCur, cmvAA, meta) {
-      const realizado =
+      let realizado =
         cmvCur !== undefined && cmvCur !== null ? cmvCur : n(v(primeiraLinha(cur), 0)) || 0
+      // 20/11/2026 — atacado: desconta devoluções de venda (CODNAT 1020201).
+      // Sem isso dava 2.929.854,41; o print do Sankhya mostra 2.690.411,62.
+      if (nome === 'Atacado') realizado = realizado - devAtV
       const anterior =
         cmvAA !== undefined && cmvAA !== null ? cmvAA : n(v(primeiraLinha(aa), 0)) || 0
       const temMeta = meta !== null && meta !== undefined && meta > 0
