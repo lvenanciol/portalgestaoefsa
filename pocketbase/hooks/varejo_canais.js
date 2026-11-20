@@ -804,6 +804,7 @@ routerAdd(
               temMeta: false,
               qtd: 0,
               qtd_anterior: 0,
+              itens: 0,
             }
           }
           mapa[k].realizado += Number(it.realizado || it.valor || 0)
@@ -816,7 +817,7 @@ routerAdd(
             mapa[k].meta += mv
             mapa[k].temMeta = true
           }
-          mapa[k].qtd += 1
+          mapa[k].itens += 1
         }
         const arr = []
         for (const k in mapa) {
@@ -841,7 +842,7 @@ routerAdd(
             meta: g.temMeta ? Number(g.meta.toFixed(2)) : null,
             perc_meta:
               g.temMeta && g.meta > 0 ? Number(((g.realizado / g.meta) * 100).toFixed(2)) : null,
-            itens: g.qtd,
+            itens: g.itens,
           })
         }
         arr.sort(function (a, b) {
