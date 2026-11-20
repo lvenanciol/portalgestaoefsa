@@ -228,13 +228,13 @@ routerAdd(
       ' AND EXISTS (SELECT 1 FROM SANKHYA.TGFTOP TP ' +
       '  WHERE TP.CODTIPOPER=C.CODTIPOPER AND C.DHTIPOPER=TP.DHALTER ' +
       "    AND TP.TIPMOV='V') " +
-      ' AND C.CODTIPOPER NOT IN (1150,1105,1111) '
-    // DEVOLUÇÕES: a natureza 1020201 ("DEVOLUÇÃO DE VENDA") não tem
-    // CODTIPOPER de venda, então NÃO entra no filtro acima — ela é subtraída.
-    // É o último centavo que separa 2.929.854,41 de 2.690.411,62 (o print).
-    const FILTRO_DEVOLUCAO =
-      ' AND EXISTS (SELECT 1 FROM SANKHYA.TGFNAT NT ' +
-      '  WHERE NT.CODNAT=C.CODNAT AND NT.CODNAT=1020201) '
+      ' AND C.CODTIPOPER NOT IN (1150,1105,1111) ' +
+      // 20/11/2026 — ÚLTIMO CENTAVO DO PRINT.
+      // Sobravam R$ 215.059,54 = exatamente a natureza 4020101
+      // ("TRANSF. DE MERCADORIA - SAÍDA", CODTIPOPER 1450). Ela não é venda
+      // e entrava porque o TIPMOV dela é 'V'. O print do Sankhya não soma.
+      ' AND NVL(C.CODNAT,0) NOT IN (1020201,4020101) '
+    const FILTRO_DEVOLUCAO = ''
     const sqlEmpresasAA = function (filtroEmp, filtroRedes) {
       return (
         'SELECT NVL(SUM(' +
