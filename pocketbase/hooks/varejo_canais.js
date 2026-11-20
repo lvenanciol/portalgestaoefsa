@@ -277,7 +277,7 @@ routerAdd(
     // item 1b: a chave do cache precisa carregar o RECORTE — sem isso um
     // filtro por Carone receberia o cache consolidado de todas as redes.
     const chaveCache =
-      'canais_v4_' +
+      'canais_v5_' +
       metrica +
       '_' +
       ano +

@@ -106,7 +106,10 @@ routerAdd(
     // mês fechado. 6 h de validade, forçável com ?forcar=1.
     // ==================================================================
     const chaveGradeCache = !lojaFiltro
-      ? 'quebra_grade_v1_' + ano + '_' + String(mes).padStart(2, '0')
+      ? // 20/11/2026 — v2: a % de quebra por loja mudou de fórmula (dava
+        // -600% em 76 de 77 lojas). Sem subir a chave, o cache v1 continuaria
+        // servindo o número errado por até 7 dias.
+        'quebra_grade_v2_' + ano + '_' + String(mes).padStart(2, '0')
       : ''
     if (chaveGradeCache && String(q.forcar || '') !== '1') {
       try {
