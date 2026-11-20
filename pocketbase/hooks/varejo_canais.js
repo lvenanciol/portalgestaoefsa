@@ -515,6 +515,10 @@ routerAdd(
         "SELECT CASE WHEN PLV.CODCENCUS >= 10106000 THEN 'Carone' ELSE 'Coutinho' END REDE, " +
           " CASE WHEN P.NOMEPARC LIKE '%-ST -%' THEN 'Sempre Tem' " +
           "      WHEN P.NOMEPARC LIKE '%-EB -%' THEN 'Extrabom' " +
+          // 20/11/2026 — ITEM 1d: as 9 lojas "-ATV -" (Atacado Vem) caíam no
+          // ELSE 'Carone' e a bandeira nunca aparecia. Medido no ERP: Carone 11,
+          // Atacado Vem 8, Extrabom 46, Sempre Tem 11.
+          "      WHEN P.NOMEPARC LIKE '%-ATV -%' THEN 'Atacado Vem' " +
           "      ELSE 'Carone' END BANDEIRA, " +
           ' PLV.CODPARC, P.NOMEPARC, ROUND(SUM(PLV.VLRTOT),2) VLR ' +
           'FROM SANKHYA.AD_VENDASPLV PLV ' +
