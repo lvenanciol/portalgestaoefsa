@@ -830,8 +830,9 @@ routerAdd(
           rede: v(r, 2) || 'Rede ' + String(v(r, 0)),
           bandeira: v(r, 2) || 'Rede ' + String(v(r, 0)),
           codparc: n(v(r, 1)),
-          loja: v(r, 3) || String(v(r, 1)),
-          valor: n(v(r, 4)) || 0,
+          // SELECT: [0]=REDE [1]=CODPARC [2]=NOMEPARC [3]=VLR
+          loja: v(r, 2) || String(v(r, 1)),
+          valor: n(v(r, 3)) || 0,
         })
       }
       // ================================================================
@@ -1003,6 +1004,7 @@ routerAdd(
       }
       for (let i = 0; i < distrib.length; i++) {
         distrib[i].realizado = Number(distrib[i].valor || 0)
+        distrib[i].lojas = 1
         distrib[i].meta = null // não existe meta para distribuição no Sankhya
         distrib[i].anterior = Number(
           anteriorPorParceiro[String(distrib[i].emp) + '|' + String(distrib[i].codparc)] || 0,
