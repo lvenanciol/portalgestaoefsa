@@ -2146,13 +2146,18 @@ export default function DesempenhoPage() {
                       // 20/11/2026 — contar SÓ em `itensCarregados` deixava o
                       // nível CANAL com "—" mesmo com o detalhe já carregado
                       // (o payload chega em `itensPorLoja`). Soma os dois.
+                      // a grade SEMPRE traz `itens` por loja; o detalhe por
+                      // produto só existe depois de abrir a loja. Sem o dado da
+                      // grade o nível Canal ficava em "—".
                       (c, l) =>
                         c +
-                        (
+                        ((
                           itensCarregados[String(l.codparc)] ||
                           itensPorLoja[String(l.codparc)] ||
                           []
-                        ).length,
+                        ).length ||
+                          Number(l.itens) ||
+                          0),
                       0,
                     ),
                   0,

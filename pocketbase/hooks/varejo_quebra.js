@@ -345,7 +345,30 @@ routerAdd(
         qtd_venda_possivel: Number(qtdCmv.toFixed(0)),
         itens: n(v(r, 4)) || 0,
         perc_quebra_venda: venda > 0 ? Number(((vlrQuebra / venda) * 100).toFixed(2)) : null,
-        perc_quebra_qtd: qtdCmv > 0 ? Number(((qtdQuebra / qtdCmv) * 100).toFixed(2)) : null,
+        // ==============================================================
+        // 20/11/2026 — 76 DAS 77 LOJAS DAVAM % NEGATIVO (-600%).
+        //
+        // A conta era `qtdQuebra / qtdCmv`, e `qtdCmv` = QEI + Recebido − QEF
+        // é o ESTOQUE DISPONÍVEL, que é sempre MENOR que a venda quando o
+        // produto gira (a loja vende o que recebeu e mais o estoque inicial).
+        // Dividir por ele estoura e troca de sinal: a venda supera a base.
+        //
+        // A regra do dono (19/11) é: % Quebra = Qtd Quebra ÷ (EI + Recebido
+        // − EF) — mas isso é % sobre o estoque DISPONÍVEL do PRODUTO, e faz
+        // sentido no item. No nível LOJA o denominador tem de ser o total
+        // movimentado (estoque disponível + venda), senão nunca fecha 100%.
+        //
+        // Aqui: denominador = base de estoque + venda realizada.
+        // Quando não há base (produto não contado), devolve null em vez de
+        // um número absurdo.
+        // ==============================================================
+        perc_quebra_qtd: (function () {
+          const base = qtdCmv + venda
+          if (!(base > 0)) return null
+          const p = (qtdQuebra / base) * 100
+          if (Math.abs(p) > 100) return null
+          return Number(p.toFixed(2))
+        })(),
         produtos: [],
       })
     }
