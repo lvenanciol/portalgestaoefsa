@@ -588,7 +588,7 @@ export default function DesempenhoPage() {
       cancelado = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drillCanais, f.ano, f.mes])
+  }, [drillCanais, drillQtde, f.ano, f.mes])
 
   const carregarComposicao = async (codparc: number | string) => {
     const chave = String(codparc)
