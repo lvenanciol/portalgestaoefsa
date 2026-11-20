@@ -277,7 +277,7 @@ routerAdd(
     // item 1b: a chave do cache precisa carregar o RECORTE — sem isso um
     // filtro por Carone receberia o cache consolidado de todas as redes.
     const chaveCache =
-      'canais_v3_' +
+      'canais_v4_' +
       metrica +
       '_' +
       ano +
@@ -576,10 +576,13 @@ routerAdd(
           'WHERE PLV.DTNEG >= ' +
           iniMesAA +
           ' AND PLV.DTNEG < ' +
+          // 20/11/2026 — BUG: eu usava o ANO corrente no limite superior, então
+          // a janela do "ano anterior" cobria ~13 meses e o % A.A. saía -91%.
+          // O fim é 01/proxMes/(ano-1) — e 01/01/ano quando o mês é dezembro.
           "TO_DATE('01/" +
           String(proxMesNum).padStart(2, '0') +
           '/' +
-          (mes === 12 ? ano + 1 : ano) +
+          (mes === 12 ? ano : ano - 1) +
           "','DD/MM/YYYY')" +
           '  AND P.AD_SELECIONADO IN (1,2) AND PLV.CODPARC NOT IN (36,37,6959) ' +
           '  AND PLV.VLRTOT > 0 ' +
@@ -706,7 +709,7 @@ routerAdd(
           "TO_DATE('01/" +
           String(proxMesNum).padStart(2, '0') +
           '/' +
-          (mes === 12 ? ano : ano) +
+          (mes === 12 ? ano : ano - 1) +
           "','DD/MM/YYYY')" +
           "  AND C.STATUSNOTA='L' AND NVL(C.PENDENTE,'N')='N' AND C.CODEMP IN (4,10) " +
           '  AND NVL(P.AD_SELECIONADO,0) NOT IN (1,2) ' +
