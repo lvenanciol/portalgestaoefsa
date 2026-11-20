@@ -2143,7 +2143,16 @@ export default function DesempenhoPage() {
                   (b, bd) =>
                     b +
                     bd.lojas.reduce(
-                      (c, l) => c + (itensCarregados[String(l.codparc)] || []).length,
+                      // 20/11/2026 — contar SÓ em `itensCarregados` deixava o
+                      // nível CANAL com "—" mesmo com o detalhe já carregado
+                      // (o payload chega em `itensPorLoja`). Soma os dois.
+                      (c, l) =>
+                        c +
+                        (
+                          itensCarregados[String(l.codparc)] ||
+                          itensPorLoja[String(l.codparc)] ||
+                          []
+                        ).length,
                       0,
                     ),
                   0,
@@ -2157,7 +2166,8 @@ export default function DesempenhoPage() {
                   (b, bd) =>
                     b +
                     bd.lojas.reduce((c, l) => {
-                      const det = itensCarregados[String(l.codparc)] || []
+                      const det =
+                        itensCarregados[String(l.codparc)] || itensPorLoja[String(l.codparc)] || []
                       const v =
                         det.length > 0
                           ? det.reduce((d2, x: any) => d2 + (Number(x.valor) || 0), 0)
