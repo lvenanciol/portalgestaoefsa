@@ -194,6 +194,10 @@ routerAdd(
         ' AND C.DTNEG < ' +
         fimMes +
         "  AND C.STATUSNOTA='L' " +
+        // 20/11/2026 — MESMA REGRA DO /desempenho: nota PENDENTE='S' não entra.
+        // Sem isso o atacado dava R$ 18.326.856,73 aqui e R$ 18.180.387,44 no
+        // /desempenho: dois números para o mesmo canal na mesma tela.
+        "  AND NVL(C.PENDENTE,'N')='N' " +
         '  AND C.CODEMP IN (' +
         filtroEmp +
         ') ' +
@@ -273,7 +277,7 @@ routerAdd(
     // item 1b: a chave do cache precisa carregar o RECORTE — sem isso um
     // filtro por Carone receberia o cache consolidado de todas as redes.
     const chaveCache =
-      'canais_v2_' +
+      'canais_v3_' +
       metrica +
       '_' +
       ano +
