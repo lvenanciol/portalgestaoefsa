@@ -477,6 +477,11 @@ routerAdd(
         canal: nome,
         meta: temMeta ? Number(meta.toFixed(2)) : null,
         realizado: Number(realizado.toFixed(2)),
+        // item 2 — card Qtde/Kg no nível CANAL
+        qtd: (function () {
+          const rr = primeiraLinha(cur)
+          return rr ? Number((n(v(rr, 1)) || 0).toFixed(3)) : 0
+        })(),
         anterior: Number(anterior.toFixed(2)),
         variacao_aa:
           anterior > 0 ? Number((((realizado - anterior) / anterior) * 100).toFixed(2)) : null,
@@ -584,7 +589,12 @@ routerAdd(
           // Atacado Vem 8, Extrabom 46, Sempre Tem 11.
           "      WHEN P.NOMEPARC LIKE '%-ATV -%' THEN 'Atacado Vem' " +
           "      ELSE 'Carone' END BANDEIRA, " +
-          ' PLV.CODPARC, P.NOMEPARC, ROUND(SUM(PLV.VLRTOT),2) VLR ' +
+          // 20/11/2026 — ITEM 2 (card "qtde/kg"): o nível precisa da
+          // QUANTIDADE, não só do valor. QTDNEG é a quantidade vendida e
+          // AD_VENDASPLV também tem o mês do ano anterior na mesma linha, mas
+          // o ano anterior vem em consulta separada (hvAA).
+          ' PLV.CODPARC, P.NOMEPARC, ROUND(SUM(PLV.VLRTOT),2) VLR, ' +
+          ' ROUND(SUM(PLV.QTDNEG),3) QTD ' +
           'FROM SANKHYA.AD_VENDASPLV PLV ' +
           'JOIN SANKHYA.TGFPAR P ON P.CODPARC=PLV.CODPARC ' +
           'WHERE PLV.DTNEG >= ' +
@@ -645,7 +655,8 @@ routerAdd(
         (mes === 12 ? ano : ano) +
         "','DD/MM/YYYY')"
       const hvAA = rodar(
-        'SELECT PLV.CODPARC, ROUND(SUM(PLV.VLRTOT),2) VLR ' +
+        'SELECT PLV.CODPARC, ROUND(SUM(PLV.VLRTOT),2) VLR, ' +
+          ' ROUND(SUM(PLV.QTDNEG),3) QTD ' +
           'FROM SANKHYA.AD_VENDASPLV PLV ' +
           'JOIN SANKHYA.TGFPAR P ON P.CODPARC=PLV.CODPARC ' +
           'WHERE PLV.DTNEG >= ' +
@@ -665,8 +676,10 @@ routerAdd(
           'GROUP BY PLV.CODPARC',
       )
       const anteriorPorLoja = {}
+      const qtdAnteriorPorLoja = {}
       for (const r of hvAA.rows || []) {
         anteriorPorLoja[String(n(v(r, 0)))] = n(v(r, 1)) || 0
+        qtdAnteriorPorLoja[String(n(v(r, 0)))] = n(v(r, 2)) || 0
       }
       void fimMesAA
       void fimMesAAok
@@ -678,6 +691,7 @@ routerAdd(
           codparc: n(v(r, 2)),
           loja: v(r, 3) || String(v(r, 2)),
           valor: n(v(r, 4)) || 0,
+          qtd: n(v(r, 5)) || 0,
         })
       }
       // DISTRIBUIÇÃO: empresa (4/10) → cliente
@@ -728,10 +742,14 @@ routerAdd(
               meta: 0,
               temMeta: false,
               qtd: 0,
+              qtd_anterior: 0,
             }
           }
           mapa[k].realizado += Number(it.realizado || it.valor || 0)
           mapa[k].anterior += Number(it.anterior || 0)
+          // item 2 — card Qtde/Kg: quantidade e quantidade do ano anterior
+          mapa[k].qtd += Number(it.qtd || 0)
+          mapa[k].qtd_anterior += Number(it.qtd_anterior || 0)
           const mv = it.meta !== null && it.meta !== undefined ? Number(it.meta) : null
           if (mv !== null) {
             mapa[k].meta += mv
@@ -753,6 +771,12 @@ routerAdd(
               g.anterior > 0
                 ? Number((((g.realizado - g.anterior) / g.anterior) * 100).toFixed(2))
                 : null,
+            qtd: Number(g.qtd.toFixed(3)),
+            qtd_anterior: Number(g.qtd_anterior.toFixed(3)),
+            variacao_qtd_aa:
+              g.qtd_anterior > 0
+                ? Number((((g.qtd - g.qtd_anterior) / g.qtd_anterior) * 100).toFixed(2))
+                : null,
             meta: g.temMeta ? Number(g.meta.toFixed(2)) : null,
             perc_meta:
               g.temMeta && g.meta > 0 ? Number(((g.realizado / g.meta) * 100).toFixed(2)) : null,
@@ -771,6 +795,7 @@ routerAdd(
         varejo[i].realizado = Number(varejo[i].valor || 0)
         varejo[i].meta = m !== undefined ? m : null
         varejo[i].anterior = Number(anteriorPorLoja[String(varejo[i].codparc)] || 0)
+        varejo[i].qtd_anterior = Number(qtdAnteriorPorLoja[String(varejo[i].codparc)] || 0)
       }
       // distribuição: ano anterior por parceiro (item 1c: % A.A. em empresa
       // e AD_SELECIONADO)
