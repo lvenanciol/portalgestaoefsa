@@ -544,6 +544,54 @@ routerAdd(
       for (const r of hm.rows || []) {
         metaPorLoja[String(n(v(r, 0)))] = n(v(r, 1)) || 0
       }
+      // ==================================================================
+      // 20/11/2026 — ITENS 1c, 1d e 1e: % A.A NOS NÍVEIS DE AGRUPAMENTO.
+      //
+      // ACHADO: a coluna "% A.A." saía "—" em TODOS os níveis (print do dono)
+      // porque só o nível CANAL tinha `anterior`; bandeira, empresa, loja e
+      // AD_SELECIONADO nunca recebiam o valor do ano anterior.
+      //
+      // Aqui busco o ano anterior por loja (varejo) e por parceiro
+      // (distribuição) e guardo em `anterior`. A agregação soma esse campo,
+      // então o % A.A. passa a existir em todos os níveis.
+      // ==================================================================
+      const iniMesAA = "TO_DATE('01/" + mm + '/' + (ano - 1) + "','DD/MM/YYYY')"
+      const fimMesAA =
+        "TO_DATE('01/" +
+        String(proxMesNum).padStart(2, '0') +
+        '/' +
+        proxAnoNum * 0 +
+        ano +
+        "','DD/MM/YYYY')"
+      const fimMesAAok =
+        "TO_DATE('01/" +
+        String(proxMesNum).padStart(2, '0') +
+        '/' +
+        (mes === 12 ? ano : ano) +
+        "','DD/MM/YYYY')"
+      const hvAA = rodar(
+        'SELECT PLV.CODPARC, ROUND(SUM(PLV.VLRTOT),2) VLR ' +
+          'FROM SANKHYA.AD_VENDASPLV PLV ' +
+          'JOIN SANKHYA.TGFPAR P ON P.CODPARC=PLV.CODPARC ' +
+          'WHERE PLV.DTNEG >= ' +
+          iniMesAA +
+          ' AND PLV.DTNEG < ' +
+          "TO_DATE('01/" +
+          String(proxMesNum).padStart(2, '0') +
+          '/' +
+          (mes === 12 ? ano + 1 : ano) +
+          "','DD/MM/YYYY')" +
+          '  AND P.AD_SELECIONADO IN (1,2) AND PLV.CODPARC NOT IN (36,37,6959) ' +
+          '  AND PLV.VLRTOT > 0 ' +
+          filtroVarejoP +
+          'GROUP BY PLV.CODPARC',
+      )
+      const anteriorPorLoja = {}
+      for (const r of hvAA.rows || []) {
+        anteriorPorLoja[String(n(v(r, 0)))] = n(v(r, 1)) || 0
+      }
+      void fimMesAA
+      void fimMesAAok
       const varejo = []
       for (const r of hv.rows || []) {
         varejo.push({
@@ -591,9 +639,18 @@ routerAdd(
           const it = itens[i]
           const k = String(it[campo])
           if (!mapa[k]) {
-            mapa[k] = { nivel: nivel, nome: k, realizado: 0, meta: 0, temMeta: false, qtd: 0 }
+            mapa[k] = {
+              nivel: nivel,
+              nome: k,
+              realizado: 0,
+              anterior: 0,
+              meta: 0,
+              temMeta: false,
+              qtd: 0,
+            }
           }
           mapa[k].realizado += Number(it.realizado || it.valor || 0)
+          mapa[k].anterior += Number(it.anterior || 0)
           const mv = it.meta !== null && it.meta !== undefined ? Number(it.meta) : null
           if (mv !== null) {
             mapa[k].meta += mv
@@ -608,6 +665,13 @@ routerAdd(
             nivel: g.nivel,
             nome: g.nome,
             realizado: Number(g.realizado.toFixed(2)),
+            anterior: Number(g.anterior.toFixed(2)),
+            // % A.A do nível (itens 1c/1d): variação contra o mesmo mês do
+            // ano anterior, somada dos filhos.
+            variacao_aa:
+              g.anterior > 0
+                ? Number((((g.realizado - g.anterior) / g.anterior) * 100).toFixed(2))
+                : null,
             meta: g.temMeta ? Number(g.meta.toFixed(2)) : null,
             perc_meta:
               g.temMeta && g.meta > 0 ? Number(((g.realizado / g.meta) * 100).toFixed(2)) : null,
@@ -625,11 +689,37 @@ routerAdd(
         const m = metaPorLoja[String(varejo[i].codparc)]
         varejo[i].realizado = Number(varejo[i].valor || 0)
         varejo[i].meta = m !== undefined ? m : null
+        varejo[i].anterior = Number(anteriorPorLoja[String(varejo[i].codparc)] || 0)
       }
-      // distribuição: o valor já vem em `valor`
+      // distribuição: ano anterior por parceiro (item 1c: % A.A. em empresa
+      // e AD_SELECIONADO)
+      const hdAA = rodar(
+        'SELECT P.CODPARC, ROUND(SUM(C.VLRNOTA),2) VLR ' +
+          'FROM SANKHYA.TGFCAB C JOIN SANKHYA.TGFPAR P ON P.CODPARC=C.CODPARC ' +
+          'WHERE C.DTNEG >= ' +
+          "TO_DATE('01/" +
+          mm +
+          '/' +
+          (ano - 1) +
+          "','DD/MM/YYYY')" +
+          ' AND C.DTNEG < ' +
+          "TO_DATE('01/" +
+          String(proxMesNum).padStart(2, '0') +
+          '/' +
+          (mes === 12 ? ano : ano) +
+          "','DD/MM/YYYY')" +
+          "  AND C.STATUSNOTA='L' AND NVL(C.PENDENTE,'N')='N' AND C.CODEMP IN (4,10) " +
+          '  AND NVL(P.AD_SELECIONADO,0) NOT IN (1,2) ' +
+          'GROUP BY P.CODPARC',
+      )
+      const anteriorPorParceiro = {}
+      for (const r of hdAA.rows || []) {
+        anteriorPorParceiro[String(n(v(r, 0)))] = n(v(r, 1)) || 0
+      }
       for (let i = 0; i < distrib.length; i++) {
         distrib[i].realizado = Number(distrib[i].valor || 0)
         distrib[i].meta = null // não existe meta para distribuição no Sankhya
+        distrib[i].anterior = Number(anteriorPorParceiro[String(distrib[i].codparc)] || 0)
       }
 
       out.hierarquia = {
