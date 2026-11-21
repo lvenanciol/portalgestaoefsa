@@ -990,9 +990,13 @@ routerAdd(
           // (mesmo código do Coutinho) e antes eu as tratava como varejo.
           // Agora: fica de fora quem está nas redes de VAREJO reais
           // (Extrabom = 1, Carone = 2) OU tem nome de loja Carone/Coutinho.
+          // 21/11/2026 — item (a): o corte de varejo é por CÓDIGO DE REDE.
+          // As 9 lojas CASAFRUTI têm AD_SELECIONADO=43 (o mesmo código que o
+          // Coutinho usa), então cortar por AD_SELECIONADO as excluía — e o
+          // dono determinou que CASAFRUTI SEMPRE é distribuição.
+          // Fica fora só quem é das redes de varejo reais (1 = Extrabom,
+          // 2 = Carone): essas já aparecem no canal Varejo.
           '  AND NVL(P.AD_SELECIONADO,0) NOT IN (1,2) ' +
-          // CASAFRUTI nunca é cortada, mesmo com AD_SELECIONADO=43
-          "  AND (P.AD_SELPARDIR = 7 OR UPPER(P.NOMEPARC) NOT LIKE '%CASAFRUTI%') " +
           '  AND EXISTS (SELECT 1 FROM SANKHYA.TGFTOP TP2 WHERE TP2.CODTIPOPER=C.CODTIPOPER ' +
           "   AND C.DHTIPOPER=TP2.DHALTER AND TP2.TIPMOV='V') " +
           '  AND C.CODTIPOPER NOT IN (1150,1105,1111) ' +
@@ -1008,7 +1012,10 @@ routerAdd(
           // Regra correta: TIPMOV='V' + CODTIPOPER NOT IN (1150,1105,1111),
           // SEM excluir natureza. As 5 redes do print passam a somar
           // R$ 6.672.599,15 contra R$ 6.721.105,95 (0,7%; antes era 21%).
-          'GROUP BY NVL(P.AD_SELPARDIR,9), P.CODPARC, P.NOMEPARC',
+          // o GROUP BY tem de casar com o SELECT novo (COD_REDE, NOME_REDE,
+          // CODPARC, NOMEPARC). Antes agrupava por NVL(...) e a consulta
+          // voltava vazia por ORA-00979.
+          'GROUP BY NVL(P.AD_SELPARDIR,9), P.AD_SELPARDIR, P.CODPARC, P.NOMEPARC',
       )
       const distrib = []
       for (const r of hd.rows || []) {
@@ -1023,6 +1030,7 @@ routerAdd(
           valor: n(v(r, 4)) || 0,
         })
       }
+      if (hd.erro) falhas.push('hierarquia_distribuicao: ' + hd.erro)
       // ================================================================
       // AGREGAÇÃO DOS NÍVEIS SUPERIORES (20/11/2026)
       //
