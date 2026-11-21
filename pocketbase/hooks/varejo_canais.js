@@ -309,7 +309,10 @@ routerAdd(
     // filtro por Carone receberia o cache consolidado de todas as redes.
     const chaveCache =
       // v7: hierarquia ganhou qtd/qtd_anterior e `itens` deixou de ser a qtd
-      'canais_v7_' +
+      // v8 (21/11): o objeto de cada CANAL passou a trazer preco_medio,
+      // cupons, ticket, cmv e lojas — sem subir a chave o cache v7 continuava
+      // servindo o payload antigo e o modal abria com "—" no nível Canal.
+      'canais_v8_' +
       metrica +
       '_' +
       ano +
