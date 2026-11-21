@@ -1991,10 +1991,12 @@ export default function DesempenhoPage() {
     let somaCupons = 0
     let somaCmv = 0
     for (const l of linhas) {
-      somaValor += Number(l.valor ?? l.realizado ?? 0) || 0
-      somaQtd += Number(l.qtd ?? 0) || 0
-      somaCupons += Number(l.cupons ?? 0) || 0
-      somaCmv += Number(l.cmv_valor ?? 0) || 0
+      // o `campoAA` escolhe a COLUNA de origem; antes eu somava sempre
+      // `realizado`, então o ano anterior repetia o mês atual (% Var = 0).
+      somaValor += Number(l[fValor] ?? 0) || 0
+      somaQtd += Number(l[fQtd] ?? 0) || 0
+      somaCupons += Number(l[fCup] ?? 0) || 0
+      somaCmv += Number(l[fCmv] ?? 0) || 0
     }
     const campoBase = campoAA ? campo.replace(/_anterior$/, '_anterior') : campo
     void campoBase
