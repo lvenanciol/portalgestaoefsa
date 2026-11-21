@@ -323,7 +323,7 @@ routerAdd(
       // v9 (21/11): distribuição passou a usar a régua provada contra o print
       // (sem excluir natureza 1020201/4020101) — AMERICANAS sai de 410k para
       // 995.787,44. Sem subir a chave, o cache v8 serviria o valor antigo.
-      'canais_v19_' +
+      'canais_v20_' +
       metrica +
       '_' +
       ano +
@@ -1211,8 +1211,26 @@ routerAdd(
         // ser CODEMP|CODPARC e o loop lê n(v(r,0))=CODEMP, n(v(r,1))=CODPARC,
         // n(v(r,2))=VLR. Com só 2 colunas, 'Empresa 4' e 'Empresa 10' liam
         // valores trocados e o % A.A. saía vazio.
-        'SELECT C.CODEMP, P.CODPARC, ROUND(SUM(C.VLRNOTA),2) VLR ' +
-          'FROM SANKHYA.TGFCAB C JOIN SANKHYA.TGFPAR P ON P.CODPARC=C.CODPARC ' +
+        // ==================================================================
+        // 21/11/2026 — ITEM (d) DO DONO: o % A.A não aparecia nas redes da
+        // distribuição. A causa estava AQUI: esta consulta usava outra régua
+        // (CODEMP=10, VLRNOTA, sem AD_SELPARDIR), então a chave de junção com
+        // a hierarquia não casava e todo `anterior` saía null.
+        //
+        // Agora ela usa a MESMA régua do mês corrente, mudando só a data:
+        //   CODEMP IN (4,10) · TGFITE.VLRTOT · TIPMOV='V'
+        //   · fora 1150/1105/1111 e natureza 4020101
+        //   · AD_SELPARDIR IS NOT NULL · fora varejo 1/2 · fora CD interno
+        // O agrupamento é por REDE (nome) e por CODPARC, que é como a
+        // hierarquia consome.
+        // ==================================================================
+        'SELECT NVL(P.AD_SELPARDIR,9) COD_REDE, P.CODPARC, ' +
+          ' ROUND(SUM(I.VLRTOT),2) VLR ' +
+          'FROM SANKHYA.TGFCAB C ' +
+          'JOIN SANKHYA.TGFITE I ON I.NUNOTA=C.NUNOTA ' +
+          'JOIN SANKHYA.TGFPAR P ON P.CODPARC=C.CODPARC ' +
+          'JOIN SANKHYA.TGFTOP TP ON TP.CODTIPOPER=C.CODTIPOPER ' +
+          '  AND C.DHTIPOPER=TP.DHALTER ' +
           'WHERE C.DTNEG >= ' +
           "TO_DATE('01/" +
           mm +
@@ -1226,32 +1244,46 @@ routerAdd(
           (mes === 12 ? ano : ano - 1) +
           "','DD/MM/YYYY')" +
           "  AND C.STATUSNOTA='L' AND NVL(C.PENDENTE,'N')='N' " +
-          // 21/11/2026 — mesmo recorte do mês atual: empresa 10
-          '  AND C.CODEMP = 10 ' +
+          '  AND C.CODEMP IN (4,10) ' +
+          "  AND TP.TIPMOV='V' " +
+          '  AND C.CODTIPOPER NOT IN (1150,1105,1111) ' +
+          '  AND NVL(C.CODNAT,0) <> 4020101 ' +
+          '  AND P.AD_SELPARDIR IS NOT NULL ' +
           '  AND NVL(P.AD_SELECIONADO,0) NOT IN (1,2) ' +
-          'GROUP BY C.CODEMP, P.CODPARC',
+          "  AND P.NOMEPARC NOT LIKE 'EXTRAFRUTI%' " +
+          'GROUP BY NVL(P.AD_SELPARDIR,9), P.CODPARC',
       )
+      // 21/11/2026 — chaves do ANO ANTERIOR por REDE (cod) e por LOJA.
+      // A query do ano anterior agora devolve COD_REDE · CODPARC · VLR, então
+      // a chave de ligação é o código da rede — não mais 'Empresa X'.
       const anteriorPorParceiro = {}
-      // 20/11/2026 — ANO ANTERIOR POR EMPRESA, calculado DIRETO da query.
-      //
-      // Somar `anterior` percorrendo os itens de `distrib` (que é o mês
-      // CORRENTE) perde os clientes que compraram em 2025 e não compraram em
-      // 2026: a Empresa 10 aparecia com R$ 101,4M de ano anterior em vez de
-      // R$ 121,4M (ERP). Aqui totalizo por CODEMP sem depender do mês atual.
-      const anteriorPorEmpresa = {}
+      const anteriorPorRede = {}
       for (const r of hdAA.rows || []) {
-        const kEmp = String(n(v(r, 0)))
-        anteriorPorParceiro[kEmp + '|' + String(n(v(r, 1)))] = n(v(r, 2)) || 0
-        anteriorPorEmpresa['Empresa ' + kEmp] =
-          (anteriorPorEmpresa['Empresa ' + kEmp] || 0) + (n(v(r, 2)) || 0)
+        const kRede = String(n(v(r, 0)))
+        anteriorPorParceiro[kRede + '|' + String(n(v(r, 1)))] = n(v(r, 2)) || 0
+        anteriorPorRede[kRede] = (anteriorPorRede[kRede] || 0) + (n(v(r, 2)) || 0)
+      }
+      // mapa cod -> nome da rede, para casar com a agregação por nome
+      const nomeRedeDoCod = {}
+      for (const r of hd.rows || []) {
+        const kRede = String(n(v(r, 0)))
+        const nm = v(r, 1)
+        if (nm && !nomeRedeDoCod[kRede]) nomeRedeDoCod[kRede] = nm
+      }
+      const anteriorPorNomeRede = {}
+      for (const cod of Object.keys(anteriorPorRede)) {
+        const nm = nomeRedeDoCod[cod]
+        if (nm) anteriorPorNomeRede[nm] = anteriorPorRede[cod]
       }
       for (let i = 0; i < distrib.length; i++) {
         distrib[i].realizado = Number(distrib[i].valor || 0)
         distrib[i].lojas = 1
         distrib[i].meta = null // não existe meta para distribuição no Sankhya
+        // chave = COD_REDE|CODPARC (era CODEMP|CODPARC e nunca casava)
         distrib[i].anterior = Number(
           anteriorPorParceiro[String(distrib[i].emp) + '|' + String(distrib[i].codparc)] || 0,
         )
+        distrib[i].lojas_anterior = distrib[i].anterior > 0 ? 1 : 0
       }
 
       out.hierarquia = {
@@ -1264,11 +1296,19 @@ routerAdd(
         // (o rodapé do modal já diz isso), então meta/%meta ficam null e a
         // tela mostra "—" — nunca zero. O % A.A vem do cálculo.
         distrib_empresas: agrega(distrib, 'rede', 'rede').map(function (e) {
-          const ant = anteriorPorEmpresa[e.nome]
-          if (ant !== undefined) {
+          // 21/11/2026 — item (d): o ano anterior vem por NOME da rede.
+          // Antes a chave era 'Empresa X' e nunca casava, então % A.A saía "—".
+          const ant = anteriorPorNomeRede[e.nome]
+          if (ant !== undefined && ant > 0) {
             e.anterior = Number(ant.toFixed(2))
-            e.variacao_aa = ant > 0 ? Number((((e.realizado - ant) / ant) * 100).toFixed(2)) : null
+            e.variacao_aa = Number((((e.realizado - ant) / ant) * 100).toFixed(2))
+          } else {
+            e.anterior = 0
+            e.variacao_aa = null
           }
+          // distribuição não tem meta parametrizada no ERP
+          e.meta = null
+          e.perc_meta = null
           return e
         }),
       }
