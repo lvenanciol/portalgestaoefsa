@@ -316,7 +316,7 @@ routerAdd(
       // v9 (21/11): distribuição passou a usar a régua provada contra o print
       // (sem excluir natureza 1020201/4020101) — AMERICANAS sai de 410k para
       // 995.787,44. Sem subir a chave, o cache v8 serviria o valor antigo.
-      'canais_v9_' +
+      'canais_v10_' +
       metrica +
       '_' +
       ano +
@@ -435,8 +435,23 @@ routerAdd(
     // Antes eu limitava a (4,10) e faltavam as empresas 11 (R$ 18,7M),
     // 5 (R$ 11,8M), 12, 3, 8, 2 e 7. Medido out/2026 com o escopo correto:
     // R$ 174.146.603,87 em 1.046 clientes (contra R$ 139,9M antes).
-    const di = rodar(sqlEmpresas('2,3,4,5,7,8,10,11,12', REDES_FORA) + FILTRO_VENDA)
-    const diAA = rodar(sqlEmpresasAA('2,3,4,5,7,8,10,11,12', REDES_FORA) + FILTRO_VENDA)
+    // 21/11/2026 — DISTRIBUIÇÃO NÃO USA O MESMO CORTE DO ATACADO.
+    //
+    // `FILTRO_VENDA` exclui as naturezas 1020201 (devolução) e 4020101
+    // (transferência), e é ISSO que fazia a AMERICANAS aparecer com
+    // R$ 410.187,44 em vez de R$ 995.787,44 (o print). Confirmei no ERP:
+    // sem esse corte, AMERICANAS = 995.787,44 e HORTO = 497.737,59 — os dois
+    // batem no centavo com a "Avaliação de vendas por cliente - DIR".
+    //
+    // Aqui a distribuição usa só o recorte de operação de venda
+    // (TIPMOV='V' + fora 1150/1105/1111), sem mexer em natureza.
+    const FILTRO_VENDA_DIST =
+      ' AND EXISTS (SELECT 1 FROM SANKHYA.TGFTOP TP WHERE TP.CODTIPOPER=C.CODTIPOPER ' +
+      '  AND C.DHTIPOPER=TP.DHALTER ' +
+      "  AND TP.TIPMOV='V') " +
+      ' AND C.CODTIPOPER NOT IN (1150,1105,1111) '
+    const di = rodar(sqlEmpresas('2,3,4,5,7,8,10,11,12', REDES_FORA) + FILTRO_VENDA_DIST)
+    const diAA = rodar(sqlEmpresasAA('2,3,4,5,7,8,10,11,12', REDES_FORA) + FILTRO_VENDA_DIST)
     // --- VAREJO ---
     const va = rodar(sqlVarejo(iniMes, fimMes))
     const vaAA = rodar(sqlVarejo(iniAA, fimAA))
