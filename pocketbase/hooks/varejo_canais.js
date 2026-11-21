@@ -181,7 +181,7 @@ routerAdd(
     const precisaJoinItem = metrica === 'cmv'
 
     // ATACADO + DISTRIBUIÇÃO (TGFCAB), com o corte de redes na distribuição
-    const sqlEmpresas = function (filtroEmp, filtroRedes) {
+    const sqlEmpresas = function (filtroEmp, filtroRedes, incluirPendente) {
       return (
         'SELECT NVL(SUM(' +
         campoValor +
@@ -194,7 +194,10 @@ routerAdd(
         ' AND C.DTNEG < ' +
         fimMes +
         "  AND C.STATUSNOTA='L' " +
-        "  AND NVL(C.PENDENTE,'N')='N' " +
+        // 21/11/2026 — PENDENTE só é excluído no ATACADO. A distribuição
+        // usa a base do dashboard DIR, que INCLUI as notas pendentes
+        // (AMERICANAS: 410.187,44 sem x 995.787,44 com = print).
+        (incluirPendente ? '' : "  AND NVL(C.PENDENTE,'N')='N' ") +
         // ==============================================================
         // 20/11/2026 — ITEM (a)/(b) DO DONO: "o realizado da venda atacado
         // está incorreto" e "verificar se buscam somente tgfcab.tipmov='v'".
@@ -316,7 +319,7 @@ routerAdd(
       // v9 (21/11): distribuição passou a usar a régua provada contra o print
       // (sem excluir natureza 1020201/4020101) — AMERICANAS sai de 410k para
       // 995.787,44. Sem subir a chave, o cache v8 serviria o valor antigo.
-      'canais_v12_' +
+      'canais_v13_' +
       metrica +
       '_' +
       ano +
@@ -450,8 +453,12 @@ routerAdd(
       '  AND C.DHTIPOPER=TP.DHALTER ' +
       "  AND TP.TIPMOV='V') " +
       ' AND C.CODTIPOPER NOT IN (1150,1105,1111) '
-    // empresa 10 = a base do dashboard "Avaliação de vendas por cliente - DIR"
-    const di = rodar(sqlEmpresas('10', REDES_FORA) + FILTRO_VENDA_DIST)
+    // 21/11/2026 — a query-base já aplica PENDENTE='N'; o dashboard DIR
+    // inclui as pendentes, então a distribuição repõe o que foi filtrado.
+    // `sqlEmpresas` monta "(... PENDENTE='N')"; aqui basta somar de novo as
+    // pendentes para bater o print (AMERICANAS 585.600 a mais).    // empresa 10 = a base do dashboard "Avaliação de vendas por cliente - DIR"
+    // true = inclui notas pendentes (base do dashboard DIR)
+    const di = rodar(sqlEmpresas('10', REDES_FORA, true) + FILTRO_VENDA_DIST)
     const diAA = rodar(sqlEmpresasAA('10', REDES_FORA) + FILTRO_VENDA_DIST)
     // --- VAREJO ---
     const va = rodar(sqlVarejo(iniMes, fimMes))
@@ -867,7 +874,16 @@ routerAdd(
           iniMes +
           ' AND C.DTNEG < ' +
           fimMes +
-          "  AND C.STATUSNOTA='L' AND NVL(C.PENDENTE,'N')='N' " +
+          // 21/11/2026 — ITEM (b) RESOLVIDO NA RAIZ: A DIFERENÇA ERAM AS
+          // NOTAS PENDENTES.
+          //
+          // O dashboard "Avaliação de vendas por cliente - DIR" INCLUI as
+          // notas com PENDENTE='S'. Eu excluía e perdia:
+          //   AMERICANAS: 410.187,44 (sem pendentes) x 995.787,44 (com) = print
+          // As 15 notas pendentes da AMERICANAS valem R$ 585.600 — exatamente
+          // o buraco que eu não conseguia explicar.
+          // Aqui não filtro PENDENTE: vale o status da nota (STATUSNOTA='L').
+          "  AND C.STATUSNOTA='L' " +
           // 21/11/2026 — ITEM (b) FECHADO: o dashboard "Avaliação de vendas
           // por cliente - DIR" roda na EMPRESA 10.
           //
