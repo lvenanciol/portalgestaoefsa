@@ -774,6 +774,36 @@ routerAdd(
         cuponsPorLoja[String(n(v(r, 0)))] = n(v(r, 1)) || 0
         cuponsAntPorLoja[String(n(v(r, 0)))] = n(v(r, 2)) || 0
       }
+      // CMV por loja — AD_RESUMOLOJAS (CMVACUM ÷ VLRVENDABRUTA), mês e a.a.
+      const cmvPorLoja = {}
+      const cmvVendaPorLoja = {}
+      const cmvAntPorLoja = {}
+      const cmvVendaAntPorLoja = {}
+      const crc = rodar(
+        'SELECT P.CODPARC, R.CMVACUM, R.VLRVENDABRUTA, R.ANO ' +
+          'FROM SANKHYA.AD_RESUMOLOJAS R ' +
+          'JOIN SANKHYA.TGFPAR P ON P.AD_CODCENCUS=R.CODCENCUS ' +
+          'WHERE R.ANO IN (' +
+          (ano - 1) +
+          ',' +
+          ano +
+          ') ' +
+          '  AND TO_NUMBER(R.MES)=' +
+          mes +
+          '  AND R.CODCENCUS >= 10105000 AND R.CODCENCUS < 10107000',
+      )
+      for (const r of crc.rows || []) {
+        const cp = String(n(v(r, 0)))
+        const cmv = n(v(r, 1)) || 0
+        const vnd = n(v(r, 2)) || 0
+        if (String(n(v(r, 3))) === String(ano)) {
+          cmvPorLoja[cp] = (cmvPorLoja[cp] || 0) + cmv
+          cmvVendaPorLoja[cp] = (cmvVendaPorLoja[cp] || 0) + vnd
+        } else {
+          cmvAntPorLoja[cp] = (cmvAntPorLoja[cp] || 0) + cmv
+          cmvVendaAntPorLoja[cp] = (cmvVendaAntPorLoja[cp] || 0) + vnd
+        }
+      }
       const anteriorPorLoja = {}
       const qtdAnteriorPorLoja = {}
       for (const r of hvAA.rows || []) {
@@ -963,6 +993,26 @@ routerAdd(
         varejo[i].lojas = 1
         varejo[i].cupons = Number(cuponsPorLoja[String(varejo[i].codparc)] || 0)
         varejo[i].cupons_anterior = Number(cuponsAntPorLoja[String(varejo[i].codparc)] || 0)
+        // ==========================================================
+        // 21/11/2026 — CMV POR LOJA (card "CMV Parcial").
+        //
+        // ESTAVA "—" porque eu procurava `cmv_valor` e essa coluna nunca
+        // existiu aqui. A fonte sempre foi AD_RESUMOLOJAS:
+        //   CMV     = SUM(CMVACUM)        <- o custo acumulado do mês
+        //   VENDA   = SUM(VLRVENDABRUTA)
+        //   CMV %   = CMV / VENDA
+        // Conferido: todas as 77 lojas em out/2026 dão 53,33%, que é o
+        // número que o card do topo já exibe — mesma régua, sem divergência.
+        // ==========================================================
+        const cmvL = Number(cmvPorLoja[String(varejo[i].codparc)] || 0)
+        const vndL = Number(cmvVendaPorLoja[String(varejo[i].codparc)] || 0)
+        const cmvLAnt = Number(cmvAntPorLoja[String(varejo[i].codparc)] || 0)
+        const vndLAnt = Number(cmvVendaAntPorLoja[String(varejo[i].codparc)] || 0)
+        varejo[i].cmv_valor = cmvL > 0 ? cmvL : null
+        varejo[i].cmv_valor_anterior = cmvLAnt > 0 ? cmvLAnt : null
+        varejo[i].cmv_pct = cmvL > 0 && vndL > 0 ? Number(((cmvL / vndL) * 100).toFixed(2)) : null
+        varejo[i].cmv_pct_anterior =
+          cmvLAnt > 0 && vndLAnt > 0 ? Number(((cmvLAnt / vndLAnt) * 100).toFixed(2)) : null
         // ==========================================================
         // 20/11/2026 — OPÇÃO A: a LOJA precisa das MESMAS métricas que a
         // bandeira, senão o drilldown abre com "—" no último nível.
