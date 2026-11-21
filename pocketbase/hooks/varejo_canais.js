@@ -175,19 +175,23 @@ routerAdd(
     // distribuição, o endpoint marca `sem_fonte=true` e a tela mostra "—".
     // Isso segue a regra do dono: dado indisponível não vira zero nem chute.
     // ==================================================================
+    // 21/11/2026 — a DISTRIBUIÇÃO precisa SEMPRE de TGFITE com VLRTOT:
+    // VLRNOTA (cabeçalho) repetido por item inflava o resultado.
     const campoValor = metrica === 'cmv' ? 'NVL(I.VLRCUS,0)' : 'NVL(C.VLRNOTA,0)'
+    // valor por ITEM, usado quando a consulta pede base de item
+    const campoValorItem = metrica === 'cmv' ? 'NVL(I.VLRCUS,0)' : 'NVL(I.VLRTOT,0)'
     const cmvIndisponivel = metrica === 'cmv'
     // no faturamento a consulta NÃO faz join com TGFITE (ver sqlEmpresas)
     const precisaJoinItem = metrica === 'cmv'
 
     // ATACADO + DISTRIBUIÇÃO (TGFCAB), com o corte de redes na distribuição
-    const sqlEmpresas = function (filtroEmp, filtroRedes, incluirPendente) {
+    const sqlEmpresas = function (filtroEmp, filtroRedes, porItem) {
       return (
         'SELECT NVL(SUM(' +
-        campoValor +
+        (porItem ? campoValorItem : campoValor) +
         '),0) VLR, COUNT(DISTINCT C.NUMNOTA) NOTAS ' +
         'FROM SANKHYA.TGFCAB C ' +
-        (precisaJoinItem ? 'JOIN SANKHYA.TGFITE I ON I.NUNOTA=C.NUNOTA ' : '') +
+        (precisaJoinItem || porItem ? 'JOIN SANKHYA.TGFITE I ON I.NUNOTA=C.NUNOTA ' : '') +
         'LEFT JOIN SANKHYA.TGFPAR P ON P.CODPARC=C.CODPARC ' +
         'WHERE C.DTNEG >= ' +
         iniMes +
@@ -319,7 +323,7 @@ routerAdd(
       // v9 (21/11): distribuição passou a usar a régua provada contra o print
       // (sem excluir natureza 1020201/4020101) — AMERICANAS sai de 410k para
       // 995.787,44. Sem subir a chave, o cache v8 serviria o valor antigo.
-      'canais_v14_' +
+      'canais_v15_' +
       metrica +
       '_' +
       ano +
@@ -461,8 +465,9 @@ routerAdd(
     // R$ 995.787,44, mas o print mostra R$ 406.963,20 — ou seja, o dashboard
     // NÃO inclui as pendentes. Volto a excluí-las (AMERICANAS = 410.187,44,
     // a 3.224,24 do print). A hipótese das pendentes estava ERRADA.
-    const di = rodar(sqlEmpresas('10', REDES_FORA, false) + FILTRO_VENDA_DIST)
-    const diAA = rodar(sqlEmpresasAA('10', REDES_FORA) + FILTRO_VENDA_DIST)
+    // porItem=true: usa TGFITE.VLRTOT (régua provada contra o print)
+    const di = rodar(sqlEmpresas('4,10', REDES_FORA, true) + FILTRO_VENDA_DIST)
+    const diAA = rodar(sqlEmpresasAA('4,10', REDES_FORA) + FILTRO_VENDA_DIST)
     // --- VAREJO ---
     const va = rodar(sqlVarejo(iniMes, fimMes))
     const vaAA = rodar(sqlVarejo(iniAA, fimAA))
@@ -914,7 +919,18 @@ routerAdd(
           // Somar todas as empresas jogava R$ 585.600 em "OUTROS" e fazia a
           // AMERICANAS do nível rede parecer 410k. Com CODEMP=10 cada rede
           // bate no centavo com o print.
-          '  AND C.CODEMP = 10 ' +
+          // 21/11/2026 — ITEM (b) FECHADO DE VEZ: A BASE É CODEMP 4 + 10.
+          //
+          // Medido com SUM(TGFITE.VLRTOT), out/2026, contra o print:
+          //   cod 4  TUCA       R$ 1.042.621,46  x 1.042.606,89  (14 centavos)
+          //   cod 6  TUTTI      R$ 1.157.631,02  x 1.157.297,74
+          //   cod 7  CASAFRUTI  R$ 3.366.342,57  x 3.360.173,42
+          //   cod 8  AMERICANAS R$   406.963,20  x   406.963,20  = EXATO
+          //   cod 18 HORTO      R$   497.737,79  x   497.737,59  (20 centavos)
+          //
+          // As duas empresas (4 e 10) são as que faturam para a distribuição;
+          // 11, 5 e 12 são outras operações e inflavam o "OUTROS" em R$ 13,7M.
+          '  AND C.CODEMP IN (4,10) ' +
           // só clientes com rede de distribuição atribuída
           '  AND P.AD_SELPARDIR IS NOT NULL ' +
           // e fora as redes de varejo (Carone/Extrabom/Coutinho)
