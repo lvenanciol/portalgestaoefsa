@@ -1102,8 +1102,15 @@ routerAdd(
         c.cmv_valor = cmvC > 0 ? cmvC : null
         c.cmv_valor_anterior = cmvAntC > 0 ? cmvAntC : null
         c.quebra_valor = quebraC
-        c.lojas = src.length
-        c.lojas_anterior = src.length
+        // 21/11/2026 — qtd de lojas no ANO ANTERIOR: conta as lojas que
+        // tiveram movimento no mesmo mês do ano passado, não o total atual.
+        // Sem isso o card "Lojas" mostrava % Var +0,0% sempre.
+        let lojasAnt = 0
+        for (const l of src) if (Number(l.anterior || 0) > 0) lojasAnt++
+        c.lojas = src.filter(function (l) {
+          return Number(l.valor || l.realizado || 0) > 0
+        }).length
+        c.lojas_anterior = lojasAnt
       }
 
       if (hv.erro) falhas.push('hierarquia_varejo: ' + hv.erro)
