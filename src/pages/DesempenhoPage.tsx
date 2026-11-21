@@ -2639,13 +2639,17 @@ export default function DesempenhoPage() {
                                         style={{ color: T.text }}
                                       >
                                         <span style={{ color: T.muted }}>· </span>
-                                        {ehVarejo
-                                          ? f.loja
-                                          : (f.empresa || '') +
-                                            ' / ' +
-                                            (f.ad_selecionado === 0 || f.ad_selecionado === null
-                                              ? 'Sem seleção'
-                                              : 'AD_SEL ' + f.ad_selecionado)}
+                                        {/* 21/11/2026 — ITEM (a): a linha da
+                                            loja na distribuição mostrava
+                                            "/ AD_SEL undefined" porque o JSX
+                                            lia `f.empresa` e
+                                            `f.ad_selecionado`, campos que a
+                                            hierarquia nova NÃO tem mais — ela
+                                            entrega `rede` (nome) e `loja`
+                                            (NOMEPARC real do Sankhya).
+                                            Agora mostra o nome da loja nos
+                                            dois canais. */}
+                                        {f.loja || 'Sem nome'}
                                       </td>
                                       {celulas(f)}
                                     </tr>

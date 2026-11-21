@@ -323,7 +323,7 @@ routerAdd(
       // v9 (21/11): distribuição passou a usar a régua provada contra o print
       // (sem excluir natureza 1020201/4020101) — AMERICANAS sai de 410k para
       // 995.787,44. Sem subir a chave, o cache v8 serviria o valor antigo.
-      'canais_v20_' +
+      'canais_v21_' +
       metrica +
       '_' +
       ano +
@@ -1163,6 +1163,27 @@ routerAdd(
         varejo[i].meta = m !== undefined ? m : null
         varejo[i].anterior = Number(anteriorPorLoja[String(varejo[i].codparc)] || 0)
         varejo[i].qtd_anterior = Number(qtdAnteriorPorLoja[String(varejo[i].codparc)] || 0)
+        // ==========================================================
+        // 21/11/2026 — ITEM (b) DO DONO: "as lojas das redes do canal
+        // varejo não estão exibindo % meta e % a.a".
+        //
+        // A loja JÁ tinha `meta` (vinda de EF_VIEW_METAS_LOJAS) e `anterior`
+        // (do hvAA), mas eu nunca derivava `perc_meta` nem `variacao_aa` —
+        // só o nível de bandeira fazia isso, dentro do `agrega`. Resultado:
+        // a linha da loja saía com "—" nas duas últimas colunas.
+        // ==========================================================
+        varejo[i].perc_meta =
+          varejo[i].meta && varejo[i].meta > 0
+            ? Number(((varejo[i].realizado / varejo[i].meta) * 100).toFixed(2))
+            : null
+        varejo[i].variacao_aa =
+          varejo[i].anterior > 0
+            ? Number(
+                (((varejo[i].realizado - varejo[i].anterior) / varejo[i].anterior) * 100).toFixed(
+                  2,
+                ),
+              )
+            : null
         varejo[i].lojas = 1
         varejo[i].cupons = Number(cuponsPorLoja[String(varejo[i].codparc)] || 0)
         varejo[i].cupons_anterior = Number(cuponsAntPorLoja[String(varejo[i].codparc)] || 0)
@@ -1284,6 +1305,18 @@ routerAdd(
           anteriorPorParceiro[String(distrib[i].emp) + '|' + String(distrib[i].codparc)] || 0,
         )
         distrib[i].lojas_anterior = distrib[i].anterior > 0 ? 1 : 0
+        // 21/11/2026 — ITEM (a): a LOJA da distribuição também precisa de
+        // % A.A. Ela tinha `anterior` mas nunca calculava `variacao_aa`,
+        // então a linha saía com "—".
+        distrib[i].variacao_aa =
+          distrib[i].anterior > 0
+            ? Number(
+                (
+                  ((distrib[i].realizado - distrib[i].anterior) / distrib[i].anterior) *
+                  100
+                ).toFixed(2),
+              )
+            : null
       }
 
       out.hierarquia = {
