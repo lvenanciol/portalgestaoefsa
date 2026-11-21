@@ -327,7 +327,7 @@ routerAdd(
       // de hierarquia (qtd, nome de loja, rede) era gravada mas o cache
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
-      'canais_v28_' +
+      'canais_v29_' +
       metrica +
       '_' +
       ano +
@@ -936,7 +936,18 @@ routerAdd(
           // CMV: TGFITE.VLRCUS é o custo do item, na mesma linha do valor.
           // ==========================================================
           ' COUNT(DISTINCT C.NUMNOTA) CUPONS, ' +
-          ' ROUND(SUM(NVL(I.VLRCUS,0)),2) CMV ' +
+          // 21/11/2026 — CMV NA DISTRIBUIÇÃO: SEM FONTE.
+          // Testei todas as colunas de custo do TGFITE no recorte da
+          // CASAFRUTI (R$ 3,37M de venda em out/26):
+          //   VLRCUS           R$  41.527,54  = 1,23%  (não é custo real)
+          //   CUSTO            R$  21.761,58  = 0,65%
+          //   AD_CUSTOMEDIOGER R$ 116.820,57  = 3,47%
+          // E as bases de CMV do ERP cobrem SÓ varejo:
+          //   AD_RESUMOLOJAS — 76 lojas, CODCENCUS >= 10105000
+          //   AD_CMVPROD     — 77 parceiros: 54 Extrabom + 23 Carone
+          // Nenhuma tem loja de distribuição. Devolvo NULL (a tela mostra
+          // "—") em vez de um percentual falso de 1,2%.
+          ' CAST(NULL AS NUMBER) CMV ' +
           'FROM SANKHYA.TGFCAB C ' +
           'JOIN SANKHYA.TGFITE I ON I.NUNOTA=C.NUNOTA ' +
           'JOIN SANKHYA.TGFPAR P ON P.CODPARC=C.CODPARC ' +
