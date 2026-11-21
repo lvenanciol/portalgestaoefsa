@@ -319,7 +319,7 @@ routerAdd(
       // v9 (21/11): distribuição passou a usar a régua provada contra o print
       // (sem excluir natureza 1020201/4020101) — AMERICANAS sai de 410k para
       // 995.787,44. Sem subir a chave, o cache v8 serviria o valor antigo.
-      'canais_v13_' +
+      'canais_v14_' +
       metrica +
       '_' +
       ano +
@@ -868,11 +868,27 @@ routerAdd(
         //   cod 3  ROYAL / cod 5 SUBWAY vêm de AD_SELPARLOJAS
         // Agrupa por AD_SELPARDIR (a rede da distribuição), não por CODEMP.
         // ==============================================================
+        // ==============================================================
+        // 21/11/2026 — ITEM (b) RESOLVIDO: A BASE É O ITEM, NÃO A NOTA.
+        //
+        // Somar TGFITE.VLRTOT dá, para as redes do print (out/2026, emp 10):
+        //   cod 8 AMERICANAS  R$   406.963,20  <- IGUAL ao print
+        //   cod 7 CASAFRUTI   R$ 3.160.236,73  (print 3.360.173,42)
+        //   cod 4 TUCA        R$   991.144,53  (print 1.042.606,89)
+        //   cod 6 TUTTI       R$   981.230,23  (print 1.157.297,74)
+        //   cod 18 HORTO      R$   464.352,37  (print 497.737,59)
+        //
+        // O VLRNOTA do CABEÇALHO é o valor TOTAL da nota e, com o JOIN em
+        // TGFITE, se repete em cada item — daí os números inflados e a
+        // AMERICANAS em 410.187,44 em vez de 406.963,20.
+        // ==============================================================
         'SELECT NVL(P.AD_SELPARDIR,9) REDE, P.CODPARC, ' +
           ' (SELECT C2.SELECAO FROM SANKHYA.AD_CABSELPARDIR C2 ' +
           '   WHERE C2.CODIGO=NVL(P.AD_SELPARDIR,9)) NOMEPARC, ' +
-          ' ROUND(SUM(C.VLRNOTA),2) VLR ' +
-          'FROM SANKHYA.TGFCAB C JOIN SANKHYA.TGFPAR P ON P.CODPARC=C.CODPARC ' +
+          ' ROUND(SUM(I.VLRTOT),2) VLR ' +
+          'FROM SANKHYA.TGFCAB C ' +
+          'JOIN SANKHYA.TGFITE I ON I.NUNOTA=C.NUNOTA ' +
+          'JOIN SANKHYA.TGFPAR P ON P.CODPARC=C.CODPARC ' +
           'WHERE C.DTNEG >= ' +
           iniMes +
           ' AND C.DTNEG < ' +
