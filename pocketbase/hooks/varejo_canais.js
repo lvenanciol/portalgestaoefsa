@@ -1091,8 +1091,16 @@ routerAdd(
         c.ticket_medio_anterior = cuponsAntC > 0 ? Number((antC / cuponsAntC).toFixed(2)) : null
         c.cmv_valor = cmvC
         c.cmv_valor_anterior = cmvAntC
-        c.cmv_pct = realC > 0 ? Number(((cmvC / realC) * 100).toFixed(2)) : null
-        c.cmv_pct_anterior = antC > 0 ? Number(((cmvAntC / antC) * 100).toFixed(2)) : null
+        // 21/11/2026 — CMV ZERO É DADO AUSENTE, NÃO 0,0%.
+        // `cmv_valor` por loja nunca foi populado nesta base, então a conta
+        // dava 0,0% em todos os canais — número falso, que parece "CMV ótimo".
+        // Quando não há custo, devolvo null e a tela mostra "—" (regra do dono:
+        // dado indisponível nunca vira zero).
+        c.cmv_pct = cmvC > 0 && realC > 0 ? Number(((cmvC / realC) * 100).toFixed(2)) : null
+        c.cmv_pct_anterior =
+          cmvAntC > 0 && antC > 0 ? Number(((cmvAntC / antC) * 100).toFixed(2)) : null
+        c.cmv_valor = cmvC > 0 ? cmvC : null
+        c.cmv_valor_anterior = cmvAntC > 0 ? cmvAntC : null
         c.quebra_valor = quebraC
         c.lojas = src.length
         c.lojas_anterior = src.length

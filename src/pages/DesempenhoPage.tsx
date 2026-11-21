@@ -2263,14 +2263,23 @@ export default function DesempenhoPage() {
                                                 className="text-right px-1 py-0.5 tabular-nums font-semibold"
                                                 style={{
                                                   color:
-                                                    (bd.variacao_qtd_aa || 0) >= 0 ? T.pos : T.neg,
+                                                    (variacaoDe(
+                                                      lerCampo(bd, mm.campo),
+                                                      lerCampo(bd, mm.campoAA),
+                                                    ) ?? 0) >= 0
+                                                      ? T.pos
+                                                      : T.neg,
                                                 }}
                                               >
-                                                {bd.variacao_qtd_aa === null ||
-                                                bd.variacao_qtd_aa === undefined
-                                                  ? '—'
-                                                  : (bd.variacao_qtd_aa >= 0 ? '+' : '') +
-                                                    pct(bd.variacao_qtd_aa)}
+                                                {(() => {
+                                                  const vv = variacaoDe(
+                                                    lerCampo(bd, mm.campo),
+                                                    lerCampo(bd, mm.campoAA),
+                                                  )
+                                                  return vv === null
+                                                    ? '—'
+                                                    : (vv >= 0 ? '+' : '') + pct(vv)
+                                                })()}
                                               </td>
                                             </tr>
                                             {abB &&
