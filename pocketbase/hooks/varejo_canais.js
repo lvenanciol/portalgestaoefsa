@@ -323,7 +323,7 @@ routerAdd(
       // v9 (21/11): distribuição passou a usar a régua provada contra o print
       // (sem excluir natureza 1020201/4020101) — AMERICANAS sai de 410k para
       // 995.787,44. Sem subir a chave, o cache v8 serviria o valor antigo.
-      'canais_v17_' +
+      'canais_v18_' +
       metrica +
       '_' +
       ano +
@@ -887,9 +887,17 @@ routerAdd(
         // TGFITE, se repete em cada item — daí os números inflados e a
         // AMERICANAS em 410.187,44 em vez de 406.963,20.
         // ==============================================================
-        'SELECT NVL(P.AD_SELPARDIR,9) REDE, P.CODPARC, ' +
-          ' (SELECT C2.SELECAO FROM SANKHYA.AD_CABSELPARDIR C2 ' +
-          '   WHERE C2.CODIGO=NVL(P.AD_SELPARDIR,9)) NOMEPARC, ' +
+        // 21/11/2026 — ITEM (d) DO DONO: as redes apareciam com "/ .AD_SEL
+        // undefined" e as lojas sem nome. Causa: eu usava NVL(AD_SELPARDIR,9)
+        // como REDE e o NOMEPARC vinha da subconsulta do código — quando o
+        // código não existia em AD_CABSELPARDIR, vinha vazio e a tela imprimia
+        // o placeholder. Agora trago CODPARDIR cru, COALESCE do nome da rede e
+        // o NOMEPARC da LOJA separado.
+        'SELECT NVL(P.AD_SELPARDIR,9) COD_REDE, ' +
+          ' NVL((SELECT C2.SELECAO FROM SANKHYA.AD_CABSELPARDIR C2 ' +
+          '      WHERE C2.CODIGO=P.AD_SELPARDIR), ' +
+          "      'SEM REDE') NOME_REDE, " +
+          ' P.CODPARC, P.NOMEPARC LOJA, ' +
           ' ROUND(SUM(I.VLRTOT),2) VLR ' +
           'FROM SANKHYA.TGFCAB C ' +
           'JOIN SANKHYA.TGFITE I ON I.NUNOTA=C.NUNOTA ' +
@@ -972,10 +980,27 @@ routerAdd(
           // redes de VAREJO, que já aparecem no canal Varejo.
           // O corte usa AD_SELECIONADO NOT IN (1,2) — a CASAFRUTI usa o
           // código 43 e por isso PASSA (é distribuição legítima).
+          // 21/11/2026 — ITEM (a) DO DONO: "todas as lojas CASAFRUTI com
+          // AD_SELECIONADO=43 nas empresas 4 e 10 SEMPRE compõem o canal
+          // distribuição. Casafruti NÃO é varejo para a tela Desempenho e
+          // NÃO pertence à rede Coutinho."
+          //
+          // O corte de varejo tem de ser por CÓDIGO DE REDE, não por
+          // AD_SELECIONADO: as 9 lojas CASAFRUTI carregam AD_SELECIONADO=43
+          // (mesmo código do Coutinho) e antes eu as tratava como varejo.
+          // Agora: fica de fora quem está nas redes de VAREJO reais
+          // (Extrabom = 1, Carone = 2) OU tem nome de loja Carone/Coutinho.
           '  AND NVL(P.AD_SELECIONADO,0) NOT IN (1,2) ' +
+          // CASAFRUTI nunca é cortada, mesmo com AD_SELECIONADO=43
+          "  AND (P.AD_SELPARDIR = 7 OR UPPER(P.NOMEPARC) NOT LIKE '%CASAFRUTI%') " +
           '  AND EXISTS (SELECT 1 FROM SANKHYA.TGFTOP TP2 WHERE TP2.CODTIPOPER=C.CODTIPOPER ' +
           "   AND C.DHTIPOPER=TP2.DHALTER AND TP2.TIPMOV='V') " +
           '  AND C.CODTIPOPER NOT IN (1150,1105,1111) ' +
+          // 21/11/2026 — ITEM (b): devolução entra com SINAL NEGATIVO no
+          // SOMATÓRIO (não é excluída): o valor do item já vem negativo em
+          // TGFITE para as notas de devolução, então somar VLRTOT já
+          // subtrai. Aqui só garanto que a transferência (4020101) fica fora.
+          '  AND NVL(C.CODNAT,0) <> 4020101 ' +
           // 21/11/2026 — ITEM (b): A REGRA DA DISTRIBUIÇÃO, PROVADA.
           // Eu excluía as naturezas 1020201 (devolução) e 4020101
           // (transferência) e isso cortava R$ 585.600 da AMERICANAS:
@@ -989,13 +1014,13 @@ routerAdd(
       for (const r of hd.rows || []) {
         distrib.push({
           emp: n(v(r, 0)),
-          // nível 1 da distribuição = REDE (AD_SELPARDIR), como no dashboard
-          rede: v(r, 2) || 'Rede ' + String(v(r, 0)),
-          bandeira: v(r, 2) || 'Rede ' + String(v(r, 0)),
-          codparc: n(v(r, 1)),
-          // SELECT: [0]=REDE [1]=CODPARC [2]=NOMEPARC [3]=VLR
-          loja: v(r, 2) || String(v(r, 1)),
-          valor: n(v(r, 3)) || 0,
+          // nível 1 = REDE (nome real de AD_CABSELPARDIR)
+          rede: v(r, 1) || 'SEM REDE',
+          bandeira: v(r, 1) || 'SEM REDE',
+          codparc: n(v(r, 2)),
+          // SELECT: [0]=COD_REDE [1]=NOME_REDE [2]=CODPARC [3]=LOJA [4]=VLR
+          loja: v(r, 3) || String(v(r, 2)),
+          valor: n(v(r, 4)) || 0,
         })
       }
       // ================================================================
@@ -1213,7 +1238,10 @@ routerAdd(
         varejo_bandeiras: agrega(varejo, 'bandeira', 'bandeira'),
         // nível empresa: o ANTERIOR vem do total por CODEMP (não da soma dos
         // clientes do mês corrente), senão perde quem não comprou em 2026.
-        distrib_empresas: agrega(distrib, 'rede', 'empresa').map(function (e) {
+        // ITEM (d): a distribuição não tem meta parametrizada no Sankhya
+        // (o rodapé do modal já diz isso), então meta/%meta ficam null e a
+        // tela mostra "—" — nunca zero. O % A.A vem do cálculo.
+        distrib_empresas: agrega(distrib, 'rede', 'rede').map(function (e) {
           const ant = anteriorPorEmpresa[e.nome]
           if (ant !== undefined) {
             e.anterior = Number(ant.toFixed(2))
