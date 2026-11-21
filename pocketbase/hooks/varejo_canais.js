@@ -327,7 +327,7 @@ routerAdd(
       // de hierarquia (qtd, nome de loja, rede) era gravada mas o cache
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
-      'canais_v30_' +
+      'canais_v31_' +
       metrica +
       '_' +
       ano +
@@ -1165,12 +1165,17 @@ routerAdd(
             // métricas dos demais cards (item 2)
             cupons: g.cupons,
             cupons_anterior: g.cupons_anterior,
-            cmv_valor: Number(g.cmv_valor.toFixed(2)),
-            cmv_valor_anterior: Number(g.cmv_valor_anterior.toFixed(2)),
+            // 21/11/2026 — CMV 0 vira null: na distribuição não existe custo
+            // no ERP, e somar `|| 0` produzia "0,0%" na tela em vez de "—".
+            cmv_valor: g.cmv_valor > 0 ? Number(g.cmv_valor.toFixed(2)) : null,
+            cmv_valor_anterior:
+              g.cmv_valor_anterior > 0 ? Number(g.cmv_valor_anterior.toFixed(2)) : null,
             cmv_pct:
-              g.realizado > 0 ? Number(((g.cmv_valor / g.realizado) * 100).toFixed(2)) : null,
+              g.cmv_valor > 0 && g.realizado > 0
+                ? Number(((g.cmv_valor / g.realizado) * 100).toFixed(2))
+                : null,
             cmv_pct_anterior:
-              g.anterior > 0
+              g.cmv_valor_anterior > 0 && g.anterior > 0
                 ? Number(((g.cmv_valor_anterior / g.anterior) * 100).toFixed(2))
                 : null,
             quebra_valor: Number(g.quebra_valor.toFixed(2)),
