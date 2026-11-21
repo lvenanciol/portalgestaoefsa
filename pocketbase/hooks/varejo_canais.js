@@ -327,7 +327,7 @@ routerAdd(
       // de hierarquia (qtd, nome de loja, rede) era gravada mas o cache
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
-      'canais_v25_' +
+      'canais_v26_' +
       metrica +
       '_' +
       ano +
@@ -1325,6 +1325,12 @@ routerAdd(
           anteriorPorParceiro[String(distrib[i].emp) + '|' + String(distrib[i].codparc)] || 0,
         )
         distrib[i].lojas_anterior = distrib[i].anterior > 0 ? 1 : 0
+        // item 2 — quantidade do mês anterior na LOJA da distribuição.
+        // O mapa era preenchido mas nunca LIDO aqui: o card Qtde/Kg abria
+        // com "qtd a.a" e "% var" vazios neste canal.
+        distrib[i].qtd_anterior = Number(
+          qtdAnteriorPorParceiro[String(distrib[i].emp) + '|' + String(distrib[i].codparc)] || 0,
+        )
         // 21/11/2026 — ITEM (a): a LOJA da distribuição também precisa de
         // % A.A. Ela tinha `anterior` mas nunca calculava `variacao_aa`,
         // então a linha saía com "—".
