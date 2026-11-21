@@ -327,7 +327,7 @@ routerAdd(
       // de hierarquia (qtd, nome de loja, rede) era gravada mas o cache
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
-      'canais_v27_' +
+      'canais_v28_' +
       metrica +
       '_' +
       ano +
@@ -1068,6 +1068,9 @@ routerAdd(
           loja: v(r, 3) || String(v(r, 2)),
           valor: n(v(r, 4)) || 0,
           qtd: n(v(r, 5)) || 0,
+          // SELECT: [6]=CUPONS (COUNT DISTINCT NUMNOTA) [7]=CMV (VLRCUS)
+          cupons: n(v(r, 6)) || 0,
+          cmv_valor: n(v(r, 7)) || 0,
         })
       }
       if (hd.erro) falhas.push('hierarquia_distribuicao: ' + hd.erro)
