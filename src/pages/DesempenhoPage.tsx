@@ -1970,10 +1970,27 @@ export default function DesempenhoPage() {
   }
 
   const variacaoDe = (a: any, b: any) => {
+    if (a === null || a === undefined || b === null || b === undefined) return null
     const va = Number(a)
     const vb = Number(b)
     if (!isFinite(va) || !isFinite(vb) || vb === 0) return null
     return ((va - vb) / Math.abs(vb)) * 100
+  }
+
+  // 21/11/2026 — FORMATADOR À PROVA DE NULO.
+  // O modal quebrava com "Something went wrong" quando a métrica era nula
+  // (ticket do atacado, por exemplo, que não tem cupom): `n()` e `brl()`
+  // recebiam null e estouravam dentro do JSX, derrubando o componente
+  // inteiro. Agora null/undefined/NaN devolvem "—" sem tocar no formatador.
+  const fmtSeguro = (fn: (x: any) => string, v: any) => {
+    if (v === null || v === undefined) return '—'
+    const num = Number(v)
+    if (!isFinite(num)) return '—'
+    try {
+      return fn(num)
+    } catch (e) {
+      return '—'
+    }
   }
 
   const modalQtde =
@@ -2086,7 +2103,7 @@ export default function DesempenhoPage() {
                         >
                           {cd[mm.campo] === null || cd[mm.campo] === undefined
                             ? '—'
-                            : mm.fmt(cd[mm.campo])}
+                            : fmtSeguro(mm.fmt, lerCampo(cd, mm.campo))}
                         </td>
                         <td
                           className="text-right px-1 py-1 tabular-nums"
@@ -2094,7 +2111,7 @@ export default function DesempenhoPage() {
                         >
                           {lerCampo(cd, mm.campoAA) === null
                             ? '—'
-                            : mm.fmt(lerCampo(cd, mm.campoAA))}
+                            : fmtSeguro(mm.fmt, lerCampo(cd, mm.campoAA))}
                         </td>
                         <td
                           className="text-right px-1 py-1 tabular-nums font-semibold"
@@ -2164,13 +2181,13 @@ export default function DesempenhoPage() {
                                     className="text-right px-1 py-0.5 tabular-nums font-semibold"
                                     style={{ color: T.text }}
                                   >
-                                    {mm.fmt(qR)}
+                                    {fmtSeguro(mm.fmt, qR)}
                                   </td>
                                   <td
                                     className="text-right px-1 py-0.5 tabular-nums"
                                     style={{ color: T.muted }}
                                   >
-                                    {qaR > 0 ? mm.fmt(qaR) : '—'}
+                                    {qaR > 0 ? fmtSeguro(mm.fmt, qaR) : '—'}
                                   </td>
                                   <td
                                     className="text-right px-1 py-0.5 tabular-nums font-semibold"
@@ -2231,7 +2248,7 @@ export default function DesempenhoPage() {
                                                 className="text-right px-1 py-0.5 tabular-nums"
                                                 style={{ color: T.text }}
                                               >
-                                                {mm.fmt(bd[mm.campo])}
+                                                {fmtSeguro(mm.fmt, lerCampo(bd, mm.campo))}
                                               </td>
                                               <td
                                                 className="text-right px-1 py-0.5 tabular-nums"
@@ -2240,7 +2257,7 @@ export default function DesempenhoPage() {
                                                 {bd[mm.campoAA] === null ||
                                                 bd[mm.campoAA] === undefined
                                                   ? '—'
-                                                  : mm.fmt(bd[mm.campoAA])}
+                                                  : fmtSeguro(mm.fmt, lerCampo(bd, mm.campoAA))}
                                               </td>
                                               <td
                                                 className="text-right px-1 py-0.5 tabular-nums font-semibold"
@@ -2279,7 +2296,7 @@ export default function DesempenhoPage() {
                                                       className="text-right px-1 py-0.5 tabular-nums"
                                                       style={{ color: T.text }}
                                                     >
-                                                      {mm.fmt(l[mm.campo])}
+                                                      {fmtSeguro(mm.fmt, lerCampo(l, mm.campo))}
                                                     </td>
                                                     <td
                                                       className="text-right px-1 py-0.5 tabular-nums"
@@ -2288,7 +2305,10 @@ export default function DesempenhoPage() {
                                                       {l[mm.campoAA] === null ||
                                                       l[mm.campoAA] === undefined
                                                         ? '—'
-                                                        : mm.fmt(l[mm.campoAA])}
+                                                        : fmtSeguro(
+                                                            mm.fmt,
+                                                            lerCampo(l, mm.campoAA),
+                                                          )}
                                                     </td>
                                                     <td
                                                       className="text-right px-1 py-0.5 tabular-nums font-semibold"
