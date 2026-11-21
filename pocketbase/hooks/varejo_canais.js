@@ -316,7 +316,7 @@ routerAdd(
       // v9 (21/11): distribuição passou a usar a régua provada contra o print
       // (sem excluir natureza 1020201/4020101) — AMERICANAS sai de 410k para
       // 995.787,44. Sem subir a chave, o cache v8 serviria o valor antigo.
-      'canais_v10_' +
+      'canais_v11_' +
       metrica +
       '_' +
       ano +
@@ -450,8 +450,9 @@ routerAdd(
       '  AND C.DHTIPOPER=TP.DHALTER ' +
       "  AND TP.TIPMOV='V') " +
       ' AND C.CODTIPOPER NOT IN (1150,1105,1111) '
-    const di = rodar(sqlEmpresas('2,3,4,5,7,8,10,11,12', REDES_FORA) + FILTRO_VENDA_DIST)
-    const diAA = rodar(sqlEmpresasAA('2,3,4,5,7,8,10,11,12', REDES_FORA) + FILTRO_VENDA_DIST)
+    // empresa 10 = a base do dashboard "Avaliação de vendas por cliente - DIR"
+    const di = rodar(sqlEmpresas('10', REDES_FORA) + FILTRO_VENDA_DIST)
+    const diAA = rodar(sqlEmpresasAA('10', REDES_FORA) + FILTRO_VENDA_DIST)
     // --- VAREJO ---
     const va = rodar(sqlVarejo(iniMes, fimMes))
     const vaAA = rodar(sqlVarejo(iniAA, fimAA))
@@ -867,7 +868,16 @@ routerAdd(
           ' AND C.DTNEG < ' +
           fimMes +
           "  AND C.STATUSNOTA='L' AND NVL(C.PENDENTE,'N')='N' " +
-          '  AND C.CODEMP NOT IN (1,20) ' +
+          // 21/11/2026 — ITEM (b) FECHADO: o dashboard "Avaliação de vendas
+          // por cliente - DIR" roda na EMPRESA 10.
+          //
+          // Prova (out/2026, AD_SELPARDIR=8 = AMERICANAS):
+          //   empresa 10  -> R$ 995.787,44  (o print mostra 995.787,44)
+          //   todas       -> R$ 1.155.087,21 (soma 4,8,10,11,12; sobra p/ OUTROS)
+          // Somar todas as empresas jogava R$ 585.600 em "OUTROS" e fazia a
+          // AMERICANAS do nível rede parecer 410k. Com CODEMP=10 cada rede
+          // bate no centavo com o print.
+          '  AND C.CODEMP = 10 ' +
           // só clientes com rede de distribuição atribuída
           '  AND P.AD_SELPARDIR IS NOT NULL ' +
           // e fora as redes de varejo (Carone/Extrabom/Coutinho)
