@@ -323,7 +323,7 @@ routerAdd(
       // v9 (21/11): distribuição passou a usar a régua provada contra o print
       // (sem excluir natureza 1020201/4020101) — AMERICANAS sai de 410k para
       // 995.787,44. Sem subir a chave, o cache v8 serviria o valor antigo.
-      'canais_v22_' +
+      'canais_v23_' +
       metrica +
       '_' +
       ano +
@@ -1246,7 +1246,10 @@ routerAdd(
         // hierarquia consome.
         // ==================================================================
         'SELECT NVL(P.AD_SELPARDIR,9) COD_REDE, P.CODPARC, ' +
-          ' ROUND(SUM(I.VLRTOT),2) VLR ' +
+          ' ROUND(SUM(I.VLRTOT),2) VLR, ' +
+          // item 2: quantidade do ano anterior (coluna 3) — sem ela o card
+          // Qtde/Kg abria com "qtd a.a" e "% var" vazios neste canal.
+          ' ROUND(SUM(I.QTDNEG),3) QTD ' +
           'FROM SANKHYA.TGFCAB C ' +
           'JOIN SANKHYA.TGFITE I ON I.NUNOTA=C.NUNOTA ' +
           'JOIN SANKHYA.TGFPAR P ON P.CODPARC=C.CODPARC ' +
