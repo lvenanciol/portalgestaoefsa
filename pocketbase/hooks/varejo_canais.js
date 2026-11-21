@@ -323,7 +323,7 @@ routerAdd(
       // v9 (21/11): distribuição passou a usar a régua provada contra o print
       // (sem excluir natureza 1020201/4020101) — AMERICANAS sai de 410k para
       // 995.787,44. Sem subir a chave, o cache v8 serviria o valor antigo.
-      'canais_v21_' +
+      'canais_v22_' +
       metrica +
       '_' +
       ano +
@@ -1279,10 +1279,13 @@ routerAdd(
       // a chave de ligação é o código da rede — não mais 'Empresa X'.
       const anteriorPorParceiro = {}
       const anteriorPorRede = {}
+      const qtdAnteriorPorParceiro = {}
       for (const r of hdAA.rows || []) {
         const kRede = String(n(v(r, 0)))
         anteriorPorParceiro[kRede + '|' + String(n(v(r, 1)))] = n(v(r, 2)) || 0
         anteriorPorRede[kRede] = (anteriorPorRede[kRede] || 0) + (n(v(r, 2)) || 0)
+        // item 2: quantidade do ano anterior por loja (coluna 3 = QTD)
+        qtdAnteriorPorParceiro[kRede + '|' + String(n(v(r, 1)))] = n(v(r, 3)) || 0
       }
       // mapa cod -> nome da rede, para casar com a agregação por nome
       const nomeRedeDoCod = {}
@@ -1305,6 +1308,10 @@ routerAdd(
           anteriorPorParceiro[String(distrib[i].emp) + '|' + String(distrib[i].codparc)] || 0,
         )
         distrib[i].lojas_anterior = distrib[i].anterior > 0 ? 1 : 0
+        // item 2: quantidade do ano anterior (card Qtde/Kg neste canal)
+        distrib[i].qtd_anterior = Number(
+          qtdAnteriorPorParceiro[String(distrib[i].emp) + '|' + String(distrib[i].codparc)] || 0,
+        )
         // 21/11/2026 — ITEM (a): a LOJA da distribuição também precisa de
         // % A.A. Ela tinha `anterior` mas nunca calculava `variacao_aa`,
         // então a linha saía com "—".
