@@ -323,7 +323,7 @@ routerAdd(
       // v9 (21/11): distribuição passou a usar a régua provada contra o print
       // (sem excluir natureza 1020201/4020101) — AMERICANAS sai de 410k para
       // 995.787,44. Sem subir a chave, o cache v8 serviria o valor antigo.
-      'canais_v18_' +
+      'canais_v19_' +
       metrica +
       '_' +
       ano +
@@ -452,12 +452,26 @@ routerAdd(
     //
     // Aqui a distribuição usa só o recorte de operação de venda
     // (TIPMOV='V' + fora 1150/1105/1111), sem mexer em natureza.
+    // ==================================================================
+    // 21/11/2026 — ITEM (c) DO DONO: "a soma do canal distribuição não bate
+    // com as redes listadas na composição".
+    //
+    // Causa: o TOTAL do canal somava todos os clientes das empresas 4 e 10,
+    // enquanto a COMPOSIÇÃO só listava quem tem AD_SELPARDIR e não é CD
+    // interno. Canal R$ 21,8M x redes R$ 6,6M.
+    //
+    // Agora o canal usa EXATAMENTE os mesmos filtros da hierarquia — os dois
+    // números são o mesmo por construção, não por coincidência.
+    // ==================================================================
     const FILTRO_VENDA_DIST =
       ' AND EXISTS (SELECT 1 FROM SANKHYA.TGFTOP TP WHERE TP.CODTIPOPER=C.CODTIPOPER ' +
       '  AND C.DHTIPOPER=TP.DHALTER ' +
       "  AND TP.TIPMOV='V') " +
-      ' AND C.CODTIPOPER NOT IN (1150,1105,1111) '
-    // 21/11/2026 — a query-base já aplica PENDENTE='N'; o dashboard DIR
+      ' AND C.CODTIPOPER NOT IN (1150,1105,1111) ' +
+      ' AND NVL(C.CODNAT,0) <> 4020101 ' +
+      ' AND P.AD_SELPARDIR IS NOT NULL ' +
+      ' AND NVL(P.AD_SELECIONADO,0) NOT IN (1,2) ' +
+      " AND P.NOMEPARC NOT LIKE 'EXTRAFRUTI%' " // 21/11/2026 — a query-base já aplica PENDENTE='N'; o dashboard DIR
     // inclui as pendentes, então a distribuição repõe o que foi filtrado.
     // `sqlEmpresas` monta "(... PENDENTE='N')"; aqui basta somar de novo as
     // pendentes para bater o print (AMERICANAS 585.600 a mais).    // empresa 10 = a base do dashboard "Avaliação de vendas por cliente - DIR"
