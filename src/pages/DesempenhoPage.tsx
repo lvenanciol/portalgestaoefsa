@@ -1969,6 +1969,53 @@ export default function DesempenhoPage() {
     return direto
   }
 
+  // ==========================================================================
+  // 21/11/2026 — AGREGAÇÃO CORRETA POR TIPO DE MÉTRICA.
+  //
+  // BUG ENCONTRADO VALIDANDO NA TELA: o nível Rede somava o `preco_medio` das
+  // lojas. Média NÃO se soma — Carone aparecia com "Preço Médio R$ 235", que é
+  // a soma dos preços das 22 lojas, não o preço médio delas.
+  //
+  // Regra:
+  //   métrica de SOMA  (qtd, cupons, lojas, quebra)      -> soma direta
+  //   métrica de MÉDIA (preço, ticket)                   -> valor total ÷ qtd
+  //   métrica de RAZÃO (cmv %)                           -> cmv total ÷ valor
+  // ==========================================================================
+  const agregarMetrica = (linhas: any[], campo: string, campoAA: boolean) => {
+    const fValor = campoAA ? 'anterior' : 'realizado'
+    const fQtd = campoAA ? 'qtd_anterior' : 'qtd'
+    const fCup = campoAA ? 'cupons_anterior' : 'cupons'
+    const fCmv = campoAA ? 'cmv_valor_anterior' : 'cmv_valor'
+    let somaValor = 0
+    let somaQtd = 0
+    let somaCupons = 0
+    let somaCmv = 0
+    for (const l of linhas) {
+      somaValor += Number(l.valor ?? l.realizado ?? 0) || 0
+      somaQtd += Number(l.qtd ?? 0) || 0
+      somaCupons += Number(l.cupons ?? 0) || 0
+      somaCmv += Number(l.cmv_valor ?? 0) || 0
+    }
+    const campoBase = campoAA ? campo.replace(/_anterior$/, '_anterior') : campo
+    void campoBase
+    if (campo === 'preco_medio' || campo === 'preco_medio_anterior')
+      return somaQtd > 0 ? parseFloat((somaValor / somaQtd).toFixed(2)) : null
+    if (campo === 'ticket_medio' || campo === 'ticket_medio_anterior')
+      return somaCupons > 0 ? parseFloat((somaValor / somaCupons).toFixed(2)) : null
+    if (campo === 'cmv_pct' || campo === 'cmv_pct_anterior')
+      return somaCmv > 0 && somaValor > 0
+        ? parseFloat(((somaCmv / somaValor) * 100).toFixed(2))
+        : null
+    // métricas de soma
+    let s = 0
+    for (const l of linhas) s += Number(l[campo] ?? 0) || 0
+    void fValor
+    void fQtd
+    void fCup
+    void fCmv
+    return s
+  }
+
   const variacaoDe = (a: any, b: any) => {
     if (a === null || a === undefined || b === null || b === undefined) return null
     const va = Number(a)
@@ -2145,15 +2192,11 @@ export default function DesempenhoPage() {
                             if (!lojasRede.length) return null
                             const chR = 'qtR:' + nomeRede
                             const abR = drillAberto.includes(chR)
-                            // soma a MÉTRICA do card clicado (item 2, opção A)
-                            const qR = lojasRede.reduce(
-                              (a: number, l: any) => a + (Number(l[mm.campo]) || 0),
-                              0,
-                            )
-                            const qaR = lojasRede.reduce(
-                              (a: number, l: any) => a + (Number(l[mm.campoAA]) || 0),
-                              0,
-                            )
+                            // 21/11/2026 — AGREGAÇÃO POR TIPO DE MÉTRICA.
+                            // Somar `preco_medio` das lojas dava R$ 235 em Carone
+                            // (soma de 22 preços). Média se recalcula; soma se soma.
+                            const qR = agregarMetrica(lojasRede, mm.campo, false)
+                            const qaR = agregarMetrica(lojasRede, mm.campoAA, true)
                             return (
                               <Fragment key={chR}>
                                 <tr style={{ background: '#eef2f5' }}>
