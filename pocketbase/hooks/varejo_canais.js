@@ -1047,6 +1047,54 @@ routerAdd(
           return e
         }),
       }
+
+      // ==================================================================
+      // 21/11/2026 — OPÇÃO A: MÉTRICAS DO NÍVEL CANAL.
+      //
+      // O modal único monta a linha do CANAL com os mesmos campos dos níveis
+      // de baixo. Só que o objeto do canal nunca teve preco_medio, cupons,
+      // cmv_pct, quebra_valor nem lojas_anterior — daí o primeiro nível abrir
+      // com "—" em todos os cards menos Qtde/Kg.
+      //
+      // Aqui derivo tudo do que já existe no canal (realizado, anterior e as
+      // somas da hierarquia), sem consulta nova:
+      //   preco médio = valor ÷ quantidade
+      //   ticket      = valor ÷ cupons
+      //   CMV %       = cmv_valor ÷ valor
+      // ==================================================================
+      for (let i = 0; i < (out.canais || []).length; i++) {
+        const c = out.canais[i]
+        const ehVar = c.canal === 'Varejo'
+        const src = ehVar ? out.hierarquia.varejo || [] : out.hierarquia.distribuicao || []
+        const somaCampo = function (campo) {
+          let s = 0
+          for (const l of src) s += Number(l[campo] || 0)
+          return s
+        }
+        const cuponsC = ehVar ? somaCampo('cupons') : 0
+        const cuponsAntC = ehVar ? somaCampo('cupons_anterior') : 0
+        const cmvC = somaCampo('cmv_valor')
+        const cmvAntC = somaCampo('cmv_valor_anterior')
+        const quebraC = somaCampo('quebra_valor')
+        const qtdC = Number(c.qtd) || 0
+        const qtdAntC = Number(c.qtd_anterior) || 0
+        const realC = Number(c.realizado) || 0
+        const antC = Number(c.anterior) || 0
+        c.cupons = cuponsC
+        c.cupons_anterior = cuponsAntC
+        c.preco_medio = qtdC > 0 ? Number((realC / qtdC).toFixed(2)) : null
+        c.preco_medio_anterior = qtdAntC > 0 ? Number((antC / qtdAntC).toFixed(2)) : null
+        c.ticket_medio = cuponsC > 0 ? Number((realC / cuponsC).toFixed(2)) : null
+        c.ticket_medio_anterior = cuponsAntC > 0 ? Number((antC / cuponsAntC).toFixed(2)) : null
+        c.cmv_valor = cmvC
+        c.cmv_valor_anterior = cmvAntC
+        c.cmv_pct = realC > 0 ? Number(((cmvC / realC) * 100).toFixed(2)) : null
+        c.cmv_pct_anterior = antC > 0 ? Number(((cmvAntC / antC) * 100).toFixed(2)) : null
+        c.quebra_valor = quebraC
+        c.lojas = src.length
+        c.lojas_anterior = src.length
+      }
+
       if (hv.erro) falhas.push('hierarquia_varejo: ' + hv.erro)
       if (hd.erro) falhas.push('hierarquia_distribuicao: ' + hd.erro)
     }
