@@ -1088,13 +1088,9 @@ routerAdd(
           (mes === 12 ? ano : ano - 1) +
           "','DD/MM/YYYY')" +
           "  AND C.STATUSNOTA='L' AND NVL(C.PENDENTE,'N')='N' " +
-          '  AND C.CODEMP NOT IN (1,20) ' +
+          // 21/11/2026 — mesmo recorte do mês atual: empresa 10
+          '  AND C.CODEMP = 10 ' +
           '  AND NVL(P.AD_SELECIONADO,0) NOT IN (1,2) ' +
-          // 20/11/2026 — TEM DE AGRUPAR POR CODEMP TAMBÉM.
-          // Um mesmo CODPARC negocia com a empresa 4 E com a 10. Somando só
-          // por parceiro, o valor das duas caía inteiro em cada linha e a
-          // Empresa 4 aparecia com R$ 59,3M de ano anterior em vez de
-          // R$ 9,54M (conferido no ERP).
           'GROUP BY C.CODEMP, P.CODPARC',
       )
       const anteriorPorParceiro = {}
