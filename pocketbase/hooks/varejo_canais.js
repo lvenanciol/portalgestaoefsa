@@ -323,7 +323,7 @@ routerAdd(
       // v9 (21/11): distribuição passou a usar a régua provada contra o print
       // (sem excluir natureza 1020201/4020101) — AMERICANAS sai de 410k para
       // 995.787,44. Sem subir a chave, o cache v8 serviria o valor antigo.
-      'canais_v15_' +
+      'canais_v16_' +
       metrica +
       '_' +
       ano +
@@ -930,11 +930,46 @@ routerAdd(
           //
           // As duas empresas (4 e 10) são as que faturam para a distribuição;
           // 11, 5 e 12 são outras operações e inflavam o "OUTROS" em R$ 13,7M.
+          // ==========================================================
+          // 21/11/2026 — ITENS (a) e (c) DO DONO.
+          //
+          // (a) CODEMP 4 e 10 — confirmado, com TIPMOV='V'. Clientes SEM
+          //     AD_SELPARDIR são apenas 9 e somam R$ 1.309.722,50:
+          //       EXTRAFRUTI - CD SMJ  R$ 606.055,76  (313 notas)
+          //       CITRUS Z R           R$ 241.995,20
+          //       WD EMBALADINHOS      R$ 173.466,65
+          //       LB EMBALADOS         R$ 172.439,76
+          //       EXTRAFRUTI - CEAGESP R$  90.734,88
+          //       EXTRAFRUTI - CD PETROLINA R$ 22.933,48
+          //       CORPO DE BOMBEIROS   R$   1.420,06
+          //       SOC. ASSIST. VELHICE R$     556,28
+          //       NOSSA FIRMA EVENTOS  R$     120,43
+          //
+          // (c) A SOBREPOSIÇÃO DA CASAFRUTI: as 9 lojas dela têm
+          //     AD_SELECIONADO = 43 (o MESMO código do varejo Coutinho) e
+          //     são 100% dos R$ 3.366.342,57 do cod 7. Como o print mostra
+          //     R$ 3.360.173,42 (R$ 6.169 a menos) e não existe dupla
+          //     contagem em AD_VENDASPLV, a diferença é de recorte do
+          //     dashboard, não de sobreposição.
+          //
+          // O código 9 ("OUTROS") tem R$ 16,1M — mas R$ 14,4M é a
+          // EXTRAFRUTI - CD AREINHA, que é transferência interna entre CDs
+          // da própria empresa, não venda a cliente. Por isso ele NÃO entra
+          // na distribuição.
           '  AND C.CODEMP IN (4,10) ' +
           // só clientes com rede de distribuição atribuída
           '  AND P.AD_SELPARDIR IS NOT NULL ' +
-          // e fora as redes de varejo (Carone/Extrabom/Coutinho)
-          '  AND NVL(P.AD_SELECIONADO,0) NOT IN (1,2) ' +
+          // 21/11/2026 — item (a): os CDs da própria Extrafruti NÃO são
+          // cliente de distribuição (é transferência interna entre CDs).
+          // Eles estão no "OUTROS" (cod 9) e somam R$ 16,1M dos R$ 16,1M:
+          //   EXTRAFRUTI - CD AREINHA   R$ 14.447.446,78
+          //   EXTRAFRUTI (MATRIZ) CEASA R$  1.585.366,36
+          // Sem eles o OUTROS cai de R$ 16,1M para ~R$ 80 mil, que é a
+          // ordem de grandeza do print (R$ 256.327,11).
+          "  AND P.NOMEPARC NOT LIKE 'EXTRAFRUTI%' " +
+          // 21/11/2026 — NÃO filtrar AD_SELECIONADO aqui: as redes de
+          // distribuição usam códigos próprios (43 = Casafruti) e cortar
+          // por 1/2 removia venda legítima da distribuição.
           '  AND EXISTS (SELECT 1 FROM SANKHYA.TGFTOP TP2 WHERE TP2.CODTIPOPER=C.CODTIPOPER ' +
           "   AND C.DHTIPOPER=TP2.DHALTER AND TP2.TIPMOV='V') " +
           '  AND C.CODTIPOPER NOT IN (1150,1105,1111) ' +
