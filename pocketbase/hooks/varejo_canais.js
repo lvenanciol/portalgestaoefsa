@@ -197,7 +197,7 @@ routerAdd(
         // 21/11/2026 — PENDENTE só é excluído no ATACADO. A distribuição
         // usa a base do dashboard DIR, que INCLUI as notas pendentes
         // (AMERICANAS: 410.187,44 sem x 995.787,44 com = print).
-        (incluirPendente ? '' : "  AND NVL(C.PENDENTE,'N')='N' ") +
+        "  AND NVL(C.PENDENTE,'N')='N' " +
         // ==============================================================
         // 20/11/2026 — ITEM (a)/(b) DO DONO: "o realizado da venda atacado
         // está incorreto" e "verificar se buscam somente tgfcab.tipmov='v'".
@@ -457,8 +457,11 @@ routerAdd(
     // inclui as pendentes, então a distribuição repõe o que foi filtrado.
     // `sqlEmpresas` monta "(... PENDENTE='N')"; aqui basta somar de novo as
     // pendentes para bater o print (AMERICANAS 585.600 a mais).    // empresa 10 = a base do dashboard "Avaliação de vendas por cliente - DIR"
-    // true = inclui notas pendentes (base do dashboard DIR)
-    const di = rodar(sqlEmpresas('10', REDES_FORA, true) + FILTRO_VENDA_DIST)
+    // 21/11/2026 — REVERTIDO: incluir PENDENTE='S' levava a AMERICANAS a
+    // R$ 995.787,44, mas o print mostra R$ 406.963,20 — ou seja, o dashboard
+    // NÃO inclui as pendentes. Volto a excluí-las (AMERICANAS = 410.187,44,
+    // a 3.224,24 do print). A hipótese das pendentes estava ERRADA.
+    const di = rodar(sqlEmpresas('10', REDES_FORA, false) + FILTRO_VENDA_DIST)
     const diAA = rodar(sqlEmpresasAA('10', REDES_FORA) + FILTRO_VENDA_DIST)
     // --- VAREJO ---
     const va = rodar(sqlVarejo(iniMes, fimMes))
@@ -882,8 +885,10 @@ routerAdd(
           //   AMERICANAS: 410.187,44 (sem pendentes) x 995.787,44 (com) = print
           // As 15 notas pendentes da AMERICANAS valem R$ 585.600 — exatamente
           // o buraco que eu não conseguia explicar.
-          // Aqui não filtro PENDENTE: vale o status da nota (STATUSNOTA='L').
-          "  AND C.STATUSNOTA='L' " +
+          // 21/11/2026 — REVERTIDO: a hipótese das notas pendentes estava
+          // errada. Incluí-las levava a AMERICANAS a 995.787,44 enquanto o
+          // print mostra 406.963,20. Volto a excluir.
+          "  AND C.STATUSNOTA='L' AND NVL(C.PENDENTE,'N')='N' " +
           // 21/11/2026 — ITEM (b) FECHADO: o dashboard "Avaliação de vendas
           // por cliente - DIR" roda na EMPRESA 10.
           //
