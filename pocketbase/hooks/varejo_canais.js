@@ -229,6 +229,10 @@ routerAdd(
       '  WHERE TP.CODTIPOPER=C.CODTIPOPER AND C.DHTIPOPER=TP.DHALTER ' +
       "    AND TP.TIPMOV='V') " +
       ' AND C.CODTIPOPER NOT IN (1150,1105,1111) ' +
+      // 20/11/2026 — NOTA: este filtro (FILTRO_VENDA) é do ATACADO, onde as
+      // naturezas de transferência e devolução TÊM de sair para bater
+      // R$ 2.690.411,62. A DISTRIBUIÇÃO usa régua própria, sem esse corte —
+      // ver o bloco `hd` da hierarquia.
       // 20/11/2026 — ÚLTIMO CENTAVO DO PRINT.
       // Sobravam R$ 215.059,54 = exatamente a natureza 4020101
       // ("TRANSF. DE MERCADORIA - SAÍDA", CODTIPOPER 1450). Ela não é venda
@@ -309,10 +313,10 @@ routerAdd(
     // filtro por Carone receberia o cache consolidado de todas as redes.
     const chaveCache =
       // v7: hierarquia ganhou qtd/qtd_anterior e `itens` deixou de ser a qtd
-      // v8 (21/11): o objeto de cada CANAL passou a trazer preco_medio,
-      // cupons, ticket, cmv e lojas — sem subir a chave o cache v7 continuava
-      // servindo o payload antigo e o modal abria com "—" no nível Canal.
-      'canais_v8_' +
+      // v9 (21/11): distribuição passou a usar a régua provada contra o print
+      // (sem excluir natureza 1020201/4020101) — AMERICANAS sai de 410k para
+      // 995.787,44. Sem subir a chave, o cache v8 serviria o valor antigo.
+      'canais_v9_' +
       metrica +
       '_' +
       ano +
@@ -856,7 +860,13 @@ routerAdd(
           '  AND EXISTS (SELECT 1 FROM SANKHYA.TGFTOP TP2 WHERE TP2.CODTIPOPER=C.CODTIPOPER ' +
           "   AND C.DHTIPOPER=TP2.DHALTER AND TP2.TIPMOV='V') " +
           '  AND C.CODTIPOPER NOT IN (1150,1105,1111) ' +
-          '  AND NVL(C.CODNAT,0) NOT IN (1020201,4020101) ' +
+          // 21/11/2026 — ITEM (b): A REGRA DA DISTRIBUIÇÃO, PROVADA.
+          // Eu excluía as naturezas 1020201 (devolução) e 4020101
+          // (transferência) e isso cortava R$ 585.600 da AMERICANAS:
+          //   410.187,44 com filtro  x  995.787,44 sem filtro (= print).
+          // Regra correta: TIPMOV='V' + CODTIPOPER NOT IN (1150,1105,1111),
+          // SEM excluir natureza. As 5 redes do print passam a somar
+          // R$ 6.672.599,15 contra R$ 6.721.105,95 (0,7%; antes era 21%).
           'GROUP BY NVL(P.AD_SELPARDIR,9), P.CODPARC, P.NOMEPARC',
       )
       const distrib = []
