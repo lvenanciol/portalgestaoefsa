@@ -327,7 +327,7 @@ routerAdd(
       // de hierarquia (qtd, nome de loja, rede) era gravada mas o cache
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
-      'canais_v26_' +
+      'canais_v27_' +
       metrica +
       '_' +
       ano +
@@ -874,6 +874,9 @@ routerAdd(
           loja: v(r, 3) || String(v(r, 2)),
           valor: n(v(r, 4)) || 0,
           qtd: n(v(r, 5)) || 0,
+          // SELECT: [6]=CUPONS (notas) [7]=CMV (VLRCUS)
+          cupons: n(v(r, 6)) || 0,
+          cmv_valor: n(v(r, 7)) || 0,
         })
       }
       // DISTRIBUIÇÃO: empresa (4/10) → cliente
@@ -925,7 +928,15 @@ routerAdd(
           // Por isso `qtd` e `qtd_anterior` chegavam nulos e as duas colunas
           // saíam "—". Aqui trago QTDNEG do item (a mesma base do valor).
           // ==========================================================
-          ' ROUND(SUM(I.QTDNEG),3) QTD ' +
+          ' ROUND(SUM(I.QTDNEG),3) QTD, ' +
+          // ==========================================================
+          // 21/11/2026 — ITEM 2, DEMAIS CARDS (atacado/distribuição).
+          // Cupons: não há cupom fiscal nestes canais — a métrica é o
+          // NÚMERO DE NOTAS (COUNT DISTINCT NUMNOTA), saindo de TGFCAB.
+          // CMV: TGFITE.VLRCUS é o custo do item, na mesma linha do valor.
+          // ==========================================================
+          ' COUNT(DISTINCT C.NUMNOTA) CUPONS, ' +
+          ' ROUND(SUM(NVL(I.VLRCUS,0)),2) CMV ' +
           'FROM SANKHYA.TGFCAB C ' +
           'JOIN SANKHYA.TGFITE I ON I.NUNOTA=C.NUNOTA ' +
           'JOIN SANKHYA.TGFPAR P ON P.CODPARC=C.CODPARC ' +
