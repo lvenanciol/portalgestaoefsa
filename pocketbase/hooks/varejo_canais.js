@@ -323,7 +323,7 @@ routerAdd(
       // v9 (21/11): distribuição passou a usar a régua provada contra o print
       // (sem excluir natureza 1020201/4020101) — AMERICANAS sai de 410k para
       // 995.787,44. Sem subir a chave, o cache v8 serviria o valor antigo.
-      'canais_v16_' +
+      'canais_v17_' +
       metrica +
       '_' +
       ano +
@@ -967,9 +967,12 @@ routerAdd(
           // Sem eles o OUTROS cai de R$ 16,1M para ~R$ 80 mil, que é a
           // ordem de grandeza do print (R$ 256.327,11).
           "  AND P.NOMEPARC NOT LIKE 'EXTRAFRUTI%' " +
-          // 21/11/2026 — NÃO filtrar AD_SELECIONADO aqui: as redes de
-          // distribuição usam códigos próprios (43 = Casafruti) e cortar
-          // por 1/2 removia venda legítima da distribuição.
+          // 21/11/2026 — MANTER o corte de varejo. Sem ele, EXTRABOM
+          // (R$ 26,7M) e CARONE (R$ 21,6M) invadem a distribuição: são as
+          // redes de VAREJO, que já aparecem no canal Varejo.
+          // O corte usa AD_SELECIONADO NOT IN (1,2) — a CASAFRUTI usa o
+          // código 43 e por isso PASSA (é distribuição legítima).
+          '  AND NVL(P.AD_SELECIONADO,0) NOT IN (1,2) ' +
           '  AND EXISTS (SELECT 1 FROM SANKHYA.TGFTOP TP2 WHERE TP2.CODTIPOPER=C.CODTIPOPER ' +
           "   AND C.DHTIPOPER=TP2.DHALTER AND TP2.TIPMOV='V') " +
           '  AND C.CODTIPOPER NOT IN (1150,1105,1111) ' +
