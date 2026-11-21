@@ -323,7 +323,7 @@ routerAdd(
       // v9 (21/11): distribuição passou a usar a régua provada contra o print
       // (sem excluir natureza 1020201/4020101) — AMERICANAS sai de 410k para
       // 995.787,44. Sem subir a chave, o cache v8 serviria o valor antigo.
-      'canais_v23_' +
+      'canais_v21_' +
       metrica +
       '_' +
       ano +
@@ -912,7 +912,16 @@ routerAdd(
           '      WHERE C2.CODIGO=P.AD_SELPARDIR), ' +
           "      'SEM REDE') NOME_REDE, " +
           ' P.CODPARC, P.NOMEPARC LOJA, ' +
-          ' ROUND(SUM(I.VLRTOT),2) VLR ' +
+          ' ROUND(SUM(I.VLRTOT),2) VLR, ' +
+          // ==========================================================
+          // 21/11/2026 — ITEM 2 DO DONO: "card qtde/kg e canal atacado ou
+          // distribuição, as colunas qtd a.a e % var estão sem valores".
+          //
+          // A hierarquia da distribuição NUNCA trazia quantidade — só valor.
+          // Por isso `qtd` e `qtd_anterior` chegavam nulos e as duas colunas
+          // saíam "—". Aqui trago QTDNEG do item (a mesma base do valor).
+          // ==========================================================
+          ' ROUND(SUM(I.QTDNEG),3) QTD ' +
           'FROM SANKHYA.TGFCAB C ' +
           'JOIN SANKHYA.TGFITE I ON I.NUNOTA=C.NUNOTA ' +
           'JOIN SANKHYA.TGFPAR P ON P.CODPARC=C.CODPARC ' +
@@ -1039,9 +1048,11 @@ routerAdd(
           rede: v(r, 1) || 'SEM REDE',
           bandeira: v(r, 1) || 'SEM REDE',
           codparc: n(v(r, 2)),
-          // SELECT: [0]=COD_REDE [1]=NOME_REDE [2]=CODPARC [3]=LOJA [4]=VLR
+          // SELECT: [0]=COD_REDE [1]=NOME_REDE [2]=CODPARC [3]=LOJA
+          //         [4]=VLR [5]=QTD
           loja: v(r, 3) || String(v(r, 2)),
           valor: n(v(r, 4)) || 0,
+          qtd: n(v(r, 5)) || 0,
         })
       }
       if (hd.erro) falhas.push('hierarquia_distribuicao: ' + hd.erro)
@@ -1247,8 +1258,7 @@ routerAdd(
         // ==================================================================
         'SELECT NVL(P.AD_SELPARDIR,9) COD_REDE, P.CODPARC, ' +
           ' ROUND(SUM(I.VLRTOT),2) VLR, ' +
-          // item 2: quantidade do ano anterior (coluna 3) — sem ela o card
-          // Qtde/Kg abria com "qtd a.a" e "% var" vazios neste canal.
+          // item 2: quantidade do ano anterior (para "qtd a.a" e "% var")
           ' ROUND(SUM(I.QTDNEG),3) QTD ' +
           'FROM SANKHYA.TGFCAB C ' +
           'JOIN SANKHYA.TGFITE I ON I.NUNOTA=C.NUNOTA ' +
@@ -1311,10 +1321,6 @@ routerAdd(
           anteriorPorParceiro[String(distrib[i].emp) + '|' + String(distrib[i].codparc)] || 0,
         )
         distrib[i].lojas_anterior = distrib[i].anterior > 0 ? 1 : 0
-        // item 2: quantidade do ano anterior (card Qtde/Kg neste canal)
-        distrib[i].qtd_anterior = Number(
-          qtdAnteriorPorParceiro[String(distrib[i].emp) + '|' + String(distrib[i].codparc)] || 0,
-        )
         // 21/11/2026 — ITEM (a): a LOJA da distribuição também precisa de
         // % A.A. Ela tinha `anterior` mas nunca calculava `variacao_aa`,
         // então a linha saía com "—".
