@@ -491,10 +491,38 @@ routerAdd(
       L.produtos = itensPorLoja[String(L.codparc)] || []
     }
 
+    // ================================================================
+    // 21/11/2026 — QUEBRA PELA FONTE OFICIAL DO BI.
+    //
+    // A conta por inventário (EI + Recebido − EF − Vendas) dava 17,1% de
+    // média nas lojas, contra 5,38–7,89% no BI. O dashboard do dono lê
+    // `AD_BIDRCQUEBRA.QUEBRA`, que é o número auditado: out/2026 = 7,89%.
+    //
+    // Aqui a rota passa a devolver a QUEBRA OFICIAL do mês e mantém a conta
+    // por inventário só como composição por produto (é ela que mostra o R$
+    // por item). Assim a tela não exibe dois números diferentes do mesmo mês.
+    // ================================================================
+    let quebraOficial = null
+    try {
+      const qo = rodar(
+        'SELECT ROUND(QUEBRA,2) FROM SANKHYA.AD_BIDRCQUEBRA ' +
+          "WHERE TO_CHAR(REFERENCIA,'YYYY-MM')='" +
+          ano +
+          '-' +
+          mm +
+          "'",
+      )
+      const ql = (qo.rows || [])[0]
+      if (ql) quebraOficial = n(v(ql, 0))
+    } catch (eQo) {
+      quebraOficial = null
+    }
+
     const resp = {
       ok: true,
       periodo: 'Mês ' + mm + '/' + ano,
       cobertura: { lojas_com_quebra: lojas.length },
+      quebra_oficial_pct: quebraOficial,
       // formato consumido pela tela: mapa codparc -> itens
       quebra_produtos: itensPorLoja,
       lojas: lojas,
