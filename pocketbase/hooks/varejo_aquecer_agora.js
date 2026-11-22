@@ -95,15 +95,26 @@ routerAdd('POST', '/backend/v1/varejo/aquecer-agora', (e) => {
   }
 
   const segredo = sCron || sProxy
-  if (!segredo) return e.json(502, { ok: false, erro: 'Segredo do cron ausente.' })
+  let superToken = ''
+  try {
+    superToken = String($secrets.get('PB_SUPERUSER_TOKEN') || '').trim()
+  } catch (_) {}
+  if (!segredo && !superToken) {
+    return e.json(502, { ok: false, erro: 'Sem credencial para aquecer.' })
+  }
 
   const chamar = function (url, rotulo) {
     const t0 = Date.now()
     try {
+      // Authorization com superuser token: o header próprio NÃO chega às
+      // rotas /backend/v1/* por chamada interna (medido com ?diag=1).
+      const headers = { 'Content-Type': 'application/json' }
+      if (superToken) headers.Authorization = superToken
+      if (segredo) headers['x-pge-cron-secret'] = segredo
       const r = $http.send({
         url: url,
         method: 'GET',
-        headers: { 'x-pge-cron-secret': segredo, 'Content-Type': 'application/json' },
+        headers: headers,
         timeout: 240,
       })
       return {

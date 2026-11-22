@@ -93,6 +93,22 @@ cronAdd('varejo_aquecer_cache', '15 * * * *', () => {
   // 23/11/2026 — segredo DEDICADO ao aquecimento. Antes usava
   // PGE_PROXY_SECRET, que também assina o proxy Sankhya: se o valor
   // divergisse entre os dois usos, o cron levava 401 em tudo.
+  // ==================================================================
+  // 23/11/2026 — AUTENTICAÇÃO QUE COMPROVADAMENTE FUNCIONA.
+  //
+  // MEDI repetidamente: o header `x-pge-cron-secret` NÃO chega às rotas
+  // `/backend/v1/*` por `$http.send` interno (a rota responde 401 do próprio
+  // PocketBase, antes do meu código — nem o `?diag=1` roda).
+  //
+  // O cron `varejo_aquecer_comercial` (mesmo projeto, rodando de 30 em 30
+  // min) usa `Authorization: <PB_SUPERUSER_TOKEN>` e SEMPRE funcionou.
+  // Adoto o mesmo padrão aqui; o segredo fica só como segunda tentativa.
+  // ==================================================================
+  let superToken = ''
+  try {
+    superToken = String($secrets.get('PB_SUPERUSER_TOKEN') || '').trim()
+  } catch (_) {}
+
   let segredo = ''
   try {
     segredo = String($secrets.get('PGE_CRON_SECRET') || '').trim()
@@ -102,10 +118,11 @@ cronAdd('varejo_aquecer_cache', '15 * * * *', () => {
       segredo = String($secrets.get('PGE_PROXY_SECRET') || '').trim()
     } catch (_) {}
   }
-  if (!segredo) {
-    log('PGE_CRON_SECRET/PGE_PROXY_SECRET ausentes — nao consigo autenticar')
+  if (!superToken && !segredo) {
+    log('sem PB_SUPERUSER_TOKEN nem segredo — nao consigo autenticar')
     return
   }
+  log('auth=' + (superToken ? 'superuser' : 'segredo'))
 
   // ------------------------------------------------------------------
   // MESES ALVO: corrente, -1 e -2
@@ -128,13 +145,15 @@ cronAdd('varejo_aquecer_cache', '15 * * * *', () => {
   const chamar = function (url, rotulo) {
     const t0 = Date.now()
     try {
+      // Authorization com o superuser token: padrão comprovado no
+      // `varejo_aquecer_comercial`. O header próprio fica de reserva.
+      const headers = { 'Content-Type': 'application/json' }
+      if (superToken) headers.Authorization = superToken
+      if (segredo) headers['x-pge-cron-secret'] = segredo
       const r = $http.send({
         url: url,
         method: 'GET',
-        headers: {
-          'x-pge-cron-secret': segredo,
-          'Content-Type': 'application/json',
-        },
+        headers: headers,
         // 240 s: o pior caso medido foi 228 s. O cron tem folga.
         timeout: 240,
       })
