@@ -2802,6 +2802,40 @@ export default function DesempenhoPage() {
                     pedidas (qtd de itens, valor total, % quebra) — antes era um
                     botão sem colunas nem % do canal. */}
                 <table className="w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
+                  {/* 22/11/2026 — ITEM 7c DO DONO: "a tela composição da
+                      quebra está sem cabeçalho e deve ter". A tabela ia direto
+                      ao <tbody>, sem nenhuma coluna nomeada. Este <thead> segue
+                      a MESMA largura e o MESMO alinhamento das células
+                      (36% / direita / direita / direita / 20%), que é o que
+                      resolve também o item 7a (alinhamento vertical). */}
+                  <thead>
+                    <tr style={{ borderBottom: `1px solid ${T.border}` }}>
+                      <th
+                        className="px-1 py-1 text-left text-[10px] font-semibold"
+                        style={{ width: '36%', color: T.muted }}
+                      >
+                        Nível
+                      </th>
+                      <th
+                        className="px-1 py-1 text-right text-[10px] font-semibold"
+                        style={{ color: T.muted }}
+                      >
+                        Qtd Itens
+                      </th>
+                      <th
+                        className="px-1 py-1 text-right text-[10px] font-semibold"
+                        style={{ color: T.muted }}
+                      >
+                        Valor Quebra
+                      </th>
+                      <th
+                        className="px-1 py-1 text-right text-[10px] font-semibold"
+                        style={{ color: T.muted }}
+                      >
+                        % Quebra
+                      </th>
+                    </tr>
+                  </thead>
                   <tbody>
                     <tr style={{ background: '#dbe7ee' }}>
                       <td className="px-1 py-1.5" style={{ width: '36%' }}>
