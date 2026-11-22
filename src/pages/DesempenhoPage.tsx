@@ -951,6 +951,75 @@ export default function DesempenhoPage() {
 
   const colVisiveis = useMemo(() => COLUNAS.filter((c) => !colOcultas.includes(c.id)), [colOcultas])
 
+  // ==========================================================
+  // 22/11/2026 — ITEM 7d: leitura e formatação por COLUNA, para a linha de
+  // agrupamento (rede) conseguir preencher todas as células. O total do
+  // grupo vem de `somaGrupo` e usa os mesmos nomes de campo das lojas.
+  // ==========================================================
+  const colValor = (tot: any, c: any) => {
+    if (!tot) return null
+    switch (c.id) {
+      case 'rede':
+        return null // a 1ª célula é o botão + nome da rede
+      case 'loja':
+        return null // reservado: a rede não tem "loja"
+      case 'participacao':
+        return tot.participacao ?? null
+      case 'meta':
+        return tot.meta ?? null
+      case 'faturamento':
+        return tot.faturamento ?? null
+      case 'ating':
+        return tot.ating ?? null
+      case 'cresc_aa':
+        return tot.cresc_aa ?? null
+      case 'quantidade':
+        return tot.quantidade ?? null
+      case 'qtd_aa':
+        return tot.qtd_aa ?? null
+      case 'preco_medio':
+        return tot.preco_medio ?? null
+      case 'preco_aa':
+        return tot.preco_aa ?? null
+      case 'cupons':
+        return tot.cupons ?? null
+      case 'cupons_aa':
+        return tot.cupons_aa ?? null
+      case 'ticket_medio':
+        return tot.ticket_medio ?? null
+      case 'ticket_aa':
+        return tot.ticket_aa ?? null
+      case 'cmv_orcado':
+        return tot.cmv_orcado ?? null
+      case 'cmv_parcial':
+        return tot.cmv_parcial ?? null
+      case 'limite_quebra':
+        return tot.limite_quebra ?? null
+      case 'quebra':
+        return tot.quebra ?? null
+      case 'funcionarios':
+        return tot.funcionarios ?? null
+      default:
+        return tot[c.id] ?? null
+    }
+  }
+
+  const fmtCol = (c: any, valor: any) => {
+    const x = Number(valor)
+    if (!isFinite(x)) return '—'
+    switch (c.tipo) {
+      case 'brl':
+        return brl(x)
+      case 'pct':
+      case 'delta':
+        return pct(x)
+      case 'num':
+        return n(x)
+      default:
+        return String(valor)
+    }
+  }
+
   // Mapeia o id da COLUNA para o campo REAL da loja.
   // A coluna '% Atg' tem id 'ating' mas o dado vem em 'ating_venda' — sem
   // este mapa a célula lia undefined e mostrava "—".
@@ -1680,19 +1749,48 @@ export default function DesempenhoPage() {
               const abertoRede = !fechados.includes(chRede)
               return (
                 <Fragment key={chRede}>
+                  {/* ==========================================================
+                      22/11/2026 — ITEM 7d DO DONO: "na grade Desempenho por
+                      loja o nível rede não está exibindo dados em todas as
+                      colunas". A linha da rede usava `colSpan` (um único texto
+                      resumido), então as colunas ficavam vazias ao expandir.
+
+                      Agora ela renderiza CÉLULA A CÉLULA, com os totais do
+                      grupo (`g.total`, calculado por somaGrupo) — e a primeira
+                      célula leva o botão de expandir/recolher.
+                  ========================================================== */}
                   <tr style={{ background: '#f8fafc', borderTop: '1px solid ' + T.border }}>
-                    <td
-                      colSpan={colVisiveis.length}
-                      className="px-1.5 py-1 text-[11px] font-bold"
-                      style={{ color: T.text }}
-                    >
-                      <button type="button" onClick={() => alternar(chRede)}>
-                        {abertoRede ? '−' : '+'} {g.rede}
-                      </button>
-                      <span className="ml-2 font-normal" style={{ color: T.muted }}>
-                        {g.nLojas} lojas · {brl(g.total.faturamento)} · {pct(g.total.ating)}
-                      </span>
-                    </td>
+                    {colVisiveis.map((c, iC) => {
+                      const val = colValor(g.total, c)
+                      return (
+                        <td
+                          key={c.id}
+                          className={
+                            'px-1.5 py-1 text-[11px] font-bold ' +
+                            (iC === 0 ? 'text-left' : 'text-right tabular-nums')
+                          }
+                          style={{ color: T.text }}
+                        >
+                          {iC === 0 ? (
+                            <span className="inline-flex items-center gap-1">
+                              <button type="button" onClick={() => alternar(chRede)}>
+                                {abertoRede ? '−' : '+'}
+                              </button>
+                              <span>{g.rede}</span>
+                              <span className="font-normal" style={{ color: T.muted }}>
+                                ({g.nLojas} lojas)
+                              </span>
+                            </span>
+                          ) : val === null || val === undefined ? (
+                            '—'
+                          ) : typeof val === 'string' ? (
+                            val
+                          ) : (
+                            fmtCol(c, val)
+                          )}
+                        </td>
+                      )
+                    })}
                   </tr>
                   {abertoRede &&
                     g.bandeiras.map((b) => {
