@@ -1974,7 +1974,20 @@ export default function DesempenhoPage() {
       (a, l) => a + (Number(l.quebra_valor ?? l.vlr_quebra) || 0),
       0,
     )
-    const valor = algumDetalhe ? valorItens : valorGrade
+    // 23/11/2026 — FALLBACK EXATO para o Valor Quebra quando a hidratação
+    // da rota /varejo/quebra não chega: Valor = % Quebra × Venda.
+    // A `% Quebra` das lojas JÁ está na grade (campo `quebra`) e a venda
+    // também (`faturamento`), então a conta fecha sem depender de outro
+    // endpoint. É a mesma definição que a rota usa (VLRQUEBRA / VLRVENDA).
+    let valorGradeCalc = valorGrade
+    if (!(valorGradeCalc > 0)) {
+      for (const l of lojasDoNivel) {
+        const p = Number(l.quebra)
+        const v = Number(l.faturamento)
+        if (p > 0 && v > 0) valorGradeCalc += (p / 100) * v
+      }
+    }
+    const valor = algumDetalhe ? valorItens : valorGradeCalc
     // % do nível: usa a carga real quando há detalhe; senão a % da grade
     const pctNivel = algumDetalhe
       ? carga > 0
