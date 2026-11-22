@@ -171,6 +171,9 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
 
   for (let i = 0; i < limite; i++) {
     const cp = lojas[i]
+    // ATENCAO: o filtro entra logo depois de "AND " no SQL, entao ele NAO
+    // pode comecar com "AND " (era o bug: gerava "AND AND" e a consulta
+    // voltava vazia sem erro visivel).
     const fLoja = 'CBIN.CODPARC=' + cp + ' '
 
     const sql =
@@ -178,9 +181,9 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       ' NVL(EI.Q,0) QEI, NVL(EF.Q,0) QEF, ' +
       ' NVL(EF.CUSTO, EI.CUSTO) CUSTO ' +
       'FROM ' +
-      subInv('< ' + iniMes, 'AND ' + fLoja) +
+      subInv('< ' + iniMes, fLoja) +
       ' EI FULL OUTER JOIN ' +
-      subInv('>= ' + iniMes + ' AND CBIN.DTINVENTARIO < ' + fimMes, 'AND ' + fLoja) +
+      subInv('>= ' + iniMes + ' AND CBIN.DTINVENTARIO < ' + fimMes, fLoja) +
       ' EF ON EF.CODPROD=EI.CODPROD'
 
     const rQ = rodar(sql)
