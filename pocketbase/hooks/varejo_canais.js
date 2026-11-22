@@ -351,7 +351,7 @@ routerAdd(
       // de hierarquia (qtd, nome de loja, rede) era gravada mas o cache
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
-      'canais_v49_' +
+      'canais_v50_' +
       metrica +
       '_' +
       ano +
@@ -1891,6 +1891,16 @@ routerAdd(
           let somaCmvAnt = 0
           for (const kR of Object.keys(cmvPorRede)) somaCmv += Number(cmvPorRede[kR] || 0)
           for (const kR of Object.keys(cmvAntPorRede)) somaCmvAnt += Number(cmvAntPorRede[kR] || 0)
+          // 23/11/2026 — fallback: se o mapa por rede da distribuição não
+          // veio (ele é preenchido junto com a hierarquia), somo o
+          // `cmv_valor` que as redes já trazem na árvore. Sem isso o canal
+          // ficava "—" mesmo com todas as redes com CMV calculado.
+          if (!(somaCmv > 0)) {
+            for (const rr of out.hierarquia.distrib_empresas || []) {
+              somaCmv += Number(rr.cmv_valor) || 0
+              somaCmvAnt += Number(rr.cmv_valor_anterior) || 0
+            }
+          }
           if (somaCmv > 0) cmvC = somaCmv
           if (somaCmvAnt > 0) cmvAntC = somaCmvAnt
         }
@@ -1929,7 +1939,26 @@ routerAdd(
         // dava 0,0% em todos os canais — número falso, que parece "CMV ótimo".
         // Quando não há custo, devolvo null e a tela mostra "—" (regra do dono:
         // dado indisponível nunca vira zero).
-        c.cmv_pct = cmvC > 0 && realC > 0 ? Number(((cmvC / realC) * 100).toFixed(2)) : null
+        // ==============================================================
+        // 23/11/2026 — O % CMV DO VAREJO ESTAVA 97,35% (o correto é 53,32%).
+        //
+        // CAUSA: `realC` vem de `c.realizado`, que na métrica CMV é somado
+        // com a expressão de custo (VLRTOT_ECO), não com a venda. Dividir
+        // custo por custo dá ~97%. O % CMV tem de ser CMV ÷ VENDA sempre.
+        //
+        // Aqui somo a VENDA do canal pela fonte certa:
+        //   varejo          -> hierarquia (campo `valor`, base AD_VENDASPLV)
+        //   atacado         -> venda da AD_RENTABILIDADE
+        //   distribuição    -> hierarquia (`realizado`)
+        // ==============================================================
+        let vendaBaseCmv = 0
+        if (c.canal === 'Varejo') {
+          for (const vv of out.hierarquia.varejo || []) vendaBaseCmv += Number(vv.valor) || 0
+        } else {
+          vendaBaseCmv = realC
+        }
+        c.cmv_pct =
+          cmvC > 0 && vendaBaseCmv > 0 ? Number(((cmvC / vendaBaseCmv) * 100).toFixed(2)) : null
         // item 6a: no atacado o denominador do ano anterior é a VENDA da
         // própria AD_RENTABILIDADE, não o faturamento do canal.
         const baseCmvAnt = c.canal === 'Atacado' && vendaRentAnt > 0 ? vendaRentAnt : antC
