@@ -1143,7 +1143,7 @@ export function TarefaDetalheModal({
                         <span className="hidden sm:inline">{etapa.label}</span>
                         <span className="sm:hidden">{etapa.short}</span>
                       </button>
-                      {idx < etapas.length - 1 && (
+                      {idx < ETAPAS.length - 1 && (
                         <span className="text-gray-300 text-sm font-semibold select-none">→</span>
                       )}
                     </div>
