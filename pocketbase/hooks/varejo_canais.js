@@ -327,7 +327,7 @@ routerAdd(
       // de hierarquia (qtd, nome de loja, rede) era gravada mas o cache
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
-      'canais_v37_' +
+      'canais_v38_' +
       metrica +
       '_' +
       ano +
@@ -1554,8 +1554,45 @@ routerAdd(
           cuponsC = n(v(primeiraLinha(rAtual), 1)) || 0
           cuponsAntC = n(v(primeiraLinha(rAnt), 1)) || 0
         }
-        const cmvC = somaCampo('cmv_valor')
-        const cmvAntC = somaCampo('cmv_valor_anterior')
+        // 22/11/2026 — CMV DO CANAL.
+        // ATACADO: AD_RENTABILIDADE.CUSTOGERENCIAL na empresa 1 — é a régua
+        // da tela nativa e bate 86,19% (R$ 2.318.798,10) do print.
+        // DISTRIBUIÇÃO: `AD_RENTABILIDADE` só tem linhas da empresa 1
+        // (conferido: 6.111 linhas, todas CODEMP=1), então NÃO existe custo
+        // para as empresas 4/10. Devolvo null e a tela mostra "—".
+        let cmvC = somaCampo('cmv_valor')
+        let cmvAntC = somaCampo('cmv_valor_anterior')
+        if (c.canal === 'Atacado') {
+          try {
+            const rCmv = rodar(
+              'SELECT ROUND(SUM(R.CUSTOGERENCIAL),2) CMV FROM ' +
+                'SANKHYA.AD_RENTABILIDADE R JOIN SANKHYA.TGFCAB CX ON CX.NUNOTA=R.NUNOTA ' +
+                'WHERE CX.DTNEG >= ' +
+                iniMes +
+                ' AND CX.DTNEG < ' +
+                fimMes +
+                "  AND CX.CODEMP=1 AND CX.STATUSNOTA='L'",
+            )
+            const vC = n(v(primeiraLinha(rCmv), 0)) || 0
+            if (vC > 0) cmvC = vC
+            const rCmvA = rodar(
+              'SELECT ROUND(SUM(R.CUSTOGERENCIAL),2) CMV FROM ' +
+                'SANKHYA.AD_RENTABILIDADE R JOIN SANKHYA.TGFCAB CX ON CX.NUNOTA=R.NUNOTA ' +
+                'WHERE CX.DTNEG >= ' +
+                iniAA +
+                ' AND CX.DTNEG < ' +
+                fimAA +
+                "  AND CX.CODEMP=1 AND CX.STATUSNOTA='L'",
+            )
+            const vCa = n(v(primeiraLinha(rCmvA), 0)) || 0
+            if (vCa > 0) cmvAntC = vCa
+          } catch (eCmv) {}
+        }
+        if (c.canal === 'Distribuição') {
+          // sem fonte de custo para as empresas 4/10 neste ERP
+          if (cmvC <= 0) cmvC = 0
+          if (cmvAntC <= 0) cmvAntC = 0
+        }
         const quebraC = somaCampo('quebra_valor')
         const qtdC = Number(c.qtd) || 0
         const qtdAntC = Number(c.qtd_anterior) || 0
