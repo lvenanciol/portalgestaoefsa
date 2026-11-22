@@ -248,9 +248,12 @@ routerAdd(
     const FILTRO_DEVOLUCAO = ''
     const sqlEmpresasAA = function (filtroEmp, filtroRedes) {
       return (
+        // 22/11/2026 — coluna NOTAS (nº de notas) também aqui: é dela que
+        // sai o "Cupons a.a" / "Ticket a.a" de atacado e distribuição.
+        // Sem isso `cuponsAntC` vinha 0 e a variação saía "—".
         'SELECT NVL(SUM(' +
         campoValor +
-        '),0) VLR ' +
+        '),0) VLR, COUNT(DISTINCT C.NUMNOTA) NOTAS ' +
         'FROM SANKHYA.TGFCAB C ' +
         (precisaJoinItem ? 'JOIN SANKHYA.TGFITE I ON I.NUNOTA=C.NUNOTA ' : '') +
         'LEFT JOIN SANKHYA.TGFPAR P ON P.CODPARC=C.CODPARC ' +
@@ -327,7 +330,7 @@ routerAdd(
       // de hierarquia (qtd, nome de loja, rede) era gravada mas o cache
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
-      'canais_v45_' +
+      'canais_v46_' +
       metrica +
       '_' +
       ano +
