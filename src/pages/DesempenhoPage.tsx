@@ -2412,6 +2412,160 @@ export default function DesempenhoPage() {
                             })}
                           </>
                         )}
+                        {/* ==========================================================
+                            22/11/2026 — ITENS 2, 3, 4, 5 E 6 DO DONO:
+                            "ao clicar na linha do canal distribuição, o app NÃO
+                            está expandindo e listando o nível ad_selpardir".
+
+                            Causa: o drill de nível 1 só existia para o VAREJO
+                            (`abC && cd.canal === 'Varejo'`). A distribuição
+                            abria sem nada embaixo. Aqui entra a hierarquia
+                            própria dela:
+                              Canal → REDE (ad_selpardir) → CLIENTE/parceiro
+                            com as colunas da métrica do card clicado.
+                        ========================================================== */}
+                        {abC && cd.canal === 'Distribuição' && (
+                          <>
+                            {(h.distrib_empresas || []).map((rede: any) => {
+                              const codRede = rede.cod_rede
+                              const lojasRede = (h.distribuicao || []).filter(
+                                (l: any) => String(l.rede) === String(rede.nome),
+                              )
+                              const chR = 'qtD:' + rede.nome
+                              const abR = drillAberto.includes(chR)
+                              return (
+                                <Fragment key={chR}>
+                                  <tr style={{ background: '#f3f7fa' }}>
+                                    <td className="px-1 py-1 pl-5">
+                                      <button
+                                        type="button"
+                                        onClick={() => alternarDrill(chR)}
+                                        className="flex items-center gap-1.5 text-left w-full"
+                                      >
+                                        {lojasRede.length > 0 && (
+                                          <span
+                                            className="inline-flex items-center justify-center h-3 w-3 rounded border text-[8px] font-bold shrink-0"
+                                            style={{ borderColor: T.border, color: T.muted }}
+                                          >
+                                            {abR ? '−' : '+'}
+                                          </span>
+                                        )}
+                                        <span className="font-semibold" style={{ color: T.text }}>
+                                          <span style={{ color: T.muted }}>└ </span>
+                                          {rede.nome}
+                                        </span>
+                                        <span className="text-[9px]" style={{ color: T.muted }}>
+                                          ({lojasRede.length} clientes)
+                                        </span>
+                                      </button>
+                                    </td>
+                                    <td
+                                      className="text-right px-1 py-1 tabular-nums font-semibold"
+                                      style={{ color: T.text }}
+                                    >
+                                      {lerCampo(rede, mm.campo) === null
+                                        ? '—'
+                                        : fmtSeguro(mm.fmt, lerCampo(rede, mm.campo))}
+                                    </td>
+                                    <td
+                                      className="text-right px-1 py-1 tabular-nums"
+                                      style={{ color: T.muted }}
+                                    >
+                                      {lerCampo(rede, mm.campoAA) === null
+                                        ? '—'
+                                        : fmtSeguro(mm.fmt, lerCampo(rede, mm.campoAA))}
+                                    </td>
+                                    <td
+                                      className="text-right px-1 py-1 tabular-nums font-semibold"
+                                      style={{
+                                        color:
+                                          variacaoDe(
+                                            lerCampo(rede, mm.campo),
+                                            lerCampo(rede, mm.campoAA),
+                                          ) === null
+                                            ? T.muted
+                                            : (variacaoDe(
+                                                  lerCampo(rede, mm.campo),
+                                                  lerCampo(rede, mm.campoAA),
+                                                ) as number) >= 0
+                                              ? T.pos
+                                              : T.neg,
+                                      }}
+                                    >
+                                      {(() => {
+                                        const vv = variacaoDe(
+                                          lerCampo(rede, mm.campo),
+                                          lerCampo(rede, mm.campoAA),
+                                        )
+                                        return vv === null ? '—' : (vv >= 0 ? '+' : '') + pct(vv)
+                                      })()}
+                                    </td>
+                                  </tr>
+                                  {abR &&
+                                    lojasRede
+                                      .slice()
+                                      .sort(
+                                        (a: any, b: any) =>
+                                          (Number(b.realizado) || 0) - (Number(a.realizado) || 0),
+                                      )
+                                      .map((cli: any) => (
+                                        <tr key={chR + '|' + cli.codparc}>
+                                          <td className="px-1 py-0.5 pl-10 text-[10px]">
+                                            <span style={{ color: T.muted }}>· </span>
+                                            <span style={{ color: T.text }}>
+                                              {cli.loja || String(cli.codparc)}
+                                            </span>
+                                          </td>
+                                          <td
+                                            className="text-right px-1 py-0.5 tabular-nums text-[10px]"
+                                            style={{ color: T.text }}
+                                          >
+                                            {lerCampo(cli, mm.campo) === null
+                                              ? '—'
+                                              : fmtSeguro(mm.fmt, lerCampo(cli, mm.campo))}
+                                          </td>
+                                          <td
+                                            className="text-right px-1 py-0.5 tabular-nums text-[10px]"
+                                            style={{ color: T.muted }}
+                                          >
+                                            {lerCampo(cli, mm.campoAA) === null
+                                              ? '—'
+                                              : fmtSeguro(mm.fmt, lerCampo(cli, mm.campoAA))}
+                                          </td>
+                                          <td
+                                            className="text-right px-1 py-0.5 tabular-nums text-[10px] font-semibold"
+                                            style={{
+                                              color:
+                                                variacaoDe(
+                                                  lerCampo(cli, mm.campo),
+                                                  lerCampo(cli, mm.campoAA),
+                                                ) === null
+                                                  ? T.muted
+                                                  : (variacaoDe(
+                                                        lerCampo(cli, mm.campo),
+                                                        lerCampo(cli, mm.campoAA),
+                                                      ) as number) >= 0
+                                                    ? T.pos
+                                                    : T.neg,
+                                            }}
+                                          >
+                                            {(() => {
+                                              const vv = variacaoDe(
+                                                lerCampo(cli, mm.campo),
+                                                lerCampo(cli, mm.campoAA),
+                                              )
+                                              return vv === null
+                                                ? '—'
+                                                : (vv >= 0 ? '+' : '') + pct(vv)
+                                            })()}
+                                          </td>
+                                        </tr>
+                                      ))}
+                                </Fragment>
+                              )
+                            })}
+                          </>
+                        )}
                       </Fragment>
                     )
                   })}
