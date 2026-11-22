@@ -330,7 +330,7 @@ routerAdd(
       // de hierarquia (qtd, nome de loja, rede) era gravada mas o cache
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
-      'canais_v46_' +
+      'canais_v47_' +
       metrica +
       '_' +
       ano +
@@ -1427,30 +1427,106 @@ routerAdd(
       // ===============================================================
       const cmvPorParceiro = {}
       const cmvAntPorParceiro = {}
+      const cmvPorRede = {}
+      const cmvAntPorRede = {}
       try {
-        const rCmvP = rodar(
-          'SELECT C.CODPARC, ' +
-            'ROUND(SUM(CASE WHEN C.DTNEG >= ' +
-            iniMes +
-            ' AND C.DTNEG < ' +
-            fimMes +
-            ' THEN R.CUSTOGERENCIAL ELSE 0 END),2) ATUAL, ' +
-            'ROUND(SUM(CASE WHEN C.DTNEG >= ' +
-            iniAA +
-            ' AND C.DTNEG < ' +
-            fimAA +
-            ' THEN R.CUSTOGERENCIAL ELSE 0 END),2) ANTERIOR ' +
-            'FROM SANKHYA.AD_RENTABILIDADE R ' +
-            'JOIN SANKHYA.TGFCAB C ON C.NUNOTA=R.NUNOTA ' +
-            'WHERE C.CODEMP=1 ' +
-            'GROUP BY C.CODPARC',
-        )
-        for (const r of rCmvP.rows || []) {
-          const cp = String(n(v(r, 0)))
-          cmvPorParceiro[cp] = n(v(r, 1)) || 0
-          cmvAntPorParceiro[cp] = n(v(r, 2)) || 0
+        // ==============================================================
+        // 22/11/2026 — CMV DA DISTRIBUIÇÃO: RÉGUA OFICIAL DO DONO.
+        //
+        // O SQL da tela "Avaliação de Venda e Custo por Rede" usa
+        //   EF_GET_CUSTO_MEDIO_GER(CODPROD, DTCUSTO, CODEMP, CONTROLE) × QTDNEG
+        // com DTCUSTO = NVL(CAB.DTENTSAI, CAB.DTNEG).
+        //
+        // A função é caríssima por linha: PRÉ-AGREGO por
+        // CODPROD+CODEMP+CONTROLE+DTCUSTO antes de chamá-la (é o que o
+        // próprio SQL do dono faz no bloco "AGRUPADO_PARA_CUSTO").
+        //
+        // Validado out/26: TUCA 79,88% · TUTTI 78,19% · CASAFRUTI 80,62%
+        // · AMERICANAS 64,36% · HORTO 76,94% — o print, casa decimal.
+        // ==============================================================
+        const sqlCmvRede = function (dIni, dFim) {
+          return (
+            'WITH BASE_MOV AS (' +
+            ' SELECT PAR.AD_SELPARDIR CODREDE, ITE.CODPROD, ITE.CODEMP, ITE.CONTROLE,' +
+            '  NVL(CAB.DTENTSAI, CAB.DTNEG) DTCUSTO, ITE.QTDNEG,' +
+            '  ((ITE.VLRUNIT*ITE.QTDNEG)-NVL(ITE.VLRDESC,0)-NVL(ITE.VLRREPRED,0)) VLR_LIQ_ITEM' +
+            ' FROM SANKHYA.TGFITE ITE' +
+            ' INNER JOIN SANKHYA.TGFCAB CAB ON CAB.NUNOTA=ITE.NUNOTA' +
+            ' INNER JOIN SANKHYA.TGFTOP TOP ON TOP.CODTIPOPER=CAB.CODTIPOPER' +
+            '   AND TOP.DHALTER=CAB.DHTIPOPER' +
+            ' INNER JOIN SANKHYA.TGFPAR PAR ON PAR.CODPARC=CAB.CODPARC' +
+            " WHERE CAB.TIPMOV='V' AND TOP.GOLSINAL=-1 AND TOP.ATUALFIN=1" +
+            '  AND CAB.CODTIPOPER NOT IN (1560)' +
+            '  AND CAB.DTNEG >= ' +
+            dIni +
+            ' AND CAB.DTNEG < ' +
+            dFim +
+            "  AND CAB.STATUSNOTA='L'" +
+            '  AND CAB.CODEMP IN (4,10)' +
+            '  AND NVL(PAR.AD_SELPARDIR,0) IN (4,6,7,8,9,18)' +
+            '), AGR AS (' +
+            ' SELECT CODREDE, CODPROD, CODEMP, CONTROLE, DTCUSTO,' +
+            '  SUM(QTDNEG) QTD_TOTAL, SUM(VLR_LIQ_ITEM) VENDA_TOTAL' +
+            ' FROM BASE_MOV GROUP BY CODREDE, CODPROD, CODEMP, CONTROLE, DTCUSTO' +
+            '), CG AS (' +
+            ' SELECT CODREDE, QTD_TOTAL, VENDA_TOTAL,' +
+            '  (EF_GET_CUSTO_MEDIO_GER(CODPROD, DTCUSTO, CODEMP, CONTROLE)*QTD_TOTAL) CUSTO_TOTAL' +
+            ' FROM AGR' +
+            ')' +
+            ' SELECT CODREDE, ROUND(SUM(CUSTO_TOTAL),2) CUSTO, ROUND(SUM(VENDA_TOTAL),2) VENDA' +
+            ' FROM CG GROUP BY CODREDE'
+          )
         }
-      } catch (eCmvP) {}
+        const rcAt = rodar(sqlCmvRede(iniMes, fimMes))
+        for (const r of rcAt.rows || []) {
+          cmvPorRede[String(n(v(r, 0)))] = n(v(r, 1)) || 0
+        }
+        const rcAtAA = rodar(sqlCmvRede(iniAA, fimAA))
+        for (const r of rcAtAA.rows || []) {
+          cmvAntPorRede[String(n(v(r, 0)))] = n(v(r, 1)) || 0
+        }
+        // mesma régua por CLIENTE (para o nível loja/cliente da hierarquia)
+        const sqlCmvParceiro = function (dIni, dFim) {
+          return (
+            'WITH BASE_MOV AS (' +
+            ' SELECT CAB.CODPARC, ITE.CODPROD, ITE.CODEMP, ITE.CONTROLE,' +
+            '  NVL(CAB.DTENTSAI, CAB.DTNEG) DTCUSTO, ITE.QTDNEG,' +
+            '  ((ITE.VLRUNIT*ITE.QTDNEG)-NVL(ITE.VLRDESC,0)-NVL(ITE.VLRREPRED,0)) VLR_LIQ_ITEM' +
+            ' FROM SANKHYA.TGFITE ITE' +
+            ' INNER JOIN SANKHYA.TGFCAB CAB ON CAB.NUNOTA=ITE.NUNOTA' +
+            ' INNER JOIN SANKHYA.TGFTOP TOP ON TOP.CODTIPOPER=CAB.CODTIPOPER' +
+            '   AND TOP.DHALTER=CAB.DHTIPOPER' +
+            " WHERE CAB.TIPMOV='V' AND TOP.GOLSINAL=-1 AND TOP.ATUALFIN=1" +
+            '  AND CAB.CODTIPOPER NOT IN (1560)' +
+            '  AND CAB.DTNEG >= ' +
+            dIni +
+            ' AND CAB.DTNEG < ' +
+            dFim +
+            "  AND CAB.STATUSNOTA='L'" +
+            '  AND CAB.CODEMP IN (4,10)' +
+            '), AGR AS (' +
+            ' SELECT CODPARC, CODPROD, CODEMP, CONTROLE, DTCUSTO,' +
+            '  SUM(QTDNEG) QTD_TOTAL' +
+            ' FROM BASE_MOV GROUP BY CODPARC, CODPROD, CODEMP, CONTROLE, DTCUSTO' +
+            '), CG AS (' +
+            ' SELECT CODPARC,' +
+            '  (EF_GET_CUSTO_MEDIO_GER(CODPROD, DTCUSTO, CODEMP, CONTROLE)*QTD_TOTAL) CUSTO_TOTAL' +
+            ' FROM AGR' +
+            ')' +
+            ' SELECT CODPARC, ROUND(SUM(CUSTO_TOTAL),2) CUSTO FROM CG GROUP BY CODPARC'
+          )
+        }
+        const rpAt = rodar(sqlCmvParceiro(iniMes, fimMes))
+        for (const r of rpAt.rows || []) {
+          cmvPorParceiro[String(n(v(r, 0)))] = n(v(r, 1)) || 0
+        }
+        const rpAtAA = rodar(sqlCmvParceiro(iniAA, fimAA))
+        for (const r of rpAtAA.rows || []) {
+          cmvAntPorParceiro[String(n(v(r, 0)))] = n(v(r, 1)) || 0
+        }
+      } catch (eCmvP) {
+        falhas.cmv_distrib = String(eCmvP).slice(0, 120)
+      }
       for (const r of hdAA.rows || []) {
         const kRede = String(n(v(r, 0)))
         anteriorPorParceiro[kRede + '|' + String(n(v(r, 1)))] = n(v(r, 2)) || 0
@@ -1539,11 +1615,13 @@ routerAdd(
                 ).toFixed(2),
               )
             : null
-        // 22/11/2026 — NÃO atribuir CMV da empresa 1 às lojas da
-        // distribuição: um mesmo CODPARC compra das duas operações, e isso
-        // fazia a distribuição aparecer com CMV de 0,4% (R$ 26 mil sobre
-        // R$ 6,6M) — número falso. AD_RENTABILIDADE não cobre 4/10, então
-        // o CMV da distribuição fica null e a tela mostra "—".
+        // 22/11/2026 — CMV DA LOJA/CLIENTE na distribuição, pela régua da
+        // função EF_GET_CUSTO_MEDIO_GER (a mesma do SQL do dono).
+        const cpCmv2 = String(distrib[i].codparc)
+        const cmvLoja2 = Number(cmvPorParceiro[cpCmv2] || 0)
+        if (cmvLoja2 > 0) distrib[i].cmv_valor = cmvLoja2
+        const cmvLoja2Ant = Number(cmvAntPorParceiro[cpCmv2] || 0)
+        if (cmvLoja2Ant > 0) distrib[i].cmv_valor_anterior = cmvLoja2Ant
         // 21/11/2026 — ITEM (a): a LOJA da distribuição também precisa de
         // % A.A. Ela tinha `anterior` mas nunca calculava `variacao_aa`,
         // então a linha saía com "—".
@@ -1710,10 +1788,17 @@ routerAdd(
             if (vCa > 0) cmvAntC = vCa
           } catch (eCmv) {}
         }
-        // Distribuição: AD_RENTABILIDADE só tem linhas da empresa 1, então
-        // não há custo para as empresas 4/10. Nenhuma consulta extra é feita
-        // aqui (ganho de ~1 s por chamada); o valor já vem 0 da hierarquia e
-        // vira null logo abaixo.
+        // 22/11/2026 — DISTRIBUIÇÃO: CMV pela régua oficial do dono
+        // (EF_GET_CUSTO_MEDIO_GER), somando as redes que compõem o canal.
+        // Já calculado em `cmvPorRede`; aqui só totalizo.
+        if (c.canal === 'Distribuição') {
+          let somaCmv = 0
+          let somaCmvAnt = 0
+          for (const kR of Object.keys(cmvPorRede)) somaCmv += Number(cmvPorRede[kR] || 0)
+          for (const kR of Object.keys(cmvAntPorRede)) somaCmvAnt += Number(cmvAntPorRede[kR] || 0)
+          if (somaCmv > 0) cmvC = somaCmv
+          if (somaCmvAnt > 0) cmvAntC = somaCmvAnt
+        }
         // 22/11/2026 — variação POR MÉTRICA no nível CANAL (item 4 e 5:
         // "Cupons a.a" / "Ticket Médio a.a" e "% Var" em atacado/distrib).
         // ATENÇÃO: `qtdAntC` só é declarado logo abaixo; usar aqui dava
