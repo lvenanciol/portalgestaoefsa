@@ -398,6 +398,63 @@ routerAdd(
     const falhas = {}
     if (grade.erro) falhas.grade = grade.erro
 
+    // ==================================================================
+    // 22/11/2026 — ITEM 7b DO DONO: "todos os níveis devem exibir Quebra
+    // QTD, Quebra %, Quebra % ano anterior (Quebra % a.a) e % variação".
+    //
+    // Para a coluna "a.a" eu preciso da MESMA query rodada no mesmo mês do
+    // ano anterior. Ela reusa `sqlLoja` (que já lê iniMes/fimMes), então
+    // basta deslocar o intervalo um ano e rodar de novo.
+    // ==================================================================
+    const quebraAnteriorPorLoja = {}
+    try {
+      const anoAtual = ano
+      // salva os limites atuais e recalcula para o ano anterior
+      const iniAtual = iniMes
+      const fimAtual = fimMes
+      void iniAtual
+      void fimAtual
+      const iniAA =
+        "TO_DATE('01/" + String(mes).padStart(2, '0') + '/' + (anoAtual - 1) + "','DD/MM/YYYY')"
+      const proxAA = mes === 12 ? 1 : mes + 1
+      const anoAA = mes === 12 ? anoAtual : anoAtual - 1
+      const fimAA =
+        "TO_DATE('01/" + String(proxAA).padStart(2, '0') + '/' + anoAA + "','DD/MM/YYYY')"
+      // reconstrói a grade apontando para o ano anterior.
+      // Em vez de duplicar BASE/REC_SUB/CON_SUB, troco os literais de data
+      // do bloco principal pelos do ano anterior (mesma SQL, outro período).
+      const subAA = function (sql) {
+        return sql.split(iniMes).join(iniAA).split(fimMes).join(fimAA)
+      }
+      const gradeAA = rodar(
+        'SELECT X.CODPARC, ' +
+          ' ROUND(SUM(NVL(X.VLR,0)),2) VENDA, ' +
+          ' ROUND(SUM(X.QEI + NVL(REC.Q,0) - X.QEF),3) QTDCMV, ' +
+          ' ROUND(SUM(' +
+          CUSTO_EXPR +
+          ' * NULLIF(' +
+          QB_EXPR +
+          ',0)),2) VLRQUEBRA, ' +
+          ' COUNT(*) ITENS ' +
+          'FROM (' +
+          subAA(BASE) +
+          ') X ' +
+          'LEFT JOIN ' +
+          subAA(REC_SUB) +
+          ' REC ON REC.CODPARC=X.CODPARC AND REC.CODPROD=X.CODPROD ' +
+          'LEFT JOIN ' +
+          subAA(CON_SUB) +
+          ' CON ON CON.CODPARC=X.CODPARC AND CON.CODPROD=X.CODPROD ' +
+          'GROUP BY X.CODPARC',
+      )
+      for (const r of gradeAA.rows || []) {
+        quebraAnteriorPorLoja[String(n(v(r, 0)))] = n(v(r, 3)) || 0
+      }
+      if (gradeAA.erro) falhas.grade_aa = gradeAA.erro
+    } catch (eAA) {
+      falhas.grade_aa = String(eAA).slice(0, 120)
+    }
+
     const lojas = []
     for (const r of grade.rows || []) {
       const codparc = n(v(r, 0))
@@ -409,6 +466,8 @@ routerAdd(
         codparc: codparc,
         vlr_venda: Number(venda.toFixed(2)),
         vlr_quebra: Number(vlrQuebra.toFixed(2)),
+        // item 7b: quebra do MESMO mês do ano anterior (coluna "Quebra a.a")
+        vlr_quebra_anterior: Number(quebraAnteriorPorLoja[String(codparc)] || 0) || null,
         qtd_quebra: Number(qtdQuebra.toFixed(0)),
         qtd_venda_possivel: Number(qtdCmv.toFixed(0)),
         itens: n(v(r, 4)) || 0,
