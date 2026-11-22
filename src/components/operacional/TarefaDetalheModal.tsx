@@ -157,6 +157,10 @@ export function TarefaDetalheModal({
   const [editandoInline, setEditandoInline] = useState(false)
   const [inlineSalvando, setInlineSalvando] = useState(false)
   const [inlineErro, setInlineErro] = useState('')
+  // 23/11/2026 — ITEM 3c: permitir incluir parceiro/contato na edição.
+  // `parceiros` é campo JSON (array de IDs) na coleção `tarefas`.
+  const [parceirosEdit, setParceirosEdit] = useState<string[]>([])
+  const [listaParceiros, setListaParceiros] = useState<Array<{ id: string; nome: string }>>([])
   const [campos, setCampos] = useState({
     titulo: '',
     descricao: '',
@@ -179,6 +183,18 @@ export function TarefaDetalheModal({
       empresa: String(detalhe?.empresa || ''),
       recorrencia: String(detalhe?.recorrencia || 'Nenhuma'),
     })
+    // item 3c: parte dos parceiros já vinculados
+    {
+      let ids: any = detalhe?.parceiros
+      if (typeof ids === 'string') {
+        try {
+          ids = JSON.parse(ids)
+        } catch {
+          ids = []
+        }
+      }
+      setParceirosEdit(Array.isArray(ids) ? ids.map((x: any) => String(x)) : [])
+    }
     setInlineErro('')
     setEditandoInline(true)
   }
@@ -204,6 +220,10 @@ export function TarefaDetalheModal({
         dados.prazo = campos.prazo + 'T12:00:00.000Z'
       }
       dados.empresa = campos.empresa.trim()
+      // item 3c: grava os parceiros quando o usuário alterou a lista
+      if (parceirosEdit.length > 0) {
+        dados.parceiros = parceirosEdit
+      }
 
       await pb.collection('tarefas').update(detalhe.id, dados)
       const upd = await pb.collection('tarefas').getOne(detalhe.id)
@@ -235,6 +255,28 @@ export function TarefaDetalheModal({
   const [erroVinculo, setErroVinculo] = useState('')
   const [modalDesvincularAberto, setModalDesvincularAberto] = useState(false)
   const [salvandoDesvinculo, setSalvandoDesvinculo] = useState(false)
+
+  // item 3c: lista de parceiros para o seletor da edição inline
+  useEffect(() => {
+    let vivo = true
+    ;(async () => {
+      try {
+        const rs = await pb.collection('parceiros').getFullList({ sort: 'nome' })
+        if (!vivo) return
+        setListaParceiros(
+          rs.map((r: any) => ({
+            id: String(r.id),
+            nome: String(r.nome || r.razao_social || r.id),
+          })),
+        )
+      } catch (_e) {
+        if (vivo) setListaParceiros([])
+      }
+    })()
+    return () => {
+      vivo = false
+    }
+  }, [])
 
   useEffect(() => {
     if (!modalVincularAberto) return
@@ -1000,6 +1042,61 @@ export function TarefaDetalheModal({
                       </button>
                     )}
                   </div>
+
+                  {/* item 3c: parceiro/contato na edição inline */}
+                  {editandoInline && (
+                    <div className="py-1 border-t border-gray-100 text-gray-600 space-y-1">
+                      <span className="flex items-center gap-1.5 text-gray-500">
+                        <Users className="h-3.5 w-3.5 text-gray-400" /> Parceiro / Contato
+                      </span>
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          const id = e.target.value
+                          if (id && !parceirosEdit.includes(id)) {
+                            setParceirosEdit([...parceirosEdit, id])
+                          }
+                        }}
+                        className="w-full h-7 rounded border border-gray-300 px-1 text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-[#1B5E20]/25"
+                      >
+                        <option value="">+ Incluir parceiro…</option>
+                        {listaParceiros
+                          .filter((p) => !parceirosEdit.includes(p.id))
+                          .map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.nome}
+                            </option>
+                          ))}
+                      </select>
+                      {parceirosEdit.length > 0 && (
+                        <div className="flex flex-wrap gap-1 pt-0.5">
+                          {parceirosEdit.map((id) => {
+                            const pc = listaParceiros.find((x) => x.id === id)
+                            return (
+                              <span
+                                key={id}
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-[10px] text-sky-900"
+                              >
+                                <span className="truncate max-w-[120px]">
+                                  {pc ? pc.nome : 'Parceiro'}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setParceirosEdit(parceirosEdit.filter((x) => x !== id))
+                                  }
+                                  className="text-sky-700 hover:text-red-600"
+                                  title="Remover"
+                                >
+                                  <X className="h-2.5 w-2.5" />
+                                </button>
+                              </span>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {inlineErro && (
                     <p className="pt-1.5 text-[10px] text-red-600 leading-snug">{inlineErro}</p>
