@@ -1987,7 +1987,10 @@ export default function DesempenhoPage() {
         if (p > 0 && v > 0) valorGradeCalc += (p / 100) * v
       }
     }
-    const valor = algumDetalhe ? valorItens : valorGradeCalc
+    // 23/11/2026 — se o detalhe existe mas não traz valor (campo diferente),
+    // `valorItens` fica 0 e o canal mostrava "—". Só uso o detalhe quando ele
+    // realmente tem valor; senão caio na grade.
+    const valor = algumDetalhe && valorItens > 0 ? valorItens : valorGradeCalc
     // % do nível: usa a carga real quando há detalhe; senão a % da grade
     const pctNivel = algumDetalhe
       ? carga > 0
