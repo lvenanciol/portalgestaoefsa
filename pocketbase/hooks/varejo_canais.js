@@ -327,7 +327,7 @@ routerAdd(
       // de hierarquia (qtd, nome de loja, rede) era gravada mas o cache
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
-      'canais_v36_' +
+      'canais_v37_' +
       metrica +
       '_' +
       ano +
@@ -982,18 +982,23 @@ routerAdd(
           // CMV: TGFITE.VLRCUS é o custo do item, na mesma linha do valor.
           // ==========================================================
           ' COUNT(DISTINCT C.NUMNOTA) CUPONS, ' +
-          // 21/11/2026 — CMV NA DISTRIBUIÇÃO: SEM FONTE.
-          // Testei todas as colunas de custo do TGFITE no recorte da
-          // CASAFRUTI (R$ 3,37M de venda em out/26):
-          //   VLRCUS           R$  41.527,54  = 1,23%  (não é custo real)
-          //   CUSTO            R$  21.761,58  = 0,65%
-          //   AD_CUSTOMEDIOGER R$ 116.820,57  = 3,47%
-          // E as bases de CMV do ERP cobrem SÓ varejo:
-          //   AD_RESUMOLOJAS — 76 lojas, CODCENCUS >= 10105000
-          //   AD_CMVPROD     — 77 parceiros: 54 Extrabom + 23 Carone
-          // Nenhuma tem loja de distribuição. Devolvo NULL (a tela mostra
-          // "—") em vez de um percentual falso de 1,2%.
-          ' CAST(NULL AS NUMBER) CMV ' +
+          // ==========================================================
+          // 22/11/2026 — CMV REAL, FONTE ACHADA.
+          //
+          // O dono mandou o SQL da tela personalizada "Vendas Atacado"
+          // (código 83, VENDAS POR SEMANA) e nele o CMV vem de
+          // AD_RENTABILIDADE.CUSTOGERENCIAL — por NUNOTA + CODPROD.
+          //
+          // Prova: atacado out/2026 empresa 1 dá
+          //   VALORVENDA 2.690.411,62 · CUSTOGERENCIAL 2.318.798,10
+          //   = 86,19% — o print do Sankhya, centavo por centavo.
+          //
+          // NÃO usar: TGFITE.VLRCUS (1,23%), CUSTO (0,65%),
+          // AD_CUSTOMEDIOGER (3,47%), TGFCUS.CUSMED (101,79%).
+          // ==========================================================
+          ' NVL((SELECT SUM(V.CUSTOGERENCIAL) FROM ' +
+          'SANKHYA.AD_RENTABILIDADE V WHERE V.NUNOTA=C.NUNOTA ' +
+          'AND V.CODPROD=I.CODPROD),0) CMV ' +
           'FROM SANKHYA.TGFCAB C ' +
           'JOIN SANKHYA.TGFITE I ON I.NUNOTA=C.NUNOTA ' +
           'JOIN SANKHYA.TGFPAR P ON P.CODPARC=C.CODPARC ' +
@@ -1125,11 +1130,9 @@ routerAdd(
           loja: v(r, 3) || String(v(r, 2)),
           valor: n(v(r, 4)) || 0,
           qtd: n(v(r, 5)) || 0,
-          // SELECT: [6]=CUPONS (COUNT DISTINCT NUMNOTA) [7]=CMV (NULL)
+          // SELECT: [6]=CUPONS (COUNT DISTINCT NUMNOTA) [7]=CMV
           cupons: n(v(r, 6)) || 0,
-          // CMV fica null (o `|| 0` transformava em zero e a tela mostrava
-          // 0,0% em vez de "—"). Distribuição não tem fonte de custo.
-          cmv_valor: v(r, 7) === null || v(r, 7) === undefined ? null : n(v(r, 7)),
+          cmv_valor: n(v(r, 7)) > 0 ? n(v(r, 7)) : null,
         })
       }
       if (hd.erro) falhas.push('hierarquia_distribuicao: ' + hd.erro)
@@ -1341,7 +1344,13 @@ routerAdd(
         'SELECT NVL(P.AD_SELPARDIR,9) COD_REDE, P.CODPARC, ' +
           ' ROUND(SUM(I.VLRTOT),2) VLR, ' +
           // item 2: quantidade do ano anterior (para "qtd a.a" e "% var")
-          ' ROUND(SUM(I.QTDNEG),3) QTD ' +
+          ' ROUND(SUM(I.QTDNEG),3) QTD, ' +
+          // 22/11/2026 — cupons (nº de notas) e CMV do ano anterior, para
+          // as colunas "Cupons a.a", "Ticket a.a" e "CMV a.a".
+          ' COUNT(DISTINCT C.NUMNOTA) CUPONS, ' +
+          ' NVL((SELECT SUM(V.CUSTOGERENCIAL) FROM ' +
+          'SANKHYA.AD_RENTABILIDADE V WHERE V.NUNOTA=C.NUNOTA ' +
+          'AND V.CODPROD=I.CODPROD),0) CMV ' +
           'FROM SANKHYA.TGFCAB C ' +
           'JOIN SANKHYA.TGFITE I ON I.NUNOTA=C.NUNOTA ' +
           'JOIN SANKHYA.TGFPAR P ON P.CODPARC=C.CODPARC ' +
@@ -1375,12 +1384,17 @@ routerAdd(
       const anteriorPorParceiro = {}
       const anteriorPorRede = {}
       const qtdAnteriorPorParceiro = {}
+      const cuponsAnteriorPorParceiro = {}
+      const cmvAnteriorPorParceiro = {}
       for (const r of hdAA.rows || []) {
         const kRede = String(n(v(r, 0)))
         anteriorPorParceiro[kRede + '|' + String(n(v(r, 1)))] = n(v(r, 2)) || 0
         anteriorPorRede[kRede] = (anteriorPorRede[kRede] || 0) + (n(v(r, 2)) || 0)
         // item 2: quantidade do ano anterior por loja (coluna 3 = QTD)
+        // [3]=QTD  [4]=CUPONS  [5]=CMV  (ano anterior)
         qtdAnteriorPorParceiro[kRede + '|' + String(n(v(r, 1)))] = n(v(r, 3)) || 0
+        cuponsAnteriorPorParceiro[kRede + '|' + String(n(v(r, 1)))] = n(v(r, 4)) || 0
+        cmvAnteriorPorParceiro[kRede + '|' + String(n(v(r, 1)))] = n(v(r, 5)) || 0
       }
       // mapa cod -> nome da rede, para casar com a agregação por nome
       const nomeRedeDoCod = {}
@@ -1409,6 +1423,11 @@ routerAdd(
         distrib[i].qtd_anterior = Number(
           qtdAnteriorPorParceiro[String(distrib[i].emp) + '|' + String(distrib[i].codparc)] || 0,
         )
+        // 22/11/2026 — cupons e CMV do ano anterior na loja, para as
+        // colunas "Cupons a.a", "Ticket a.a" e "CMV a.a".
+        const chaveLoja = String(distrib[i].emp) + '|' + String(distrib[i].codparc)
+        distrib[i].cupons_anterior = Number(cuponsAnteriorPorParceiro[chaveLoja] || 0)
+        distrib[i].cmv_valor_anterior = Number(cmvAnteriorPorParceiro[chaveLoja] || 0) || null
         // 21/11/2026 — ITEM (a): a LOJA da distribuição também precisa de
         // % A.A. Ela tinha `anterior` mas nunca calculava `variacao_aa`,
         // então a linha saía com "—".
