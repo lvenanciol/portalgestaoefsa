@@ -36,15 +36,33 @@ routerAdd(
   (e) => {
     // 22/11/2026 — mesmo critério da rota de canais: o cron de aquecimento
     // se identifica pelo segredo interno, sem login (evita rate limit).
-    const segredoCron = e.requestInfo().headers['x-pge-cron-secret'] || ''
-    const esperadoCron = (() => {
+    // 23/11/2026 — leitura à prova de caixa: o Go normaliza o header para
+    // X-Pge-Cron-Secret e a chave minúscula voltava undefined (401 em 12
+    // chamadas por rodada, cache sempre frio).
+    const hdrCron = (function () {
       try {
-        return String($secrets.get('PGE_PROXY_SECRET') || '')
+        const hs = e.requestInfo().headers || {}
+        let achado = ''
+        for (const k in hs) {
+          if (String(k).toLowerCase() === 'x-pge-cron-secret') {
+            achado = String(hs[k] || '')
+            break
+          }
+        }
+        if (!achado && hs['x-pge-cron-secret']) achado = String(hs['x-pge-cron-secret'])
+        return achado.trim()
       } catch (_) {
         return ''
       }
     })()
-    const viaCron = !!esperadoCron && segredoCron === esperadoCron
+    const esperadoCron = (() => {
+      try {
+        return String($secrets.get('PGE_PROXY_SECRET') || '').trim()
+      } catch (_) {
+        return ''
+      }
+    })()
+    const viaCron = !!esperadoCron && hdrCron === esperadoCron
     const auth = e.auth
     if (!auth && !viaCron) return e.unauthorizedError('Autenticação obrigatória.')
 

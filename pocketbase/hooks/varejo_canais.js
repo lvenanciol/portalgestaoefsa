@@ -41,15 +41,39 @@ routerAdd(
     // (PGE_PROXY_SECRET, o mesmo do proxy Sankhya). Sem senha em trânsito,
     // sem login, sem rate limit.
     // ==================================================================
-    const segredoCron = e.requestInfo().headers['x-pge-cron-secret'] || ''
-    const esperadoCron = (() => {
+    // ==================================================================
+    // 23/11/2026 — LEITURA DO SEGREDO À PROVA DE CAIXA.
+    //
+    // O cron envia `x-pge-cron-secret`, mas o header chega com a caixa que o
+    // Go normalizou (X-Pge-Cron-Secret). Ler só a chave minúscula devolvia
+    // undefined e a rota respondia 401 mesmo com o segredo certo — foi o que
+    // manteve o cache frio (12 chamadas 401 por rodada).
+    // Agora procuro o header em qualquer caixa e comparo com trim.
+    // ==================================================================
+    const hdrCron = (function () {
       try {
-        return String($secrets.get('PGE_PROXY_SECRET') || '')
+        const hs = e.requestInfo().headers || {}
+        let achado = ''
+        for (const k in hs) {
+          if (String(k).toLowerCase() === 'x-pge-cron-secret') {
+            achado = String(hs[k] || '')
+            break
+          }
+        }
+        if (!achado && hs['x-pge-cron-secret']) achado = String(hs['x-pge-cron-secret'])
+        return achado.trim()
       } catch (_) {
         return ''
       }
     })()
-    const viaCron = !!esperadoCron && segredoCron === esperadoCron
+    const esperadoCron = (() => {
+      try {
+        return String($secrets.get('PGE_PROXY_SECRET') || '').trim()
+      } catch (_) {
+        return ''
+      }
+    })()
+    const viaCron = !!esperadoCron && hdrCron === esperadoCron
     const auth = e.auth
     if (!auth && !viaCron) return e.unauthorizedError('Autenticação obrigatória.')
 
