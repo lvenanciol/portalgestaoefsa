@@ -2786,9 +2786,18 @@ export default function DesempenhoPage() {
                     bd.lojas.reduce((c, l) => {
                       const det =
                         itensCarregados[String(l.codparc)] || itensPorLoja[String(l.codparc)] || []
+                      // 22/11/2026 — ITEM 7b DO DONO: "ainda existem muitos
+                      // itens sem vendas incorretamente e assim impactando
+                      // % quebra". Transferência entra num SKU e a venda sai
+                      // em outro, então esses itens jogam TODO o recebimento
+                      // na quebra e inflam o %. Aqui eles saem do total e do
+                      // %; continuam visíveis na composição com o aviso "⚠".
                       const v =
                         det.length > 0
-                          ? det.reduce((d2, x: any) => d2 + (Number(x.valor) || 0), 0)
+                          ? det.reduce(
+                              (d2, x: any) => d2 + (x.venda_ausente ? 0 : Number(x.valor) || 0),
+                              0,
+                            )
                           : Number(l.quebra_valor) || 0
                       return c + v
                     }, 0),
@@ -2887,6 +2896,10 @@ export default function DesempenhoPage() {
                                   itensPorLoja[String(ll.codparc)] ||
                                   []
                                 for (const x of det) {
+                                  // item 7b: item com venda não capturada fica
+                                  // fora da conta — senão joga todo o
+                                  // recebimento na quebra.
+                                  if (x.venda_ausente) continue
                                   q += Number(x.qtd_quebra) || 0
                                   base +=
                                     (Number(x.ei) || 0) +
