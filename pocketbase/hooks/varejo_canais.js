@@ -327,7 +327,7 @@ routerAdd(
       // de hierarquia (qtd, nome de loja, rede) era gravada mas o cache
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
-      'canais_v44_' +
+      'canais_v45_' +
       metrica +
       '_' +
       ano +
@@ -1713,10 +1713,16 @@ routerAdd(
         // vira null logo abaixo.
         // 22/11/2026 — variação POR MÉTRICA no nível CANAL (item 4 e 5:
         // "Cupons a.a" / "Ticket Médio a.a" e "% Var" em atacado/distrib).
-        const qAntCanal = Number(c.qtd_anterior) || 0
+        // ATENÇÃO: `qtdAntC` só é declarado logo abaixo; usar aqui dava
+        // TDZ (ReferenceError) e o hook passou a devolver HTTP 400.
         c.variacao_qtd_aa =
-          qtdAntC > 0
-            ? Number(((((Number(c.qtd) || 0) - qtdAntC) / qtdAntC) * 100).toFixed(2))
+          Number(c.qtd_anterior) > 0
+            ? Number(
+                (
+                  (((Number(c.qtd) || 0) - Number(c.qtd_anterior)) / Number(c.qtd_anterior)) *
+                  100
+                ).toFixed(2),
+              )
             : null
         const quebraC = somaCampo('quebra_valor')
         const qtdC = Number(c.qtd) || 0
