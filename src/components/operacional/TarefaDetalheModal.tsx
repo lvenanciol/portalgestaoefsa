@@ -211,14 +211,7 @@ export function TarefaDetalheModal({
         status_kanban: campos.status_kanban,
         recorrencia: campos.recorrencia || 'Nenhuma',
       }
-      // 23/11/2026 — ITEM 3c DO DONO: "permitir incluir um parceiro/contato
-      // na edição da tarefa". O campo `parceiros` é JSON (array de IDs);
-      // gravo só quando houve mudança, para não reescrever com lixo.
-      if (parceirosEdit && parceirosEdit.length > 0) {
-        dados.parceiros = parceirosEdit
-      } else if (removerParceiros) {
-        dados.parceiros = []
-      }
+
       if (campos.prazo) {
         // meio-dia local evita virada de dia por fuso
         dados.prazo = campos.prazo + 'T12:00:00.000Z'
@@ -240,14 +233,7 @@ export function TarefaDetalheModal({
       setInlineSalvando(false)
     }
   }
-  // item 3c: parceiro adicionado na edição inline (3c) e flag para limpar
-  const [parceirosEdit, setParceirosEdit] = useState<string[]>([])
-  const [removerParceiros, setRemoverParceiros] = useState(false)
-  // item 1: status vindos da coleção `tarefas_status` (CRUD pelo Admin).
-  // REVERTIDO em 23/11/2026: a leitura da coleção aqui travava a abertura do
-  // modal (a tela de tarefas parou de abrir o detalhe). Vou religar isso com
-  // a leitura feita na PÁGINA, uma única vez, em vez de dentro do modal.
-  const etapasDb: { key: string; label: string; short: string }[] = []
+
   const [expandSubtarefas, setExpandSubtarefas] = useState(true)
   const [expandAnexos, setExpandAnexos] = useState(true)
   const [abaLateral, setAbaLateral] = useState<'historico' | 'detalhes'>('detalhes')
@@ -487,14 +473,10 @@ export function TarefaDetalheModal({
   // 23/11/2026 — ITEM 1: os status vêm de `tarefas_status` (CRUD pelo grupo
   // Admin). `ETAPAS` continua como fallback enquanto a coleção não responde,
   // para a tela nunca ficar sem etapas.
-  const etapas = etapasDb.length > 0 ? etapasDb : ETAPAS
+
   // blindagem: se `etapas` vier vazio (coleção sem registro ativo), usa o
   // rótulo da constante em vez de quebrar o render.
-  const etapaAtualObj =
-    etapas.find((e) => e.key === statusAtual) ||
-    etapas[0] ||
-    ETAPAS.find((e) => e.key === statusAtual) ||
-    ETAPAS[0]
+  const etapaAtualObj = ETAPAS.find((e) => e.key === statusAtual) || ETAPAS[0]
 
   const nomeEmpresa = detalhe.empresa || 'Geral'
   const responsavelNome = detalhe.responsavel
@@ -1140,7 +1122,7 @@ export function TarefaDetalheModal({
             {/* Seletor contínuo de 4 etapas horizontais */}
             <div className="w-full">
               <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-                {etapas.map((etapa, idx) => {
+                {ETAPAS.map((etapa, idx) => {
                   const ativa = etapa.key === statusAtual
                   return (
                     <div
@@ -1839,13 +1821,11 @@ export function TarefaDetalheModal({
                       onChange={(e) => setCampos({ ...campos, status_kanban: e.target.value })}
                       className="h-7 rounded border border-gray-300 px-1 text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-[#1B5E20]/25"
                     >
-                      {etapas
-                        .filter((et) => et.key !== 'triagem')
-                        .map((et) => (
-                          <option key={et.key} value={et.key}>
-                            {et.label}
-                          </option>
-                        ))}
+                      {ETAPAS.filter((et) => et.key !== 'triagem').map((et) => (
+                        <option key={et.key} value={et.key}>
+                          {et.label}
+                        </option>
+                      ))}
                     </select>
                   ) : (
                     <button
