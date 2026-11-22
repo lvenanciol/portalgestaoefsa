@@ -50,6 +50,17 @@ routerAdd('POST', '/backend/v1/varejo/aquecer-agora', (e) => {
     }
   })()
 
+  if (String((e.requestInfo().query || {}).diag || '') === '1') {
+    return e.json(200, {
+      hdr_len: hdr.length,
+      hdr_prefixo: hdr.slice(0, 3),
+      cron_len: sCron.length,
+      proxy_len: sProxy.length,
+      bate_cron: !!sCron && hdr === sCron,
+      bate_proxy: !!sProxy && hdr === sProxy,
+      tem_auth: !!e.auth,
+    })
+  }
   const viaCron = !!hdr && ((!!sCron && hdr === sCron) || (!!sProxy && hdr === sProxy))
   if (!e.auth && !viaCron) return e.unauthorizedError('Autenticação obrigatória.')
 
