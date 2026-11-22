@@ -90,12 +90,20 @@ cronAdd('varejo_aquecer_cache', '15 * * * *', () => {
   }
   log('base=' + projetoBase)
 
+  // 23/11/2026 — segredo DEDICADO ao aquecimento. Antes usava
+  // PGE_PROXY_SECRET, que também assina o proxy Sankhya: se o valor
+  // divergisse entre os dois usos, o cron levava 401 em tudo.
   let segredo = ''
   try {
-    segredo = String($secrets.get('PGE_PROXY_SECRET') || '')
+    segredo = String($secrets.get('PGE_CRON_SECRET') || '').trim()
   } catch (_) {}
   if (!segredo) {
-    log('PGE_PROXY_SECRET ausente — nao consigo autenticar como servico')
+    try {
+      segredo = String($secrets.get('PGE_PROXY_SECRET') || '').trim()
+    } catch (_) {}
+  }
+  if (!segredo) {
+    log('PGE_CRON_SECRET/PGE_PROXY_SECRET ausentes — nao consigo autenticar')
     return
   }
 

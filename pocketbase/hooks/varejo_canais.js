@@ -66,14 +66,28 @@ routerAdd(
         return ''
       }
     })()
+    // 23/11/2026 — segredo DEDICADO do cron (PGE_CRON_SECRET).
+    // Antes usava PGE_PROXY_SECRET, que também assina as chamadas ao proxy
+    // Sankhya; um valor divergente entre os dois usos derrubava o
+    // aquecimento inteiro. Aceito os dois para não quebrar quem já usa.
     const esperadoCron = (() => {
+      try {
+        return String($secrets.get('PGE_CRON_SECRET') || '').trim()
+      } catch (_) {
+        return ''
+      }
+    })()
+    const esperadoProxy = (() => {
       try {
         return String($secrets.get('PGE_PROXY_SECRET') || '').trim()
       } catch (_) {
         return ''
       }
     })()
-    const viaCron = !!esperadoCron && hdrCron === esperadoCron
+    const viaCron =
+      !!hdrCron &&
+      ((!!esperadoCron && hdrCron === esperadoCron) ||
+        (!!esperadoProxy && hdrCron === esperadoProxy))
     const auth = e.auth
     if (!auth && !viaCron) return e.unauthorizedError('Autenticação obrigatória.')
 

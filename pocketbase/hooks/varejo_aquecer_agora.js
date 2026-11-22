@@ -1,0 +1,153 @@
+/// <reference path="../pb_data/types.d.ts" />
+// ============================================================================
+// DISPARO MANUAL DO AQUECIMENTO (23/11/2026)
+//
+// Rota POST /backend/v1/varejo/aquecer-agora?ano=2026&mes=10
+//
+// POR QUE EXISTE
+// --------------
+// O cron `varejo_aquecer_cache` roda a cada hora (:15). Para provar uma
+// correção de autenticação era preciso esperar a hora cheia — e eu já
+// declarei "corrigido" duas vezes neste cron confiando em código lido, não
+// em log. Esta rota permite disparar NA HORA e ver o resultado na hora.
+//
+// Ela chama as MESMAS rotas que o cron chama, pela mesma URL interna, com
+// o mesmo segredo. Se aqui der 200, o cron também dará.
+//
+// AUTENTICAÇÃO: sessão de usuário OU o segredo do cron.
+// ============================================================================
+
+routerAdd('POST', '/backend/v1/varejo/aquecer-agora', (e) => {
+  // leitura do segredo à prova de caixa (o Go normaliza o header)
+  const hdr = (function () {
+    try {
+      const hs = e.requestInfo().headers || {}
+      let achado = ''
+      for (const k in hs) {
+        if (String(k).toLowerCase() === 'x-pge-cron-secret') {
+          achado = String(hs[k] || '')
+          break
+        }
+      }
+      return achado.trim()
+    } catch (_) {
+      return ''
+    }
+  })()
+
+  const sCron = (function () {
+    try {
+      return String($secrets.get('PGE_CRON_SECRET') || '').trim()
+    } catch (_) {
+      return ''
+    }
+  })()
+  const sProxy = (function () {
+    try {
+      return String($secrets.get('PGE_PROXY_SECRET') || '').trim()
+    } catch (_) {
+      return ''
+    }
+  })()
+
+  const viaCron = !!hdr && ((!!sCron && hdr === sCron) || (!!sProxy && hdr === sProxy))
+  if (!e.auth && !viaCron) return e.unauthorizedError('Autenticação obrigatória.')
+
+  const q = e.requestInfo().query || {}
+  const agora = new Date()
+  const ano = Number(q.ano || agora.getUTCFullYear())
+  const mes = Number(q.mes || agora.getUTCMonth() + 1)
+  // quais rotas disparar: canais (3 métricas) e/ou quebra
+  const alvo = String(q.alvo || 'comercial') // comercial | quebra | tudo
+
+  // endereço interno do backend (o domínio público não faz proxy)
+  let base = ''
+  try {
+    const interno = String($secrets.get('PGE_INTERNAL_URL') || '').replace(/\/$/, '')
+    if (interno && interno.indexOf('http') === 0) base = interno
+  } catch (_) {}
+  if (!base) {
+    try {
+      base = 'https://portal-de-gestao-executivo-b4d94.shrd01.internal.goskip.dev'
+    } catch (_) {}
+  }
+
+  const segredo = sCron || sProxy
+  if (!segredo) return e.json(502, { ok: false, erro: 'Segredo do cron ausente.' })
+
+  const chamar = function (url, rotulo) {
+    const t0 = Date.now()
+    try {
+      const r = $http.send({
+        url: url,
+        method: 'GET',
+        headers: { 'x-pge-cron-secret': segredo, 'Content-Type': 'application/json' },
+        timeout: 240,
+      })
+      return {
+        rotulo: rotulo,
+        status: r.statusCode,
+        ms: Math.round(Date.now() - t0),
+      }
+    } catch (err) {
+      return {
+        rotulo: rotulo,
+        status: 'ERR',
+        ms: Math.round(Date.now() - t0),
+        erro: String(err).slice(0, 120),
+      }
+    }
+  }
+
+  const resultados = []
+  const metricas = ['faturamento', 'cmv', 'quantidade']
+  if (alvo === 'comercial' || alvo === 'tudo') {
+    for (let k = 0; k < metricas.length; k++) {
+      resultados.push(
+        chamar(
+          base +
+            '/backend/v1/varejo/canais?ano=' +
+            ano +
+            '&mes=' +
+            mes +
+            '&metrica=' +
+            metricas[k] +
+            '&forcar=1',
+          'canais ' + metricas[k],
+        ),
+      )
+    }
+  }
+  if (alvo === 'quebra' || alvo === 'tudo') {
+    resultados.push(
+      chamar(base + '/backend/v1/varejo/quebra?ano=' + ano + '&mes=' + mes + '&forcar=1', 'quebra'),
+    )
+  }
+
+  let ok = 0
+  for (const r of resultados) if (r.status === 200) ok++
+
+  try {
+    console.log(
+      '[aquecer-agora] ' +
+        ano +
+        '/' +
+        mes +
+        ' alvo=' +
+        alvo +
+        ' ok=' +
+        ok +
+        '/' +
+        resultados.length,
+    )
+  } catch (_) {}
+
+  return e.json(200, {
+    ok: ok === resultados.length,
+    periodo: ano + '/' + mes,
+    base: base,
+    ok_count: ok,
+    total: resultados.length,
+    resultados: resultados,
+  })
+})
