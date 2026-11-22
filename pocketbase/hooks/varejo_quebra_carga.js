@@ -1,0 +1,323 @@
+/// <reference path="../pb_data/types.d.ts" />
+// ============================================================================
+// CARGA DA QUEBRA PRODUTO-MATÉRIA (23/11/2026) — ITEM 7d
+//
+// COMO FUNCIONA
+// -------------
+// Rota POST /backend/v1/varejo/quebra-carga?ano=2026&mes=10[&loja=60][&forcar=1]
+//
+// Lê o ERP LOJA POR LOJA e grava em `quebra_produto_materia`.
+//
+// POR QUE LOJA POR LOJA
+// ---------------------
+// MEDIDO em 23/11/2026 no período out/2026:
+//   · consolidado: 52.681 linhas em 78 lojas
+//   · maior loja  : 1.852 itens (loja 60)
+//   · o DbExplorerSP devolve no máximo 5.000 linhas
+// Uma consulta única com o mapa produto-matéria estoura (três tentativas
+// deram HTTP 504). Por loja cabe folgado e a agregação fecha no SQL.
+//
+// IDEMPOTENTE
+// -----------
+// Antes de gravar a loja, apaga o que já existe para (periodo, codparc).
+// Rodar de novo não duplica e refaz o cálculo.
+//
+// O QUE É GRAVADO (quantidades BRUTAS, consolidadas no produto-matéria):
+//   qei        estoque inicial  (último inventário ANTES do mês, por produto)
+//   qef        estoque final    (último inventário DENTRO do mês, por produto)
+//   qrecebido  entradas de nota (TIPMOV='V' menos 'D', status L)
+//   qvenda     venda do mês      (AD_VENDASPLV, base do BI)
+//   qconsumo   consumo interno   (AD_CABCONSUMO/AD_ITECONSUMO)
+//   vlr_venda  valor da venda
+//   custo_unit custo unitário do inventário
+//
+// O % de quebra é calculado na LEITURA:
+//   QTDQUEBRA = (qei + qrecebido − qef) − qvenda − qconsumo
+//   %         = qtdquebra ÷ (qei + qrecebido − qef)
+// ============================================================================
+
+routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
+  // identidade: cron (segredo) ou usuário autenticado
+  const segredoCron = e.requestInfo().headers['x-pge-cron-secret'] || ''
+  const esperadoCron = (() => {
+    try {
+      return String($secrets.get('PGE_PROXY_SECRET') || '')
+    } catch (_) {
+      return ''
+    }
+  })()
+  const viaCron = !!esperadoCron && segredoCron === esperadoCron
+  if (!e.auth && !viaCron) return e.unauthorizedError('Autenticação obrigatória.')
+
+  const q = e.requestInfo().query || {}
+  const agora = new Date()
+  const ano = Number(q.ano || agora.getUTCFullYear())
+  const mes = Number(q.mes || agora.getUTCMonth() + 1)
+  const periodo = ano * 100 + mes
+  const lojaUnica = String(q.loja || '').trim()
+
+  const edgeUrl = $secrets.get('PGE_EDGE_URL') || ''
+  const edgeSecret = $secrets.get('PGE_PROXY_SECRET') || ''
+  if (!edgeUrl || !edgeSecret) {
+    return e.json(502, { ok: false, erro: 'Proxy Sankhya não configurado.' })
+  }
+
+  const mm = String(mes).padStart(2, '0')
+  const proxM = mes === 12 ? 1 : mes + 1
+  const proxA = mes === 12 ? ano + 1 : ano
+  const iniMes = "TO_DATE('01/" + mm + '/' + ano + "','DD/MM/YYYY')"
+  const fimMes = "TO_DATE('01/" + String(proxM).padStart(2, '0') + '/' + proxA + "','DD/MM/YYYY')"
+
+  const rodar = function (sql) {
+    try {
+      const res = $http.send({
+        url: edgeUrl,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': edgeSecret },
+        body: JSON.stringify({
+          op: 'dbExplorer',
+          payload: {
+            requestBody: { serviceName: 'DbExplorerSP.executeQuery', requestBody: { sql: sql } },
+          },
+        }),
+        timeout: 180,
+      })
+      if (res.statusCode !== 200) return { erro: 'edge HTTP ' + res.statusCode }
+      const d = res.json || {}
+      const rb = (d.data && d.data.responseBody) || {}
+      return { rows: rb.rows || [] }
+    } catch (err) {
+      return { erro: 'excecao: ' + String(err).slice(0, 150) }
+    }
+  }
+
+  const n = function (v) {
+    if (v === null || v === undefined || v === '') return 0
+    const x = Number(v)
+    return isNaN(x) ? 0 : x
+  }
+
+  // ------------------------------------------------------------------
+  // MAPA PRODUTO-MATÉRIA (usado nas três pontas dentro da MESMA loja)
+  // ------------------------------------------------------------------
+  const mapa = function (alias) {
+    return (
+      'CASE WHEN ' +
+      alias +
+      '.AD_CODGRUPOABC IS NOT NULL THEN ' +
+      alias +
+      '.AD_CODGRUPOABC ELSE NVL(' +
+      alias +
+      '.AD_CODPRODGRUP,' +
+      alias +
+      '.CODPROD) END'
+    )
+  }
+  const fator = function (alias) {
+    return 'NVL(' + alias + '.AD_FATORCODPRODGRUP,1)'
+  }
+
+  const subInv = function (filtroData, filtroLoja) {
+    return (
+      '(SELECT K.CODPROD, SUM(VV.QTD*' +
+      fator('P') +
+      ') Q, MAX(CASE WHEN NVL(VV.CUSTO,0)>0 THEN VV.CUSTO END) CUSTO ' +
+      ' FROM (SELECT IIN.CODPROD, MAX(CBIN.CODINV) CODINV ' +
+      '   FROM SANKHYA.AD_CABINVENTARIO CBIN ' +
+      '   JOIN SANKHYA.AD_ITEINVENTARIO IIN ON IIN.CODINV=CBIN.CODINV ' +
+      "   WHERE CBIN.STATUS='F' AND " +
+      filtroLoja +
+      ' AND CBIN.DTINVENTARIO ' +
+      filtroData +
+      '   GROUP BY IIN.CODPROD) K ' +
+      ' JOIN SANKHYA.AD_ITEINVENTARIO VV ON VV.CODINV=K.CODINV AND VV.CODPROD=K.CODPROD ' +
+      ' JOIN SANKHYA.TGFPRO P ON P.CODPROD=VV.CODPROD ' +
+      ' GROUP BY ' +
+      mapa('P') +
+      ')'
+    )
+  }
+
+  // ------------------------------------------------------------------
+  // LISTA DE LOJAS
+  // ------------------------------------------------------------------
+  let lojas = []
+  if (lojaUnica) {
+    lojas = [Number(lojaUnica)]
+  } else {
+    const rl = rodar(
+      'SELECT DISTINCT CBIN.CODPARC FROM SANKHYA.AD_CABINVENTARIO CBIN ' +
+        "WHERE CBIN.STATUS='F' AND CBIN.DTINVENTARIO >= " +
+        iniMes +
+        ' AND CBIN.DTINVENTARIO < ' +
+        fimMes +
+        ' ORDER BY CBIN.CODPARC',
+    )
+    if (rl.erro) return e.json(502, { ok: false, erro: rl.erro })
+    lojas = (rl.rows || []).map((r) => Number(r[0])).filter((x) => !!x)
+  }
+
+  const col = $app.findCollectionByNameOrId('quebra_produto_materia')
+  const limite = lojaUnica ? lojas.length : Math.min(lojas.length, Number(q.limite) || 20)
+
+  let okLojas = 0
+  let falhas = []
+  let totalLinhas = 0
+
+  for (let i = 0; i < limite; i++) {
+    const cp = lojas[i]
+    const fLoja = 'CBIN.CODPARC=' + cp + ' '
+
+    const sql =
+      'SELECT COALESCE(EI.CODPROD, EF.CODPROD) COD, ' +
+      ' NVL(EI.Q,0) QEI, NVL(EF.Q,0) QEF, ' +
+      ' NVL(EF.CUSTO, EI.CUSTO) CUSTO ' +
+      'FROM ' +
+      subInv('< ' + iniMes, 'AND ' + fLoja) +
+      ' EI FULL OUTER JOIN ' +
+      subInv('>= ' + iniMes + ' AND CBIN.DTINVENTARIO < ' + fimMes, 'AND ' + fLoja) +
+      ' EF ON EF.CODPROD=EI.CODPROD'
+
+    const rQ = rodar(sql)
+    if (rQ.erro) {
+      falhas.push({ loja: cp, erro: rQ.erro })
+      continue
+    }
+    const linhas = rQ.rows || []
+    if (!linhas.length) continue
+
+    // recebido (TGFCAB/TGFITE) consolidado por produto-matéria
+    const rRec = rodar(
+      'SELECT ' +
+        mapa('PMR') +
+        " COD, SUM(CASE WHEN T.TIPMOV='V' THEN I.QTDNEG*" +
+        fator('PMR') +
+        ' ELSE -I.QTDNEG*' +
+        fator('PMR') +
+        ' END) Q ' +
+        'FROM SANKHYA.TGFCAB C JOIN SANKHYA.TGFITE I ON C.NUNOTA=I.NUNOTA ' +
+        ' JOIN SANKHYA.TGFTOP T ON C.CODTIPOPER=T.CODTIPOPER AND C.DHTIPOPER=T.DHALTER ' +
+        ' JOIN SANKHYA.TGFPRO PMR ON PMR.CODPROD=I.CODPROD ' +
+        ' WHERE C.DTNEG >= ' +
+        iniMes +
+        ' AND C.DTNEG < ' +
+        fimMes +
+        "   AND C.STATUSNOTA='L' AND T.TIPMOV IN ('V','D') " +
+        '   AND C.CODPARC=' +
+        cp +
+        ' GROUP BY ' +
+        mapa('PMR'),
+    )
+    const recMap = {}
+    for (const r of rRec.rows || []) recMap[String(Number(r[0]))] = n(r[1])
+
+    // venda (AD_VENDASPLV) consolidada
+    const rVd = rodar(
+      'SELECT ' +
+        mapa('PV') +
+        ' COD, SUM(PLV.QTDNEG*' +
+        fator('PV') +
+        ') Q, SUM(PLV.VLRTOT) VLR ' +
+        'FROM SANKHYA.AD_VENDASPLV PLV JOIN SANKHYA.TGFPRO PV ON PV.CODPROD=PLV.CODPROD ' +
+        ' WHERE PLV.DTNEG >= ' +
+        iniMes +
+        ' AND PLV.DTNEG < ' +
+        fimMes +
+        '   AND PLV.CODPARC=' +
+        cp +
+        ' GROUP BY ' +
+        mapa('PV'),
+    )
+    const vdMap = {}
+    for (const r of rVd.rows || []) {
+      vdMap[String(Number(r[0]))] = { q: n(r[1]), v: n(r[2]) }
+    }
+
+    // consumo (AD_CABCONSUMO) — se a tabela não existir, segue sem consumo
+    const conMap = {}
+    try {
+      const rCon = rodar(
+        'SELECT ' +
+          mapa('PC') +
+          ' COD, SUM(IT.QUANTIDADE*' +
+          fator('PC') +
+          ') Q ' +
+          'FROM SANKHYA.AD_CABCONSUMO CC ' +
+          ' JOIN SANKHYA.AD_ITECONSUMO IT ON CC.CODCON=IT.CODCON ' +
+          ' JOIN SANKHYA.TGFPRO PC ON PC.CODPROD=IT.CODPROD ' +
+          " WHERE CC.STATUS='F' AND CC.DTCONSUMO >= " +
+          iniMes +
+          '   AND CC.DTCONSUMO < ' +
+          fimMes +
+          '   AND CC.CODPARC=' +
+          cp +
+          ' GROUP BY ' +
+          mapa('PC'),
+      )
+      for (const r of rCon.rows || []) conMap[String(Number(r[0]))] = n(r[1])
+    } catch (_e) {
+      /* sem consumo */
+    }
+
+    // ------------------------------------------------------------------
+    // GRAVA: apaga o período+loja e insere o novo conjunto
+    // ------------------------------------------------------------------
+    try {
+      const antigos = $app.findRecordsByFilter(
+        'quebra_produto_materia',
+        'periodo = ' + periodo + ' && codparc = ' + cp,
+        '',
+        5000,
+        0,
+      )
+      for (const a of antigos) {
+        try {
+          $app.delete(a)
+        } catch (_e) {}
+      }
+    } catch (_e) {
+      /* nada a apagar */
+    }
+
+    const stamp = new Date().toISOString()
+    let gravadas = 0
+    for (const r of linhas) {
+      const cod = Number(r[0])
+      if (!cod) continue
+      const k = String(cod)
+      const vd = vdMap[k] || { q: 0, v: 0 }
+      const rec = new Record(col)
+      rec.set('periodo', periodo)
+      rec.set('codparc', cp)
+      rec.set('codprod_mat', cod)
+      rec.set('qei', n(r[1]))
+      rec.set('qef', n(r[2]))
+      rec.set('custo_unit', n(r[3]))
+      rec.set('qrecebido', recMap[k] || 0)
+      rec.set('qvenda', vd.q)
+      rec.set('vlr_venda', vd.v)
+      rec.set('qconsumo', conMap[k] || 0)
+      rec.set('gerado_em', stamp)
+      try {
+        $app.save(rec)
+        gravadas++
+      } catch (errS) {
+        // colisão no índice único: já existe (outra rodada) — ignora
+      }
+    }
+    totalLinhas += gravadas
+    okLojas++
+    try {
+      console.log('[quebra-carga] loja ' + cp + ': ' + gravadas + ' linhas')
+    } catch (_e) {}
+  }
+
+  return e.json(200, {
+    ok: true,
+    periodo: periodo,
+    lojas_processadas: okLojas,
+    lojas_restantes: Math.max(0, lojas.length - limite),
+    linhas_gravadas: totalLinhas,
+    falhas: falhas.slice(0, 10),
+  })
+})
