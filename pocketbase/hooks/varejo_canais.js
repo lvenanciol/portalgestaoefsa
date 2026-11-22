@@ -91,6 +91,18 @@ routerAdd(
       ((!!esperadoCron && hdrCron === esperadoCron) ||
         (!!esperadoProxy && hdrCron === esperadoProxy))
     const auth = e.auth
+    if (String((e.requestInfo().query || {}).diag || '') === '1') {
+      return e.json(200, {
+        hdr_len: hdrCron.length,
+        hdr_pref: hdrCron.slice(0, 3),
+        cron_len: esperadoCron.length,
+        proxy_len: esperadoProxy.length,
+        bate_cron: hdrCron === esperadoCron,
+        bate_proxy: hdrCron === esperadoProxy,
+        viaCron: viaCron,
+        tem_auth: !!auth,
+      })
+    }
     if (!auth && !viaCron) return e.unauthorizedError('Autenticação obrigatória.')
 
     const q = e.requestInfo().query || {}
