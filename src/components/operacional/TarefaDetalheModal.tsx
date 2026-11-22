@@ -60,7 +60,7 @@ import {
 import pb from '@/lib/pocketbase/client'
 import { useToast } from '@/hooks/use-toast'
 import { cn } from '@/lib/utils'
-import { EmpresaIcon } from '@/components/operacional/EmpresaIcon'
+import { EmpresaIcon } from '@/components/common/EmpresaIcon'
 import { limparTextoResponsavel, obterIniciaisResponsavel } from '@/lib/responsavel-utils'
 
 interface Props {
