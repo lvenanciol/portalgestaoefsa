@@ -2680,6 +2680,11 @@ export default function TarefasKanbanPage() {
           setDetalhe(upd)
           setItens((prev) => prev.map((it) => (it.id === upd.id ? { ...it, ...upd } : it)))
         }}
+        // item 4: recarrega o chat depois de editar/apagar mensagem (admin)
+        aoAtualizarChat={() => {
+          const idAtual = detalhe?.id
+          if (idAtual) carregarChat(idAtual)
+        }}
         onVincularProjeto={(t) => abrirVincularProjeto(t)}
         onDesvincularProjeto={(t) => abrirDesvincularProjeto(t)}
         chatMsgs={chatMsgs}

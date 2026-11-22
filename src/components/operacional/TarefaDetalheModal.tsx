@@ -80,6 +80,8 @@ interface Props {
   onSubtarefasAtualizadas?: (t: any) => void
   chatMsgs?: any[]
   chatErro?: string
+  // item 4: recarrega o chat depois de editar/apagar (ação do admin)
+  aoAtualizarChat?: () => void
   chatTexto?: string
   setChatTexto?: (v: string) => void
   aoDigitarChat?: (v: string) => void
@@ -139,6 +141,7 @@ export function TarefaDetalheModal({
   onSubtarefasAtualizadas,
   chatMsgs = [],
   chatErro = '',
+  aoAtualizarChat,
   chatTexto = '',
   setChatTexto,
   aoDigitarChat,
@@ -235,6 +238,62 @@ export function TarefaDetalheModal({
       setInlineErro(String(det))
     } finally {
       setInlineSalvando(false)
+    }
+  }
+
+  // ==========================================================================
+  // 23/11/2026 — ITEM 4: CRUD de mensagens do chat para o grupo Admin.
+  // A coleção `tarefas_chat` já libera; aqui só habilito a interface.
+  // ==========================================================================
+  const [ehAdmin, setEhAdmin] = useState(false)
+  const [editandoMsgId, setEditandoMsgId] = useState<string | null>(null)
+  const [textoEdicao, setTextoEdicao] = useState('')
+  const [salvandoMsg, setSalvandoMsg] = useState(false)
+
+  useEffect(() => {
+    let vivo = true
+    try {
+      const g = pb.authStore.model?.grupo_id
+      const nome = typeof g === 'string' ? g : g?.nome || (pb.authStore.model as any)?.grupoNome
+      if (vivo) setEhAdmin(String(nome || '').trim() === 'Admin')
+    } catch (_e) {
+      if (vivo) setEhAdmin(false)
+    }
+    return () => {
+      vivo = false
+    }
+  }, [])
+
+  const salvarEdicaoMsg = async (id: string) => {
+    if (!id || salvandoMsg) return
+    setSalvandoMsg(true)
+    try {
+      await pb.collection('tarefas_chat').update(id, { texto: textoEdicao })
+      setEditandoMsgId(null)
+      setTextoEdicao('')
+      aoAtualizarChat?.()
+    } catch (err: any) {
+      toast({
+        title: 'Não foi possível editar',
+        description: err?.message || 'Tente novamente.',
+        variant: 'destructive',
+      })
+    } finally {
+      setSalvandoMsg(false)
+    }
+  }
+
+  const apagarMensagem = async (id: string) => {
+    if (!id) return
+    try {
+      await pb.collection('tarefas_chat').delete(id)
+      aoAtualizarChat?.()
+    } catch (err: any) {
+      toast({
+        title: 'Não foi possível apagar',
+        description: err?.message || 'Tente novamente.',
+        variant: 'destructive',
+      })
     }
   }
 
@@ -1197,8 +1256,19 @@ export function TarefaDetalheModal({
                         Sem mensagens ainda.
                       </p>
                     )}
+                    {/* ==========================================================
+                        23/11/2026 — ITEM 4 DO DONO: "permitir CRUD aos
+                        usuários do grupo admin, mesmo para mensagens
+                        enviadas por outros usuários".
+
+                        A coleção `tarefas_chat` JÁ permitia (as 5 regras têm
+                        `|| @request.auth.grupo_id.nome = "Admin"`); faltava
+                        a interface. Agora, quando o usuário é Admin, cada
+                        mensagem ganha Editar e Apagar — de qualquer autor.
+                        Quem não é Admin não vê os controles.
+                        ========================================================== */}
                     {(chatMsgs || []).map((m: any, i: number) => (
-                      <div key={m.id || i} className="text-[11px]">
+                      <div key={m.id || i} className="text-[11px] group">
                         <div className="flex items-center gap-1.5 mb-0.5">
                           <span className="h-4 w-4 rounded-full bg-gray-200 text-gray-700 text-[8px] font-bold flex items-center justify-center">
                             {getIniciais(m.autor || '?')}
@@ -1207,8 +1277,66 @@ export function TarefaDetalheModal({
                           <span className="text-[9px] text-gray-400">
                             {m.created ? String(m.created).slice(11, 16) : ''}
                           </span>
+                          {ehAdmin && m.id && (
+                            <span className="ml-auto flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditandoMsgId(m.id)
+                                  setTextoEdicao(String(m.texto || ''))
+                                }}
+                                className="text-gray-400 hover:text-[#1B5E20]"
+                                title="Editar mensagem (admin)"
+                              >
+                                <Pencil className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => apagarMensagem(m.id)}
+                                className="text-gray-400 hover:text-red-600"
+                                title="Apagar mensagem (admin)"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            </span>
+                          )}
                         </div>
-                        <p className="text-gray-600 whitespace-pre-wrap pl-5">{m.texto || ''}</p>
+                        {editandoMsgId === m.id ? (
+                          <div className="pl-5 space-y-1">
+                            <textarea
+                              value={textoEdicao}
+                              onChange={(e) => setTextoEdicao(e.target.value)}
+                              rows={2}
+                              className="w-full rounded border border-gray-300 px-2 py-1 text-[11px] bg-white resize-none focus:outline-none focus:ring-2 focus:ring-[#1B5E20]/25"
+                            />
+                            <div className="flex items-center gap-1.5">
+                              <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => salvarEdicaoMsg(m.id)}
+                                disabled={salvandoMsg}
+                                className="h-6 px-2 bg-[#1B5E20] hover:bg-[#0F3D13] text-white text-[10px]"
+                              >
+                                {salvandoMsg ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  'Salvar'
+                                )}
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => setEditandoMsgId(null)}
+                                className="h-6 px-2 text-[10px]"
+                              >
+                                Cancelar
+                              </Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <p className="text-gray-600 whitespace-pre-wrap pl-5">{m.texto || ''}</p>
+                        )}
                       </div>
                     ))}
                   </div>
