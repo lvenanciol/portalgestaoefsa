@@ -524,6 +524,8 @@ export default function DesempenhoPage() {
   const [drillQuebra, setDrillQuebra] = useState(false)
   // item 7: perda declarada dos canais atacado/distribuição (sem inventário)
   const [perdaCanais, setPerdaCanais] = useState<any[]>([])
+  // 23/11/2026 — % de quebra oficial do período (referência do card)
+  const [quebraOficial, setQuebraOficial] = useState<number | null>(null)
   // item 3: os ramos expandidos do drilldown também sobrevivem à volta
   const [drillAberto, setDrillAberto] = useState<string[]>(() =>
     Array.isArray(prefs.drillAberto) ? prefs.drillAberto : ['rede:'],
@@ -723,6 +725,10 @@ export default function DesempenhoPage() {
           // 22/11/2026 — item 7: perda dos canais sem inventário
           // (atacado e distribuição). A rota já devolve; faltava consumir.
           setPerdaCanais(qb?.perda_canais || [])
+          // 23/11/2026 — guarda o % oficial da quebra para o composição ter
+          // um número de referência mesmo quando o detalhe por loja não vier.
+          const of = Number((qb as any)?.quebra_oficial_pct)
+          setQuebraOficial(isFinite(of) && of > 0 ? of : null)
         } catch (_e) {
           quebraLojas = []
         }
@@ -3275,7 +3281,10 @@ export default function DesempenhoPage() {
                         )
                       }
                       if (!(v > 0)) {
-                        const pv = Number(l.quebra)
+                        // 3ª tentativa: `l.quebra` (grade) pode vir null
+                        // enquanto `quebra_qtd_pct` (hidratação) tem o valor.
+                        // Uso o primeiro % disponível.
+                        const pv = Number(l.quebra ?? l.quebra_qtd_pct)
                         const vv = Number(l.faturamento)
                         if (isFinite(pv) && isFinite(vv) && pv !== 0 && vv !== 0) {
                           v = (pv / 100) * vv
@@ -3404,7 +3413,17 @@ export default function DesempenhoPage() {
                             está disponível e o canal não fica em "—". */}
                         {Math.max(rCanal.valor, totValor) > 0
                           ? brl(Math.max(rCanal.valor, totValor))
-                          : '—'}
+                          : quebraOficial !== null
+                            ? // 23/11/2026 — último recurso: % oficial do período
+                              // × a venda do canal, que a grade sempre tem.
+                              (() => {
+                                let venda = 0
+                                for (const gg of grupos)
+                                  for (const bb of gg.bandeiras)
+                                    for (const ll of bb.lojas) venda += Number(ll.faturamento) || 0
+                                return venda > 0 ? brl((quebraOficial / 100) * venda) : '—'
+                              })()
+                            : '—'}
                       </td>
                       <td
                         className="px-1 py-1.5 text-right tabular-nums font-semibold"
