@@ -256,7 +256,9 @@ export function TarefaDetalheModal({
           description: err?.message || 'Tente novamente.',
           variant: 'destructive',
         })
-      } catch (_e) {}
+      } catch (_e) {
+        /* toast pode falhar fora do provider: o erro já foi tratado acima */
+      }
     } finally {
       setMudandoStatus(false)
     }
