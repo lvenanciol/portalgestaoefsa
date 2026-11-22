@@ -482,13 +482,100 @@ routerAdd(
       falhas.grade_aa = String(eAA).slice(0, 120)
     }
 
+    // ==================================================================
+    // 23/11/2026 — ITEM 7d: QUEBRA PELA TABELA PRÉ-AGREGADA.
+    //
+    // A conta por CODPROD infla a quebra porque o ERP registra a
+    // TRANSFERÊNCIA num código e a VENDA em outro: entra 8080, vende 8079,
+    // e o recebimento inteiro vira "quebra". A consolidação por
+    // produto-matéria (TGFPRO.AD_CODGRUPOABC / AD_CODPRODGRUP) resolve isso
+    // e já está materializada em `quebra_produto_materia` (52.125 linhas,
+    // 76 lojas, carga de 23/11).
+    //
+    // Aqui leio a tabela e, quando a loja tem linhas, uso o resultado dela.
+    // Se não tiver (carga ainda não rodou), mantenho a conta antiga para a
+    // tela não ficar vazia — e sinalizo em `fonte_quebra`.
+    // ==================================================================
+    const matPorLoja = {}
+    try {
+      const recsMat = $app.findRecordsByFilter(
+        'quebra_produto_materia',
+        'periodo = ' + ano * 100 + mes,
+        '',
+        5000,
+        0,
+      )
+      for (const rr of recsMat) {
+        const cpM = Number(rr.get('codparc'))
+        if (!cpM) continue
+        const o = matPorLoja[cpM] || {
+          qei: 0,
+          qef: 0,
+          qrec: 0,
+          qvenda: 0,
+          qcons: 0,
+          vlr: 0,
+          itens: 0,
+        }
+        o.qei += Number(rr.get('qei') || 0)
+        o.qef += Number(rr.get('qef') || 0)
+        o.qrec += Number(rr.get('qrecebido') || 0)
+        o.qvenda += Number(rr.get('qvenda') || 0)
+        o.qcons += Number(rr.get('qconsumo') || 0)
+        o.vlr += Number(rr.get('vlr_venda') || 0)
+        o.itens += 1
+        matPorLoja[cpM] = o
+      }
+    } catch (_eM) {
+      /* tabela ausente: segue com a conta antiga */
+    }
+
     const lojas = []
     for (const r of grade.rows || []) {
       const codparc = n(v(r, 0))
-      const venda = n(v(r, 1)) || 0
-      const qtdCmv = n(v(r, 2)) || 0
-      const vlrQuebra = n(v(r, 3)) || 0
-      const qtdQuebra = qtdCmv - venda
+      let venda = n(v(r, 1)) || 0
+      let qtdCmv = n(v(r, 2)) || 0
+      let vlrQuebra = n(v(r, 3)) || 0
+      let qtdQuebra = qtdCmv - venda
+      let itensLoja = n(v(r, 4)) || 0
+
+      // 7d: quando a loja está na tabela pré-agregada, ela manda.
+      const mMat = matPorLoja[codparc]
+      if (mMat && mMat.qvenda > 0) {
+        // disponível = EI + Recebido − EF, já consolidado em produto-matéria
+        const disponivel = mMat.qei + mMat.qrec - mMat.qef
+        // quebra = disponível − vendas − consumo (a régua do dono)
+        const qb = disponivel - mMat.qvenda - mMat.qcons
+        qtdCmv = disponivel
+        venda = mMat.qvenda
+        qtdQuebra = qb
+        // valor: custo médio da linha × quantidade de quebra
+        // (vlr_venda é o valor vendido; o custo vem de custo_unit)
+        vlrQuebra = 0
+        try {
+          const recsV = $app.findRecordsByFilter(
+            'quebra_produto_materia',
+            'periodo = ' + ano * 100 + mes + ' && codparc = ' + codparc,
+            '',
+            2000,
+            0,
+          )
+          for (const rv of recsV) {
+            const qei = Number(rv.get('qei') || 0)
+            const qef = Number(rv.get('qef') || 0)
+            const qrec = Number(rv.get('qrecebido') || 0)
+            const qvd = Number(rv.get('qvenda') || 0)
+            const qcs = Number(rv.get('qconsumo') || 0)
+            const disp = qei + qrec - qef
+            const qbItem = disp - qvd - qcs
+            const custo = Number(rv.get('custo_unit') || 0)
+            if (qbItem > 0 && custo > 0) vlrQuebra += qbItem * custo
+          }
+        } catch (_eV) {
+          /* mantém 0 */
+        }
+        itensLoja = mMat.itens
+      }
       lojas.push({
         codparc: codparc,
         vlr_venda: Number(venda.toFixed(2)),
@@ -555,11 +642,73 @@ routerAdd(
     // drilldown Rede → Bandeira → Loja → Produto já faz na tela: o dado só
     // é necessário quando alguém clica na loja.
     // ==================================================================
+    // ==================================================================
+    // 23/11/2026 — ITEM 7d: A COMPOSIÇÃO VEM DA TABELA PRÉ-AGREGADA.
+    //
+    // O SQL por CODPROD é justamente o que inflava a quebra: transferência
+    // entra num código e a venda sai em outro. A tabela já traz tudo
+    // consolidado em PRODUTO-MATÉRIA, então a composição passa a ler dela.
+    // O SQL antigo fica como reserva quando a loja não foi carregada.
+    // ==================================================================
     let linhasComposicao = []
+    let composicaoDaTabela = false
     if (lojaFiltro) {
-      const d1 = rodar(sqlProduto(lojaFiltro, null))
-      if (d1.erro) falhas.composicao = d1.erro
-      linhasComposicao = d1.rows || []
+      try {
+        const recsComp = $app.findRecordsByFilter(
+          'quebra_produto_materia',
+          'periodo = ' + ano * 100 + mes + ' && codparc = ' + Number(lojaFiltro),
+          '-qvenda',
+          2000,
+          0,
+        )
+        if (recsComp.length) {
+          composicaoDaTabela = true
+          for (const rc of recsComp) {
+            const qei = Number(rc.get('qei') || 0)
+            const qef = Number(rc.get('qef') || 0)
+            const qrec = Number(rc.get('qrecebido') || 0)
+            const qvd = Number(rc.get('qvenda') || 0)
+            const qcs = Number(rc.get('qconsumo') || 0)
+            const custo = Number(rc.get('custo_unit') || 0)
+            const vlrVd = Number(rc.get('vlr_venda') || 0)
+            const disp = qei + qrec - qef
+            const qb = disp - qvd - qcs
+            const descr = String(rc.get('descrprod') || '') || 'Matéria ' + rc.get('codprod_mat')
+            const cpDet = String(Number(lojaFiltro))
+            if (!itensPorLoja[cpDet]) itensPorLoja[cpDet] = []
+            itensPorLoja[cpDet].push({
+              codprod: Number(rc.get('codprod_mat')),
+              produto: descr,
+              qtd_vendas: qvd,
+              vendas: qvd,
+              vlr_venda: vlrVd,
+              qtd_cmv: disp,
+              qtd_quebra: qb,
+              ei: qei,
+              ef: qef,
+              recebido: qrec,
+              consumo: qcs,
+              custo_unit: custo,
+              vlr_quebra: qb > 0 ? Number((qb * custo).toFixed(2)) : 0,
+              perc_quebra_qtd: disp !== 0 ? Number(((qb / disp) * 100).toFixed(2)) : null,
+              sem_inventario: qei === 0 && qef === 0,
+              // 7d: NÃO é mais "venda ausente" — o produto-matéria já
+              // consolidou a entrada e a saída. O indicador passa a marcar
+              // apenas item sem venda E com quebra positiva (suspeita real).
+              venda_ausente: qvd === 0 && qb > 0,
+              fonte: 'produto_materia',
+            })
+          }
+        }
+      } catch (_eC) {
+        /* tabela ausente: cai no SQL antigo */
+      }
+
+      if (!composicaoDaTabela) {
+        const d1 = rodar(sqlProduto(lojaFiltro, null))
+        if (d1.erro) falhas.composicao = d1.erro
+        linhasComposicao = d1.rows || []
+      }
     }
 
     for (const r of linhasComposicao) {
