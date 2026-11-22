@@ -327,7 +327,7 @@ routerAdd(
       // de hierarquia (qtd, nome de loja, rede) era gravada mas o cache
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
-      'canais_v33_' +
+      'canais_v34_' +
       metrica +
       '_' +
       ano +
@@ -475,14 +475,7 @@ routerAdd(
       ' AND NVL(C.CODNAT,0) <> 4020101 ' +
       ' AND P.AD_SELPARDIR IS NOT NULL ' +
       ' AND NVL(P.AD_SELECIONADO,0) NOT IN (1,2) ' +
-      " AND P.NOMEPARC NOT LIKE 'EXTRAFRUTI%' " // 21/11/2026 — a query-base já aplica PENDENTE='N'; o dashboard DIR
-    // inclui as pendentes, então a distribuição repõe o que foi filtrado.
-    // `sqlEmpresas` monta "(... PENDENTE='N')"; aqui basta somar de novo as
-    // pendentes para bater o print (AMERICANAS 585.600 a mais).    // empresa 10 = a base do dashboard "Avaliação de vendas por cliente - DIR"
-    // 21/11/2026 — REVERTIDO: incluir PENDENTE='S' levava a AMERICANAS a
-    // R$ 995.787,44, mas o print mostra R$ 406.963,20 — ou seja, o dashboard
-    // NÃO inclui as pendentes. Volto a excluí-las (AMERICANAS = 410.187,44,
-    // a 3.224,24 do print). A hipótese das pendentes estava ERRADA.
+      " AND P.NOMEPARC NOT LIKE 'EXTRAFRUTI%' "
     // porItem=true: usa TGFITE.VLRTOT (régua provada contra o print)
     const di = rodar(sqlEmpresas('4,10', REDES_FORA, true) + FILTRO_VENDA_DIST)
     const diAA = rodar(sqlEmpresasAA('4,10', REDES_FORA) + FILTRO_VENDA_DIST)
@@ -548,11 +541,17 @@ routerAdd(
           filtroEmp +
           ') ' +
           filtroRedes +
+          // 22/11/2026 — a quantidade do canal usa a MESMA régua do valor:
+          // TIPMOV='V', fora 1150/1105/1111, fora transferência 4020101 e
+          // fora os CDs internos da Extrafruti. Antes a quantidade da
+          // distribuição vinha de 9 empresas e sem esses cortes, e por isso
+          // aparecia igual à do atacado (o dono viu 5,4M x 693 mil).
           (usarFiltroVenda
             ? ' AND EXISTS (SELECT 1 FROM SANKHYA.TGFTOP TP WHERE TP.CODTIPOPER=C.CODTIPOPER ' +
               "   AND C.DHTIPOPER=TP.DHALTER AND TP.TIPMOV='V') " +
               ' AND C.CODTIPOPER NOT IN (1150,1105,1111) ' +
-              ' AND NVL(C.CODNAT,0) NOT IN (1020201,4020101) '
+              ' AND NVL(C.CODNAT,0) <> 4020101 ' +
+              " AND P.NOMEPARC NOT LIKE 'EXTRAFRUTI%' "
             : ''),
       )
     }
@@ -1485,12 +1484,10 @@ routerAdd(
         const antC = Number(c.anterior) || 0
         c.cupons = cuponsC
         c.cupons_anterior = cuponsAntC
-        // 22/11/2026 — item 2: `qtd_anterior` do CANAL não era somado da
-        // hierarquia e por isso "Qtd a.a" e "% Var" saíam "—" em atacado e
-        // distribuição (o dono reportou duas vezes).
-        c.qtd_anterior = somaCampo('qtd_anterior')
-        c.cupons = cuponsC
-        c.cupons_anterior = cuponsAntC
+        // NOTA: `qtd_anterior` do canal NÃO é somado daqui — ele já vem
+        // calculado do sqlQtdCanal com o recorte certo de cada canal. Somar
+        // `src` aqui sobrescrevia com o valor da distribuição em TODOS os
+        // canais (atacado aparecia com a mesma qtd a.a da distribuição).
         c.preco_medio = qtdC > 0 ? Number((realC / qtdC).toFixed(2)) : null
         c.preco_medio_anterior = qtdAntC > 0 ? Number((antC / qtdAntC).toFixed(2)) : null
         c.ticket_medio = cuponsC > 0 ? Number((realC / cuponsC).toFixed(2)) : null
