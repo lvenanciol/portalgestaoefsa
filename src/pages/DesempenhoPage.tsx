@@ -747,6 +747,10 @@ export default function DesempenhoPage() {
                   quebra: qq.perc_quebra_venda,
                   quebra_qtd_pct: qq.perc_quebra_qtd,
                   quebra_valor: qq.vlr_quebra,
+                  // item 7b: quebra do mesmo mês do ano anterior
+                  quebra_valor_anterior: qq.vlr_quebra_anterior,
+                  quebra_qtd: qq.qtd_quebra,
+                  quebra_qtd_anterior: qq.qtd_quebra_anterior,
                   itens: Number(qq.itens) || 0,
                 }
               : l
@@ -1965,6 +1969,39 @@ export default function DesempenhoPage() {
             ).toFixed(2),
           )
         : null
+    // ==========================================================
+    // 22/11/2026 — ITEM 7b DO DONO: cada nível deve exibir
+    //   Quebra QTD · Quebra % · Quebra % a.a · % Var
+    // Aqui calculo os quatro a partir das lojas do nível (grade) e, quando
+    // houver detalhe por produto, uso a quantidade real.
+    // ==========================================================
+    const valorAnterior = lojasDoNivel.reduce(
+      (a, l) => a + (Number(l.quebra_valor_anterior) || 0),
+      0,
+    )
+    // % a.a: média ponderada pelo valor da quebra do ano anterior
+    let percAnterior = null
+    {
+      let peso = 0
+      let soma = 0
+      for (const l of lojasDoNivel) {
+        const va = Number(l.quebra_valor_anterior) || 0
+        const pa = Number(l.quebra)
+        if (va > 0 && pa !== null && !isNaN(pa)) {
+          peso += va
+          soma += pa * va
+        }
+      }
+      if (peso > 0) percAnterior = Number((soma / peso).toFixed(2))
+    }
+    const varPerc =
+      pctNivel !== null && percAnterior !== null && percAnterior > 0
+        ? Number((pctNivel - percAnterior).toFixed(2))
+        : null
+    const varValor =
+      valor > 0 && valorAnterior > 0
+        ? Number((((valor - valorAnterior) / valorAnterior) * 100).toFixed(2))
+        : null
     return {
       itens: algumDetalhe ? itens : null,
       valor,
@@ -1972,6 +2009,12 @@ export default function DesempenhoPage() {
       algumDetalhe,
       semInventario,
       nLojas: lojasDoNivel.length,
+      // colunas do item 7b
+      valor_anterior: valorAnterior > 0 ? valorAnterior : null,
+      perc_anterior: percAnterior,
+      var_perc_aa: varPerc,
+      var_valor_aa: varValor,
+      qtd_quebra: algumDetalhe ? qtdQuebra : null,
     }
   }
 
@@ -3208,23 +3251,44 @@ export default function DesempenhoPage() {
                       >
                         Nível
                       </th>
+                      {/* 22/11/2026 — ITEM 7b: colunas pedidas pelo dono
+                          (Quebra QTD · Quebra % · Quebra % a.a · % Var).
+                          Larguras fixas para o alinhamento do item 7a/7c. */}
                       <th
                         className="px-1 py-1 text-right text-[10px] font-semibold"
-                        style={{ color: T.muted }}
+                        style={{ width: '10%', color: T.muted }}
+                      >
+                        Quebra QTD
+                      </th>
+                      <th
+                        className="px-1 py-1 text-right text-[10px] font-semibold"
+                        style={{ width: '11%', color: T.muted }}
                       >
                         Qtd Itens
                       </th>
                       <th
                         className="px-1 py-1 text-right text-[10px] font-semibold"
-                        style={{ color: T.muted }}
+                        style={{ width: '12%', color: T.muted }}
                       >
                         Valor Quebra
                       </th>
                       <th
                         className="px-1 py-1 text-right text-[10px] font-semibold"
-                        style={{ color: T.muted }}
+                        style={{ width: '10%', color: T.muted }}
                       >
-                        % Quebra
+                        Quebra %
+                      </th>
+                      <th
+                        className="px-1 py-1 text-right text-[10px] font-semibold"
+                        style={{ width: '11%', color: T.muted }}
+                      >
+                        Quebra % a.a
+                      </th>
+                      <th
+                        className="px-1 py-1 text-right text-[10px] font-semibold"
+                        style={{ width: '10%', color: T.muted }}
+                      >
+                        % Var
                       </th>
                     </tr>
                   </thead>
@@ -3254,6 +3318,12 @@ export default function DesempenhoPage() {
                         className="px-1 py-1.5 text-right tabular-nums"
                         style={{ color: totItens > 0 ? T.text : T.muted }}
                         title="Qtd de itens com quebra no canal (só o que já foi carregado)"
+                      >
+                        {rCanal.qtd_quebra !== null ? n(rCanal.qtd_quebra) : '—'}
+                      </td>
+                      <td
+                        className="px-1 py-1.5 text-right tabular-nums"
+                        style={{ color: T.muted }}
                       >
                         {Math.max(rCanal.itens, totItens) > 0
                           ? n(Math.max(rCanal.itens, totItens))
@@ -3319,6 +3389,29 @@ export default function DesempenhoPage() {
                               }
                           return somaPeso > 0 ? pct(somaPct / somaPeso) : '—'
                         })()}
+                      </td>
+                      <td
+                        className="px-1 py-1.5 text-right tabular-nums font-semibold"
+                        style={{ color: T.muted }}
+                        title="% Quebra do mesmo mês do ano anterior"
+                      >
+                        {rCanal.perc_anterior === null ? '—' : pct(rCanal.perc_anterior)}
+                      </td>
+                      <td
+                        className="px-1 py-1.5 text-right tabular-nums font-semibold"
+                        style={{
+                          color:
+                            rCanal.var_perc_aa === null
+                              ? T.muted
+                              : rCanal.var_perc_aa >= 0
+                                ? T.neg
+                                : T.pos,
+                        }}
+                        title="Variação em pontos percentuais vs o ano anterior"
+                      >
+                        {rCanal.var_perc_aa === null
+                          ? '—'
+                          : (rCanal.var_perc_aa >= 0 ? '+' : '') + pct(rCanal.var_perc_aa)}
                       </td>
                     </tr>
                   </tbody>
