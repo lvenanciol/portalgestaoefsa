@@ -327,7 +327,7 @@ routerAdd(
       // de hierarquia (qtd, nome de loja, rede) era gravada mas o cache
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
-      'canais_v39_' +
+      'canais_v40_' +
       metrica +
       '_' +
       ano +
@@ -996,15 +996,13 @@ routerAdd(
           // NÃO usar: TGFITE.VLRCUS (1,23%), CUSTO (0,65%),
           // AD_CUSTOMEDIOGER (3,47%), TGFCUS.CUSMED (101,79%).
           // ==========================================================
-          // 22/11/2026 — subconsulta correlacionada trocada por LEFT JOIN
-          // agregado: a versão com (SELECT SUM(...) WHERE V.NUNOTA=C.NUNOTA
-          // AND V.CODPROD=I.CODPROD) rodava uma vez POR ITEM e derrubava o
-          // endpoint. O JOIN resolve em uma passada.
-          ' NVL(SUM(V.CUSTOGERENCIAL),0) CMV ' +
+          // 22/11/2026 — CMV NÃO entra nesta consulta.
+          // AD_RENTABILIDADE tem 968.737 linhas e o JOIN aqui estourava o
+          // tempo do endpoint (>150 s). O CMV é calculado UMA vez, no nível
+          // do canal, por uma consulta própria e barata (filtrada por data).
+          ' CAST(NULL AS NUMBER) CMV ' +
           'FROM SANKHYA.TGFCAB C ' +
           'JOIN SANKHYA.TGFITE I ON I.NUNOTA=C.NUNOTA ' +
-          'LEFT JOIN SANKHYA.AD_RENTABILIDADE V ' +
-          '  ON V.NUNOTA=C.NUNOTA AND V.CODPROD=I.CODPROD ' +
           'JOIN SANKHYA.TGFPAR P ON P.CODPARC=C.CODPARC ' +
           'WHERE C.DTNEG >= ' +
           iniMes +
@@ -1352,11 +1350,9 @@ routerAdd(
           // 22/11/2026 — cupons (nº de notas) e CMV do ano anterior, para
           // as colunas "Cupons a.a", "Ticket a.a" e "CMV a.a".
           ' COUNT(DISTINCT C.NUMNOTA) CUPONS, ' +
-          ' NVL(SUM(V.CUSTOGERENCIAL),0) CMV ' +
+          ' CAST(NULL AS NUMBER) CMV ' +
           'FROM SANKHYA.TGFCAB C ' +
           'JOIN SANKHYA.TGFITE I ON I.NUNOTA=C.NUNOTA ' +
-          'LEFT JOIN SANKHYA.AD_RENTABILIDADE V ' +
-          '  ON V.NUNOTA=C.NUNOTA AND V.CODPROD=I.CODPROD ' +
           'JOIN SANKHYA.TGFPAR P ON P.CODPARC=C.CODPARC ' +
           'JOIN SANKHYA.TGFTOP TP ON TP.CODTIPOPER=C.CODTIPOPER ' +
           '  AND C.DHTIPOPER=TP.DHALTER ' +
