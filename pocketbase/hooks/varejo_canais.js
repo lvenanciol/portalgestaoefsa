@@ -327,7 +327,7 @@ routerAdd(
       // de hierarquia (qtd, nome de loja, rede) era gravada mas o cache
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
-      'canais_v31_' +
+      'canais_v32_' +
       metrica +
       '_' +
       ano +
@@ -594,8 +594,47 @@ routerAdd(
       } catch (eQ) {
         qtdCanal = 0
       }
+      // 22/11/2026 — item 2: quantidade do ANO ANTERIOR no canal.
+      // Mesma consulta, com o ano anterior (ultimoArg=false muda a data).
+      let qtdAnteriorCanal = 0
+      try {
+        if (nome === 'Varejo') {
+          // quantidade do varejo no ano anterior (mesma base AD_VENDASPLV)
+          const rr = rodar(
+            'SELECT NVL(SUM(PLV.QTDNEG),0) QTD FROM SANKHYA.AD_VENDASPLV PLV ' +
+              'JOIN SANKHYA.TGFPAR P ON P.CODPARC=PLV.CODPARC ' +
+              'WHERE PLV.DTNEG >= ' +
+              "TO_DATE('01/" +
+              String(mes).padStart(2, '0') +
+              '/' +
+              (ano - 1) +
+              "','DD/MM/YYYY')" +
+              ' AND PLV.DTNEG < ' +
+              "TO_DATE('01/" +
+              String(mes === 12 ? 1 : mes + 1).padStart(2, '0') +
+              '/' +
+              (mes === 12 ? ano : ano - 1) +
+              "','DD/MM/YYYY')" +
+              ' AND P.AD_SELECIONADO IN (1,2) ' +
+              ' AND P.CODPARC NOT IN (36,37,6959)',
+          )
+          qtdAnteriorCanal = n(v(primeiraLinha(rr), 0)) || 0
+        } else {
+          const rQa = sqlQtdCanal(
+            nome === 'Atacado' ? '1' : '4,10',
+            nome === 'Atacado' ? '' : REDES_FORA,
+            ano - 1,
+            mes,
+            false,
+          )
+          qtdAnteriorCanal = n(v(primeiraLinha(rQa), 0)) || 0
+        }
+      } catch (eQa) {
+        qtdAnteriorCanal = 0
+      }
       return {
         canal: nome,
+        qtd_anterior: Number(qtdAnteriorCanal.toFixed(3)),
         meta: temMeta ? Number(meta.toFixed(2)) : null,
         realizado: Number(realizado.toFixed(2)),
         anterior: Number(anterior.toFixed(2)),
@@ -1427,8 +1466,12 @@ routerAdd(
           for (const l of src) s += Number(l[campo] || 0)
           return s
         }
-        const cuponsC = ehVar ? somaCampo('cupons') : 0
-        const cuponsAntC = ehVar ? somaCampo('cupons_anterior') : 0
+        // 22/11/2026 — CUPONS TAMBÉM EM ATACADO/DISTRIBUIÇÃO.
+        // Antes eu zerava quando não era varejo (`ehVar ? ... : 0`), e o card
+        // Cupons e o Ticket abriam com "—" nesses canais. A métrica é a mesma:
+        // número de notas fiscais (COUNT DISTINCT NUMNOTA).
+        const cuponsC = somaCampo('cupons')
+        const cuponsAntC = somaCampo('cupons_anterior')
         const cmvC = somaCampo('cmv_valor')
         const cmvAntC = somaCampo('cmv_valor_anterior')
         const quebraC = somaCampo('quebra_valor')
@@ -1436,6 +1479,12 @@ routerAdd(
         const qtdAntC = Number(c.qtd_anterior) || 0
         const realC = Number(c.realizado) || 0
         const antC = Number(c.anterior) || 0
+        c.cupons = cuponsC
+        c.cupons_anterior = cuponsAntC
+        // 22/11/2026 — item 2: `qtd_anterior` do CANAL não era somado da
+        // hierarquia e por isso "Qtd a.a" e "% Var" saíam "—" em atacado e
+        // distribuição (o dono reportou duas vezes).
+        c.qtd_anterior = somaCampo('qtd_anterior')
         c.cupons = cuponsC
         c.cupons_anterior = cuponsAntC
         c.preco_medio = qtdC > 0 ? Number((realC / qtdC).toFixed(2)) : null
