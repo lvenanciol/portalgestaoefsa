@@ -757,11 +757,25 @@ export default function DesempenhoPage() {
                   ...l,
                   quebra: qq.perc_quebra_venda,
                   quebra_qtd_pct: qq.perc_quebra_qtd,
-                  quebra_valor: qq.vlr_quebra,
-                  // item 7b: campos que a composição por nível consome
-                  quebra_valor_anterior: qq.vlr_quebra_anterior,
-                  qtd_quebra: qq.qtd_quebra,
-                  itens: Number(qq.itens) || 0,
+                  // ==========================================================
+                  // 23/11/2026 — BUG DO "—" NO VALOR QUEBRA.
+                  //
+                  // A rota /varejo/desempenho JÁ entrega `quebra_valor`
+                  // calculado (23/11). Esta hidratação vinha DEPOIS e
+                  // sobrescrevia o campo com `qq.vlr_quebra` da rota antiga
+                  // — que devolve `undefined` — DESTRUINDO o valor correto.
+                  //
+                  // Agora só preencho o que estiver vazio: o dado da rota
+                  // principal tem precedência.
+                  // ==========================================================
+                  quebra_valor:
+                    l.quebra_valor ??
+                    (qq.vlr_quebra !== undefined && qq.vlr_quebra !== null ? qq.vlr_quebra : null),
+                  quebra_valor_anterior:
+                    l.quebra_valor_anterior ??
+                    (qq.vlr_quebra_anterior !== undefined ? qq.vlr_quebra_anterior : null),
+                  qtd_quebra: l.qtd_quebra ?? qq.qtd_quebra,
+                  itens: Number(qq.itens) || l.itens || 0,
                 }
               : l
           })
