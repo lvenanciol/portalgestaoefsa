@@ -763,9 +763,7 @@ export function TarefaDetalheModal({
                       type="button"
                       onClick={() => mudarStatus(etapa.key)}
                       disabled={mudandoStatus || ativo}
-                      title={
-                        ativo ? 'Status atual' : 'Clique para mudar para ' + etapa.label
-                      }
+                      title={ativo ? 'Status atual' : 'Clique para mudar para ' + etapa.label}
                       className={cn(
                         'flex-1 text-center text-[10px] font-semibold px-1 py-1 rounded transition-colors',
                         ativo
@@ -1255,7 +1253,7 @@ export function TarefaDetalheModal({
                     </Button>
                   </div>
                 </div>
-              )}
+              </div>
             </div>
           </aside>
         </div>
