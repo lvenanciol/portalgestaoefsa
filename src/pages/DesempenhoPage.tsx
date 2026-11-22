@@ -3593,12 +3593,39 @@ export default function DesempenhoPage() {
                       >
                         {brl(rR.valor)}
                       </td>
+                      {/* ==================================================
+                          23/11/2026 — ITEM 7b DO DONO: "os níveis Rede,
+                          Bandeira e Loja não estão exibindo todos os dados
+                          das colunas Quebra QTD, Quebra %, Quebra % a.a e
+                          % var quando recolhidos, ou seja, exibir o valor
+                          consolidado do nível".
+                          As três colunas abaixo consolidam o nível a partir
+                          dos campos que a rota já entrega por loja.
+                          ================================================== */}
                       <td
                         className="px-1 py-1 text-right tabular-nums font-semibold"
                         style={{ color: T.neg }}
                         title="% Quebra do nível = Qtd Quebra ÷ (EI + Recebido − EF)"
                       >
                         {rR.perc === null ? '—' : pct(rR.perc)}
+                      </td>
+                      <td
+                        className="px-1 py-1 text-right tabular-nums"
+                        style={{ color: T.muted }}
+                        title="Quebra % do mesmo mês do ano anterior"
+                      >
+                        {rR.perc_anterior === null || rR.perc_anterior === undefined
+                          ? '—'
+                          : pct(rR.perc_anterior)}
+                      </td>
+                      <td
+                        className="px-1 py-1 text-right tabular-nums font-semibold"
+                        style={{ color: (rR.var_perc_aa || 0) > 0 ? T.neg : T.pos }}
+                        title="Variação do % de quebra contra o ano anterior"
+                      >
+                        {rR.var_perc_aa === null || rR.var_perc_aa === undefined
+                          ? '—'
+                          : (rR.var_perc_aa > 0 ? '+' : '') + pct(rR.var_perc_aa)}
                       </td>
                     </tr>
                   </tbody>
