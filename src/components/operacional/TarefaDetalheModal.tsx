@@ -256,6 +256,43 @@ export function TarefaDetalheModal({
   const [modalDesvincularAberto, setModalDesvincularAberto] = useState(false)
   const [salvandoDesvinculo, setSalvandoDesvinculo] = useState(false)
 
+  // ==========================================================================
+  // 23/11/2026 — ITEM 1: status vindos da coleção `tarefas_status`.
+  //
+  // O grupo Admin pode criar, renomear, reordenar e desativar status pela
+  // coleção. Aqui só LEIO a lista ativa; `ETAPAS` continua como valor
+  // inicial e fallback, então a tela nunca fica sem etapas.
+  //
+  // Aprendizado desta sessão: NUNCA declarar esse estado vazio. Um array
+  // vazio no primeiro render deixou `etapaAtualObj` undefined e derrubou o
+  // modal inteiro (v0.0.943). O inicial é sempre ETAPAS.
+  // ==========================================================================
+  const [etapasDb, setEtapasDb] = useState<{ key: string; label: string; short: string }[]>(
+    ETAPAS.map((e) => ({ key: e.key, label: e.label, short: e.short })),
+  )
+  useEffect(() => {
+    let vivo = true
+    ;(async () => {
+      try {
+        const rs = await pb
+          .collection('tarefas_status')
+          .getFullList({ sort: 'ordem', filter: 'ativo = true' })
+        if (!vivo || !rs.length) return
+        const lidas = rs.map((r: any) => ({
+          key: String(r.chave),
+          label: String(r.rotulo),
+          short: String(r.rotulo_curto || r.rotulo),
+        }))
+        if (lidas.length) setEtapasDb(lidas)
+      } catch (_e) {
+        /* mantém ETAPAS */
+      }
+    })()
+    return () => {
+      vivo = false
+    }
+  }, [])
+
   // item 3c: lista de parceiros para o seletor da edição inline
   useEffect(() => {
     let vivo = true
@@ -351,7 +388,13 @@ export function TarefaDetalheModal({
     prioridadeNome === 'P1' ? 'P1 — Alta' : prioridadeNome === 'P3' ? 'P3 — Baixa' : 'P2 — Normal'
 
   const statusAtual = detalhe.status_kanban || 'triagem'
-  const etapaAtualObj = ETAPAS.find((e) => e.key === statusAtual) || ETAPAS[0]
+  // blindagem tripla: nunca deixa o render sem objeto de etapa
+  const etapas = etapasDb.length > 0 ? etapasDb : ETAPAS
+  const etapaAtualObj =
+    etapas.find((e) => e.key === statusAtual) ||
+    etapas[0] ||
+    ETAPAS.find((e) => e.key === statusAtual) ||
+    ETAPAS[0]
 
   const nomeEmpresa = detalhe.empresa || 'Geral'
   const responsavelNome = detalhe.responsavel
@@ -678,7 +721,7 @@ export function TarefaDetalheModal({
             </div>
 
             <div className="w-full flex items-center gap-1 mb-4">
-              {ETAPAS.map((etapa, idx) => {
+              {etapas.map((etapa, idx) => {
                 const ativo = etapa.key === statusAtual
                 return (
                   <div key={etapa.key} className="flex items-center flex-1 min-w-0">
@@ -690,7 +733,7 @@ export function TarefaDetalheModal({
                     >
                       {etapa.short}
                     </div>
-                    {idx < ETAPAS.length - 1 && (
+                    {idx < etapas.length - 1 && (
                       <span className="text-gray-300 px-0.5 shrink-0">›</span>
                     )}
                   </div>
@@ -1024,11 +1067,13 @@ export function TarefaDetalheModal({
                         onChange={(e) => setCampos({ ...campos, status_kanban: e.target.value })}
                         className="h-7 rounded border border-gray-300 px-1 text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-[#1B5E20]/25"
                       >
-                        {ETAPAS.filter((et) => et.key !== 'triagem').map((et) => (
-                          <option key={et.key} value={et.key}>
-                            {et.label}
-                          </option>
-                        ))}
+                        {etapas
+                          .filter((et) => et.key !== 'triagem')
+                          .map((et) => (
+                            <option key={et.key} value={et.key}>
+                              {et.label}
+                            </option>
+                          ))}
                       </select>
                     ) : (
                       <button
