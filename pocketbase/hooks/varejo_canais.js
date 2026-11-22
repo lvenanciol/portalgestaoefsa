@@ -391,7 +391,21 @@ routerAdd(
         const ehMesCorrente =
           ano === new Date().getUTCFullYear() && mes === new Date().getUTCMonth() + 1
         const ttlCanais = ehMesCorrente ? 6 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000
-        if (p && p.schema_canais === 2 && idade >= 0 && idade < ttlCanais) {
+        // 23/11/2026 — NÃO servir cache VAZIO.
+        // Um cálculo que falhou no passado gravou `hierarquia` sem linhas, e
+        // esse payload vazio era servido como se fosse válido por 24 h — foi
+        // o que fez `metrica=cmv` devolver varejo=0 e CMV "—" em todos os
+        // canais. Exijo conteúdo real antes de aceitar o cache.
+        const cacheTemConteudo =
+          p &&
+          Array.isArray(p.canais) &&
+          p.canais.length > 0 &&
+          p.canais.some((x) => x && (Number(x.realizado) || 0) > 0) &&
+          p.hierarquia &&
+          ((Array.isArray(p.hierarquia.varejo) && p.hierarquia.varejo.length > 0) ||
+            (Array.isArray(p.hierarquia.distrib_empresas) &&
+              p.hierarquia.distrib_empresas.length > 0))
+        if (p && p.schema_canais === 2 && cacheTemConteudo && idade >= 0 && idade < ttlCanais) {
           return e.json(
             200,
             Object.assign({}, p, {
