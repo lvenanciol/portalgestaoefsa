@@ -50,17 +50,45 @@ cronAdd('varejo_aquecer_cache', '15 * * * *', () => {
   // ------------------------------------------------------------------
   // ENDEREÇO E SEGREDO
   // ------------------------------------------------------------------
+  // ==================================================================
+  // 23/11/2026 — ENDEREÇO INTERNO, NÃO O DOMÍNIO PÚBLICO.
+  //
+  // MEDIDO nos logs: 12 chamadas por rodada com HTTP 401 (22:15). A causa
+  // NÃO era autenticação: `meta.appURL` aponta para o domínio público, e
+  // esse endereço responde **403 (Cloudflare, error 1010)** antes de chegar
+  // ao PocketBase — o segredo nunca era lido.
+  //
+  // As rotas `/backend/v1/*` só existem no host interno. É o mesmo achado
+  // já registrado para o PGE: no domínio público o `/api/*` devolve o HTML
+  // da SPA; o interno é `...b4d94.shrd01.internal.goskip.dev`.
+  //
+  // Preferência: secret PGE_INTERNAL_URL; se não houver, deriva do appURL.
+  // ==================================================================
   let projetoBase = ''
   try {
-    const s = $app.settings()
-    const host = String((s.meta && s.meta.appURL) || '').replace(/\/$/, '')
-    if (host && host.indexOf('http') === 0) projetoBase = host
+    const interno = String($secrets.get('PGE_INTERNAL_URL') || '').replace(/\/$/, '')
+    if (interno && interno.indexOf('http') === 0) projetoBase = interno
   } catch (_) {}
 
   if (!projetoBase) {
-    log('sem appURL configurado — nada a fazer')
+    try {
+      const s = $app.settings()
+      const host = String((s.meta && s.meta.appURL) || '')
+        .replace(/\/$/, '')
+        .replace('://', '://')
+      if (host && host.indexOf('http') === 0) {
+        // troca o domínio público pelo host interno do mesmo projeto
+        const m = host.match(/^https?:\/\/([a-z0-9]+)\.goskip\.app$/i)
+        projetoBase = m ? 'https://' + m[1] + '.shrd01.internal.goskip.dev' : host
+      }
+    } catch (_) {}
+  }
+
+  if (!projetoBase) {
+    log('sem endereço interno configurado — nada a fazer')
     return
   }
+  log('base=' + projetoBase)
 
   let segredo = ''
   try {
