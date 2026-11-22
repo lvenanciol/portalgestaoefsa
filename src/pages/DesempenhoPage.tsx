@@ -3140,10 +3140,14 @@ export default function DesempenhoPage() {
                       // em outro, então esses itens jogam TODO o recebimento
                       // na quebra e inflam o %. Aqui eles saem do total e do
                       // %; continuam visíveis na composição com o aviso "⚠".
+                      // 22/11/2026 — o detalhe por produto traz o campo
+                      // `vlr_quebra` (não `valor`); sem isso o total do
+                      // canal caía para R$ 0.
                       const v =
                         det.length > 0
                           ? det.reduce(
-                              (d2, x: any) => d2 + (x.venda_ausente ? 0 : Number(x.valor) || 0),
+                              (d2, x: any) =>
+                                d2 + (x.venda_ausente ? 0 : Number(x.vlr_quebra ?? x.valor) || 0),
                               0,
                             )
                           : Number(l.quebra_valor) || 0
@@ -3426,7 +3430,11 @@ export default function DesempenhoPage() {
                               itensCarregados[String(l.codparc)] ||
                               itensPorLoja[String(l.codparc)] ||
                               []
-                            const tot = itens.reduce((a, x) => a + (Number(x.valor) || 0), 0)
+                            // 22/11/2026 — campo correto é `vlr_quebra`
+                            const tot = itens.reduce(
+                              (a, x) => a + (Number(x.vlr_quebra ?? x.valor) || 0),
+                              0,
+                            )
                             return (
                               <div key={chL} className="ml-3">
                                 <button
