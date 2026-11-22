@@ -1642,6 +1642,28 @@ routerAdd(
           // distribuição não tem meta parametrizada no ERP
           e.meta = null
           e.perc_meta = null
+          // ==========================================================
+          // 22/11/2026 — ITEM 6b DO DONO: "canal distribuição está sem dados
+          // nas colunas nos níveis AD_SELPARDIR e clientes/parceiros".
+          //
+          // O CMV por rede existe em `cmvPorRede` (régua
+          // EF_GET_CUSTO_MEDIO_GER), mas nunca era anexado ao objeto da rede
+          // — só ao total do canal. Aqui propago cod_rede + CMV atual/anterior.
+          // ==========================================================
+          const codR = String((distrib.find((x) => x.rede === e.nome) || {}).emp || '')
+          e.cod_rede = codR ? Number(codR) : null
+          const cR = Number(cmvPorRede[codR] || 0)
+          const cRAnt = Number(cmvAntPorRede[codR] || 0)
+          e.cmv_valor = cR > 0 ? Number(cR.toFixed(2)) : null
+          e.cmv_valor_anterior = cRAnt > 0 ? Number(cRAnt.toFixed(2)) : null
+          e.cmv_pct =
+            cR > 0 && e.realizado > 0 ? Number(((cR / e.realizado) * 100).toFixed(2)) : null
+          e.cmv_pct_anterior =
+            cRAnt > 0 && e.anterior > 0 ? Number(((cRAnt / e.anterior) * 100).toFixed(2)) : null
+          e.variacao_cmv_aa =
+            e.cmv_pct > 0 && e.cmv_pct_anterior > 0
+              ? Number((e.cmv_pct - e.cmv_pct_anterior).toFixed(2))
+              : null
           return e
         }),
       }
@@ -1739,6 +1761,9 @@ routerAdd(
         // para as empresas 4/10. Devolvo null e a tela mostra "—".
         let cmvC = somaCampo('cmv_valor')
         let cmvAntC = somaCampo('cmv_valor_anterior')
+        // base de VENDA da AD_RENTABILIDADE (para o % CMV a.a do atacado)
+        let vendaRentAtual = 0
+        let vendaRentAnt = 0
         if (c.canal === 'Atacado') {
           try {
             // 22/11/2026 — UMA consulta para os dois períodos (mês e ano
@@ -1770,6 +1795,45 @@ routerAdd(
             if (vC > 0) cmvC = vC
             if (vCa > 0) cmvAntC = vCa
           } catch (eCmv) {}
+          // ==========================================================
+          // 22/11/2026 — ITEM 6a DO DONO: "canal ATACADO está com CMV a.a
+          // incorreto".
+          //
+          // CAUSA: `cmv_pct_anterior` dividia o CMV do ano anterior pelo
+          // FATURAMENTO do ano anterior (do canal), mas o CMV vem de
+          // AD_RENTABILIDADE, que tem régua de venda PRÓPRIA. Medido:
+          //   AD_RENTABILIDADE: CMV 208.664,80 / VALORVENDA 238.668,61
+          //   canal (TGFCAB):   faturamento a.a = outro valor
+          // Misturar as bases inflava o % (208 mil / 238 mil = 87%, mas
+          // dividido pelo faturamento errado dava número absurdo).
+          //
+          // Correção: guardo a VENDA da mesma tabela e uso no denominador.
+          // ==========================================================
+          try {
+            const rBase = rodar(
+              'SELECT ' +
+                'ROUND(SUM(CASE WHEN CX.DTNEG >= ' +
+                iniAA +
+                ' AND CX.DTNEG < ' +
+                fimAA +
+                ' THEN R.VALORVENDA ELSE 0 END),2) VDA_ANT, ' +
+                'ROUND(SUM(CASE WHEN CX.DTNEG >= ' +
+                iniMes +
+                ' AND CX.DTNEG < ' +
+                fimMes +
+                ' THEN R.VALORVENDA ELSE 0 END),2) VDA_ATU ' +
+                'FROM SANKHYA.AD_RENTABILIDADE R ' +
+                'JOIN SANKHYA.TGFCAB CX ON CX.NUNOTA=R.NUNOTA ' +
+                'WHERE CX.CODEMP=1 AND CX.STATUSNOTA=' +
+                "'L' AND CX.DTNEG >= " +
+                iniAA +
+                ' AND CX.DTNEG < ' +
+                fimMes,
+            )
+            const lB = primeiraLinha(rBase)
+            vendaRentAtual = n(v(lB, 1)) || 0
+            vendaRentAnt = n(v(lB, 0)) || 0
+          } catch (eBase) {}
         }
         // 22/11/2026 — DISTRIBUIÇÃO: CMV pela régua oficial do dono
         // (EF_GET_CUSTO_MEDIO_GER), somando as redes que compõem o canal.
@@ -1818,8 +1882,15 @@ routerAdd(
         // Quando não há custo, devolvo null e a tela mostra "—" (regra do dono:
         // dado indisponível nunca vira zero).
         c.cmv_pct = cmvC > 0 && realC > 0 ? Number(((cmvC / realC) * 100).toFixed(2)) : null
+        // item 6a: no atacado o denominador do ano anterior é a VENDA da
+        // própria AD_RENTABILIDADE, não o faturamento do canal.
+        const baseCmvAnt = c.canal === 'Atacado' && vendaRentAnt > 0 ? vendaRentAnt : antC
         c.cmv_pct_anterior =
-          cmvAntC > 0 && antC > 0 ? Number(((cmvAntC / antC) * 100).toFixed(2)) : null
+          cmvAntC > 0 && baseCmvAnt > 0 ? Number(((cmvAntC / baseCmvAnt) * 100).toFixed(2)) : null
+        const baseCmvAtu = c.canal === 'Atacado' && vendaRentAtual > 0 ? vendaRentAtual : realC
+        if (c.canal === 'Atacado' && cmvC > 0 && baseCmvAtu > 0) {
+          c.cmv_pct = Number(((cmvC / baseCmvAtu) * 100).toFixed(2))
+        }
         c.cmv_valor = cmvC > 0 ? cmvC : null
         c.cmv_valor_anterior = cmvAntC > 0 ? cmvAntC : null
         // variações por métrica no canal

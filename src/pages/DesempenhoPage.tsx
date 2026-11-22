@@ -1803,19 +1803,43 @@ export default function DesempenhoPage() {
                       const abertoBan = !fechados.includes(chBan)
                       return (
                         <Fragment key={chBan}>
+                          {/* 22/11/2026 — ITEM 7f: a linha da BANDEIRA também
+                              usava `colSpan` e abria sem dados nas colunas.
+                              Mesmo tratamento dado à rede (item 7d). */}
                           <tr style={{ borderTop: '1px solid ' + T.border }}>
-                            <td
-                              colSpan={colVisiveis.length}
-                              className="px-1.5 py-1 pl-4 text-[11px] font-semibold"
-                              style={{ color: T.text }}
-                            >
-                              <button type="button" onClick={() => alternar(chBan)}>
-                                {abertoBan ? '−' : '+'} {b.label}
-                              </button>
-                              <span className="ml-2 font-normal" style={{ color: T.muted }}>
-                                {b.lojas.length} lojas · {brl(b.total.faturamento)}
-                              </span>
-                            </td>
+                            {colVisiveis.map((c, iC) => {
+                              const val = colValor(b.total, c)
+                              return (
+                                <td
+                                  key={c.id}
+                                  className={
+                                    'px-1.5 py-1 text-[11px] ' +
+                                    (iC === 0
+                                      ? 'text-left font-semibold pl-4'
+                                      : 'text-right tabular-nums')
+                                  }
+                                  style={{ color: T.text }}
+                                >
+                                  {iC === 0 ? (
+                                    <span className="inline-flex items-center gap-1">
+                                      <button type="button" onClick={() => alternar(chBan)}>
+                                        {abertoBan ? '−' : '+'}
+                                      </button>
+                                      <span>{b.label}</span>
+                                      <span className="font-normal" style={{ color: T.muted }}>
+                                        ({b.lojas.length} lojas)
+                                      </span>
+                                    </span>
+                                  ) : val === null || val === undefined ? (
+                                    '—'
+                                  ) : typeof val === 'string' ? (
+                                    val
+                                  ) : (
+                                    fmtCol(c, val)
+                                  )}
+                                </td>
+                              )
+                            })}
                           </tr>
                           {abertoBan &&
                             b.lojas.map((l) => (
