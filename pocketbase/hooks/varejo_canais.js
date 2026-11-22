@@ -351,7 +351,7 @@ routerAdd(
       // de hierarquia (qtd, nome de loja, rede) era gravada mas o cache
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
-      'canais_v51_' +
+      'canais_v52_' +
       metrica +
       '_' +
       ano +
@@ -1976,6 +1976,14 @@ routerAdd(
           vendaBaseCmvAnt = 0
           for (const vv of out.hierarquia.varejo || []) {
             vendaBaseCmvAnt += Number(vv.valor_anterior ?? vv.anterior) || 0
+          }
+          if (!(vendaBaseCmvAnt > 0)) vendaBaseCmvAnt = antC
+        } else if (c.canal === 'Distribuição') {
+          // 23/11/2026 — mesmo caso do atual: na métrica CMV o `anterior` do
+          // canal vem null; a venda a.a. é a soma das redes.
+          vendaBaseCmvAnt = 0
+          for (const rr of out.hierarquia.distrib_empresas || []) {
+            vendaBaseCmvAnt += Number(rr.anterior) || 0
           }
           if (!(vendaBaseCmvAnt > 0)) vendaBaseCmvAnt = antC
         } else if (c.canal === 'Atacado' && vendaRentAnt > 0) {
