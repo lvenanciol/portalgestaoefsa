@@ -1982,20 +1982,21 @@ export default function DesempenhoPage() {
     // fecha sem depender da hidratação de /varejo/quebra (que não chega a
     // tempo e era a razão do "—"). É a MESMA definição da rota:
     // PERCQUEBRA_VENDA = VLRQUEBRA / VLRVENDA × 100.
-    let valorGradeCalc = 0
-    for (const l of lojasDoNivel) {
-      const p = Number(l.quebra)
-      const v = Number(l.faturamento)
-      if (isFinite(p) && isFinite(v) && p !== 0 && v !== 0) {
-        valorGradeCalc += (p / 100) * v
-      }
-    }
-    // se a grade não trouxe nem % nem venda, tenta o campo direto
+    // 23/11/2026 — a rota /varejo/desempenho JÁ devolve `quebra_valor` por
+    // loja (calculado no backend como % Quebra × Venda). Uso esse campo
+    // primeiro; o cálculo por % é apenas reserva.
+    let valorGradeCalc = lojasDoNivel.reduce(
+      (a, l) => a + (Number(l.quebra_valor ?? l.vlr_quebra) || 0),
+      0,
+    )
     if (!(valorGradeCalc > 0)) {
-      valorGradeCalc = lojasDoNivel.reduce(
-        (a, l) => a + (Number(l.quebra_valor ?? l.vlr_quebra) || 0),
-        0,
-      )
+      for (const l of lojasDoNivel) {
+        const p = Number(l.quebra)
+        const v = Number(l.faturamento)
+        if (isFinite(p) && isFinite(v) && p !== 0 && v !== 0) {
+          valorGradeCalc += (p / 100) * v
+        }
+      }
     }
     const valorGrade = valorGradeCalc
     // 23/11/2026 — se o detalhe existe mas não traz valor (campo diferente),
