@@ -327,7 +327,7 @@ routerAdd(
       // de hierarquia (qtd, nome de loja, rede) era gravada mas o cache
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
-      'canais_v34_' +
+      'canais_v35_' +
       metrica +
       '_' +
       ano +
@@ -623,12 +623,16 @@ routerAdd(
           )
           qtdAnteriorCanal = n(v(primeiraLinha(rr), 0)) || 0
         } else {
+          // 22/11/2026 — usarFiltroVenda=TRUE também no ano anterior.
+          // Com `false`, a query ignorava TIPMOV='V' e o corte dos CDs
+          // internos, e o "qtd a.a" saía 39,4M na distribuição e 2,4M no
+          // atacado (números impossíveis).
           const rQa = sqlQtdCanal(
             nome === 'Atacado' ? '1' : '4,10',
             nome === 'Atacado' ? '' : REDES_FORA,
             ano - 1,
             mes,
-            false,
+            true,
           )
           qtdAnteriorCanal = n(v(primeiraLinha(rQa), 0)) || 0
         }
@@ -1469,12 +1473,53 @@ routerAdd(
           for (const l of src) s += Number(l[campo] || 0)
           return s
         }
-        // 22/11/2026 — CUPONS TAMBÉM EM ATACADO/DISTRIBUIÇÃO.
-        // Antes eu zerava quando não era varejo (`ehVar ? ... : 0`), e o card
-        // Cupons e o Ticket abriam com "—" nesses canais. A métrica é a mesma:
-        // número de notas fiscais (COUNT DISTINCT NUMNOTA).
-        const cuponsC = somaCampo('cupons')
-        const cuponsAntC = somaCampo('cupons_anterior')
+        // 22/11/2026 — CUPONS DO CANAL: contados direto no TGFCAB.
+        // Somar a hierarquia dava o MESMO número nos três canais (3.524),
+        // porque `src` da distribuição era usado também para o atacado.
+        // Conto as notas do próprio canal, com o recorte de empresas dele.
+        let cuponsC = 0
+        let cuponsAntC = 0
+        try {
+          const rc = rodar(
+            'SELECT COUNT(DISTINCT C.NUMNOTA) N FROM SANKHYA.TGFCAB C ' +
+              'JOIN SANKHYA.TGFITE I ON I.NUNOTA=C.NUNOTA ' +
+              'LEFT JOIN SANKHYA.TGFPAR P ON P.CODPARC=C.CODPARC ' +
+              'WHERE C.DTNEG >= ' +
+              iniMes +
+              ' AND C.DTNEG < ' +
+              fimMes +
+              "  AND C.STATUSNOTA='L' AND NVL(C.PENDENTE,'N')='N' " +
+              (ehVar
+                ? '  AND P.AD_SELECIONADO IN (1,2) '
+                : '  AND P.AD_SELPARDIR IS NOT NULL AND NVL(P.AD_SELECIONADO,0) NOT IN (1,2) ' +
+                  "  AND P.NOMEPARC NOT LIKE 'EXTRAFRUTI%' ") +
+              (ehVar
+                ? ''
+                : '  AND C.CODEMP IN (' + (c.canal === 'Atacado' ? "'1'" : "'4,10'") + ') '),
+          )
+          cuponsC = n(v(primeiraLinha(rc), 0)) || 0
+          const rca = rodar(
+            'SELECT COUNT(DISTINCT C.NUMNOTA) N FROM SANKHYA.TGFCAB C ' +
+              'JOIN SANKHYA.TGFITE I ON I.NUNOTA=C.NUNOTA ' +
+              'LEFT JOIN SANKHYA.TGFPAR P ON P.CODPARC=C.CODPARC ' +
+              'WHERE C.DTNEG >= ' +
+              iniAA +
+              ' AND C.DTNEG < ' +
+              fimAA +
+              "  AND C.STATUSNOTA='L' AND NVL(C.PENDENTE,'N')='N' " +
+              (ehVar
+                ? '  AND P.AD_SELECIONADO IN (1,2) '
+                : '  AND P.AD_SELPARDIR IS NOT NULL AND NVL(P.AD_SELECIONADO,0) NOT IN (1,2) ' +
+                  "  AND P.NOMEPARC NOT LIKE 'EXTRAFRUTI%' ") +
+              (ehVar
+                ? ''
+                : '  AND C.CODEMP IN (' + (c.canal === 'Atacado' ? "'1'" : "'4,10'") + ') '),
+          )
+          cuponsAntC = n(v(primeiraLinha(rca), 0)) || 0
+        } catch (eC) {
+          cuponsC = somaCampo('cupons')
+          cuponsAntC = somaCampo('cupons_anterior')
+        }
         const cmvC = somaCampo('cmv_valor')
         const cmvAntC = somaCampo('cmv_valor_anterior')
         const quebraC = somaCampo('quebra_valor')
