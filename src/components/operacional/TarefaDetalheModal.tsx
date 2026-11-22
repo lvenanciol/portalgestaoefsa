@@ -244,34 +244,10 @@ export function TarefaDetalheModal({
   const [parceirosEdit, setParceirosEdit] = useState<string[]>([])
   const [removerParceiros, setRemoverParceiros] = useState(false)
   // item 1: status vindos da coleção `tarefas_status` (CRUD pelo Admin).
-  // 23/11/2026 — valores INICIAIS = ETAPAS, para `etapas` nunca ser vazio
-  // antes da primeira resposta (um array vazio deixava `etapaAtualObj`
-  // undefined e o modal inteiro caía em branco).
-  const [etapasDb, setEtapasDb] = useState<{ key: string; label: string; short: string }[]>(
-    ETAPAS.map((e) => ({ key: e.key, label: e.label, short: e.short })),
-  )
-  useEffect(() => {
-    let vivo = true
-    ;(async () => {
-      try {
-        const rs = await pb
-          .collection('tarefas_status')
-          .getFullList({ sort: 'ordem', filter: 'ativo = true' })
-        if (!vivo || !rs.length) return
-        const lidas = rs.map((r: any) => ({
-          key: String(r.chave),
-          label: String(r.rotulo),
-          short: String(r.rotulo_curto || r.rotulo),
-        }))
-        if (lidas.length) setEtapasDb(lidas)
-      } catch (_e) {
-        // sem a coleção: ETAPAS hardcoded continua valendo
-      }
-    })()
-    return () => {
-      vivo = false
-    }
-  }, [])
+  // REVERTIDO em 23/11/2026: a leitura da coleção aqui travava a abertura do
+  // modal (a tela de tarefas parou de abrir o detalhe). Vou religar isso com
+  // a leitura feita na PÁGINA, uma única vez, em vez de dentro do modal.
+  const etapasDb: { key: string; label: string; short: string }[] = []
   const [expandSubtarefas, setExpandSubtarefas] = useState(true)
   const [expandAnexos, setExpandAnexos] = useState(true)
   const [abaLateral, setAbaLateral] = useState<'historico' | 'detalhes'>('detalhes')
