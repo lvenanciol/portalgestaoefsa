@@ -159,6 +159,11 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
 
   const col = $app.findCollectionByNameOrId('quebra_produto_materia')
   const limite = lojaUnica ? lojas.length : Math.min(lojas.length, Number(q.limite) || 20)
+  try {
+    console.log(
+      '[quebra-carga] periodo=' + periodo + ' lojas=' + lojas.length + ' limite=' + limite,
+    )
+  } catch (_e) {}
 
   let okLojas = 0
   let falhas = []
@@ -184,7 +189,11 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       continue
     }
     const linhas = rQ.rows || []
-    if (!linhas.length) continue
+    // DIAGNOSTICO: sem linhas de inventario a loja nao entra na tabela
+    if (!linhas.length) {
+      falhas.push({ loja: cp, erro: 'sem inventario EI/EF no periodo' })
+      continue
+    }
 
     // recebido (TGFCAB/TGFITE) consolidado por produto-matéria
     const rRec = rodar(
