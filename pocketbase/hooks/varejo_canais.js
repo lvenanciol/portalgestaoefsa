@@ -327,7 +327,7 @@ routerAdd(
       // de hierarquia (qtd, nome de loja, rede) era gravada mas o cache
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
-      'canais_v40_' +
+      'canais_v41_' +
       metrica +
       '_' +
       ano +
@@ -1564,27 +1564,33 @@ routerAdd(
         let cmvAntC = somaCampo('cmv_valor_anterior')
         if (c.canal === 'Atacado') {
           try {
+            // 22/11/2026 — UMA consulta para os dois períodos (mês e ano
+            // anterior). Duas chamadas separadas custavam ~30 s cada porque
+            // AD_RENTABILIDADE tem 968.737 linhas.
             const rCmv = rodar(
-              'SELECT ROUND(SUM(R.CUSTOGERENCIAL),2) CMV FROM ' +
-                'SANKHYA.AD_RENTABILIDADE R JOIN SANKHYA.TGFCAB CX ON CX.NUNOTA=R.NUNOTA ' +
-                'WHERE CX.DTNEG >= ' +
+              'SELECT ' +
+                'ROUND(SUM(CASE WHEN CX.DTNEG >= ' +
                 iniMes +
                 ' AND CX.DTNEG < ' +
                 fimMes +
-                "  AND CX.CODEMP=1 AND CX.STATUSNOTA='L'",
-            )
-            const vC = n(v(primeiraLinha(rCmv), 0)) || 0
-            if (vC > 0) cmvC = vC
-            const rCmvA = rodar(
-              'SELECT ROUND(SUM(R.CUSTOGERENCIAL),2) CMV FROM ' +
-                'SANKHYA.AD_RENTABILIDADE R JOIN SANKHYA.TGFCAB CX ON CX.NUNOTA=R.NUNOTA ' +
-                'WHERE CX.DTNEG >= ' +
+                ' THEN R.CUSTOGERENCIAL ELSE 0 END),2) ATUAL, ' +
+                'ROUND(SUM(CASE WHEN CX.DTNEG >= ' +
                 iniAA +
                 ' AND CX.DTNEG < ' +
                 fimAA +
-                "  AND CX.CODEMP=1 AND CX.STATUSNOTA='L'",
+                ' THEN R.CUSTOGERENCIAL ELSE 0 END),2) ANTERIOR ' +
+                'FROM SANKHYA.AD_RENTABILIDADE R ' +
+                'JOIN SANKHYA.TGFCAB CX ON CX.NUNOTA=R.NUNOTA ' +
+                'WHERE CX.CODEMP=1 AND CX.STATUSNOTA=' +
+                "'L' AND CX.DTNEG >= " +
+                iniAA +
+                ' AND CX.DTNEG < ' +
+                fimMes,
             )
-            const vCa = n(v(primeiraLinha(rCmvA), 0)) || 0
+            const lC = primeiraLinha(rCmv)
+            const vC = n(v(lC, 0)) || 0
+            const vCa = n(v(lC, 1)) || 0
+            if (vC > 0) cmvC = vC
             if (vCa > 0) cmvAntC = vCa
           } catch (eCmv) {}
         }
