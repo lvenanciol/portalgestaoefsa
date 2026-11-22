@@ -1962,7 +1962,13 @@ export default function DesempenhoPage() {
     // `quebra_valor_anterior`) JÁ vêm calculados pela rota. Uso eles sempre,
     // somando o detalhe apenas quando ele existir.
     // ==================================================================
-    const valorGrade = lojasDoNivel.reduce((a, l) => a + (Number(l.quebra_valor) || 0), 0)
+    // 23/11/2026 — a loja carrega o valor em `quebra_valor` (campo mapeado
+    // na hidratação). Aceito também `vlr_quebra`, que é o nome que vem da
+    // rota, para o caso de a hidratação não rodar (cache antigo).
+    const valorGrade = lojasDoNivel.reduce(
+      (a, l) => a + (Number(l.quebra_valor ?? l.vlr_quebra) || 0),
+      0,
+    )
     const valor = algumDetalhe ? valorItens : valorGrade
     // % do nível: usa a carga real quando há detalhe; senão a % da grade
     const pctNivel = algumDetalhe
@@ -2867,9 +2873,11 @@ export default function DesempenhoPage() {
                           className="px-1 py-1.5 text-right tabular-nums font-semibold"
                           style={{ color: T.text }}
                         >
-                          {Math.max(rCanal.valor, totValor) > 0
-                            ? brl(Math.max(rCanal.valor, totValor))
-                            : '—'}
+                          {rCanal.valor > 0
+                            ? brl(rCanal.valor)
+                            : totValor > 0
+                              ? brl(totValor)
+                              : '—'}
                         </td>{' '}
                         <td
                           className="text-right tabular-nums"
