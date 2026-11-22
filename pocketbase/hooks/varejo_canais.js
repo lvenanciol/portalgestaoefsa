@@ -327,7 +327,7 @@ routerAdd(
       // de hierarquia (qtd, nome de loja, rede) era gravada mas o cache
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
-      'canais_v32_' +
+      'canais_v33_' +
       metrica +
       '_' +
       ano +
@@ -582,8 +582,12 @@ routerAdd(
         if (nome === 'Varejo') {
           qtdCanal = n(v(primeiraLinha(qtdVarejoR), 0)) || 0
         } else {
+          // 22/11/2026 — a DISTRIBUIÇÃO usa a MESMA régua da tela:
+          // CODEMP 4 e 10, fora os CDs internos. Antes ela passava
+          // '2,3,4,5,7,8,10,11,12' e o filtroRedes vazio, o que trazia
+          // praticamente o mesmo conjunto do atacado.
           const rQ = sqlQtdCanal(
-            nome === 'Atacado' ? '1' : '2,3,4,5,7,8,10,11,12',
+            nome === 'Atacado' ? '1' : '4,10',
             nome === 'Atacado' ? '' : REDES_FORA,
             ano,
             mes,
