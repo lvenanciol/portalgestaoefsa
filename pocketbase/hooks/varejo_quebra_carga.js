@@ -117,11 +117,26 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
     return 'NVL(' + alias + '.AD_FATORCODPRODGRUP,1)'
   }
 
+  // ==================================================================
+  // 23/11/2026 — DUAS CONSULTAS SEPARADAS (EI e EF), SEM FULL OUTER JOIN.
+  //
+  // MEDIDO no gateway, loja 60, out/2026:
+  //   · EI sozinho agregado  -> 1.005 grupos, quantidades reais  OK
+  //   · EI + EF com FULL OUTER JOIN -> 0 linhas (sem erro visível)
+  //   · EI + EF com UNION/CASE     -> 0 linhas
+  // O DbExplorer não agrega dois blocos com GROUP BY de expressão CASE.
+  // Então cada faixa vem numa consulta própria e o cruzamento é feito aqui,
+  // em memória (1.005 × 2 linhas — custo desprezível).
+  // ==================================================================
   const subInv = function (filtroData, filtroLoja) {
     return (
-      '(SELECT K.CODPROD, SUM(VV.QTD*' +
+      'SELECT ' +
+      mapa('P') +
+      ' CODPROD, ' +
+      ' ROUND(SUM(VV.QTD*' +
       fator('P') +
-      ') Q, MAX(CASE WHEN NVL(VV.CUSTO,0)>0 THEN VV.CUSTO END) CUSTO ' +
+      '),3) Q, ' +
+      ' MAX(CASE WHEN NVL(VV.CUSTO,0)>0 THEN VV.CUSTO END) CUSTO ' +
       ' FROM (SELECT IIN.CODPROD, MAX(CBIN.CODINV) CODINV ' +
       '   FROM SANKHYA.AD_CABINVENTARIO CBIN ' +
       '   JOIN SANKHYA.AD_ITEINVENTARIO IIN ON IIN.CODINV=CBIN.CODINV ' +
@@ -133,8 +148,7 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       ' JOIN SANKHYA.AD_ITEINVENTARIO VV ON VV.CODINV=K.CODINV AND VV.CODPROD=K.CODPROD ' +
       ' JOIN SANKHYA.TGFPRO P ON P.CODPROD=VV.CODPROD ' +
       ' GROUP BY ' +
-      mapa('P') +
-      ')'
+      mapa('P')
     )
   }
 
@@ -176,23 +190,35 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
     // voltava vazia sem erro visivel).
     const fLoja = 'CBIN.CODPARC=' + cp + ' '
 
-    const sql =
-      'SELECT COALESCE(EI.CODPROD, EF.CODPROD) COD, ' +
-      ' NVL(EI.Q,0) QEI, NVL(EF.Q,0) QEF, ' +
-      ' NVL(EF.CUSTO, EI.CUSTO) CUSTO ' +
-      'FROM ' +
-      subInv('< ' + iniMes, fLoja) +
-      ' EI FULL OUTER JOIN ' +
-      subInv('>= ' + iniMes + ' AND CBIN.DTINVENTARIO < ' + fimMes, fLoja) +
-      ' EF ON EF.CODPROD=EI.CODPROD'
-
-    const rQ = rodar(sql)
-    if (rQ.erro) {
-      falhas.push({ loja: cp, erro: rQ.erro })
+    // EI e EF em consultas SEPARADAS (ver comentário em subInv)
+    const rEI = rodar(subInv('< ' + iniMes, fLoja))
+    if (rEI.erro) {
+      falhas.push({ loja: cp, erro: 'EI: ' + rEI.erro })
       continue
     }
-    const linhas = rQ.rows || []
-    // DIAGNOSTICO: sem linhas de inventario a loja nao entra na tabela
+    const rEF = rodar(subInv('>= ' + iniMes + ' AND CBIN.DTINVENTARIO < ' + fimMes, fLoja))
+    if (rEF.erro) {
+      falhas.push({ loja: cp, erro: 'EF: ' + rEF.erro })
+      continue
+    }
+
+    // cruza em memória: uma linha por produto-matéria
+    const mapaEI = {}
+    for (const r of rEI.rows || []) mapaEI[String(Number(r[0]))] = { q: n(r[1]), c: n(r[2]) }
+    const mapaEF = {}
+    for (const r of rEF.rows || []) mapaEF[String(Number(r[0]))] = { q: n(r[1]), c: n(r[2]) }
+
+    const chaves = {}
+    for (const k in mapaEI) chaves[k] = true
+    for (const k in mapaEF) chaves[k] = true
+
+    const linhas = []
+    for (const k in chaves) {
+      const ei = mapaEI[k] || { q: 0, c: 0 }
+      const ef = mapaEF[k] || { q: 0, c: 0 }
+      linhas.push([Number(k), ei.q, ef.q, ef.c || ei.c])
+    }
+
     if (!linhas.length) {
       falhas.push({ loja: cp, erro: 'sem inventario EI/EF no periodo' })
       continue
