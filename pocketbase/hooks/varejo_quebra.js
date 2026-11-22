@@ -34,8 +34,19 @@ routerAdd(
   'GET',
   '/backend/v1/varejo/quebra',
   (e) => {
+    // 22/11/2026 — mesmo critério da rota de canais: o cron de aquecimento
+    // se identifica pelo segredo interno, sem login (evita rate limit).
+    const segredoCron = e.requestInfo().headers['x-pge-cron-secret'] || ''
+    const esperadoCron = (() => {
+      try {
+        return String($secrets.get('PGE_PROXY_SECRET') || '')
+      } catch (_) {
+        return ''
+      }
+    })()
+    const viaCron = !!esperadoCron && segredoCron === esperadoCron
     const auth = e.auth
-    if (!auth) return e.unauthorizedError('Autenticação obrigatória.')
+    if (!auth && !viaCron) return e.unauthorizedError('Autenticação obrigatória.')
 
     const q = e.requestInfo().query || {}
     const h = new Date()

@@ -29,8 +29,29 @@ routerAdd(
   'GET',
   '/backend/v1/varejo/canais',
   (e) => {
+    // ==================================================================
+    // 22/11/2026 — AUTENTICAÇÃO PARA O CRON DE AQUECIMENTO.
+    //
+    // O cron `varejo_aquecer_cache` precisa chamar esta rota para gravar o
+    // cache. Fazer login por HTTP dentro do cron consumiria a cota do
+    // PocketBase e foi justamente o que travou as validações hoje
+    // (auth-with-password -> 400 "Failed to authenticate" por rate limit).
+    //
+    // Solução: o cron se identifica com o segredo interno que já existe
+    // (PGE_PROXY_SECRET, o mesmo do proxy Sankhya). Sem senha em trânsito,
+    // sem login, sem rate limit.
+    // ==================================================================
+    const segredoCron = e.requestInfo().headers['x-pge-cron-secret'] || ''
+    const esperadoCron = (() => {
+      try {
+        return String($secrets.get('PGE_PROXY_SECRET') || '')
+      } catch (_) {
+        return ''
+      }
+    })()
+    const viaCron = !!esperadoCron && segredoCron === esperadoCron
     const auth = e.auth
-    if (!auth) return e.unauthorizedError('Autenticação obrigatória.')
+    if (!auth && !viaCron) return e.unauthorizedError('Autenticação obrigatória.')
 
     const q = e.requestInfo().query || {}
     const h = new Date()
