@@ -522,6 +522,8 @@ export default function DesempenhoPage() {
   const [drawerAberto, setDrawerAberto] = useState(false)
   const bellRef = useRef<HTMLDivElement | null>(null)
   const [drillQuebra, setDrillQuebra] = useState(false)
+  // item 7: perda declarada dos canais atacado/distribuição (sem inventário)
+  const [perdaCanais, setPerdaCanais] = useState<any[]>([])
   // item 3: os ramos expandidos do drilldown também sobrevivem à volta
   const [drillAberto, setDrillAberto] = useState<string[]>(() =>
     Array.isArray(prefs.drillAberto) ? prefs.drillAberto : ['rede:'],
@@ -716,8 +718,11 @@ export default function DesempenhoPage() {
         try {
           const qb = (await pb.send('/backend/v1/varejo/quebra?ano=' + f.ano + '&mes=' + f.mes, {
             method: 'GET',
-          })) as { ok: boolean; lojas: any[] }
+          })) as { ok: boolean; lojas: any[]; perda_canais?: any[] }
           quebraLojas = qb?.lojas || []
+          // 22/11/2026 — item 7: perda dos canais sem inventário
+          // (atacado e distribuição). A rota já devolve; faltava consumir.
+          setPerdaCanais(qb?.perda_canais || [])
         } catch (_e) {
           quebraLojas = []
         }
@@ -2894,6 +2899,92 @@ export default function DesempenhoPage() {
           </button>
         </div>
         <div className="flex-1 overflow-auto p-3">
+          {/* ==========================================================
+              22/11/2026 — ITEM 7 DO DONO: "quando card clicado = Quebra
+              não está exibindo linhas dos canais atacado e distribuição".
+
+              A rota já entrega `perda_canais` (devolução/perda declarada —
+              TIPMOV='D', que é a métrica de "notas fiscais de perda" nesses
+              canais), mas o front nunca renderizou. Aqui entra a tabela, com
+              Quebra · Quebra a.a · % Var, por canal.
+          ========================================================== */}
+          {(() => {
+            const pc = perdaCanais || []
+            if (!pc.length) return null
+            return (
+              <div className="mb-3">
+                <div className="px-1 pb-1 text-[11px] font-bold" style={{ color: T.text }}>
+                  Quebra por perda declarada — canais sem inventário
+                </div>
+                <table className="w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
+                  <thead>
+                    <tr style={{ borderBottom: `1px solid ${T.border}` }}>
+                      <th
+                        className="px-1 py-1 text-left text-[10px] font-semibold"
+                        style={{ color: T.muted }}
+                      >
+                        Canal
+                      </th>
+                      <th
+                        className="px-1 py-1 text-right text-[10px] font-semibold"
+                        style={{ color: T.muted }}
+                      >
+                        Quebra
+                      </th>
+                      <th
+                        className="px-1 py-1 text-right text-[10px] font-semibold"
+                        style={{ color: T.muted }}
+                      >
+                        Quebra a.a
+                      </th>
+                      <th
+                        className="px-1 py-1 text-right text-[10px] font-semibold"
+                        style={{ color: T.muted }}
+                      >
+                        % Var
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pc.map((x: any) => {
+                      const at = Number(x.perda) || 0
+                      const aa = Number(x.perda_anterior) || 0
+                      const vr = aa > 0 ? Number((((at - aa) / aa) * 100).toFixed(2)) : null
+                      return (
+                        <tr key={x.canal} style={{ borderBottom: `1px solid ${T.border}` }}>
+                          <td className="px-1 py-1 font-semibold" style={{ color: T.text }}>
+                            {x.canal}
+                          </td>
+                          <td
+                            className="px-1 py-1 text-right tabular-nums"
+                            style={{ color: T.neg }}
+                          >
+                            {brl(at)}
+                          </td>
+                          <td
+                            className="px-1 py-1 text-right tabular-nums"
+                            style={{ color: T.muted }}
+                          >
+                            {aa > 0 ? brl(aa) : '—'}
+                          </td>
+                          <td
+                            className="px-1 py-1 text-right tabular-nums font-semibold"
+                            style={{ color: vr === null ? T.muted : vr >= 0 ? T.neg : T.pos }}
+                          >
+                            {vr === null ? '—' : (vr >= 0 ? '+' : '') + pct(vr)}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+                <div className="px-1 pt-1 text-[9px]" style={{ color: T.muted }}>
+                  Atacado e distribuição não têm inventário no ERP (AD_CABINVENTARIO cobre só as
+                  lojas de varejo). A métrica equivalente é a nota de perda/devolução (TIPMOV='D').
+                </div>
+              </div>
+            )
+          })()}
           {grupos.length === 0 && (
             <div className="px-3 py-6 text-center text-[12px]" style={{ color: T.muted }}>
               Nenhuma loja com quebra apurada no período e filtros selecionados. A composição por
