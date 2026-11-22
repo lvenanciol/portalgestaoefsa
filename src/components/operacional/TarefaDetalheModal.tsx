@@ -211,6 +211,14 @@ export function TarefaDetalheModal({
         status_kanban: campos.status_kanban,
         recorrencia: campos.recorrencia || 'Nenhuma',
       }
+      // 23/11/2026 — ITEM 3c DO DONO: "permitir incluir um parceiro/contato
+      // na edição da tarefa". O campo `parceiros` é JSON (array de IDs);
+      // gravo só quando houve mudança, para não reescrever com lixo.
+      if (parceirosEdit && parceirosEdit.length > 0) {
+        dados.parceiros = parceirosEdit
+      } else if (removerParceiros) {
+        dados.parceiros = []
+      }
       if (campos.prazo) {
         // meio-dia local evita virada de dia por fuso
         dados.prazo = campos.prazo + 'T12:00:00.000Z'
@@ -232,6 +240,9 @@ export function TarefaDetalheModal({
       setInlineSalvando(false)
     }
   }
+  // item 3c: parceiro adicionado na edição inline (3c) e flag para limpar
+  const [parceirosEdit, setParceirosEdit] = useState<string[]>([])
+  const [removerParceiros, setRemoverParceiros] = useState(false)
   const [expandSubtarefas, setExpandSubtarefas] = useState(true)
   const [expandAnexos, setExpandAnexos] = useState(true)
   const [abaLateral, setAbaLateral] = useState<'historico' | 'detalhes'>('detalhes')

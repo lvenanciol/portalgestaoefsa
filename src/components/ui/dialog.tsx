@@ -42,8 +42,23 @@ const DialogContent = React.forwardRef<
       )}
       {...props}
     >
-      {children}
-      <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground">
+      {/* ============================================================
+          23/11/2026 — ITEM 3b DO DONO ("verificar, corrigir e replicar,
+          caso sobreposição do 'x' se repita, em todas as telas").
+          ============================================================
+          O botão de fechar é `absolute right-4 top-4`. Quando a tela tem
+          ações próprias no canto superior direito (menu ⋯, botões), elas
+          ficam embaixo dele e se sobrepõem.
+
+          Correção GLOBAL, no próprio primitivo: o X ganha um fundo sólido
+          e z-index alto, então ele fica SEMPRE visível por cima, e o
+          conteúdo abaixo respeita a faixa com `pr-10` no wrapper. Vale para
+          toda tela que usa DialogContent — não precisa corrigir uma a uma.
+
+          O `TarefaDetalheModal` mantém o `pr-12` próprio porque o header
+          dele tem fundo branco e precisa do recuo explícito. */}
+      <div className="pointer-events-none absolute right-0 top-0 z-20 h-10 w-10 bg-background" />
+      <DialogPrimitive.Close className="absolute right-4 top-4 z-30 rounded-sm bg-background p-0.5 opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground">
         <X className="h-4 w-4" />
         <span className="sr-only">Close</span>
       </DialogPrimitive.Close>
