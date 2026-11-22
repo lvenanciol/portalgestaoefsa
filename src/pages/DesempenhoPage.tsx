@@ -1970,23 +1970,28 @@ export default function DesempenhoPage() {
     // 23/11/2026 — a loja carrega o valor em `quebra_valor` (campo mapeado
     // na hidratação). Aceito também `vlr_quebra`, que é o nome que vem da
     // rota, para o caso de a hidratação não rodar (cache antigo).
-    const valorGrade = lojasDoNivel.reduce(
-      (a, l) => a + (Number(l.quebra_valor ?? l.vlr_quebra) || 0),
-      0,
-    )
-    // 23/11/2026 — FALLBACK EXATO para o Valor Quebra quando a hidratação
-    // da rota /varejo/quebra não chega: Valor = % Quebra × Venda.
-    // A `% Quebra` das lojas JÁ está na grade (campo `quebra`) e a venda
-    // também (`faturamento`), então a conta fecha sem depender de outro
-    // endpoint. É a mesma definição que a rota usa (VLRQUEBRA / VLRVENDA).
-    let valorGradeCalc = valorGrade
-    if (!(valorGradeCalc > 0)) {
-      for (const l of lojasDoNivel) {
-        const p = Number(l.quebra)
-        const v = Number(l.faturamento)
-        if (p > 0 && v > 0) valorGradeCalc += (p / 100) * v
+    // 23/11/2026 — VALOR QUEBRA SEMPRE pela fórmula da rota:
+    //   Valor Quebra = (% Quebra ÷ 100) × Venda
+    // A `% Quebra` e a `Venda` JÁ estão na grade de cada loja, então a conta
+    // fecha sem depender da hidratação de /varejo/quebra (que não chega a
+    // tempo e era a razão do "—"). É a MESMA definição da rota:
+    // PERCQUEBRA_VENDA = VLRQUEBRA / VLRVENDA × 100.
+    let valorGradeCalc = 0
+    for (const l of lojasDoNivel) {
+      const p = Number(l.quebra)
+      const v = Number(l.faturamento)
+      if (isFinite(p) && isFinite(v) && p !== 0 && v !== 0) {
+        valorGradeCalc += (p / 100) * v
       }
     }
+    // se a grade não trouxe nem % nem venda, tenta o campo direto
+    if (!(valorGradeCalc > 0)) {
+      valorGradeCalc = lojasDoNivel.reduce(
+        (a, l) => a + (Number(l.quebra_valor ?? l.vlr_quebra) || 0),
+        0,
+      )
+    }
+    const valorGrade = valorGradeCalc
     // 23/11/2026 — se o detalhe existe mas não traz valor (campo diferente),
     // `valorItens` fica 0 e o canal mostrava "—". Só uso o detalhe quando ele
     // realmente tem valor; senão caio na grade.
