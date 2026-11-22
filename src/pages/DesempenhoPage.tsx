@@ -737,12 +737,17 @@ export default function DesempenhoPage() {
           ;(r as any).quebra_produtos = prods
           r.lojas = (r.lojas || []).map((l: Loja) => {
             const qq = mapa[String(l.codparc)]
+            // 22/11/2026 — ITEM 7c: `itens` NÃO era mapeado, então o nível
+            // CANAL da composição da quebra mostrava "—" na coluna Qtd Itens
+            // mesmo com os dados na grade. A rota `quebra` já devolve `itens`
+            // por loja (COUNT(*) da composição).
             return qq
               ? {
                   ...l,
                   quebra: qq.perc_quebra_venda,
                   quebra_qtd_pct: qq.perc_quebra_qtd,
                   quebra_valor: qq.vlr_quebra,
+                  itens: Number(qq.itens) || 0,
                 }
               : l
           })
@@ -3250,7 +3255,26 @@ export default function DesempenhoPage() {
                                     (Number(x.ef) || 0)
                                 }
                               }
-                          return base > 0 ? pct(Math.min(100, Math.abs((q / base) * 100))) : '—'
+                          if (base > 0) {
+                            return pct(Math.min(100, Math.abs((q / base) * 100)))
+                          }
+                          // 22/11/2026 — ITEM 7c: sem o detalhe por produto
+                          // carregado (ele só vem ao abrir a loja), o canal
+                          // mostrava "—". Fallback: média ponderada pelo valor
+                          // de quebra das lojas da GRADE.
+                          let somaPeso = 0
+                          let somaPct = 0
+                          for (const gg of grupos)
+                            for (const bb of gg.bandeiras)
+                              for (const ll of bb.lojas) {
+                                const vq = Number(ll.quebra_valor) || 0
+                                const pq = Number(ll.quebra)
+                                if (vq > 0 && pq !== null && !isNaN(pq)) {
+                                  somaPeso += vq
+                                  somaPct += pq * vq
+                                }
+                              }
+                          return somaPeso > 0 ? pct(somaPct / somaPeso) : '—'
                         })()}
                       </td>
                     </tr>
