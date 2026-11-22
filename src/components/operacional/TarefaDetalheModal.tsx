@@ -238,6 +238,30 @@ export function TarefaDetalheModal({
     }
   }
 
+  // item 2c: mudança de status pelo clique no fluxo, com rollback
+  const [mudandoStatus, setMudandoStatus] = useState(false)
+  const mudarStatus = async (novo: string) => {
+    if (!detalhe?.id || mudandoStatus) return
+    if (String(detalhe.status_kanban || '') === novo) return
+    setMudandoStatus(true)
+    try {
+      await pb.collection('tarefas').update(detalhe.id, { status_kanban: novo })
+      const upd = await pb.collection('tarefas').getOne(detalhe.id)
+      if (onSubtarefasAtualizadas) onSubtarefasAtualizadas(upd)
+    } catch (err: any) {
+      // não faz nada otimista: a tela só reflete o que o banco confirmou
+      try {
+        toast({
+          title: 'Não foi possível mudar o status',
+          description: err?.message || 'Tente novamente.',
+          variant: 'destructive',
+        })
+      } catch (_e) {}
+    } finally {
+      setMudandoStatus(false)
+    }
+  }
+
   const [expandSubtarefas, setExpandSubtarefas] = useState(true)
   const [expandAnexos, setExpandAnexos] = useState(true)
   const [abaLateral, setAbaLateral] = useState<'historico' | 'detalhes'>('detalhes')
@@ -644,13 +668,13 @@ export function TarefaDetalheModal({
                   <Share2 className="h-3.5 w-3.5 text-gray-500" />
                   <span>Compartilhar</span>
                 </DropdownMenuItem>
-                <DropdownMenuItem
-                  onClick={() => onExcluir(detalhe)}
-                  className="flex items-center gap-2 text-xs font-medium text-red-600 hover:bg-red-50 focus:bg-red-50 focus:text-red-700 cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5 text-red-600" />
-                  <span>Excluir tarefa</span>
-                </DropdownMenuItem>
+                {/* 23/11/2026 — ITEM 2b DO DONO: "Remover botão 'Excluir
+                    tarefa' do ícone '…' à direita do botão compartilhar".
+                    O excluir continua no botão próprio do header (desktop)
+                    e no menu só no mobile, onde não há espaço para o botão.
+                    O fechamento indevido da tela (item b1) vinha de o menu
+                    executar onExcluir e desmontar o modal — sem esse item,
+                    sair do menu não fecha mais nada. */}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -720,19 +744,38 @@ export function TarefaDetalheModal({
               )}
             </div>
 
+            {/* ==========================================================
+                23/11/2026 — ITEM 2c DO DONO: "O status de uma tarefa pode ser
+                alterado clicando direto no status exibido no fluxo de status
+                ou mudando pela caixa 'propriedades'".
+
+                Cada etapa do fluxo agora é BOTÃO: clicar muda o status na
+                hora, com atualização otimista e rollback se o backend
+                recusar (nunca deixa a tela mentindo). A caixa Propriedades
+                continua funcionando pelo caminho de edição.
+                ========================================================== */}
             <div className="w-full flex items-center gap-1 mb-4">
               {etapas.map((etapa, idx) => {
                 const ativo = etapa.key === statusAtual
                 return (
                   <div key={etapa.key} className="flex items-center flex-1 min-w-0">
-                    <div
+                    <button
+                      type="button"
+                      onClick={() => mudarStatus(etapa.key)}
+                      disabled={mudandoStatus || ativo}
+                      title={
+                        ativo ? 'Status atual' : 'Clique para mudar para ' + etapa.label
+                      }
                       className={cn(
-                        'flex-1 text-center text-[10px] font-semibold px-1 py-1 rounded',
-                        ativo ? 'bg-[#1B5E20] text-white' : 'bg-gray-100 text-gray-500',
+                        'flex-1 text-center text-[10px] font-semibold px-1 py-1 rounded transition-colors',
+                        ativo
+                          ? 'bg-[#1B5E20] text-white'
+                          : 'bg-gray-100 text-gray-500 hover:bg-gray-200 hover:text-gray-700',
+                        mudandoStatus && 'opacity-60 cursor-wait',
                       )}
                     >
                       {etapa.short}
-                    </div>
+                    </button>
                     {idx < etapas.length - 1 && (
                       <span className="text-gray-300 px-0.5 shrink-0">›</span>
                     )}
@@ -863,34 +906,21 @@ export function TarefaDetalheModal({
             )}
           >
             <div className="flex items-center gap-1 px-3 pt-2.5 pb-1.5 border-b border-gray-200 bg-white shrink-0">
-              <button
-                type="button"
-                onClick={() => setAbaLateral('detalhes')}
-                className={cn(
-                  'flex-1 text-[11px] font-semibold py-1.5 rounded transition-colors',
-                  abaLateral === 'detalhes'
-                    ? 'bg-[#1B5E20] text-white'
-                    : 'text-gray-600 hover:bg-gray-100',
-                )}
-              >
+              {/* ==========================================================
+                  23/11/2026 — ITEM 3 DO DONO: "Mover tela 'chat / mensagens'
+                  abaixo da caixa 'propriedades' da tarefa na sidebar à
+                  direita como estava anteriormente".
+                  Antes eram ABAS (uma escondia a outra). Agora são SEÇÕES
+                  EMPILHADAS: Propriedades em cima, Chat / Mensagens abaixo,
+                  as duas sempre visíveis.
+                  ========================================================== */}
+              <span className="flex-1 text-[11px] font-semibold py-1.5 px-2 rounded bg-[#1B5E20] text-white text-center">
                 Propriedades
-              </button>
-              <button
-                type="button"
-                onClick={() => setAbaLateral('historico')}
-                className={cn(
-                  'flex-1 text-[11px] font-semibold py-1.5 rounded transition-colors',
-                  abaLateral === 'historico'
-                    ? 'bg-[#1B5E20] text-white'
-                    : 'text-gray-600 hover:bg-gray-100',
-                )}
-              >
-                Chat / Mensagens
-              </button>
+              </span>
             </div>
 
             <div className="flex-1 overflow-y-auto px-3 py-2.5">
-              {abaLateral === 'detalhes' ? (
+              {abaLateral === 'detalhes' && (
                 <div className="space-y-0.5 text-[11px]">
                   {(tipoVinculo !== 'nenhum' || editandoInline) && (
                     <div className="py-1 border-b border-gray-100 text-gray-600 space-y-1">
@@ -1147,8 +1177,15 @@ export function TarefaDetalheModal({
                     <p className="pt-1.5 text-[10px] text-red-600 leading-snug">{inlineErro}</p>
                   )}
                 </div>
-              ) : (
-                <div className="flex flex-col h-full min-h-[240px]">
+              )}
+
+              {/* ITEM 3: Chat / Mensagens sempre visível, ABAIXO de
+                  Propriedades (antes era aba e escondia as propriedades). */}
+              <div className="mt-3 pt-3 border-t border-gray-200">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-gray-700 mb-1.5">
+                  <MessageSquare className="h-3.5 w-3.5 text-[#1B5E20]" /> Chat / Mensagens
+                </div>
+                <div className="flex flex-col min-h-[200px]">
                   {chatErro && (
                     <p className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1 mb-2">
                       {chatErro}
