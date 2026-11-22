@@ -327,7 +327,7 @@ routerAdd(
       // de hierarquia (qtd, nome de loja, rede) era gravada mas o cache
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
-      'canais_v38_' +
+      'canais_v39_' +
       metrica +
       '_' +
       ano +
@@ -996,11 +996,15 @@ routerAdd(
           // NÃO usar: TGFITE.VLRCUS (1,23%), CUSTO (0,65%),
           // AD_CUSTOMEDIOGER (3,47%), TGFCUS.CUSMED (101,79%).
           // ==========================================================
-          ' NVL((SELECT SUM(V.CUSTOGERENCIAL) FROM ' +
-          'SANKHYA.AD_RENTABILIDADE V WHERE V.NUNOTA=C.NUNOTA ' +
-          'AND V.CODPROD=I.CODPROD),0) CMV ' +
+          // 22/11/2026 — subconsulta correlacionada trocada por LEFT JOIN
+          // agregado: a versão com (SELECT SUM(...) WHERE V.NUNOTA=C.NUNOTA
+          // AND V.CODPROD=I.CODPROD) rodava uma vez POR ITEM e derrubava o
+          // endpoint. O JOIN resolve em uma passada.
+          ' NVL(SUM(V.CUSTOGERENCIAL),0) CMV ' +
           'FROM SANKHYA.TGFCAB C ' +
           'JOIN SANKHYA.TGFITE I ON I.NUNOTA=C.NUNOTA ' +
+          'LEFT JOIN SANKHYA.AD_RENTABILIDADE V ' +
+          '  ON V.NUNOTA=C.NUNOTA AND V.CODPROD=I.CODPROD ' +
           'JOIN SANKHYA.TGFPAR P ON P.CODPARC=C.CODPARC ' +
           'WHERE C.DTNEG >= ' +
           iniMes +
@@ -1348,11 +1352,11 @@ routerAdd(
           // 22/11/2026 — cupons (nº de notas) e CMV do ano anterior, para
           // as colunas "Cupons a.a", "Ticket a.a" e "CMV a.a".
           ' COUNT(DISTINCT C.NUMNOTA) CUPONS, ' +
-          ' NVL((SELECT SUM(V.CUSTOGERENCIAL) FROM ' +
-          'SANKHYA.AD_RENTABILIDADE V WHERE V.NUNOTA=C.NUNOTA ' +
-          'AND V.CODPROD=I.CODPROD),0) CMV ' +
+          ' NVL(SUM(V.CUSTOGERENCIAL),0) CMV ' +
           'FROM SANKHYA.TGFCAB C ' +
           'JOIN SANKHYA.TGFITE I ON I.NUNOTA=C.NUNOTA ' +
+          'LEFT JOIN SANKHYA.AD_RENTABILIDADE V ' +
+          '  ON V.NUNOTA=C.NUNOTA AND V.CODPROD=I.CODPROD ' +
           'JOIN SANKHYA.TGFPAR P ON P.CODPARC=C.CODPARC ' +
           'JOIN SANKHYA.TGFTOP TP ON TP.CODTIPOPER=C.CODTIPOPER ' +
           '  AND C.DHTIPOPER=TP.DHALTER ' +
@@ -1588,11 +1592,10 @@ routerAdd(
             if (vCa > 0) cmvAntC = vCa
           } catch (eCmv) {}
         }
-        if (c.canal === 'Distribuição') {
-          // sem fonte de custo para as empresas 4/10 neste ERP
-          if (cmvC <= 0) cmvC = 0
-          if (cmvAntC <= 0) cmvAntC = 0
-        }
+        // Distribuição: AD_RENTABILIDADE só tem linhas da empresa 1, então
+        // não há custo para as empresas 4/10. Nenhuma consulta extra é feita
+        // aqui (ganho de ~1 s por chamada); o valor já vem 0 da hierarquia e
+        // vira null logo abaixo.
         const quebraC = somaCampo('quebra_valor')
         const qtdC = Number(c.qtd) || 0
         const qtdAntC = Number(c.qtd_anterior) || 0
