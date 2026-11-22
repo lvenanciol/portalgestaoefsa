@@ -2002,6 +2002,14 @@ export default function DesempenhoPage() {
       valor > 0 && valorAnterior > 0
         ? Number((((valor - valorAnterior) / valorAnterior) * 100).toFixed(2))
         : null
+    // 22/11/2026 — item 7b: a QTD de quebra só existe com o detalhe por
+    // produto carregado. Sem ele, somo `quebra_qtd` das lojas da grade (que
+    // vem da mesma query, um nível acima).
+    let qtdQuebraNivel = algumDetalhe ? qtdQuebra : 0
+    if (!algumDetalhe) {
+      for (const l of lojasDoNivel) qtdQuebraNivel += Number(l.quebra_qtd) || 0
+    }
+    if (!qtdQuebraNivel) qtdQuebraNivel = null
     return {
       itens: algumDetalhe ? itens : null,
       valor,
@@ -2014,7 +2022,7 @@ export default function DesempenhoPage() {
       perc_anterior: percAnterior,
       var_perc_aa: varPerc,
       var_valor_aa: varValor,
-      qtd_quebra: algumDetalhe ? qtdQuebra : null,
+      qtd_quebra: qtdQuebraNivel,
     }
   }
 
@@ -2848,11 +2856,13 @@ export default function DesempenhoPage() {
                           {m ? brl(m) : '—'}
                         </td>
                         <td
-                          className="text-right tabular-nums font-semibold"
+                          className="px-1 py-1.5 text-right tabular-nums font-semibold"
                           style={{ color: T.text }}
                         >
-                          {brl(linha.realizado)}
-                        </td>
+                          {Math.max(rCanal.valor, totValor) > 0
+                            ? brl(Math.max(rCanal.valor, totValor))
+                            : '—'}
+                        </td>{' '}
                         <td
                           className="text-right tabular-nums"
                           style={{ color: pm ? T.text : T.muted }}
