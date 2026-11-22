@@ -33,6 +33,7 @@ import {
   Milestone,
   ScrollText,
   Activity,
+  Users,
 } from 'lucide-react'
 import {
   Dialog,
@@ -475,6 +476,33 @@ export function TarefaDetalheModal({
     : 'Não definido'
   const iniciaisResp = detalhe.responsavel ? getIniciais(detalhe.responsavel) : '—'
 
+  // ==========================================================
+  // 22/11/2026 — ITEM 2a: parceiros/contatos da tarefa.
+  // `detalhe.parceiros` é JSON (array de IDs) — no PocketBase chega como
+  // array ou string JSON, então trato os dois casos. O nome vem de
+  // `expand.parceiros` quando o backend expande; senão mostro o ID.
+  // ==========================================================
+  const parceirosDaTarefa: any[] = (() => {
+    let ids: any = (detalhe as any)?.parceiros
+    if (typeof ids === 'string') {
+      try {
+        ids = JSON.parse(ids)
+      } catch {
+        ids = []
+      }
+    }
+    if (!Array.isArray(ids) || !ids.length) return []
+    const exp = (detalhe as any)?.expand?.parceiros
+    const expArr = Array.isArray(exp) ? exp : exp ? [exp] : []
+    return ids.map((id: any) => {
+      const achado = expArr.find((p: any) => String(p?.id) === String(id))
+      return {
+        id: String(id),
+        nome: achado?.nome || achado?.nome_fantasia || achado?.razao_social || String(id),
+      }
+    })
+  })()
+
   // Identificação do Vínculo de Origem (PROMPT 7)
   const ehProjeto =
     detalhe.origem === 'projeto' || detalhe.vinculo_tipo === 'projeto' || !!detalhe.projeto_id
@@ -684,7 +712,21 @@ export function TarefaDetalheModal({
         {/* ========================================================= */}
         {/* ZONA 1 — Barra Superior Enxuta                            */}
         {/* ========================================================= */}
-        <header className="px-5 sm:px-6 py-3.5 border-b border-gray-200/80 bg-white flex items-center justify-between gap-3 shrink-0">
+        {/* ========================================================= */}
+        {/* 22/11/2026 — ITEM 3a DO DONO: "o ícone '…' está sobreposto ao */}
+        {/* 'x' para fechar a tela de tarefas" (print anexo).              */}
+        {/*                                                                */}
+        {/* CAUSA: o <DialogContent> do shadcn injeta um botão X ABSOLUTO */}
+        {/* em `right-4 top-4`. O menu ⋯ fica no fim da barra de ações, com */}
+        {/* `pr-6` de padding — os dois disputam o mesmo canto superior     */}
+        {/* direito e se sobrepõem.                                        */}
+        {/*                                                                */}
+        {/* CORREÇÃO: reservar a faixa do X com `pr-12` no header. O X     */}
+        {/* continua ali (é o comportamento padrão do Dialog) e o ⋯ termina */}
+        {/* antes dele. Vale para as demais telas que usam DialogContent   */}
+        {/* com ações no topo — o padrão é o mesmo componente.             */}
+        {/* ========================================================= */}
+        <header className="pl-5 sm:pl-6 pr-12 py-3.5 border-b border-gray-200/80 bg-white flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -757,6 +799,22 @@ export function TarefaDetalheModal({
                 Cancelar
               </Button>
             )}
+
+            {/* ========================================================= */}
+            {/* 22/11/2026 — ITEM 2b DO DONO: "exibir botão 'Excluir       */}
+            {/* tarefa' à direita do botão 'Editar'". Antes o excluir só    */}
+            {/* existia dentro do menu ⋯.                                   */}
+            {/* ========================================================= */}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onExcluir(detalhe)}
+              className="h-8 px-3 text-xs font-medium text-red-600 border-red-200 hover:bg-red-50 hover:border-red-300 shadow-xs hidden sm:inline-flex items-center gap-1.5"
+              title="Excluir tarefa"
+            >
+              <Trash2 className="h-3.5 w-3.5 text-red-600" />
+              <span>Excluir</span>
+            </Button>
 
             <Button
               type="button"
@@ -1015,6 +1073,23 @@ export function TarefaDetalheModal({
                   {responsavelNome}
                 </span>
               </span>
+
+              {/* ========================================================= */}
+              {/* 22/11/2026 — ITEM 2a DO DONO: "exibir tag dos parceiros/   */}
+              {/* contatos da tarefa à direita da tag do responsável".       */}
+              {/* O campo `parceiros` é JSON (array de IDs) — a tarefa pode  */}
+              {/* ter mais de um, então cada um vira uma tag.                */}
+              {/* ========================================================= */}
+              {parceirosDaTarefa.map((pc: any) => (
+                <span
+                  key={'pc-' + pc.id}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium bg-sky-50 border border-sky-200 text-sky-900 shrink-0 max-w-[200px]"
+                  title={pc.nome || pc.id}
+                >
+                  <Users className="h-3.5 w-3.5 text-sky-700 shrink-0" />
+                  <span className="truncate">{pc.nome || pc.id}</span>
+                </span>
+              ))}
 
               {/* Prazo */}
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium bg-gray-50 border border-gray-200 text-gray-700 shrink-0">
@@ -1569,64 +1644,71 @@ export function TarefaDetalheModal({
                   )}
                 </div>
 
-                {/* Vínculo */}
-                <div className="py-1 border-b border-gray-100 text-gray-600 space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-1.5 text-gray-500">
-                      <Link2 className="h-3.5 w-3.5 text-gray-400" /> Vínculo
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onEditar(detalhe)}
-                      className="flex items-center gap-1 text-gray-800 font-medium hover:text-[#1B5E20] hover:underline max-w-[170px] truncate"
-                      title="Editar vínculo"
-                    >
-                      <span className="truncate">
-                        {tipoVinculo === 'projeto'
-                          ? 'Projeto'
-                          : tipoVinculo === 'contrato'
-                            ? 'Contrato'
-                            : tipoVinculo === 'ata'
-                              ? 'Ata'
-                              : tipoVinculo === 'tratamento'
-                                ? 'Tratamento'
-                                : tipoVinculo === 'tarefa'
-                                  ? 'Subtarefa'
-                                  : 'Avulsa'}
+                {/* ========================================================= */}
+                {/* 22/11/2026 — ITEM 2c DO DONO: "na caixa propriedades só  */}
+                {/* exibir 'vínculo' e 'recorrência' caso existam; senão só na */}
+                {/* edição". Vínculo existe quando a tarefa NÃO é avulsa;      */}
+                {/* recorrência existe quando não é 'Nenhuma'.                 */}
+                {/* ========================================================= */}
+                {(tipoVinculo !== 'nenhum' || editandoInline) && (
+                  <div className="py-1 border-b border-gray-100 text-gray-600 space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="flex items-center gap-1.5 text-gray-500">
+                        <Link2 className="h-3.5 w-3.5 text-gray-400" /> Vínculo
                       </span>
-                      <ChevronRight className="h-3 w-3 text-gray-400 shrink-0" />
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        onClick={() => onEditar(detalhe)}
+                        className="flex items-center gap-1 text-gray-800 font-medium hover:text-[#1B5E20] hover:underline max-w-[170px] truncate"
+                        title="Editar vínculo"
+                      >
+                        <span className="truncate">
+                          {tipoVinculo === 'projeto'
+                            ? 'Projeto'
+                            : tipoVinculo === 'contrato'
+                              ? 'Contrato'
+                              : tipoVinculo === 'ata'
+                                ? 'Ata'
+                                : tipoVinculo === 'tratamento'
+                                  ? 'Tratamento'
+                                  : tipoVinculo === 'tarefa'
+                                    ? 'Subtarefa'
+                                    : 'Avulsa'}
+                        </span>
+                        <ChevronRight className="h-3 w-3 text-gray-400 shrink-0" />
+                      </button>
+                    </div>
 
-                  {tipoVinculo === 'projeto' ? (
-                    <div className="pl-5 text-[11px] space-y-0.5 text-gray-500">
-                      <div className="truncate">
-                        Proj:{' '}
-                        <button
-                          type="button"
-                          onClick={irParaProjeto}
-                          className="text-[#1B5E20] font-medium hover:underline"
-                        >
-                          {nomeProjeto || 'Projeto'}
-                        </button>
+                    {tipoVinculo === 'projeto' ? (
+                      <div className="pl-5 text-[11px] space-y-0.5 text-gray-500">
+                        <div className="truncate">
+                          Proj:{' '}
+                          <button
+                            type="button"
+                            onClick={irParaProjeto}
+                            className="text-[#1B5E20] font-medium hover:underline"
+                          >
+                            {nomeProjeto || 'Projeto'}
+                          </button>
+                        </div>
+                        <div className="truncate">
+                          Marco:{' '}
+                          <button
+                            type="button"
+                            onClick={irParaMarco}
+                            className="text-gray-700 font-medium hover:underline"
+                          >
+                            {nomeMarco || 'Marco'}
+                          </button>
+                        </div>
                       </div>
-                      <div className="truncate">
-                        Marco:{' '}
-                        <button
-                          type="button"
-                          onClick={irParaMarco}
-                          className="text-gray-700 font-medium hover:underline"
-                        >
-                          {nomeMarco || 'Marco'}
-                        </button>
+                    ) : (
+                      <div className="pl-5 text-[11px] text-gray-500">
+                        <p>Esta tarefa não entra no progresso de projetos.</p>
                       </div>
-                    </div>
-                  ) : (
-                    <div className="pl-5 text-[11px] text-gray-500">
-                      <p>Esta tarefa não entra no progresso de projetos.</p>
-                    </div>
-                  )}
-                </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Prazo */}
                 <div className="flex items-center justify-between py-1 border-b border-gray-100 text-gray-600">
@@ -1653,37 +1735,39 @@ export function TarefaDetalheModal({
                   )}
                 </div>
 
-                {/* Recorrência */}
-                <div className="flex items-center justify-between py-1 border-b border-gray-100 text-gray-600">
-                  <span className="flex items-center gap-1.5 text-gray-500">
-                    <Repeat className="h-3.5 w-3.5 text-gray-400" /> Recorrência
-                  </span>
-                  {editandoInline ? (
-                    <select
-                      value={campos.recorrencia}
-                      onChange={(e) => setCampos({ ...campos, recorrencia: e.target.value })}
-                      className="h-7 rounded border border-gray-300 px-1 text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-[#1B5E20]/25"
-                    >
-                      {['Nenhuma', 'Diária', 'Semanal', 'Mensal', 'Bimestral', 'A definir'].map(
-                        (r) => (
-                          <option key={r} value={r}>
-                            {r}
-                          </option>
-                        ),
-                      )}
-                    </select>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => abrirEdicaoInline()}
-                      className="flex items-center gap-1 text-gray-800 font-medium hover:text-[#1B5E20] hover:underline"
-                      title="Editar recorrência"
-                    >
-                      <span>{recorrenciaLabel}</span>
-                      <ChevronRight className="h-3 w-3 text-gray-400 shrink-0" />
-                    </button>
-                  )}
-                </div>
+                {/* Recorrência — item 2c: só quando houver (ou em edição) */}
+                {(recorrenciaLabel !== 'Nenhuma' || editandoInline) && (
+                  <div className="flex items-center justify-between py-1 border-b border-gray-100 text-gray-600">
+                    <span className="flex items-center gap-1.5 text-gray-500">
+                      <Repeat className="h-3.5 w-3.5 text-gray-400" /> Recorrência
+                    </span>
+                    {editandoInline ? (
+                      <select
+                        value={campos.recorrencia}
+                        onChange={(e) => setCampos({ ...campos, recorrencia: e.target.value })}
+                        className="h-7 rounded border border-gray-300 px-1 text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-[#1B5E20]/25"
+                      >
+                        {['Nenhuma', 'Diária', 'Semanal', 'Mensal', 'Bimestral', 'A definir'].map(
+                          (r) => (
+                            <option key={r} value={r}>
+                              {r}
+                            </option>
+                          ),
+                        )}
+                      </select>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => abrirEdicaoInline()}
+                        className="flex items-center gap-1 text-gray-800 font-medium hover:text-[#1B5E20] hover:underline"
+                        title="Editar recorrência"
+                      >
+                        <span>{recorrenciaLabel}</span>
+                        <ChevronRight className="h-3 w-3 text-gray-400 shrink-0" />
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {/* Prioridade */}
                 <div className="flex items-center justify-between py-1 border-b border-gray-100 text-gray-600">
