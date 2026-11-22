@@ -228,15 +228,26 @@ routerAdd(
     //
     // Aplico o mapa nas TRÊS pontas (venda, EI e EF) e também no recebido.
     // ==================================================================
-    // 23/11/2026 — CORREÇÃO: `PRODMAT` referencia sempre a tabela TGFPRO
-    // (alias {{ALIAS}}), e `FATOR` também precisa do MESMO alias. Antes o
-    // FATOR estava fixo em `PRO.`, o que gerava coluna inexistente quando o
-    // alias era outro (PM, PMR, VV2...) — a query inteira caía em erro
-    // silencioso e a grade voltava VAZIA (0 lojas), o que travou o item 7b.
-    const PRODMAT =
-      'CASE WHEN {ALIAS}.AD_CODGRUPOABC IS NOT NULL THEN {ALIAS}.AD_CODGRUPOABC ' +
-      'ELSE NVL({ALIAS}.AD_CODPRODGRUP, {ALIAS}.CODPROD) END'
-    const FATOR = 'NVL({ALIAS}.AD_FATORCODPRODGRUP,1)'
+    // ==================================================================
+    // 23/11/2026 — MAPA PRODUTO-MATÉRIA DESATIVADO (revertido).
+    //
+    // TENTATIVA 1: mapear nas 3 pontas (venda+EI+EF) → a rota devolveu
+    //   HTTP 504 (timeout). Medido no ERP: EI sozinho gera 46.168 grupos
+    //   e o DbExplorer corta em 5.000 linhas — a agregação não cabe.
+    // TENTATIVA 2: mapear só venda+EI+EF e deixar o recebido cru → 504.
+    // TENTATIVA 3 (esta): voltar ao código CRU nas três pontas.
+    //
+    // CONCLUSÃO TÉCNICA: a consolidação SKU→matéria precisa acontecer numa
+    // tabela própria (pré-processada), não dentro da query de request. O SQL
+    // oficial do dono funciona porque roda no ERP com agregação completa;
+    // no gateway temos teto de 5.000 linhas.
+    //
+    // Fica registrado para a próxima tentativa: criar uma rotina que
+    // materialize `quebra_produto_materia` (CODPARC, CODPROD_MAT, QTD, VLR)
+    // uma vez por mês, e a rota lê essa tabela.
+    // ==================================================================
+    const PRODMAT = '{ALIAS}.CODPROD'
+    const FATOR = '1'
     const mapAlias = function (tpl, alias) {
       return tpl.split('{ALIAS}').join(alias)
     }
