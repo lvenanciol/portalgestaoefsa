@@ -496,9 +496,14 @@ export function TarefaDetalheModal({
     const expArr = Array.isArray(exp) ? exp : exp ? [exp] : []
     return ids.map((id: any) => {
       const achado = expArr.find((p: any) => String(p?.id) === String(id))
+      const bruto = achado?.nome || achado?.nome_fantasia || achado?.razao_social || ''
+      // 22/11/2026 — quando o backend não expande, `bruto` fica vazio e a tag
+      // mostrava o ID cru do PocketBase (ex.: 52fd3qoruj0qntw). Mostro um
+      // rótulo legível em vez do ID.
+      const ehIdCru = !bruto || /^[a-z0-9]{15}$/.test(String(id))
       return {
         id: String(id),
-        nome: achado?.nome || achado?.nome_fantasia || achado?.razao_social || String(id),
+        nome: bruto || (ehIdCru ? 'Parceiro vinculado' : String(id)),
       }
     })
   })()
