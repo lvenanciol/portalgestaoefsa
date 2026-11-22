@@ -18,21 +18,32 @@
 // ============================================================================
 
 routerAdd('POST', '/backend/v1/varejo/aquecer-agora', (e) => {
-  // leitura do segredo à prova de caixa (o Go normaliza o header)
+  // ==================================================================
+  // 23/11/2026 — A API CORRETA PARA LER HEADER É `e.request.header.get`.
+  //
+  // MEDIDO nesta rota com `?diag=1`: `e.requestInfo().headers` vinha SEMPRE
+  // VAZIO (hdr_len=0) para qualquer header enviado — inclusive Authorization.
+  // O guia do Skip (linha 472) diz: header é
+  // `e.request.header.get("Name")` ou `requestInfo().headers[...]`, e foi
+  // só o primeiro que funcionou aqui.
+  //
+  // Era essa a causa real do 401 do cron: o segredo chegava, mas a leitura
+  // por `requestInfo().headers` devolvia vazio.
+  // ==================================================================
   const hdr = (function () {
     try {
+      const v = e.request.header.get('x-pge-cron-secret')
+      if (v) return String(v).trim()
+    } catch (_) {}
+    try {
       const hs = e.requestInfo().headers || {}
-      let achado = ''
       for (const k in hs) {
         if (String(k).toLowerCase() === 'x-pge-cron-secret') {
-          achado = String(hs[k] || '')
-          break
+          return String(hs[k] || '').trim()
         }
       }
-      return achado.trim()
-    } catch (_) {
-      return ''
-    }
+    } catch (_) {}
+    return ''
   })()
 
   const sCron = (function () {
