@@ -15,7 +15,6 @@ import {
   Clock,
   Flag,
   Link2,
-  User,
   MessageSquare,
   Paperclip,
   Send,
@@ -1123,7 +1122,7 @@ export function TarefaDetalheModal({
         </Dialog>
 
         <Dialog open={modalDesvincularAberto} onOpenChange={setModalDesvincularAberto}>
-          <DialogContent className="bg-white max-w-md p-6 rounded-xl shadow-xl">
+          <DialogContent className="bg-white max-w-sm p-6 rounded-xl shadow-xl">
             <DialogHeader>
               <DialogTitle className="text-sm font-bold">Desvincular do projeto</DialogTitle>
             </DialogHeader>
