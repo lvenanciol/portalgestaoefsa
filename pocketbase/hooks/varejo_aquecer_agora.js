@@ -171,5 +171,7 @@ routerAdd('POST', '/backend/v1/varejo/aquecer-agora', (e) => {
     ok_count: ok,
     total: resultados.length,
     resultados: resultados,
+    // diagnóstico: o que a rota de destino vê quando chamada daqui
+    diag_destino: String(q.destino_diag || '') === '1' ? resultados : undefined,
   })
 })

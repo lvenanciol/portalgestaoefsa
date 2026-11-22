@@ -91,14 +91,17 @@ routerAdd(
       ((!!esperadoCron && hdrCron === esperadoCron) ||
         (!!esperadoProxy && hdrCron === esperadoProxy))
     const auth = e.auth
+    // 23/11/2026 — DIAGNOSTICO: ?diag=1 responde ANTES de qualquer gate.
+    // Se nem isso responder, o 401 vem de fora desta rota (middleware do
+    // PocketBase), e não das minhas linhas.
     if (String((e.requestInfo().query || {}).diag || '') === '1') {
       return e.json(200, {
+        diag: 'canais',
         hdr_len: hdrCron.length,
         hdr_pref: hdrCron.slice(0, 3),
         cron_len: esperadoCron.length,
         proxy_len: esperadoProxy.length,
         bate_cron: hdrCron === esperadoCron,
-        bate_proxy: hdrCron === esperadoProxy,
         viaCron: viaCron,
         tem_auth: !!auth,
       })
