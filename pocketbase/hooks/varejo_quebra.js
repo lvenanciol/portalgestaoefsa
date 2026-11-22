@@ -518,11 +518,108 @@ routerAdd(
       quebraOficial = null
     }
 
+    // ==================================================================
+    // 22/11/2026 — ITEM 7: QUEBRA NOS CANAIS ATACADO E DISTRIBUIÇÃO.
+    //
+    // Não existe inventário nessas empresas: AD_CABINVENTARIO só tem as
+    // 54 lojas Extrabom e 22 Carone (conferido em out/26). Portanto não há
+    // como medir quebra por contagem.
+    //
+    // A única base real é a DEVOLUÇÃO/PERDA declarada (TGFTOP.TIPMOV='D'),
+    // que é o que o dono chamou de "notas fiscais de perda". Calculo:
+    //   Quebra R$      = soma dos itens das notas de devolução
+    //   % Quebra       = Quebra R$ ÷ Venda R$
+    //   Ano anterior  = mesma conta no mesmo mês do ano anterior
+    // por REDE (AD_SELPARDIR) e por CLIENTE (CODPARC).
+    // ==================================================================
+    const perdaCanais = []
+    try {
+      const sqlPerda = function (empresas, usarDataAtual) {
+        const dIni = usarDataAtual
+          ? "TO_DATE('01/" + mm + '/' + ano + "','DD/MM/YYYY')"
+          : "TO_DATE('01/" + mm + '/' + (ano - 1) + "','DD/MM/YYYY')"
+        const dFim = usarDataAtual
+          ? "TO_DATE('01/" +
+            String(mes === 12 ? 1 : mes + 1).padStart(2, '0') +
+            '/' +
+            (mes === 12 ? ano + 1 : ano) +
+            "','DD/MM/YYYY')"
+          : "TO_DATE('01/" +
+            String(mes === 12 ? 1 : mes + 1).padStart(2, '0') +
+            '/' +
+            (mes === 12 ? ano : ano - 1) +
+            "','DD/MM/YYYY')"
+        return (
+          'SELECT C.CODEMP, NVL(P.AD_SELPARDIR,0) COD_REDE, C.CODPARC, ' +
+          ' ROUND(SUM(I.VLRTOT),2) PERDA ' +
+          'FROM SANKHYA.TGFCAB C ' +
+          'JOIN SANKHYA.TGFITE I ON I.NUNOTA=C.NUNOTA ' +
+          'JOIN SANKHYA.TGFPAR P ON P.CODPARC=C.CODPARC ' +
+          'JOIN SANKHYA.TGFTOP T ON T.CODTIPOPER=C.CODTIPOPER AND T.DHALTER=C.DHTIPOPER ' +
+          'WHERE C.DTNEG >= ' +
+          dIni +
+          ' AND C.DTNEG < ' +
+          dFim +
+          "  AND C.STATUSNOTA='L' AND T.TIPMOV='D' " +
+          '  AND C.CODEMP IN (' +
+          empresas +
+          ') ' +
+          'GROUP BY C.CODEMP, NVL(P.AD_SELPARDIR,0), C.CODPARC'
+        )
+      }
+      const pAt = rodar(sqlPerda('1', true))
+      const pAtAA = rodar(sqlPerda('1', false))
+      const pDi = rodar(sqlPerda('4,10', true))
+      const pDiAA = rodar(sqlPerda('4,10', false))
+      const soma = function (res) {
+        let s = 0
+        for (const r of res.rows || []) s += n(v(r, 3)) || 0
+        return s
+      }
+      const somaPorRede = function (res) {
+        const m = {}
+        for (const r of res.rows || []) {
+          const k = String(n(v(r, 1)))
+          m[k] = (m[k] || 0) + (n(v(r, 3)) || 0)
+        }
+        return m
+      }
+      const somaPorParceiro = function (res) {
+        const m = {}
+        for (const r of res.rows || []) {
+          m[String(n(v(r, 2)))] = (m[String(n(v(r, 2)))] || 0) + (n(v(r, 3)) || 0)
+        }
+        return m
+      }
+      perdaCanais.push({
+        canal: 'Atacado',
+        perda: soma(pAt),
+        perda_anterior: soma(pAtAA),
+        por_rede: somaPorRede(pAt),
+        por_rede_anterior: somaPorRede(pAtAA),
+        por_cliente: somaPorParceiro(pAt),
+        por_cliente_anterior: somaPorParceiro(pAtAA),
+      })
+      perdaCanais.push({
+        canal: 'Distribuição',
+        perda: soma(pDi),
+        perda_anterior: soma(pDiAA),
+        por_rede: somaPorRede(pDi),
+        por_rede_anterior: somaPorRede(pDiAA),
+        por_cliente: somaPorParceiro(pDi),
+        por_cliente_anterior: somaPorParceiro(pDiAA),
+      })
+    } catch (ePerda) {
+      falhas.perda_canais = String(ePerda).slice(0, 120)
+    }
+
     const resp = {
       ok: true,
       periodo: 'Mês ' + mm + '/' + ano,
       cobertura: { lojas_com_quebra: lojas.length },
       quebra_oficial_pct: quebraOficial,
+      // item 7: quebra/perda dos canais atacado e distribuição
+      perda_canais: perdaCanais,
       // formato consumido pela tela: mapa codparc -> itens
       quebra_produtos: itensPorLoja,
       lojas: lojas,
