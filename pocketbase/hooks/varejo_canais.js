@@ -327,7 +327,7 @@ routerAdd(
       // de hierarquia (qtd, nome de loja, rede) era gravada mas o cache
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
-      'canais_v42_' +
+      'canais_v43_' +
       metrica +
       '_' +
       ano +
@@ -1462,12 +1462,11 @@ routerAdd(
         const chaveLoja = String(distrib[i].emp) + '|' + String(distrib[i].codparc)
         distrib[i].cupons_anterior = Number(cuponsAnteriorPorParceiro[chaveLoja] || 0)
         distrib[i].cmv_valor_anterior = Number(cmvAnteriorPorParceiro[chaveLoja] || 0) || null
-        // CMV por loja/cliente (só existe na empresa 1 = atacado)
-        const cpCmv = String(distrib[i].codparc)
-        const cmvLoja = Number(cmvPorParceiro[cpCmv] || 0)
-        if (cmvLoja > 0) distrib[i].cmv_valor = cmvLoja
-        const cmvLojaAnt = Number(cmvAntPorParceiro[cpCmv] || 0)
-        if (cmvLojaAnt > 0) distrib[i].cmv_valor_anterior = cmvLojaAnt
+        // 22/11/2026 — NÃO atribuir CMV da empresa 1 às lojas da
+        // distribuição: um mesmo CODPARC compra das duas operações, e isso
+        // fazia a distribuição aparecer com CMV de 0,4% (R$ 26 mil sobre
+        // R$ 6,6M) — número falso. AD_RENTABILIDADE não cobre 4/10, então
+        // o CMV da distribuição fica null e a tela mostra "—".
         // 21/11/2026 — ITEM (a): a LOJA da distribuição também precisa de
         // % A.A. Ela tinha `anterior` mas nunca calculava `variacao_aa`,
         // então a linha saía com "—".
