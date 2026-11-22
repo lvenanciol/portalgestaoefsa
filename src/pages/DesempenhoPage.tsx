@@ -747,10 +747,9 @@ export default function DesempenhoPage() {
                   quebra: qq.perc_quebra_venda,
                   quebra_qtd_pct: qq.perc_quebra_qtd,
                   quebra_valor: qq.vlr_quebra,
-                  // item 7b: quebra do mesmo mês do ano anterior
+                  // item 7b: campos que a composição por nível consome
                   quebra_valor_anterior: qq.vlr_quebra_anterior,
-                  quebra_qtd: qq.qtd_quebra,
-                  quebra_qtd_anterior: qq.qtd_quebra_anterior,
+                  qtd_quebra: qq.qtd_quebra,
                   itens: Number(qq.itens) || 0,
                 }
               : l
@@ -1954,7 +1953,15 @@ export default function DesempenhoPage() {
         semInventario += 1
       }
     }
-    // fallback: valor da GRADE quando o detalhe ainda não foi aberto
+    // ==================================================================
+    // 23/11/2026 — `quebra_produtos` NÃO vem no payload da grade (a rota só
+    // o preenche por loja, sob demanda). Por isso `algumDetalhe` era sempre
+    // false e as colunas do item 7b saíam "—" mesmo com os dados na grade.
+    //
+    // Os campos por loja (`quebra_valor`, `quebra_qtd`, `itens`,
+    // `quebra_valor_anterior`) JÁ vêm calculados pela rota. Uso eles sempre,
+    // somando o detalhe apenas quando ele existir.
+    // ==================================================================
     const valorGrade = lojasDoNivel.reduce((a, l) => a + (Number(l.quebra_valor) || 0), 0)
     const valor = algumDetalhe ? valorItens : valorGrade
     // % do nível: usa a carga real quando há detalhe; senão a % da grade
@@ -2005,9 +2012,10 @@ export default function DesempenhoPage() {
     // 22/11/2026 — item 7b: a QTD de quebra só existe com o detalhe por
     // produto carregado. Sem ele, somo `quebra_qtd` das lojas da grade (que
     // vem da mesma query, um nível acima).
+    // a rota devolve `qtd_quebra` por loja (não `quebra_qtd`)
     let qtdQuebraNivel = algumDetalhe ? qtdQuebra : 0
     if (!algumDetalhe) {
-      for (const l of lojasDoNivel) qtdQuebraNivel += Number(l.quebra_qtd) || 0
+      for (const l of lojasDoNivel) qtdQuebraNivel += Number(l.qtd_quebra) || 0
     }
     if (!qtdQuebraNivel) qtdQuebraNivel = null
     return {
