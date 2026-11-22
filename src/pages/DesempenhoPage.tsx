@@ -731,16 +731,21 @@ export default function DesempenhoPage() {
           const mapa: Record<string, any> = {}
           const prods: Record<string, any[]> = {}
           for (const qq of quebraLojas) {
+            // guarda as duas formas (número e string) para o casamento nunca
+            // falhar por causa do tipo
+            const kk = String(Number(qq.codparc))
+            mapa[kk] = qq
             mapa[String(qq.codparc)] = qq
-            if (qq.produtos && qq.produtos.length) prods[String(qq.codparc)] = qq.produtos
+            if (qq.produtos && qq.produtos.length) prods[kk] = qq.produtos
           }
           ;(r as any).quebra_produtos = prods
           r.lojas = (r.lojas || []).map((l: Loja) => {
-            const qq = mapa[String(l.codparc)]
-            // 22/11/2026 — ITEM 7c: `itens` NÃO era mapeado, então o nível
-            // CANAL da composição da quebra mostrava "—" na coluna Qtd Itens
-            // mesmo com os dados na grade. A rota `quebra` já devolve `itens`
-            // por loja (COUNT(*) da composição).
+            // 23/11/2026 — a rota de quebra devolve `codparc` como NÚMERO e a
+            // grade também, mas em alguns casos um vem como string. Comparo
+            // pelo valor numérico normalizado, senão o mapa não casa e o
+            // nível canal fica sem `quebra_valor` (bug do "—" no Valor Quebra).
+            const chaveBusca = String(Number(l.codparc))
+            const qq = mapa[chaveBusca] || mapa[String(l.codparc)]
             return qq
               ? {
                   ...l,
