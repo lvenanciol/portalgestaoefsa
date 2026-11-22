@@ -327,7 +327,7 @@ routerAdd(
       // de hierarquia (qtd, nome de loja, rede) era gravada mas o cache
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
-      'canais_v35_' +
+      'canais_v36_' +
       metrica +
       '_' +
       ano +
@@ -1519,6 +1519,21 @@ routerAdd(
         } catch (eC) {
           cuponsC = somaCampo('cupons')
           cuponsAntC = somaCampo('cupons_anterior')
+        }
+        // 22/11/2026 — FONTE DO CUPONS POR CANAL (sobrescreve o bloco acima).
+        // Varejo: soma das lojas da hierarquia, que vem de AD_TKTMEDLOJA
+        //   (cupom fiscal por loja) — é a régua do BI, 1.715.463 em out/26.
+        //   Contar NUMNOTA no varejo dava 27.468 e destruía o número.
+        // Atacado/Distribuição: NÃO existe cupom fiscal; a métrica é o
+        //   número de NOTAS, que já vem na consulta de valor do canal.
+        if (ehVar) {
+          cuponsC = somaCampo('cupons')
+          cuponsAntC = somaCampo('cupons_anterior')
+        } else {
+          const rAtual = c.canal === 'Atacado' ? at : di
+          const rAnt = c.canal === 'Atacado' ? atAA : diAA
+          cuponsC = n(v(primeiraLinha(rAtual), 1)) || 0
+          cuponsAntC = n(v(primeiraLinha(rAnt), 1)) || 0
         }
         const cmvC = somaCampo('cmv_valor')
         const cmvAntC = somaCampo('cmv_valor_anterior')
