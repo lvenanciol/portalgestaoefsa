@@ -243,8 +243,13 @@ export function TarefaDetalheModal({
   // item 3c: parceiro adicionado na edição inline (3c) e flag para limpar
   const [parceirosEdit, setParceirosEdit] = useState<string[]>([])
   const [removerParceiros, setRemoverParceiros] = useState(false)
-  // item 1: status vindos da coleção `tarefas_status` (CRUD pelo Admin)
-  const [etapasDb, setEtapasDb] = useState<{ key: string; label: string; short: string }[]>([])
+  // item 1: status vindos da coleção `tarefas_status` (CRUD pelo Admin).
+  // 23/11/2026 — valores INICIAIS = ETAPAS, para `etapas` nunca ser vazio
+  // antes da primeira resposta (um array vazio deixava `etapaAtualObj`
+  // undefined e o modal inteiro caía em branco).
+  const [etapasDb, setEtapasDb] = useState<{ key: string; label: string; short: string }[]>(
+    ETAPAS.map((e) => ({ key: e.key, label: e.label, short: e.short })),
+  )
   useEffect(() => {
     let vivo = true
     ;(async () => {
@@ -253,13 +258,12 @@ export function TarefaDetalheModal({
           .collection('tarefas_status')
           .getFullList({ sort: 'ordem', filter: 'ativo = true' })
         if (!vivo || !rs.length) return
-        setEtapasDb(
-          rs.map((r: any) => ({
-            key: String(r.chave),
-            label: String(r.rotulo),
-            short: String(r.rotulo_curto || r.rotulo),
-          })),
-        )
+        const lidas = rs.map((r: any) => ({
+          key: String(r.chave),
+          label: String(r.rotulo),
+          short: String(r.rotulo_curto || r.rotulo),
+        }))
+        if (lidas.length) setEtapasDb(lidas)
       } catch (_e) {
         // sem a coleção: ETAPAS hardcoded continua valendo
       }
@@ -508,7 +512,13 @@ export function TarefaDetalheModal({
   // Admin). `ETAPAS` continua como fallback enquanto a coleção não responde,
   // para a tela nunca ficar sem etapas.
   const etapas = etapasDb.length > 0 ? etapasDb : ETAPAS
-  const etapaAtualObj = etapas.find((e) => e.key === statusAtual) || etapas[0]
+  // blindagem: se `etapas` vier vazio (coleção sem registro ativo), usa o
+  // rótulo da constante em vez de quebrar o render.
+  const etapaAtualObj =
+    etapas.find((e) => e.key === statusAtual) ||
+    etapas[0] ||
+    ETAPAS.find((e) => e.key === statusAtual) ||
+    ETAPAS[0]
 
   const nomeEmpresa = detalhe.empresa || 'Geral'
   const responsavelNome = detalhe.responsavel
