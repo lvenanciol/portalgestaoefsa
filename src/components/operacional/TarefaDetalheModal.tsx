@@ -243,6 +243,31 @@ export function TarefaDetalheModal({
   // item 3c: parceiro adicionado na edição inline (3c) e flag para limpar
   const [parceirosEdit, setParceirosEdit] = useState<string[]>([])
   const [removerParceiros, setRemoverParceiros] = useState(false)
+  // item 1: status vindos da coleção `tarefas_status` (CRUD pelo Admin)
+  const [etapasDb, setEtapasDb] = useState<{ key: string; label: string; short: string }[]>([])
+  useEffect(() => {
+    let vivo = true
+    ;(async () => {
+      try {
+        const rs = await pb
+          .collection('tarefas_status')
+          .getFullList({ sort: 'ordem', filter: 'ativo = true' })
+        if (!vivo || !rs.length) return
+        setEtapasDb(
+          rs.map((r: any) => ({
+            key: String(r.chave),
+            label: String(r.rotulo),
+            short: String(r.rotulo_curto || r.rotulo),
+          })),
+        )
+      } catch (_e) {
+        // sem a coleção: ETAPAS hardcoded continua valendo
+      }
+    })()
+    return () => {
+      vivo = false
+    }
+  }, [])
   const [expandSubtarefas, setExpandSubtarefas] = useState(true)
   const [expandAnexos, setExpandAnexos] = useState(true)
   const [abaLateral, setAbaLateral] = useState<'historico' | 'detalhes'>('detalhes')
@@ -479,7 +504,11 @@ export function TarefaDetalheModal({
     prioridadeNome === 'P1' ? 'P1 — Alta' : prioridadeNome === 'P3' ? 'P3 — Baixa' : 'P2 — Normal'
 
   const statusAtual = detalhe.status_kanban || 'triagem'
-  const etapaAtualObj = ETAPAS.find((e) => e.key === statusAtual) || ETAPAS[0]
+  // 23/11/2026 — ITEM 1: os status vêm de `tarefas_status` (CRUD pelo grupo
+  // Admin). `ETAPAS` continua como fallback enquanto a coleção não responde,
+  // para a tela nunca ficar sem etapas.
+  const etapas = etapasDb.length > 0 ? etapasDb : ETAPAS
+  const etapaAtualObj = etapas.find((e) => e.key === statusAtual) || etapas[0]
 
   const nomeEmpresa = detalhe.empresa || 'Geral'
   const responsavelNome = detalhe.responsavel
@@ -1125,7 +1154,7 @@ export function TarefaDetalheModal({
             {/* Seletor contínuo de 4 etapas horizontais */}
             <div className="w-full">
               <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-                {ETAPAS.map((etapa, idx) => {
+                {etapas.map((etapa, idx) => {
                   const ativa = etapa.key === statusAtual
                   return (
                     <div
@@ -1146,7 +1175,7 @@ export function TarefaDetalheModal({
                         <span className="hidden sm:inline">{etapa.label}</span>
                         <span className="sm:hidden">{etapa.short}</span>
                       </button>
-                      {idx < ETAPAS.length - 1 && (
+                      {idx < etapas.length - 1 && (
                         <span className="text-gray-300 text-sm font-semibold select-none">→</span>
                       )}
                     </div>
@@ -1824,11 +1853,13 @@ export function TarefaDetalheModal({
                       onChange={(e) => setCampos({ ...campos, status_kanban: e.target.value })}
                       className="h-7 rounded border border-gray-300 px-1 text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-[#1B5E20]/25"
                     >
-                      {ETAPAS.filter((et) => et.key !== 'triagem').map((et) => (
-                        <option key={et.key} value={et.key}>
-                          {et.label}
-                        </option>
-                      ))}
+                      {etapas
+                        .filter((et) => et.key !== 'triagem')
+                        .map((et) => (
+                          <option key={et.key} value={et.key}>
+                            {et.label}
+                          </option>
+                        ))}
                     </select>
                   ) : (
                     <button
