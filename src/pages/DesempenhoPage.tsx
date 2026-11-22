@@ -1894,7 +1894,9 @@ export default function DesempenhoPage() {
       colAA: 'Preço Médio a.a',
       campo: 'preco_medio',
       campoAA: 'preco_medio_anterior',
-      fmt: brl,
+      // 22/11/2026 — item 2 do dono: "formatadas com 2 casas decimais em
+      // todos os níveis, ex: 1.234,99". `brl` sozinho arredonda para inteiro.
+      fmt: (x: any) => brl(x, 2),
       pct: false,
     },
     cupons: {
@@ -2114,294 +2116,305 @@ export default function DesempenhoPage() {
                 </tr>
               </thead>
               <tbody>
-                {(dadosCanais?.canais || []).map((cd: any) => {
-                  const abC = drillAberto.includes('qt:' + cd.canal)
-                  const h = dadosCanais?.hierarquia || {}
-                  // filhos do canal: rede (varejo) ou empresa (distribuição)
-                  const filhos =
-                    cd.canal === 'Varejo'
-                      ? [
-                          { nome: 'Carone', qtd: null },
-                          { nome: 'Coutinho', qtd: null },
-                        ].filter(() => true)
-                      : h.distrib_empresas || []
-                  void filhos
-                  return (
-                    <Fragment key={'qt' + cd.canal}>
-                      <tr className="border-t" style={{ borderColor: T.border }}>
-                        <td className="px-1 py-1">
-                          <button
-                            type="button"
-                            onClick={() => alternarDrill('qt:' + cd.canal)}
-                            className="flex items-center gap-1.5 text-left w-full"
-                          >
-                            <span
-                              className="inline-flex items-center justify-center h-3.5 w-3.5 rounded border text-[9px] font-bold shrink-0"
-                              style={{ borderColor: T.border, color: T.muted }}
+                {/* 22/11/2026 — item 2 do dono: "Se card clicado = Lojas
+                    exibir somente canal varejo." Atacado e Distribuição não
+                    têm loja própria (vendem para cliente/CNPJ), então só o
+                    Varejo compõe esse card. */}
+                {(dadosCanais?.canais || [])
+                  .filter((cd: any) => (drillQtde === 'lojas' ? cd.canal === 'Varejo' : true))
+                  .map((cd: any) => {
+                    const abC = drillAberto.includes('qt:' + cd.canal)
+                    const h = dadosCanais?.hierarquia || {}
+                    // filhos do canal: rede (varejo) ou empresa (distribuição)
+                    const filhos =
+                      cd.canal === 'Varejo'
+                        ? [
+                            { nome: 'Carone', qtd: null },
+                            { nome: 'Coutinho', qtd: null },
+                          ].filter(() => true)
+                        : h.distrib_empresas || []
+                    void filhos
+                    return (
+                      <Fragment key={'qt' + cd.canal}>
+                        <tr className="border-t" style={{ borderColor: T.border }}>
+                          <td className="px-1 py-1">
+                            <button
+                              type="button"
+                              onClick={() => alternarDrill('qt:' + cd.canal)}
+                              className="flex items-center gap-1.5 text-left w-full"
                             >
-                              {abC ? '−' : '+'}
-                            </span>
-                            <span className="font-bold" style={{ color: T.text }}>
-                              {cd.canal}
-                            </span>
-                          </button>
-                        </td>
-                        <td
-                          className="text-right px-1 py-1 tabular-nums font-semibold"
-                          style={{ color: T.text }}
-                        >
-                          {cd[mm.campo] === null || cd[mm.campo] === undefined
-                            ? '—'
-                            : fmtSeguro(mm.fmt, lerCampo(cd, mm.campo))}
-                        </td>
-                        <td
-                          className="text-right px-1 py-1 tabular-nums"
-                          style={{ color: T.muted }}
-                        >
-                          {lerCampo(cd, mm.campoAA) === null
-                            ? '—'
-                            : fmtSeguro(mm.fmt, lerCampo(cd, mm.campoAA))}
-                        </td>
-                        <td
-                          className="text-right px-1 py-1 tabular-nums font-semibold"
-                          style={{
-                            color:
-                              variacaoDe(lerCampo(cd, mm.campo), lerCampo(cd, mm.campoAA)) === null
-                                ? T.muted
-                                : (variacaoDe(
-                                      lerCampo(cd, mm.campo),
-                                      lerCampo(cd, mm.campoAA),
-                                    ) as number) >= 0
-                                  ? T.pos
-                                  : T.neg,
-                          }}
-                        >
-                          {(() => {
-                            const vv = variacaoDe(lerCampo(cd, mm.campo), lerCampo(cd, mm.campoAA))
-                            return vv === null ? '—' : (vv >= 0 ? '+' : '') + pct(vv)
-                          })()}
-                        </td>
-                      </tr>
-                      {abC && cd.canal === 'Varejo' && (
-                        <>
-                          {/* 20/11/2026 — NÍVEL "REDE" (item 2): o pedido é
+                              <span
+                                className="inline-flex items-center justify-center h-3.5 w-3.5 rounded border text-[9px] font-bold shrink-0"
+                                style={{ borderColor: T.border, color: T.muted }}
+                              >
+                                {abC ? '−' : '+'}
+                              </span>
+                              <span className="font-bold" style={{ color: T.text }}>
+                                {cd.canal}
+                              </span>
+                            </button>
+                          </td>
+                          <td
+                            className="text-right px-1 py-1 tabular-nums font-semibold"
+                            style={{ color: T.text }}
+                          >
+                            {cd[mm.campo] === null || cd[mm.campo] === undefined
+                              ? '—'
+                              : fmtSeguro(mm.fmt, lerCampo(cd, mm.campo))}
+                          </td>
+                          <td
+                            className="text-right px-1 py-1 tabular-nums"
+                            style={{ color: T.muted }}
+                          >
+                            {lerCampo(cd, mm.campoAA) === null
+                              ? '—'
+                              : fmtSeguro(mm.fmt, lerCampo(cd, mm.campoAA))}
+                          </td>
+                          <td
+                            className="text-right px-1 py-1 tabular-nums font-semibold"
+                            style={{
+                              color:
+                                variacaoDe(lerCampo(cd, mm.campo), lerCampo(cd, mm.campoAA)) ===
+                                null
+                                  ? T.muted
+                                  : (variacaoDe(
+                                        lerCampo(cd, mm.campo),
+                                        lerCampo(cd, mm.campoAA),
+                                      ) as number) >= 0
+                                    ? T.pos
+                                    : T.neg,
+                            }}
+                          >
+                            {(() => {
+                              const vv = variacaoDe(
+                                lerCampo(cd, mm.campo),
+                                lerCampo(cd, mm.campoAA),
+                              )
+                              return vv === null ? '—' : (vv >= 0 ? '+' : '') + pct(vv)
+                            })()}
+                          </td>
+                        </tr>
+                        {abC && cd.canal === 'Varejo' && (
+                          <>
+                            {/* 20/11/2026 — NÍVEL "REDE" (item 2): o pedido é
                             Canal → Rede → Bandeira → Loja. Ele faltava: o canal
                             abria direto nas bandeiras. */}
-                          {['Carone', 'Coutinho'].map((nomeRede: string) => {
-                            const lojasRede = (h.varejo || []).filter(
-                              (l: any) => l.rede === nomeRede,
-                            )
-                            if (!lojasRede.length) return null
-                            const chR = 'qtR:' + nomeRede
-                            const abR = drillAberto.includes(chR)
-                            // 21/11/2026 — AGREGAÇÃO POR TIPO DE MÉTRICA.
-                            // Somar `preco_medio` das lojas dava R$ 235 em Carone
-                            // (soma de 22 preços). Média se recalcula; soma se soma.
-                            const qR = agregarMetrica(lojasRede, mm.campo, false)
-                            const qaR = agregarMetrica(lojasRede, mm.campoAA, true)
-                            return (
-                              <Fragment key={chR}>
-                                <tr style={{ background: '#eef2f5' }}>
-                                  <td className="px-1 py-0.5 pl-4">
-                                    <button
-                                      type="button"
-                                      onClick={() => alternarDrill(chR)}
-                                      className="flex items-center gap-1.5 text-left w-full"
-                                    >
-                                      <span
-                                        className="inline-flex items-center justify-center h-3 w-3 rounded border text-[8px] font-bold shrink-0"
-                                        style={{ borderColor: T.border, color: T.muted }}
+                            {['Carone', 'Coutinho'].map((nomeRede: string) => {
+                              const lojasRede = (h.varejo || []).filter(
+                                (l: any) => l.rede === nomeRede,
+                              )
+                              if (!lojasRede.length) return null
+                              const chR = 'qtR:' + nomeRede
+                              const abR = drillAberto.includes(chR)
+                              // 21/11/2026 — AGREGAÇÃO POR TIPO DE MÉTRICA.
+                              // Somar `preco_medio` das lojas dava R$ 235 em Carone
+                              // (soma de 22 preços). Média se recalcula; soma se soma.
+                              const qR = agregarMetrica(lojasRede, mm.campo, false)
+                              const qaR = agregarMetrica(lojasRede, mm.campoAA, true)
+                              return (
+                                <Fragment key={chR}>
+                                  <tr style={{ background: '#eef2f5' }}>
+                                    <td className="px-1 py-0.5 pl-4">
+                                      <button
+                                        type="button"
+                                        onClick={() => alternarDrill(chR)}
+                                        className="flex items-center gap-1.5 text-left w-full"
                                       >
-                                        {abR ? '−' : '+'}
-                                      </span>
-                                      <span className="font-semibold" style={{ color: T.text }}>
-                                        {nomeRede}
-                                      </span>
-                                      <span className="text-[9px]" style={{ color: T.muted }}>
-                                        ({lojasRede.length} lojas)
-                                      </span>
-                                    </button>
-                                  </td>
-                                  <td
-                                    className="text-right px-1 py-0.5 tabular-nums font-semibold"
-                                    style={{ color: T.text }}
-                                  >
-                                    {fmtSeguro(mm.fmt, qR)}
-                                  </td>
-                                  <td
-                                    className="text-right px-1 py-0.5 tabular-nums"
-                                    style={{ color: T.muted }}
-                                  >
-                                    {qaR > 0 ? fmtSeguro(mm.fmt, qaR) : '—'}
-                                  </td>
-                                  <td
-                                    className="text-right px-1 py-0.5 tabular-nums font-semibold"
-                                    style={{
-                                      color:
-                                        qaR > 0 && qR >= qaR ? T.pos : qaR > 0 ? T.neg : T.muted,
-                                    }}
-                                  >
-                                    {qaR > 0
-                                      ? (qR >= qaR ? '+' : '') + pct(((qR - qaR) / qaR) * 100)
-                                      : '—'}
-                                  </td>
-                                </tr>
-                                {abR && (
-                                  <>
-                                    {(h.varejo_bandeiras || [])
-                                      .filter((bd: any) =>
-                                        (h.varejo || []).some(
-                                          (l: any) => l.bandeira === bd.nome && l.rede === nomeRede,
-                                        ),
-                                      )
-                                      .map((bd: any) => {
-                                        const chB = 'qtR:' + nomeRede + '|' + bd.nome
-                                        const abB = drillAberto.includes(chB)
-                                        return (
-                                          <Fragment key={chB}>
-                                            <tr style={{ background: T.input }}>
-                                              <td className="px-1 py-0.5 pl-4">
-                                                <button
-                                                  type="button"
-                                                  onClick={() => alternarDrill(chB)}
-                                                  className="flex items-center gap-1.5 text-left w-full"
-                                                >
-                                                  <span
-                                                    className="inline-flex items-center justify-center h-3 w-3 rounded border text-[8px] font-bold shrink-0"
-                                                    style={{
-                                                      borderColor: T.border,
-                                                      color: T.muted,
-                                                    }}
+                                        <span
+                                          className="inline-flex items-center justify-center h-3 w-3 rounded border text-[8px] font-bold shrink-0"
+                                          style={{ borderColor: T.border, color: T.muted }}
+                                        >
+                                          {abR ? '−' : '+'}
+                                        </span>
+                                        <span className="font-semibold" style={{ color: T.text }}>
+                                          {nomeRede}
+                                        </span>
+                                        <span className="text-[9px]" style={{ color: T.muted }}>
+                                          ({lojasRede.length} lojas)
+                                        </span>
+                                      </button>
+                                    </td>
+                                    <td
+                                      className="text-right px-1 py-0.5 tabular-nums font-semibold"
+                                      style={{ color: T.text }}
+                                    >
+                                      {fmtSeguro(mm.fmt, qR)}
+                                    </td>
+                                    <td
+                                      className="text-right px-1 py-0.5 tabular-nums"
+                                      style={{ color: T.muted }}
+                                    >
+                                      {qaR > 0 ? fmtSeguro(mm.fmt, qaR) : '—'}
+                                    </td>
+                                    <td
+                                      className="text-right px-1 py-0.5 tabular-nums font-semibold"
+                                      style={{
+                                        color:
+                                          qaR > 0 && qR >= qaR ? T.pos : qaR > 0 ? T.neg : T.muted,
+                                      }}
+                                    >
+                                      {qaR > 0
+                                        ? (qR >= qaR ? '+' : '') + pct(((qR - qaR) / qaR) * 100)
+                                        : '—'}
+                                    </td>
+                                  </tr>
+                                  {abR && (
+                                    <>
+                                      {(h.varejo_bandeiras || [])
+                                        .filter((bd: any) =>
+                                          (h.varejo || []).some(
+                                            (l: any) =>
+                                              l.bandeira === bd.nome && l.rede === nomeRede,
+                                          ),
+                                        )
+                                        .map((bd: any) => {
+                                          const chB = 'qtR:' + nomeRede + '|' + bd.nome
+                                          const abB = drillAberto.includes(chB)
+                                          return (
+                                            <Fragment key={chB}>
+                                              <tr style={{ background: T.input }}>
+                                                <td className="px-1 py-0.5 pl-4">
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => alternarDrill(chB)}
+                                                    className="flex items-center gap-1.5 text-left w-full"
                                                   >
-                                                    {abB ? '−' : '+'}
-                                                  </span>
-                                                  <span
-                                                    className="font-semibold"
-                                                    style={{ color: T.text }}
-                                                  >
-                                                    {bd.nome}
-                                                  </span>
-                                                  <span
-                                                    className="text-[9px]"
-                                                    style={{ color: T.muted }}
-                                                  >
-                                                    ({bd.itens} lojas)
-                                                  </span>
-                                                </button>
-                                              </td>
-                                              <td
-                                                className="text-right px-1 py-0.5 tabular-nums"
-                                                style={{ color: T.text }}
-                                              >
-                                                {fmtSeguro(mm.fmt, lerCampo(bd, mm.campo))}
-                                              </td>
-                                              <td
-                                                className="text-right px-1 py-0.5 tabular-nums"
-                                                style={{ color: T.muted }}
-                                              >
-                                                {bd[mm.campoAA] === null ||
-                                                bd[mm.campoAA] === undefined
-                                                  ? '—'
-                                                  : fmtSeguro(mm.fmt, lerCampo(bd, mm.campoAA))}
-                                              </td>
-                                              <td
-                                                className="text-right px-1 py-0.5 tabular-nums font-semibold"
-                                                style={{
-                                                  color:
-                                                    (variacaoDe(
-                                                      lerCampo(bd, mm.campo),
-                                                      lerCampo(bd, mm.campoAA),
-                                                    ) ?? 0) >= 0
-                                                      ? T.pos
-                                                      : T.neg,
-                                                }}
-                                              >
-                                                {(() => {
-                                                  const vv = variacaoDe(
-                                                    lerCampo(bd, mm.campo),
-                                                    lerCampo(bd, mm.campoAA),
-                                                  )
-                                                  return vv === null
-                                                    ? '—'
-                                                    : (vv >= 0 ? '+' : '') + pct(vv)
-                                                })()}
-                                              </td>
-                                            </tr>
-                                            {abB &&
-                                              (h.varejo || [])
-                                                .filter((l: any) => l.bandeira === bd.nome)
-                                                .sort(
-                                                  (a: any, b: any) =>
-                                                    (Number(b.qtd) || 0) - (Number(a.qtd) || 0),
-                                                )
-                                                .map((l: any) => (
-                                                  <tr
-                                                    key={chB + l.codparc}
-                                                    className="border-t"
-                                                    style={{ borderColor: T.border }}
-                                                  >
-                                                    <td
-                                                      className="px-1 py-0.5 pl-9 text-[10px]"
-                                                      style={{ color: T.text }}
-                                                    >
-                                                      {l.loja}
-                                                    </td>
-                                                    <td
-                                                      className="text-right px-1 py-0.5 tabular-nums"
-                                                      style={{ color: T.text }}
-                                                    >
-                                                      {fmtSeguro(mm.fmt, lerCampo(l, mm.campo))}
-                                                    </td>
-                                                    <td
-                                                      className="text-right px-1 py-0.5 tabular-nums"
-                                                      style={{ color: T.muted }}
-                                                    >
-                                                      {l[mm.campoAA] === null ||
-                                                      l[mm.campoAA] === undefined
-                                                        ? '—'
-                                                        : fmtSeguro(
-                                                            mm.fmt,
-                                                            lerCampo(l, mm.campoAA),
-                                                          )}
-                                                    </td>
-                                                    <td
-                                                      className="text-right px-1 py-0.5 tabular-nums font-semibold"
+                                                    <span
+                                                      className="inline-flex items-center justify-center h-3 w-3 rounded border text-[8px] font-bold shrink-0"
                                                       style={{
-                                                        color:
-                                                          (l.qtd_anterior || 0) > 0 &&
-                                                          (l.qtd || 0) >= (l.qtd_anterior || 0)
-                                                            ? T.pos
-                                                            : (l.qtd_anterior || 0) > 0
-                                                              ? T.neg
-                                                              : T.muted,
+                                                        borderColor: T.border,
+                                                        color: T.muted,
                                                       }}
                                                     >
-                                                      {(l.qtd_anterior || 0) > 0
-                                                        ? ((l.qtd || 0) >= l.qtd_anterior
-                                                            ? '+'
-                                                            : '') +
-                                                          pct(
-                                                            ((l.qtd - l.qtd_anterior) /
-                                                              l.qtd_anterior) *
-                                                              100,
-                                                          )
-                                                        : '—'}
-                                                    </td>
-                                                  </tr>
-                                                ))}
-                                          </Fragment>
-                                        )
-                                      })}
-                                  </>
-                                )}
-                              </Fragment>
-                            )
-                          })}
-                        </>
-                      )}
-                    </Fragment>
-                  )
-                })}
+                                                      {abB ? '−' : '+'}
+                                                    </span>
+                                                    <span
+                                                      className="font-semibold"
+                                                      style={{ color: T.text }}
+                                                    >
+                                                      {bd.nome}
+                                                    </span>
+                                                    <span
+                                                      className="text-[9px]"
+                                                      style={{ color: T.muted }}
+                                                    >
+                                                      ({bd.itens} lojas)
+                                                    </span>
+                                                  </button>
+                                                </td>
+                                                <td
+                                                  className="text-right px-1 py-0.5 tabular-nums"
+                                                  style={{ color: T.text }}
+                                                >
+                                                  {fmtSeguro(mm.fmt, lerCampo(bd, mm.campo))}
+                                                </td>
+                                                <td
+                                                  className="text-right px-1 py-0.5 tabular-nums"
+                                                  style={{ color: T.muted }}
+                                                >
+                                                  {bd[mm.campoAA] === null ||
+                                                  bd[mm.campoAA] === undefined
+                                                    ? '—'
+                                                    : fmtSeguro(mm.fmt, lerCampo(bd, mm.campoAA))}
+                                                </td>
+                                                <td
+                                                  className="text-right px-1 py-0.5 tabular-nums font-semibold"
+                                                  style={{
+                                                    color:
+                                                      (variacaoDe(
+                                                        lerCampo(bd, mm.campo),
+                                                        lerCampo(bd, mm.campoAA),
+                                                      ) ?? 0) >= 0
+                                                        ? T.pos
+                                                        : T.neg,
+                                                  }}
+                                                >
+                                                  {(() => {
+                                                    const vv = variacaoDe(
+                                                      lerCampo(bd, mm.campo),
+                                                      lerCampo(bd, mm.campoAA),
+                                                    )
+                                                    return vv === null
+                                                      ? '—'
+                                                      : (vv >= 0 ? '+' : '') + pct(vv)
+                                                  })()}
+                                                </td>
+                                              </tr>
+                                              {abB &&
+                                                (h.varejo || [])
+                                                  .filter((l: any) => l.bandeira === bd.nome)
+                                                  .sort(
+                                                    (a: any, b: any) =>
+                                                      (Number(b.qtd) || 0) - (Number(a.qtd) || 0),
+                                                  )
+                                                  .map((l: any) => (
+                                                    <tr
+                                                      key={chB + l.codparc}
+                                                      className="border-t"
+                                                      style={{ borderColor: T.border }}
+                                                    >
+                                                      <td
+                                                        className="px-1 py-0.5 pl-9 text-[10px]"
+                                                        style={{ color: T.text }}
+                                                      >
+                                                        {l.loja}
+                                                      </td>
+                                                      <td
+                                                        className="text-right px-1 py-0.5 tabular-nums"
+                                                        style={{ color: T.text }}
+                                                      >
+                                                        {fmtSeguro(mm.fmt, lerCampo(l, mm.campo))}
+                                                      </td>
+                                                      <td
+                                                        className="text-right px-1 py-0.5 tabular-nums"
+                                                        style={{ color: T.muted }}
+                                                      >
+                                                        {l[mm.campoAA] === null ||
+                                                        l[mm.campoAA] === undefined
+                                                          ? '—'
+                                                          : fmtSeguro(
+                                                              mm.fmt,
+                                                              lerCampo(l, mm.campoAA),
+                                                            )}
+                                                      </td>
+                                                      <td
+                                                        className="text-right px-1 py-0.5 tabular-nums font-semibold"
+                                                        style={{
+                                                          color:
+                                                            (l.qtd_anterior || 0) > 0 &&
+                                                            (l.qtd || 0) >= (l.qtd_anterior || 0)
+                                                              ? T.pos
+                                                              : (l.qtd_anterior || 0) > 0
+                                                                ? T.neg
+                                                                : T.muted,
+                                                        }}
+                                                      >
+                                                        {(l.qtd_anterior || 0) > 0
+                                                          ? ((l.qtd || 0) >= l.qtd_anterior
+                                                              ? '+'
+                                                              : '') +
+                                                            pct(
+                                                              ((l.qtd - l.qtd_anterior) /
+                                                                l.qtd_anterior) *
+                                                                100,
+                                                            )
+                                                          : '—'}
+                                                      </td>
+                                                    </tr>
+                                                  ))}
+                                            </Fragment>
+                                          )
+                                        })}
+                                    </>
+                                  )}
+                                </Fragment>
+                              )
+                            })}
+                          </>
+                        )}
+                      </Fragment>
+                    )
+                  })}
               </tbody>
             </table>
           </div>
