@@ -327,7 +327,7 @@ routerAdd(
       // de hierarquia (qtd, nome de loja, rede) era gravada mas o cache
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
-      'canais_v43_' +
+      'canais_v44_' +
       metrica +
       '_' +
       ano +
@@ -1242,6 +1242,34 @@ routerAdd(
               g.qtd_anterior > 0
                 ? Number((((g.qtd - g.qtd_anterior) / g.qtd_anterior) * 100).toFixed(2))
                 : null,
+            // 22/11/2026 — variação POR MÉTRICA em todos os níveis.
+            // As colunas "% var" dos cards Preço Médio, Cupons e Ticket
+            // mostravam "—" porque só a variação do faturamento era
+            // calculada. Cada card tem a sua própria.
+            variacao_preco_aa:
+              g.qtd > 0 && g.qtd_anterior > 0
+                ? Number(
+                    (
+                      ((g.realizado / g.qtd - g.anterior / g.qtd_anterior) /
+                        (g.anterior / g.qtd_anterior)) *
+                      100
+                    ).toFixed(2),
+                  )
+                : null,
+            variacao_cupons_aa:
+              g.cupons_anterior > 0
+                ? Number((((g.cupons - g.cupons_anterior) / g.cupons_anterior) * 100).toFixed(2))
+                : null,
+            variacao_ticket_aa:
+              g.cupons > 0 && g.cupons_anterior > 0
+                ? Number(
+                    (
+                      ((g.realizado / g.cupons - g.anterior / g.cupons_anterior) /
+                        (g.anterior / g.cupons_anterior)) *
+                      100
+                    ).toFixed(2),
+                  )
+                : null,
             meta: g.temMeta ? Number(g.meta.toFixed(2)) : null,
             perc_meta:
               g.temMeta && g.meta > 0 ? Number(((g.realizado / g.meta) * 100).toFixed(2)) : null,
@@ -1462,6 +1490,52 @@ routerAdd(
         const chaveLoja = String(distrib[i].emp) + '|' + String(distrib[i].codparc)
         distrib[i].cupons_anterior = Number(cuponsAnteriorPorParceiro[chaveLoja] || 0)
         distrib[i].cmv_valor_anterior = Number(cmvAnteriorPorParceiro[chaveLoja] || 0) || null
+        // ==========================================================
+        // 22/11/2026 — MÉTRICAS DERIVADAS NA LOJA/CLIENTE.
+        //
+        // O front lê `preco_medio`, `ticket_medio` e as versões `_anterior`
+        // direto da linha. Elas só eram calculadas em `agrega` (níveis rede
+        // e canal), então a linha do CLIENTE abria com "—" no card Preço
+        // Médio e no Ticket — exatamente o que o dono reportou nos itens
+        // 2, 3, 4b, 5 e 5a.
+        // ==========================================================
+        const vLoja = Number(distrib[i].realizado || distrib[i].valor || 0)
+        const vLojaAnt = Number(distrib[i].anterior || 0)
+        const qLoja = Number(distrib[i].qtd || 0)
+        const qLojaAnt = Number(distrib[i].qtd_anterior || 0)
+        const cLoja = Number(distrib[i].cupons || 0)
+        const cLojaAnt = Number(distrib[i].cupons_anterior || 0)
+        distrib[i].preco_medio = qLoja > 0 ? Number((vLoja / qLoja).toFixed(2)) : null
+        distrib[i].preco_medio_anterior =
+          qLojaAnt > 0 ? Number((vLojaAnt / qLojaAnt).toFixed(2)) : null
+        distrib[i].ticket_medio = cLoja > 0 ? Number((vLoja / cLoja).toFixed(2)) : null
+        distrib[i].ticket_medio_anterior =
+          cLojaAnt > 0 ? Number((vLojaAnt / cLojaAnt).toFixed(2)) : null
+        // variações own-metric, usadas pelas colunas "% var" de cada card
+        distrib[i].variacao_qtd_aa =
+          qLojaAnt > 0 ? Number((((qLoja - qLojaAnt) / qLojaAnt) * 100).toFixed(2)) : null
+        distrib[i].variacao_preco_aa =
+          distrib[i].preco_medio_anterior > 0
+            ? Number(
+                (
+                  ((distrib[i].preco_medio - distrib[i].preco_medio_anterior) /
+                    distrib[i].preco_medio_anterior) *
+                  100
+                ).toFixed(2),
+              )
+            : null
+        distrib[i].variacao_cupons_aa =
+          cLojaAnt > 0 ? Number((((cLoja - cLojaAnt) / cLojaAnt) * 100).toFixed(2)) : null
+        distrib[i].variacao_ticket_aa =
+          distrib[i].ticket_medio_anterior > 0
+            ? Number(
+                (
+                  ((distrib[i].ticket_medio - distrib[i].ticket_medio_anterior) /
+                    distrib[i].ticket_medio_anterior) *
+                  100
+                ).toFixed(2),
+              )
+            : null
         // 22/11/2026 — NÃO atribuir CMV da empresa 1 às lojas da
         // distribuição: um mesmo CODPARC compra das duas operações, e isso
         // fazia a distribuição aparecer com CMV de 0,4% (R$ 26 mil sobre
@@ -1637,6 +1711,13 @@ routerAdd(
         // não há custo para as empresas 4/10. Nenhuma consulta extra é feita
         // aqui (ganho de ~1 s por chamada); o valor já vem 0 da hierarquia e
         // vira null logo abaixo.
+        // 22/11/2026 — variação POR MÉTRICA no nível CANAL (item 4 e 5:
+        // "Cupons a.a" / "Ticket Médio a.a" e "% Var" em atacado/distrib).
+        const qAntCanal = Number(c.qtd_anterior) || 0
+        c.variacao_qtd_aa =
+          qtdAntC > 0
+            ? Number(((((Number(c.qtd) || 0) - qtdAntC) / qtdAntC) * 100).toFixed(2))
+            : null
         const quebraC = somaCampo('quebra_valor')
         const qtdC = Number(c.qtd) || 0
         const qtdAntC = Number(c.qtd_anterior) || 0
@@ -1664,6 +1745,30 @@ routerAdd(
           cmvAntC > 0 && antC > 0 ? Number(((cmvAntC / antC) * 100).toFixed(2)) : null
         c.cmv_valor = cmvC > 0 ? cmvC : null
         c.cmv_valor_anterior = cmvAntC > 0 ? cmvAntC : null
+        // variações por métrica no canal
+        c.variacao_preco_aa =
+          c.preco_medio > 0 && c.preco_medio_anterior > 0
+            ? Number(
+                (((c.preco_medio - c.preco_medio_anterior) / c.preco_medio_anterior) * 100).toFixed(
+                  2,
+                ),
+              )
+            : null
+        c.variacao_cupons_aa =
+          cuponsAntC > 0 ? Number((((cuponsC - cuponsAntC) / cuponsAntC) * 100).toFixed(2)) : null
+        c.variacao_ticket_aa =
+          c.ticket_medio > 0 && c.ticket_medio_anterior > 0
+            ? Number(
+                (
+                  ((c.ticket_medio - c.ticket_medio_anterior) / c.ticket_medio_anterior) *
+                  100
+                ).toFixed(2),
+              )
+            : null
+        c.variacao_cmv_aa =
+          c.cmv_pct > 0 && c.cmv_pct_anterior > 0
+            ? Number((c.cmv_pct - c.cmv_pct_anterior).toFixed(2))
+            : null
         c.quebra_valor = quebraC
         // 21/11/2026 — qtd de lojas no ANO ANTERIOR: conta as lojas que
         // tiveram movimento no mesmo mês do ano passado, não o total atual.
