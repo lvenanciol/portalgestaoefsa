@@ -903,6 +903,102 @@ routerAdd(
       quebraPorCC[String(v(r, 0))] = n(v(r, 1))
     }
 
+    // ==================================================================
+    // 23/11/2026 — QUEBRA POR LOJA (CODPARC), régua da rota /varejo/quebra.
+    //
+    // A AD_RESUMOLOJAS.AJUSTEQUEBRA cobre 6 lojas. A quebra real por loja
+    // precisa de: QTDQUEBRA = (EI + RECEBIDO − EF) − VENDAS − CONSUMO,
+    // com último inventário POR PRODUTO. Faço uma consulta agregada por
+    // CODPARC (77 linhas, cabe folgado) e o % = VLRQUEBRA / VLRVENDA.
+    //
+    // A composição por produto NÃO entra aqui: a rota /varejo/quebra continua
+    // sendo a dona do detalhe. Aqui basta a % por loja para a grade e para o
+    // nível CANAL — que é o que o 7b precisa.
+    // ==================================================================
+    const quebraPctPorCodparc = {}
+    const quebraValorPorCodparc = {}
+    try {
+      const iniMesQ = "TO_DATE('01/" + mm + '/' + ano + "','DD/MM/YYYY')"
+      const proxQ = mes === 12 ? 1 : mes + 1
+      const anoQ = mes === 12 ? ano + 1 : ano
+      const fimMesQ =
+        "TO_DATE('01/" + String(proxQ).padStart(2, '0') + '/' + anoQ + "','DD/MM/YYYY')"
+      const rQ = lista(
+        'quebra_por_loja',
+        'SELECT X.CODPARC, ' +
+          ' ROUND(SUM(NVL(X.VLR,0)),2) VENDA, ' +
+          ' ROUND(SUM(COALESCE(NULLIF(X.CUSTOINV,0), NVL(X.VLR,0)/NULLIF(X.QV,0)) ' +
+          '   * NULLIF(X.QEI + NVL(REC.Q,0) - X.QEF - NVL(X.QV,0) - NVL(CON.Q,0),0)),2) VLRQUEBRA ' +
+          'FROM (' +
+          ' SELECT COALESCE(EI.CODPARC, EF.CODPARC) CODPARC, ' +
+          '  COALESCE(EI.CODPROD, EF.CODPROD) CODPROD, ' +
+          '  NVL(EI.QEI,0) QEI, NVL(EF.QEF,0) QEF, ' +
+          '  COALESCE(NULLIF(NVL(EF.CUSTOINV,0),0), NVL(EI.CUSTOINV,0)) CUSTOINV, ' +
+          '  NVL(V.QV,0) QV, NVL(V.VLR,0) VLR ' +
+          ' FROM (SELECT K.CODPARC, K.CODPROD, SUM(VV.QTD) QEI, ' +
+          '    MAX(CASE WHEN NVL(VV.CUSTO,0) > 0 THEN VV.CUSTO END) CUSTOINV ' +
+          '   FROM (SELECT CBIN.CODPARC, IIN.CODPROD, MAX(CBIN.CODINV) CODINV ' +
+          '     FROM SANKHYA.AD_CABINVENTARIO CBIN ' +
+          '     JOIN SANKHYA.AD_ITEINVENTARIO IIN ON IIN.CODINV=CBIN.CODINV ' +
+          "     WHERE CBIN.STATUS='F' AND CBIN.DTINVENTARIO < " +
+          iniMesQ +
+          '     GROUP BY CBIN.CODPARC, IIN.CODPROD) K ' +
+          '   JOIN SANKHYA.AD_ITEINVENTARIO VV ON VV.CODINV=K.CODINV AND VV.CODPROD=K.CODPROD ' +
+          '   GROUP BY K.CODPARC, K.CODPROD) EI ' +
+          ' FULL OUTER JOIN (SELECT K.CODPARC, K.CODPROD, SUM(VV.QTD) QEF, ' +
+          '    MAX(CASE WHEN NVL(VV.CUSTO,0) > 0 THEN VV.CUSTO END) CUSTOINV ' +
+          '   FROM (SELECT CBIN.CODPARC, IIN.CODPROD, MAX(CBIN.CODINV) CODINV ' +
+          '     FROM SANKHYA.AD_CABINVENTARIO CBIN ' +
+          '     JOIN SANKHYA.AD_ITEINVENTARIO IIN ON IIN.CODINV=CBIN.CODINV ' +
+          "     WHERE CBIN.STATUS='F' AND CBIN.DTINVENTARIO >= " +
+          iniMesQ +
+          '       AND CBIN.DTINVENTARIO < ' +
+          fimMesQ +
+          '     GROUP BY CBIN.CODPARC, IIN.CODPROD) K ' +
+          '   JOIN SANKHYA.AD_ITEINVENTARIO VV ON VV.CODINV=K.CODINV AND VV.CODPROD=K.CODPROD ' +
+          '   GROUP BY K.CODPARC, K.CODPROD) EF ' +
+          '  ON EF.CODPARC=EI.CODPARC AND EF.CODPROD=EI.CODPROD ' +
+          ' LEFT JOIN (SELECT PLV.CODPARC, PLV.CODPROD, SUM(PLV.QTDNEG) QV, SUM(PLV.VLRTOT) VLR ' +
+          '   FROM SANKHYA.AD_VENDASPLV PLV WHERE PLV.DTNEG >= ' +
+          iniMesQ +
+          '    AND PLV.DTNEG < ' +
+          fimMesQ +
+          '   GROUP BY PLV.CODPARC, PLV.CODPROD) V ' +
+          '  ON V.CODPARC=COALESCE(EI.CODPARC,EF.CODPARC) AND V.CODPROD=COALESCE(EI.CODPROD,EF.CODPROD) ' +
+          ') X ' +
+          'LEFT JOIN (SELECT C.CODPARC, I.CODPROD, ' +
+          "  SUM(CASE WHEN T.TIPMOV='V' THEN I.QTDNEG ELSE -I.QTDNEG END) Q " +
+          ' FROM SANKHYA.TGFCAB C JOIN SANKHYA.TGFITE I ON C.NUNOTA=I.NUNOTA ' +
+          ' JOIN SANKHYA.TGFTOP T ON C.CODTIPOPER=T.CODTIPOPER AND C.DHTIPOPER=T.DHALTER ' +
+          ' WHERE C.DTNEG >= ' +
+          iniMesQ +
+          ' AND C.DTNEG < ' +
+          fimMesQ +
+          "  AND C.STATUSNOTA='L' AND T.TIPMOV IN ('V','D') " +
+          ' GROUP BY C.CODPARC, I.CODPROD) REC ' +
+          ' ON REC.CODPARC=X.CODPARC AND REC.CODPROD=X.CODPROD ' +
+          'LEFT JOIN (SELECT CC.CODPARC, IT.CODPROD, SUM(IT.QUANTIDADE) Q ' +
+          ' FROM SANKHYA.AD_CABCONSUMO CC ' +
+          ' JOIN SANKHYA.AD_ITECONSUMO IT ON CC.CODCON=IT.CODCON ' +
+          " WHERE CC.STATUS='F' AND CC.DTCONSUMO >= " +
+          iniMesQ +
+          '  AND CC.DTCONSUMO < ' +
+          fimMesQ +
+          ' GROUP BY CC.CODPARC, IT.CODPROD) CON ' +
+          ' ON CON.CODPARC=X.CODPARC AND CON.CODPROD=X.CODPROD ' +
+          'GROUP BY X.CODPARC',
+      )
+      for (const r of rQ) {
+        const cp = String(Number(v(r, 0)))
+        const venda = n(v(r, 1)) || 0
+        const vq = n(v(r, 2)) || 0
+        quebraValorPorCodparc[cp] = vq
+        quebraPctPorCodparc[cp] = venda > 0 ? Number(((vq / venda) * 100).toFixed(2)) : null
+      }
+    } catch (eQ) {
+      // sem quebra: a tela segue mostrando "—" (não invento número)
+    }
+
     // CMV — [0]=MES [1]=ANO [2]=CMV_PCT
     const ccCmv =
       aba === 'extrabom'
@@ -1036,12 +1132,17 @@ routerAdd(
         // maior que o ranking; caio no ranking quando não houver lançamento.
         // Assim a tela recebe tudo numa requisição só.
         // ==============================================================
+        // 23/11/2026 — quebra por loja vinda de `quebraPctPorCodparc`
+        // (mesma régua da rota /varejo/quebra), com AD_RESUMOLOJAS como
+        // reserva. Isso elimina a 2ª requisição que falhava no navegador.
         quebra:
-          quebraPorCC[String(m.CC)] !== undefined
-            ? quebraPorCC[String(m.CC)]
-            : quebraRank[m.CC]
-              ? quebraRank[m.CC].PCT
-              : null,
+          quebraPctPorCodparc[String(cp)] !== undefined
+            ? quebraPctPorCodparc[String(cp)]
+            : quebraPorCC[String(m.CC)] !== undefined
+              ? quebraPorCC[String(m.CC)]
+              : quebraRank[m.CC]
+                ? quebraRank[m.CC].PCT
+                : null,
         limite_quebra:
           quebraRank[m.CC] && quebraRank[m.CC].LIMITE !== null ? quebraRank[m.CC].LIMITE : lim,
         funcionarios: funcPorLoja[String(cp)] !== undefined ? funcPorLoja[String(cp)] : null,
