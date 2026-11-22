@@ -3149,16 +3149,22 @@ export default function DesempenhoPage() {
                               (d2, x: any) =>
                                 d2 + (x.venda_ausente ? 0 : Number(x.vlr_quebra ?? x.valor) || 0),
                               0,
-                            )
-                          : Number(l.quebra_valor) || 0
-                      return c + v
-                    }, 0),
-                  0,
-                ),
-              0,
-            )
-            return (
-              <div className="mb-1">
+                                                  : Number(l.quebra_valor) || 0
+                                                  return c + v
+                                                }, 0),
+                                              0,
+                                            ),
+                                          0,
+                                        )
+                                        // 22/11/2026 — usa a MESMA função dos níveis rede/bandeira
+                                        // (`resumoNivel`). O cálculo inline anterior lia `x.valor`
+                                        // (campo inexistente) e o canal caía para R$ 0.
+                                        const rCanal = resumoNivel(
+                                          grupos.flatMap((gg) => gg.bandeiras.flatMap((bb) => bb.lojas)),
+                                        )
+                                        void totValor
+                                        return (
+                                          <div className="mb-1">
                 {/* item 2d: nível CANAL como linha de tabela, com as colunas
                     pedidas (qtd de itens, valor total, % quebra) — antes era um
                     botão sem colunas nem % do canal. */}
@@ -3224,13 +3230,13 @@ export default function DesempenhoPage() {
                         style={{ color: totItens > 0 ? T.text : T.muted }}
                         title="Qtd de itens com quebra no canal (só o que já foi carregado)"
                       >
-                        {totItens > 0 ? n(totItens) : '—'}
+                        {rCanal.itens > 0 ? n(rCanal.itens) : '—'}
                       </td>
                       <td
                         className="px-1 py-1.5 text-right tabular-nums font-semibold"
                         style={{ color: T.text }}
                       >
-                        {brl(totValor)}
+                        {rCanal.valor > 0 ? brl(rCanal.valor) : '—'}
                       </td>
                       <td
                         className="px-1 py-1.5 text-right tabular-nums font-semibold"
