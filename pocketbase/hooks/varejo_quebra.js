@@ -203,6 +203,28 @@ routerAdd(
       fimMes +
       ' GROUP BY CBIN.CODPARC, IIN.CODPROD)'
 
+    // ==================================================================
+    // 22/11/2026 — ITEM 7b: MAPEAMENTO PRODUTO-MATÉRIA (raiz do problema).
+    //
+    // Técnica do SQL oficial do dono (tela Quebra por Loja/Produto): cada
+    // CODPROD é consolidado no seu "produto-matéria" via
+    //   TGFPRO.AD_CODGRUPOABC (quando preenchido) senão TGFPRO.AD_CODPRODGRUP
+    // e a quantidade é multiplicada por TGFPRO.AD_FATORCODPRODGRUP.
+    //
+    // É ISSO que resolve os "itens sem venda": a transferência entra no
+    // código 8080 (BANANA PRATA 4A) e a venda sai no código 8079 — sem
+    // consolidar, o recebimento inteiro vira quebra e o % infla.
+    //
+    // Aplico o mapa nas TRÊS pontas (venda, EI e EF) e também no recebido.
+    // ==================================================================
+    const PRODMAT =
+      'CASE WHEN {ALIAS}.AD_CODGRUPOABC IS NOT NULL THEN {ALIAS}.AD_CODGRUPOABC ' +
+      'ELSE NVL({ALIAS}.AD_CODPRODGRUP, {ALIAS}.CODPROD) END'
+    const FATOR = 'NVL(PRO.AD_FATORCODPRODGRUP,1)'
+    const mapAlias = function (tpl, alias) {
+      return tpl.split('{ALIAS}').join(alias)
+    }
+
     // BASE: EI FULL OUTER JOIN EF (ausente = 0) + venda por produto
     const BASE =
       'SELECT COALESCE(EI.CODPARC, EF.CODPARC) CODPARC, ' +
@@ -210,40 +232,83 @@ routerAdd(
       ' NVL(EI.QEI,0) QEI, NVL(EF.QEF,0) QEF, ' +
       ' COALESCE(NULLIF(NVL(EF.CUSTOINV,0),0), NVL(EI.CUSTOINV,0)) CUSTOINV, ' +
       ' NVL(V.QV,0) QV, NVL(V.VLR,0) VLR ' +
-      'FROM (SELECT K.CODPARC, K.CODPROD, SUM(VV.QTD) QEI, ' +
+      'FROM (SELECT K.CODPARC, ' +
+      '        ' +
+      mapAlias(PRODMAT, 'VV2') +
+      ' CODPROD, ' +
+      '        SUM(VV.QTD * ' +
+      mapAlias(FATOR, 'VV2') +
+      ') QEI, ' +
       '        MAX(CASE WHEN NVL(VV.CUSTO,0) > 0 THEN VV.CUSTO END) CUSTOINV ' +
       '      FROM ' +
       EI_SUB +
       ' K JOIN SANKHYA.AD_ITEINVENTARIO VV ON VV.CODINV=K.CODINV AND VV.CODPROD=K.CODPROD ' +
-      '      GROUP BY K.CODPARC, K.CODPROD) EI ' +
-      'FULL OUTER JOIN (SELECT K.CODPARC, K.CODPROD, SUM(VV.QTD) QEF, ' +
+      '      JOIN SANKHYA.TGFPRO VV2 ON VV2.CODPROD=VV.CODPROD ' +
+      '      GROUP BY K.CODPARC, ' +
+      mapAlias(PRODMAT, 'VV2') +
+      ') EI ' +
+      'FULL OUTER JOIN (SELECT K.CODPARC, ' +
+      '        ' +
+      mapAlias(PRODMAT, 'VV3') +
+      ' CODPROD, ' +
+      '        SUM(VV.QTD * ' +
+      mapAlias(FATOR, 'VV3') +
+      ') QEF, ' +
       '        MAX(CASE WHEN NVL(VV.CUSTO,0) > 0 THEN VV.CUSTO END) CUSTOINV ' +
       '      FROM ' +
       EF_SUB +
       ' K JOIN SANKHYA.AD_ITEINVENTARIO VV ON VV.CODINV=K.CODINV AND VV.CODPROD=K.CODPROD ' +
-      '      GROUP BY K.CODPARC, K.CODPROD) EF ON EF.CODPARC=EI.CODPARC AND EF.CODPROD=EI.CODPROD ' +
-      'LEFT JOIN (SELECT PLV.CODPARC, PLV.CODPROD, SUM(PLV.QTDNEG) QV, SUM(PLV.VLRTOT) VLR ' +
+      '      JOIN SANKHYA.TGFPRO VV3 ON VV3.CODPROD=VV.CODPROD ' +
+      '      GROUP BY K.CODPARC, ' +
+      mapAlias(PRODMAT, 'VV3') +
+      ') EF ON EF.CODPARC=EI.CODPARC AND EF.CODPROD=EI.CODPROD ' +
+      // item 7b: a VENDA também é consolidada no produto-matéria e
+      // multiplicada pelo fator — é o que faz a venda "aparecer" onde o
+      // estoque está, em vez de virar quebra.
+      'LEFT JOIN (SELECT PLV.CODPARC, ' +
+      '        ' +
+      mapAlias(PRODMAT, 'PM') +
+      ' CODPROD, ' +
+      '        SUM(PLV.QTDNEG * ' +
+      mapAlias(FATOR, 'PM') +
+      ') QV, ' +
+      '        SUM(PLV.VLRTOT) VLR ' +
       '      FROM SANKHYA.AD_VENDASPLV PLV ' +
+      '      JOIN SANKHYA.TGFPRO PM ON PM.CODPROD = PLV.CODPROD AND PM.CODPROD <> 195 ' +
       '      WHERE PLV.DTNEG BETWEEN ' +
       iniMes +
       ' AND ' +
       fimMes +
-      '      GROUP BY PLV.CODPARC, PLV.CODPROD) V ' +
+      '      GROUP BY PLV.CODPARC, ' +
+      mapAlias(PRODMAT, 'PM') +
+      ') V ' +
       ' ON V.CODPARC=COALESCE(EI.CODPARC,EF.CODPARC) AND V.CODPROD=COALESCE(EI.CODPROD,EF.CODPROD) '
 
     // RECEBIDO (transferência de entrada) por loja+produto
+    // item 7b: o RECEBIDO também consolidado no produto-matéria, senão o
+    // estoque que entra num código nunca casa com a venda do outro.
     const REC_SUB =
-      '(SELECT C.CODPARC, I.CODPROD, ' +
-      "  SUM(CASE WHEN T.TIPMOV='V' THEN I.QTDNEG ELSE -I.QTDNEG END) Q " +
+      '(SELECT C.CODPARC, ' +
+      '  ' +
+      mapAlias(PRODMAT, 'PMR') +
+      ' CODPROD, ' +
+      "  SUM(CASE WHEN T.TIPMOV='V' THEN I.QTDNEG * " +
+      mapAlias(FATOR, 'PMR') +
+      '      ELSE -I.QTDNEG * ' +
+      mapAlias(FATOR, 'PMR') +
+      ' END) Q ' +
       ' FROM SANKHYA.TGFCAB C ' +
       ' JOIN SANKHYA.TGFITE I ON C.NUNOTA=I.NUNOTA ' +
       ' JOIN SANKHYA.TGFTOP T ON C.CODTIPOPER=T.CODTIPOPER AND C.DHTIPOPER=T.DHALTER ' +
+      ' JOIN SANKHYA.TGFPRO PMR ON PMR.CODPROD=I.CODPROD ' +
       ' WHERE C.DTNEG BETWEEN ' +
       iniMes +
       ' AND ' +
       fimMes +
       "   AND C.STATUSNOTA='L' AND T.TIPMOV IN ('V','D') " +
-      ' GROUP BY C.CODPARC, I.CODPROD)'
+      ' GROUP BY C.CODPARC, ' +
+      mapAlias(PRODMAT, 'PMR') +
+      ')'
 
     // CONSUMO / quebra declarada
     const CON_SUB =
