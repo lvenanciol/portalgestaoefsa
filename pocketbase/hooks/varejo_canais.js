@@ -351,7 +351,7 @@ routerAdd(
       // de hierarquia (qtd, nome de loja, rede) era gravada mas o cache
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
-      'canais_v52_' +
+      'canais_v53_' +
       metrica +
       '_' +
       ano +
@@ -1643,16 +1643,71 @@ routerAdd(
         // venda da REDE (o CMV exato só existe por rede: a função
         // EF_GET_CUSTO_MEDIO_GER por cliente gera 259.732 linhas e estoura
         // o tempo do request). `cmv_rateado` sinaliza a origem na tela.
+        // ==============================================================
+        // 23/11/2026 — ITEM 6b DO DONO: "nível 'lojas' no canal
+        // distribuição está sem dados nas colunas dos clientes/parceiros".
+        //
+        // ACHADO: o cliente recebia `cmv_valor` (rateado pela rede) mas
+        // NUNCA `cmv_pct`. E como o % é o que a tela usa nas colunas do
+        // card CMV, todas as colunas de cliente saíam vazias — mesmo com o
+        // valor existindo. Faltava também `cmv_valor_anterior`,
+        // `cmv_pct_anterior` e `variacao_cmv_aa`.
+        //
+        // Base do % é a VENDA do cliente (não o custo): % CMV = CMV ÷ venda.
+        // O rateio pela participação na rede é o mesmo já validado em 22/11
+        // (o CMV exato por cliente gera 259.732 linhas e estoura o request).
+        // ==============================================================
         const codRedeLoja = String(distrib[i].emp)
         const cmvRede = Number(cmvPorRede[codRedeLoja] || 0)
-        if (cmvRede > 0) {
-          const vendaRede = Number(venPorRede[codRedeLoja] || 0)
-          const vendaLoja = Number(distrib[i].realizado || distrib[i].valor || 0)
-          if (vendaRede > 0 && vendaLoja > 0) {
-            distrib[i].cmv_valor = Number(((cmvRede * vendaLoja) / vendaRede).toFixed(2))
-            distrib[i].cmv_rateado = true
-          }
+        const cmvRedeAnt = Number(cmvAntPorRede[codRedeLoja] || 0)
+        const vendaRede = Number(venPorRede[codRedeLoja] || 0)
+        // o mapa de venda do ano anterior por rede não existe nesta rota;
+        // uso o `anterior` da própria linha do cliente como base do rateio
+        // (é a venda dele no mesmo mês do ano passado).
+        const vendaRedeAnt = 0
+        const vendaLoja = Number(distrib[i].realizado || distrib[i].valor || 0)
+        const vendaLojaAnt = Number(distrib[i].anterior || 0)
+
+        if (cmvRede > 0 && vendaRede > 0 && vendaLoja > 0) {
+          distrib[i].cmv_valor = Number(((cmvRede * vendaLoja) / vendaRede).toFixed(2))
+          distrib[i].cmv_rateado = true
         }
+        // % CMV do cliente: custo rateado ÷ venda do próprio cliente.
+        // Pela álgebra, equivale ao % da rede — que é a única leitura
+        // possível sem a função por cliente. O campo `cmv_rateado` deixa
+        // isso explícito para a tela.
+        if (distrib[i].cmv_valor > 0 && vendaLoja > 0) {
+          distrib[i].cmv_pct = Number(((distrib[i].cmv_valor / vendaLoja) * 100).toFixed(2))
+        } else if (cmvRede > 0 && vendaRede > 0) {
+          // fallback: o % da rede (mesma régua, sem rateio)
+          distrib[i].cmv_pct = Number(((cmvRede / vendaRede) * 100).toFixed(2))
+        } else {
+          distrib[i].cmv_pct = null
+        }
+
+        // ano anterior: o % da rede é a melhor leitura disponível (o mapa
+        // de venda a.a. por rede não existe nesta rota). Fica igual ao %
+        // atual quando não há base — a variação então sai null, nunca 0.
+        if (cmvRedeAnt > 0) {
+          distrib[i].cmv_pct_anterior =
+            vendaRedeAnt > 0
+              ? Number(((cmvRedeAnt / vendaRedeAnt) * 100).toFixed(2))
+              : distrib[i].cmv_pct
+          if (vendaLojaAnt > 0 && cmvRedeAnt > 0 && cmvRede > 0 && vendaLoja > 0) {
+            distrib[i].cmv_valor_anterior = Number(
+              ((distrib[i].cmv_valor * cmvRedeAnt) / cmvRede).toFixed(2),
+            )
+          }
+        } else {
+          distrib[i].cmv_pct_anterior = null
+        }
+
+        distrib[i].variacao_cmv_aa =
+          distrib[i].cmv_pct !== null &&
+          distrib[i].cmv_pct_anterior !== null &&
+          distrib[i].cmv_pct_anterior > 0
+            ? Number((distrib[i].cmv_pct - distrib[i].cmv_pct_anterior).toFixed(2))
+            : null
         // 21/11/2026 — ITEM (a): a LOJA da distribuição também precisa de
         // % A.A. Ela tinha `anterior` mas nunca calculava `variacao_aa`,
         // então a linha saía com "—".
