@@ -1022,13 +1022,54 @@ routerAdd(
           (cmvPorCC[m.CC] || {}).PARCIAL !== undefined ? (cmvPorCC[m.CC] || {}).PARCIAL : null,
         cmv_mensal:
           (cmvPorCC[m.CC] || {}).MENSAL !== undefined ? (cmvPorCC[m.CC] || {}).MENSAL : null,
-        quebra: quebraRank[m.CC] ? quebraRank[m.CC].PCT : null,
+        // ==============================================================
+        // 23/11/2026 — QUEBRA POR LOJA DENTRO DESTA ROTA (fim da 2ª chamada)
+        //
+        // PROBLEMA: a tela fazia uma SEGUNDA requisição a /varejo/quebra só
+        // para hidratar `quebra`/`quebra_valor` nas lojas. Essa chamada
+        // falhava no navegador (não devolvia JSON), então TODAS as 77 lojas
+        // chegavam com `quebra: null` e o "Valor Quebra" do canal ficava
+        // "—" — o único item visual pendente do 7b.
+        //
+        // CORREÇÃO: a quebra passa a sair daqui. Uso `quebraPorCC`
+        // (AD_RESUMOLOJAS.AJUSTEQUEBRA ÷ VLRVENDABRUTA), que tem cobertura
+        // maior que o ranking; caio no ranking quando não houver lançamento.
+        // Assim a tela recebe tudo numa requisição só.
+        // ==============================================================
+        quebra:
+          quebraPorCC[String(m.CC)] !== undefined
+            ? quebraPorCC[String(m.CC)]
+            : quebraRank[m.CC]
+              ? quebraRank[m.CC].PCT
+              : null,
         limite_quebra:
           quebraRank[m.CC] && quebraRank[m.CC].LIMITE !== null ? quebraRank[m.CC].LIMITE : lim,
         funcionarios: funcPorLoja[String(cp)] !== undefined ? funcPorLoja[String(cp)] : null,
         qtd_aa: varPct(qL, aa.QTD),
         participacao: null,
       })
+      // 23/11/2026 — VALOR DA QUEBRA em R$, calculado aqui:
+      //   VLRQUEBRA = % Quebra × Venda  (a mesma conta da rota de quebra,
+      //   onde PERCQUEBRA_VENDA = VLRQUEBRA / VLRVENDA × 100).
+      // Fica na própria linha da loja para o nível CANAL somar sem depender
+      // de outra requisição.
+      {
+        const lp = lojas[lojas.length - 1]
+        const pq = lp.quebra
+        const vd = lp.faturamento
+        lp.quebra_valor =
+          pq !== null && pq !== undefined && vd ? Number(((pq / 100) * vd).toFixed(2)) : null
+        // 23/11/2026 — não existe campo de "venda do ano anterior" nesta
+        // linha; derivo do crescimento: VENDA_AA = VENDA / (1 + cresc/100).
+        // Serve só para a coluna "Quebra a.a" do detalhe por loja.
+        const cr = Number(lp.cresc_aa)
+        if (pq !== null && pq !== undefined && vd && isFinite(cr) && cr !== -100) {
+          const vdAA = vd / (1 + cr / 100)
+          lp.quebra_valor_anterior = Number(((pq / 100) * vdAA).toFixed(2))
+        } else {
+          lp.quebra_valor_anterior = null
+        }
+      }
     }
     const totL = lojas.reduce(function (a, l) {
       return a + (l.faturamento || 0)
