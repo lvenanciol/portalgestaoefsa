@@ -228,10 +228,15 @@ routerAdd(
     //
     // Aplico o mapa nas TRÊS pontas (venda, EI e EF) e também no recebido.
     // ==================================================================
+    // 23/11/2026 — CORREÇÃO: `PRODMAT` referencia sempre a tabela TGFPRO
+    // (alias {{ALIAS}}), e `FATOR` também precisa do MESMO alias. Antes o
+    // FATOR estava fixo em `PRO.`, o que gerava coluna inexistente quando o
+    // alias era outro (PM, PMR, VV2...) — a query inteira caía em erro
+    // silencioso e a grade voltava VAZIA (0 lojas), o que travou o item 7b.
     const PRODMAT =
       'CASE WHEN {ALIAS}.AD_CODGRUPOABC IS NOT NULL THEN {ALIAS}.AD_CODGRUPOABC ' +
       'ELSE NVL({ALIAS}.AD_CODPRODGRUP, {ALIAS}.CODPROD) END'
-    const FATOR = 'NVL(PRO.AD_FATORCODPRODGRUP,1)'
+    const FATOR = 'NVL({ALIAS}.AD_FATORCODPRODGRUP,1)'
     const mapAlias = function (tpl, alias) {
       return tpl.split('{ALIAS}').join(alias)
     }
