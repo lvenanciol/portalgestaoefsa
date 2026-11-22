@@ -3422,23 +3422,33 @@ export default function DesempenhoPage() {
                         className="px-1 py-1.5 text-right tabular-nums font-semibold"
                         style={{ color: T.text }}
                       >
-                        {/* 22/11/2026 — usa o MAIOR entre o resumo por item e o
-                            total da grade: quando /varejo/quebra não respondeu
-                            (cache antigo / rate limit), o total da grade ainda
-                            está disponível e o canal não fica em "—". */}
-                        {Math.max(rCanal.valor, totValor) > 0
-                          ? brl(Math.max(rCanal.valor, totValor))
-                          : quebraOficial !== null
-                            ? // 23/11/2026 — último recurso: % oficial do período
-                              // × a venda do canal, que a grade sempre tem.
-                              (() => {
-                                let venda = 0
-                                for (const gg of grupos)
-                                  for (const bb of gg.bandeiras)
-                                    for (const ll of bb.lojas) venda += Number(ll.faturamento) || 0
-                                return venda > 0 ? brl((quebraOficial / 100) * venda) : '—'
-                              })()
-                            : '—'}
+                        {/* ==========================================================
+                            23/11/2026 — VALOR QUEBRA DO CANAL (fecha o item 7b).
+                            Somo `quebra_valor` direto das lojas do nível; é o
+                            campo que a rota /varejo/desempenho calcula como
+                            % Quebra × Venda. Os fallbacks ficam em cascata:
+                            1) soma de quebra_valor   2) detalhe por produto
+                            3) % oficial do período × venda
+                        ========================================================== */}
+                        {(() => {
+                          let soma = 0
+                          for (const gg of grupos)
+                            for (const bb of gg.bandeiras)
+                              for (const ll of bb.lojas) {
+                                soma += Number(ll.quebra_valor) || 0
+                              }
+                          if (soma > 0) return brl(soma)
+                          if (rCanal.valor > 0) return brl(rCanal.valor)
+                          if (totValor > 0) return brl(totValor)
+                          if (quebraOficial !== null) {
+                            let venda = 0
+                            for (const gg of grupos)
+                              for (const bb of gg.bandeiras)
+                                for (const ll of bb.lojas) venda += Number(ll.faturamento) || 0
+                            if (venda > 0) return brl((quebraOficial / 100) * venda)
+                          }
+                          return '—'
+                        })()}
                       </td>
                       <td
                         className="px-1 py-1.5 text-right tabular-nums font-semibold"
