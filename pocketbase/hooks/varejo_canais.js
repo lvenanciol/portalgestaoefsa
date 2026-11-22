@@ -351,7 +351,7 @@ routerAdd(
       // de hierarquia (qtd, nome de loja, rede) era gravada mas o cache
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
-      'canais_v48_' +
+      'canais_v49_' +
       metrica +
       '_' +
       ano +
@@ -782,7 +782,20 @@ routerAdd(
     // natural é a EMPRESA (4 ou 10) e depois a loja/cliente.
     // ==================================================================
     const falhas = []
-    if (!cmvIndisponivel) {
+    // ==================================================================
+    // 23/11/2026 — CORREÇÃO DO ITEM 6a/6b.
+    //
+    // O bloco da HIERARQUIA estava dentro de `if (!cmvIndisponivel)`, ou
+    // seja: rodava em faturamento e NUNCA em CMV. Resultado medido:
+    //   metrica=faturamento -> hierarquia 76 lojas + 6 redes
+    //   metrica=cmv         -> hierarquia VAZIA (0 e 0)
+    // Por isso os itens 6a e 6b apareciam sem dado: a árvore não existia.
+    //
+    // A hierarquia (rede/bandeira/loja no varejo, empresa/cliente na
+    // distribuição) é a MESMA para qualquer métrica — o que muda é o valor.
+    // Roda sempre.
+    // ==================================================================
+    {
       // SQL em aspas duplas: os literais 'Carone'/'Coutinho' usam aspas
       // simples (SQL) e estourariam a string se ela fosse simples também.
       const hv = rodar(
