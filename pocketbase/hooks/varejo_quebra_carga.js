@@ -172,10 +172,22 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
   }
 
   const col = $app.findCollectionByNameOrId('quebra_produto_materia')
-  const limite = lojaUnica ? lojas.length : Math.min(lojas.length, Number(q.limite) || 20)
+  // 23/11/2026 — PAGINACAO POR OFFSET.
+  // Antes eu sempre pegava as PRIMEIRAS `limite` lojas e as reprocessava a
+  // cada rodada (a carga nao avancava). Agora `inicio` avanca de verdade.
+  const tamanhoLote = Number(q.limite) || 20
+  const inicio = Math.max(0, Number(q.inicio) || 0)
+  const limite = lojaUnica ? lojas.length : Math.min(lojas.length, inicio + tamanhoLote)
   try {
     console.log(
-      '[quebra-carga] periodo=' + periodo + ' lojas=' + lojas.length + ' limite=' + limite,
+      '[quebra-carga] periodo=' +
+        periodo +
+        ' lojas=' +
+        lojas.length +
+        ' inicio=' +
+        inicio +
+        ' limite=' +
+        limite,
     )
   } catch (_e) {}
 
@@ -183,8 +195,9 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
   let falhas = []
   let totalLinhas = 0
 
-  for (let i = 0; i < limite; i++) {
+  for (let i = inicio; i < limite; i++) {
     const cp = lojas[i]
+    if (!cp) continue
     // ATENCAO: o filtro entra logo depois de "AND " no SQL, entao ele NAO
     // pode comecar com "AND " (era o bug: gerava "AND AND" e a consulta
     // voltava vazia sem erro visivel).
@@ -354,6 +367,8 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
     ok: true,
     periodo: periodo,
     lojas_processadas: okLojas,
+    inicio: inicio,
+    proximo_inicio: limite,
     lojas_restantes: Math.max(0, lojas.length - limite),
     linhas_gravadas: totalLinhas,
     falhas: falhas.slice(0, 10),
