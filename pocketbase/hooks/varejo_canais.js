@@ -50,21 +50,23 @@ routerAdd(
     // manteve o cache frio (12 chamadas 401 por rodada).
     // Agora procuro o header em qualquer caixa e comparo com trim.
     // ==================================================================
+    // 23/11/2026 — API CORRETA: `e.request.header.get`. MEDIDO com ?diag=1:
+    // `requestInfo().headers` vinha SEMPRE VAZIO (hdr_len=0) para qualquer
+    // header. Era essa a causa do 401 em 12 chamadas por rodada.
     const hdrCron = (function () {
       try {
+        const v = e.request.header.get('x-pge-cron-secret')
+        if (v) return String(v).trim()
+      } catch (_) {}
+      try {
         const hs = e.requestInfo().headers || {}
-        let achado = ''
         for (const k in hs) {
           if (String(k).toLowerCase() === 'x-pge-cron-secret') {
-            achado = String(hs[k] || '')
-            break
+            return String(hs[k] || '').trim()
           }
         }
-        if (!achado && hs['x-pge-cron-secret']) achado = String(hs['x-pge-cron-secret'])
-        return achado.trim()
-      } catch (_) {
-        return ''
-      }
+      } catch (_) {}
+      return ''
     })()
     // 23/11/2026 — segredo DEDICADO do cron (PGE_CRON_SECRET).
     // Antes usava PGE_PROXY_SECRET, que também assina as chamadas ao proxy

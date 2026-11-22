@@ -39,21 +39,22 @@ routerAdd(
     // 23/11/2026 — leitura à prova de caixa: o Go normaliza o header para
     // X-Pge-Cron-Secret e a chave minúscula voltava undefined (401 em 12
     // chamadas por rodada, cache sempre frio).
+    // 23/11/2026 — API CORRETA: `e.request.header.get` (requestInfo().headers
+    // vinha vazio; era a causa do 401 do cron).
     const hdrCron = (function () {
       try {
+        const v = e.request.header.get('x-pge-cron-secret')
+        if (v) return String(v).trim()
+      } catch (_) {}
+      try {
         const hs = e.requestInfo().headers || {}
-        let achado = ''
         for (const k in hs) {
           if (String(k).toLowerCase() === 'x-pge-cron-secret') {
-            achado = String(hs[k] || '')
-            break
+            return String(hs[k] || '').trim()
           }
         }
-        if (!achado && hs['x-pge-cron-secret']) achado = String(hs['x-pge-cron-secret'])
-        return achado.trim()
-      } catch (_) {
-        return ''
-      }
+      } catch (_) {}
+      return ''
     })()
     // 23/11/2026 — segredo dedicado do cron (PGE_CRON_SECRET); aceito também
     // o PGE_PROXY_SECRET para não quebrar chamadas antigas.
