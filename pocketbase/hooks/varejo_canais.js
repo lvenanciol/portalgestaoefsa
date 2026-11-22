@@ -327,7 +327,7 @@ routerAdd(
       // de hierarquia (qtd, nome de loja, rede) era gravada mas o cache
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
-      'canais_v41_' +
+      'canais_v42_' +
       metrica +
       '_' +
       ano +
@@ -1386,6 +1386,40 @@ routerAdd(
       const qtdAnteriorPorParceiro = {}
       const cuponsAnteriorPorParceiro = {}
       const cmvAnteriorPorParceiro = {}
+      // ===============================================================
+      // 22/11/2026 — CMV POR LOJA (hierarquia rede → cliente).
+      //
+      // AD_RENTABILIDADE só tem linhas da EMPRESA 1 (6.111 em out/26),
+      // então o CMV por loja só existe para o canal ATACADO. Faço UMA
+      // consulta para os dois períodos e distribuo por CODPARC — nunca
+      // uma subconsulta por item (isso levava 150 s).
+      // ===============================================================
+      const cmvPorParceiro = {}
+      const cmvAntPorParceiro = {}
+      try {
+        const rCmvP = rodar(
+          'SELECT C.CODPARC, ' +
+            'ROUND(SUM(CASE WHEN C.DTNEG >= ' +
+            iniMes +
+            ' AND C.DTNEG < ' +
+            fimMes +
+            ' THEN R.CUSTOGERENCIAL ELSE 0 END),2) ATUAL, ' +
+            'ROUND(SUM(CASE WHEN C.DTNEG >= ' +
+            iniAA +
+            ' AND C.DTNEG < ' +
+            fimAA +
+            ' THEN R.CUSTOGERENCIAL ELSE 0 END),2) ANTERIOR ' +
+            'FROM SANKHYA.AD_RENTABILIDADE R ' +
+            'JOIN SANKHYA.TGFCAB C ON C.NUNOTA=R.NUNOTA ' +
+            'WHERE C.CODEMP=1 ' +
+            'GROUP BY C.CODPARC',
+        )
+        for (const r of rCmvP.rows || []) {
+          const cp = String(n(v(r, 0)))
+          cmvPorParceiro[cp] = n(v(r, 1)) || 0
+          cmvAntPorParceiro[cp] = n(v(r, 2)) || 0
+        }
+      } catch (eCmvP) {}
       for (const r of hdAA.rows || []) {
         const kRede = String(n(v(r, 0)))
         anteriorPorParceiro[kRede + '|' + String(n(v(r, 1)))] = n(v(r, 2)) || 0
@@ -1428,6 +1462,12 @@ routerAdd(
         const chaveLoja = String(distrib[i].emp) + '|' + String(distrib[i].codparc)
         distrib[i].cupons_anterior = Number(cuponsAnteriorPorParceiro[chaveLoja] || 0)
         distrib[i].cmv_valor_anterior = Number(cmvAnteriorPorParceiro[chaveLoja] || 0) || null
+        // CMV por loja/cliente (só existe na empresa 1 = atacado)
+        const cpCmv = String(distrib[i].codparc)
+        const cmvLoja = Number(cmvPorParceiro[cpCmv] || 0)
+        if (cmvLoja > 0) distrib[i].cmv_valor = cmvLoja
+        const cmvLojaAnt = Number(cmvAntPorParceiro[cpCmv] || 0)
+        if (cmvLojaAnt > 0) distrib[i].cmv_valor_anterior = cmvLojaAnt
         // 21/11/2026 — ITEM (a): a LOJA da distribuição também precisa de
         // % A.A. Ela tinha `anterior` mas nunca calculava `variacao_aa`,
         // então a linha saía com "—".
