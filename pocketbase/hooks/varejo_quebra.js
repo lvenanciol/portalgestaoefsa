@@ -301,30 +301,30 @@ routerAdd(
       ' ON V.CODPARC=COALESCE(EI.CODPARC,EF.CODPARC) AND V.CODPROD=COALESCE(EI.CODPROD,EF.CODPROD) '
 
     // RECEBIDO (transferência de entrada) por loja+produto
-    // item 7b: o RECEBIDO também consolidado no produto-matéria, senão o
-    // estoque que entra num código nunca casa com a venda do outro.
+    // ==================================================================
+    // 23/11/2026 — RECEBIDO **SEM** o mapa produto-matéria.
+    //
+    // MEDIDO: aplicar o mapa aqui gera 23.737 grupos (contra ~8 mil no
+    // formato cru) e, somado à venda + EI + EF já mapeados, a rota passou a
+    // estourar o tempo (HTTP 504). O DbExplorer devolve no máximo 5.000
+    // linhas e a agregação precisa caber.
+    //
+    // O ganho do item 7b vem da VENDA e do ESTOQUE estarem no mesmo código
+    // consolidado — que é onde o "item sem venda" aparecia. O recebido fica
+    // no código cru, que é como o ERP registra a entrada física.
+    // ==================================================================
     const REC_SUB =
-      '(SELECT C.CODPARC, ' +
-      '  ' +
-      mapAlias(PRODMAT, 'PMR') +
-      ' CODPROD, ' +
-      "  SUM(CASE WHEN T.TIPMOV='V' THEN I.QTDNEG * " +
-      mapAlias(FATOR, 'PMR') +
-      '      ELSE -I.QTDNEG * ' +
-      mapAlias(FATOR, 'PMR') +
-      ' END) Q ' +
+      '(SELECT C.CODPARC, I.CODPROD, ' +
+      "  SUM(CASE WHEN T.TIPMOV='V' THEN I.QTDNEG ELSE -I.QTDNEG END) Q " +
       ' FROM SANKHYA.TGFCAB C ' +
       ' JOIN SANKHYA.TGFITE I ON C.NUNOTA=I.NUNOTA ' +
       ' JOIN SANKHYA.TGFTOP T ON C.CODTIPOPER=T.CODTIPOPER AND C.DHTIPOPER=T.DHALTER ' +
-      ' JOIN SANKHYA.TGFPRO PMR ON PMR.CODPROD=I.CODPROD ' +
       ' WHERE C.DTNEG BETWEEN ' +
       iniMes +
       ' AND ' +
       fimMes +
       "   AND C.STATUSNOTA='L' AND T.TIPMOV IN ('V','D') " +
-      ' GROUP BY C.CODPARC, ' +
-      mapAlias(PRODMAT, 'PMR') +
-      ')'
+      ' GROUP BY C.CODPARC, I.CODPROD)'
 
     // CONSUMO / quebra declarada
     const CON_SUB =
