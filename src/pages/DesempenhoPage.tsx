@@ -3165,6 +3165,7 @@ export default function DesempenhoPage() {
             void totValor
             return (
               <div className="mb-1">
+                {' '}
                 {/* item 2d: nível CANAL como linha de tabela, com as colunas
                     pedidas (qtd de itens, valor total, % quebra) — antes era um
                     botão sem colunas nem % do canal. */}
