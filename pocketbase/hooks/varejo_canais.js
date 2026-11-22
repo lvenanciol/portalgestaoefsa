@@ -351,7 +351,7 @@ routerAdd(
       // de hierarquia (qtd, nome de loja, rede) era gravada mas o cache
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
-      'canais_v50_' +
+      'canais_v51_' +
       metrica +
       '_' +
       ano +
@@ -1954,6 +1954,14 @@ routerAdd(
         let vendaBaseCmv = 0
         if (c.canal === 'Varejo') {
           for (const vv of out.hierarquia.varejo || []) vendaBaseCmv += Number(vv.valor) || 0
+        } else if (c.canal === 'Distribuição') {
+          // 23/11/2026 — na métrica CMV o `realizado` do canal vinha null
+          // (o valor do canal é custo, não venda). A venda da distribuição
+          // é a soma das redes, que a hierarquia sempre traz.
+          for (const rr of out.hierarquia.distrib_empresas || []) {
+            vendaBaseCmv += Number(rr.realizado) || 0
+          }
+          if (!(vendaBaseCmv > 0)) vendaBaseCmv = realC
         } else {
           vendaBaseCmv = realC
         }
@@ -1961,9 +1969,22 @@ routerAdd(
           cmvC > 0 && vendaBaseCmv > 0 ? Number(((cmvC / vendaBaseCmv) * 100).toFixed(2)) : null
         // item 6a: no atacado o denominador do ano anterior é a VENDA da
         // própria AD_RENTABILIDADE, não o faturamento do canal.
-        const baseCmvAnt = c.canal === 'Atacado' && vendaRentAnt > 0 ? vendaRentAnt : antC
+        // 23/11/2026 — mesmo critério do atual: o denominador a.a. do varejo
+        // é a VENDA (não o custo). Sem isso o varejo mostrava 97,97% a.a.
+        let vendaBaseCmvAnt = antC
+        if (c.canal === 'Varejo') {
+          vendaBaseCmvAnt = 0
+          for (const vv of out.hierarquia.varejo || []) {
+            vendaBaseCmvAnt += Number(vv.valor_anterior ?? vv.anterior) || 0
+          }
+          if (!(vendaBaseCmvAnt > 0)) vendaBaseCmvAnt = antC
+        } else if (c.canal === 'Atacado' && vendaRentAnt > 0) {
+          vendaBaseCmvAnt = vendaRentAnt
+        }
         c.cmv_pct_anterior =
-          cmvAntC > 0 && baseCmvAnt > 0 ? Number(((cmvAntC / baseCmvAnt) * 100).toFixed(2)) : null
+          cmvAntC > 0 && vendaBaseCmvAnt > 0
+            ? Number(((cmvAntC / vendaBaseCmvAnt) * 100).toFixed(2))
+            : null
         const baseCmvAtu = c.canal === 'Atacado' && vendaRentAtual > 0 ? vendaRentAtual : realC
         if (c.canal === 'Atacado' && cmvC > 0 && baseCmvAtu > 0) {
           c.cmv_pct = Number(((cmvC / baseCmvAtu) * 100).toFixed(2))
