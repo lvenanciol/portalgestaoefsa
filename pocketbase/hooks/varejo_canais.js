@@ -330,7 +330,7 @@ routerAdd(
       // de hierarquia (qtd, nome de loja, rede) era gravada mas o cache
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
-      'canais_v47_' +
+      'canais_v48_' +
       metrica +
       '_' +
       ano +
@@ -1429,6 +1429,9 @@ routerAdd(
       const cmvAntPorParceiro = {}
       const cmvPorRede = {}
       const cmvAntPorRede = {}
+      const venPorRede = {}
+      // mapa nome-da-rede -> código, para ratear o CMV na loja
+      const codRedePorNome = {}
       try {
         // ==============================================================
         // 22/11/2026 — CMV DA DISTRIBUIÇÃO: RÉGUA OFICIAL DO DONO.
@@ -1480,50 +1483,23 @@ routerAdd(
         const rcAt = rodar(sqlCmvRede(iniMes, fimMes))
         for (const r of rcAt.rows || []) {
           cmvPorRede[String(n(v(r, 0)))] = n(v(r, 1)) || 0
+          venPorRede[String(n(v(r, 0)))] = n(v(r, 2)) || 0
         }
         const rcAtAA = rodar(sqlCmvRede(iniAA, fimAA))
         for (const r of rcAtAA.rows || []) {
           cmvAntPorRede[String(n(v(r, 0)))] = n(v(r, 1)) || 0
         }
-        // mesma régua por CLIENTE (para o nível loja/cliente da hierarquia)
-        const sqlCmvParceiro = function (dIni, dFim) {
-          return (
-            'WITH BASE_MOV AS (' +
-            ' SELECT CAB.CODPARC, ITE.CODPROD, ITE.CODEMP, ITE.CONTROLE,' +
-            '  NVL(CAB.DTENTSAI, CAB.DTNEG) DTCUSTO, ITE.QTDNEG,' +
-            '  ((ITE.VLRUNIT*ITE.QTDNEG)-NVL(ITE.VLRDESC,0)-NVL(ITE.VLRREPRED,0)) VLR_LIQ_ITEM' +
-            ' FROM SANKHYA.TGFITE ITE' +
-            ' INNER JOIN SANKHYA.TGFCAB CAB ON CAB.NUNOTA=ITE.NUNOTA' +
-            ' INNER JOIN SANKHYA.TGFTOP TOP ON TOP.CODTIPOPER=CAB.CODTIPOPER' +
-            '   AND TOP.DHALTER=CAB.DHTIPOPER' +
-            " WHERE CAB.TIPMOV='V' AND TOP.GOLSINAL=-1 AND TOP.ATUALFIN=1" +
-            '  AND CAB.CODTIPOPER NOT IN (1560)' +
-            '  AND CAB.DTNEG >= ' +
-            dIni +
-            ' AND CAB.DTNEG < ' +
-            dFim +
-            "  AND CAB.STATUSNOTA='L'" +
-            '  AND CAB.CODEMP IN (4,10)' +
-            '), AGR AS (' +
-            ' SELECT CODPARC, CODPROD, CODEMP, CONTROLE, DTCUSTO,' +
-            '  SUM(QTDNEG) QTD_TOTAL' +
-            ' FROM BASE_MOV GROUP BY CODPARC, CODPROD, CODEMP, CONTROLE, DTCUSTO' +
-            '), CG AS (' +
-            ' SELECT CODPARC,' +
-            '  (EF_GET_CUSTO_MEDIO_GER(CODPROD, DTCUSTO, CODEMP, CONTROLE)*QTD_TOTAL) CUSTO_TOTAL' +
-            ' FROM AGR' +
-            ')' +
-            ' SELECT CODPARC, ROUND(SUM(CUSTO_TOTAL),2) CUSTO FROM CG GROUP BY CODPARC'
-          )
-        }
-        const rpAt = rodar(sqlCmvParceiro(iniMes, fimMes))
-        for (const r of rpAt.rows || []) {
-          cmvPorParceiro[String(n(v(r, 0)))] = n(v(r, 1)) || 0
-        }
-        const rpAtAA = rodar(sqlCmvParceiro(iniAA, fimAA))
-        for (const r of rpAtAA.rows || []) {
-          cmvAntPorParceiro[String(n(v(r, 0)))] = n(v(r, 1)) || 0
-        }
+        // ==============================================================
+        // 22/11/2026 — NÃO calcular CMV por CLIENTE.
+        //
+        // Medido: a pré-agregação por CODPARC gera 259.732 linhas, e
+        // EF_GET_CUSTO_MEDIO_GER por linha estoura qualquer timeout de
+        // request. A régua por REDE tem só ~6 linhas e roda rápido.
+        //
+        // No nível loja/cliente o CMV é rateado pela PARTICIPAÇÃO da loja
+        // na venda da rede — mesma técnica do custo médio. Fica marcado com
+        // `cmv_rateado: true` para a tela poder sinalizar.
+        // ==============================================================
       } catch (eCmvP) {
         falhas.cmv_distrib = String(eCmvP).slice(0, 120)
       }
@@ -1615,13 +1591,20 @@ routerAdd(
                 ).toFixed(2),
               )
             : null
-        // 22/11/2026 — CMV DA LOJA/CLIENTE na distribuição, pela régua da
-        // função EF_GET_CUSTO_MEDIO_GER (a mesma do SQL do dono).
-        const cpCmv2 = String(distrib[i].codparc)
-        const cmvLoja2 = Number(cmvPorParceiro[cpCmv2] || 0)
-        if (cmvLoja2 > 0) distrib[i].cmv_valor = cmvLoja2
-        const cmvLoja2Ant = Number(cmvAntPorParceiro[cpCmv2] || 0)
-        if (cmvLoja2Ant > 0) distrib[i].cmv_valor_anterior = cmvLoja2Ant
+        // 22/11/2026 — CMV da LOJA/CLIENTE rateado pela participação na
+        // venda da REDE (o CMV exato só existe por rede: a função
+        // EF_GET_CUSTO_MEDIO_GER por cliente gera 259.732 linhas e estoura
+        // o tempo do request). `cmv_rateado` sinaliza a origem na tela.
+        const codRedeLoja = String(distrib[i].emp)
+        const cmvRede = Number(cmvPorRede[codRedeLoja] || 0)
+        if (cmvRede > 0) {
+          const vendaRede = Number(venPorRede[codRedeLoja] || 0)
+          const vendaLoja = Number(distrib[i].realizado || distrib[i].valor || 0)
+          if (vendaRede > 0 && vendaLoja > 0) {
+            distrib[i].cmv_valor = Number(((cmvRede * vendaLoja) / vendaRede).toFixed(2))
+            distrib[i].cmv_rateado = true
+          }
+        }
         // 21/11/2026 — ITEM (a): a LOJA da distribuição também precisa de
         // % A.A. Ela tinha `anterior` mas nunca calculava `variacao_aa`,
         // então a linha saía com "—".
