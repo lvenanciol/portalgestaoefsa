@@ -3231,13 +3231,21 @@ export default function DesempenhoPage() {
                         style={{ color: totItens > 0 ? T.text : T.muted }}
                         title="Qtd de itens com quebra no canal (só o que já foi carregado)"
                       >
-                        {rCanal.itens > 0 ? n(rCanal.itens) : '—'}
+                        {Math.max(rCanal.itens, totItens) > 0
+                          ? n(Math.max(rCanal.itens, totItens))
+                          : '—'}
                       </td>
                       <td
                         className="px-1 py-1.5 text-right tabular-nums font-semibold"
                         style={{ color: T.text }}
                       >
-                        {rCanal.valor > 0 ? brl(rCanal.valor) : '—'}
+                        {/* 22/11/2026 — usa o MAIOR entre o resumo por item e o
+                            total da grade: quando /varejo/quebra não respondeu
+                            (cache antigo / rate limit), o total da grade ainda
+                            está disponível e o canal não fica em "—". */}
+                        {Math.max(rCanal.valor, totValor) > 0
+                          ? brl(Math.max(rCanal.valor, totValor))
+                          : '—'}
                       </td>
                       <td
                         className="px-1 py-1.5 text-right tabular-nums font-semibold"
