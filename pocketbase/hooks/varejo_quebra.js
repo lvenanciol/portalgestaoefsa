@@ -685,10 +685,15 @@ routerAdd(
     let composicaoDaTabela = false
     if (lojaFiltro) {
       try {
+        // 23/11/2026 — ITEM 7d: a composição voltava `fonte: null`, ou seja,
+        // caía no SQL antigo mesmo com a tabela carregada (medido: loja 7382
+        // tem 1.240 linhas em nov/26). O filtro/sort por `qvenda` é o que
+        // falha quando muitas linhas têm o campo nulo; uso `codprod_mat`
+        // (sempre preenchido, obrigatório no schema) e ordeno em memória.
         const recsComp = $app.findRecordsByFilter(
           'quebra_produto_materia',
           'periodo = ' + ano * 100 + mes + ' && codparc = ' + Number(lojaFiltro),
-          '-qvenda',
+          'codprod_mat',
           2000,
           0,
         )
