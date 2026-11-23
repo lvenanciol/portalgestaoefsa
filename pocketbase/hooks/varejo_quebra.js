@@ -205,7 +205,7 @@ routerAdd(
       (fRede || '-') + '|' + (fGrupo || '-') + '|' + (fTipoLoja || '-') + '|' + (fSupervisor || '-')
     const chaveGradeCache = !lojaFiltro
       ? // v4: régua oficial do EI/EF (MAX(DTINVENTARIO) da loja) + filtros
-        'quebra_grade_v5_' + ano + '_' + String(mes).padStart(2, '0') + '_' + assinaturaFiltro
+        'quebra_grade_v6_' + ano + '_' + String(mes).padStart(2, '0') + '_' + assinaturaFiltro
       : ''
     if (chaveGradeCache && String(q.forcar || '') !== '1') {
       try {
@@ -735,7 +735,16 @@ routerAdd(
             const qcs = Number(rv.get('qconsumo') || 0)
             const disp = qei + qrec - qef
             const qbItem = disp - qvd - qcs
-            const custo = Number(rv.get('custo_unit') || 0)
+            const custoBase = Number(rv.get('custo_unit') || 0)
+            // ==========================================================
+            // 23/11/2026 — FÓRMULA DO SQL OFICIAL DO SANKHYA:
+            //   CUSTOUNIT = CUSTO_TOTAL ÷ QTDCMV   (não ÷ recebido!)
+            //   VALORQUEBRA = QTDQUEBRA × CUSTOUNIT
+            // Meu `custo_unit` na tabela é CUSTO_TOTAL ÷ RECEBIDO, então
+            // converto: custoUnit = custoBase × recebido ÷ (EI+REC−EF).
+            // Sem isso o custo sai subestimado e o valor 3× menor.
+            // ==========================================================
+            const custo = disp > 0 && qrec > 0 ? custoBase * (qrec / disp) : custoBase
             if (qbItem > 0 && custo > 0) vlrQuebra += qbItem * custo
           }
         } catch (_eV) {
