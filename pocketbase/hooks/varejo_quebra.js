@@ -614,13 +614,28 @@ routerAdd(
       // como a expressão começa com string ('periodo = '), o `+` vira
       // CONCATENAÇÃO: 'periodo = ' + (ano*100) + mes => "periodo = 20260011".
       // Foi isso que fez a tabela devolver 0 linhas em silêncio.
-      const recsMat = $app.findRecordsByFilter(
-        'quebra_produto_materia',
-        'periodo = ' + periodoMateria,
-        '',
-        5000,
-        0,
-      )
+      // ==============================================================
+      // 23/11/2026 — TETO DE 5.000 REGISTROS (causa do mapa incompleto).
+      //
+      // MEDIDO: nov/2026 tem 18.492 linhas. Com limite 5.000 o PocketBase
+      // devolvia só as primeiras ~22 lojas, e as outras 55 caíam no SQL
+      // antigo — daí a loja 7382 mostrar qtd_quebra -279.245 kg contra
+      // 16.109 kg reais (3× errado).
+      //
+      // Agora pagino até o fim (2000 por vez), com guarda de 30 páginas.
+      // ==============================================================
+      const recsMat = []
+      for (let pgM = 0; pgM < 30; pgM++) {
+        const loteM = $app.findRecordsByFilter(
+          'quebra_produto_materia',
+          'periodo = ' + periodoMateria,
+          'id',
+          2000,
+          pgM * 2000,
+        )
+        for (const rmM of loteM) recsMat.push(rmM)
+        if (loteM.length < 2000) break
+      }
       for (const rr of recsMat) {
         const cpM = Number(rr.get('codparc'))
         if (!cpM) continue

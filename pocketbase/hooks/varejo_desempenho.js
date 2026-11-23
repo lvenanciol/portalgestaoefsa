@@ -1231,13 +1231,20 @@ routerAdd(
     // ==================================================================
     const matPorLojaDes = {}
     try {
-      const recsMatDes = $app.findRecordsByFilter(
-        'quebra_produto_materia',
-        'periodo = ' + ano * 100 + mes,
-        '',
-        5000,
-        0,
-      )
+      // 23/11/2026 — mesmo teto de 5.000 registros: nov/26 tem 18.492 linhas,
+      // então 55 das 77 lojas ficavam fora do mapa. Pagino até o fim.
+      const recsMatDes = []
+      for (let pgD = 0; pgD < 30; pgD++) {
+        const loteD = $app.findRecordsByFilter(
+          'quebra_produto_materia',
+          'periodo = ' + ano * 100 + mes,
+          'id',
+          2000,
+          pgD * 2000,
+        )
+        for (const rd of loteD) recsMatDes.push(rd)
+        if (loteD.length < 2000) break
+      }
       for (const rm of recsMatDes) {
         const cpM = Number(rm.get('codparc'))
         if (!cpM) continue
