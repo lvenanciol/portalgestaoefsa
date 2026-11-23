@@ -723,6 +723,14 @@ routerAdd(
         qtd_quebra: Number(qtdQuebra.toFixed(0)),
         qtd_venda_possivel: Number(qtdCmv.toFixed(0)),
         itens: n(v(r, 4)) || 0,
+        // ==============================================================
+        // 23/11/2026 — ITENS 7a–7d: colunas que os níveis precisam.
+        // O dono definiu: Valor Quebra = Quebra Qtd × Custo Unit, e
+        // % Quebra = Valor Quebra ÷ Receita (valor vendido).
+        // `custo_unit` vem da tabela produto-matéria (média ponderada).
+        // ==============================================================
+        custo_unit: mMat && qtdCmv > 0 ? Number((vlrQuebra / qtdCmv).toFixed(4)) : null,
+        vlr_venda: Number(venda.toFixed(2)),
         perc_quebra_venda: venda > 0 ? Number(((vlrQuebra / venda) * 100).toFixed(2)) : null,
         // ==============================================================
         // 20/11/2026 — 76 DAS 77 LOJAS DAVAM % NEGATIVO (-600%).
