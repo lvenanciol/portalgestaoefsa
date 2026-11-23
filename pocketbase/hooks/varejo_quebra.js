@@ -202,6 +202,12 @@ routerAdd(
     const fimMesNum = new Date(Date.UTC(ano, mes, 0)).getUTCDate()
     const fimMes =
       "TO_DATE('" + String(fimMesNum).padStart(2, '0') + '/' + mm + '/' + ano + "','DD/MM/YYYY')"
+    // janela do EI no SQL oficial: do MÊS ANTERIOR até o 1º dia do mês
+    // avaliado. É o "saldo final do mês anterior" pedido pelo dono.
+    const mesAnt = mes === 1 ? 12 : mes - 1
+    const anoAnt = mes === 1 ? ano - 1 : ano
+    const iniMesAA =
+      "TO_DATE('01/" + String(mesAnt).padStart(2, '0') + '/' + anoAnt + "','DD/MM/YYYY')"
 
     const edgeUrl = $secrets.get('PGE_EDGE_URL') || ''
     const edgeSecret = $secrets.get('PGE_PROXY_SECRET') || ''
@@ -241,24 +247,45 @@ routerAdd(
       return row && row[i] !== undefined ? row[i] : undefined
     }
 
-    // último inventário POR PRODUTO antes do mês (estoque inicial)
+    // ==================================================================
+    // 23/11/2026 — REGRA DO SQL OFICIAL DO SANKHYA (diretiva do dono:
+    // "siga o SQL oficial do Sankhya à risca").
+    //
+    // Diferença central, e ela muda o número:
+    //   ANTES (minha): último inventário POR PRODUTO — cada CODPROD podia
+    //                  vir de um inventário diferente da mesma loja.
+    //   AGORA (oficial): o inventário da loja é escolhido pela MAIOR DATA
+    //                  dentro da janela, e dele saem TODOS os produtos:
+    //     DTINVENTARIO = (SELECT MAX(DTINVENTARIO) FROM AD_CABINVENTARIO
+    //                     WHERE DTINVENTARIO BETWEEN ini AND fim
+    //                       AND STATUS='F' AND CODPARC = CABINV.CODPARC)
+    //
+    // Semântica: o estoque da loja é um FECHAMENTO — vale a última contagem
+    // oficial da loja, inteira. Inventário parcial de dias anteriores não
+    // compõe o saldo.
+    // ==================================================================
     const EI_SUB =
-      '(SELECT CBIN.CODPARC, IIN.CODPROD, MAX(CBIN.CODINV) AS CODINV ' +
+      '(SELECT CBIN.CODPARC, IIN.CODPROD, CBIN.CODINV ' +
       ' FROM SANKHYA.AD_CABINVENTARIO CBIN ' +
       ' JOIN SANKHYA.AD_ITEINVENTARIO IIN ON IIN.CODINV=CBIN.CODINV ' +
-      " WHERE CBIN.STATUS='F' AND CBIN.DTINVENTARIO < " +
+      " WHERE CBIN.STATUS='F' AND CBIN.DTINVENTARIO = (" +
+      ' SELECT MAX(C2.DTINVENTARIO) FROM SANKHYA.AD_CABINVENTARIO C2' +
+      " WHERE C2.STATUS='F' AND C2.DTINVENTARIO BETWEEN " +
+      iniMesAA +
+      ' AND ' +
       iniMes +
-      ' GROUP BY CBIN.CODPARC, IIN.CODPROD)'
-    // último inventário POR PRODUTO dentro do mês (estoque final)
+      ' AND C2.CODPARC = CBIN.CODPARC))'
     const EF_SUB =
-      '(SELECT CBIN.CODPARC, IIN.CODPROD, MAX(CBIN.CODINV) AS CODINV ' +
+      '(SELECT CBIN.CODPARC, IIN.CODPROD, CBIN.CODINV ' +
       ' FROM SANKHYA.AD_CABINVENTARIO CBIN ' +
       ' JOIN SANKHYA.AD_ITEINVENTARIO IIN ON IIN.CODINV=CBIN.CODINV ' +
-      " WHERE CBIN.STATUS='F' AND CBIN.DTINVENTARIO BETWEEN " +
+      " WHERE CBIN.STATUS='F' AND CBIN.DTINVENTARIO = (" +
+      ' SELECT MAX(C2.DTINVENTARIO) FROM SANKHYA.AD_CABINVENTARIO C2' +
+      " WHERE C2.STATUS='F' AND C2.DTINVENTARIO BETWEEN " +
       iniMes +
       ' AND ' +
       fimMes +
-      ' GROUP BY CBIN.CODPARC, IIN.CODPROD)'
+      ' AND C2.CODPARC = CBIN.CODPARC))'
 
     // ==================================================================
     // 22/11/2026 — ITEM 7b: MAPEAMENTO PRODUTO-MATÉRIA (raiz do problema).
