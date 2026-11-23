@@ -205,7 +205,7 @@ routerAdd(
       (fRede || '-') + '|' + (fGrupo || '-') + '|' + (fTipoLoja || '-') + '|' + (fSupervisor || '-')
     const chaveGradeCache = !lojaFiltro
       ? // v4: régua oficial do EI/EF (MAX(DTINVENTARIO) da loja) + filtros
-        'quebra_grade_v4_' + ano + '_' + String(mes).padStart(2, '0') + '_' + assinaturaFiltro
+        'quebra_grade_v5_' + ano + '_' + String(mes).padStart(2, '0') + '_' + assinaturaFiltro
       : ''
     if (chaveGradeCache && String(q.forcar || '') !== '1') {
       try {
