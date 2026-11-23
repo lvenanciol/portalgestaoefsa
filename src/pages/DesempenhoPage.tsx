@@ -2179,10 +2179,40 @@ export default function DesempenhoPage() {
       for (const l of lojasDoNivel) qtdQuebraNivel += Number(l.qtd_quebra) || 0
     }
     if (!qtdQuebraNivel) qtdQuebraNivel = null
+    // ==================================================================
+    // 23/11/2026 — ITENS 7a–7d, SEMÂNTICA DEFINIDA PELO DONO:
+    //   Quebra Qtd   = soma da quebra do nível ABAIXO (é o que já somamos)
+    //   Valor Quebra = Quebra Qtd × Custo Unit
+    //   % Quebra     = Valor Quebra ÷ RECEITA (valor vendido), não QTDCMV
+    //
+    // Custo unit do nível = média ponderada pela QUANTIDADE de quebra das
+    // lojas do nível (loja com 1.000 kg pesa mais que loja com 10 kg). Isso
+    // reproduz "Quebra Qtd × custo unit" sem distorcer a soma do valor.
+    // ==================================================================
+    let vendaNivel = 0
+    let somaCustoPonderado = 0
+    let pesoQtd = 0
+    for (const l of lojasDoNivel) {
+      vendaNivel += Number(l.faturamento ?? l.vlr_venda ?? 0) || 0
+      const cu = Number(l.custo_unit)
+      const qq = Math.abs(Number(l.qtd_quebra) || 0)
+      if (isFinite(cu) && cu > 0 && qq > 0) {
+        somaCustoPonderado += cu * qq
+        pesoQtd += qq
+      }
+    }
+    const custoUnitNivel = pesoQtd > 0 ? Number((somaCustoPonderado / pesoQtd).toFixed(4)) : null
+    // % quebra sobre a RECEITA (régua do dono), não sobre QTDCMV
+    const percSobreReceita =
+      vendaNivel > 0 && valor > 0 ? Number(((valor / vendaNivel) * 100).toFixed(2)) : null
+
     return {
       itens: algumDetalhe ? itens : null,
       valor,
+      // `perc` continua sendo o % sobre QTDCMV (usado em telas antigas);
+      // `perc_receita` é a régua oficial pedida no 7a–7d.
       perc: pctNivel,
+      perc_receita: percSobreReceita,
       algumDetalhe,
       semInventario,
       nLojas: lojasDoNivel.length,
@@ -2192,6 +2222,9 @@ export default function DesempenhoPage() {
       var_perc_aa: varPerc,
       var_valor_aa: varValor,
       qtd_quebra: qtdQuebraNivel,
+      // colunas novas (7a–7d)
+      custo_unit: custoUnitNivel,
+      vlr_venda: vendaNivel > 0 ? Number(vendaNivel.toFixed(2)) : null,
     }
   }
 
@@ -3610,9 +3643,13 @@ export default function DesempenhoPage() {
                       <td
                         className="px-1 py-1.5 text-right tabular-nums font-semibold"
                         style={{ color: T.neg }}
-                        title="% Quebra do canal = Qtd Quebra ÷ (EI + Recebido − EF) dos itens carregados"
+                        title="% Quebra do canal = Valor Quebra ÷ Receita (valor vendido) — régua oficial"
                       >
                         {(() => {
+                          // ITEM 7a5: % sobre a RECEITA (régua oficial).
+                          // `perc_receita` já é calculado em resumoNivel.
+                          if (rCanal.perc_receita !== null && rCanal.perc_receita !== undefined)
+                            return pct(rCanal.perc_receita)
                           let q = 0
                           let base = 0
                           for (const gg of grupos)
