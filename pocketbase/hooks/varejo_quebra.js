@@ -679,6 +679,20 @@ routerAdd(
 
       // 7d: quando a loja está na tabela pré-agregada, ela manda.
       const mMat = matPorLoja[codparc]
+      try {
+        if (String(codparc) === String(lojaFiltro || '')) {
+          console.log(
+            '[uni] loja ' +
+              codparc +
+              ' tem_mMat=' +
+              !!mMat +
+              ' qvenda=' +
+              (mMat ? mMat.qvenda : 'na') +
+              ' mapa_lojas=' +
+              Object.keys(matPorLoja).length,
+          )
+        }
+      } catch (_l) {}
       if (mMat && mMat.qvenda > 0) {
         // disponível = EI + Recebido − EF, já consolidado em produto-matéria
         const disponivel = mMat.qei + mMat.qrec - mMat.qef
