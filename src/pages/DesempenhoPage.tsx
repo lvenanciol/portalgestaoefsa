@@ -3785,6 +3785,27 @@ export default function DesempenhoPage() {
                               >
                                 {rB.perc === null ? '—' : pct(rB.perc)}
                               </td>
+                              {/* 23/11/2026 — ITEM 7b: Bandeira com as mesmas
+                                  colunas do canal e da Rede (a.a. e % Var
+                                  consolidados do nível). */}
+                              <td
+                                className="px-1 py-1 text-right tabular-nums"
+                                style={{ color: T.muted }}
+                                title="Quebra % do mesmo mês do ano anterior"
+                              >
+                                {rB.perc_anterior === null || rB.perc_anterior === undefined
+                                  ? '—'
+                                  : pct(rB.perc_anterior)}
+                              </td>
+                              <td
+                                className="px-1 py-1 text-right tabular-nums font-semibold"
+                                style={{ color: (rB.var_perc_aa || 0) > 0 ? T.neg : T.pos }}
+                                title="Variação do % de quebra contra o ano anterior"
+                              >
+                                {rB.var_perc_aa === null || rB.var_perc_aa === undefined
+                                  ? '—'
+                                  : (rB.var_perc_aa > 0 ? '+' : '') + pct(rB.var_perc_aa)}
+                              </td>
                             </tr>
                           </tbody>
                         </table>
