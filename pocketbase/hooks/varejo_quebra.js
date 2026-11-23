@@ -701,6 +701,18 @@ routerAdd(
           2000,
           0,
         )
+        try {
+          console.log(
+            '[7d] tabela loja ' +
+              lojaFiltro +
+              ' periodo ' +
+              ano * 100 +
+              mes +
+              ' -> ' +
+              recsComp.length +
+              ' linhas',
+          )
+        } catch (_l) {}
         if (recsComp.length) {
           composicaoDaTabela = true
           for (const rc of recsComp) {
