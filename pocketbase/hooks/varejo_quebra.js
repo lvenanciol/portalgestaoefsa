@@ -729,7 +729,13 @@ routerAdd(
         // % Quebra = Valor Quebra ÷ Receita (valor vendido).
         // `custo_unit` vem da tabela produto-matéria (média ponderada).
         // ==============================================================
-        custo_unit: mMat && qtdCmv > 0 ? Number((vlrQuebra / qtdCmv).toFixed(4)) : null,
+        // custo unitário = Valor Quebra ÷ Qtd Quebra (relação direta da
+        // fórmula do dono: Valor Quebra = Qtd Quebra × Custo Unit).
+        // Evita depender de `mMat`, que nem toda loja tem.
+        custo_unit:
+          qtdQuebra !== 0 && vlrQuebra > 0
+            ? Number((vlrQuebra / Math.abs(qtdQuebra)).toFixed(4))
+            : null,
         vlr_venda: Number(venda.toFixed(2)),
         perc_quebra_venda: venda > 0 ? Number(((vlrQuebra / venda) * 100).toFixed(2)) : null,
         // ==============================================================
