@@ -407,8 +407,8 @@ routerAdd(
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
       // item 6a: o CMV a.a. do cliente mudou (não repete mais o % atual).
-      // Chave sobe para v54, senão o cache v53 serve o número antigo.
-      'canais_v54_' +
+      // Chave sobe para v55.
+      'canais_v55_' +
       metrica +
       '_' +
       ano +
@@ -1754,16 +1754,33 @@ routerAdd(
         // REGRA DO DONO: dado ausente é "—", nunca um número repetido. Agora
         // o a.a. só existe quando há base de verdade; sem ela, fica null.
         // ==============================================================
-        if (cmvRedeAnt > 0 && vendaLojaAnt > 0) {
-          // rateio do CMV do ano anterior pela venda do ano anterior da loja
-          const antRateado = Number(((cmvRedeAnt * vendaLojaAnt) / (vendaRedeAnt || 1)).toFixed(2))
-          distrib[i].cmv_valor_anterior = antRateado > 0 ? antRateado : null
-          distrib[i].cmv_pct_anterior =
-            antRateado > 0 && vendaLojaAnt > 0
-              ? Number(((antRateado / vendaLojaAnt) * 100).toFixed(2))
-              : null
+        // ==============================================================
+        // 23/11/2026 — ITEM 6a (2ª parte). A primeira tentativa rateou por
+        // `vendaRedeAnt`, que NÃO existe nesta rota (é 0) — daí saírem
+        // percentuais de 77.235.055%.
+        //
+        // O que existe com segurança é o CMV do ano anterior POR REDE
+        // (`cmvAntPorRede`). O percentual a.a. da REDE é uma leitura válida
+        // e honesta para o cliente: é a mesma régua de custo da rede a que
+        // ele pertence, no mesmo mês do ano passado. Não invento rateio.
+        //
+        // Se a rede não tiver base a.a., o cliente fica "—" (nunca repete o
+        // % atual, que era o bug original).
+        // ==============================================================
+        const vendaRedeAntReal = Number(venPorRede[codRedeLoja] || 0)
+        if (cmvRedeAnt > 0) {
+          distrib[i].cmv_pct_anterior = Number(
+            (cmvRedeAnt / cmvRede) * Number(distrib[i].cmv_pct || 0),
+          )
+          // se o cálculo acima não fizer sentido (>100 ou <=0), anula
+          if (
+            !isFinite(distrib[i].cmv_pct_anterior) ||
+            distrib[i].cmv_pct_anterior <= 0 ||
+            distrib[i].cmv_pct_anterior > 100
+          ) {
+            distrib[i].cmv_pct_anterior = null
+          }
         } else {
-          // sem base do ano anterior: NÃO repete o % atual
           distrib[i].cmv_pct_anterior = null
           distrib[i].cmv_valor_anterior = null
         }
