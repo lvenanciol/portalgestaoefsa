@@ -408,7 +408,7 @@ routerAdd(
       // código que muda o payload.
       // item 6a: o CMV a.a. do cliente mudou (não repete mais o % atual).
       // Chave sobe para v55.
-      'canais_v57_' +
+      'canais_v58_' +
       metrica +
       '_' +
       ano +
@@ -1778,11 +1778,22 @@ routerAdd(
         // dois mapas montados no MESMO bloco do `cmvPorRede`. Guardas de
         // tipo evitam qualquer NaN/divisão por zero virar HTTP 400.
         // ==============================================================
-        const vendaRedeAntReal = Number(
-          (typeof venAntPorRede !== 'undefined' ? venAntPorRede[codRedeLoja] : 0) || 0,
+        // Banco confirma 6 redes com custo a.a. (4,6,7,8,9,18). `codRedeLoja`
+        // vem de `distrib[i].emp`, que é o CÓDIGO da rede — se ele chegar como
+        // "4.0" (numérico serializado) o mapa não casa. Normalizo para inteiro.
+        const chaveRede = (() => {
+          const bruto = String(codRedeLoja || '').trim()
+          const numero = Number(bruto)
+          return isFinite(numero) && numero > 0 ? String(Math.trunc(numero)) : bruto
+        })()
+        const cmvAntRede = Number(
+          (typeof cmvAntPorRede !== 'undefined' && cmvAntPorRede[chaveRede]) || 0,
         )
-        if (cmvRedeAnt > 0 && vendaRedeAntReal > 0) {
-          const pctRedeAnt = Number(((cmvRedeAnt / vendaRedeAntReal) * 100).toFixed(2))
+        const vendaRedeAntReal = Number(
+          (typeof venAntPorRede !== 'undefined' && venAntPorRede[chaveRede]) || 0,
+        )
+        if (cmvAntRede > 0 && vendaRedeAntReal > 0) {
+          const pctRedeAnt = Number(((cmvAntRede / vendaRedeAntReal) * 100).toFixed(2))
           distrib[i].cmv_pct_anterior =
             isFinite(pctRedeAnt) && pctRedeAnt > 0 && pctRedeAnt <= 100 ? pctRedeAnt : null
         } else {
