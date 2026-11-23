@@ -533,9 +533,14 @@ routerAdd(
     // ==================================================================
     const matPorLoja = {}
     try {
+      // ATENÇÃO: `ano * 100 + mes` SEM parênteses é avaliado em duas etapas e,
+      // como a expressão começa com string ('periodo = '), o `+` vira
+      // CONCATENAÇÃO: 'periodo = ' + (ano*100) + mes => "periodo = 20260011".
+      // Foi isso que fez a tabela devolver 0 linhas em silêncio.
+      const periodoMateria = ano * 100 + mes
       const recsMat = $app.findRecordsByFilter(
         'quebra_produto_materia',
-        'periodo = ' + ano * 100 + mes,
+        'periodo = ' + periodoMateria,
         '',
         5000,
         0,
@@ -590,7 +595,7 @@ routerAdd(
         try {
           const recsV = $app.findRecordsByFilter(
             'quebra_produto_materia',
-            'periodo = ' + ano * 100 + mes + ' && codparc = ' + codparc,
+            'periodo = ' + periodoMateria + ' && codparc = ' + codparc,
             '',
             2000,
             0,
@@ -696,7 +701,7 @@ routerAdd(
         // (sempre preenchido, obrigatório no schema) e ordeno em memória.
         const recsComp = $app.findRecordsByFilter(
           'quebra_produto_materia',
-          'periodo = ' + ano * 100 + mes + ' && codparc = ' + Number(lojaFiltro),
+          'periodo = ' + periodoMateria + ' && codparc = ' + Number(lojaFiltro),
           'codprod_mat',
           2000,
           0,
