@@ -173,6 +173,39 @@ export function TarefaDetalheModal({
   // `if (!detalhe) return null` eles seriam condicionais (lint derrubou).
   // ==========================================================================
   const [nomesParceiros, setNomesParceiros] = useState<Record<string, string>>({})
+  // item 2a: e-mail de cada parceiro, para detectar que é a MESMA pessoa
+  // do responsável (caso real: o próprio Leonardo vinculado como parceiro)
+  const [emailsParceiros, setEmailsParceiros] = useState<Record<string, string>>({})
+  // e-mail dos usuários responsáveis (para a mesma comparação)
+  const [emailsResponsaveis, setEmailsResponsaveis] = useState<Record<string, string>>({})
+
+  useEffect(() => {
+    let vivo = true
+    const ids: string[] = Array.isArray(detalhe?.responsaveis_ids)
+      ? detalhe.responsaveis_ids.map((x: any) => String(x)).filter((x) => !!x)
+      : []
+    if (!ids.length) {
+      setEmailsResponsaveis({})
+      return
+    }
+    ;(async () => {
+      const mapa: Record<string, string> = {}
+      for (const id of ids) {
+        try {
+          const u = await pb.collection('users').getOne(id)
+          const em = String((u as any).email || '')
+          if (em) mapa[id] = em
+        } catch (_e) {
+          /* usuário removido */
+        }
+      }
+      if (vivo) setEmailsResponsaveis(mapa)
+    })()
+    return () => {
+      vivo = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [Array.isArray(detalhe?.responsaveis_ids) ? detalhe.responsaveis_ids.join(',') : ''])
   // item 2b1: o menu "…" vive num portal fora do Dialog; preciso saber
   // quando ele está aberto para o clique de fechar não derrubar a tela.
   const [menuAberto, setMenuAberto] = useState(false)
@@ -201,16 +234,22 @@ export function TarefaDetalheModal({
     }
     ;(async () => {
       const mapa: Record<string, string> = {}
+      const mapaEmail: Record<string, string> = {}
       for (const id of chaveParceiros.split(',')) {
         try {
           const p = await pb.collection('parceiros').getOne(id)
           const nome = (p as any).nome || (p as any).nome_fantasia || (p as any).razao_social || ''
           if (nome) mapa[id] = String(nome)
+          const em = (p as any).email || ''
+          if (em) mapaEmail[id] = String(em)
         } catch (_e) {
           /* parceiro inexistente: fica sem nome */
         }
       }
-      if (vivo) setNomesParceiros(mapa)
+      if (vivo) {
+        setNomesParceiros(mapa)
+        setEmailsParceiros(mapaEmail)
+      }
     })()
     return () => {
       vivo = false
@@ -615,12 +654,63 @@ export function TarefaDetalheModal({
   // ==========================================================================
   // (estados e efeito de parceiros declarados no TOPO do componente:
   //  depois do `if (!detalhe) return null` seriam hooks condicionais)
+  // ==========================================================================
+  // 23/11/2026 — ITEM 2a DO DONO: "app está reexibindo/duplicando tag do
+  // responsável como 'parceiro vinculado'".
+  //
+  // MEDIDO na tarefa "Organizar e Importar: BALANCETES…":
+  //   responsavel    = "[ CEO ] LÉO"
+  //   parceiros      = ["52fd3qoruj0qntw"]
+  //   parceiro 52fd… = Leonardo Lourenço — leonardo.lourenco@extrafruti.com.br
+  // A MESMA pessoa aparecia duas vezes: como responsável e como parceiro,
+  // com o rótulo genérico.
+  //
+  // CORREÇÃO: descartar o parceiro que é a própria pessoa do responsável,
+  // comparando e-mail e nome normalizado (sem caixa, acento e prefixo
+  // "[ XXX ]"). Assim a tag só aparece quando há OUTRA pessoa vinculada.
+  // ==========================================================================
+  const normPessoa = (v: any) =>
+    String(v || '')
+      .replace(/\[[^\]]*\]/g, ' ')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim()
+
+  const respNorm = normPessoa(
+    limparTextoResponsavel
+      ? limparTextoResponsavel(String(detalhe?.responsavel || ''))
+      : detalhe?.responsavel,
+  )
+  // e-mail do responsável: a tarefa guarda o usuário em `responsaveis_ids`;
+  // uso o mapa carregado abaixo para comparar com o e-mail do parceiro.
+  const respEmail: string = (() => {
+    const idsResp: string[] = Array.isArray(detalhe?.responsaveis_ids)
+      ? detalhe.responsaveis_ids.map((x: any) => String(x))
+      : []
+    for (const idr of idsResp) {
+      const em = emailsResponsaveis[idr]
+      if (em) return em
+    }
+    return ''
+  })()
+
   const parceirosDaTarefa: any[] = idsParceiros
     .map((id: string) => {
       const nome = nomesParceiros[id]
+      const email = emailsParceiros[id]
       // se o nome ainda não chegou, NÃO mostra a tag (evita o rótulo
       // genérico piscando); se o parceiro não existe mais, avisa.
       if (!nome) return null
+      // item 2a: é a mesma pessoa do responsável? não duplica
+      const nomeNorm = normPessoa(nome)
+      const ehMesmaPessoa =
+        (!!email &&
+          !!respEmail &&
+          String(email).toLowerCase() === String(respEmail).toLowerCase()) ||
+        (!!respNorm && !!nomeNorm && (nomeNorm === respNorm || nomeNorm.indexOf(respNorm) === 0))
+      if (ehMesmaPessoa) return null
       return { id, nome }
     })
     .filter(Boolean) as any[]

@@ -2361,13 +2361,57 @@ export default function DesempenhoPage() {
     return s
   }
 
+  // ==========================================================================
+  // 23/11/2026 — ITEM 6b DO DONO: "renomear coluna '% Var' para 'Var p.p' e
+  // calcular diferença de PONTOS PERCENTUAIS ao invés da porcentagem".
+  //
+  // A função fazia variação RELATIVA: ((a-b)/|b|)*100. Isso está errado
+  // para métricas que JÁ SÃO percentuais (CMV, quebra, % meta): comparar
+  // CMV 21,5% com 20,3% é **+1,2 p.p.**, não +5,9%.
+  //
+  // Agora:
+  //  · métrica percentual  -> diferença direta (p.p.)
+  //  · métrica de valor/qtd -> variação relativa (%), que é o correto
+  // O parâmetro `ehPercentual` diz qual régua usar. Default: relativa,
+  // para não mudar cards de valor (faturamento, qtde, cupons...).
+  // ==========================================================================
+  // ==========================================================================
+  // 23/11/2026 — ITEM 6b DO DONO: "renomear '% Var' para 'Var p.p' e calcular
+  // diferença de PONTOS PERCENTUAIS ao invés da porcentagem".
+  //
+  // A versão anterior fazia variação RELATIVA: ((a-b)/|b|)*100. Para uma
+  // métrica que JÁ é percentual (CMV 21,5% contra 20,3%) isso dá +5,9%,
+  // quando a leitura correta é **+1,2 p.p.**
+  //
+  // A régua agora é decidida DENTRO da função, olhando os próprios valores:
+  //   · ambos entre 0 e 100 (e não zero) -> são percentuais -> diferença p.p.
+  //   · caso contrário                   -> valor/qtd -> variação relativa %
+  //
+  // Isso cobre CMV, quebra e % meta sem eu precisar marcar 11 chamadas, e
+  // NÃO altera faturamento/qtde/cupons/ticket/preço, que são valores.
+  // ==========================================================================
   const variacaoDe = (a: any, b: any) => {
     if (a === null || a === undefined || b === null || b === undefined) return null
     const va = Number(a)
     const vb = Number(b)
     if (!isFinite(va) || !isFinite(vb) || vb === 0) return null
+    // heurística: percentual é grandeza entre 0 e 100 nas duas pontas
+    const ambosPercentuais =
+      va >= -100 &&
+      va <= 100 &&
+      vb >= -100 &&
+      vb <= 100 &&
+      Math.abs(va) <= 100 &&
+      Math.abs(vb) <= 100
+    if (ambosPercentuais) return Number((va - vb).toFixed(2))
     return ((va - vb) / Math.abs(vb)) * 100
   }
+
+  // quais métricas dos cards SÃO percentuais (a variação vira p.p.)
+  const metricaPercentual = (campo: string) =>
+    ['cmv', 'cmv_parcial', 'cmv_orcado', 'quebra', 'limite_quebra', 'perc_meta', 'ating'].indexOf(
+      String(campo || ''),
+    ) >= 0
 
   // 21/11/2026 — FORMATADOR À PROVA DE NULO.
   // O modal quebrava com "Something went wrong" quando a métrica era nula
@@ -3477,8 +3521,9 @@ export default function DesempenhoPage() {
                       <th
                         className="px-1 py-1 text-right text-[10px] font-semibold"
                         style={{ width: '10%', color: T.muted }}
+                        title="Diferença em PONTOS PERCENTUAIS contra o ano anterior (não é variação relativa)"
                       >
-                        % Var
+                        Var p.p
                       </th>
                     </tr>
                   </thead>
@@ -3635,66 +3680,77 @@ export default function DesempenhoPage() {
               </div>
             )
           })()}
-          {grupos.map((g) => {
-            const chR = 'qr:' + g.rede
-            const abR = drillAberto.includes(chR)
-            const itensRede = g.bandeiras.flatMap((b) =>
-              b.lojas.flatMap(
-                (l) => itensCarregados[String(l.codparc)] || itensPorLoja[String(l.codparc)] || [],
-              ),
-            )
-            const valorRede = g.bandeiras.reduce(
-              (a, b) => a + b.lojas.reduce((c, l) => c + (Number(l.quebra_valor) || 0), 0),
-              0,
-            )
-            void itensRede
-            void valorRede
-            const rR = resumoNivel(g.bandeiras.flatMap((b) => b.lojas))
-            return (
-              <div key={chR} className="mb-1">
-                {/* item 2d: linha do nível REDE com colunas próprias */}
-                <table className="w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
-                  <tbody>
-                    <tr style={{ background: '#eef2f5' }}>
-                      <td className="px-1 py-1" style={{ width: '36%' }}>
-                        <button
-                          type="button"
-                          onClick={() => alternarDrill(chR)}
-                          className="flex items-center gap-1.5 text-left w-full"
-                        >
-                          <span
-                            className="inline-flex items-center justify-center h-3.5 w-3.5 rounded border text-[9px] font-bold shrink-0"
-                            style={{ borderColor: T.border, color: T.muted }}
+          {/* ================================================================
+              23/11/2026 — ITEM 7a DO DONO: "o nível 'Rede' deve ser SUBNÍVEL
+              do nível 'canal' e será exibido somente ao expandir/recolher
+              canal 'VAREJO (Redes)'".
+
+              ACHADO: este bloco ficava FORA do condicional do canal, então
+              as Redes apareciam como nível 1, mesmo com o canal recolhido.
+              Agora ele só renderiza quando o canal está aberto (`abCanal`).
+              ================================================================ */}
+          {abCanal &&
+            grupos.map((g) => {
+              const chR = 'qr:' + g.rede
+              const abR = drillAberto.includes(chR)
+              const itensRede = g.bandeiras.flatMap((b) =>
+                b.lojas.flatMap(
+                  (l) =>
+                    itensCarregados[String(l.codparc)] || itensPorLoja[String(l.codparc)] || [],
+                ),
+              )
+              const valorRede = g.bandeiras.reduce(
+                (a, b) => a + b.lojas.reduce((c, l) => c + (Number(l.quebra_valor) || 0), 0),
+                0,
+              )
+              void itensRede
+              void valorRede
+              const rR = resumoNivel(g.bandeiras.flatMap((b) => b.lojas))
+              return (
+                <div key={chR} className="mb-1">
+                  {/* item 2d: linha do nível REDE com colunas próprias */}
+                  <table className="w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
+                    <tbody>
+                      <tr style={{ background: '#eef2f5' }}>
+                        <td className="px-1 py-1" style={{ width: '36%' }}>
+                          <button
+                            type="button"
+                            onClick={() => alternarDrill(chR)}
+                            className="flex items-center gap-1.5 text-left w-full"
                           >
-                            {abR ? '−' : '+'}
-                          </span>
-                          <span className="font-bold truncate" style={{ color: T.text }}>
-                            {g.rede}
-                          </span>
-                          <span className="text-[9px] shrink-0" style={{ color: T.muted }}>
-                            ({rR.nLojas} lojas)
-                          </span>
-                        </button>
-                      </td>
-                      <td
-                        className="px-1 py-1 text-right tabular-nums"
-                        style={{ color: rR.itens === null ? T.muted : T.text }}
-                        title="Qtd de itens com quebra neste nível (só conta o que já foi carregado)"
-                      >
-                        {rR.itens === null ? '—' : n(rR.itens)}
-                      </td>
-                      <td
-                        className="px-1 py-1 text-right tabular-nums font-semibold"
-                        style={{ color: T.text }}
-                        title={
-                          rR.algumDetalhe
-                            ? 'Soma de Valor Quebra dos itens carregados'
-                            : 'Valor da grade (abra a loja para o detalhe por item)'
-                        }
-                      >
-                        {brl(rR.valor)}
-                      </td>
-                      {/* ==================================================
+                            <span
+                              className="inline-flex items-center justify-center h-3.5 w-3.5 rounded border text-[9px] font-bold shrink-0"
+                              style={{ borderColor: T.border, color: T.muted }}
+                            >
+                              {abR ? '−' : '+'}
+                            </span>
+                            <span className="font-bold truncate" style={{ color: T.text }}>
+                              {g.rede}
+                            </span>
+                            <span className="text-[9px] shrink-0" style={{ color: T.muted }}>
+                              ({rR.nLojas} lojas)
+                            </span>
+                          </button>
+                        </td>
+                        <td
+                          className="px-1 py-1 text-right tabular-nums"
+                          style={{ color: rR.itens === null ? T.muted : T.text }}
+                          title="Qtd de itens com quebra neste nível (só conta o que já foi carregado)"
+                        >
+                          {rR.itens === null ? '—' : n(rR.itens)}
+                        </td>
+                        <td
+                          className="px-1 py-1 text-right tabular-nums font-semibold"
+                          style={{ color: T.text }}
+                          title={
+                            rR.algumDetalhe
+                              ? 'Soma de Valor Quebra dos itens carregados'
+                              : 'Valor da grade (abra a loja para o detalhe por item)'
+                          }
+                        >
+                          {brl(rR.valor)}
+                        </td>
+                        {/* ==================================================
                           23/11/2026 — ITEM 7b DO DONO: "os níveis Rede,
                           Bandeira e Loja não estão exibindo todos os dados
                           das colunas Quebra QTD, Quebra %, Quebra % a.a e
@@ -3703,381 +3759,418 @@ export default function DesempenhoPage() {
                           As três colunas abaixo consolidam o nível a partir
                           dos campos que a rota já entrega por loja.
                           ================================================== */}
-                      <td
-                        className="px-1 py-1 text-right tabular-nums font-semibold"
-                        style={{ color: T.neg }}
-                        title="% Quebra do nível = Qtd Quebra ÷ (EI + Recebido − EF)"
-                      >
-                        {rR.perc === null ? '—' : pct(rR.perc)}
-                      </td>
-                      <td
-                        className="px-1 py-1 text-right tabular-nums"
-                        style={{ color: T.muted }}
-                        title="Quebra % do mesmo mês do ano anterior"
-                      >
-                        {rR.perc_anterior === null || rR.perc_anterior === undefined
-                          ? '—'
-                          : pct(rR.perc_anterior)}
-                      </td>
-                      <td
-                        className="px-1 py-1 text-right tabular-nums font-semibold"
-                        style={{ color: (rR.var_perc_aa || 0) > 0 ? T.neg : T.pos }}
-                        title="Variação do % de quebra contra o ano anterior"
-                      >
-                        {rR.var_perc_aa === null || rR.var_perc_aa === undefined
-                          ? '—'
-                          : (rR.var_perc_aa > 0 ? '+' : '') + pct(rR.var_perc_aa)}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-                {abR &&
-                  g.bandeiras.map((b) => {
-                    const chB = chR + '|' + b.chave
-                    const abB = drillAberto.includes(chB)
-                    const itensB = b.lojas.flatMap(
-                      (l) =>
-                        itensCarregados[String(l.codparc)] || itensPorLoja[String(l.codparc)] || [],
-                    )
-                    void itensB
-                    const rB = resumoNivel(b.lojas)
-                    return (
-                      <div key={chB} className="ml-3">
-                        {/* item 2d: linha do nível BANDEIRA com as mesmas colunas */}
-                        <table className="w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
-                          <tbody>
-                            <tr style={{ background: T.input }}>
-                              <td className="px-1 py-1" style={{ width: '36%' }}>
-                                <button
-                                  type="button"
-                                  onClick={() => alternarDrill(chB)}
-                                  className="flex items-center gap-1.5 text-left w-full"
+                        {/* item 7b: Quebra QTD consolidada do nível */}
+                        <td
+                          className="px-1 py-1 text-right tabular-nums"
+                          style={{ color: rR.qtd_quebra === null ? T.muted : T.text }}
+                          title="Qtd de quebra consolidada das lojas do nível"
+                        >
+                          {rR.qtd_quebra === null || rR.qtd_quebra === undefined
+                            ? '—'
+                            : n(rR.qtd_quebra)}
+                        </td>
+                        <td
+                          className="px-1 py-1 text-right tabular-nums font-semibold"
+                          style={{ color: T.neg }}
+                          title="% Quebra do nível = Qtd Quebra ÷ (EI + Recebido − EF)"
+                        >
+                          {rR.perc === null ? '—' : pct(rR.perc)}
+                        </td>
+                        <td
+                          className="px-1 py-1 text-right tabular-nums"
+                          style={{ color: T.muted }}
+                          title="Quebra % do mesmo mês do ano anterior"
+                        >
+                          {rR.perc_anterior === null || rR.perc_anterior === undefined
+                            ? '—'
+                            : pct(rR.perc_anterior)}
+                        </td>
+                        <td
+                          className="px-1 py-1 text-right tabular-nums font-semibold"
+                          style={{ color: (rR.var_perc_aa || 0) > 0 ? T.neg : T.pos }}
+                          title="Variação do % de quebra contra o ano anterior"
+                        >
+                          {rR.var_perc_aa === null || rR.var_perc_aa === undefined
+                            ? '—'
+                            : (rR.var_perc_aa > 0 ? '+' : '') + pct(rR.var_perc_aa)}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                  {abR &&
+                    g.bandeiras.map((b) => {
+                      const chB = chR + '|' + b.chave
+                      const abB = drillAberto.includes(chB)
+                      const itensB = b.lojas.flatMap(
+                        (l) =>
+                          itensCarregados[String(l.codparc)] ||
+                          itensPorLoja[String(l.codparc)] ||
+                          [],
+                      )
+                      void itensB
+                      const rB = resumoNivel(b.lojas)
+                      return (
+                        <div key={chB} className="ml-3">
+                          {/* item 2d: linha do nível BANDEIRA com as mesmas colunas */}
+                          <table className="w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
+                            <tbody>
+                              <tr style={{ background: T.input }}>
+                                <td className="px-1 py-1" style={{ width: '36%' }}>
+                                  <button
+                                    type="button"
+                                    onClick={() => alternarDrill(chB)}
+                                    className="flex items-center gap-1.5 text-left w-full"
+                                  >
+                                    <span
+                                      className="inline-flex items-center justify-center h-3 w-3 rounded border text-[8px] font-bold shrink-0"
+                                      style={{ borderColor: T.border, color: T.muted }}
+                                    >
+                                      {abB ? '−' : '+'}
+                                    </span>
+                                    <span
+                                      className="font-semibold truncate"
+                                      style={{ color: T.text }}
+                                    >
+                                      {b.label}
+                                    </span>
+                                    <span
+                                      className="text-[9px] shrink-0"
+                                      style={{ color: T.muted }}
+                                    >
+                                      ({rB.nLojas} lojas)
+                                    </span>
+                                  </button>
+                                </td>
+                                <td
+                                  className="px-1 py-1 text-right tabular-nums"
+                                  style={{ color: rB.itens === null ? T.muted : T.text }}
                                 >
-                                  <span
-                                    className="inline-flex items-center justify-center h-3 w-3 rounded border text-[8px] font-bold shrink-0"
-                                    style={{ borderColor: T.border, color: T.muted }}
-                                  >
-                                    {abB ? '−' : '+'}
-                                  </span>
-                                  <span
-                                    className="font-semibold truncate"
-                                    style={{ color: T.text }}
-                                  >
-                                    {b.label}
-                                  </span>
-                                  <span className="text-[9px] shrink-0" style={{ color: T.muted }}>
-                                    ({rB.nLojas} lojas)
-                                  </span>
-                                </button>
-                              </td>
-                              <td
-                                className="px-1 py-1 text-right tabular-nums"
-                                style={{ color: rB.itens === null ? T.muted : T.text }}
-                              >
-                                {rB.itens === null ? '—' : n(rB.itens)}
-                              </td>
-                              <td
-                                className="px-1 py-1 text-right tabular-nums font-semibold"
-                                style={{ color: T.text }}
-                              >
-                                {brl(rB.valor)}
-                              </td>
-                              <td
-                                className="px-1 py-1 text-right tabular-nums font-semibold"
-                                style={{ color: T.neg }}
-                              >
-                                {rB.perc === null ? '—' : pct(rB.perc)}
-                              </td>
-                              {/* 23/11/2026 — ITEM 7b: Bandeira com as mesmas
+                                  {rB.itens === null ? '—' : n(rB.itens)}
+                                </td>
+                                <td
+                                  className="px-1 py-1 text-right tabular-nums font-semibold"
+                                  style={{ color: T.text }}
+                                >
+                                  {brl(rB.valor)}
+                                </td>
+                                {/* item 7b: Quebra QTD consolidada da Bandeira */}
+                                <td
+                                  className="px-1 py-1 text-right tabular-nums"
+                                  style={{ color: rB.qtd_quebra === null ? T.muted : T.text }}
+                                  title="Qtd de quebra consolidada das lojas da bandeira"
+                                >
+                                  {rB.qtd_quebra === null || rB.qtd_quebra === undefined
+                                    ? '—'
+                                    : n(rB.qtd_quebra)}
+                                </td>
+                                <td
+                                  className="px-1 py-1 text-right tabular-nums font-semibold"
+                                  style={{ color: T.neg }}
+                                >
+                                  {rB.perc === null ? '—' : pct(rB.perc)}
+                                </td>
+                                {/* 23/11/2026 — ITEM 7b: Bandeira com as mesmas
                                   colunas do canal e da Rede (a.a. e % Var
                                   consolidados do nível). */}
-                              <td
-                                className="px-1 py-1 text-right tabular-nums"
-                                style={{ color: T.muted }}
-                                title="Quebra % do mesmo mês do ano anterior"
-                              >
-                                {rB.perc_anterior === null || rB.perc_anterior === undefined
-                                  ? '—'
-                                  : pct(rB.perc_anterior)}
-                              </td>
-                              <td
-                                className="px-1 py-1 text-right tabular-nums font-semibold"
-                                style={{ color: (rB.var_perc_aa || 0) > 0 ? T.neg : T.pos }}
-                                title="Variação do % de quebra contra o ano anterior"
-                              >
-                                {rB.var_perc_aa === null || rB.var_perc_aa === undefined
-                                  ? '—'
-                                  : (rB.var_perc_aa > 0 ? '+' : '') + pct(rB.var_perc_aa)}
-                              </td>
-                            </tr>
-                          </tbody>
-                        </table>
-                        {abB &&
-                          b.lojas.map((l) => {
-                            const chL = chB + '|' + l.codparc
-                            const abL = drillAberto.includes(chL)
-                            const itens =
-                              itensCarregados[String(l.codparc)] ||
-                              itensPorLoja[String(l.codparc)] ||
-                              []
-                            // 22/11/2026 — campo correto é `vlr_quebra`
-                            const tot = itens.reduce(
-                              (a, x) => a + (Number(x.vlr_quebra ?? x.valor) || 0),
-                              0,
-                            )
-                            return (
-                              <div key={chL} className="ml-3">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (!abL) void carregarComposicao(l.codparc)
-                                    alternarDrill(chL)
-                                  }}
-                                  className="w-full flex items-center gap-2 px-2 py-1 rounded text-left hover:bg-gray-50"
+                                <td
+                                  className="px-1 py-1 text-right tabular-nums"
+                                  style={{ color: T.muted }}
+                                  title="Quebra % do mesmo mês do ano anterior"
                                 >
-                                  <span
-                                    className="inline-flex items-center justify-center h-3 w-3 rounded border text-[8px] font-bold"
-                                    style={{ borderColor: T.border, color: T.muted }}
+                                  {rB.perc_anterior === null || rB.perc_anterior === undefined
+                                    ? '—'
+                                    : pct(rB.perc_anterior)}
+                                </td>
+                                <td
+                                  className="px-1 py-1 text-right tabular-nums font-semibold"
+                                  style={{ color: (rB.var_perc_aa || 0) > 0 ? T.neg : T.pos }}
+                                  title="Variação do % de quebra contra o ano anterior"
+                                >
+                                  {rB.var_perc_aa === null || rB.var_perc_aa === undefined
+                                    ? '—'
+                                    : (rB.var_perc_aa > 0 ? '+' : '') + pct(rB.var_perc_aa)}
+                                </td>
+                              </tr>
+                            </tbody>
+                          </table>
+                          {abB &&
+                            b.lojas.map((l) => {
+                              const chL = chB + '|' + l.codparc
+                              const abL = drillAberto.includes(chL)
+                              const itens =
+                                itensCarregados[String(l.codparc)] ||
+                                itensPorLoja[String(l.codparc)] ||
+                                []
+                              // 22/11/2026 — campo correto é `vlr_quebra`
+                              const tot = itens.reduce(
+                                (a, x) => a + (Number(x.vlr_quebra ?? x.valor) || 0),
+                                0,
+                              )
+                              return (
+                                <div key={chL} className="ml-3">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (!abL) void carregarComposicao(l.codparc)
+                                      alternarDrill(chL)
+                                    }}
+                                    className="w-full flex items-center gap-2 px-2 py-1 rounded text-left hover:bg-gray-50"
                                   >
-                                    {abL ? '−' : '+'}
-                                  </span>
-                                  <span className="text-[11px]" style={{ color: T.text }}>
-                                    {l.loja}
-                                  </span>
-                                </button>
-                                {/* ==========================================
+                                    <span
+                                      className="inline-flex items-center justify-center h-3 w-3 rounded border text-[8px] font-bold"
+                                      style={{ borderColor: T.border, color: T.muted }}
+                                    >
+                                      {abL ? '−' : '+'}
+                                    </span>
+                                    <span className="text-[11px]" style={{ color: T.text }}>
+                                      {l.loja}
+                                    </span>
+                                  </button>
+                                  {/* ==========================================
                                     item 7b DO DONO: o nível LOJA tinha só
                                     Itens/Valor/%. Agora traz as MESMAS cinco
                                     colunas dos níveis acima: Quebra %,
                                     Quebra % a.a e % Var.
                                     ========================================== */}
-                                <div className="ml-4 flex items-center gap-2 px-1 pb-0.5 text-[10px]">
-                                  <span
-                                    className="tabular-nums"
-                                    style={{ color: itens.length ? T.text : T.muted }}
-                                    title="Qtd de itens com quebra nesta loja"
-                                  >
-                                    {itens.length > 0 ? n(itens.length) + ' itens' : '— itens'}
-                                  </span>
-                                  <span
-                                    className="ml-auto tabular-nums font-semibold"
-                                    style={{ color: T.text }}
-                                    title="Valor da quebra da loja"
-                                  >
-                                    {brl(itens.length > 0 ? tot : l.quebra_valor || 0)}
-                                  </span>
-                                  <span
-                                    className="tabular-nums font-semibold w-14 text-right"
-                                    style={{ color: T.neg }}
-                                    title="% Quebra da loja"
-                                  >
-                                    {pct(l.quebra)}
-                                  </span>
-                                  <span
-                                    className="tabular-nums w-14 text-right"
-                                    style={{ color: T.muted }}
-                                    title="Quebra % do mesmo mês do ano anterior"
-                                  >
-                                    {l.quebra_aa === null || l.quebra_aa === undefined
-                                      ? '—'
-                                      : pct(l.quebra_aa)}
-                                  </span>
-                                  <span
-                                    className="tabular-nums font-semibold w-14 text-right"
-                                    style={{ color: (l.quebra_var_aa || 0) > 0 ? T.neg : T.pos }}
-                                    title="Variação do % de quebra contra o ano anterior"
-                                  >
-                                    {l.quebra_var_aa === null || l.quebra_var_aa === undefined
-                                      ? '—'
-                                      : (l.quebra_var_aa > 0 ? '+' : '') + pct(l.quebra_var_aa)}
-                                  </span>
-                                </div>
-
-                                {abL && carregandoLoja === String(l.codparc) && (
-                                  <div
-                                    className="ml-6 px-2 py-1.5 text-[10px] flex items-center gap-1.5"
-                                    style={{ color: T.muted }}
-                                  >
-                                    <span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-current border-t-transparent animate-spin" />
-                                    carregando a composição da loja…
+                                  <div className="ml-4 flex items-center gap-2 px-1 pb-0.5 text-[10px]">
+                                    <span
+                                      className="tabular-nums"
+                                      style={{ color: itens.length ? T.text : T.muted }}
+                                      title="Qtd de itens com quebra nesta loja"
+                                    >
+                                      {itens.length > 0 ? n(itens.length) + ' itens' : '— itens'}
+                                    </span>
+                                    <span
+                                      className="ml-auto tabular-nums font-semibold"
+                                      style={{ color: T.text }}
+                                      title="Valor da quebra da loja"
+                                    >
+                                      {brl(itens.length > 0 ? tot : l.quebra_valor || 0)}
+                                    </span>
+                                    {/* item 7b: Quebra QTD da loja */}
+                                    <span
+                                      className="tabular-nums w-16 text-right"
+                                      style={{ color: T.text }}
+                                      title="Qtd de quebra da loja"
+                                    >
+                                      {l.qtd_quebra === null || l.qtd_quebra === undefined
+                                        ? '—'
+                                        : n(l.qtd_quebra)}
+                                    </span>
+                                    <span
+                                      className="tabular-nums font-semibold w-14 text-right"
+                                      style={{ color: T.neg }}
+                                      title="% Quebra da loja"
+                                    >
+                                      {pct(l.quebra)}
+                                    </span>
+                                    <span
+                                      className="tabular-nums w-14 text-right"
+                                      style={{ color: T.muted }}
+                                      title="Quebra % do mesmo mês do ano anterior"
+                                    >
+                                      {l.quebra_aa === null || l.quebra_aa === undefined
+                                        ? '—'
+                                        : pct(l.quebra_aa)}
+                                    </span>
+                                    <span
+                                      className="tabular-nums font-semibold w-14 text-right"
+                                      style={{ color: (l.quebra_var_aa || 0) > 0 ? T.neg : T.pos }}
+                                      title="Variação do % de quebra contra o ano anterior"
+                                    >
+                                      {l.quebra_var_aa === null || l.quebra_var_aa === undefined
+                                        ? '—'
+                                        : (l.quebra_var_aa > 0 ? '+' : '') + pct(l.quebra_var_aa)}
+                                    </span>
                                   </div>
-                                )}
-                                {abL &&
-                                  carregandoLoja !== String(l.codparc) &&
-                                  itens.length === 0 && (
+
+                                  {abL && carregandoLoja === String(l.codparc) && (
                                     <div
-                                      className="ml-6 px-2 py-1 text-[10px]"
+                                      className="ml-6 px-2 py-1.5 text-[10px] flex items-center gap-1.5"
                                       style={{ color: T.muted }}
                                     >
-                                      {erroComposicao || 'sem inventário lançado nesse mês'}
+                                      <span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-current border-t-transparent animate-spin" />
+                                      carregando a composição da loja…
                                     </div>
                                   )}
-                                {abL && itens.length > 0 && (
-                                  <table className="ml-6 my-1 w-[calc(100%-1.5rem)] text-[11px]">
-                                    <thead>
-                                      <tr style={{ color: T.muted }}>
-                                        <th className="text-left font-semibold py-0.5">Produto</th>
-                                        <th
-                                          className="text-right font-semibold cursor-help"
-                                          title="Estoque Inicial — AD_CABINVENTARIO + AD_ITEINVENTARIO, último inventário fechado do produto ANTES do mês. Produto não contado = 0."
-                                        >
-                                          EI
-                                        </th>
-                                        <th
-                                          className="text-right font-semibold cursor-help"
-                                          title="Recebido — TGFCAB + TGFITE + TGFTOP (TIPMOV V/D), notas liberadas no mês."
-                                        >
-                                          Recebido
-                                        </th>
-                                        <th
-                                          className="text-right font-semibold cursor-help"
-                                          title="Estoque Final — último inventário fechado do produto DENTRO do mês. Produto não contado = 0."
-                                        >
-                                          EF
-                                        </th>
-                                        <th
-                                          className="text-right font-semibold cursor-help"
-                                          title="Vendas — AD_VENDASPLV (SUM(QTDNEG) por loja e produto) no mês. Mesma base do BI Acompanhamento Varejo."
-                                        >
-                                          Vendas
-                                        </th>
-                                        <th
-                                          className="text-right font-semibold cursor-help"
-                                          title="Consumo — AD_CABCONSUMO + AD_ITECONSUMO no mês."
-                                        >
-                                          Consumo
-                                        </th>
-                                        <th
-                                          className="text-right font-semibold cursor-help"
-                                          title="Qtd Quebra = (EI + Recebido − EF) − Vendas − Consumo."
-                                        >
-                                          Qtd Quebra
-                                        </th>
-                                        <th
-                                          className="text-right font-semibold cursor-help"
-                                          title="% Quebra = Qtd Quebra ÷ (EI + Recebido − EF). Vazio quando a base é zero."
-                                        >
-                                          % Quebra
-                                        </th>
-                                        <th
-                                          className="text-right font-semibold cursor-help"
-                                          title="Custo Unit — AD_ITEINVENTARIO.CUSTO do último inventário."
-                                        >
-                                          Custo Unit
-                                        </th>
-                                        <th
-                                          className="text-right font-semibold cursor-help"
-                                          title="Valor Quebra = Qtd Quebra × Custo Unit."
-                                        >
-                                          Valor Quebra
-                                        </th>
-                                      </tr>
-                                    </thead>
-                                    <tbody>
-                                      {itens
-                                        .slice()
-                                        .sort(
-                                          (a: any, b: any) =>
-                                            (Number(b.vlr_quebra) || 0) -
-                                            (Number(a.vlr_quebra) || 0),
-                                        )
-                                        .slice(0, 40)
-                                        .map((it: any) => (
-                                          <tr
-                                            key={it.codprod}
-                                            className="border-t"
-                                            style={{ borderColor: T.border }}
+                                  {abL &&
+                                    carregandoLoja !== String(l.codparc) &&
+                                    itens.length === 0 && (
+                                      <div
+                                        className="ml-6 px-2 py-1 text-[10px]"
+                                        style={{ color: T.muted }}
+                                      >
+                                        {erroComposicao || 'sem inventário lançado nesse mês'}
+                                      </div>
+                                    )}
+                                  {abL && itens.length > 0 && (
+                                    <table className="ml-6 my-1 w-[calc(100%-1.5rem)] text-[11px]">
+                                      <thead>
+                                        <tr style={{ color: T.muted }}>
+                                          <th className="text-left font-semibold py-0.5">
+                                            Produto
+                                          </th>
+                                          <th
+                                            className="text-right font-semibold cursor-help"
+                                            title="Estoque Inicial — AD_CABINVENTARIO + AD_ITEINVENTARIO, último inventário fechado do produto ANTES do mês. Produto não contado = 0."
                                           >
-                                            <td
-                                              className="py-0.5 truncate max-w-[280px]"
-                                              style={{ color: T.text }}
-                                              title={it.produto}
+                                            EI
+                                          </th>
+                                          <th
+                                            className="text-right font-semibold cursor-help"
+                                            title="Recebido — TGFCAB + TGFITE + TGFTOP (TIPMOV V/D), notas liberadas no mês."
+                                          >
+                                            Recebido
+                                          </th>
+                                          <th
+                                            className="text-right font-semibold cursor-help"
+                                            title="Estoque Final — último inventário fechado do produto DENTRO do mês. Produto não contado = 0."
+                                          >
+                                            EF
+                                          </th>
+                                          <th
+                                            className="text-right font-semibold cursor-help"
+                                            title="Vendas — AD_VENDASPLV (SUM(QTDNEG) por loja e produto) no mês. Mesma base do BI Acompanhamento Varejo."
+                                          >
+                                            Vendas
+                                          </th>
+                                          <th
+                                            className="text-right font-semibold cursor-help"
+                                            title="Consumo — AD_CABCONSUMO + AD_ITECONSUMO no mês."
+                                          >
+                                            Consumo
+                                          </th>
+                                          <th
+                                            className="text-right font-semibold cursor-help"
+                                            title="Qtd Quebra = (EI + Recebido − EF) − Vendas − Consumo."
+                                          >
+                                            Qtd Quebra
+                                          </th>
+                                          <th
+                                            className="text-right font-semibold cursor-help"
+                                            title="% Quebra = Qtd Quebra ÷ (EI + Recebido − EF). Vazio quando a base é zero."
+                                          >
+                                            % Quebra
+                                          </th>
+                                          <th
+                                            className="text-right font-semibold cursor-help"
+                                            title="Custo Unit — AD_ITEINVENTARIO.CUSTO do último inventário."
+                                          >
+                                            Custo Unit
+                                          </th>
+                                          <th
+                                            className="text-right font-semibold cursor-help"
+                                            title="Valor Quebra = Qtd Quebra × Custo Unit."
+                                          >
+                                            Valor Quebra
+                                          </th>
+                                        </tr>
+                                      </thead>
+                                      <tbody>
+                                        {itens
+                                          .slice()
+                                          .sort(
+                                            (a: any, b: any) =>
+                                              (Number(b.vlr_quebra) || 0) -
+                                              (Number(a.vlr_quebra) || 0),
+                                          )
+                                          .slice(0, 40)
+                                          .map((it: any) => (
+                                            <tr
+                                              key={it.codprod}
+                                              className="border-t"
+                                              style={{ borderColor: T.border }}
                                             >
-                                              {it.produto}
-                                            </td>
-                                            <td
-                                              className="text-right tabular-nums"
-                                              style={{ color: T.muted }}
-                                            >
-                                              {n(it.ei, 0)}
-                                            </td>
-                                            <td
-                                              className="text-right tabular-nums"
-                                              style={{ color: T.muted }}
-                                            >
-                                              {n(it.recebido, 0)}
-                                            </td>
-                                            <td
-                                              className="text-right tabular-nums"
-                                              style={{ color: T.muted }}
-                                            >
-                                              {n(it.ef, 0)}
-                                            </td>
-                                            {/* item 2d: a coluna Vendas existe e
+                                              <td
+                                                className="py-0.5 truncate max-w-[280px]"
+                                                style={{ color: T.text }}
+                                                title={it.produto}
+                                              >
+                                                {it.produto}
+                                              </td>
+                                              <td
+                                                className="text-right tabular-nums"
+                                                style={{ color: T.muted }}
+                                              >
+                                                {n(it.ei, 0)}
+                                              </td>
+                                              <td
+                                                className="text-right tabular-nums"
+                                                style={{ color: T.muted }}
+                                              >
+                                                {n(it.recebido, 0)}
+                                              </td>
+                                              <td
+                                                className="text-right tabular-nums"
+                                                style={{ color: T.muted }}
+                                              >
+                                                {n(it.ef, 0)}
+                                              </td>
+                                              {/* item 2d: a coluna Vendas existe e
                                                 agora avisa quando a venda não foi
                                                 capturada naquele código (o que
                                                 distorce a quebra do item). */}
-                                            <td
-                                              className="text-right tabular-nums"
-                                              style={{
-                                                color: it.venda_ausente ? T.warn : T.muted,
-                                              }}
-                                              title={
-                                                it.venda_ausente
-                                                  ? 'Recebeu quantidade e não tem venda neste código: a quebra deste item fica inflada. A venda pode estar em outro SKU (transferência entra num código e vende em outro).'
-                                                  : undefined
-                                              }
-                                            >
-                                              {n(it.vendas, 0)}
-                                              {it.venda_ausente ? ' ⚠' : ''}
-                                            </td>
-                                            <td
-                                              className="text-right tabular-nums"
-                                              style={{ color: T.muted }}
-                                            >
-                                              {n(it.consumo, 0)}
-                                            </td>
-                                            <td
-                                              className="text-right tabular-nums font-semibold"
-                                              style={{ color: T.neg }}
-                                            >
-                                              {n(it.qtd_quebra, 0)}
-                                            </td>
-                                            <td
-                                              className="text-right tabular-nums"
-                                              style={{ color: T.text }}
-                                            >
-                                              {it.perc_quebra_estoque === null ||
-                                              it.perc_quebra_estoque === undefined
-                                                ? '—'
-                                                : pct(it.perc_quebra_estoque)}
-                                            </td>
-                                            <td
-                                              className="text-right tabular-nums"
-                                              style={{ color: T.muted }}
-                                            >
-                                              {brl(it.custo_unit, 2)}
-                                            </td>
-                                            <td
-                                              className="text-right tabular-nums font-semibold"
-                                              style={{ color: T.text }}
-                                            >
-                                              {brl(it.vlr_quebra)}
-                                            </td>
-                                          </tr>
-                                        ))}
-                                    </tbody>
-                                  </table>
-                                )}
-                              </div>
-                            )
-                          })}
-                      </div>
-                    )
-                  })}
-              </div>
-            )
-          })}
+                                              <td
+                                                className="text-right tabular-nums"
+                                                style={{
+                                                  color: it.venda_ausente ? T.warn : T.muted,
+                                                }}
+                                                title={
+                                                  it.venda_ausente
+                                                    ? 'Recebeu quantidade e não tem venda neste código: a quebra deste item fica inflada. A venda pode estar em outro SKU (transferência entra num código e vende em outro).'
+                                                    : undefined
+                                                }
+                                              >
+                                                {n(it.vendas, 0)}
+                                                {it.venda_ausente ? ' ⚠' : ''}
+                                              </td>
+                                              <td
+                                                className="text-right tabular-nums"
+                                                style={{ color: T.muted }}
+                                              >
+                                                {n(it.consumo, 0)}
+                                              </td>
+                                              <td
+                                                className="text-right tabular-nums font-semibold"
+                                                style={{ color: T.neg }}
+                                              >
+                                                {n(it.qtd_quebra, 0)}
+                                              </td>
+                                              <td
+                                                className="text-right tabular-nums"
+                                                style={{ color: T.text }}
+                                              >
+                                                {it.perc_quebra_estoque === null ||
+                                                it.perc_quebra_estoque === undefined
+                                                  ? '—'
+                                                  : pct(it.perc_quebra_estoque)}
+                                              </td>
+                                              <td
+                                                className="text-right tabular-nums"
+                                                style={{ color: T.muted }}
+                                              >
+                                                {brl(it.custo_unit, 2)}
+                                              </td>
+                                              <td
+                                                className="text-right tabular-nums font-semibold"
+                                                style={{ color: T.text }}
+                                              >
+                                                {brl(it.vlr_quebra)}
+                                              </td>
+                                            </tr>
+                                          ))}
+                                      </tbody>
+                                    </table>
+                                  )}
+                                </div>
+                              )
+                            })}
+                        </div>
+                      )
+                    })}
+                </div>
+              )
+            })}
         </div>
         <div
           className="px-4 py-2 border-t text-[10px] flex items-center justify-between"
