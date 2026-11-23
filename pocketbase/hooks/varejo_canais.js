@@ -1788,17 +1788,6 @@ routerAdd(
         // dois mapas montados no MESMO bloco do `cmvPorRede`. Guardas de
         // tipo evitam qualquer NaN/divisão por zero virar HTTP 400.
         // ==============================================================
-        // Banco confirma 6 redes com custo a.a. (4,6,7,8,9,18). `codRedeLoja`
-        // vem de `distrib[i].emp`, que é o CÓDIGO da rede — se ele chegar como
-        // "4.0" (numérico serializado) o mapa não casa. Normalizo para inteiro.
-        const chaveRede = (() => {
-          const bruto = String(codRedeLoja || '').trim()
-          const numero = Number(bruto)
-          return isFinite(numero) && numero > 0 ? String(Math.trunc(numero)) : bruto
-        })()
-        const cmvAntRede = Number(
-          (typeof cmvAntPorRede !== 'undefined' && cmvAntPorRede[chaveRede]) || 0,
-        )
         // Banco confirma 6 redes com custo a.a. (4,6,7,8,9,18) e o log do
         // hook prova `chaves=4,6,7,8,9,18`. Aqui a chave é NORMALIZADA
         // (4.0 -> "4") e o valor do a.a. vem do mapa do ano anterior.
