@@ -101,7 +101,11 @@ routerAdd(
     // desta linha — `const` não sofre hoisting e usar `mm` aqui lançava TDZ,
     // derrubando a rota com HTTP 400.
     const chaveLojaCache = lojaFiltro
-      ? 'quebra_loja_v1_' + ano + '_' + String(mes).padStart(2, '0') + '_' + lojaFiltro
+      ? // 23/11/2026 — item 7d: a composição mudou para ler a tabela
+        // produto-matéria. A chave sobe para v2, senão o cache v1 (calculado
+        // pelo SQL antigo) continuaria sendo servido e o dono veria os itens
+        // sem venda de novo.
+        'quebra_loja_v2_' + ano + '_' + String(mes).padStart(2, '0') + '_' + lojaFiltro
       : ''
     if (chaveLojaCache && String(q.forcar || '') !== '1') {
       try {
