@@ -708,14 +708,18 @@ routerAdd(
       "ELSE 'Outros' END"
     // item 7f: as mesmas regras, com o alias PLV (a grade agora lê
     // AD_VENDASPLV, que traz NOMEPARC na própria tabela)
+    // ATENÇÃO: `AD_VENDASPLV` NÃO TEM a coluna NOMEPARC (confirmado em
+    // ALL_TAB_COLUMNS: 20 colunas, nenhuma com nome de parceiro). O nome
+    // vem do JOIN com TGFPAR. Usar PLV.NOMEPARC zerava a grade inteira
+    // sem erro — a consulta caía no catch e devolvia lista vazia.
     const CASE_REDE_PLV =
-      "CASE WHEN PLV.NOMEPARC LIKE '%-EB -%' OR PLV.NOMEPARC LIKE '%-ATV -%' " +
+      "CASE WHEN P.NOMEPARC LIKE '%-EB -%' OR P.NOMEPARC LIKE '%-ATV -%' " +
       "THEN 'Coutinho' ELSE 'Carone' END"
     const CASE_BAND_PLV =
-      "CASE WHEN PLV.NOMEPARC LIKE '%-CR -%' THEN 'Carone' " +
-      "WHEN PLV.NOMEPARC LIKE '%-ST -%' THEN 'Sempre Tem' " +
-      "WHEN PLV.NOMEPARC LIKE '%-EB -%' THEN 'Extrabom' " +
-      "WHEN PLV.NOMEPARC LIKE '%-ATV -%' THEN 'Atacado Vem' " +
+      "CASE WHEN P.NOMEPARC LIKE '%-CR -%' THEN 'Carone' " +
+      "WHEN P.NOMEPARC LIKE '%-ST -%' THEN 'Sempre Tem' " +
+      "WHEN P.NOMEPARC LIKE '%-EB -%' THEN 'Extrabom' " +
+      "WHEN P.NOMEPARC LIKE '%-ATV -%' THEN 'Atacado Vem' " +
       "ELSE 'Outros' END"
     const grRows = lista(
       'grade',
@@ -733,7 +737,7 @@ routerAdd(
         // fechava com o card em nenhum nível. Agora as duas leem a MESMA
         // base (AD_VENDASPLV), que é a fonte do BI.
         // ==============================================================
-        'SELECT 1 T, P.CODPARC, PLV.NOMEPARC, ' +
+        'SELECT 1 T, P.CODPARC, P.NOMEPARC, ' +
         CASE_REDE_PLV +
         ', ' +
         'COUNT(DISTINCT PLV.NUNOTA), ROUND(SUM(PLV.VLRTOT),2), P.AD_SUPERVISORLOJA, ' +
@@ -747,7 +751,7 @@ routerAdd(
         FIM +
         ' AND PLV.CODCENCUS >= 10105000 AND PLV.CODCENCUS < 10107000 ' +
         extra +
-        'GROUP BY P.CODPARC, PLV.NOMEPARC, P.AD_CODCENCUS, P.AD_SUPERVISORLOJA, P.AD_TIPOLOJA, P.AD_LOJANOVA, P.AD_PERCTETOQUEBRA ' +
+        'GROUP BY P.CODPARC, P.NOMEPARC, P.AD_CODCENCUS, P.AD_SUPERVISORLOJA, P.AD_TIPOLOJA, P.AD_LOJANOVA, P.AD_PERCTETOQUEBRA ' +
         'UNION ALL SELECT 2 T, P.CODPARC, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, ROUND(SUM(I.QTDNEG),2), NULL ' +
         'FROM SANKHYA.TGFITE I JOIN SANKHYA.TGFCAB C ON C.NUNOTA=I.NUNOTA JOIN SANKHYA.TGFPAR P ON P.CODPARC=C.CODPARC ' +
         'WHERE C.DTNEG >= ' +
