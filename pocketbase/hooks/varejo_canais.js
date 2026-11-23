@@ -408,7 +408,7 @@ routerAdd(
       // código que muda o payload.
       // item 6a: o CMV a.a. do cliente mudou (não repete mais o % atual).
       // Chave sobe para v55.
-      'canais_v56_' +
+      'canais_v57_' +
       metrica +
       '_' +
       ano +
@@ -1773,12 +1773,18 @@ routerAdd(
         // Se a rede não tiver base a.a., o cliente fica "—" (nunca repete o
         // % atual, que era o bug original).
         // ==============================================================
-        // agora com a VENDA do ano anterior da rede em mãos
-        const vendaRedeAntReal = Number(venAntPorRede[codRedeLoja] || 0)
+        // ==============================================================
+        // 23/11/2026 — ITEM 6a. Uso `cmvAntPorRede` + `venAntPorRede`, os
+        // dois mapas montados no MESMO bloco do `cmvPorRede`. Guardas de
+        // tipo evitam qualquer NaN/divisão por zero virar HTTP 400.
+        // ==============================================================
+        const vendaRedeAntReal = Number(
+          (typeof venAntPorRede !== 'undefined' ? venAntPorRede[codRedeLoja] : 0) || 0,
+        )
         if (cmvRedeAnt > 0 && vendaRedeAntReal > 0) {
-          // CMV% da rede no mesmo mês do ano anterior
           const pctRedeAnt = Number(((cmvRedeAnt / vendaRedeAntReal) * 100).toFixed(2))
-          distrib[i].cmv_pct_anterior = pctRedeAnt > 0 && pctRedeAnt <= 100 ? pctRedeAnt : null
+          distrib[i].cmv_pct_anterior =
+            isFinite(pctRedeAnt) && pctRedeAnt > 0 && pctRedeAnt <= 100 ? pctRedeAnt : null
         } else {
           distrib[i].cmv_pct_anterior = null
           distrib[i].cmv_valor_anterior = null
