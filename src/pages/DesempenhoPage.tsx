@@ -1940,8 +1940,49 @@ export default function DesempenhoPage() {
     ((dados as any)?.quebra_produtos as Record<string, any[]>) || {}
   const temComposicao =
     Object.keys(itensPorLoja).length > 0 || Object.keys(itensCarregados).length > 0
+  // ==========================================================================
+  // 23/11/2026 — ITEM 7a DO DONO: "ao expandir/recolher canal 'VAREJO' o
+  // nível/agrupamento inferior 'Rede' deve recolher/expandir".
+  //
+  // O canal usa a chave `qt:<canal>`; Rede usa `<canal>|<rede>` e Bandeira
+  // `<canal>|<rede>|<bandeira>`. Ao fechar o canal, os filhos ficavam abertos
+  // no estado e reabriam sozinhos na próxima expansão. Ao fechar, removo
+  // todos os descendentes; ao abrir, só o canal entra (filhos começam
+  // recolhidos, como o dono espera).
+  // ==========================================================================
+  // ==========================================================================
+  // 23/11/2026 — ITEM 7a. As chaves NÃO são hierárquicas por texto:
+  //   canal      = `qt:Varejo`
+  //   rede       = `qtR:Carone` (varejo) / `qtD:<rede>` (distribuição)
+  //   bandeira   = `qtR:Carone|<bandeira>`
+  // Por isso o prefixo do canal não casa com os filhos. Aqui eu declaro
+  // explicitamente quais chaves pertencem a cada canal.
+  // ==========================================================================
+  const filhosDoCanal = (canal: string): string[] => {
+    const c = String(canal || '').toLowerCase()
+    const out: string[] = []
+    if (c.indexOf('varejo') >= 0) {
+      for (const r of ['Carone', 'Coutinho']) out.push('qtR:' + r)
+    }
+    return out
+  }
+
   const alternarDrill = (ch: string) =>
-    setDrillAberto((p: string[]) => (p.includes(ch) ? p.filter((x) => x !== ch) : p.concat([ch])))
+    setDrillAberto((p: string[]) => {
+      const ehCanal = ch.indexOf('qt:') === 0
+      const raizes = ehCanal ? filhosDoCanal(ch.slice(3)) : []
+
+      const pertence = (x: string) =>
+        raizes.some((r) => x === r || x.indexOf(r + '|') === 0) ||
+        (x.length > ch.length && x.indexOf(ch + '|') === 0)
+
+      if (p.includes(ch)) {
+        // FECHANDO: remove o nó e todos os descendentes
+        return p.filter((x) => x !== ch && !pertence(x))
+      }
+      // ABRINDO: filhos entram recolhidos
+      return p.filter((x) => !pertence(x)).concat([ch])
+    })
 
   // ==========================================================================
   // 20/11/2026 — ITEM 2d DO DONO: cada nível da quebra é uma LINHA DE TABELA
