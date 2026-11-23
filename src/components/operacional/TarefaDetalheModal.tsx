@@ -250,15 +250,49 @@ export function TarefaDetalheModal({
   const [textoEdicao, setTextoEdicao] = useState('')
   const [salvandoMsg, setSalvandoMsg] = useState(false)
 
+  // ==========================================================================
+  // 23/11/2026 — MEDIDO: `pb.authStore.model` vem VAZIO neste app (o registro
+  // do usuário não é guardado no storage, só o token). Ler o grupo por ali
+  // nunca funcionaria. Busco o usuário na API e leio `expand.grupo_id.nome`.
+  // ==========================================================================
   useEffect(() => {
     let vivo = true
-    try {
-      const g = pb.authStore.model?.grupo_id
-      const nome = typeof g === 'string' ? g : g?.nome || (pb.authStore.model as any)?.grupoNome
-      if (vivo) setEhAdmin(String(nome || '').trim() === 'Admin')
-    } catch (_e) {
-      if (vivo) setEhAdmin(false)
-    }
+    ;(async () => {
+      let admin = false
+      try {
+        // o `model`/`record` do authStore pode vir vazio: extraio o id do
+        // próprio payload do token e, com ele, leio o usuário na API.
+        let uid =
+          pb.authStore.model?.id || pb.authStore.record?.id || (pb.authStore as any)?.baseModel?.id
+        if (!uid) {
+          try {
+            const tok = String(pb.authStore.token || '')
+            const corpo = tok.split('.')[1]
+            if (corpo) {
+              const b64 = corpo.replace(/-/g, '+').replace(/_/g, '/')
+              const json = decodeURIComponent(
+                atob(b64)
+                  .split('')
+                  .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+                  .join(''),
+              )
+              uid = JSON.parse(json).id
+            }
+          } catch (_e2) {
+            uid = ''
+          }
+        }
+        if (uid) {
+          const u = await pb.collection('users').getOne(uid, { expand: 'grupo_id' })
+          const g = (u as any).expand?.grupo_id
+          const nome = typeof g === 'string' ? g : g?.nome || (u as any).grupoNome
+          admin = String(nome || '').trim() === 'Admin'
+        }
+      } catch (_e) {
+        admin = false
+      }
+      if (vivo) setEhAdmin(admin)
+    })()
     return () => {
       vivo = false
     }
