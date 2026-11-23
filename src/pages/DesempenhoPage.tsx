@@ -3734,6 +3734,17 @@ export default function DesempenhoPage() {
                             </span>
                           </button>
                         </td>
+                        {/* item 7b: a primeira coluna é QUEBRA QTD (ordem do
+                            cabeçalho); Qtd Itens vem depois dela. */}
+                        <td
+                          className="px-1 py-1 text-right tabular-nums"
+                          style={{ color: rR.qtd_quebra === null ? T.muted : T.text }}
+                          title="Qtd de quebra consolidada das lojas do nível"
+                        >
+                          {rR.qtd_quebra === null || rR.qtd_quebra === undefined
+                            ? '—'
+                            : n(rR.qtd_quebra)}
+                        </td>
                         <td
                           className="px-1 py-1 text-right tabular-nums"
                           style={{ color: rR.itens === null ? T.muted : T.text }}
@@ -3761,16 +3772,6 @@ export default function DesempenhoPage() {
                           As três colunas abaixo consolidam o nível a partir
                           dos campos que a rota já entrega por loja.
                           ================================================== */}
-                        {/* item 7b: Quebra QTD consolidada do nível */}
-                        <td
-                          className="px-1 py-1 text-right tabular-nums"
-                          style={{ color: rR.qtd_quebra === null ? T.muted : T.text }}
-                          title="Qtd de quebra consolidada das lojas do nível"
-                        >
-                          {rR.qtd_quebra === null || rR.qtd_quebra === undefined
-                            ? '—'
-                            : n(rR.qtd_quebra)}
-                        </td>
                         <td
                           className="px-1 py-1 text-right tabular-nums font-semibold"
                           style={{ color: T.neg }}
