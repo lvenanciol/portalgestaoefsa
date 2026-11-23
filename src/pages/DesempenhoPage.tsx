@@ -3022,7 +3022,10 @@ export default function DesempenhoPage() {
                               função `celulas` recebe a própria linha — o valor
                               é `linha.valor`. O erro derrubava /desempenho
                               inteira (ReferenceError no preview). */}
-                          {linha.valor > 0 ? brl(linha.valor) : totValor > 0 ? brl(totValor) : '—'}
+                          {/* 23/11/2026 — `totValor` também NÃO existe neste
+                              escopo (é do bloco da quebra, abaixo). O valor da
+                              linha é `linha.valor`, e nada mais. */}
+                          {linha.valor > 0 ? brl(linha.valor) : '—'}
                         </td>{' '}
                         <td
                           className="text-right tabular-nums"
