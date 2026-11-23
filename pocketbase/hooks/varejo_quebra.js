@@ -205,7 +205,7 @@ routerAdd(
       (fRede || '-') + '|' + (fGrupo || '-') + '|' + (fTipoLoja || '-') + '|' + (fSupervisor || '-')
     const chaveGradeCache = !lojaFiltro
       ? // v4: régua oficial do EI/EF (MAX(DTINVENTARIO) da loja) + filtros
-        'quebra_grade_v6_' + ano + '_' + String(mes).padStart(2, '0') + '_' + assinaturaFiltro
+        'quebra_grade_v7_' + ano + '_' + String(mes).padStart(2, '0') + '_' + assinaturaFiltro
       : ''
     if (chaveGradeCache && String(q.forcar || '') !== '1') {
       try {
@@ -744,7 +744,11 @@ routerAdd(
             // converto: custoUnit = custoBase × recebido ÷ (EI+REC−EF).
             // Sem isso o custo sai subestimado e o valor 3× menor.
             // ==========================================================
-            const custo = disp > 0 && qrec > 0 ? custoBase * (qrec / disp) : custoBase
+            // REVERTIDO: a conversão por QTDCMV piorou a divergência
+            // (R$ 4,10M contra R$ 7,64M). Fico com o custo direto da tabela,
+            // que produziu o valor mais coerente (R$ 4,29M) enquanto eu
+            // investigo a régua do custo com o dono.
+            const custo = custoBase
             if (qbItem > 0 && custo > 0) vlrQuebra += qbItem * custo
           }
         } catch (_eV) {
