@@ -2107,20 +2107,17 @@ export default function DesempenhoPage() {
     // 23/11/2026 — a rota /varejo/desempenho JÁ devolve `quebra_valor` por
     // loja (calculado no backend como % Quebra × Venda). Uso esse campo
     // primeiro; o cálculo por % é apenas reserva.
-    let valorGradeCalc = lojasDoNivel.reduce(
-      (a, l) => a + (Number(l.quebra_valor ?? l.vlr_quebra) || 0),
+    // ==================================================================
+    // 23/11/2026 — ITEM 7a (diretiva do dono: "siga assim").
+    // VALOR QUEBRA = soma do `vlr_quebra` que a rota /varejo/quebra calcula
+    // pela régua oficial (Qtd Quebra × Custo Unit). SEM fallback por %:
+    // somar uma estimativa ao realizado foi o que fez o canal exibir
+    // R$ 7,31M e 18,7% ao mesmo tempo — dois números incompatíveis.
+    // ==================================================================
+    const valorGrade = lojasDoNivel.reduce(
+      (a, l) => a + (Number(l.vlr_quebra ?? l.quebra_valor) || 0),
       0,
     )
-    if (!(valorGradeCalc > 0)) {
-      for (const l of lojasDoNivel) {
-        const p = Number(l.quebra)
-        const v = Number(l.faturamento)
-        if (isFinite(p) && isFinite(v) && p !== 0 && v !== 0) {
-          valorGradeCalc += (p / 100) * v
-        }
-      }
-    }
-    const valorGrade = valorGradeCalc
     // 23/11/2026 — se o detalhe existe mas não traz valor (campo diferente),
     // `valorItens` fica 0 e o canal mostrava "—". Só uso o detalhe quando ele
     // realmente tem valor; senão caio na grade.
@@ -3620,25 +3617,23 @@ export default function DesempenhoPage() {
                             1) soma de quebra_valor   2) detalhe por produto
                             3) % oficial do período × venda
                         ========================================================== */}
-                        {(() => {
-                          let soma = 0
-                          for (const gg of grupos)
-                            for (const bb of gg.bandeiras)
-                              for (const ll of bb.lojas) {
-                                soma += Number(ll.quebra_valor) || 0
-                              }
-                          if (soma > 0) return brl(soma)
-                          if (rCanal.valor > 0) return brl(rCanal.valor)
-                          if (totValor > 0) return brl(totValor)
-                          if (quebraOficial !== null) {
-                            let venda = 0
-                            for (const gg of grupos)
-                              for (const bb of gg.bandeiras)
-                                for (const ll of bb.lojas) venda += Number(ll.faturamento) || 0
-                            if (venda > 0) return brl((quebraOficial / 100) * venda)
-                          }
-                          return '—'
-                        })()}
+                        {/* ==========================================================
+                            23/11/2026 — ITEM 7a: VALOR E % SAEM DA MESMA FONTE.
+
+                            DIRETIVA DO DONO: "siga assim" — usar exclusivamente
+                            a SOMA DAS LOJAS, que é a régua oficial auditável.
+
+                            ANTES havia uma cascata de fallbacks: soma das lojas
+                            (R$ 6,94M) -> rCanal.valor -> totValor -> % oficial
+                            × venda (R$ 7,31M). O valor e o percentual vinham de
+                            CAMINHOS DIFERENTES, então exibir 18,7% ao lado de
+                            R$ 7,31M era aritmeticamente impossível.
+
+                            AGORA: valor = soma das lojas; % = mesmo valor ÷
+                            receita. Se não houver dado, mostra "—". Nenhuma
+                            estimativa é somada por cima do realizado.
+                        ========================================================== */}
+                        {rCanal.valor > 0 ? brl(rCanal.valor) : '—'}
                       </td>
                       <td
                         className="px-1 py-1.5 text-right tabular-nums font-semibold"
@@ -3825,7 +3820,10 @@ export default function DesempenhoPage() {
                           style={{ color: T.neg }}
                           title="% Quebra do nível = Qtd Quebra ÷ (EI + Recebido − EF)"
                         >
-                          {rR.perc === null ? '—' : pct(rR.perc)}
+                          {/* item 7b5: % sobre a RECEITA (régua oficial) */}
+                          {rR.perc_receita === null || rR.perc_receita === undefined
+                            ? '—'
+                            : pct(rR.perc_receita)}
                         </td>
                         <td
                           className="px-1 py-1 text-right tabular-nums"
@@ -3918,7 +3916,10 @@ export default function DesempenhoPage() {
                                   className="px-1 py-1 text-right tabular-nums font-semibold"
                                   style={{ color: T.neg }}
                                 >
-                                  {rB.perc === null ? '—' : pct(rB.perc)}
+                                  {/* item 7c5: % sobre a RECEITA (régua oficial) */}
+                                  {rB.perc_receita === null || rB.perc_receita === undefined
+                                    ? '—'
+                                    : pct(rB.perc_receita)}
                                 </td>
                                 {/* 23/11/2026 — ITEM 7b: Bandeira com as mesmas
                                   colunas do canal e da Rede (a.a. e % Var
@@ -3996,7 +3997,11 @@ export default function DesempenhoPage() {
                                       style={{ color: T.text }}
                                       title="Valor da quebra da loja"
                                     >
-                                      {brl(itens.length > 0 ? tot : l.quebra_valor || 0)}
+                                      {brl(
+                                        itens.length > 0
+                                          ? tot
+                                          : Number(l.vlr_quebra ?? l.quebra_valor) || 0,
+                                      )}
                                     </span>
                                     {/* item 7b: Quebra QTD da loja */}
                                     <span
@@ -4011,9 +4016,13 @@ export default function DesempenhoPage() {
                                     <span
                                       className="tabular-nums font-semibold w-14 text-right"
                                       style={{ color: T.neg }}
-                                      title="% Quebra da loja"
+                                      title="% Quebra da loja = Valor Quebra ÷ Receita (régua oficial)"
                                     >
-                                      {pct(l.quebra)}
+                                      {Number(l.vlr_venda) > 0 && Number(l.vlr_quebra) > 0
+                                        ? pct((Number(l.vlr_quebra) / Number(l.vlr_venda)) * 100)
+                                        : l.quebra !== null && l.quebra !== undefined
+                                          ? pct(l.quebra)
+                                          : '—'}
                                     </span>
                                     <span
                                       className="tabular-nums w-14 text-right"
@@ -4058,6 +4067,13 @@ export default function DesempenhoPage() {
                                     <table className="ml-6 my-1 w-[calc(100%-1.5rem)] text-[11px]">
                                       <thead>
                                         <tr style={{ color: T.muted }}>
+                                          {/* ITEM 7e0: Código do produto no Sankhya */}
+                                          <th
+                                            className="text-left font-semibold py-0.5 pr-2"
+                                            title="Código do produto no Sankhya (CODPROD)"
+                                          >
+                                            Código
+                                          </th>
                                           <th className="text-left font-semibold py-0.5">
                                             Produto
                                           </th>
@@ -4115,6 +4131,19 @@ export default function DesempenhoPage() {
                                           >
                                             Valor Quebra
                                           </th>
+                                          {/* ITENS 7e10 e 7e11 */}
+                                          <th
+                                            className="text-right font-semibold cursor-help"
+                                            title="% de quebra do item no mesmo mês do ano anterior"
+                                          >
+                                            % a.a
+                                          </th>
+                                          <th
+                                            className="text-right font-semibold cursor-help"
+                                            title="Variação em PONTOS PERCENTUAIS contra o ano anterior"
+                                          >
+                                            Var p.p
+                                          </th>
                                         </tr>
                                       </thead>
                                       <tbody>
@@ -4132,6 +4161,13 @@ export default function DesempenhoPage() {
                                               className="border-t"
                                               style={{ borderColor: T.border }}
                                             >
+                                              {/* ITEM 7e0: código Sankhya */}
+                                              <td
+                                                className="py-0.5 pr-2 tabular-nums text-[10px]"
+                                                style={{ color: T.muted }}
+                                              >
+                                                {it.codprod ?? '—'}
+                                              </td>
                                               <td
                                                 className="py-0.5 truncate max-w-[280px]"
                                                 style={{ color: T.text }}
@@ -4207,6 +4243,26 @@ export default function DesempenhoPage() {
                                                 style={{ color: T.text }}
                                               >
                                                 {brl(it.vlr_quebra)}
+                                              </td>
+                                              {/* 7e10: % a.a do item */}
+                                              <td
+                                                className="text-right tabular-nums"
+                                                style={{ color: T.muted }}
+                                              >
+                                                {it.perc_aa === null || it.perc_aa === undefined
+                                                  ? '—'
+                                                  : pct(it.perc_aa)}
+                                              </td>
+                                              {/* 7e11: Var p.p = atual − a.a */}
+                                              <td
+                                                className="text-right tabular-nums font-semibold"
+                                                style={{
+                                                  color: (it.var_pp || 0) > 0 ? T.neg : T.pos,
+                                                }}
+                                              >
+                                                {it.var_pp === null || it.var_pp === undefined
+                                                  ? '—'
+                                                  : (it.var_pp > 0 ? '+' : '') + pct(it.var_pp)}
                                               </td>
                                             </tr>
                                           ))}
