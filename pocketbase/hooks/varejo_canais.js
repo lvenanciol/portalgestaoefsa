@@ -408,7 +408,7 @@ routerAdd(
       // código que muda o payload.
       // item 6a: o CMV a.a. do cliente mudou (não repete mais o % atual).
       // Chave sobe para v55.
-      'canais_v55_' +
+      'canais_v56_' +
       metrica +
       '_' +
       ano +
@@ -1591,8 +1591,14 @@ routerAdd(
           venPorRede[String(n(v(r, 0)))] = n(v(r, 2)) || 0
         }
         const rcAtAA = rodar(sqlCmvRede(iniAA, fimAA))
+        // item 6a: guardo TAMBÉM a venda do ano anterior. Sem ela, o % a.a.
+        // do cliente não tinha denominador e saía null (ou, na 1ª tentativa,
+        // um número absurdo).
+        const venAntPorRede = {}
         for (const r of rcAtAA.rows || []) {
-          cmvAntPorRede[String(n(v(r, 0)))] = n(v(r, 1)) || 0
+          const kR = String(n(v(r, 0)))
+          cmvAntPorRede[kR] = n(v(r, 1)) || 0
+          venAntPorRede[kR] = n(v(r, 2)) || 0
         }
         // ==============================================================
         // 22/11/2026 — NÃO calcular CMV por CLIENTE.
@@ -1767,19 +1773,12 @@ routerAdd(
         // Se a rede não tiver base a.a., o cliente fica "—" (nunca repete o
         // % atual, que era o bug original).
         // ==============================================================
-        const vendaRedeAntReal = Number(venPorRede[codRedeLoja] || 0)
-        if (cmvRedeAnt > 0) {
-          distrib[i].cmv_pct_anterior = Number(
-            (cmvRedeAnt / cmvRede) * Number(distrib[i].cmv_pct || 0),
-          )
-          // se o cálculo acima não fizer sentido (>100 ou <=0), anula
-          if (
-            !isFinite(distrib[i].cmv_pct_anterior) ||
-            distrib[i].cmv_pct_anterior <= 0 ||
-            distrib[i].cmv_pct_anterior > 100
-          ) {
-            distrib[i].cmv_pct_anterior = null
-          }
+        // agora com a VENDA do ano anterior da rede em mãos
+        const vendaRedeAntReal = Number(venAntPorRede[codRedeLoja] || 0)
+        if (cmvRedeAnt > 0 && vendaRedeAntReal > 0) {
+          // CMV% da rede no mesmo mês do ano anterior
+          const pctRedeAnt = Number(((cmvRedeAnt / vendaRedeAntReal) * 100).toFixed(2))
+          distrib[i].cmv_pct_anterior = pctRedeAnt > 0 && pctRedeAnt <= 100 ? pctRedeAnt : null
         } else {
           distrib[i].cmv_pct_anterior = null
           distrib[i].cmv_valor_anterior = null
