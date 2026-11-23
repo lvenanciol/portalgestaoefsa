@@ -49,7 +49,7 @@ routerAdd(
       // item 7f: a grade mudou de fonte (TGFCAB -> AD_VENDASPLV). Subir a
       // versão da chave invalida o cache antigo, senão o dono veria o número
       // velho por até 7 dias e reportaria o bug de novo.
-      'varejo_desempenho_v3_' +
+      'varejo_desempenho_v4_' +
       aba +
       '_' +
       ano +
@@ -1220,6 +1220,40 @@ routerAdd(
     const quebraGeralPct =
       qgValor !== null && vendaTot > 0 ? Number(((qgValor / vendaTot) * 100).toFixed(2)) : null
 
+    // ==================================================================
+    // 23/11/2026 — RÉGUA OFICIAL DO VALOR QUEBRA (diretiva do dono).
+    //
+    // A tela lia `quebra_valor` desta rota, calculado como (% quebra × venda)
+    // — uma ESTIMATIVA que somava R$ 7.316.201. A rota /varejo/quebra, com a
+    // tabela produto-matéria, dá R$ 6.940.080 pela régua do Sankhya
+    // (Qtd Quebra × Custo Unit). Carrego a tabela aqui para as duas rotas
+    // falarem o MESMO número.
+    // ==================================================================
+    const matPorLojaDes = {}
+    try {
+      const recsMatDes = $app.findRecordsByFilter(
+        'quebra_produto_materia',
+        'periodo = ' + ano * 100 + mes,
+        '',
+        5000,
+        0,
+      )
+      for (const rm of recsMatDes) {
+        const cpM = Number(rm.get('codparc'))
+        if (!cpM) continue
+        const o = matPorLojaDes[cpM] || { qei: 0, qef: 0, qrec: 0, qvenda: 0, qcons: 0, vlr: 0 }
+        o.qei += Number(rm.get('qei') || 0)
+        o.qef += Number(rm.get('qef') || 0)
+        o.qrec += Number(rm.get('qrecebido') || 0)
+        o.qvenda += Number(rm.get('qvenda') || 0)
+        o.qcons += Number(rm.get('qconsumo') || 0)
+        o.vlr += Number(rm.get('vlr_venda') || 0)
+        matPorLojaDes[cpM] = o
+      }
+    } catch (_eM) {
+      /* tabela ausente: segue com a estimativa */
+    }
+
     const lojas = []
     for (const r of grRows) {
       if (Number(v(r, 0)) !== 1) continue
@@ -1313,8 +1347,32 @@ routerAdd(
         const lp = lojas[lojas.length - 1]
         const pq = lp.quebra
         const vd = lp.faturamento
-        lp.quebra_valor =
-          pq !== null && pq !== undefined && vd ? Number(((pq / 100) * vd).toFixed(2)) : null
+
+        // ==============================================================
+        // 23/11/2026 — RÉGUA OFICIAL (diretiva do dono: "siga o SQL do
+        // Sankhya à risca").
+        //
+        // ANTES: `quebra_valor = (% quebra) × venda` — estimativa. Somava
+        // R$ 7.316.201 contra R$ 6.940.080 da rota de quebra (a oficial).
+        // A tela lia ESTE campo, então exibia o número errado.
+        //
+        // AGORA: quando a tabela produto-matéria tem a loja, o valor vem de
+        // lá (Qtd Quebra × Custo Unit). O cálculo por % fica só como
+        // reserva para loja sem inventário no período.
+        // ==============================================================
+        const matLoja = matPorLojaDes[String(lp.codparc)]
+        if (matLoja && matLoja.qvenda !== undefined) {
+          const dispM = matLoja.qei + matLoja.qrec - matLoja.qef
+          const qbM = dispM - matLoja.qvenda - matLoja.qcons
+          // custo unitário = valor vendido ÷ quantidade vendida (mesma base
+          // da tabela); valor quebra = qtd quebra × custo unit
+          const custoUnitM = matLoja.qvenda > 0 ? matLoja.vlr / matLoja.qvenda : 0
+          lp.quebra_valor = custoUnitM > 0 ? Number((Math.abs(qbM) * custoUnitM).toFixed(2)) : null
+          lp.vlr_quebra = lp.quebra_valor
+        } else {
+          lp.quebra_valor =
+            pq !== null && pq !== undefined && vd ? Number(((pq / 100) * vd).toFixed(2)) : null
+        }
         // 23/11/2026 — não existe campo de "venda do ano anterior" nesta
         // linha; derivo do crescimento: VENDA_AA = VENDA / (1 + cresc/100).
         // Serve só para a coluna "Quebra a.a" do detalhe por loja.
