@@ -49,7 +49,7 @@ routerAdd(
       // item 7f: a grade mudou de fonte (TGFCAB -> AD_VENDASPLV). Subir a
       // versão da chave invalida o cache antigo, senão o dono veria o número
       // velho por até 7 dias e reportaria o bug de novo.
-      'varejo_desempenho_v4_' +
+      'varejo_desempenho_v5_' +
       aba +
       '_' +
       ano +
@@ -1241,13 +1241,35 @@ routerAdd(
       for (const rm of recsMatDes) {
         const cpM = Number(rm.get('codparc'))
         if (!cpM) continue
-        const o = matPorLojaDes[cpM] || { qei: 0, qef: 0, qrec: 0, qvenda: 0, qcons: 0, vlr: 0 }
+        const o = matPorLojaDes[cpM] || {
+          qei: 0,
+          qef: 0,
+          qrec: 0,
+          qvenda: 0,
+          qcons: 0,
+          vlr: 0,
+          pesoCusto: 0,
+          somaCusto: 0,
+        }
         o.qei += Number(rm.get('qei') || 0)
         o.qef += Number(rm.get('qef') || 0)
         o.qrec += Number(rm.get('qrecebido') || 0)
         o.qvenda += Number(rm.get('qvenda') || 0)
         o.qcons += Number(rm.get('qconsumo') || 0)
         o.vlr += Number(rm.get('vlr_venda') || 0)
+        // custo unitário: média ponderada pela quantidade de quebra da matéria
+        const cuM = Number(rm.get('custo_unit') || 0)
+        const qbM = Math.abs(
+          Number(rm.get('qei') || 0) +
+            Number(rm.get('qrecebido') || 0) -
+            Number(rm.get('qef') || 0) -
+            Number(rm.get('qvenda') || 0) -
+            Number(rm.get('qconsumo') || 0),
+        )
+        if (cuM > 0 && qbM > 0) {
+          o.somaCusto += cuM * qbM
+          o.pesoCusto += qbM
+        }
         matPorLojaDes[cpM] = o
       }
     } catch (_eM) {
@@ -1361,13 +1383,12 @@ routerAdd(
         // reserva para loja sem inventário no período.
         // ==============================================================
         const matLoja = matPorLojaDes[String(lp.codparc)]
-        if (matLoja && matLoja.qvenda !== undefined) {
-          const dispM = matLoja.qei + matLoja.qrec - matLoja.qef
-          const qbM = dispM - matLoja.qvenda - matLoja.qcons
-          // custo unitário = valor vendido ÷ quantidade vendida (mesma base
-          // da tabela); valor quebra = qtd quebra × custo unit
-          const custoUnitM = matLoja.qvenda > 0 ? matLoja.vlr / matLoja.qvenda : 0
-          lp.quebra_valor = custoUnitM > 0 ? Number((Math.abs(qbM) * custoUnitM).toFixed(2)) : null
+        if (matLoja && matLoja.pesoCusto > 0) {
+          // CUSTO UNITÁRIO da tabela (custo do inventário), NUNCA preço de
+          // venda. Valor Quebra = Qtd Quebra × Custo Unit — a fórmula do dono.
+          const qbM = matLoja.qei + matLoja.qrec - matLoja.qef - matLoja.qvenda - matLoja.qcons
+          const custoUnitM = matLoja.somaCusto / matLoja.pesoCusto
+          lp.quebra_valor = Number((Math.abs(qbM) * custoUnitM).toFixed(2))
           lp.vlr_quebra = lp.quebra_valor
         } else {
           lp.quebra_valor =
