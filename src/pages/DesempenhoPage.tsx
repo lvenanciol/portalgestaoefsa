@@ -3845,7 +3845,12 @@ export default function DesempenhoPage() {
                                     {l.loja}
                                   </span>
                                 </button>
-                                {/* item 2d: colunas do nível LOJA */}
+                                {/* ==========================================
+                                    item 7b DO DONO: o nível LOJA tinha só
+                                    Itens/Valor/%. Agora traz as MESMAS cinco
+                                    colunas dos níveis acima: Quebra %,
+                                    Quebra % a.a e % Var.
+                                    ========================================== */}
                                 <div className="ml-4 flex items-center gap-2 px-1 pb-0.5 text-[10px]">
                                   <span
                                     className="tabular-nums"
@@ -3857,14 +3862,34 @@ export default function DesempenhoPage() {
                                   <span
                                     className="ml-auto tabular-nums font-semibold"
                                     style={{ color: T.text }}
+                                    title="Valor da quebra da loja"
                                   >
                                     {brl(itens.length > 0 ? tot : l.quebra_valor || 0)}
                                   </span>
                                   <span
                                     className="tabular-nums font-semibold w-14 text-right"
                                     style={{ color: T.neg }}
+                                    title="% Quebra da loja"
                                   >
                                     {pct(l.quebra)}
+                                  </span>
+                                  <span
+                                    className="tabular-nums w-14 text-right"
+                                    style={{ color: T.muted }}
+                                    title="Quebra % do mesmo mês do ano anterior"
+                                  >
+                                    {l.quebra_aa === null || l.quebra_aa === undefined
+                                      ? '—'
+                                      : pct(l.quebra_aa)}
+                                  </span>
+                                  <span
+                                    className="tabular-nums font-semibold w-14 text-right"
+                                    style={{ color: (l.quebra_var_aa || 0) > 0 ? T.neg : T.pos }}
+                                    title="Variação do % de quebra contra o ano anterior"
+                                  >
+                                    {l.quebra_var_aa === null || l.quebra_var_aa === undefined
+                                      ? '—'
+                                      : (l.quebra_var_aa > 0 ? '+' : '') + pct(l.quebra_var_aa)}
                                   </span>
                                 </div>
 
