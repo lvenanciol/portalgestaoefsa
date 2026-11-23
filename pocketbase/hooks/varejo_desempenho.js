@@ -46,7 +46,10 @@ routerAdd(
     const supervisor = String(q.supervisor || '').trim()
 
     const chave =
-      'varejo_desempenho_' +
+      // item 7f: a grade mudou de fonte (TGFCAB -> AD_VENDASPLV). Subir a
+      // versão da chave invalida o cache antigo, senão o dono veria o número
+      // velho por até 7 dias e reportaria o bug de novo.
+      'varejo_desempenho_v2_' +
       aba +
       '_' +
       ano +
@@ -703,25 +706,48 @@ routerAdd(
       "WHEN P.NOMEPARC LIKE '%-EB -%' THEN 'Extrabom' " +
       "WHEN P.NOMEPARC LIKE '%-ATV -%' THEN 'Atacado Vem' " +
       "ELSE 'Outros' END"
+    // item 7f: as mesmas regras, com o alias PLV (a grade agora lê
+    // AD_VENDASPLV, que traz NOMEPARC na própria tabela)
+    const CASE_REDE_PLV =
+      "CASE WHEN PLV.NOMEPARC LIKE '%-EB -%' OR PLV.NOMEPARC LIKE '%-ATV -%' " +
+      "THEN 'Coutinho' ELSE 'Carone' END"
+    const CASE_BAND_PLV =
+      "CASE WHEN PLV.NOMEPARC LIKE '%-CR -%' THEN 'Carone' " +
+      "WHEN PLV.NOMEPARC LIKE '%-ST -%' THEN 'Sempre Tem' " +
+      "WHEN PLV.NOMEPARC LIKE '%-EB -%' THEN 'Extrabom' " +
+      "WHEN PLV.NOMEPARC LIKE '%-ATV -%' THEN 'Atacado Vem' " +
+      "ELSE 'Outros' END"
     const grRows = lista(
       'grade',
       'SELECT * FROM (' +
-        'SELECT 1 T, P.CODPARC, P.NOMEPARC, ' +
-        CASE_REDE +
+        // ==============================================================
+        // 23/11/2026 — ITEM 7f: O FATURAMENTO DA GRADE VEM DE AD_VENDASPLV.
+        //
+        // MEDIDO nov/2026, loja 66 (06-CR - JPE):
+        //   AD_VENDASPLV.VLRTOT            R$ 1.652.982  ← fonte do CARD
+        //   TGFCAB.VLRNOTA (TIPMOV='V')    R$ 1.379.471  ← -17%
+        //   TGFCAB.VLRNOTA (todos)         R$ 2.843.049  ← dobra
+        //
+        // A grade usava TGFCAB e o card usa AD_VENDASPLV — fontes
+        // diferentes para o MESMO número. Por isso "venda realizada" não
+        // fechava com o card em nenhum nível. Agora as duas leem a MESMA
+        // base (AD_VENDASPLV), que é a fonte do BI.
+        // ==============================================================
+        'SELECT 1 T, P.CODPARC, PLV.NOMEPARC, ' +
+        CASE_REDE_PLV +
         ', ' +
-        'COUNT(DISTINCT C.NUMNOTA), ROUND(SUM(C.VLRNOTA),2), P.AD_SUPERVISORLOJA, ' +
+        'COUNT(DISTINCT PLV.NUNOTA), ROUND(SUM(PLV.VLRTOT),2), P.AD_SUPERVISORLOJA, ' +
         "P.AD_TIPOLOJA, NVL(P.AD_LOJANOVA,'N'), P.AD_PERCTETOQUEBRA, 0, " +
-        CASE_BAND +
+        CASE_BAND_PLV +
         ' ' +
-        'FROM SANKHYA.TGFCAB C JOIN SANKHYA.TGFPAR P ON P.CODPARC=C.CODPARC ' +
-        'WHERE C.DTNEG >= ' +
+        'FROM SANKHYA.AD_VENDASPLV PLV JOIN SANKHYA.TGFPAR P ON P.CODPARC=PLV.CODPARC ' +
+        'WHERE PLV.DTNEG >= ' +
         INI +
-        ' AND C.DTNEG < ' +
+        ' AND PLV.DTNEG < ' +
         FIM +
-        OK +
-        ' AND P.AD_CODCENCUS >= 10105000 AND P.AD_CODCENCUS < 10107000 ' +
+        ' AND PLV.CODCENCUS >= 10105000 AND PLV.CODCENCUS < 10107000 ' +
         extra +
-        'GROUP BY P.CODPARC, P.NOMEPARC, P.AD_CODCENCUS, P.AD_SUPERVISORLOJA, P.AD_TIPOLOJA, P.AD_LOJANOVA, P.AD_PERCTETOQUEBRA ' +
+        'GROUP BY P.CODPARC, PLV.NOMEPARC, P.AD_CODCENCUS, P.AD_SUPERVISORLOJA, P.AD_TIPOLOJA, P.AD_LOJANOVA, P.AD_PERCTETOQUEBRA ' +
         'UNION ALL SELECT 2 T, P.CODPARC, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, ROUND(SUM(I.QTDNEG),2), NULL ' +
         'FROM SANKHYA.TGFITE I JOIN SANKHYA.TGFCAB C ON C.NUNOTA=I.NUNOTA JOIN SANKHYA.TGFPAR P ON P.CODPARC=C.CODPARC ' +
         'WHERE C.DTNEG >= ' +
