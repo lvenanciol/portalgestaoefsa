@@ -85,6 +85,42 @@ routerAdd(
     const mes = Number(q.mes || h.getUTCMonth() + 1)
     const lojaFiltro = String(q.loja || '').trim()
 
+    // ==================================================================
+    // 23/11/2026 — ITEM (a) DO DONO: "o período considerado para apurar
+    // quebra deve respeitar o filtro da tela 'desempenho por unidade'".
+    //
+    // ACHADO: esta rota só lia `ano`, `mes` e `loja`. A tela enviava SEIS
+    // filtros (rede, tipogrupo, tipoloja, loja, supervisor, tipovenda) para
+    // `/desempenho` e apenas dois para cá — então filtrar por Carone mudava
+    // os cards e o modal de quebra continuava com o consolidado de TODAS as
+    // redes.
+    //
+    // Agora a rota aceita os mesmos filtros e os aplica:
+    //  · na LISTA DE LOJAS (só apura as lojas do recorte)
+    //  · na CHAVE DE CACHE (senão um recorte serviria o cache de outro)
+    // ==================================================================
+    const fRede = String(q.rede || '').trim()
+    const fGrupo = String(q.tipogrupo || q.bandeira || '').trim()
+    const fTipoLoja = String(q.tipoloja || '').trim()
+    const fSupervisor = String(q.supervisor || '').trim()
+    const temFiltroLoja = !!(fRede || fGrupo || fTipoLoja || fSupervisor)
+
+    // cláusulas sobre TGFPAR (alias P) para restringir o universo de lojas
+    const filtroPar = (() => {
+      let s = 'PAR.AD_SELECIONADO IN (1,2) '
+      if (fRede === 'carone') s += ' AND PAR.AD_CODCENCUS >= 10106000 AND PAR.AD_CODCENCUS < 10107000 '
+      else if (fRede === 'extrabom')
+        s += ' AND PAR.AD_CODCENCUS >= 10105000 AND PAR.AD_CODCENCUS < 10106000 '
+      if (fGrupo === 'carone') s += \" AND PAR.NOMEPARC LIKE '%-CR -%' \"
+      else if (fGrupo === 'sempre_tem') s += \" AND PAR.NOMEPARC LIKE '%-ST -%' \"
+      else if (fGrupo === 'extrabom') s += \" AND PAR.NOMEPARC LIKE '%-EB -%' \"
+      else if (fGrupo === 'atacado') s += \" AND PAR.NOMEPARC LIKE '%-ATV -%' \"
+      if (fTipoLoja === 'nova') s += \" AND NVL(PAR.AD_LOJANOVA,'N') = 'S' \"
+      else if (fTipoLoja === 'existente') s += \" AND NVL(PAR.AD_LOJANOVA,'N') <> 'S' \"
+      if (fSupervisor) s += ' AND PAR.AD_SUPERVISORLOJA = ' + Number(fSupervisor) + ' '
+      return s
+    })()
+
     // 23/11/2026 — ITEM 7d: perído no formato AAAAMM usado pela tabela
     // `quebra_produto_materia`. Declarado UMA vez, no topo: dentro de um
     // `try` não era visível na composição da loja (ficava fora de escopo e a
@@ -162,11 +198,18 @@ routerAdd(
     // linha por loja (pequena: cabe folgado nos 500 KB) e é estável para
     // mês fechado. 6 h de validade, forçável com ?forcar=1.
     // ==================================================================
+    // item (a): a chave do cache passa a incluir o RECORTE. Sem isso, filtrar
+    // por Carone serviria o cache do consolidado (e vice-versa).
+    const assinaturaFiltro =
+      (fRede || '-') + '|' + (fGrupo || '-') + '|' + (fTipoLoja || '-') + '|' + (fSupervisor || '-')
     const chaveGradeCache = !lojaFiltro
-      ? // 20/11/2026 — v2: a % de quebra por loja mudou de fórmula (dava
-        // -600% em 76 de 77 lojas). Sem subir a chave, o cache v1 continuaria
-        // servindo o número errado por até 7 dias.
-        'quebra_grade_v3_' + ano + '_' + String(mes).padStart(2, '0')
+      ? // v4: régua oficial do EI/EF (MAX(DTINVENTARIO) da loja) + filtros
+        'quebra_grade_v4_' +
+        ano +
+        '_' +
+        String(mes).padStart(2, '0') +
+        '_' +
+        assinaturaFiltro
       : ''
     if (chaveGradeCache && String(q.forcar || '') !== '1') {
       try {
@@ -585,6 +628,9 @@ routerAdd(
       for (const rr of recsMat) {
         const cpM = Number(rr.get('codparc'))
         if (!cpM) continue
+        // item (a): respeita o recorte da tela. As lojas permitidas vêm do
+        // mesmo filtro aplicado na lista (rede/bandeira/tipo/supervisor).
+        if (temFiltroLoja && !lojasPermitidas[cpM]) continue
         const o = matPorLoja[cpM] || {
           qei: 0,
           qef: 0,
@@ -607,9 +653,30 @@ routerAdd(
       /* tabela ausente: segue com a conta antiga */
     }
 
+    // ==================================================================
+    // item (a): universo de lojas do RECORTE da tela. Uma consulta enxuta em
+    // TGFPAR resolve (rede/bandeira/tipo/supervisor). Sem filtro, o mapa fica
+    // vazio e nada é restringido — comportamento idêntico ao anterior.
+    // ==================================================================
+    const lojasPermitidas = {}
+    if (temFiltroLoja) {
+      const rPerm = rodar(
+        'SELECT PAR.CODPARC FROM SANKHYA.TGFPAR PAR WHERE ' + filtroPar,
+      )
+      for (const r of rPerm.rows || []) {
+        const cpP = Number(v(r, 0))
+        if (cpP) lojasPermitidas[cpP] = true
+      }
+      try {
+        console.log('[quebra] filtro aplicado: lojas=' + Object.keys(lojasPermitidas).length)
+      } catch (_l) {}
+    }
+
     const lojas = []
     for (const r of grade.rows || []) {
       const codparc = n(v(r, 0))
+      // item (a): só apura lojas do recorte
+      if (temFiltroLoja && lojasPermitidas[codparc] !== true) continue
       let venda = n(v(r, 1)) || 0
       let qtdCmv = n(v(r, 2)) || 0
       let vlrQuebra = n(v(r, 3)) || 0

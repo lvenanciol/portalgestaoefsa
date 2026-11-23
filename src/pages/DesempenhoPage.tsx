@@ -718,7 +718,18 @@ export default function DesempenhoPage() {
 
         let quebraLojas: any[] = []
         try {
-          const qb = (await pb.send('/backend/v1/varejo/quebra?ano=' + f.ano + '&mes=' + f.mes, {
+          // item (a) DO DONO: a quebra tem de respeitar o MESMO recorte da
+          // tela (rede, bandeira, tipo de loja, loja, supervisor). Antes eu
+          // mandava só ano/mes e o modal mostrava o consolidado.
+          const qsQ = new URLSearchParams()
+          qsQ.set('ano', String(f.ano))
+          qsQ.set('mes', String(f.mes))
+          if (f.rede) qsQ.set('rede', f.rede)
+          if (f.tipoGrupo) qsQ.set('tipogrupo', f.tipoGrupo)
+          if (f.tipoLoja) qsQ.set('tipoloja', f.tipoLoja)
+          if (f.loja) qsQ.set('loja', String(f.loja))
+          if (f.supervisor) qsQ.set('supervisor', String(f.supervisor))
+          const qb = (await pb.send('/backend/v1/varejo/quebra?' + qsQ.toString(), {
             method: 'GET',
           })) as { ok: boolean; lojas: any[]; perda_canais?: any[] }
           quebraLojas = qb?.lojas || []
