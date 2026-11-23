@@ -1791,13 +1791,9 @@ routerAdd(
         // Banco confirma 6 redes com custo a.a. (4,6,7,8,9,18) e o log do
         // hook prova `chaves=4,6,7,8,9,18`. Aqui a chave é NORMALIZADA
         // (4.0 -> "4") e o valor do a.a. vem do mapa do ano anterior.
-        const chaveRede = (function () {
-          const bruto = String(distrib[i].emp || '').trim()
-          const numero = Number(bruto)
-          return isFinite(numero) && numero > 0 ? String(Math.trunc(numero)) : bruto
-        })()
-        const cmvRedeAA = Number(cmvAntPorRede[chaveRede] || 0)
-        const vendaRedeAA = Number(venAntPorRede[chaveRede] || 0)
+        const chaveRede2 = String(Math.trunc(Number(distrib[i].emp || 0)) || '')
+        const cmvRedeAA = Number(cmvAntPorRede[chaveRede2] || 0)
+        const vendaRedeAA = Number(venAntPorRede[chaveRede2] || 0)
         if (cmvRedeAA > 0 && vendaRedeAA > 0) {
           const pctRedeAnt = Number(((cmvRedeAA / vendaRedeAA) * 100).toFixed(2))
           distrib[i].cmv_pct_anterior =
