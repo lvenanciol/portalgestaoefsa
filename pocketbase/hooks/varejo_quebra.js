@@ -85,6 +85,17 @@ routerAdd(
     const mes = Number(q.mes || h.getUTCMonth() + 1)
     const lojaFiltro = String(q.loja || '').trim()
 
+    // 23/11/2026 — ITEM 7d: perído no formato AAAAMM usado pela tabela
+    // `quebra_produto_materia`. Declarado UMA vez, no topo: dentro de um
+    // `try` não era visível na composição da loja (ficava fora de escopo e a
+    // tabela devolvia 0 linhas em silêncio).
+    //
+    // ARMADILHA QUE CUSTOU 4 VERSÕES: `'periodo = ' + ano * 100 + mes` é
+    // avaliado como string: 'periodo = ' + 202600 + 11 => "periodo = 20260011".
+    // O `*` e o `+` numérico acontecem só entre números; havendo string à
+    // esquerda, tudo vira concatenação. Por isso a variável.
+    const periodoMateria = ano * 100 + mes
+
     // ==================================================================
     // 19/11/2026 — CACHE DA COMPOSIÇÃO POR LOJA.
     //
@@ -537,7 +548,6 @@ routerAdd(
       // como a expressão começa com string ('periodo = '), o `+` vira
       // CONCATENAÇÃO: 'periodo = ' + (ano*100) + mes => "periodo = 20260011".
       // Foi isso que fez a tabela devolver 0 linhas em silêncio.
-      const periodoMateria = ano * 100 + mes
       const recsMat = $app.findRecordsByFilter(
         'quebra_produto_materia',
         'periodo = ' + periodoMateria,
