@@ -1600,6 +1600,16 @@ routerAdd(
           cmvAntPorRede[kR] = n(v(r, 1)) || 0
           venAntPorRede[kR] = n(v(r, 2)) || 0
         }
+        try {
+          console.log(
+            '[6a] aa: erro=' +
+              (rcAtAA.erro || 'nao') +
+              ' linhas=' +
+              (rcAtAA.rows || []).length +
+              ' chaves=' +
+              Object.keys(venAntPorRede).join(','),
+          )
+        } catch (_l) {}
         // ==============================================================
         // 22/11/2026 — NÃO calcular CMV por CLIENTE.
         //
