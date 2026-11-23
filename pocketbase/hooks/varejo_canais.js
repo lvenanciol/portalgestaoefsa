@@ -1799,18 +1799,24 @@ routerAdd(
         const cmvAntRede = Number(
           (typeof cmvAntPorRede !== 'undefined' && cmvAntPorRede[chaveRede]) || 0,
         )
-        const vendaRedeAntReal = Number(
-          (typeof venAntPorRede !== 'undefined' && venAntPorRede[chaveRede]) || 0,
-        )
-        if (cmvAntRede > 0 && vendaRedeAntReal > 0) {
-          const pctRedeAnt = Number(((cmvAntRede / vendaRedeAntReal) * 100).toFixed(2))
+        // Banco confirma 6 redes com custo a.a. (4,6,7,8,9,18) e o log do
+        // hook prova `chaves=4,6,7,8,9,18`. Aqui a chave é NORMALIZADA
+        // (4.0 -> "4") e o valor do a.a. vem do mapa do ano anterior.
+        const chaveRede = (function () {
+          const bruto = String(distrib[i].emp || '').trim()
+          const numero = Number(bruto)
+          return isFinite(numero) && numero > 0 ? String(Math.trunc(numero)) : bruto
+        })()
+        const cmvRedeAA = Number(cmvAntPorRede[chaveRede] || 0)
+        const vendaRedeAA = Number(venAntPorRede[chaveRede] || 0)
+        if (cmvRedeAA > 0 && vendaRedeAA > 0) {
+          const pctRedeAnt = Number(((cmvRedeAA / vendaRedeAA) * 100).toFixed(2))
           distrib[i].cmv_pct_anterior =
             isFinite(pctRedeAnt) && pctRedeAnt > 0 && pctRedeAnt <= 100 ? pctRedeAnt : null
         } else {
           distrib[i].cmv_pct_anterior = null
           distrib[i].cmv_valor_anterior = null
         }
-
         distrib[i].variacao_cmv_aa =
           distrib[i].cmv_pct !== null &&
           distrib[i].cmv_pct_anterior !== null &&
