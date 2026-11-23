@@ -3689,7 +3689,9 @@ export default function DesempenhoPage() {
               as Redes apareciam como nível 1, mesmo com o canal recolhido.
               Agora ele só renderiza quando o canal está aberto (`abCanal`).
               ================================================================ */}
-          {abCanal &&
+          {/* `abCanal` vive dentro da IIFE acima; aqui (escopo do componente)
+    a chave do canal é lida direto do estado de drill. */}
+          {drillAberto.includes('qr:canal') &&
             grupos.map((g) => {
               const chR = 'qr:' + g.rede
               const abR = drillAberto.includes(chR)
