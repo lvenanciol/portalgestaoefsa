@@ -262,7 +262,15 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
         fator('PMR') +
         ' ELSE -I.QTDNEG*' +
         fator('PMR') +
-        ' END) Q ' +
+        ' END) Q, ' +
+        // ============================================================
+        // 23/11/2026 — CUSTO OFICIAL: AD_CUSTOMEDIOGER (SQL do Sankhya).
+        // ANTES eu gravava AD_ITEINVENTARIO.CUSTO, que é o custo da CONTAGEM
+        // de inventário e sai ~3× menor que o custo médio do produto. Isso
+        // fazia a rota de quebra dar R$ 6,94M contra R$ 7,59M da grade.
+        // O SQL oficial usa: SUM(ITE.QTDNEG * AD_CUSTOMEDIOGER).
+        // ============================================================
+        " SUM(CASE WHEN T.TIPMOV='V' THEN I.QTDNEG*NVL(I.AD_CUSTOMEDIOGER,0) ELSE 0 END) CUSTO " +
         'FROM SANKHYA.TGFCAB C JOIN SANKHYA.TGFITE I ON C.NUNOTA=I.NUNOTA ' +
         ' JOIN SANKHYA.TGFTOP T ON C.CODTIPOPER=T.CODTIPOPER AND C.DHTIPOPER=T.DHALTER ' +
         ' JOIN SANKHYA.TGFPRO PMR ON PMR.CODPROD=I.CODPROD ' +
@@ -277,7 +285,23 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
         mapa('PMR'),
     )
     const recMap = {}
-    for (const r of rRec.rows || []) recMap[String(Number(r[0]))] = n(r[1])
+    // custo médio ponderado por matéria = custo total ÷ quantidade recebida
+    const custoMap = {}
+    let custoTotalGeral = 0
+    let qtdRecebidaGeral = 0
+    for (const r of rRec.rows || []) {
+      const kC = String(Number(r[0]))
+      const qC = n(r[1])
+      const cC = n(r[2])
+      recMap[kC] = qC
+      if (qC > 0 && cC > 0) {
+        custoMap[kC] = cC / qC
+        custoTotalGeral += cC
+        qtdRecebidaGeral += qC
+      }
+    }
+    // custo médio da loja: reserva quando a matéria não tem recebimento
+    const custoMedioLoja = qtdRecebidaGeral > 0 ? custoTotalGeral / qtdRecebidaGeral : 0
 
     // venda (AD_VENDASPLV) consolidada
     const rVd = rodar(
@@ -360,7 +384,11 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       rec.set('codprod_mat', cod)
       rec.set('qei', n(r[1]))
       rec.set('qef', n(r[2]))
-      rec.set('custo_unit', n(r[3]))
+      // custo unitário: prioriza o custo médio de recebimento da matéria;
+      // sem recebimento, usa o custo do inventário; por último, a média da loja
+      const cuFinal =
+        custoMap[k] && custoMap[k] > 0 ? custoMap[k] : n(r[3]) > 0 ? n(r[3]) : custoMedioLoja
+      rec.set('custo_unit', Number(Number(cuFinal || 0).toFixed(4)))
       rec.set('qrecebido', recMap[k] || 0)
       rec.set('qvenda', vd.q)
       rec.set('vlr_venda', vd.v)
