@@ -108,15 +108,16 @@ routerAdd(
     // cláusulas sobre TGFPAR (alias P) para restringir o universo de lojas
     const filtroPar = (() => {
       let s = 'PAR.AD_SELECIONADO IN (1,2) '
-      if (fRede === 'carone') s += ' AND PAR.AD_CODCENCUS >= 10106000 AND PAR.AD_CODCENCUS < 10107000 '
+      if (fRede === 'carone')
+        s += ' AND PAR.AD_CODCENCUS >= 10106000 AND PAR.AD_CODCENCUS < 10107000 '
       else if (fRede === 'extrabom')
         s += ' AND PAR.AD_CODCENCUS >= 10105000 AND PAR.AD_CODCENCUS < 10106000 '
-      if (fGrupo === 'carone') s += \" AND PAR.NOMEPARC LIKE '%-CR -%' \"
-      else if (fGrupo === 'sempre_tem') s += \" AND PAR.NOMEPARC LIKE '%-ST -%' \"
-      else if (fGrupo === 'extrabom') s += \" AND PAR.NOMEPARC LIKE '%-EB -%' \"
-      else if (fGrupo === 'atacado') s += \" AND PAR.NOMEPARC LIKE '%-ATV -%' \"
-      if (fTipoLoja === 'nova') s += \" AND NVL(PAR.AD_LOJANOVA,'N') = 'S' \"
-      else if (fTipoLoja === 'existente') s += \" AND NVL(PAR.AD_LOJANOVA,'N') <> 'S' \"
+      if (fGrupo === 'carone') s += " AND PAR.NOMEPARC LIKE '%-CR -%' "
+      else if (fGrupo === 'sempre_tem') s += " AND PAR.NOMEPARC LIKE '%-ST -%' "
+      else if (fGrupo === 'extrabom') s += " AND PAR.NOMEPARC LIKE '%-EB -%' "
+      else if (fGrupo === 'atacado') s += " AND PAR.NOMEPARC LIKE '%-ATV -%' "
+      if (fTipoLoja === 'nova') s += " AND NVL(PAR.AD_LOJANOVA,'N') = 'S' "
+      else if (fTipoLoja === 'existente') s += " AND NVL(PAR.AD_LOJANOVA,'N') <> 'S' "
       if (fSupervisor) s += ' AND PAR.AD_SUPERVISORLOJA = ' + Number(fSupervisor) + ' '
       return s
     })()
@@ -204,12 +205,7 @@ routerAdd(
       (fRede || '-') + '|' + (fGrupo || '-') + '|' + (fTipoLoja || '-') + '|' + (fSupervisor || '-')
     const chaveGradeCache = !lojaFiltro
       ? // v4: régua oficial do EI/EF (MAX(DTINVENTARIO) da loja) + filtros
-        'quebra_grade_v4_' +
-        ano +
-        '_' +
-        String(mes).padStart(2, '0') +
-        '_' +
-        assinaturaFiltro
+        'quebra_grade_v4_' + ano + '_' + String(mes).padStart(2, '0') + '_' + assinaturaFiltro
       : ''
     if (chaveGradeCache && String(q.forcar || '') !== '1') {
       try {
@@ -660,9 +656,7 @@ routerAdd(
     // ==================================================================
     const lojasPermitidas = {}
     if (temFiltroLoja) {
-      const rPerm = rodar(
-        'SELECT PAR.CODPARC FROM SANKHYA.TGFPAR PAR WHERE ' + filtroPar,
-      )
+      const rPerm = rodar('SELECT PAR.CODPARC FROM SANKHYA.TGFPAR PAR WHERE ' + filtroPar)
       for (const r of rPerm.rows || []) {
         const cpP = Number(v(r, 0))
         if (cpP) lojasPermitidas[cpP] = true
