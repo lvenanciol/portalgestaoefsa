@@ -62,6 +62,7 @@ import { useToast } from '@/hooks/use-toast'
 import { cn } from '@/lib/utils'
 import { EmpresaIcon } from '@/components/common/EmpresaIcon'
 import { limparTextoResponsavel, obterIniciaisResponsavel } from '@/lib/responsavel-utils'
+import { StatusTarefasDialog } from '@/components/operacional/StatusTarefasDialog'
 
 interface Props {
   detalhe: any
@@ -386,6 +387,24 @@ export function TarefaDetalheModal({
   // vazio no primeiro render deixou `etapaAtualObj` undefined e derrubou o
   // modal inteiro (v0.0.943). O inicial é sempre ETAPAS.
   // ==========================================================================
+  // item 2d: recarrega os status depois que o Admin edita na tela de CRUD
+  const carregarEtapas = async () => {
+    try {
+      const rs = await pb
+        .collection('tarefas_status')
+        .getFullList({ sort: 'ordem', filter: 'ativo = true' })
+      if (!rs.length) return
+      const lidas = rs.map((r: any) => ({
+        key: String(r.chave),
+        label: String(r.rotulo),
+        short: String(r.rotulo_curto || r.rotulo),
+      }))
+      if (lidas.length) setEtapasDb(lidas)
+    } catch (_e) {
+      /* mantém o que está na tela */
+    }
+  }
+
   const [etapasDb, setEtapasDb] = useState<{ key: string; label: string; short: string }[]>(
     ETAPAS.map((e) => ({ key: e.key, label: e.label, short: e.short })),
   )
@@ -521,7 +540,28 @@ export function TarefaDetalheModal({
     : 'Não definido'
   const iniciaisResp = detalhe.responsavel ? getIniciais(detalhe.responsavel) : '—'
 
-  const parceirosDaTarefa: any[] = (() => {
+  // ==========================================================================
+  // 23/11/2026 — ITEM 2a DO DONO: "app está exibindo tag 'parceiro vinculado'
+  // ... mesmo em existir na tarefa".
+  //
+  // ACHADO: `tarefas.parceiros` é campo JSON (array de IDs) e o backend NÃO
+  // consegue fazer `expand` nele — `expand.parceiros` volta **null** mesmo
+  // com a tarefa tendo 2 IDs (medido: Aruá com ["cxoarnd7blxuu02",
+  // "kc6calrb86olh4h"] e expand null). Sem nome, o código caía no rótulo
+  // genérico "Parceiro vinculado".
+  //
+  // CORREÇÃO: buscar os nomes direto na coleção `parceiros` pelos IDs e
+  // guardar em estado. Assim a tag mostra o nome REAL. O rótulo genérico
+  // só aparece se o parceiro tiver sido apagado (aí é informação útil).
+  // ==========================================================================
+  const [nomesParceiros, setNomesParceiros] = useState<Record<string, string>>({})
+  // item 2b1: o menu "…" vive num portal fora do Dialog; preciso saber
+  // quando ele está aberto para o clique de fechar não derrubar a tela.
+  const [menuAberto, setMenuAberto] = useState(false)
+  // item 2d: tela de CRUD dos status (só Admin)
+  const [statusAberto, setStatusAberto] = useState(false)
+
+  const idsParceiros: string[] = (() => {
     let ids: any = detalhe?.parceiros
     if (typeof ids === 'string') {
       try {
@@ -530,19 +570,45 @@ export function TarefaDetalheModal({
         ids = []
       }
     }
-    if (!Array.isArray(ids) || !ids.length) return []
-    const exp = detalhe?.expand?.parceiros
-    const expArr = Array.isArray(exp) ? exp : exp ? [exp] : []
-    return ids.map((id: any) => {
-      const achado = expArr.find((p: any) => String(p?.id) === String(id))
-      const bruto = achado?.nome || achado?.nome_fantasia || achado?.razao_social || ''
-      const ehIdCru = !bruto || /^[a-z0-9]{15}$/.test(String(id))
-      return {
-        id: String(id),
-        nome: bruto || (ehIdCru ? 'Parceiro vinculado' : String(id)),
-      }
-    })
+    if (!Array.isArray(ids)) return []
+    // `tarefas.parceiros` é JSON de IDs soltos; o expand nunca vem.
+    return ids.map((x: any) => String(x)).filter((x) => !!x)
   })()
+
+  useEffect(() => {
+    let vivo = true
+    if (!idsParceiros.length) {
+      setNomesParceiros({})
+      return
+    }
+    ;(async () => {
+      const mapa: Record<string, string> = {}
+      for (const id of idsParceiros) {
+        try {
+          const p = await pb.collection('parceiros').getOne(id)
+          const nome = (p as any).nome || (p as any).nome_fantasia || (p as any).razao_social || ''
+          if (nome) mapa[id] = String(nome)
+        } catch (_e) {
+          /* parceiro inexistente: fica sem nome */
+        }
+      }
+      if (vivo) setNomesParceiros(mapa)
+    })()
+    return () => {
+      vivo = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [String(detalhe?.id || '') + '|' + idsParceiros.join(',')])
+
+  const parceirosDaTarefa: any[] = idsParceiros
+    .map((id: string) => {
+      const nome = nomesParceiros[id]
+      // se o nome ainda não chegou, NÃO mostra a tag (evita o rótulo
+      // genérico piscando); se o parceiro não existe mais, avisa.
+      if (!nome) return null
+      return { id, nome }
+    })
+    .filter(Boolean) as any[]
 
   const ehProjeto =
     detalhe.origem === 'projeto' || detalhe.vinculo_tipo === 'projeto' || !!detalhe.projeto_id
@@ -647,7 +713,13 @@ export function TarefaDetalheModal({
   }
 
   return (
-    <Dialog open={!!detalhe} onOpenChange={(aberto) => !aberto && onClose()}>
+    <Dialog
+      open={!!detalhe}
+      onOpenChange={(aberto) => {
+        // item 2b1: não fecha enquanto o menu "…" estiver aberto
+        if (!aberto && !menuAberto) onClose()
+      }}
+    >
       <DialogContent className="max-w-[96vw] xl:max-w-7xl w-full h-[92vh] max-h-[92vh] p-0 gap-0 overflow-hidden bg-white rounded-xl border border-gray-200/90 shadow-2xl flex flex-col focus:outline-none">
         <header className="pl-5 sm:pl-6 pr-12 py-3.5 border-b border-gray-200/80 bg-white flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -742,7 +814,21 @@ export function TarefaDetalheModal({
               <span>Compartilhar</span>
             </Button>
 
-            <DropdownMenu>
+            {/* ==========================================================
+                23/11/2026 — ITEM 2b1 DO DONO: "ao clicar no botão '…' e
+                sair, o app fecha indevidamente a tela de tarefas".
+
+                CAUSA: `DropdownMenu` do Radix renderiza em PORTAL, FORA do
+                Dialog. O clique que fecha o menu é lido pelo Dialog como
+                "clique fora" e ele chama onOpenChange(false) → onClose().
+                Por isso a tela de tarefas fechava sozinha.
+
+                CORREÇÃO: `onOpenChange` do menu registra quando ele está
+                aberto, e o Dialog ignora interação externa nesse momento
+                (`onInteractOutside` com preventDefault). Também desligo o
+                `modal` do menu, que é o que bloqueia o pointer-events.
+                ========================================================== */}
+            <DropdownMenu modal={false} onOpenChange={(o) => setMenuAberto(o)}>
               <DropdownMenuTrigger asChild>
                 <Button
                   type="button"
@@ -777,20 +863,9 @@ export function TarefaDetalheModal({
 
         <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
           <div className="flex-1 flex flex-col min-h-0 overflow-y-auto px-5 sm:px-6 py-4">
-            <section className="mb-4">
-              {editandoInline ? (
-                <textarea
-                  value={campos.titulo}
-                  onChange={(e) => setCampos({ ...campos, titulo: e.target.value })}
-                  className="w-full min-h-[42px] rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#1B5E20]/25"
-                  placeholder="Título da tarefa"
-                />
-              ) : (
-                <p className="text-sm text-gray-600 leading-relaxed whitespace-pre-wrap">
-                  {detalhe.descricao || 'Sem descrição.'}
-                </p>
-              )}
-            </section>
+            {/* 23/11/2026 — ITEM 2b DO DONO: a descrição sai daqui (acima do
+                fluxo de status) e passa para DEPOIS da barra de status e
+                ANTES de subtarefas. Ver o bloco "Descrição da tarefa" abaixo. */}
 
             <div className="flex items-center gap-2.5 overflow-x-auto pb-1 text-xs text-gray-700 scrollbar-none flex-nowrap mb-4">
               <span
@@ -850,6 +925,17 @@ export function TarefaDetalheModal({
                 continua funcionando pelo caminho de edição.
                 ========================================================== */}
             <div className="w-full flex items-center gap-1 mb-4">
+              {ehAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setStatusAberto(true)}
+                  className="shrink-0 h-5 w-5 rounded border text-[11px] font-bold flex items-center justify-center text-gray-500 hover:text-[#1B5E20] hover:border-[#1B5E20]"
+                  style={{ borderColor: '#E5E7EB' }}
+                  title="Gerenciar status (admin)"
+                >
+                  ⚙
+                </button>
+              )}
               {etapas.map((etapa, idx) => {
                 const ativo = etapa.key === statusAtual
                 return (
@@ -876,6 +962,47 @@ export function TarefaDetalheModal({
                 )
               })}
             </div>
+
+            {/* ITEM 2b: descrição entre a barra de status e subtarefas */}
+            <section className="mb-4 mt-1">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-xs font-bold text-gray-700">Descrição da tarefa</span>
+                <button
+                  type="button"
+                  onClick={() => (editandoInline ? salvarInline() : abrirEdicaoInline())}
+                  disabled={inlineSalvando}
+                  className="text-[11px] font-semibold text-[#1B5E20] hover:underline disabled:opacity-50"
+                >
+                  {editandoInline ? 'Salvar' : 'Editar'}
+                </button>
+              </div>
+              <div className="rounded-lg border border-gray-200 bg-[#F9FAFB] px-3 py-2">
+                {editandoInline ? (
+                  <textarea
+                    value={campos.titulo}
+                    onChange={(e) => setCampos({ ...campos, titulo: e.target.value })}
+                    className="w-full min-h-[40px] rounded border border-gray-300 px-2 py-1.5 text-sm font-semibold bg-white focus:outline-none focus:ring-2 focus:ring-[#1B5E20]/25 mb-1.5"
+                    placeholder="Título da tarefa"
+                  />
+                ) : null}
+                {editandoInline ? (
+                  <textarea
+                    value={campos.descricao}
+                    onChange={(e) => setCampos({ ...campos, descricao: e.target.value })}
+                    rows={3}
+                    className="w-full rounded border border-gray-300 px-2 py-1.5 text-sm text-gray-700 bg-white resize-y focus:outline-none focus:ring-2 focus:ring-[#1B5E20]/25"
+                    placeholder="Descreva a tarefa…"
+                  />
+                ) : (
+                  <p className="text-sm text-gray-600 leading-relaxed whitespace-pre-wrap">
+                    {detalhe.descricao || 'Sem descrição.'}
+                  </p>
+                )}
+              </div>
+              {inlineErro && (
+                <p className="pt-1 text-[10px] text-red-600 leading-snug">{inlineErro}</p>
+              )}
+            </section>
 
             <div className="border-t border-gray-200 pt-3">
               <button
@@ -1421,6 +1548,15 @@ export function TarefaDetalheModal({
             </div>
           </aside>
         </div>
+
+        {/* item 2d: CRUD dos status, exclusivo do grupo Admin */}
+        {ehAdmin && (
+          <StatusTarefasDialog
+            aberto={statusAberto}
+            aoFechar={() => setStatusAberto(false)}
+            aoMudar={() => carregarEtapas()}
+          />
+        )}
       </DialogContent>
     </Dialog>
   )
