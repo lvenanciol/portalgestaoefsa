@@ -408,7 +408,7 @@ routerAdd(
       // código que muda o payload.
       // item 6a: o CMV a.a. do cliente mudou (não repete mais o % atual).
       // Chave sobe para v55.
-      'canais_v58_' +
+      'canais_v59_' +
       metrica +
       '_' +
       ano +
@@ -1534,6 +1534,10 @@ routerAdd(
       const cmvAntPorParceiro = {}
       const cmvPorRede = {}
       const cmvAntPorRede = {}
+      // item 6a: VENDA do ano anterior por rede. Declarada AQUI (mesmo nível
+      // de `cmvPorRede`), não dentro do `try` — dentro dele não era visível
+      // no laço que monta os clientes, e o a.a. saía sempre nulo.
+      const venAntPorRede = {}
       const venPorRede = {}
       // mapa nome-da-rede -> código, para ratear o CMV na loja
       const codRedePorNome = {}
@@ -1594,7 +1598,6 @@ routerAdd(
         // item 6a: guardo TAMBÉM a venda do ano anterior. Sem ela, o % a.a.
         // do cliente não tinha denominador e saía null (ou, na 1ª tentativa,
         // um número absurdo).
-        const venAntPorRede = {}
         for (const r of rcAtAA.rows || []) {
           const kR = String(n(v(r, 0)))
           cmvAntPorRede[kR] = n(v(r, 1)) || 0
@@ -1791,8 +1794,32 @@ routerAdd(
         // Banco confirma 6 redes com custo a.a. (4,6,7,8,9,18) e o log do
         // hook prova `chaves=4,6,7,8,9,18`. Aqui a chave é NORMALIZADA
         // (4.0 -> "4") e o valor do a.a. vem do mapa do ano anterior.
-        distrib[i].cmv_pct_anterior = null
-        distrib[i].cmv_valor_anterior = null
+        // ==============================================================
+        // 23/11/2026 — ITEM 6a: "quero que exiba no 'CMV a.a' o CMV do ano
+        // anterior".
+        //
+        // O CMV do ano anterior existe POR REDE (`cmvAntPorRede` +
+        // `venAntPorRede`, ambos agora no escopo correto). O cliente herda o
+        // percentual da rede a que pertence no MESMO mês do ano passado —
+        // mesma régua de custo, sem rateio inventado.
+        //
+        // Guardas: chave normalizada (4.0 -> "4") e valor entre 0 e 100.
+        // Sem base a.a. -> null (a tela mostra "—", nunca repete o atual).
+        // ==============================================================
+        const chaveRedeAA = (function () {
+          const bruto = String(distrib[i].emp || '').trim()
+          const numero = Number(bruto)
+          return isFinite(numero) && numero > 0 ? String(Math.trunc(numero)) : bruto
+        })()
+        const cmvRedeAA = Number(cmvAntPorRede[chaveRedeAA] || 0)
+        const vendaRedeAA = Number(venAntPorRede[chaveRedeAA] || 0)
+        if (cmvRedeAA > 0 && vendaRedeAA > 0) {
+          const pctAA = Number(((cmvRedeAA / vendaRedeAA) * 100).toFixed(2))
+          distrib[i].cmv_pct_anterior = isFinite(pctAA) && pctAA > 0 && pctAA <= 100 ? pctAA : null
+        } else {
+          distrib[i].cmv_pct_anterior = null
+          distrib[i].cmv_valor_anterior = null
+        }
 
         distrib[i].variacao_cmv_aa =
           distrib[i].cmv_pct !== null &&
