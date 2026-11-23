@@ -972,50 +972,87 @@ export function TarefaDetalheModal({
                 fluxo de status) e passa para DEPOIS da barra de status e
                 ANTES de subtarefas. Ver o bloco "Descrição da tarefa" abaixo. */}
 
-            <div className="flex items-center gap-2.5 overflow-x-auto pb-1 text-xs text-gray-700 scrollbar-none flex-nowrap mb-4">
-              <span
-                className={cn(
-                  'inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold shrink-0 border',
-                  prioridadeNome === 'P1'
-                    ? 'bg-red-50 text-red-700 border-red-200'
-                    : prioridadeNome === 'P2'
-                      ? 'bg-amber-50 text-amber-800 border-amber-200'
-                      : 'bg-gray-100 text-gray-700 border-gray-200',
-                )}
-              >
-                {prioridadeLabel}
-              </span>
+            {/* ==========================================================
+                23/11/2026 — ITEM 2a DO DONO: "inserir rótulo acima das tags
+                exibidas sobre a barra de status. Ex: Prioridade, Responsável".
 
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium bg-gray-50 border border-gray-200 text-gray-800 shrink-0 max-w-[200px]">
-                <span className="h-4 w-4 rounded-full bg-emerald-700 text-white font-bold text-[9px] flex items-center justify-center shrink-0">
-                  {iniciaisResp}
-                </span>
-                <span className="truncate" title={responsavelNome}>
-                  {responsavelNome}
-                </span>
-              </span>
-
-              {parceirosDaTarefa.map((pc: any) => (
+                Antes os chips ficavam soltos, sem dizer o que cada um era.
+                Agora cada um tem seu RÓTULO acima, num grid que quebra linha
+                em telas estreitas (antes era uma faixa com scroll horizontal).
+                ========================================================== */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-3 gap-y-2 mb-4">
+              <div className="min-w-0">
+                <p className="text-[9px] font-semibold uppercase tracking-wide text-gray-400 mb-0.5">
+                  Prioridade
+                </p>
                 <span
-                  key={'pc-' + pc.id}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium bg-sky-50 border border-sky-200 text-sky-900 shrink-0 max-w-[200px]"
-                  title={pc.nome || pc.id}
+                  className={cn(
+                    'inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold border',
+                    prioridadeNome === 'P1'
+                      ? 'bg-red-50 text-red-700 border-red-200'
+                      : prioridadeNome === 'P2'
+                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                        : 'bg-gray-100 text-gray-700 border-gray-200',
+                  )}
                 >
-                  <Users className="h-3.5 w-3.5 text-sky-700 shrink-0" />
-                  <span className="truncate">{pc.nome || pc.id}</span>
+                  {prioridadeLabel}
                 </span>
-              ))}
+              </div>
 
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium bg-gray-50 border border-gray-200 text-gray-700 shrink-0">
-                <Calendar className="h-3.5 w-3.5 text-gray-500" />
-                <span>Prazo: {fmtDataCurta(detalhe.prazo)}</span>
-              </span>
+              <div className="min-w-0">
+                <p className="text-[9px] font-semibold uppercase tracking-wide text-gray-400 mb-0.5">
+                  Responsável
+                </p>
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-gray-50 border border-gray-200 text-gray-800 max-w-full">
+                  <span className="h-4 w-4 rounded-full bg-emerald-700 text-white font-bold text-[9px] flex items-center justify-center shrink-0">
+                    {iniciaisResp}
+                  </span>
+                  <span className="truncate" title={responsavelNome}>
+                    {responsavelNome}
+                  </span>
+                </span>
+              </div>
+
+              {parceirosDaTarefa.length > 0 && (
+                <div className="min-w-0">
+                  <p className="text-[9px] font-semibold uppercase tracking-wide text-gray-400 mb-0.5">
+                    {parceirosDaTarefa.length > 1 ? 'Parceiros / Contatos' : 'Parceiro / Contato'}
+                  </p>
+                  <div className="flex flex-wrap gap-1">
+                    {parceirosDaTarefa.map((pc: any) => (
+                      <span
+                        key={'pc-' + pc.id}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-sky-50 border border-sky-200 text-sky-900 max-w-full"
+                        title={pc.nome || pc.id}
+                      >
+                        <Users className="h-3 w-3 text-sky-700 shrink-0" />
+                        <span className="truncate">{pc.nome || pc.id}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="min-w-0">
+                <p className="text-[9px] font-semibold uppercase tracking-wide text-gray-400 mb-0.5">
+                  Prazo
+                </p>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-gray-50 border border-gray-200 text-gray-700">
+                  <Calendar className="h-3 w-3 text-gray-500 shrink-0" />
+                  <span>{fmtDataCurta(detalhe.prazo)}</span>
+                </span>
+              </div>
 
               {recorrenciaLabel !== 'Nenhuma' && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 shrink-0">
-                  <Repeat className="h-3 w-3 text-emerald-700" />
-                  <span>Recorrente {recorrenciaLabel.toLowerCase()}</span>
-                </span>
+                <div className="min-w-0">
+                  <p className="text-[9px] font-semibold uppercase tracking-wide text-gray-400 mb-0.5">
+                    Recorrência
+                  </p>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                    <Repeat className="h-3 w-3 text-emerald-700 shrink-0" />
+                    <span>{recorrenciaLabel}</span>
+                  </span>
+                </div>
               )}
             </div>
 
@@ -1068,10 +1105,18 @@ export function TarefaDetalheModal({
               })}
             </div>
 
-            {/* ITEM 2b: descrição entre a barra de status e subtarefas */}
-            <section className="mb-4 mt-1">
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="text-xs font-bold text-gray-700">Descrição da tarefa</span>
+            {/* ==========================================================
+                23/11/2026 — ITEM 2b DO DONO: "inserir caixa acima da caixa
+                'descrição da tarefa' para editar título da tarefa".
+
+                Antes o título só aparecia DENTRO do modo de edição (era um
+                textarea escondido). Agora ele tem caixa própria, sempre
+                visível, ACIMA da descrição — e o botão Editar/Salvar fica no
+                rótulo do título, controlando os dois campos de uma vez.
+                ========================================================== */}
+            <section className="mb-3 mt-1">
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-xs font-bold text-gray-700">Título da tarefa</span>
                 <button
                   type="button"
                   onClick={() => (editandoInline ? salvarInline() : abrirEdicaoInline())}
@@ -1081,15 +1126,28 @@ export function TarefaDetalheModal({
                   {editandoInline ? 'Salvar' : 'Editar'}
                 </button>
               </div>
-              <div className="rounded-lg border border-gray-200 bg-[#F9FAFB] px-3 py-2">
+              <div className="rounded-lg border border-gray-200 bg-white px-3 py-2">
                 {editandoInline ? (
                   <textarea
                     value={campos.titulo}
                     onChange={(e) => setCampos({ ...campos, titulo: e.target.value })}
-                    className="w-full min-h-[40px] rounded border border-gray-300 px-2 py-1.5 text-sm font-semibold bg-white focus:outline-none focus:ring-2 focus:ring-[#1B5E20]/25 mb-1.5"
+                    rows={2}
+                    className="w-full rounded border border-gray-300 px-2 py-1.5 text-sm font-semibold text-gray-800 bg-white resize-y focus:outline-none focus:ring-2 focus:ring-[#1B5E20]/25"
                     placeholder="Título da tarefa"
                   />
-                ) : null}
+                ) : (
+                  <p className="text-sm font-semibold text-gray-800 whitespace-pre-wrap">
+                    {detalhe.titulo || 'Sem título.'}
+                  </p>
+                )}
+              </div>
+            </section>
+
+            <section className="mb-4">
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-xs font-bold text-gray-700">Descrição da tarefa</span>
+              </div>
+              <div className="rounded-lg border border-gray-200 bg-[#F9FAFB] px-3 py-2">
                 {editandoInline ? (
                   <textarea
                     value={campos.descricao}

@@ -2494,9 +2494,9 @@ export default function DesempenhoPage() {
                   </th>
                   <th
                     className="text-right px-1 py-1 font-bold"
-                    title="Variação contra o ano anterior"
+                    title="Diferença em PONTOS PERCENTUAIS contra o ano anterior (não é variação relativa)"
                   >
-                    % Var
+                    Var p.p
                   </th>
                 </tr>
               </thead>

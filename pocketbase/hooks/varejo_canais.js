@@ -406,7 +406,9 @@ routerAdd(
       // de hierarquia (qtd, nome de loja, rede) era gravada mas o cache
       // antigo continuava sendo servido. Subir a versão na MESMA edição do
       // código que muda o payload.
-      'canais_v53_' +
+      // item 6a: o CMV a.a. do cliente mudou (não repete mais o % atual).
+      // Chave sobe para v54, senão o cache v53 serve o número antigo.
+      'canais_v54_' +
       metrica +
       '_' +
       ano +
@@ -1740,21 +1742,30 @@ routerAdd(
           distrib[i].cmv_pct = null
         }
 
-        // ano anterior: o % da rede é a melhor leitura disponível (o mapa
-        // de venda a.a. por rede não existe nesta rota). Fica igual ao %
-        // atual quando não há base — a variação então sai null, nunca 0.
-        if (cmvRedeAnt > 0) {
+        // ==============================================================
+        // 23/11/2026 — ITEM 6a DO DONO: "ao exibir nível 'loja' do canal
+        // distribuição, as lojas estão com CMV e CMV a.a IGUAIS".
+        //
+        // ACHADO: quando o ano anterior não tinha base, eu copiava o próprio
+        // `cmv_pct` para `cmv_pct_anterior`. Resultado: as duas colunas
+        // mostravam o MESMO número em toda loja e a variação saía 0,00 —
+        // parecendo dado real quando era ausência de dado.
+        //
+        // REGRA DO DONO: dado ausente é "—", nunca um número repetido. Agora
+        // o a.a. só existe quando há base de verdade; sem ela, fica null.
+        // ==============================================================
+        if (cmvRedeAnt > 0 && vendaLojaAnt > 0) {
+          // rateio do CMV do ano anterior pela venda do ano anterior da loja
+          const antRateado = Number(((cmvRedeAnt * vendaLojaAnt) / (vendaRedeAnt || 1)).toFixed(2))
+          distrib[i].cmv_valor_anterior = antRateado > 0 ? antRateado : null
           distrib[i].cmv_pct_anterior =
-            vendaRedeAnt > 0
-              ? Number(((cmvRedeAnt / vendaRedeAnt) * 100).toFixed(2))
-              : distrib[i].cmv_pct
-          if (vendaLojaAnt > 0 && cmvRedeAnt > 0 && cmvRede > 0 && vendaLoja > 0) {
-            distrib[i].cmv_valor_anterior = Number(
-              ((distrib[i].cmv_valor * cmvRedeAnt) / cmvRede).toFixed(2),
-            )
-          }
+            antRateado > 0 && vendaLojaAnt > 0
+              ? Number(((antRateado / vendaLojaAnt) * 100).toFixed(2))
+              : null
         } else {
+          // sem base do ano anterior: NÃO repete o % atual
           distrib[i].cmv_pct_anterior = null
+          distrib[i].cmv_valor_anterior = null
         }
 
         distrib[i].variacao_cmv_aa =
