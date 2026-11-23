@@ -158,6 +158,65 @@ export function TarefaDetalheModal({
 }: Props) {
   const navigate = useNavigate()
   const { toast } = useToast()
+  // ==========================================================================
+  // 23/11/2026 — ITEM 2a DO DONO: "app está exibindo tag 'parceiro vinculado'
+  // ... mesmo em existir na tarefa".
+  //
+  // ACHADO: `tarefas.parceiros` é campo JSON (array de IDs) e o backend NÃO
+  // consegue fazer `expand` nele — `expand.parceiros` volta **null** mesmo
+  // com a tarefa tendo 2 IDs (medido: Aruá com ["cxoarnd7blxuu02",
+  // "kc6calrb86olh4h"] e expand null). Sem nome, o código caía no rótulo
+  // genérico "Parceiro vinculado".
+  //
+  // CORREÇÃO: buscar os nomes direto na coleção `parceiros` pelos IDs.
+  // Os hooks ficam AQUI no topo do componente — declarados depois do
+  // `if (!detalhe) return null` eles seriam condicionais (lint derrubou).
+  // ==========================================================================
+  const [nomesParceiros, setNomesParceiros] = useState<Record<string, string>>({})
+  // item 2b1: o menu "…" vive num portal fora do Dialog; preciso saber
+  // quando ele está aberto para o clique de fechar não derrubar a tela.
+  const [menuAberto, setMenuAberto] = useState(false)
+  // item 2d: tela de CRUD dos status (só Admin)
+  const [statusAberto, setStatusAberto] = useState(false)
+  // ids dos parceiros da tarefa (campo JSON), independente da ordem de render
+  const idsParceiros: string[] = (() => {
+    let ids: any = detalhe?.parceiros
+    if (typeof ids === 'string') {
+      try {
+        ids = JSON.parse(ids)
+      } catch {
+        ids = []
+      }
+    }
+    if (!Array.isArray(ids)) return []
+    return ids.map((x: any) => String(x)).filter((x) => !!x)
+  })()
+  const chaveParceiros = idsParceiros.join(',')
+
+  useEffect(() => {
+    let vivo = true
+    if (!chaveParceiros) {
+      setNomesParceiros({})
+      return
+    }
+    ;(async () => {
+      const mapa: Record<string, string> = {}
+      for (const id of chaveParceiros.split(',')) {
+        try {
+          const p = await pb.collection('parceiros').getOne(id)
+          const nome = (p as any).nome || (p as any).nome_fantasia || (p as any).razao_social || ''
+          if (nome) mapa[id] = String(nome)
+        } catch (_e) {
+          /* parceiro inexistente: fica sem nome */
+        }
+      }
+      if (vivo) setNomesParceiros(mapa)
+    })()
+    return () => {
+      vivo = false
+    }
+  }, [chaveParceiros])
+
   const [editandoInline, setEditandoInline] = useState(false)
   const [inlineSalvando, setInlineSalvando] = useState(false)
   const [inlineErro, setInlineErro] = useState('')
@@ -554,52 +613,8 @@ export function TarefaDetalheModal({
   // guardar em estado. Assim a tag mostra o nome REAL. O rótulo genérico
   // só aparece se o parceiro tiver sido apagado (aí é informação útil).
   // ==========================================================================
-  const [nomesParceiros, setNomesParceiros] = useState<Record<string, string>>({})
-  // item 2b1: o menu "…" vive num portal fora do Dialog; preciso saber
-  // quando ele está aberto para o clique de fechar não derrubar a tela.
-  const [menuAberto, setMenuAberto] = useState(false)
-  // item 2d: tela de CRUD dos status (só Admin)
-  const [statusAberto, setStatusAberto] = useState(false)
-
-  const idsParceiros: string[] = (() => {
-    let ids: any = detalhe?.parceiros
-    if (typeof ids === 'string') {
-      try {
-        ids = JSON.parse(ids)
-      } catch {
-        ids = []
-      }
-    }
-    if (!Array.isArray(ids)) return []
-    // `tarefas.parceiros` é JSON de IDs soltos; o expand nunca vem.
-    return ids.map((x: any) => String(x)).filter((x) => !!x)
-  })()
-
-  useEffect(() => {
-    let vivo = true
-    if (!idsParceiros.length) {
-      setNomesParceiros({})
-      return
-    }
-    ;(async () => {
-      const mapa: Record<string, string> = {}
-      for (const id of idsParceiros) {
-        try {
-          const p = await pb.collection('parceiros').getOne(id)
-          const nome = (p as any).nome || (p as any).nome_fantasia || (p as any).razao_social || ''
-          if (nome) mapa[id] = String(nome)
-        } catch (_e) {
-          /* parceiro inexistente: fica sem nome */
-        }
-      }
-      if (vivo) setNomesParceiros(mapa)
-    })()
-    return () => {
-      vivo = false
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [String(detalhe?.id || '') + '|' + idsParceiros.join(',')])
-
+  // (estados e efeito de parceiros declarados no TOPO do componente:
+  //  depois do `if (!detalhe) return null` seriam hooks condicionais)
   const parceirosDaTarefa: any[] = idsParceiros
     .map((id: string) => {
       const nome = nomesParceiros[id]
