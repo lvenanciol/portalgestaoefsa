@@ -137,14 +137,31 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       fator('P') +
       '),3) Q, ' +
       ' MAX(CASE WHEN NVL(VV.CUSTO,0)>0 THEN VV.CUSTO END) CUSTO ' +
-      ' FROM (SELECT IIN.CODPROD, MAX(CBIN.CODINV) CODINV ' +
+      // ==============================================================
+      // 23/11/2026 — REGRA DO SQL OFICIAL (diretiva: "siga à risca").
+      //
+      // ANTES: MAX(CODINV) POR PRODUTO — cada produto podia vir de um
+      //        inventário diferente da mesma loja.
+      // AGORA: o inventário é escolhido pela MAIOR DATA da loja na janela,
+      //        e dele saem TODOS os produtos:
+      //          DTINVENTARIO = (SELECT MAX(DTINVENTARIO)
+      //                          FROM AD_CABINVENTARIO
+      //                          WHERE DTINVENTARIO <janela>
+      //                            AND STATUS='F' AND CODPARC = loja)
+      // O estoque da loja é um FECHAMENTO: vale a última contagem oficial
+      // da loja inteira, não a última de cada produto.
+      // ==============================================================
+      ' FROM (SELECT IIN.CODPROD, CBIN.CODINV ' +
       '   FROM SANKHYA.AD_CABINVENTARIO CBIN ' +
       '   JOIN SANKHYA.AD_ITEINVENTARIO IIN ON IIN.CODINV=CBIN.CODINV ' +
       "   WHERE CBIN.STATUS='F' AND " +
       filtroLoja +
-      ' AND CBIN.DTINVENTARIO ' +
-      filtroData +
-      '   GROUP BY IIN.CODPROD) K ' +
+      ' AND CBIN.DTINVENTARIO = (SELECT MAX(C2.DTINVENTARIO) FROM SANKHYA.AD_CABINVENTARIO C2 ' +
+      "          WHERE C2.STATUS='F' AND " +
+      filtroLoja.replace(/CBIN\./g, 'C2.') +
+      '          AND C2.DTINVENTARIO ' +
+      filtroData.replace(/CBIN\./g, 'C2.') +
+      '          AND C2.CODPARC = CBIN.CODPARC)) K ' +
       ' JOIN SANKHYA.AD_ITEINVENTARIO VV ON VV.CODINV=K.CODINV AND VV.CODPROD=K.CODPROD ' +
       ' JOIN SANKHYA.TGFPRO P ON P.CODPROD=VV.CODPROD ' +
       ' GROUP BY ' +
