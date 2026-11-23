@@ -2961,11 +2961,12 @@ export default function DesempenhoPage() {
                           className="px-1 py-1.5 text-right tabular-nums font-semibold"
                           style={{ color: T.text }}
                         >
-                          {rCanal.valor > 0
-                            ? brl(rCanal.valor)
-                            : totValor > 0
-                              ? brl(totValor)
-                              : '—'}
+                          {/* 23/11/2026 — BUG DE ESCOPO: aqui estava `rCanal`,
+                              que só existe dentro do bloco da quebra. Esta
+                              função `celulas` recebe a própria linha — o valor
+                              é `linha.valor`. O erro derrubava /desempenho
+                              inteira (ReferenceError no preview). */}
+                          {linha.valor > 0 ? brl(linha.valor) : totValor > 0 ? brl(totValor) : '—'}
                         </td>{' '}
                         <td
                           className="text-right tabular-nums"
