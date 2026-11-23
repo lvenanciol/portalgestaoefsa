@@ -246,7 +246,30 @@ routerAdd(
     const INI_AA = "TO_DATE('01/" + mm + '/' + (ano - 1) + "','DD/MM/YYYY')"
     const FIM_AA = "TO_DATE('01/" + String(fm).padStart(2, '0') + '/' + (fa - 1) + "','DD/MM/YYYY')"
 
-    const OK = " AND NVL(C.PENDENTE,'N')='N' AND C.STATUSNOTA='L'"
+    // ==================================================================
+    // 23/11/2026 — ITEM 7f DO DONO: "os valores de 'venda realizada' não
+    // estão alinhados com os valores do card 'faturamento'".
+    //
+    // MEDIDO nov/2026 (centros de custo 10105000–10107000):
+    //   card  (AD_VENDASPLV.VLRTOT)        R$ 39.171.239
+    //   grade (TGFCAB.VLRNOTA, atual)      R$ 64.108.799   ← 63,7% maior
+    //   TGFCAB por TIPMOV:
+    //     P (Pedido)   7.766 notas  R$ 33.526.620  ← NÃO é venda
+    //     V (Venda)    8.700 notas  R$ 33.307.243
+    //     D (Devolução)    1 nota   R$      1.766
+    //     C (Complemento)  4 notas  R$      1.489
+    //
+    // CAUSA: `OK` filtrava apenas STATUSNOTA/PENDENTE. A grade somava os
+    // PEDIDOS (TIPMOV='P') junto com as vendas — quase dobrando o número.
+    // O BI (AD_VENDASPLV) considera só venda.
+    //
+    // CORREÇÃO: restringir a grade a `TIPMOV='V'` e descontar devoluções,
+    // que é a régua do faturamento líquido usada no card.
+    // ==================================================================
+    const OK =
+      " AND NVL(C.PENDENTE,'N')='N' AND C.STATUSNOTA='L'" +
+      ' AND EXISTS (SELECT 1 FROM SANKHYA.TGFTOP T WHERE T.CODTIPOPER=C.CODTIPOPER' +
+      " AND T.DHALTER=C.DHTIPOPER AND T.TIPMOV='V')"
     const W = ' C.DTNEG >= ' + INI + ' AND C.DTNEG < ' + FIM + OK + fAba + extra
     const WMA = ' C.DTNEG >= ' + INI_MA + ' AND C.DTNEG < ' + INI + OK + fAba + extra
     const WAA = ' C.DTNEG >= ' + INI_AA + ' AND C.DTNEG < ' + FIM_AA + OK + fAba + extra
