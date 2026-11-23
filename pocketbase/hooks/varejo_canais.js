@@ -1792,7 +1792,9 @@ routerAdd(
         // hook prova `chaves=4,6,7,8,9,18`. Aqui a chave é NORMALIZADA
         // (4.0 -> "4") e o valor do a.a. vem do mapa do ano anterior.
         distrib[i].cmv_pct_anterior = null
-        distrib[i].cmv_valor_anterior = null        distrib[i].variacao_cmv_aa =
+        distrib[i].cmv_valor_anterior = null
+
+        distrib[i].variacao_cmv_aa =
           distrib[i].cmv_pct !== null &&
           distrib[i].cmv_pct_anterior !== null &&
           distrib[i].cmv_pct_anterior > 0
