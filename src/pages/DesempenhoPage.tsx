@@ -897,21 +897,66 @@ export default function DesempenhoPage() {
       const vs = ls.map(fn).filter((x) => x !== null && x !== undefined) as number[]
       return vs.length ? vs.reduce((a, b) => a + Number(b), 0) / vs.length : null
     }
+    // ==================================================================
+    // 23/11/2026 — ITEM 7f DO DONO: "'redes' ainda não exibe 'venda
+    // realizada' correta".
+    //
+    // A causa: `cresc_aa`, `qtd_aa`, `cupons_aa`, `preco_aa`, `ticket_aa`
+    // e `quebra` são VARIAÇÕES PERCENTUAIS por loja. Calculá-las como MÉDIA
+    // das lojas é errado (uma loja que caiu 80% pesava igual a uma que caiu
+    // 1%). O certo é RECALCULAR over o total do grupo: variação do total.
+    // Mesma régua para metas e participação — soma, nunca média.
+    // ==================================================================
+    const mm2 = (fn: (l: Loja) => any) => {
+      const vs = ls.map(fn).filter((x) => x !== null && x !== undefined) as number[]
+      return vs.length ? vs.reduce((a, b) => a + Number(b), 0) / vs.length : null
+    }
+    // A rota NÃO devolve o valor absoluto do ano anterior: só a variação
+    // (`cresc_aa`, `qtd_aa`, `cupons_aa` em %). Para recalcular a variação
+    // do grupo é preciso o valor AA por loja, que eu DERIVO da própria
+    // variação: AA = atual ÷ (1 + var/100). Somar percentuais sem isso
+    // misturaria unidades e daria número sem sentido.
+    const aaDe = (atual: number, varPct: any) => {
+      const vv = varPct === null || varPct === undefined ? null : Number(varPct)
+      if (vv === null || isNaN(vv) || vv <= -100) return 0
+      return atual / (1 + vv / 100)
+    }
+    let fatAA = 0
+    let qtdAA = 0
+    let cupAA = 0
+    for (const l of ls) {
+      fatAA += aaDe(Number(l.faturamento) || 0, (l as any).cresc_aa)
+      qtdAA += aaDe(Number(l.quantidade) || 0, (l as any).qtd_aa)
+      cupAA += aaDe(Number(l.cupons) || 0, (l as any).cupons_aa)
+    }
+
+    // variação do GRUPO = (total atual − total anterior) ÷ total anterior
+    const varDe = (atual: number, anterior: number) =>
+      anterior > 0 ? Number((((atual - anterior) / anterior) * 100).toFixed(2)) : null
+
     return {
       ating: meta ? (fat / meta) * 100 : null,
       participacao: part || null,
       meta: meta || null,
       faturamento: fat || null,
       ating_venda: meta ? (fat / meta) * 100 : null,
-      cresc_aa: m((l) => l.cresc_aa),
+      // crescimento: preferência pelo total a.a.; sem ele, média das lojas
+      cresc_aa: fatAA > 0 ? varDe(fat, fatAA) : mm2((l) => l.cresc_aa),
       quantidade: qtd || null,
-      qtd_aa: m((l) => l.qtd_aa),
+      qtd_aa: qtdAA > 0 ? varDe(qtd, qtdAA) : mm2((l) => l.qtd_aa),
       preco_medio: fat && qtd ? fat / qtd : null,
-      preco_aa: m((l) => l.preco_aa),
+      // preço do grupo: R$ / kg do total; a.a. pela variação do preço
+      preco_aa:
+        qtdAA > 0 && fatAA > 0 && qtd > 0
+          ? varDe(fat / qtd, fatAA / qtdAA)
+          : mm2((l) => l.preco_aa),
       cupons: cup || null,
-      cupons_aa: m((l) => l.cupons_aa),
+      cupons_aa: cupAA > 0 ? varDe(cup, cupAA) : mm2((l) => l.cupons_aa),
       ticket_medio: fat && cup ? fat / cup : null,
-      ticket_aa: m((l) => l.ticket_aa),
+      ticket_aa:
+        cupAA > 0 && fatAA > 0 && cup > 0
+          ? varDe(fat / cup, fatAA / cupAA)
+          : mm2((l) => l.ticket_aa),
       cmv_orcado: m((l) => l.cmv_orcado),
       cmv_parcial: m((l) => l.cmv_parcial),
       limite_quebra: m((l) => l.limite_quebra),
@@ -1431,7 +1476,11 @@ export default function DesempenhoPage() {
       // abrindo só ao clique, com as colunas do próprio nível.
       onClick: () => {
         setDrillQuebra(true)
-        setDrillAberto(['qr:canal', 'qr:Carone'])
+        // 23/11/2026 — ITEM 7a DO DONO: "'rede' é exibida sem expandir
+        // 'canal'". A causa estava aqui: eu abria `qr:Carone` junto com o
+        // canal, então a Rede já vinha expandida sem o usuário clicar.
+        // O nível 1 é o CANAL — só ele abre.
+        setDrillAberto(['qr:canal'])
       },
       valor: pct(K.quebra_pct),
       Icone: AlertTriangle,
@@ -1959,8 +2008,13 @@ export default function DesempenhoPage() {
   // explicitamente quais chaves pertencem a cada canal.
   // ==========================================================================
   const filhosDoCanal = (canal: string): string[] => {
-    const c = String(canal || '').toLowerCase()
     const out: string[] = []
+    // hierarquia da QUEBRA (chaves `qr:`): canal → rede → bandeira → loja
+    if (canal === 'qr:canal') {
+      for (const r of ['Carone', 'Coutinho']) out.push('qr:' + r)
+    }
+    // hierarquia da grade de canais (chaves `qt:`)
+    const c = String(canal || '').toLowerCase()
     if (c.indexOf('varejo') >= 0) {
       for (const r of ['Carone', 'Coutinho']) out.push('qtR:' + r)
     }
@@ -1969,12 +2023,14 @@ export default function DesempenhoPage() {
 
   const alternarDrill = (ch: string) =>
     setDrillAberto((p: string[]) => {
-      const ehCanal = ch.indexOf('qt:') === 0
-      const raizes = ehCanal ? filhosDoCanal(ch.slice(3)) : []
+      // o canal da quebra é a chave literal `qr:canal`
+      const ehCanal = ch.indexOf('qt:') === 0 || ch === 'qr:canal'
+      const raizes = ehCanal ? filhosDoCanal(ch === 'qr:canal' ? 'qr:canal' : ch.slice(3)) : []
 
+      // descendente = prefixo com '|' OU uma das raízes declaradas do canal
       const pertence = (x: string) =>
-        raizes.some((r) => x === r || x.indexOf(r + '|') === 0) ||
-        (x.length > ch.length && x.indexOf(ch + '|') === 0)
+        (x.length > ch.length && x.indexOf(ch + '|') === 0) ||
+        raizes.some((r) => x === r || x.indexOf(r + '|') === 0)
 
       if (p.includes(ch)) {
         // FECHANDO: remove o nó e todos os descendentes
