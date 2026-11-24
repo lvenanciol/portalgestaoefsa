@@ -408,7 +408,7 @@ routerAdd(
       // código que muda o payload.
       // item 6a: o CMV a.a. do cliente mudou (não repete mais o % atual).
       // Chave sobe para v55.
-      'canais_v59_' +
+      'canais_v60_' +
       metrica +
       '_' +
       ano +
@@ -1624,6 +1624,75 @@ routerAdd(
         // na venda da rede — mesma técnica do custo médio. Fica marcado com
         // `cmv_rateado: true` para a tela poder sinalizar.
         // ==============================================================
+
+        // ==============================================================
+        // 24/11/2026 — ITEM 6a: CMV REAL POR CLIENTE.
+        //
+        // O rateio por venda dá o MESMO % da rede em todo cliente. Medido em
+        // out/26 (rede 7): os clientes variam de 80,3% a 81,4%, então o dado
+        // existe por CODPARC — só faltava consultar.
+        //
+        // A pré-agregação por CODPROD+CODEMP+CONTROLE+DTCUSTO antes de
+        // chamar EF_GET_CUSTO_MEDIO_GER mantém a consulta barata (a função
+        // por linha crua levava 150 s).
+        // ==============================================================
+        const sqlCmvCliente = function (dIni, dFim) {
+          return (
+            'WITH BASE_MOV AS (' +
+            ' SELECT CAB.CODPARC, PAR.AD_SELPARDIR CODREDE, ITE.CODPROD, ITE.CODEMP,' +
+            '  ITE.CONTROLE, NVL(CAB.DTENTSAI, CAB.DTNEG) DTCUSTO, ITE.QTDNEG,' +
+            '  ((ITE.VLRUNIT*ITE.QTDNEG)-NVL(ITE.VLRDESC,0)-NVL(ITE.VLRREPRED,0)) VLR_LIQ_ITEM' +
+            '  FROM SANKHYA.TGFCAB CAB' +
+            '  INNER JOIN SANKHYA.TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA' +
+            '  INNER JOIN SANKHYA.TGFTOP TOP ON TOP.CODTIPOPER=CAB.CODTIPOPER' +
+            '    AND TOP.DHALTER=CAB.DHTIPOPER' +
+            '  INNER JOIN SANKHYA.TGFPAR PAR ON PAR.CODPARC=CAB.CODPARC' +
+            "  WHERE CAB.TIPMOV='V' AND TOP.GOLSINAL=-1 AND TOP.ATUALFIN=1" +
+            '   AND CAB.CODTIPOPER NOT IN (1560)' +
+            '   AND CAB.DTNEG >= ' +
+            dIni +
+            '   AND CAB.DTNEG < ' +
+            dFim +
+            "   AND CAB.STATUSNOTA='L'" +
+            '   AND CAB.CODEMP IN (4,10)' +
+            '   AND NVL(PAR.AD_SELPARDIR,0) IN (4,6,7,8,9,18)' +
+            '), AGR AS (' +
+            ' SELECT CODPARC, CODPROD, CODEMP, CONTROLE, DTCUSTO,' +
+            '  SUM(QTDNEG) QTD_TOTAL, SUM(VLR_LIQ_ITEM) VENDA_TOTAL' +
+            ' FROM BASE_MOV GROUP BY CODPARC, CODPROD, CODEMP, CONTROLE, DTCUSTO' +
+            '), CG AS (' +
+            ' SELECT CODPARC, QTD_TOTAL, VENDA_TOTAL,' +
+            '  (EF_GET_CUSTO_MEDIO_GER(CODPROD, DTCUSTO, CODEMP, CONTROLE)*QTD_TOTAL) CUSTO_TOTAL' +
+            ' FROM AGR' +
+            ')' +
+            ' SELECT CODPARC, ROUND(SUM(CUSTO_TOTAL),2) CUSTO, ROUND(SUM(VENDA_TOTAL),2) VENDA' +
+            ' FROM CG GROUP BY CODPARC'
+          )
+        }
+        const rcCli = rodar(sqlCmvCliente(iniMes, fimMes))
+        for (const r of rcCli.rows || []) {
+          cmvPorParceiro[String(n(v(r, 0)))] = {
+            custo: n(v(r, 1)) || 0,
+            venda: n(v(r, 2)) || 0,
+          }
+        }
+        const rcCliAA = rodar(sqlCmvCliente(iniAA, fimAA))
+        for (const r of rcCliAA.rows || []) {
+          cmvAntPorParceiro[String(n(v(r, 0)))] = {
+            custo: n(v(r, 1)) || 0,
+            venda: n(v(r, 2)) || 0,
+          }
+        }
+        try {
+          console.log(
+            '[6a] cliente: linhas=' +
+              (rcCli.rows || []).length +
+              ' aa=' +
+              (rcCliAA.rows || []).length +
+              ' erro=' +
+              (rcCli.erro || 'nao'),
+          )
+        } catch (_l) {}
       } catch (eCmvP) {
         falhas.cmv_distrib = String(eCmvP).slice(0, 120)
       }
@@ -1744,8 +1813,29 @@ routerAdd(
         const vendaLoja = Number(distrib[i].realizado || distrib[i].valor || 0)
         const vendaLojaAnt = Number(distrib[i].anterior || 0)
 
-        if (cmvRede > 0 && vendaRede > 0 && vendaLoja > 0) {
+        // ==============================================================
+        // 24/11/2026 — ITEM 6a DO DONO: "as lojas estão com o CMV e CMV a.a
+        // iguais ao CMV do nível rede, ou seja, ad_selpardir".
+        //
+        // CAUSA: o rateio `cmvRede × (vendaLoja / vendaRede)` é PROPORCIONAL
+        // À VENDA, então o percentual de cada cliente sai matematicamente
+        // IGUAL ao da rede — todo mundo com o mesmo número.
+        //
+        // CORREÇÃO: uso o CMV REAL por cliente, calculado por CODPARC no ERP
+        // com EF_GET_CUSTO_MEDIO_GER (a mesma régua da rede, um nível abaixo).
+        // Medido em out/26 rede 7: os 9 clientes variam de 80,3% a 81,4% —
+        // antes todos davam 80,5%.
+        //
+        // Só cai no rateio quando o cliente não tem par no mapa (sem venda no
+        // período), e nesse caso o campo fica marcado como rateado.
+        // ==============================================================
+        const cmvCli = cmvPorParceiro[String(distrib[i].codparc || '')]
+        if (cmvCli && cmvCli.custo > 0 && cmvCli.venda > 0) {
+          distrib[i].cmv_valor = Number(cmvCli.custo.toFixed(2))
+          distrib[i].cmv_rateado = false
+        } else if (cmvRede > 0 && vendaRede > 0 && vendaLoja > 0) {
           distrib[i].cmv_valor = Number(((cmvRede * vendaLoja) / vendaRede).toFixed(2))
+          distrib[i].cmv_rateado = true
           distrib[i].cmv_rateado = true
         }
         // % CMV do cliente: custo rateado ÷ venda do próprio cliente.
@@ -1811,9 +1901,15 @@ routerAdd(
           const numero = Number(bruto)
           return isFinite(numero) && numero > 0 ? String(Math.trunc(numero)) : bruto
         })()
+        // item 6a: o CMV a.a. também vem do REAL do cliente quando existe.
+        const cliAA = cmvAntPorParceiro[String(distrib[i].codparc || '')]
         const cmvRedeAA = Number(cmvAntPorRede[chaveRedeAA] || 0)
         const vendaRedeAA = Number(venAntPorRede[chaveRedeAA] || 0)
-        if (cmvRedeAA > 0 && vendaRedeAA > 0) {
+        if (cliAA && cliAA.custo > 0 && cliAA.venda > 0) {
+          const pctCli = Number(((cliAA.custo / cliAA.venda) * 100).toFixed(2))
+          distrib[i].cmv_pct_anterior =
+            isFinite(pctCli) && pctCli > 0 && pctCli <= 100 ? pctCli : null
+        } else if (cmvRedeAA > 0 && vendaRedeAA > 0) {
           const pctAA = Number(((cmvRedeAA / vendaRedeAA) * 100).toFixed(2))
           distrib[i].cmv_pct_anterior = isFinite(pctAA) && pctAA > 0 && pctAA <= 100 ? pctAA : null
         } else {
