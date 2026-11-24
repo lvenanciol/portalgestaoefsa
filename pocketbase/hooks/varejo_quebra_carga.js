@@ -260,6 +260,56 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       continue
     }
 
+    // ==================================================================
+    // CUSTO DO ESTOQUE INICIAL (CUSTOEI) — 24/11/2026
+    //
+    // LIDO DENTRO DO ERP: a procedure que gera o relatório de quebra faz
+    //
+    //   SUM(DECODE(CUSTO, 0, CUSTOEI, CUSTO))
+    //
+    // ou seja: quando a matéria NÃO tem custo de nota no período, o ERP
+    // usa o CUSTO DO ESTOQUE INICIAL (AD_ITEINVENTARIO.TOTAL do último
+    // inventário anterior). Era exatamente esse pedaço que faltava.
+    //
+    // Medido na loja 9747 (matéria 7899): notas 4.476,60 + EI 200,00 =
+    // 4.676,60, que é o CUSTO do xlsx do Sankhya.
+    // ==================================================================
+    const custoEiMat = {}
+    try {
+      const rCei = rodar(
+        'SELECT ' +
+          mapa('PEI') +
+          ' COD, SUM(INV.TOTAL) CUSTOEI, SUM(INV.QTD) QEI ' +
+          'FROM SANKHYA.AD_CABINVENTARIO CBIN ' +
+          ' JOIN SANKHYA.AD_ITEINVENTARIO INV ON INV.CODINV=CBIN.CODINV ' +
+          ' JOIN SANKHYA.TGFPRO PEI ON PEI.CODPROD=INV.CODPROD AND PEI.CODPROD<>195 ' +
+          " WHERE CBIN.STATUS='F' " +
+          '   AND CBIN.DTINVENTARIO = (SELECT MAX(DTINVENTARIO) FROM SANKHYA.AD_CABINVENTARIO ' +
+          '        WHERE DTINVENTARIO >= ' +
+          iniMesAnterior +
+          '          AND DTINVENTARIO < ' +
+          iniMes +
+          "          AND STATUS='F' AND CODPARC=CBIN.CODPARC) " +
+          '   AND CBIN.CODPARC=' +
+          cp +
+          ' GROUP BY ' +
+          mapa('PEI'),
+      )
+      for (const r of rCei.rows || []) {
+        const kE = String(Number(r[0]))
+        const cE = n(r[1])
+        const qE = n(r[2])
+        if (cE > 0) custoEiMat[kE] = { total: cE, qtd: qE }
+      }
+      try {
+        console.log('[custoei] loja ' + cp + ' materias=' + Object.keys(custoEiMat).length)
+      } catch (_l) {}
+    } catch (_eEi) {
+      try {
+        console.log('[custoei] erro: ' + String(_eEi).slice(0, 120))
+      } catch (_l) {}
+    }
+
     // ------------------------------------------------------------------
     // ITEM 7e0.1 — DESCRIÇÃO DO PRODUTO-MATÉRIA.
     // A tela mostrava "Matéria 9" porque `descrprod` nunca era gravado.
@@ -373,13 +423,17 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       qtdRecebidaGeral += qC
     }
     // divisor oficial por matéria: QTDCMV = EI + RECEBIDO − EF
+    // e CUSTO_TOTAL = DECODE(CUSTO_das_notas, 0, CUSTOEI, CUSTO_das_notas)
     for (const r of linhas) {
       const kD = String(Number(r[0]))
       const qtdCmv = n(r[1]) + (recMap[kD] || 0) - n(r[2])
-      const cTot = custoTotalMat[kD] || 0
+      const cNotas = custoTotalMat[kD] || 0
+      const cEi = custoEiMat[kD] ? custoEiMat[kD].total : 0
+      const cTot = cNotas > 0 ? cNotas : cEi
       if (cTot > 0 && qtdCmv > 0) {
         custoMap[kD] = Math.round((cTot / qtdCmv) * 100) / 100
       }
+      custoTotalMat[kD] = cTot
     }
     // reserva: média da loja pelo mesmo divisor oficial (QTDCMV total)
     let qtdCmvGeral = 0
