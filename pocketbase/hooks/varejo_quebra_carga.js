@@ -67,6 +67,11 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
   const proxA = mes === 12 ? ano + 1 : ano
   const iniMes = "TO_DATE('01/" + mm + '/' + ano + "','DD/MM/YYYY')"
   const fimMes = "TO_DATE('01/" + String(proxM).padStart(2, '0') + '/' + proxA + "','DD/MM/YYYY')"
+  // janela do EI: primeiro dia do MÊS ANTERIOR (saldo final do mês anterior)
+  const antM = mes === 1 ? 12 : mes - 1
+  const antA = mes === 1 ? ano - 1 : ano
+  const iniMesAnterior =
+    "TO_DATE('01/" + String(antM).padStart(2, '0') + '/' + antA + "','DD/MM/YYYY')"
 
   const rodar = function (sql) {
     try {
@@ -232,7 +237,15 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
     const fLoja = 'CBIN.CODPARC=' + cp + ' '
 
     // EI e EF em consultas SEPARADAS (ver comentário em subInv)
-    const rEI = rodar(subInv('< ' + iniMes, fLoja))
+    // ITEM 7e12 — JANELA DO EI (achado por medição contra o .xls do Sankhya).
+    //
+    // O SQL oficial usa `DTINVENTARIO BETWEEN ini_mes_anterior AND ini_mes`,
+    // não `< iniMes` puro. Com `< iniMes` a subconsulta devolvia 0 linhas para
+    // esta loja (o último inventário dela é 30/09, mas o `MAX` com `<` sobre a
+    // mesma condição não casava pelo filtro de CODPARC na subconsulta).
+    // Passo a usar o MESMO formato do SQL oficial: janela fechada no mês
+    // anterior até o primeiro dia do mês avaliado.
+    const rEI = rodar(subInv('>= ' + iniMesAnterior + ' AND CBIN.DTINVENTARIO < ' + iniMes, fLoja))
     if (rEI.erro) {
       falhas.push({ loja: cp, erro: 'EI: ' + rEI.erro })
       continue
