@@ -422,11 +422,43 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       custoTotalGeral += cC
       qtdRecebidaGeral += qC
     }
-    // divisor oficial por matéria: QTDCMV = EI + RECEBIDO − EF
-    // e CUSTO_TOTAL = DECODE(CUSTO_das_notas, 0, CUSTOEI, CUSTO_das_notas)
+    // consumo: declarado AQUI e preenchido logo abaixo; o custo unitário
+    // precisa enxergá-lo (o QTDCMV do dono desconta o consumo).
+    const conMap = {}
+    const conMapQ = conMap
+    // preenche o consumo AGORA — o custo unitário logo abaixo depende dele
+    {
+      const rCon = rodar(
+        'SELECT ' +
+          mapa('PC') +
+          ' COD, SUM(IT.QUANTIDADE*' +
+          fator('PC') +
+          ') Q ' +
+          'FROM SANKHYA.AD_CABCONSUMO CC ' +
+          ' JOIN SANKHYA.AD_ITECONSUMO IT ON CC.CODCON=IT.CODCON ' +
+          ' JOIN SANKHYA.TGFPRO PC ON PC.CODPROD=IT.CODPROD ' +
+          " WHERE CC.STATUS='F' AND CC.DTCONSUMO >= " +
+          iniMes +
+          '   AND CC.DTCONSUMO < ' +
+          fimMes +
+          '   AND CC.CODPARC=' +
+          cp +
+          ' GROUP BY ' +
+          mapa('PC'),
+      )
+      for (const r of rCon.rows || []) conMap[String(Number(r[0]))] = n(r[1])
+      try {
+        console.log('[consumo] loja ' + cp + ' materias=' + Object.keys(conMap).length)
+      } catch (_l) {}
+    }
+
+    // CUSTO UNITÁRIO OFICIAL — do dono (24/11/2026):
+    //   QTDCMV      = EI + RECEBIDO − EF − CONSUMO
+    //   CUSTO_TOTAL = CUSTO_das_notas + CUSTOEI
+    //   CUSTOUNIT   = ROUND(CUSTO_TOTAL / QTDCMV, 2)
     for (const r of linhas) {
       const kD = String(Number(r[0]))
-      const qtdCmv = n(r[1]) + (recMap[kD] || 0) - n(r[2])
+      const qtdCmv = n(r[1]) + (recMap[kD] || 0) - n(r[2]) - (conMapQ[kD] || 0)
       const cNotas = custoTotalMat[kD] || 0
       const cEi = custoEiMat[kD] ? custoEiMat[kD].total : 0
       // ATENÇÃO — o DECODE do ERP está DENTRO de um SUM que percorre as
@@ -525,31 +557,7 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       )
     } catch (_l) {}
 
-    // consumo (AD_CABCONSUMO) — se a tabela não existir, segue sem consumo
-    const conMap = {}
-    try {
-      const rCon = rodar(
-        'SELECT ' +
-          mapa('PC') +
-          ' COD, SUM(IT.QUANTIDADE*' +
-          fator('PC') +
-          ') Q ' +
-          'FROM SANKHYA.AD_CABCONSUMO CC ' +
-          ' JOIN SANKHYA.AD_ITECONSUMO IT ON CC.CODCON=IT.CODCON ' +
-          ' JOIN SANKHYA.TGFPRO PC ON PC.CODPROD=IT.CODPROD ' +
-          " WHERE CC.STATUS='F' AND CC.DTCONSUMO >= " +
-          iniMes +
-          '   AND CC.DTCONSUMO < ' +
-          fimMes +
-          '   AND CC.CODPARC=' +
-          cp +
-          ' GROUP BY ' +
-          mapa('PC'),
-      )
-      for (const r of rCon.rows || []) conMap[String(Number(r[0]))] = n(r[1])
-    } catch (_e) {
-      /* sem consumo */
-    }
+    // (o consumo já foi consultado acima, antes do custo unitário)
 
     // ------------------------------------------------------------------
     // GRAVA: apaga o período+loja e insere o novo conjunto
