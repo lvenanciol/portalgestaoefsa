@@ -902,6 +902,15 @@ routerAdd(
               custo_unit: custo,
               vlr_quebra: qb > 0 ? Number((qb * custo).toFixed(2)) : 0,
               perc_quebra_qtd: disp !== 0 ? Number(((qb / disp) * 100).toFixed(2)) : null,
+              // ITEM 7e9 — % QUEBRA = Valor Quebra ÷ Valor Vendido.
+              // Antes saía vazio porque a tela lia outro campo; aqui já vem
+              // calculado pela definição do dono (vendas × preço de venda).
+              perc_quebra_vlr:
+                vlrVd > 0 && qb > 0 ? Number((((qb * custo) / vlrVd) * 100).toFixed(2)) : null,
+              // ITEM 7e10/7e11 — % a.a e Var p.p do item, preenchidos no
+              // bloco de ano anterior (abaixo), aqui só o encaixe.
+              perc_aa: null,
+              var_pp: null,
               sem_inventario: qei === 0 && qef === 0,
               // 7d: NÃO é mais "venda ausente" — o produto-matéria já
               // consolidou a entrada e a saída. O indicador passa a marcar

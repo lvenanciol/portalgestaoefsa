@@ -133,6 +133,11 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       'SELECT ' +
       mapa('P') +
       ' CODPROD, ' +
+      // ITEM 7e0.1 — DESCRIÇÃO DO PRODUTO-MATÉRIA.
+      // Antes a tela mostrava "Matéria 9" porque `descrprod` nunca era
+      // gravado (vazio nas 455 linhas da loja 9747). Agora trago o
+      // NOMEPROD do próprio produto-matéria no ERP.
+      ' MAX(P2.NOMEPROD) DESCR, ' +
       ' ROUND(SUM(VV.QTD*' +
       fator('P') +
       '),3) Q, ' +
@@ -164,6 +169,8 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       '          AND C2.CODPARC = CBIN.CODPARC)) K ' +
       ' JOIN SANKHYA.AD_ITEINVENTARIO VV ON VV.CODINV=K.CODINV AND VV.CODPROD=K.CODPROD ' +
       ' JOIN SANKHYA.TGFPRO P ON P.CODPROD=VV.CODPROD ' +
+      ' LEFT JOIN SANKHYA.TGFPRO P2 ON P2.CODPROD = ' +
+      mapa('P') +
       ' GROUP BY ' +
       mapa('P')
     )
@@ -233,10 +240,13 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
     }
 
     // cruza em memória: uma linha por produto-matéria
+    // índices: [0]=CODPROD  [1]=DESCR  [2]=QTD  [3]=CUSTO
     const mapaEI = {}
-    for (const r of rEI.rows || []) mapaEI[String(Number(r[0]))] = { q: n(r[1]), c: n(r[2]) }
+    for (const r of rEI.rows || [])
+      mapaEI[String(Number(r[0]))] = { q: n(r[2]), c: n(r[3]), d: String(r[1] || '') }
     const mapaEF = {}
-    for (const r of rEF.rows || []) mapaEF[String(Number(r[0]))] = { q: n(r[1]), c: n(r[2]) }
+    for (const r of rEF.rows || [])
+      mapaEF[String(Number(r[0]))] = { q: n(r[2]), c: n(r[3]), d: String(r[1] || '') }
 
     const chaves = {}
     for (const k in mapaEI) chaves[k] = true
@@ -244,9 +254,11 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
 
     const linhas = []
     for (const k in chaves) {
-      const ei = mapaEI[k] || { q: 0, c: 0 }
-      const ef = mapaEF[k] || { q: 0, c: 0 }
-      linhas.push([Number(k), ei.q, ef.q, ef.c || ei.c])
+      const ei = mapaEI[k] || { q: 0, c: 0, d: '' }
+      const ef = mapaEF[k] || { q: 0, c: 0, d: '' }
+      // descrição: EI e EF podem ser de produtos diferentes que mapeiam para
+      // o mesmo produto-matéria; usa a primeira que existir
+      linhas.push([Number(k), ei.q, ef.q, ef.c || ei.c, ei.d || ef.d || ''])
     }
 
     if (!linhas.length) {
@@ -389,6 +401,7 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       const cuFinal =
         custoMap[k] && custoMap[k] > 0 ? custoMap[k] : n(r[3]) > 0 ? n(r[3]) : custoMedioLoja
       rec.set('custo_unit', Number(Number(cuFinal || 0).toFixed(4)))
+      rec.set('descrprod', String(r[4] || '').slice(0, 200))
       rec.set('qrecebido', recMap[k] || 0)
       rec.set('qvenda', vd.q)
       rec.set('vlr_venda', vd.v)
