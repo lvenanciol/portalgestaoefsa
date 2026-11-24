@@ -971,7 +971,65 @@ export default function DesempenhoPage() {
       cmv_orcado: m((l) => l.cmv_orcado),
       cmv_parcial: m((l) => l.cmv_parcial),
       limite_quebra: m((l) => l.limite_quebra),
-      quebra: m((l) => l.quebra),
+      // ==============================================================
+      // 24/11/2026 — BUG DO NÍVEL LOJA (reportado com print).
+      //
+      // `quebra` era MÉDIA das lojas e não existia soma de
+      // `vlr_quebra`/`qtd_quebra`: os níveis Varejo, Carone e Coutinho
+      // exibiam o valor de UMA loja (R$ 42.649, que é a 43-ATV-VLN) em vez
+      // do consolidado das 76/22/54 lojas.
+      //
+      // Agora: valor e quantidade SOMAM; o % e o % a.a. são RECALCULADOS
+      // sobre o total do grupo (somar percentuais não significa nada).
+      // ==============================================================
+      vlr_quebra: ls.reduce((a, l) => a + (Number((l as any).vlr_quebra) || 0), 0) || null,
+      qtd_quebra: ls.reduce((a, l) => a + (Number((l as any).qtd_quebra) || 0), 0) || null,
+      quebra_valor: ls.reduce((a, l) => a + (Number((l as any).vlr_quebra) || 0), 0) || null,
+      quebra_qtd: ls.reduce((a, l) => a + (Number((l as any).qtd_quebra) || 0), 0) || null,
+      quebra: (() => {
+        const vq = ls.reduce((a, l) => a + (Number((l as any).vlr_quebra) || 0), 0)
+        const venda = ls.reduce((a, l) => a + (Number(l.faturamento) || 0), 0)
+        return venda > 0 && vq !== 0 ? Number(((vq / venda) * 100).toFixed(2)) : null
+      })(),
+      quebra_aa: (() => {
+        // % de quebra do ano anterior no MESMO grupo: soma os valores de
+        // quebra a.a. das lojas e divide pela venda a.a. somada.
+        let vqAA = 0
+        let vendaAA = 0
+        let tem = false
+        for (const l of ls) {
+          const pa = (l as any).quebra_aa
+          const fatL = Number(l.faturamento) || 0
+          const va = aaDe(fatL, (l as any).cresc_aa)
+          if (pa !== null && pa !== undefined && va > 0) {
+            vqAA += (Number(pa) / 100) * va
+            vendaAA += va
+            tem = true
+          }
+        }
+        return tem && vendaAA > 0 ? Number(((vqAA / vendaAA) * 100).toFixed(2)) : null
+      })(),
+      quebra_var_aa: (() => {
+        const vq = ls.reduce((a, l) => a + (Number((l as any).vlr_quebra) || 0), 0)
+        const venda = ls.reduce((a, l) => a + (Number(l.faturamento) || 0), 0)
+        let vqAA = 0
+        let vendaAA = 0
+        let tem = false
+        for (const l of ls) {
+          const pa = (l as any).quebra_aa
+          const fatL = Number(l.faturamento) || 0
+          const va = aaDe(fatL, (l as any).cresc_aa)
+          if (pa !== null && pa !== undefined && va > 0) {
+            vqAA += (Number(pa) / 100) * va
+            vendaAA += va
+            tem = true
+          }
+        }
+        if (!tem || venda > 0 === false || vendaAA <= 0) return null
+        const paAtual = (vq / venda) * 100
+        const paAA = (vqAA / vendaAA) * 100
+        return Number((paAtual - paAA).toFixed(2))
+      })(),
       funcionarios: ls.reduce((a, l) => a + (Number(l.funcionarios) || 0), 0) || null,
     }
   }
