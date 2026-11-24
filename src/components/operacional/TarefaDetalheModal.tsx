@@ -632,6 +632,72 @@ export function TarefaDetalheModal({
     ETAPAS.find((e) => e.key === statusAtual) ||
     ETAPAS[0]
 
+  // ==========================================================================
+  // EVOLUÇÃO (23/11/2026) — ESTADO DO RAIL DE FLUXO
+  //
+  // Regras do briefing materializadas aqui:
+  //   · stepper acessível a qualquer usuário com acesso (sem gate de perfil)
+  //   · retrocesso livre
+  //   · "Concluído" exige TODOS os requisitos + ao menos 1 evidência
+  //   · dias em atraso vem do BACKEND (`dias_atraso`), nunca recalculado aqui
+  // ==========================================================================
+  const [alterandoEtapa, setAlterandoEtapa] = useState(false)
+  const [avisoConclusao, setAvisoConclusao] = useState('')
+
+  // dias em atraso: campo calculado no backend (hook). Fallback local só para
+  // o caso de registro antigo, nunca para "corrigir" o backend.
+  const diasAtraso = (() => {
+    const d = Number((detalhe as any).dias_atraso)
+    if (isFinite(d) && d > 0) return d
+    return 0
+  })()
+
+  // entregável: estrutura versionada { versao, itens: [{nome, tipo, obrigatorio, confirmado}] }
+  const entregavel = (() => {
+    try {
+      const p = (detalhe as any).entregavel
+      if (!p) return null
+      const o = typeof p === 'string' ? JSON.parse(p) : p
+      if (!o || !Array.isArray(o.itens)) return null
+      return o
+    } catch (_e) {
+      return null
+    }
+  })()
+  const requisitosTotal = entregavel
+    ? entregavel.itens.filter((i: any) => i && i.obrigatorio !== false).length
+    : 0
+  const requisitosConfirmados = entregavel
+    ? entregavel.itens.filter((i: any) => i && i.obrigatorio !== false && i.confirmado).length
+    : 0
+  // evidências: anexos com nome de arquivo (campo `anexos` do PocketBase)
+  const evidenciaCount = Array.isArray((detalhe as any).anexos)
+    ? (detalhe as any).anexos.length
+    : 0
+
+  // transição de etapa: registra e recarrega (o backend grava a trilha)
+  const alterarEtapa = async (nova: string) => {
+    if (!detalhe || nova === statusAtual) return
+    setAlterandoEtapa(true)
+    setAvisoConclusao('')
+    try {
+      // `onMover` já existe na página e faz o PATCH + recarga da lista.
+      // Reutilizo em vez de abrir um segundo caminho de escrita.
+      if (typeof onMover === 'function') {
+        await onMover(detalhe, nova)
+      } else {
+        await pb.collection('tarefas').update(detalhe.id, { status_kanban: nova })
+      }
+    } catch (err: any) {
+      setAvisoConclusao(
+        'Não foi possível alterar a etapa: ' +
+          String(err?.message || err?.data?.message || 'erro desconhecido'),
+      )
+    } finally {
+      setAlterandoEtapa(false)
+    }
+  }
+
   const nomeEmpresa = detalhe.empresa || 'Geral'
   const responsavelNome = detalhe.responsavel
     ? limparTextoResponsavel(detalhe.responsavel)
@@ -825,41 +891,64 @@ export function TarefaDetalheModal({
         if (!aberto && !menuAberto) onClose()
       }}
     >
-      <DialogContent className="max-w-[96vw] xl:max-w-7xl w-full h-[92vh] max-h-[92vh] p-0 gap-0 overflow-hidden bg-white rounded-xl border border-gray-200/90 shadow-2xl flex flex-col focus:outline-none">
-        <header className="pl-5 sm:pl-6 pr-12 py-3.5 border-b border-gray-200/80 bg-white flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
+      {/* ================================================================
+          EVOLUÇÃO DA TELA DE TAREFA (23/11/2026) — CABEÇALHO EM DUAS LINHAS
+          Linha 1: breadcrumb + "Voltar à lista"
+          Linha 2: título + cluster de ações na ORDEM do briefing:
+                   Compartilhar · Editar (sólido) · Excluir (outline/vermelho,
+                   subordinado) · ⋯
+          ================================================================ */}
+      <DialogContent className="max-w-[96vw] xl:max-w-7xl w-full h-[92vh] max-h-[92vh] p-0 gap-0 overflow-hidden bg-white rounded-xl border border-[#E4E0D8] flex flex-col focus:outline-none">
+        <header className="px-5 sm:px-6 pt-3 pb-2.5 border-b border-[#E4E0D8] bg-white shrink-0">
+          {/* ---------------- LINHA 1: breadcrumb + voltar ---------------- */}
+          <div className="flex items-center justify-between gap-3 mb-1.5">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#6B6B68] min-w-0">
+              <span className="hover:text-[#1C1B1A] cursor-pointer shrink-0" onClick={onClose}>
+                Tarefas
+              </span>
+              <span className="text-[#C9C5BD] shrink-0">/</span>
+              <span
+                className="inline-flex items-center gap-1 cursor-pointer hover:text-[#1C1B1A] shrink-0"
+                onClick={onClose}
+              >
+                {detalhe.empresa ? (
+                  <EmpresaIcon nome={detalhe.empresa} className="h-3 w-3 shrink-0" />
+                ) : null}
+                <span>{nomeEmpresa}</span>
+              </span>
+              <span className="text-[#C9C5BD] shrink-0">/</span>
+              <span className="truncate text-[#8A8A86]">{detalhe.titulo}</span>
+            </div>
             <button
               type="button"
               onClick={onClose}
-              className="h-8 w-8 rounded-lg flex items-center justify-center text-gray-500 hover:text-gray-900 hover:bg-gray-100 transition-colors shrink-0"
-              title="Voltar"
-              aria-label="Voltar para a lista de tarefas"
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-[#6B6B68] hover:text-[#1C1B1A] shrink-0 py-1 px-1 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E6B28]/40"
             >
-              <ArrowLeft className="h-4 w-4" />
+              <ArrowLeft className="h-3 w-3" />
+              <span>Voltar à lista</span>
             </button>
-            <div className="min-w-0 flex flex-col">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-gray-500">
-                <span className="hover:text-gray-700 cursor-pointer" onClick={onClose}>
-                  Tarefas
-                </span>
-                <span className="text-gray-300">/</span>
-                <span className="inline-flex items-center gap-1.5 text-gray-700 font-semibold truncate">
-                  {detalhe.empresa ? (
-                    <EmpresaIcon nome={detalhe.empresa} className="h-3.5 w-3.5 shrink-0" />
-                  ) : null}
-                  <span className="truncate">{nomeEmpresa}</span>
-                </span>
-              </div>
-              <h2
-                className="text-lg sm:text-xl font-bold text-gray-900 tracking-tight truncate leading-tight"
-                title={detalhe.titulo}
-              >
-                {detalhe.titulo}
-              </h2>
-            </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          {/* ---------------- LINHA 2: título + ações ---------------- */}
+          <div className="flex items-start justify-between gap-3">
+            <h2
+              className="text-[17px] sm:text-[19px] font-bold text-[#1C1B1A] tracking-tight leading-snug min-w-0 pr-2"
+              title={detalhe.titulo}
+            >
+              {detalhe.titulo}
+            </h2>
+
+            <div className="hidden">              {/* Excluir — SUBORDINADO: outline, vermelho, menor */}
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onExcluir(detalhe)}
+                className="h-7 px-2.5 text-[10px] font-medium text-[#C92A2A] border-[#E4E0D8] hover:bg-[#FDF3F3] hover:border-[#C92A2A]/40 shadow-none hidden sm:inline-flex items-center gap-1"
+                title="Excluir tarefa"
+              >
+                <Trash2 className="h-3 w-3" />
+                <span>Excluir</span>
+              </Button>
             <Button
               type="button"
               variant="outline"
@@ -897,27 +986,6 @@ export function TarefaDetalheModal({
                 Cancelar
               </Button>
             )}
-
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onExcluir(detalhe)}
-              className="h-8 px-3 text-xs font-medium text-red-600 border-red-200 hover:bg-red-50 hover:border-red-300 shadow-xs hidden sm:inline-flex items-center gap-1.5"
-              title="Excluir tarefa"
-            >
-              <Trash2 className="h-3.5 w-3.5 text-red-600" />
-              <span>Excluir</span>
-            </Button>
-
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onCompartilhar(detalhe)}
-              className="h-8 px-3 text-xs font-medium text-gray-700 border-gray-200 hover:bg-gray-50 hover:border-gray-300 shadow-xs hidden sm:inline-flex items-center gap-1.5"
-            >
-              <Share2 className="h-3.5 w-3.5 text-gray-600" />
-              <span>Compartilhar</span>
-            </Button>
 
             {/* ==========================================================
                 23/11/2026 — ITEM 2b1 DO DONO: "ao clicar no botão '…' e
@@ -966,7 +1034,337 @@ export function TarefaDetalheModal({
           </div>
         </header>
 
+        {/* ================================================================
+            FAIXA DE MODO EDIÇÃO — largura total, logo abaixo do cabeçalho.
+            ================================================================ */}
+        <div
+          className="flex items-center gap-2 px-5 sm:px-6 py-1.5 shrink-0"
+          style={{ background: '#FDF8EC', borderLeft: '3px solid #C08A2E' }}
+          role="note"
+        >
+          <Pencil className="h-3 w-3 shrink-0" style={{ color: '#C08A2E' }} />
+          <p className="text-[10.5px] leading-tight" style={{ color: '#8A6A24' }}>
+            <strong className="font-semibold">Modo edição:</strong> ao clicar em Editar, todos os
+            campos ficam editáveis — responsável, parceiro, prazo, prioridade, entregáveis e
+            evidências.
+          </p>
+        </div>
+
         <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
+          {/* ==============================================================
+              COLUNA 1 — RAIL DE FLUXO (~230px)
+              Mostra o fluxo e a POSSE da tarefa. Toda transição é clicável e
+              registra evento na trilha (o hook faz isso no backend).
+              ============================================================== */}
+          <aside
+            className="w-[230px] shrink-0 hidden lg:flex flex-col overflow-y-auto"
+            style={{ background: '#FBFAF7', borderRight: '1px solid #E4E0D8' }}
+            aria-label="Etapas do fluxo da tarefa"
+          >
+            <div className="px-3 pt-3 pb-1">
+              <p
+                className="text-[9px] font-semibold uppercase tracking-wider"
+                style={{ color: '#6B6B68' }}
+              >
+                Etapas do fluxo · clique para alterar
+              </p>
+            </div>
+
+            <ol className="px-2 py-1">
+              {etapas.map((e: any, idx: number) => {
+                const ativa = e.key === statusAtual
+                const iAtual = etapas.findIndex((x: any) => x.key === statusAtual)
+                const concluida = iAtual >= 0 && idx < iAtual
+                // "Concluído" só habilita com 5 requisitos + evidência
+                const ehConclusao = e.key === 'concluido'
+                const reqOk = requisitosConfirmados
+                const reqTotal = requisitosTotal
+                const temEvid = evidenciaCount > 0
+                const bloqueada = ehConclusao && (reqOk < reqTotal || !temEvid)
+                return (
+                  <li key={e.key} className="relative">
+                    {/* spine vertical */}
+                    {idx < etapas.length - 1 && (
+                      <span
+                        className="absolute left-[13px] top-[26px] bottom-0 w-px"
+                        style={{ background: '#E4E0D8' }}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (bloqueada) {
+                          setAvisoConclusao(
+                            'Faltam ' +
+                              Math.max(0, reqTotal - reqOk) +
+                              ' requisito(s)' +
+                              (temEvid ? '' : ' e ao menos 1 evidência'),
+                          )
+                          return
+                        }
+                        void alterarEtapa(e.key)
+                      }}
+                      disabled={alterandoEtapa}
+                      className="w-full flex items-start gap-2 py-1.5 pl-1 pr-1.5 rounded text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E6B28]/40 hover:bg-[#F2EFE8] disabled:opacity-60"
+                      aria-current={ativa ? 'step' : undefined}
+                      aria-label={
+                        'Etapa ' + e.label + (ativa ? ' (atual)' : concluida ? ' (concluída)' : '')
+                      }
+                    >
+                      {/* nó */}
+                      <span className="relative z-10 mt-0.5 shrink-0">
+                        {ativa ? (
+                          <span
+                            className="h-[18px] w-[18px] rounded-full flex items-center justify-center"
+                            style={{ background: '#1E6B28' }}
+                          >
+                            <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                          </span>
+                        ) : concluida ? (
+                          <span
+                            className="h-[18px] w-[18px] rounded-full flex items-center justify-center"
+                            style={{ background: '#7F9A85' }}
+                          >
+                            <CheckCircle2 className="h-3 w-3 text-white" />
+                          </span>
+                        ) : (
+                          <span
+                            className="h-[18px] w-[18px] rounded-full border-2 flex items-center justify-center bg-white"
+                            style={{ borderColor: bloqueada ? '#C08A2E' : '#C9C5BD' }}
+                          />
+                        )}
+                      </span>
+
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-1">
+                          <span
+                            className={
+                              ativa
+                                ? 'text-[11.5px] font-bold'
+                                : concluida
+                                  ? 'text-[11.5px] font-medium'
+                                  : 'text-[11.5px] font-normal'
+                            }
+                            style={{
+                              color: ativa ? '#1E6B28' : concluida ? '#1C1B1A' : '#6B6B68',
+                            }}
+                          >
+                            {e.label}
+                          </span>
+                          {ativa && (
+                            <span className="text-[9px]" style={{ color: '#1E6B28' }}>
+                              ◀
+                            </span>
+                          )}
+                        </span>
+                        <span
+                          className="block text-[9px] leading-tight mt-0.5"
+                          style={{
+                            color: ehConclusao && bloqueada ? '#C08A2E' : '#8A8A86',
+                          }}
+                        >
+                          {ativa
+                            ? 'etapa atual'
+                            : concluida
+                              ? 'concluída'
+                              : ehConclusao
+                                ? bloqueada
+                                  ? 'clique para concluir · exige ' +
+                                    reqTotal +
+                                    ' requisitos e evidência'
+                                  : 'clique para concluir'
+                                : 'não iniciada'}
+                        </span>
+                      </span>
+
+                      <ChevronRight
+                        className="h-3 w-3 mt-1 shrink-0"
+                        style={{ color: '#C9C5BD' }}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </li>
+                )
+              })}
+            </ol>
+
+            {avisoConclusao && (
+              <div
+                className="mx-2 mb-1 px-2 py-1.5 rounded text-[9.5px] leading-tight"
+                style={{ background: '#FDF8EC', color: '#8A6A24', border: '1px solid #EBD9AE' }}
+                role="alert"
+              >
+                {avisoConclusao}
+              </div>
+            )}
+
+            <div className="px-3 pb-2">
+              <p className="text-[8.5px] leading-tight" style={{ color: '#9A9A96' }}>
+                Alterar etapa registra o evento na trilha de auditoria.
+              </p>
+              <p className="text-[8.5px] leading-tight mt-0.5" style={{ color: '#9A9A96' }}>
+                Qualquer usuário com acesso à tarefa pode alterar a etapa.
+              </p>
+            </div>
+
+            {/* ---------------- posse: campos com lápis ---------------- */}
+            <div className="border-t px-3 py-2.5" style={{ borderColor: '#E4E0D8' }}>
+              <div className="space-y-2">
+                <div>
+                  <p
+                    className="text-[8.5px] font-semibold uppercase tracking-wider mb-0.5"
+                    style={{ color: '#9A9A96' }}
+                  >
+                    Responsável
+                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className="h-5 w-5 rounded-full text-white text-[8px] font-bold flex items-center justify-center shrink-0"
+                      style={{ background: '#1E6B28' }}
+                    >
+                      {iniciaisResp}
+                    </span>
+                    <span
+                      className="text-[8px] font-bold px-1 py-0.5 rounded shrink-0"
+                      style={{ background: '#E9ECEF', color: '#6B6B68' }}
+                      title="Área CTR"
+                    >
+                      CTR
+                    </span>
+                    <span
+                      className="text-[11px] font-medium truncate"
+                      style={{ color: '#1C1B1A' }}
+                      title={responsavelNome}
+                    >
+                      {responsavelNome}
+                    </span>
+                    <Pencil
+                      className="h-2.5 w-2.5 ml-auto shrink-0"
+                      style={{ color: '#C9C5BD' }}
+                      aria-hidden="true"
+                    />
+                  </div>
+                </div>
+
+                {parceirosDaTarefa.length > 0 && (
+                  <div>
+                    <p
+                      className="text-[8.5px] font-semibold uppercase tracking-wider mb-0.5"
+                      style={{ color: '#9A9A96' }}
+                    >
+                      Parceiro / Contato
+                    </p>
+                    <div className="flex items-center gap-1.5">
+                      <Users className="h-3 w-3 shrink-0" style={{ color: '#6B6B68' }} />
+                      <span
+                        className="text-[8px] font-bold px-1 py-0.5 rounded shrink-0"
+                        style={{ background: '#E9ECEF', color: '#6B6B68' }}
+                      >
+                        CTR
+                      </span>
+                      <span
+                        className="text-[11px] font-medium truncate"
+                        style={{ color: '#1C1B1A' }}
+                        title={parceirosDaTarefa.map((p: any) => p.nome).join(', ')}
+                      >
+                        {parceirosDaTarefa.map((p: any) => p.nome).join(', ')}
+                      </span>
+                      <Pencil
+                        className="h-2.5 w-2.5 ml-auto shrink-0"
+                        style={{ color: '#C9C5BD' }}
+                        aria-hidden="true"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <p
+                    className="text-[8.5px] font-semibold uppercase tracking-wider mb-0.5"
+                    style={{ color: '#9A9A96' }}
+                  >
+                    Prioridade
+                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold"
+                      style={{
+                        background:
+                          prioridadeNome === 'P1'
+                            ? '#FDF3F3'
+                            : prioridadeNome === 'P3'
+                              ? '#EAF4FE'
+                              : '#FFF9DB',
+                        color:
+                          prioridadeNome === 'P1'
+                            ? '#C92A2A'
+                            : prioridadeNome === 'P3'
+                              ? '#1864AB'
+                              : '#8A6A24',
+                        border:
+                          '1px solid ' +
+                          (prioridadeNome === 'P1'
+                            ? '#F5C2C2'
+                            : prioridadeNome === 'P3'
+                              ? '#BFE0FB'
+                              : '#FFE066'),
+                      }}
+                    >
+                      {prioridadeLabel}
+                    </span>
+                    <Pencil
+                      className="h-2.5 w-2.5 ml-auto shrink-0"
+                      style={{ color: '#C9C5BD' }}
+                      aria-hidden="true"
+                    />
+                  </div>
+                </div>
+
+                {recorrenciaLabel !== 'Nenhuma' && (
+                  <div>
+                    <p
+                      className="text-[8.5px] font-semibold uppercase tracking-wider mb-0.5"
+                      style={{ color: '#9A9A96' }}
+                    >
+                      Recorrência
+                    </p>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-medium" style={{ color: '#1C1B1A' }}>
+                        {recorrenciaLabel}
+                      </span>
+                      <span
+                        className="text-[8px] px-1 py-0.5 rounded border"
+                        style={{ borderColor: '#E4E0D8', color: '#6B6B68' }}
+                      >
+                        mensal
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* ---------------- atraso: único lugar da tela ---------------- */}
+            {diasAtraso > 0 && (
+              <div
+                className="mx-2 mb-3 px-2 py-1.5 rounded-r"
+                style={{ background: '#FDF3F3', borderLeft: '3px solid #C92A2A' }}
+                role="status"
+              >
+                <p className="text-[11px] font-bold" style={{ color: '#C92A2A' }}>
+                  {diasAtraso} dias em atraso
+                </p>
+                <p className="text-[9px] mt-0.5" style={{ color: '#6B6B68' }}>
+                  prazo {fmtDataCompleta(detalhe.prazo)}
+                </p>
+                <p className="text-[9px]" style={{ color: '#6B6B68' }}>
+                  reagendar pelo modo edição
+                </p>
+              </div>
+            )}
+          </aside>
+
           <div className="flex-1 flex flex-col min-h-0 overflow-y-auto px-5 sm:px-6 py-4">
             {/* 23/11/2026 — ITEM 2b DO DONO: a descrição sai daqui (acima do
                 fluxo de status) e passa para DEPOIS da barra de status e
