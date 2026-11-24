@@ -900,13 +900,18 @@ routerAdd(
               recebido: qrec,
               consumo: qcs,
               custo_unit: custo,
-              vlr_quebra: qb > 0 ? Number((qb * custo).toFixed(2)) : 0,
+              // O Sankhya mostra Valor Quebra NEGATIVO quando a quebra é
+              // negativa (ex.: loja 9747, AGLAONEMA -1 un × 151,73 = -151,73
+              // e ALHO PICADO -9 un × 15,52 = -139,68). Zerar aqui apagava
+              // esses itens do total e fazia o app ficar ACIMA do ERP.
+              vlr_quebra: Number((qb * custo).toFixed(2)),
               perc_quebra_qtd: disp !== 0 ? Number(((qb / disp) * 100).toFixed(2)) : null,
               // ITEM 7e9 — % QUEBRA = Valor Quebra ÷ Valor Vendido.
               // Antes saía vazio porque a tela lia outro campo; aqui já vem
               // calculado pela definição do dono (vendas × preço de venda).
-              perc_quebra_vlr:
-                vlrVd > 0 && qb > 0 ? Number((((qb * custo) / vlrVd) * 100).toFixed(2)) : null,
+              // O % do Excel considera a quebra NEGATIVA também
+              // (AGLAONEMA: -101,36%). Só a venda zero invalida o cálculo.
+              perc_quebra_vlr: vlrVd > 0 ? Number((((qb * custo) / vlrVd) * 100).toFixed(2)) : null,
               // ITEM 7e10/7e11 — % a.a e Var p.p do item, preenchidos no
               // bloco de ano anterior (abaixo), aqui só o encaixe.
               // 7e10/7e11 preenchidos a partir do mapa do ano anterior

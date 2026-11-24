@@ -1,13 +1,28 @@
 /// <reference path="../pb_data/types.d.ts" />
 // ============================================================================
-// CARGA DA QUEBRA PRODUTO-MATÉRIA (23/11/2026) — ITEM 7d
+// CARGA DA QUEBRA PRODUTO-MATÉRIA — ITEM 7d
 //
 // Rota POST /backend/v1/varejo/quebra-carga?ano=2026&mes=10[&loja=60]
 // Lê o ERP LOJA POR LOJA (o DbExplorer devolve no máximo 5.000 linhas) e
 // grava em `quebra_produto_materia`. Idempotente: apaga (periodo, codparc)
 // antes de gravar.
 //
-// O que é gravado (quantidades brutas, consolidadas no produto-matéria):
+// ============================================================================
+// 24/11/2026 — UNIVERSO DE PRODUTOS: UNIÃO DE TODAS AS FONTES
+//
+// O relatório do Sankhya monta o produto-matéria a partir de um UNION ALL de
+// SEIS blocos: VENDAS, PEDIDO, RECEBIDO, ESTOQUE INICIAL, ESTOQUE FINAL e
+// CONSUMO. Um produto entra na lista se aparecer em QUALQUER um deles.
+//
+// A carga antiga unia apenas EI + EF. Consequência medida (loja 9747, out/26):
+// o produto 463 (ALHO EXTRAFRUTI EMB 500GR) teve recebido 20 e venda 20, mas
+// não estava em nenhum inventário — ficava FORA da tabela e o app perdia
+// R$ 78,00 de quebra que o ERP mostra.
+//
+// Agora a união inclui EI, EF, RECEBIDO e VENDAS.
+// ============================================================================
+//
+// O que é gravado (consolidadas no produto-matéria):
 //   qei, qef, qrecebido, qvenda, qconsumo, vlr_venda, custo_unit
 //
 // Na leitura: QTDQUEBRA = (qei + qrecebido − qef) − qvenda − qconsumo
@@ -176,45 +191,12 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       continue
     }
 
-    // descrição do produto-matéria (item 7e0.1) — o campo é DESCRPROD
-    const nomesProd = {}
-    try {
-      const cods = []
-      for (const r of rEI.rows || []) cods.push(Number(r[0]))
-      for (const r of rEF.rows || []) cods.push(Number(r[0]))
-      const unicos = Array.from(new Set(cods.filter((x) => x > 0))).slice(0, 900)
-      if (unicos.length) {
-        const rN = rodar(
-          'SELECT CODPROD, DESCRPROD FROM SANKHYA.TGFPRO WHERE CODPROD IN (' +
-            unicos.join(',') +
-            ')',
-        )
-        for (const r of rN.rows || []) nomesProd[String(Number(r[0]))] = String(r[1] || '')
-      }
-    } catch (_eN) {
-      /* sem descrição */
-    }
-
     const mapaEI = {}
     for (const r of rEI.rows || []) mapaEI[String(Number(r[0]))] = { q: n(r[1]), c: n(r[2]) }
     const mapaEF = {}
     for (const r of rEF.rows || []) mapaEF[String(Number(r[0]))] = { q: n(r[1]), c: n(r[2]) }
 
-    const kUniao = Array.from(new Set(Object.keys(mapaEI).concat(Object.keys(mapaEF)))).filter(
-      (k) => k && k !== '0',
-    )
-    const linhas = []
-    for (const k of kUniao) {
-      const ei = mapaEI[k] || { q: 0, c: 0 }
-      const ef = mapaEF[k] || { q: 0, c: 0 }
-      linhas.push([Number(k), ei.q, ef.q, ef.c || ei.c])
-    }
-
-    if (!linhas.length) {
-      falhas.push({ loja: cp, erro: 'sem inventario EI/EF no periodo' })
-      continue
-    }
-
+    // recebido (TGFCAB/TGFITE) consolidado por produto-matéria
     const rRec = rodar(
       'SELECT ' +
         mapa('PMR') +
@@ -238,40 +220,8 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
         mapa('PMR'),
     )
 
-    // CUSTOEI: a procedure do ERP soma CUSTO_das_notas + CUSTOEI.
-    const custoEiMat = {}
-    try {
-      const rCei = rodar(
-        'SELECT ' +
-          mapa('PEI') +
-          ' COD, SUM(INV.TOTAL) CUSTOEI ' +
-          'FROM SANKHYA.AD_CABINVENTARIO CBIN ' +
-          ' JOIN SANKHYA.AD_ITEINVENTARIO INV ON INV.CODINV=CBIN.CODINV ' +
-          ' JOIN SANKHYA.TGFPRO PEI ON PEI.CODPROD=INV.CODPROD AND PEI.CODPROD<>195 ' +
-          " WHERE CBIN.STATUS='F' " +
-          '   AND CBIN.DTINVENTARIO = (SELECT MAX(DTINVENTARIO) FROM SANKHYA.AD_CABINVENTARIO ' +
-          '        WHERE DTINVENTARIO >= ' +
-          iniMesAnterior +
-          '          AND DTINVENTARIO < ' +
-          iniMes +
-          "          AND STATUS='F' AND CODPARC=CBIN.CODPARC) " +
-          '   AND CBIN.CODPARC=' +
-          cp +
-          ' GROUP BY ' +
-          mapa('PEI'),
-      )
-      for (const r of rCei.rows || []) {
-        const kE = String(Number(r[0]))
-        const cE = n(r[1])
-        if (cE > 0) custoEiMat[kE] = cE
-      }
-    } catch (_eEi) {
-      /* sem CUSTOEI */
-    }
-
     const recMap = {}
     const custoTotalMat = {}
-    const custoMap = {}
     let custoTotalGeral = 0
     for (const r of rRec.rows || []) {
       const kC = String(Number(r[0]))
@@ -282,54 +232,7 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       custoTotalGeral += cC
     }
 
-    const conMap = {}
-    try {
-      const rCon = rodar(
-        'SELECT ' +
-          mapa('PC') +
-          ' COD, SUM(IT.QUANTIDADE*' +
-          fator('PC') +
-          ') Q ' +
-          'FROM SANKHYA.AD_CABCONSUMO CC ' +
-          ' JOIN SANKHYA.AD_ITECONSUMO IT ON CC.CODCON=IT.CODCON ' +
-          ' JOIN SANKHYA.TGFPRO PC ON PC.CODPROD=IT.CODPROD ' +
-          " WHERE CC.STATUS='F' AND CC.DTCONSUMO >= " +
-          iniMes +
-          '   AND CC.DTCONSUMO < ' +
-          fimMes +
-          '   AND CC.CODPARC=' +
-          cp +
-          ' GROUP BY ' +
-          mapa('PC'),
-      )
-      for (const r of rCon.rows || []) conMap[String(Number(r[0]))] = n(r[1])
-    } catch (_e) {
-      /* sem consumo */
-    }
-
-    // CUSTO UNITÁRIO — espelha o relatório do Sankhya:
-    //   QTDCMV      = EI + RECEBIDO − EF   (SEM consumo — decisão do dono,
-    //                                       opção B em 24/11 15:06)
-    //   CUSTO_TOTAL = CUSTO_das_notas + CUSTOEI
-    //   CUSTOUNIT   = ROUND(CUSTO_TOTAL / QTDCMV, 2)
-    for (const r of linhas) {
-      const kD = String(Number(r[0]))
-      const qtdCmv = n(r[1]) + (recMap[kD] || 0) - n(r[2])
-      const cTot = (custoTotalMat[kD] || 0) + (custoEiMat[kD] || 0)
-      if (cTot > 0 && qtdCmv > 0) {
-        custoMap[kD] = Math.round((cTot / qtdCmv) * 100) / 100
-      }
-      custoTotalMat[kD] = cTot
-    }
-
-    let qtdCmvGeral = 0
-    for (const r of linhas) {
-      const kG = String(Number(r[0]))
-      qtdCmvGeral += n(r[1]) + (recMap[kG] || 0) - n(r[2])
-    }
-    const custoMedioLoja =
-      qtdCmvGeral > 0 ? Math.round((custoTotalGeral / qtdCmvGeral) * 100) / 100 : 0
-
+    // venda (AD_VENDASPLV) consolidada
     const rVd = rodar(
       'SELECT ' +
         mapa('PV') +
@@ -377,6 +280,141 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       if (qF > 0 && !vdMap[kF]) vdMap[kF] = { q: qF, v: n(r[2]) }
     }
 
+    // ------------------------------------------------------------------
+    // UNIVERSO: UNIÃO de EI + EF + RECEBIDO + VENDAS (como o ERP faz).
+    // Sem isso, produto que teve movimento mas nenhum inventário (caso do
+    // 463 na loja 9747) ficava fora da tabela.
+    // ------------------------------------------------------------------
+    const kUniao = Array.from(
+      new Set(
+        Object.keys(mapaEI)
+          .concat(Object.keys(mapaEF))
+          .concat(Object.keys(recMap))
+          .concat(Object.keys(vdMap)),
+      ),
+    ).filter((k) => k && k !== '0' && k !== 'NaN')
+
+    if (!kUniao.length) {
+      falhas.push({ loja: cp, erro: 'sem movimento EI/EF/recebido/venda no periodo' })
+      continue
+    }
+
+    // descrição do produto-matéria (item 7e0.1) — o campo é DESCRPROD
+    const nomesProd = {}
+    try {
+      const unicos = kUniao
+        .map((x) => Number(x))
+        .filter((x) => x > 0)
+        .slice(0, 900)
+      if (unicos.length) {
+        const rN = rodar(
+          'SELECT CODPROD, DESCRPROD FROM SANKHYA.TGFPRO WHERE CODPROD IN (' +
+            unicos.join(',') +
+            ')',
+        )
+        for (const r of rN.rows || []) nomesProd[String(Number(r[0]))] = String(r[1] || '')
+      }
+    } catch (_eN) {
+      /* sem descrição */
+    }
+
+    const linhas = []
+    for (const k of kUniao) {
+      const ei = mapaEI[k] || { q: 0, c: 0 }
+      const ef = mapaEF[k] || { q: 0, c: 0 }
+      linhas.push([Number(k), ei.q, ef.q, ef.c || ei.c])
+    }
+
+    // CUSTOEI: a procedure do ERP soma CUSTO_das_notas + CUSTOEI.
+    const custoEiMat = {}
+    try {
+      const rCei = rodar(
+        'SELECT ' +
+          mapa('PEI') +
+          ' COD, SUM(INV.TOTAL) CUSTOEI ' +
+          'FROM SANKHYA.AD_CABINVENTARIO CBIN ' +
+          ' JOIN SANKHYA.AD_ITEINVENTARIO INV ON INV.CODINV=CBIN.CODINV ' +
+          ' JOIN SANKHYA.TGFPRO PEI ON PEI.CODPROD=INV.CODPROD AND PEI.CODPROD<>195 ' +
+          " WHERE CBIN.STATUS='F' " +
+          '   AND CBIN.DTINVENTARIO = (SELECT MAX(DTINVENTARIO) FROM SANKHYA.AD_CABINVENTARIO ' +
+          '        WHERE DTINVENTARIO >= ' +
+          iniMesAnterior +
+          '          AND DTINVENTARIO < ' +
+          iniMes +
+          "          AND STATUS='F' AND CODPARC=CBIN.CODPARC) " +
+          '   AND CBIN.CODPARC=' +
+          cp +
+          ' GROUP BY ' +
+          mapa('PEI'),
+      )
+      for (const r of rCei.rows || []) {
+        const kE = String(Number(r[0]))
+        const cE = n(r[1])
+        if (cE > 0) custoEiMat[kE] = cE
+      }
+    } catch (_eEi) {
+      /* sem CUSTOEI */
+    }
+
+    const conMap = {}
+    try {
+      const rCon = rodar(
+        'SELECT ' +
+          mapa('PC') +
+          ' COD, SUM(IT.QUANTIDADE*' +
+          fator('PC') +
+          ') Q ' +
+          'FROM SANKHYA.AD_CABCONSUMO CC ' +
+          ' JOIN SANKHYA.AD_ITECONSUMO IT ON CC.CODCON=IT.CODCON ' +
+          ' JOIN SANKHYA.TGFPRO PC ON PC.CODPROD=IT.CODPROD ' +
+          " WHERE CC.STATUS='F' AND CC.DTCONSUMO >= " +
+          iniMes +
+          '   AND CC.DTCONSUMO < ' +
+          fimMes +
+          '   AND CC.CODPARC=' +
+          cp +
+          ' GROUP BY ' +
+          mapa('PC'),
+      )
+      for (const r of rCon.rows || []) conMap[String(Number(r[0]))] = n(r[1])
+    } catch (_e) {
+      /* sem consumo */
+    }
+
+    // ==================================================================
+    // CUSTO UNITÁRIO OFICIAL — espelha o relatório do Sankhya:
+    //   QTDCMV      = EI + RECEBIDO − EF            (SEM consumo — opção B)
+    //   CUSTO_TOTAL = CUSTO_das_notas + CUSTOEI
+    //   CUSTOUNIT   = ROUND(CUSTO_TOTAL / QTDCMV, 2)
+    //
+    // Quando o CUSTO_TOTAL é zero (item sem nota de venda nem estoque
+    // inicial), o ERP ainda publica um CUSTOUNIT (ex.: AECHEMEA com 14,50 e
+    // quebra negativa). A reserva vem do custo do inventário dentro do mês.
+    // ==================================================================
+    const custoMap = {}
+    let qtdCmvGeral = 0
+    const custoInvMes = {}
+    for (const r of rEF.rows || []) {
+      const kI = String(Number(r[0]))
+      if (n(r[2]) > 0) custoInvMes[kI] = n(r[2])
+    }
+    for (const r of linhas) {
+      const kD = String(Number(r[0]))
+      const qtdCmv = n(r[1]) + (recMap[kD] || 0) - n(r[2])
+      qtdCmvGeral += qtdCmv
+      const cTot = (custoTotalMat[kD] || 0) + (custoEiMat[kD] || 0)
+      custoTotalMat[kD] = cTot
+      if (cTot > 0 && qtdCmv > 0) {
+        custoMap[kD] = Math.round((cTot / qtdCmv) * 100) / 100
+      } else if (custoInvMes[kD] > 0) {
+        custoMap[kD] = Math.round(custoInvMes[kD] * 100) / 100
+      } else if (n(r[3]) > 0) {
+        custoMap[kD] = Math.round(n(r[3]) * 100) / 100
+      }
+    }
+    const custoMedioLoja =
+      qtdCmvGeral > 0 ? Math.round((custoTotalGeral / qtdCmvGeral) * 100) / 100 : 0
+
     try {
       const antigos = $app.findRecordsByFilter(
         'quebra_produto_materia',
@@ -407,8 +445,7 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       rec.set('codprod_mat', cod)
       rec.set('qei', n(r[1]))
       rec.set('qef', n(r[2]))
-      const cuFinal =
-        custoMap[k] && custoMap[k] > 0 ? custoMap[k] : n(r[3]) > 0 ? n(r[3]) : custoMedioLoja
+      const cuFinal = custoMap[k] && custoMap[k] > 0 ? custoMap[k] : custoMedioLoja
       rec.set('custo_unit', Number(Number(cuFinal || 0).toFixed(4)))
       rec.set('descrprod', String(nomesProd[k] || '').slice(0, 200))
       rec.set('qrecebido', recMap[k] || 0)
