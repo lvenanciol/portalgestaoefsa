@@ -2207,15 +2207,27 @@ export default function DesempenhoPage() {
     // % a.a: média ponderada pelo valor da quebra do ano anterior
     let percAnterior = null
     {
-      let peso = 0
-      let soma = 0
+      // BUG CORRIGIDO (24/11/2026): aqui estava `Number(l.quebra)`, que é o
+      // % de quebra ATUAL — não o do ano anterior. O resultado saía igual
+      // nas duas redes (90,1%) porque o peso era sempre o mesmo. O campo
+      // certo é `quebra_aa`, e o % do nível é RECALCULADO sobre o total
+      // (soma dos valores de quebra a.a. ÷ soma da venda a.a.), nunca média
+      // de percentuais.
+      let vendaAA = 0
+      let valorQAA = 0
       for (const l of lojasDoNivel) {
+        const pa = Number((l as any).quebra_aa)
+        const fatL = Number(l.faturamento) || 0
         const va = Number(l.quebra_valor_anterior) || 0
-        const pa = Number(l.quebra)
-        if (va > 0 && pa !== null && !isNaN(pa)) {
-          peso += va
-          soma += pa * va
+        const vendaLAA = va > 0 && pa > 0 ? (va / pa) * 100 : 0
+        if (pa !== null && !isNaN(pa) && vendaLAA > 0) {
+          valorQAA += va > 0 ? va : (pa / 100) * vendaLAA
+          vendaAA += vendaLAA
         }
+      }
+      if (vendaAA > 0) {
+        // % a.a. do nível = quebra a.a. total ÷ venda a.a. total
+        percAnterior = Number(((valorQAA / vendaAA) * 100).toFixed(2))
       }
       if (peso > 0) percAnterior = Number((soma / peso).toFixed(2))
     }
