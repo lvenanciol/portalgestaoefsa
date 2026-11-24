@@ -105,8 +105,33 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       '.CODPROD) END'
     )
   }
+  // ==================================================================
+  // FATOR — REGRA EXATA DO ERP (24/11/2026)
+  //
+  // A procedure oficial escreve:
+  //   CASE WHEN pro.AD_FATORCODPRODGRUP IS NOT NULL
+  //          AND PRO.AD_CODGRUPOABC IS NOT NULL
+  //        THEN SUM(QTDNEG * pro.AD_FATORCODPRODGRUP)
+  //        ELSE SUM(QTDNEG) END
+  //
+  // Ou seja: o fator SÓ vale quando `AD_CODGRUPOABC` está preenchido. Eu
+  // aplicava `NVL(AD_FATORCODPRODGRUP,1)` sempre.
+  //
+  // MEDIDO (loja 66, matéria 159 TOMATE HOLANDES): o produto 6218
+  // (TOMATE HOLANDES 320G) tem AD_FATORCODPRODGRUP = 0,32 e
+  // AD_CODGRUPOABC = NULL. O ERP soma a quantidade CRUA; eu multiplicava por
+  // 0,32 e recebia 702,4 kg contra os 1.872 kg do relatório.
+  // ==================================================================
   const fator = function (alias) {
-    return 'NVL(' + alias + '.AD_FATORCODPRODGRUP,1)'
+    return (
+      'CASE WHEN ' +
+      alias +
+      '.AD_FATORCODPRODGRUP IS NOT NULL AND ' +
+      alias +
+      '.AD_CODGRUPOABC IS NOT NULL THEN ' +
+      alias +
+      '.AD_FATORCODPRODGRUP ELSE 1 END'
+    )
   }
 
   // EI e EF em consultas separadas: o DbExplorer não agrega dois blocos com
