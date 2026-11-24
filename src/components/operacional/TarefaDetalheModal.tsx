@@ -895,6 +895,14 @@ export function TarefaDetalheModal({
     })
   }
 
+  const alterarTituloEntregavel = (titulo: string) => {
+    const base = entregavel || { versao: 1, titulo: '', itens: [] }
+    const copia = JSON.parse(JSON.stringify(base))
+    copia.titulo = titulo
+    copia.estrutura_alterada = true
+    setEntregavelLocal(copia)
+  }
+
   const alterarNomeRequisito = (idx: number, nome: string) => {
     const base = entregavel || { versao: 1, itens: [] }
     const copia = JSON.parse(JSON.stringify(base))
@@ -2287,10 +2295,27 @@ export function TarefaDetalheModal({
                   className="rounded-lg overflow-hidden"
                   style={{ background: '#FBFAF7', border: '1px solid #E4E0D8' }}
                 >
-                  <p className="px-3 py-2 text-[11px]" style={{ color: '#6B6B68' }}>
-                    {entregavel.titulo ||
-                      'Planilha mensal de saldos de inventário, contendo as colunas abaixo:'}
-                  </p>
+                  {/* BUG CORRIGIDO: o fallback era o texto de OUTRA tarefa
+                      ("Planilha mensal de saldos de inventário…"), e aparecia
+                      em toda tarefa nova. Sem título, mostra um texto neutro
+                      ou nada (o usuário digita o que quiser na versão 2). */}
+                  {editandoInline ? (
+                    <div className="px-3 py-2">
+                      <input
+                        type="text"
+                        value={entregavel.titulo || ''}
+                        onChange={(e) => alterarTituloEntregavel(e.target.value)}
+                        placeholder="Descreva o que a tarefa deve entregar…"
+                        aria-label="Título do entregável"
+                        className="w-full rounded border px-1.5 py-1 text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-[#1E6B28]/25"
+                        style={{ borderColor: '#D6D2C8', color: '#1C1B1A' }}
+                      />
+                    </div>
+                  ) : (entregavel.titulo || '').trim() ? (
+                    <p className="px-3 py-2 text-[11px]" style={{ color: '#6B6B68' }}>
+                      {entregavel.titulo}
+                    </p>
+                  ) : null}
                   {/* ITEM 2b.1 — no modo edição o NOME de cada requisito vira
                       input e é possível adicionar/remover item. Fora dele, só
                       confirmar (a estrutura é versionada e auditada). */}
