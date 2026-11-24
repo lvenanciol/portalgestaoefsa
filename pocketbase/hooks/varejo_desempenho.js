@@ -1136,6 +1136,51 @@ routerAdd(
         const vqAA = n(v(r, 2)) || 0
         quebraPctAA[cpAA] = vendaAA > 0 ? Number(((vqAA / vendaAA) * 100).toFixed(2)) : null
       }
+      // ==============================================================
+      // SOBRESCREVE com a régua NOVA, lendo a tabela produto-matéria do ano
+      // anterior. A consulta acima usa a régua ANTIGA (MAX(CODINV) por
+      // produto, CUSTOINV do inventário, sem CUSTOEI, fator sempre aplicado)
+      // e devolvia o MESMO 90,1% para Carone e Coutinho — sinal de erro.
+      // A tabela do período anterior é carregada com a mesma régua do
+      // relatório do Sankhya, então o a.a. fica comparável de verdade.
+      // ==============================================================
+      try {
+        const periodoAA = (ano - 1) * 100 + mes
+        const itensAA = []
+        for (let pgAA = 0; pgAA < 40; pgAA++) {
+          const loteAA = $app.findRecordsByFilter(
+            'quebra_produto_materia',
+            'periodo = ' + periodoAA,
+            'id',
+            2000,
+            pgAA * 2000,
+          )
+          for (const ra of loteAA) itensAA.push(ra)
+          if (loteAA.length < 2000) break
+        }
+        const porLojaAA = {}
+        for (const ra of itensAA) {
+          const cpAA2 = String(Number(ra.get('codparc')))
+          const qbA =
+            n(ra.get('qei')) +
+            n(ra.get('qrecebido')) -
+            n(ra.get('qef')) -
+            n(ra.get('qvenda')) -
+            n(ra.get('qconsumo'))
+          if (!porLojaAA[cpAA2]) porLojaAA[cpAA2] = { venda: 0, quebra: 0 }
+          porLojaAA[cpAA2].venda += n(ra.get('vlr_venda'))
+          porLojaAA[cpAA2].quebra += qbA * n(ra.get('custo_unit'))
+        }
+        for (const cpAA2 in porLojaAA) {
+          const g = porLojaAA[cpAA2]
+          quebraPctAA[cpAA2] = g.venda > 0 ? Number(((g.quebra / g.venda) * 100).toFixed(2)) : null
+        }
+        try {
+          console.log('[quebra aa] periodo=' + periodoAA + ' lojas=' + itensAA.length)
+        } catch (_l) {}
+      } catch (_eAA) {
+        /* sem tabela do ano anterior: mantém o valor antigo */
+      }
     } catch (eQ) {
       // sem quebra: a tela segue mostrando "—" (não invento número)
     }
