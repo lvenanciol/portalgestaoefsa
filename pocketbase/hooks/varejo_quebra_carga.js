@@ -259,26 +259,16 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       vdOficial[kOf] = true
     }
 
-    // item 7e4: AD_VENDASPLV não tem alguns produtos; completa pela TGFITE
-    const vdFaltante = rodar(
-      'SELECT ' +
-        mapa('PVF') +
-        ' COD, SUM(I.QTDNEG*' +
-        fator('PVF') +
-        ') Q, SUM((I.VLRUNIT*I.QTDNEG)-NVL(I.VLRDESC,0)-NVL(I.VLRREPRED,0)) VLR ' +
-        'FROM SANKHYA.TGFCAB C JOIN SANKHYA.TGFITE I ON C.NUNOTA=I.NUNOTA ' +
-        ' JOIN SANKHYA.TGFTOP T ON C.CODTIPOPER=T.CODTIPOPER AND C.DHTIPOPER=T.DHALTER ' +
-        ' JOIN SANKHYA.TGFPRO PVF ON PVF.CODPROD=I.CODPROD ' +
-        ' WHERE C.DTNEG >= ' +
-        iniMes +
-        ' AND C.DTNEG < ' +
-        fimMes +
-        "   AND C.STATUSNOTA='L' AND T.TIPMOV='V' AND T.GOLSINAL=-1 " +
-        '   AND C.CODPARC=' +
-        cp +
-        ' GROUP BY ' +
-        mapa('PVF'),
-    )
+    // ==================================================================
+    // VENDAS: exclusivamente AD_VENDASPLV, como na procedure do ERP.
+    //
+    // MEDIDO (loja 9747, out/26): o Excel do Sankhya mostra Venda Realizada
+    // 0,00 para MELAO MATISSE (9272), MAMAO FORMOSA (9176), MANGUITA (236),
+    // BERINJELA (5625) e AGRIAO HIDRO (7727), embora essas vendas EXISTAM na
+    // TGFITE — essas matérias não estão na AD_VENDASPLV.
+    // O complemento pela TGFITE (antigo item 7e4) criava venda onde o ERP vê
+    // zero, tornava a quebra negativa e levava o total a R$ 3 mil abaixo.
+    // ==================================================================
     // ==================================================================
     // CUIDADO — este complemento NÃO pode reintroduzir venda que o ERP zerou.
     //
@@ -294,34 +284,6 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
     // aparece lá (mesmo com soma 0), a venda 0 é decisão do ERP e eu
     // RESPEITO; se não aparece, completo.
     // ==================================================================
-    const produtosNaPlv = {}
-    try {
-      const rPlv = rodar(
-        'SELECT DISTINCT PLV.CODPROD FROM SANKHYA.AD_VENDASPLV PLV ' +
-          ' WHERE PLV.DTNEG >= ' +
-          iniMes +
-          ' AND PLV.DTNEG < ' +
-          fimMes +
-          '   AND PLV.CODPARC=' +
-          cp,
-      )
-      for (const r of rPlv.rows || []) produtosNaPlv[String(Number(r[0]))] = true
-    } catch (_eP) {
-      /* sem lista: mantém o comportamento antigo */
-    }
-    for (const r of vdFaltante.rows || []) {
-      const kF = String(Number(r[0]))
-      const qF = n(r[1])
-      if (qF > 0 && !vdMap[kF]) vdMap[kF] = { q: qF, v: n(r[2]) }
-    }
-    // remove a venda completada quando o produto JÁ vinha da AD_VENDASPLV
-    // com venda zero — ali o zero é do ERP
-    for (const r of vdFaltante.rows || []) {
-      const kF = String(Number(r[0]))
-      if (produtosNaPlv[kF] && !vdOficial[kF]) {
-        vdMap[kF] = { q: 0, v: 0 }
-      }
-    }
 
     // ------------------------------------------------------------------
     // UNIVERSO: UNIÃO de EI + EF + RECEBIDO + VENDAS (como o ERP faz).
