@@ -3531,6 +3531,7 @@ export function TarefaDetalheModal({
                 )}
                 <div className="flex items-end gap-1.5 shrink-0">
                   <textarea
+                    id="campo-mensagem-tarefa"
                     value={textoChat}
                     onChange={(e) => {
                       const val = e.target.value
