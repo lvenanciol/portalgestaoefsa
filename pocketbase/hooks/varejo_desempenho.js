@@ -49,7 +49,7 @@ routerAdd(
       // item 7f: a grade mudou de fonte (TGFCAB -> AD_VENDASPLV). Subir a
       // versão da chave invalida o cache antigo, senão o dono veria o número
       // velho por até 7 dias e reportaria o bug de novo.
-      'varejo_desempenho_v6_' +
+      'varejo_desempenho_v7_' +
       aba +
       '_' +
       ano +
@@ -1230,6 +1230,10 @@ routerAdd(
     // falarem o MESMO número.
     // ==================================================================
     const matPorLojaDes = {}
+    // ARMADILHA (de novo): `'periodo = ' + ano * 100 + mes` vira a STRING
+    // "periodo = 20260011" porque o `+` à esquerda de string concatena.
+    // Sem esta variável a consulta devolve 0 linhas e a loja cai no SQL antigo.
+    const periodoMateriaDes = ano * 100 + mes
     try {
       // 23/11/2026 — mesmo teto de 5.000 registros: nov/26 tem 18.492 linhas,
       // então 55 das 77 lojas ficavam fora do mapa. Pagino até o fim.
@@ -1237,7 +1241,7 @@ routerAdd(
       for (let pgD = 0; pgD < 30; pgD++) {
         const loteD = $app.findRecordsByFilter(
           'quebra_produto_materia',
-          'periodo = ' + ano * 100 + mes,
+          'periodo = ' + periodoMateriaDes,
           'id',
           2000,
           pgD * 2000,
