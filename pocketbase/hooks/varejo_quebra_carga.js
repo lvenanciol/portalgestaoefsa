@@ -137,11 +137,12 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       // Antes a tela mostrava "Matéria 9" porque `descrprod` nunca era
       // gravado (vazio nas 455 linhas da loja 9747). Agora trago o
       // NOMEPROD do próprio produto-matéria no ERP.
-      ' MAX(P2.NOMEPROD) DESCR, ' +
+
       ' ROUND(SUM(VV.QTD*' +
       fator('P') +
       '),3) Q, ' +
-      ' MAX(CASE WHEN NVL(VV.CUSTO,0)>0 THEN VV.CUSTO END) CUSTO ' +
+      ' MAX(CASE WHEN NVL(VV.CUSTO,0)>0 THEN VV.CUSTO END) CUSTO, ' +
+      ' MAX(PMT.NOMEPROD) DESCR ' +
       // ==============================================================
       // 23/11/2026 — REGRA DO SQL OFICIAL (diretiva: "siga à risca").
       //
@@ -169,10 +170,13 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       '          AND C2.CODPARC = CBIN.CODPARC)) K ' +
       ' JOIN SANKHYA.AD_ITEINVENTARIO VV ON VV.CODINV=K.CODINV AND VV.CODPROD=K.CODPROD ' +
       ' JOIN SANKHYA.TGFPRO P ON P.CODPROD=VV.CODPROD ' +
-      ' LEFT JOIN SANKHYA.TGFPRO P2 ON P2.CODPROD = ' +
+      // 7e0.1: a descrição vem do produto-matéria via LEFT JOIN, agrupada
+      // pela MESMA expressão do CODPROD (evita subconsulta no agregado).
+      ' LEFT JOIN SANKHYA.TGFPRO PMT ON PMT.CODPROD = ' +
       mapa('P') +
       ' GROUP BY ' +
-      mapa('P')
+      mapa('P') +
+      ', PMT.NOMEPROD'
     )
   }
 
