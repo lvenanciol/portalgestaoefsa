@@ -235,6 +235,8 @@ export function TarefaDetalheModal({
   const [enviandoEvidencia, setEnviandoEvidencia] = useState(false)
   // FASE 5: aviso de reinício ao criar nova versão do entregável
   const [avisoReinicio, setAvisoReinicio] = useState(false)
+  // PENDÊNCIA 2: confirmação de exclusão citando o nome da tarefa
+  const [confirmandoExclusao, setConfirmandoExclusao] = useState(false)
   // item 2a: e-mail de cada parceiro, para detectar que é a MESMA pessoa
   // do responsável (caso real: o próprio Leonardo vinculado como parceiro)
   const [emailsParceiros, setEmailsParceiros] = useState<Record<string, string>>({})
@@ -1166,10 +1168,71 @@ export function TarefaDetalheModal({
                 variant="outline"
                 onClick={() => setEditandoInline(false)}
                 disabled={inlineSalvando}
-                className="h-8 px-3 text-xs font-semibold"
+                className="h-8 px-3 text-[11px] font-semibold border-[#E4E0D8]"
               >
                 Cancelar
               </Button>
+            )}
+
+            {/* ------------------------------------------------------------
+                EXCLUIR — subordinado a Editar (outline, vermelho, menor).
+                Confirmação citando o NOME da tarefa (regra do briefing).
+                ------------------------------------------------------------ */}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setConfirmandoExclusao(true)}
+              className="h-7 px-2.5 text-[10px] font-medium text-[#C92A2A] border-[#E4E0D8] hover:bg-[#FDF3F3] hidden sm:inline-flex items-center gap-1"
+              title="Excluir tarefa"
+              aria-haspopup="dialog"
+              aria-expanded={confirmandoExclusao}
+            >
+              <Trash2 className="h-3 w-3" />
+              <span>Excluir</span>
+            </Button>
+
+            {confirmandoExclusao && (
+              <div
+                className="absolute right-2 top-full mt-1 z-50 w-[330px] rounded-lg p-3 text-left"
+                style={{ background: '#FFFFFF', border: '1px solid #C92A2A' }}
+                role="alertdialog"
+                aria-label="Confirmar exclusão da tarefa"
+              >
+                <p className="text-[11px] font-bold" style={{ color: '#C92A2A' }}>
+                  Excluir esta tarefa?
+                </p>
+                <p
+                  className="text-[10.5px] mt-1 leading-snug font-semibold"
+                  style={{ color: '#1C1B1A' }}
+                >
+                  “{detalhe?.titulo}”
+                </p>
+                <p className="text-[9.5px] mt-1 leading-snug" style={{ color: '#6B6B68' }}>
+                  A exclusão fica registrada na trilha com o estado anterior e não pode ser
+                  desfeita.
+                </p>
+                <div className="flex items-center gap-1.5 mt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmandoExclusao(false)
+                      onExcluir(detalhe)
+                    }}
+                    className="text-[10px] font-semibold px-2.5 py-1 rounded text-white"
+                    style={{ background: '#C92A2A', minHeight: 28 }}
+                  >
+                    Excluir definitivamente
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmandoExclusao(false)}
+                    className="text-[10px] font-medium px-2.5 py-1 rounded"
+                    style={{ border: '1px solid #E4E0D8', color: '#1C1B1A', minHeight: 28 }}
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
             )}
 
             {/* ==========================================================
@@ -2667,10 +2730,75 @@ export function TarefaDetalheModal({
                 </div>
               )}
 
-              {/* FASE 4: a aba já se chama "Mensagens · N" — o título
-                  "Chat / Mensagens" aqui era duplicação do mesmo rótulo. */}
-              <div className="mt-3 pt-3 border-t border-gray-200">
-                <div className="flex flex-col min-h-[200px]">
+              {/* ============================================================
+                  PENDÊNCIA 3 — FAIXA DE PARTICIPANTES
+                  O briefing pede os chips (iniciais + área + nome) acima da
+                  conversa, com a contagem de participantes. Isso NÃO duplica
+                  o rail: lá é posse (responsável único), aqui é quem
+                  participa da conversa.
+                  ============================================================ */}
+              <div
+                className="flex flex-wrap items-center gap-1.5 mb-2 pb-2"
+                style={{ borderBottom: '1px solid #E4E0D8' }}
+              >
+                <span
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded"
+                  style={{ background: '#F2F5F3', border: '1px solid #E4E0D8' }}
+                >
+                  <span
+                    className="h-4 w-4 rounded-full text-white text-[7px] font-bold flex items-center justify-center shrink-0"
+                    style={{ background: '#1E6B28' }}
+                  >
+                    {iniciaisResp}
+                  </span>
+                  <span
+                    className="text-[8px] font-bold px-1 rounded shrink-0"
+                    style={{ background: '#E9ECEF', color: '#6B6B68' }}
+                  >
+                    CTR
+                  </span>
+                  <span className="text-[10px] font-medium" style={{ color: '#1C1B1A' }}>
+                    {responsavelNome}
+                  </span>
+                </span>
+
+                {parceirosDaTarefa.map((pc: any) => (
+                  <span
+                    key={'part-' + pc.id}
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded"
+                    style={{ background: '#F2F5F3', border: '1px solid #E4E0D8' }}
+                  >
+                    <span
+                      className="h-4 w-4 rounded-full text-white text-[7px] font-bold flex items-center justify-center shrink-0"
+                      style={{ background: '#0F4C3A' }}
+                    >
+                      {(pc.nome || '?')
+                        .split(' ')
+                        .filter(Boolean)
+                        .slice(0, 2)
+                        .map((s: string) => s[0])
+                        .join('')
+                        .toUpperCase()}
+                    </span>
+                    <span
+                      className="text-[8px] font-bold px-1 rounded shrink-0"
+                      style={{ background: '#E9ECEF', color: '#6B6B68' }}
+                    >
+                      CTR
+                    </span>
+                    <span className="text-[10px] font-medium truncate" style={{ color: '#1C1B1A' }}>
+                      {pc.nome}
+                    </span>
+                  </span>
+                ))}
+
+                <span className="text-[9px] ml-auto shrink-0" style={{ color: '#9A9A96' }}>
+                  {1 + parceirosDaTarefa.length} participante
+                  {1 + parceirosDaTarefa.length === 1 ? '' : 's'}
+                </span>
+              </div>
+
+              <div className="flex flex-col min-h-[200px]">
                   {' '}
                   {chatErro && (
                     <p className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1 mb-2">
