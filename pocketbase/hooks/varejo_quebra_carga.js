@@ -384,6 +384,59 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       vdMap[String(Number(r[0]))] = { q: n(r[1]), v: n(r[2]) }
     }
 
+    // ==================================================================
+    // ITEM 7e4 — VENDAS ZERADAS EM ITENS QUE VENDERAM.
+    //
+    // MEDIDO na loja 9747 (out/26): 7 matérias apareciam com venda=0 mas
+    // tinham saída na TGFITE — ex.: matéria 236 (MANGUITA) vendeu 56 un e
+    // o app mostrava 0. A causa é que `AD_VENDASPLV` NÃO TEM esses produtos
+    // (200 de 200 produtos da loja conferidos: nenhum deles está lá).
+    //
+    // CORREÇÃO: a base oficial continua sendo AD_VENDASPLV (é a do BI), mas
+    // para a matéria que ela não trouxe, completo com TGFCAB/TGFITE
+    // (TIPMOV='V', GOLSINAL=-1). Assim nenhum item que vendeu fica zerado.
+    // ==================================================================
+    const vdFaltante = rodar(
+      'SELECT ' +
+        mapa('PVF') +
+        ' COD, SUM(I.QTDNEG*' +
+        fator('PVF') +
+        ') Q, SUM((I.VLRUNIT*I.QTDNEG)-NVL(I.VLRDESC,0)-NVL(I.VLRREPRED,0)) VLR ' +
+        'FROM SANKHYA.TGFCAB C JOIN SANKHYA.TGFITE I ON C.NUNOTA=I.NUNOTA ' +
+        ' JOIN SANKHYA.TGFTOP T ON C.CODTIPOPER=T.CODTIPOPER AND C.DHTIPOPER=T.DHALTER ' +
+        ' JOIN SANKHYA.TGFPRO PVF ON PVF.CODPROD=I.CODPROD ' +
+        ' WHERE C.DTNEG >= ' +
+        iniMes +
+        ' AND C.DTNEG < ' +
+        fimMes +
+        "   AND C.STATUSNOTA='L' AND T.TIPMOV='V' AND T.GOLSINAL=-1 " +
+        '   AND C.CODPARC=' +
+        cp +
+        ' GROUP BY ' +
+        mapa('PVF'),
+    )
+    let completados = 0
+    for (const r of vdFaltante.rows || []) {
+      const kF = String(Number(r[0]))
+      const qF = n(r[1])
+      const vF = n(r[2])
+      // só completa quando a base oficial não trouxe NADA para a matéria
+      if (qF > 0 && !vdMap[kF]) {
+        vdMap[kF] = { q: qF, v: vF }
+        completados++
+      }
+    }
+    try {
+      console.log(
+        '[7e4] loja ' +
+          cp +
+          ' vendas oficiais=' +
+          Object.keys(vdMap).length +
+          ' completadas=' +
+          completados,
+      )
+    } catch (_l) {}
+
     // consumo (AD_CABCONSUMO) — se a tabela não existir, segue sem consumo
     const conMap = {}
     try {
