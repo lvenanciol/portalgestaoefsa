@@ -242,6 +242,19 @@ export function TarefaDetalheModal({
   const [parceirosSelecionados, setParceirosSelecionados] = useState<string[]>([])
   // ITEM 2a/2b — listas para os dropdowns de empresa e responsável
   const [empresasDisponiveis, setEmpresasDisponiveis] = useState<string[]>([])
+  // ITEM 2a — dropdown da empresa (ícone + nome por item)
+  const [dropdownEmpresa, setDropdownEmpresa] = useState(false)
+
+  // fecha o dropdown da empresa ao clicar fora dele
+  useEffect(() => {
+    if (!dropdownEmpresa) return
+    const fechar = (ev: MouseEvent) => {
+      const alvo = ev.target as HTMLElement
+      if (!alvo.closest('[data-dropdown-empresa]')) setDropdownEmpresa(false)
+    }
+    document.addEventListener('mousedown', fechar)
+    return () => document.removeEventListener('mousedown', fechar)
+  }, [dropdownEmpresa])
   const [usuariosDisponiveis, setUsuariosDisponiveis] = useState<any[]>([])
   // ITEM 2a — parceiros/contatos cadastrados, como fonte de menção no chat.
   // O mecanismo de "@" já existe para usuários (props `usuariosFiltrados`);
@@ -1933,24 +1946,69 @@ export function TarefaDetalheModal({
                   Empresa
                 </p>
                 {editandoInline ? (
-                  <div className="flex items-center gap-1">
-                    <EmpresaIcon
-                      nome={campos.empresa || nomeEmpresa}
-                      className="h-3.5 w-3.5 shrink-0"
-                    />
-                    <select
-                      value={campos.empresa}
-                      onChange={(e) => setCampos({ ...campos, empresa: e.target.value })}
+                  /* ITEM 2a — DROPDOWN com ÍCONE + NOME em cada item.
+                     O `<select>` nativo não aceita imagem/ícone por opção,
+                     então virou um menu próprio com EmpresaIcon em cada
+                     linha. Fecha ao clicar fora, no Esc ou ao escolher. */
+                  <div className="relative" data-dropdown-empresa>
+                    <button
+                      type="button"
+                      onClick={() => setDropdownEmpresa((v) => !v)}
+                      aria-haspopup="listbox"
+                      aria-expanded={dropdownEmpresa}
                       aria-label="Empresa da tarefa"
-                      className="w-full rounded border px-1 py-0.5 text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-[#1E6B28]/25"
+                      className="w-full flex items-center gap-1 rounded border px-1 py-0.5 text-[11px] bg-white hover:bg-[#FBFAF7] focus:outline-none focus:ring-2 focus:ring-[#1E6B28]/25"
                       style={{ borderColor: '#D6D2C8', color: '#1C1B1A' }}
                     >
-                      {empresasDisponiveis.map((em) => (
-                        <option key={em} value={em}>
-                          {em}
-                        </option>
-                      ))}
-                    </select>
+                      <EmpresaIcon
+                        nome={campos.empresa || nomeEmpresa}
+                        className="h-3.5 w-3.5 shrink-0"
+                      />
+                      <span className="truncate text-left flex-1">
+                        {campos.empresa || nomeEmpresa}
+                      </span>
+                      <ChevronDown className="h-2.5 w-2.5 shrink-0" style={{ color: '#8A8A86' }} />
+                    </button>
+
+                    {dropdownEmpresa && (
+                      <div
+                        className="absolute left-0 top-full mt-1 z-40 min-w-[190px] rounded border py-0.5"
+                        style={{ background: '#FFFFFF', borderColor: '#E4E0D8' }}
+                        role="listbox"
+                        aria-label="Empresas disponíveis"
+                        onKeyDown={(ev) => {
+                          if (ev.key === 'Escape') setDropdownEmpresa(false)
+                        }}
+                      >
+                        {empresasDisponiveis.map((em) => {
+                          const ativa = (campos.empresa || nomeEmpresa) === em
+                          return (
+                            <button
+                              key={em}
+                              type="button"
+                              role="option"
+                              aria-selected={ativa}
+                              onClick={() => {
+                                setCampos({ ...campos, empresa: em })
+                                setDropdownEmpresa(false)
+                              }}
+                              className="w-full flex items-center gap-1.5 px-2 py-1 text-[11px] text-left hover:bg-[#F7F6F2] focus:outline-none focus-visible:bg-[#EEF4EF]"
+                              style={{
+                                background: ativa ? '#EEF4EF' : 'transparent',
+                                color: '#1C1B1A',
+                                fontWeight: ativa ? 600 : 400,
+                              }}
+                            >
+                              <EmpresaIcon nome={em} className="h-3.5 w-3.5 shrink-0" />
+                              <span className="truncate flex-1">{em}</span>
+                              {ativa && (
+                                <Check className="h-3 w-3 shrink-0" style={{ color: '#1E6B28' }} />
+                              )}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <p className="text-[12px] font-bold truncate" style={{ color: '#1C1B1A' }}>
