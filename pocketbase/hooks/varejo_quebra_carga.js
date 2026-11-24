@@ -274,7 +274,9 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       const unicos = Array.from(new Set(cods.filter((x) => x > 0))).slice(0, 900)
       if (unicos.length) {
         const rN = rodar(
-          'SELECT CODPROD, NOMEPROD FROM SANKHYA.TGFPRO WHERE CODPROD IN (' +
+          // o campo de descrição do produto é DESCRPROD (confirmado em
+          // ALL_TAB_COLUMNS — NOMEPROD não existe nesta base)
+          'SELECT CODPROD, DESCRPROD FROM SANKHYA.TGFPRO WHERE CODPROD IN (' +
             unicos.join(',') +
             ')',
         )
