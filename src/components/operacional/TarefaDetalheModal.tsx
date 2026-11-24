@@ -884,6 +884,17 @@ export function TarefaDetalheModal({
   // confirmações. Aqui só alteramos a cópia local; o commit acontece no
   // "Salvar" do modo edição, com o aviso de reinício.
   // ==========================================================================
+  // ITEM 2a — cria a estrutura do entregável do zero, no modo edição.
+  // Nasce com um requisito em branco para o usuário digitar o nome.
+  const criarEntregavelVazio = () => {
+    setEntregavelLocal({
+      versao: 1,
+      titulo: '',
+      itens: [{ ordem: 1, nome: '', tipo: 'texto', obrigatorio: true, confirmado: false }],
+      estrutura_alterada: true,
+    })
+  }
+
   const alterarNomeRequisito = (idx: number, nome: string) => {
     const base = entregavel || { versao: 1, itens: [] }
     const copia = JSON.parse(JSON.stringify(base))
@@ -1199,7 +1210,10 @@ export function TarefaDetalheModal({
                    subordinado) · ⋯
           ================================================================ */}
       <DialogContent className="max-w-[96vw] xl:max-w-7xl w-full h-[92vh] max-h-[92vh] p-0 gap-0 overflow-hidden bg-white rounded-xl border border-[#E4E0D8] flex flex-col focus:outline-none">
-        <header className="px-5 sm:px-6 pt-3 pb-2.5 border-b border-[#E4E0D8] bg-white shrink-0">
+        {/* ITEM 2e — o "X" do Dialog é ABSOLUTO no canto superior direito.
+            Sem espaço reservado ele caía em cima do link "Voltar à lista".
+            `pr-12` abre a faixa do X na linha 1. */}
+        <header className="px-5 sm:px-6 pr-12 pt-3 pb-2.5 border-b border-[#E4E0D8] bg-white shrink-0">
           {/* ---------------- LINHA 1: breadcrumb + voltar ---------------- */}
           <div className="flex items-center justify-between gap-3 mb-1.5">
             <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#6B6B68] min-w-0">
@@ -1609,12 +1623,17 @@ export function TarefaDetalheModal({
                       >
                         {responsavelNome}
                       </span>
-                      <Pencil
-                        className="h-2.5 w-2.5 ml-auto shrink-0"
-                        style={{ color: '#C9C5BD' }}
-                        aria-hidden="true"
-                        title="Editável no modo edição"
-                      />
+                      {/* ITEM 2b — o lápis agora ABRE a edição (antes era
+                          apenas decorativo e o dono clicava sem efeito). */}
+                      <button
+                        type="button"
+                        onClick={() => abrirEdicaoInline()}
+                        className="ml-auto shrink-0 rounded p-0.5 hover:bg-[#F2EFE8] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E6B28]/40"
+                        aria-label="Editar responsável e prioridade"
+                        title="Editar responsável e prioridade"
+                      >
+                        <Pencil className="h-2.5 w-2.5" style={{ color: '#8A8A86' }} />
+                      </button>
                     </div>
                   )}
                 </div>
@@ -1701,12 +1720,15 @@ export function TarefaDetalheModal({
                       </span>
                     )}
                     {!editandoInline && (
-                      <Pencil
-                        className="h-2.5 w-2.5 ml-auto shrink-0"
-                        style={{ color: '#C9C5BD' }}
-                        aria-hidden="true"
-                        title="Editável no modo edição"
-                      />
+                      <button
+                        type="button"
+                        onClick={() => abrirEdicaoInline()}
+                        className="ml-auto shrink-0 rounded p-0.5 hover:bg-[#F2EFE8] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E6B28]/40"
+                        aria-label="Editar prioridade"
+                        title="Editar prioridade"
+                      >
+                        <Pencil className="h-2.5 w-2.5" style={{ color: '#8A8A86' }} />
+                      </button>
                     )}
                   </div>
                 </div>
@@ -1749,7 +1771,10 @@ export function TarefaDetalheModal({
                 subtarefas. Prazo/prioridade/status NÃO se repetem.
                 ================================================================ */}
             <div
-              className="grid grid-cols-2 sm:grid-cols-4 mb-4 rounded-lg overflow-hidden"
+              {/* ITEM 2d — a faixa tinha 4 colunas para 5 células, então a
+                  Recorrência caía numa 2ª linha e aparecia CORTADA pelo
+                  `overflow-hidden`. Agora são 5 colunas (2 no mobile). */}
+              className="grid grid-cols-2 lg:grid-cols-5 mb-4 rounded-lg"
               style={{ border: '1px solid #E4E0D8', background: '#FFFFFF' }}
             >
               <div className="px-3 py-2" style={{ borderRight: '1px solid #E4E0D8' }}>
@@ -1809,9 +1834,28 @@ export function TarefaDetalheModal({
                 >
                   Recorrência
                 </p>
-                <p className="text-[12px] font-bold truncate" style={{ color: '#1C1B1A' }}>
-                  {recorrenciaLabel}
-                </p>
+                {/* ITEM 2c — no modo edição a Recorrência vira select */}
+                {editandoInline ? (
+                  <select
+                    value={campos.recorrencia}
+                    onChange={(e) => setCampos({ ...campos, recorrencia: e.target.value })}
+                    aria-label="Recorrência da tarefa"
+                    className="w-full rounded border px-1 py-0.5 text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-[#1E6B28]/25"
+                    style={{ borderColor: '#D6D2C8', color: '#1C1B1A' }}
+                  >
+                    {['Nenhuma', 'Diária', 'Semanal', 'Mensal', 'Bimestral', 'A definir'].map(
+                      (rr) => (
+                        <option key={rr} value={rr}>
+                          {rr}
+                        </option>
+                      ),
+                    )}
+                  </select>
+                ) : (
+                  <p className="text-[12px] font-bold truncate" style={{ color: '#1C1B1A' }}>
+                    {recorrenciaLabel}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -2203,12 +2247,40 @@ export function TarefaDetalheModal({
               )}
 
               {!entregavel ? (
+                /* ITEM 2a — ANTES esta caixa era só um aviso: não havia como
+                   CRIAR o entregável em lugar nenhum, e o dono não conseguia
+                   inserir requisitos. Agora, no modo edição, ela vira o ponto
+                   de criação (começa com o primeiro requisito e permite somar
+                   mais com "Adicionar requisito"). */
                 <div
                   className="rounded-lg px-3 py-2.5 text-[11px]"
                   style={{ background: '#FBFAF7', border: '1px dashed #E4E0D8', color: '#6B6B68' }}
                 >
-                  Nenhum entregável estruturado definido. Use <strong>Editar</strong> para criar os
-                  requisitos verificáveis.
+                  {editandoInline ? (
+                    <div className="space-y-1.5">
+                      <p style={{ color: '#1C1B1A' }} className="font-medium">
+                        Este entregável ainda não foi definido.
+                      </p>
+                      <p className="text-[10px]">
+                        Crie os requisitos que a tarefa precisa entregar. Cada um vira um item
+                        verificável e passa a bloquear a conclusão até ser confirmado.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={criarEntregavelVazio}
+                        className="mt-1 text-[11px] font-semibold inline-flex items-center gap-1 rounded px-2 py-1 text-white"
+                        style={{ background: '#1E6B28' }}
+                      >
+                        <Plus className="h-3 w-3" />
+                        Criar entregável
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      Nenhum entregável estruturado definido. Use <strong>Editar</strong> para criar
+                      os requisitos verificáveis.
+                    </>
+                  )}
                 </div>
               ) : (
                 <div
