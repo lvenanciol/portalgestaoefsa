@@ -237,6 +237,13 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       falhas.push({ loja: cp, erro: 'EI: ' + rEI.erro })
       continue
     }
+    if (!(rEI.rows || []).length) {
+      try {
+        console.log(
+          '[carga] EI vazio loja ' + cp + ' SQL=' + subInv('< ' + iniMes, fLoja).slice(0, 900),
+        )
+      } catch (_l) {}
+    }
     const rEF = rodar(subInv('>= ' + iniMes + ' AND CBIN.DTINVENTARIO < ' + fimMes, fLoja))
     if (rEF.erro) {
       falhas.push({ loja: cp, erro: 'EF: ' + rEF.erro })
