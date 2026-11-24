@@ -468,6 +468,12 @@ export function TarefaDetalheModal({
   const [expandSubtarefas, setExpandSubtarefas] = useState(true)
   const [expandAnexos, setExpandAnexos] = useState(true)
   const [abaLateral, setAbaLateral] = useState<'historico' | 'detalhes'>('detalhes')
+  // FASE 4: aba ativa da sidebar direita (Mensagens × Histórico)
+  const [abaSidebar, setAbaSidebar] = useState<'mensagens' | 'historico'>('mensagens')
+  const [eventosTrilha, setEventosTrilha] = useState<any[]>([])
+  const [carregandoTrilha, setCarregandoTrilha] = useState(false)
+  const [retencaoDias, setRetencaoDias] = useState<number>(365)
+  const [totalEventos, setTotalEventos] = useState(0)
   const [painelMobileAberto, setPainelMobileAberto] = useState(false)
   const [novaSub, setNovaSub] = useState('')
   const [subSalvando, setSubSalvando] = useState(false)
@@ -682,6 +688,93 @@ export function TarefaDetalheModal({
     : 0
   // evidências: anexos com nome de arquivo (campo `anexos` do PocketBase)
   const evidenciaCount = Array.isArray((detalhe as any).anexos) ? (detalhe as any).anexos.length : 0
+
+  // ==========================================================================
+  // FASE 4 — TRILHA DE AUDITORIA (somente leitura)
+  //
+  // Paginação de 50 eventos (requisito do briefing). A interface NUNCA
+  // escreve na trilha: a coleção é append-only no backend (updateRule e
+  // deleteRule = null, provado com PATCH/DELETE devolvendo 403).
+  // A retenção é LIDA de `tarefas_config`, nunca fixa em código.
+  // ==========================================================================
+  useEffect(() => {
+    if (abaSidebar !== 'historico' || !detalhe?.id) return
+    let cancelado = false
+    const carregar = async () => {
+      setCarregandoTrilha(true)
+      try {
+        const r = await pb.collection('tarefas_eventos').getList(1, 50, {
+          filter: 'tarefa_id = "' + detalhe.id + '"',
+          sort: '-created',
+        })
+        if (!cancelado) {
+          setEventosTrilha(r.items || [])
+          setTotalEventos(r.totalItems || 0)
+        }
+      } catch (_e) {
+        if (!cancelado) setEventosTrilha([])
+      } finally {
+        if (!cancelado) setCarregandoTrilha(false)
+      }
+      // retenção configurável
+      try {
+        const cfg = await pb
+          .collection('tarefas_config')
+          .getFirstListItem('chave = "retencao_eventos_dias"')
+        const v = Number((cfg as any)?.valor)
+        if (!cancelado && isFinite(v) && v > 0) setRetencaoDias(v)
+      } catch (_e) {
+        /* mantém 365 */
+      }
+    }
+    void carregar()
+    return () => {
+      cancelado = true
+    }
+  }, [abaSidebar, detalhe?.id])
+
+  // ==========================================================================
+  // FASE 4 — EXPORTAR A TRILHA (só leitura; nada volta para o servidor)
+  // ==========================================================================
+  const textoTrilha = () =>
+    eventosTrilha
+      .map((ev: any) => {
+        const dt = ev.created ? String(ev.created).replace('T', ' ').slice(0, 16) : '—'
+        return (
+          dt +
+          '\t' +
+          (ev.descricao || ev.tipo) +
+          '\t' +
+          (ev.autor_nome || 'Sistema') +
+          '\t' +
+          (ev.origem || 'web')
+        )
+      })
+      .join('\n')
+
+  const copiarTrilha = async () => {
+    try {
+      await navigator.clipboard.writeText(textoTrilha())
+    } catch (_e) {
+      setAvisoConclusao('Não foi possível copiar a trilha neste navegador.')
+    }
+  }
+
+  const baixarTrilhaCsv = () => {
+    try {
+      const cab = 'data\tevento\tautor\torigem\n'
+      const csv = cab + textoTrilha()
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = 'trilha-' + (detalhe?.id || 'tarefa') + '.csv'
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch (_e) {
+      setAvisoConclusao('Não foi possível gerar o CSV.')
+    }
+  }
 
   // ==========================================================================
   // FASE 3 — ENTREGÁVEL: confirmar um requisito
@@ -1973,21 +2066,220 @@ export function TarefaDetalheModal({
               painelMobileAberto ? 'flex' : 'hidden lg:flex',
             )}
           >
-            <div className="flex items-center gap-1 px-3 pt-2.5 pb-1.5 border-b border-gray-200 bg-white shrink-0">
-              {/* ==========================================================
-                  23/11/2026 — ITEM 3 DO DONO: "Mover tela 'chat / mensagens'
-                  abaixo da caixa 'propriedades' da tarefa na sidebar à
-                  direita como estava anteriormente".
-                  Antes eram ABAS (uma escondia a outra). Agora são SEÇÕES
-                  EMPILHADAS: Propriedades em cima, Chat / Mensagens abaixo,
-                  as duas sempre visíveis.
-                  ========================================================== */}
-              <span className="flex-1 text-[11px] font-semibold py-1.5 px-2 rounded bg-[#1B5E20] text-white text-center">
-                Propriedades
-              </span>
+            {/* ================================================================
+                FASE 4 — ABAS MENSAGENS × HISTÓRICO
+                Regra do briefing: a aba Mensagens contém APENAS conversa; a
+                aba Histórico contém APENAS eventos de sistema. Nenhuma duplica
+                a outra. Isto substitui o painel "Propriedades" antigo, que
+                repetia prazo/prioridade/status já exibidos no rail.
+                ================================================================ */}
+            <div
+              className="flex shrink-0 bg-white"
+              style={{ borderBottom: '1px solid #E4E0D8' }}
+              role="tablist"
+              aria-label="Painel da tarefa"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={abaSidebar === 'mensagens'}
+                onClick={() => setAbaSidebar('mensagens')}
+                className="flex-1 flex items-center justify-center gap-1.5 py-2.5 text-[11px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E6B28]/40"
+                style={{
+                  color: abaSidebar === 'mensagens' ? '#0F4C3A' : '#6B6B68',
+                  fontWeight: abaSidebar === 'mensagens' ? 700 : 400,
+                  borderBottom:
+                    abaSidebar === 'mensagens' ? '3px solid #0F4C3A' : '3px solid transparent',
+                  minHeight: 44,
+                }}
+              >
+                <MessageSquare className="h-3.5 w-3.5" />
+                <span>Mensagens · {chatMsgs?.length || 0}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={abaSidebar === 'historico'}
+                onClick={() => setAbaSidebar('historico')}
+                className="flex-1 flex items-center justify-center gap-1.5 py-2.5 text-[11px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E6B28]/40"
+                style={{
+                  color: abaSidebar === 'historico' ? '#0F4C3A' : '#6B6B68',
+                  fontWeight: abaSidebar === 'historico' ? 700 : 400,
+                  borderBottom:
+                    abaSidebar === 'historico' ? '3px solid #0F4C3A' : '3px solid transparent',
+                  minHeight: 44,
+                }}
+              >
+                <History className="h-3.5 w-3.5" />
+                <span>Histórico</span>
+              </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-3 py-2.5">
+            {/* ---------------- ABA HISTÓRICO ---------------- */}
+            {abaSidebar === 'historico' && (
+              <div className="flex-1 flex flex-col min-h-0">
+                <div className="px-3 py-2 shrink-0" style={{ borderBottom: '1px solid #E4E0D8' }}>
+                  <div className="flex items-center justify-between gap-2">
+                    <p
+                      className="text-[8.5px] font-semibold uppercase tracking-wider"
+                      style={{ color: '#6B6B68' }}
+                    >
+                      Trilha de auditoria
+                    </p>
+                    <span className="text-[9px] tabular-nums shrink-0" style={{ color: '#6B6B68' }}>
+                      {totalEventos} evento{totalEventos === 1 ? '' : 's'}
+                    </span>
+                  </div>
+                  <p className="text-[9px] mt-0.5" style={{ color: '#9A9A96' }}>
+                    Registro automático, somente leitura.
+                  </p>
+                </div>
+
+                <div className="flex-1 overflow-y-auto px-3 py-2">
+                  {carregandoTrilha ? (
+                    <p className="text-[10px] py-4 text-center" style={{ color: '#9A9A96' }}>
+                      <Loader2 className="h-3 w-3 animate-spin inline mr-1" />
+                      carregando a trilha…
+                    </p>
+                  ) : eventosTrilha.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center py-10 text-center">
+                      <History className="h-5 w-5 mb-2" style={{ color: '#C9C5BD' }} />
+                      <p className="text-[11px] font-medium" style={{ color: '#6B6B68' }}>
+                        Sem eventos ainda
+                      </p>
+                      <p className="text-[9.5px] mt-0.5 px-4" style={{ color: '#9A9A96' }}>
+                        Cada alteração na tarefa passa a ser registrada aqui automaticamente.
+                      </p>
+                    </div>
+                  ) : (
+                    <ol className="relative">
+                      {eventosTrilha.map((ev: any, i: number) => {
+                        // nó por tipo — cores do briefing
+                        const CORES: Record<string, { bg: string; borda: string }> = {
+                          etapa: { bg: '#1E6B28', borda: '#1E6B28' },
+                          reabertura: { bg: '#C92A2A', borda: '#C92A2A' },
+                          prazo: { bg: '#FFFFFF', borda: '#C92A2A' },
+                          conteudo: { bg: '#FFFFFF', borda: '#C9C5BD' },
+                          entregavel: { bg: '#FFFFFF', borda: '#C9C5BD' },
+                          evidencia: { bg: '#FFFFFF', borda: '#C08A2E' },
+                          requisito: { bg: '#FFFFFF', borda: '#7F9A85' },
+                          criacao: { bg: '#1C1B1A', borda: '#1C1B1A' },
+                          exclusao: { bg: '#C92A2A', borda: '#C92A2A' },
+                          comentario: { bg: '#FFFFFF', borda: '#E4E0D8' },
+                          responsavel: { bg: '#FFFFFF', borda: '#C9C5BD' },
+                        }
+                        const c = CORES[ev.tipo] || { bg: '#FFFFFF', borda: '#C9C5BD' }
+                        const dt = ev.created ? new Date(ev.created.replace(' ', 'T')) : null
+                        const p2 = (n: number) => String(n).padStart(2, '0')
+                        const stamp = dt
+                          ? p2(dt.getDate()) +
+                            '/' +
+                            p2(dt.getMonth() + 1) +
+                            '/' +
+                            dt.getFullYear() +
+                            ' ' +
+                            p2(dt.getHours()) +
+                            ':' +
+                            p2(dt.getMinutes())
+                          : '—'
+                        const iniciais = (ev.autor_nome || '?')
+                          .split(' ')
+                          .filter(Boolean)
+                          .slice(0, 2)
+                          .map((s: string) => s[0])
+                          .join('')
+                          .toUpperCase()
+                        return (
+                          <li key={ev.id || i} className="relative pl-6 pb-2.5">
+                            {/* spine */}
+                            {i < eventosTrilha.length - 1 && (
+                              <span
+                                className="absolute left-[5px] top-3 bottom-0 w-px"
+                                style={{ background: '#E4E0D8' }}
+                                aria-hidden="true"
+                              />
+                            )}
+                            {/* nó */}
+                            <span
+                              className="absolute left-0 top-1.5 h-[11px] w-[11px] rounded-full"
+                              style={{
+                                background: c.bg,
+                                border: '2px solid ' + c.borda,
+                              }}
+                              aria-hidden="true"
+                            />
+                            <p className="text-[9px] tabular-nums" style={{ color: '#9A9A96' }}>
+                              {stamp}
+                            </p>
+                            <p
+                              className="text-[10.5px] leading-snug mt-0.5"
+                              style={{ color: '#1C1B1A' }}
+                            >
+                              {ev.descricao || ev.tipo}
+                            </p>
+                            <p className="flex items-center gap-1 mt-0.5">
+                              <span
+                                className="text-[8px] font-bold px-1 py-0.5 rounded shrink-0"
+                                style={{ background: '#E9ECEF', color: '#6B6B68' }}
+                              >
+                                {iniciais || '?'}
+                              </span>
+                              <span className="text-[9px] truncate" style={{ color: '#6B6B68' }}>
+                                {ev.autor_nome || 'Sistema'}
+                                {ev.autor_area ? ' · ' + ev.autor_area : ''}
+                              </span>
+                              <span
+                                className="text-[8.5px] ml-auto shrink-0"
+                                style={{ color: '#9A9A96' }}
+                              >
+                                {ev.origem || 'web'}
+                              </span>
+                            </p>
+                          </li>
+                        )
+                      })}
+                    </ol>
+                  )}
+                </div>
+
+                <div className="px-3 py-2 shrink-0" style={{ borderTop: '1px solid #E4E0D8' }}>
+                  <p
+                    className="text-[8.5px] font-semibold uppercase tracking-wider mb-1"
+                    style={{ color: '#6B6B68' }}
+                  >
+                    Exportar
+                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void copiarTrilha()}
+                      className="text-[10px] font-medium px-2 py-1 rounded"
+                      style={{ border: '1px solid #E4E0D8', color: '#1C1B1A', minHeight: 28 }}
+                    >
+                      Copiar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void baixarTrilhaCsv()}
+                      className="text-[10px] font-medium px-2 py-1 rounded"
+                      style={{ border: '1px solid #E4E0D8', color: '#1C1B1A', minHeight: 28 }}
+                    >
+                      Baixar CSV
+                    </button>
+                  </div>
+                  <p className="text-[8.5px] mt-1" style={{ color: '#9A9A96' }}>
+                    Últimos {retencaoDias} dias · imutável
+                  </p>
+                </div>
+              </div>
+            )}
+
+            <div
+              className={cn(
+                'flex-1 overflow-y-auto px-3 py-2.5',
+                abaSidebar === 'historico' && 'hidden',
+              )}
+            >
               {abaLateral === 'detalhes' && (
                 <div className="space-y-0.5 text-[11px]">
                   {(tipoVinculo !== 'nenhum' || editandoInline) && (
