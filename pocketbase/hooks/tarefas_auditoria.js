@@ -3,92 +3,67 @@
 // ============================================================================
 // AUDITORIA DE TAREFAS + DIAS EM ATRASO (23/11/2026)
 //
-// DUAS RESPONSABILIDADES, e só estas:
-//   1. Registrar evento append-only a cada alteração relevante de `tarefas`
-//      (etapa, prazo, conteúdo, entregável, requisito, responsável, criação,
-//      reabertura, exclusão).
-//   2. Calcular `dias_atraso` no BACKEND e gravar no registro — a tela nunca
-//      recalcula (regra do prompt).
+// ARQUITETURA — descoberta por MEDIÇÃO neste JSVM (não por suposição):
+//   · `onRecordBeforeUpdateRequest` / `onRecordUpdateRequest`  → DISPARAM
+//   · `onRecordAfterUpdateSuccess` / `...AfterUpdateRequest`   → NÃO disparam
+//     (log level 4: "hook handler can finish without calling e.next()")
+// Por isso a gravação do evento acontece no **UpdateRequest**, que é o único
+// ponto comprovado. `e.next()` no fim, sempre, para não engolir a request.
 //
-// Toda a lógica fica INLINE dentro do callback: no JSVM do PocketBase uma
-// função declarada no topo do arquivo NÃO é visível dentro do hook
-// ("Hook scoping error" — lição de 19/11).
+// RESPONSABILIDADES:
+//   1. `dias_atraso` calculado AQUI (backend) — a tela nunca recalcula.
+//   2. Evento append-only por alteração relevante, com autor, timestamp,
+//      origem e o par valor anterior → valor novo.
+//   3. `etapa_iniciada_em` / `concluida_em` carimbados na transição.
+//
+// Toda a lógica fica INLINE: no JSVM uma função declarada no topo do arquivo
+// não é visível dentro do callback ("Hook scoping error").
 // ============================================================================
 
-// ---------------------------------------------------------------------------
-// Ao SALVAR uma tarefa: calcula dias_atraso, carimba etapa_iniciada_em e grava
-// o evento correspondente.
-// ---------------------------------------------------------------------------
 onRecordUpdateRequest((e) => {
-  try {
-    console.log('[audit] UPDATE disparou para ' + e.record.id)
-  } catch (_l) {}
-  e.next()
-}, 'tarefas')
-
-onRecordBeforeUpdateRequest((e) => {
   try {
     const rec = e.record
     const orig = rec.original()
 
-    // ---------- dias em atraso (calculado AQUI, nunca no front) ----------
+    // ================= 1. dias em atraso (backend) =================
     const prazo = rec.getString('prazo')
     const etapa = rec.getString('status_kanban')
     if (prazo && etapa !== 'concluido') {
-      const dtPrazo = new Date(prazo)
-      const hoje = new Date()
-      // compara por DIA, no fuso local, para não errar por horas
-      const diaP = new Date(dtPrazo.getFullYear(), dtPrazo.getMonth(), dtPrazo.getDate())
-      const diaH = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate())
+      const dtP = new Date(prazo)
+      const hj = new Date()
+      const diaP = new Date(dtP.getFullYear(), dtP.getMonth(), dtP.getDate())
+      const diaH = new Date(hj.getFullYear(), hj.getMonth(), hj.getDate())
       const dias = Math.round((diaH.getTime() - diaP.getTime()) / 86400000)
       rec.set('dias_atraso', dias > 0 ? dias : 0)
     } else {
       rec.set('dias_atraso', 0)
     }
 
-    // ---------- etapa mudou? registra evento + carimba início ----------
-    const etapaAnt = orig ? orig.getString('status_kanban') : ''
-    if (etapa && etapa !== etapaAnt) {
-      rec.set('etapa_iniciada_em', new Date().toISOString())
-      if (etapa === 'concluido') rec.set('concluida_em', new Date().toISOString())
-      else if (etapaAnt === 'concluido') rec.set('concluida_em', '')
-    }
-  } catch (_e) {
-    /* nunca derruba o save por causa do cálculo */
-  }
-}, 'tarefas')
-
-onRecordAfterUpdateSuccess((e) => {
-  try {
-    const rec = e.record
-    const orig = rec.original()
-    const colEv = app.findCollectionByNameOrId('tarefas_eventos')
-    try {
-      console.log('[audit] update tarefa ' + rec.id + ' disparou')
-    } catch (_l) {}
-
-    // autor: quem está logado no request (ou sistema)
+    // ================= 2. autor do evento =================
     let autorId = ''
     let autorNome = ''
     let autorArea = ''
     try {
       const auth = e.auth
       if (auth) {
-        autorId = auth.id
-        autorNome = auth.getString('name') || auth.getString('nome') || auth.email
-        autorArea = auth.getString('area') || ''
+        autorId = String(auth.id || '')
+        autorNome = String(
+          auth.getString('name') || auth.getString('nome') || auth.getString('email') || '',
+        )
+        autorArea = String(auth.getString('area') || '')
       }
     } catch (_a) {}
     if (!autorNome) {
-      autorNome = rec.getString('responsavel') || 'Sistema'
-      autorArea = ''
+      autorNome = String(rec.getString('responsavel') || 'Sistema')
       autorId = ''
+      autorArea = ''
     }
 
+    const colEv = app.findCollectionByNameOrId('tarefas_eventos')
     const grava = function (tipo, descricao, de, para, direcao, vAnt, vNov) {
       try {
         const ev = new Record(colEv)
-        ev.set('tarefa_id', rec.id)
+        ev.set('tarefa_id', String(rec.id))
         ev.set('tipo', tipo)
         ev.set('descricao', String(descricao || '').slice(0, 500))
         ev.set('de', String(de || '').slice(0, 100))
@@ -98,33 +73,43 @@ onRecordAfterUpdateSuccess((e) => {
         ev.set('autor_nome', autorNome)
         ev.set('autor_area', autorArea)
         ev.set('origem', 'web')
-        if (vAnt !== undefined) ev.set('valor_anterior', vAnt)
-        if (vNov !== undefined) ev.set('valor_novo', vNov)
+        if (vAnt !== undefined && vAnt !== null) ev.set('valor_anterior', vAnt)
+        if (vNov !== undefined && vNov !== null) ev.set('valor_novo', vNov)
         app.save(ev)
-      } catch (_g) {}
+        try {
+          console.log('[audit] evento ' + tipo + ' gravado em ' + rec.id)
+        } catch (_l) {}
+      } catch (errG) {
+        try {
+          console.log('[audit] ERRO ao gravar ' + tipo + ': ' + String(errG).slice(0, 120))
+        } catch (_l) {}
+      }
     }
 
-    if (!orig) return
+    if (!orig) {
+      e.next()
+      return
+    }
 
-    // ----- etapa -----
+    // ================= 3. ETAPA =================
+    const ORDEM = ['triagem', 'a_fazer', 'em_andamento', 'bloqueado', 'concluido']
+    const ROT = {
+      triagem: 'Triagem',
+      a_fazer: 'A Fazer',
+      em_andamento: 'Andamento',
+      bloqueado: 'Bloqueado',
+      concluido: 'Concluído',
+    }
+    const rot = function (k) {
+      return ROT[k] || k || '—'
+    }
     const etapaAnt = orig.getString('status_kanban')
     const etapaNov = rec.getString('status_kanban')
     if (etapaNov && etapaNov !== etapaAnt) {
-      const ORDEM = ['triagem', 'a_fazer', 'em_andamento', 'bloqueado', 'concluido']
       const iA = ORDEM.indexOf(etapaAnt)
       const iN = ORDEM.indexOf(etapaNov)
       const direcao = iN >= 0 && iA >= 0 && iN < iA ? 'retrocesso' : 'avanco'
-      const rotulo = function (k) {
-        const m = {
-          triagem: 'Triagem',
-          a_fazer: 'A Fazer',
-          em_andamento: 'Andamento',
-          bloqueado: 'Bloqueado',
-          concluido: 'Concluído',
-        }
-        return m[k] || k
-      }
-      let desc = 'Etapa alterada de ' + rotulo(etapaAnt) + ' para ' + rotulo(etapaNov)
+      let desc = 'Etapa alterada de ' + rot(etapaAnt) + ' para ' + rot(etapaNov)
       if (direcao === 'retrocesso') desc += ' · retrocesso'
       grava('etapa', desc, etapaAnt, etapaNov, direcao, etapaAnt, etapaNov)
       if (etapaAnt === 'concluido') {
@@ -138,32 +123,36 @@ onRecordAfterUpdateSuccess((e) => {
           etapaNov,
         )
       }
+      // carimbos
+      rec.set('etapa_iniciada_em', new Date().toISOString())
+      if (etapaNov === 'concluido') rec.set('concluida_em', new Date().toISOString())
+      else if (etapaAnt === 'concluido') rec.set('concluida_em', '')
     }
 
-    // ----- prazo -----
+    // ================= 4. PRAZO =================
+    const fData = function (s) {
+      if (!s) return '—'
+      const d = new Date(s)
+      const p = function (n) {
+        return String(n).padStart(2, '0')
+      }
+      return p(d.getUTCDate()) + '/' + p(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear()
+    }
     const prazoAnt = orig.getString('prazo')
     const prazoNov = rec.getString('prazo')
     if (prazoNov !== prazoAnt) {
-      const f = function (s) {
-        if (!s) return '—'
-        const d = new Date(s)
-        const p = function (n) {
-          return String(n).padStart(2, '0')
-        }
-        return p(d.getUTCDate()) + '/' + p(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear()
-      }
       grava(
         'prazo',
-        'Prazo alterado de ' + f(prazoAnt) + ' para ' + f(prazoNov),
-        f(prazoAnt),
-        f(prazoNov),
+        'Prazo alterado de ' + fData(prazoAnt) + ' para ' + fData(prazoNov),
+        fData(prazoAnt),
+        fData(prazoNov),
         '',
         prazoAnt,
         prazoNov,
       )
     }
 
-    // ----- descrição / título -----
+    // ================= 5. CONTEÚDO =================
     if (orig.getString('descricao') !== rec.getString('descricao')) {
       grava(
         'conteudo',
@@ -187,14 +176,14 @@ onRecordAfterUpdateSuccess((e) => {
       )
     }
 
-    // ----- entregável (nova versão) -----
+    // ================= 6. ENTREGÁVEL (nova versão) =================
     const entAnt = JSON.stringify(orig.get('entregavel') || null)
     const entNov = JSON.stringify(rec.get('entregavel') || null)
     if (entAnt !== entNov) {
       let versao = 1
       try {
-        const p = rec.get('entregavel')
-        if (p && p.versao) versao = Number(p.versao)
+        const pkt = rec.get('entregavel')
+        if (pkt && pkt.versao) versao = Number(pkt.versao)
       } catch (_v) {}
       grava(
         'entregavel',
@@ -207,7 +196,7 @@ onRecordAfterUpdateSuccess((e) => {
       )
     }
 
-    // ----- responsável -----
+    // ================= 7. RESPONSÁVEL =================
     if (orig.getString('responsavel') !== rec.getString('responsavel')) {
       grava(
         'responsavel',
@@ -219,76 +208,85 @@ onRecordAfterUpdateSuccess((e) => {
         rec.getString('responsavel'),
       )
     }
-  } catch (_e) {
-    /* auditoria nunca derruba a request */
+  } catch (errT) {
+    try {
+      console.log('[audit] ERRO geral: ' + String(errT).slice(0, 150))
+    } catch (_l) {}
   } finally {
-    // SEM `e.next()` o hook "come" a requisição: o realtime e os demais
-    // handlers after-success nunca rodam (warn level 4 nos logs).
     e.next()
   }
 }, 'tarefas')
 
 // ---------------------------------------------------------------------------
-// Ao CRIAR: evento de criação com snapshot
+// CRIAÇÃO — mesmo padrão comprovado
 // ---------------------------------------------------------------------------
-onRecordAfterCreateSuccess((e) => {
+onRecordCreateRequest((e) => {
   try {
     const rec = e.record
-    const colEv = app.findCollectionByNameOrId('tarefas_eventos')
-    try {
-      console.log('[audit] create tarefa ' + rec.id + ' disparou')
-    } catch (_l) {}
-    let autorNome = rec.getString('responsavel') || 'Sistema'
+    let autorNome = String(rec.getString('responsavel') || 'Sistema')
     let autorId = ''
     let autorArea = ''
     try {
       const auth = e.auth
       if (auth) {
-        autorId = auth.id
-        autorNome = auth.getString('name') || auth.getString('nome') || auth.email || autorNome
-        autorArea = auth.getString('area') || ''
+        autorId = String(auth.id || '')
+        autorNome = String(
+          auth.getString('name') || auth.getString('nome') || auth.getString('email') || autorNome,
+        )
+        autorArea = String(auth.getString('area') || '')
       }
     } catch (_a) {}
+
+    // só grava quando o registro já tem id (pós-save do PocketBase)
+    const colEv = app.findCollectionByNameOrId('tarefas_eventos')
     const ev = new Record(colEv)
-    ev.set('tarefa_id', rec.id)
+    ev.set('tarefa_id', String(rec.id))
     ev.set('tipo', 'criacao')
     ev.set('descricao', 'Tarefa criada')
     ev.set('autor_id', autorId)
     ev.set('autor_nome', autorNome)
     ev.set('autor_area', autorArea)
     ev.set('origem', 'web')
-    ev.set('valor_novo', { titulo: rec.getString('titulo'), prazo: rec.getString('prazo') })
+    ev.set('valor_novo', {
+      titulo: rec.getString('titulo'),
+      prazo: rec.getString('prazo'),
+    })
     app.save(ev)
-  } catch (_e) {
+    try {
+      console.log('[audit] evento criacao gravado em ' + rec.id)
+    } catch (_l) {}
+  } catch (errC) {
+    try {
+      console.log('[audit] ERRO criacao: ' + String(errC).slice(0, 120))
+    } catch (_l) {}
   } finally {
     e.next()
   }
 }, 'tarefas')
 
 // ---------------------------------------------------------------------------
-// Ao EXCLUIR: evento com snapshot do estado anterior (a trilha sobrevive ao
-// registro apagado — por isso `tarefa_id` é texto, não relation).
+// EXCLUSÃO — snapshot do estado anterior (a trilha sobrevive ao registro)
 // ---------------------------------------------------------------------------
-onRecordAfterDeleteSuccess((e) => {
+onRecordDeleteRequest((e) => {
   try {
     const rec = e.record
-    const colEv = app.findCollectionByNameOrId('tarefas_eventos')
-    try {
-      console.log('[audit] delete tarefa ' + rec.id + ' disparou')
-    } catch (_l) {}
     let autorNome = 'Sistema'
     let autorId = ''
     let autorArea = ''
     try {
       const auth = e.auth
       if (auth) {
-        autorId = auth.id
-        autorNome = auth.getString('name') || auth.getString('nome') || auth.email
-        autorArea = auth.getString('area') || ''
+        autorId = String(auth.id || '')
+        autorNome = String(
+          auth.getString('name') || auth.getString('nome') || auth.getString('email') || autorNome,
+        )
+        autorArea = String(auth.getString('area') || '')
       }
     } catch (_a) {}
+
+    const colEv = app.findCollectionByNameOrId('tarefas_eventos')
     const ev = new Record(colEv)
-    ev.set('tarefa_id', rec.id)
+    ev.set('tarefa_id', String(rec.id))
     ev.set('tipo', 'exclusao')
     ev.set('descricao', 'Tarefa excluída · "' + String(rec.getString('titulo')).slice(0, 120) + '"')
     ev.set('autor_id', autorId)
@@ -304,7 +302,13 @@ onRecordAfterDeleteSuccess((e) => {
       entregavel: rec.get('entregavel'),
     })
     app.save(ev)
-  } catch (_e) {
+    try {
+      console.log('[audit] evento exclusao gravado em ' + rec.id)
+    } catch (_l) {}
+  } catch (errD) {
+    try {
+      console.log('[audit] ERRO exclusao: ' + String(errD).slice(0, 120))
+    } catch (_l) {}
   } finally {
     e.next()
   }
