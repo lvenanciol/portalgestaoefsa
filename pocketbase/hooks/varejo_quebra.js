@@ -937,7 +937,10 @@ routerAdd(
       // ==================================================================
       try {
         const periodoAA = (ano - 1) * 100 + mes
-        const itensDa = itensPorLoja[cpDet] || []
+        // `cpDet` só existe dentro do bloco de montagem; aqui uso a chave
+        // que está no escopo do handler.
+        const chaveLoja = String(Number(lojaFiltro))
+        const itensDa = itensPorLoja[chaveLoja] || []
         if (itensDa.length) {
           const antAA = []
           for (let pgAA = 0; pgAA < 30; pgAA++) {
@@ -977,7 +980,9 @@ routerAdd(
             }
           }
           try {
-            console.log('[7e10] loja ' + cpDet + ' itens=' + itensDa.length + ' com_aa=' + comAA)
+            console.log(
+              '[7e10] loja ' + chaveLoja + ' itens=' + itensDa.length + ' com_aa=' + comAA,
+            )
           } catch (_l) {}
         }
       } catch (_eAA) {
