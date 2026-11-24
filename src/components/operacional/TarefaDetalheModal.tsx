@@ -2799,19 +2799,19 @@ export function TarefaDetalheModal({
               </div>
 
               <div className="flex flex-col min-h-[200px]">
-                  {' '}
-                  {chatErro && (
-                    <p className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1 mb-2">
-                      {chatErro}
+                {' '}
+                {chatErro && (
+                  <p className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1 mb-2">
+                    {chatErro}
+                  </p>
+                )}
+                <div className="flex-1 space-y-2 mb-2">
+                  {(chatMsgs || []).length === 0 && (
+                    <p className="text-[11px] text-gray-400 text-center py-6">
+                      Sem mensagens ainda.
                     </p>
                   )}
-                  <div className="flex-1 space-y-2 mb-2">
-                    {(chatMsgs || []).length === 0 && (
-                      <p className="text-[11px] text-gray-400 text-center py-6">
-                        Sem mensagens ainda.
-                      </p>
-                    )}
-                    {/* ==========================================================
+                  {/* ==========================================================
                         23/11/2026 — ITEM 4 DO DONO: "permitir CRUD aos
                         usuários do grupo admin, mesmo para mensagens
                         enviadas por outros usuários".
@@ -2822,121 +2822,120 @@ export function TarefaDetalheModal({
                         mensagem ganha Editar e Apagar — de qualquer autor.
                         Quem não é Admin não vê os controles.
                         ========================================================== */}
-                    {(chatMsgs || []).map((m: any, i: number) => (
-                      <div key={m.id || i} className="text-[11px] group">
-                        <div className="flex items-center gap-1.5 mb-0.5">
-                          <span className="h-4 w-4 rounded-full bg-gray-200 text-gray-700 text-[8px] font-bold flex items-center justify-center">
-                            {getIniciais(m.autor || '?')}
+                  {(chatMsgs || []).map((m: any, i: number) => (
+                    <div key={m.id || i} className="text-[11px] group">
+                      <div className="flex items-center gap-1.5 mb-0.5">
+                        <span className="h-4 w-4 rounded-full bg-gray-200 text-gray-700 text-[8px] font-bold flex items-center justify-center">
+                          {getIniciais(m.autor || '?')}
+                        </span>
+                        <span className="font-semibold text-gray-700">{m.autor || '—'}</span>
+                        <span className="text-[9px] text-gray-400">
+                          {m.created ? String(m.created).slice(11, 16) : ''}
+                        </span>
+                        {ehAdmin && m.id && (
+                          <span className="ml-auto flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditandoMsgId(m.id)
+                                setTextoEdicao(String(m.texto || ''))
+                              }}
+                              className="text-gray-400 hover:text-[#1B5E20]"
+                              title="Editar mensagem (admin)"
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => apagarMensagem(m.id)}
+                              className="text-gray-400 hover:text-red-600"
+                              title="Apagar mensagem (admin)"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
                           </span>
-                          <span className="font-semibold text-gray-700">{m.autor || '—'}</span>
-                          <span className="text-[9px] text-gray-400">
-                            {m.created ? String(m.created).slice(11, 16) : ''}
-                          </span>
-                          {ehAdmin && m.id && (
-                            <span className="ml-auto flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditandoMsgId(m.id)
-                                  setTextoEdicao(String(m.texto || ''))
-                                }}
-                                className="text-gray-400 hover:text-[#1B5E20]"
-                                title="Editar mensagem (admin)"
-                              >
-                                <Pencil className="h-3 w-3" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => apagarMensagem(m.id)}
-                                className="text-gray-400 hover:text-red-600"
-                                title="Apagar mensagem (admin)"
-                              >
-                                <Trash2 className="h-3 w-3" />
-                              </button>
-                            </span>
-                          )}
-                        </div>
-                        {editandoMsgId === m.id ? (
-                          <div className="pl-5 space-y-1">
-                            <textarea
-                              value={textoEdicao}
-                              onChange={(e) => setTextoEdicao(e.target.value)}
-                              rows={2}
-                              className="w-full rounded border border-gray-300 px-2 py-1 text-[11px] bg-white resize-none focus:outline-none focus:ring-2 focus:ring-[#1B5E20]/25"
-                            />
-                            <div className="flex items-center gap-1.5">
-                              <Button
-                                type="button"
-                                size="sm"
-                                onClick={() => salvarEdicaoMsg(m.id)}
-                                disabled={salvandoMsg}
-                                className="h-6 px-2 bg-[#1B5E20] hover:bg-[#0F3D13] text-white text-[10px]"
-                              >
-                                {salvandoMsg ? (
-                                  <Loader2 className="h-3 w-3 animate-spin" />
-                                ) : (
-                                  'Salvar'
-                                )}
-                              </Button>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                onClick={() => setEditandoMsgId(null)}
-                                className="h-6 px-2 text-[10px]"
-                              >
-                                Cancelar
-                              </Button>
-                            </div>
-                          </div>
-                        ) : (
-                          <p className="text-gray-600 whitespace-pre-wrap pl-5">{m.texto || ''}</p>
                         )}
                       </div>
-                    ))}
-                  </div>
-                  <div className="flex items-end gap-1.5 shrink-0">
-                    <textarea
-                      value={textoChat}
-                      onChange={(e) => setTextoChat(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (mencoesAbertas && e.key === 'ArrowDown') {
-                          e.preventDefault()
-                          if (setMencoesIndice)
-                            setMencoesIndice(
-                              Math.min((usuariosFiltrados.length || 1) - 1, mencoesIndice + 1),
-                            )
-                        } else if (mencoesAbertas && e.key === 'ArrowUp') {
-                          e.preventDefault()
-                          if (setMencoesIndice) setMencoesIndice(Math.max(0, mencoesIndice - 1))
-                        } else if (mencoesAbertas && e.key === 'Enter') {
-                          e.preventDefault()
-                          if (inserirMencao && usuariosFiltrados[mencoesIndice])
-                            inserirMencao(usuariosFiltrados[mencoesIndice])
-                        } else if (e.key === 'Enter' && !e.shiftKey) {
-                          e.preventDefault()
-                          enviar()
-                        }
-                      }}
-                      rows={2}
-                      placeholder="Escreva uma mensagem… (@ para mencionar)"
-                      className="flex-1 rounded border border-gray-300 px-2 py-1.5 text-[11px] bg-white resize-none focus:outline-none focus:ring-2 focus:ring-[#1B5E20]/25"
-                    />
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={enviar}
-                      disabled={enviandoChat}
-                      className="h-8 w-8 p-0 bg-[#1B5E20] hover:bg-[#0F3D13] text-white shrink-0"
-                      title="Enviar"
-                    >
-                      {enviandoChat ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      {editandoMsgId === m.id ? (
+                        <div className="pl-5 space-y-1">
+                          <textarea
+                            value={textoEdicao}
+                            onChange={(e) => setTextoEdicao(e.target.value)}
+                            rows={2}
+                            className="w-full rounded border border-gray-300 px-2 py-1 text-[11px] bg-white resize-none focus:outline-none focus:ring-2 focus:ring-[#1B5E20]/25"
+                          />
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => salvarEdicaoMsg(m.id)}
+                              disabled={salvandoMsg}
+                              className="h-6 px-2 bg-[#1B5E20] hover:bg-[#0F3D13] text-white text-[10px]"
+                            >
+                              {salvandoMsg ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                'Salvar'
+                              )}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setEditandoMsgId(null)}
+                              className="h-6 px-2 text-[10px]"
+                            >
+                              Cancelar
+                            </Button>
+                          </div>
+                        </div>
                       ) : (
-                        <Send className="h-3.5 w-3.5" />
+                        <p className="text-gray-600 whitespace-pre-wrap pl-5">{m.texto || ''}</p>
                       )}
-                    </Button>
-                  </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex items-end gap-1.5 shrink-0">
+                  <textarea
+                    value={textoChat}
+                    onChange={(e) => setTextoChat(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (mencoesAbertas && e.key === 'ArrowDown') {
+                        e.preventDefault()
+                        if (setMencoesIndice)
+                          setMencoesIndice(
+                            Math.min((usuariosFiltrados.length || 1) - 1, mencoesIndice + 1),
+                          )
+                      } else if (mencoesAbertas && e.key === 'ArrowUp') {
+                        e.preventDefault()
+                        if (setMencoesIndice) setMencoesIndice(Math.max(0, mencoesIndice - 1))
+                      } else if (mencoesAbertas && e.key === 'Enter') {
+                        e.preventDefault()
+                        if (inserirMencao && usuariosFiltrados[mencoesIndice])
+                          inserirMencao(usuariosFiltrados[mencoesIndice])
+                      } else if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault()
+                        enviar()
+                      }
+                    }}
+                    rows={2}
+                    placeholder="Escreva uma mensagem… (@ para mencionar)"
+                    className="flex-1 rounded border border-gray-300 px-2 py-1.5 text-[11px] bg-white resize-none focus:outline-none focus:ring-2 focus:ring-[#1B5E20]/25"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={enviar}
+                    disabled={enviandoChat}
+                    className="h-8 w-8 p-0 bg-[#1B5E20] hover:bg-[#0F3D13] text-white shrink-0"
+                    title="Enviar"
+                  >
+                    {enviandoChat ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Send className="h-3.5 w-3.5" />
+                    )}
+                  </Button>
                 </div>
               </div>
             </div>
