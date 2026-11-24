@@ -1592,81 +1592,86 @@ export function TarefaDetalheModal({
                 Agora cada um tem seu RÓTULO acima, num grid que quebra linha
                 em telas estreitas (antes era uma faixa com scroll horizontal).
                 ========================================================== */}
-            <div className="grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-3 gap-y-2 mb-4 hidden">
-              <div className="min-w-0">
-                <p className="text-[9px] font-semibold uppercase tracking-wide text-gray-400 mb-0.5">
-                  Prioridade
-                </p>
-                <span
-                  className={cn(
-                    'inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold border',
-                    prioridadeNome === 'P1'
-                      ? 'bg-red-50 text-red-700 border-red-200'
-                      : prioridadeNome === 'P2'
-                        ? 'bg-amber-50 text-amber-800 border-amber-200'
-                        : 'bg-gray-100 text-gray-700 border-gray-200',
-                  )}
-                >
-                  {prioridadeLabel}
-                </span>
-              </div>
-
-              <div className="min-w-0">
-                <p className="text-[9px] font-semibold uppercase tracking-wide text-gray-400 mb-0.5">
-                  Responsável
-                </p>
-                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-gray-50 border border-gray-200 text-gray-800 max-w-full">
-                  <span className="h-4 w-4 rounded-full bg-emerald-700 text-white font-bold text-[9px] flex items-center justify-center shrink-0">
-                    {iniciaisResp}
-                  </span>
-                  <span className="truncate" title={responsavelNome}>
-                    {responsavelNome}
-                  </span>
-                </span>
-              </div>
-
-              {parceirosDaTarefa.length > 0 && (
+            {/* FASE 4 — GRID LEGADO DESATIVADO. Prazo/prioridade/responsável
+                já estão no rail e na faixa de contexto; manter isto aqui era
+                a terceira cópia do mesmo dado. */}
+            {mostrarPainelLegado && (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-3 gap-y-2 mb-4">
                 <div className="min-w-0">
                   <p className="text-[9px] font-semibold uppercase tracking-wide text-gray-400 mb-0.5">
-                    {parceirosDaTarefa.length > 1 ? 'Parceiros / Contatos' : 'Parceiro / Contato'}
+                    Prioridade
                   </p>
-                  <div className="flex flex-wrap gap-1">
-                    {parceirosDaTarefa.map((pc: any) => (
-                      <span
-                        key={'pc-' + pc.id}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-sky-50 border border-sky-200 text-sky-900 max-w-full"
-                        title={pc.nome || pc.id}
-                      >
-                        <Users className="h-3 w-3 text-sky-700 shrink-0" />
-                        <span className="truncate">{pc.nome || pc.id}</span>
-                      </span>
-                    ))}
+                  <span
+                    className={cn(
+                      'inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold border',
+                      prioridadeNome === 'P1'
+                        ? 'bg-red-50 text-red-700 border-red-200'
+                        : prioridadeNome === 'P2'
+                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                          : 'bg-gray-100 text-gray-700 border-gray-200',
+                    )}
+                  >
+                    {prioridadeLabel}
+                  </span>
+                </div>
+
+                <div className="min-w-0">
+                  <p className="text-[9px] font-semibold uppercase tracking-wide text-gray-400 mb-0.5">
+                    Responsável
+                  </p>
+                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-gray-50 border border-gray-200 text-gray-800 max-w-full">
+                    <span className="h-4 w-4 rounded-full bg-emerald-700 text-white font-bold text-[9px] flex items-center justify-center shrink-0">
+                      {iniciaisResp}
+                    </span>
+                    <span className="truncate" title={responsavelNome}>
+                      {responsavelNome}
+                    </span>
+                  </span>
+                </div>
+
+                {parceirosDaTarefa.length > 0 && (
+                  <div className="min-w-0">
+                    <p className="text-[9px] font-semibold uppercase tracking-wide text-gray-400 mb-0.5">
+                      {parceirosDaTarefa.length > 1 ? 'Parceiros / Contatos' : 'Parceiro / Contato'}
+                    </p>
+                    <div className="flex flex-wrap gap-1">
+                      {parceirosDaTarefa.map((pc: any) => (
+                        <span
+                          key={'pc-' + pc.id}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-sky-50 border border-sky-200 text-sky-900 max-w-full"
+                          title={pc.nome || pc.id}
+                        >
+                          <Users className="h-3 w-3 text-sky-700 shrink-0" />
+                          <span className="truncate">{pc.nome || pc.id}</span>
+                        </span>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
 
-              <div className="min-w-0">
-                <p className="text-[9px] font-semibold uppercase tracking-wide text-gray-400 mb-0.5">
-                  Prazo
-                </p>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-gray-50 border border-gray-200 text-gray-700">
-                  <Calendar className="h-3 w-3 text-gray-500 shrink-0" />
-                  <span>{fmtDataCurta(detalhe.prazo)}</span>
-                </span>
-              </div>
-
-              {recorrenciaLabel !== 'Nenhuma' && (
                 <div className="min-w-0">
                   <p className="text-[9px] font-semibold uppercase tracking-wide text-gray-400 mb-0.5">
-                    Recorrência
+                    Prazo
                   </p>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                    <Repeat className="h-3 w-3 text-emerald-700 shrink-0" />
-                    <span>{recorrenciaLabel}</span>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-gray-50 border border-gray-200 text-gray-700">
+                    <Calendar className="h-3 w-3 text-gray-500 shrink-0" />
+                    <span>{fmtDataCurta(detalhe.prazo)}</span>
                   </span>
                 </div>
-              )}
-            </div>
+
+                {recorrenciaLabel !== 'Nenhuma' && (
+                  <div className="min-w-0">
+                    <p className="text-[9px] font-semibold uppercase tracking-wide text-gray-400 mb-0.5">
+                      Recorrência
+                    </p>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                      <Repeat className="h-3 w-3 text-emerald-700 shrink-0" />
+                      <span>{recorrenciaLabel}</span>
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* ==========================================================
                 23/11/2026 — ITEM 2c DO DONO: "O status de uma tarefa pode ser
