@@ -250,8 +250,13 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
         mapa('PV'),
     )
     const vdMap = {}
+    // `vdOficial` guarda o que veio da AD_VENDASPLV (a base do ERP) para
+    // distinguir "produto sem venda" de "produto que o ERP nem lista".
+    const vdOficial = {}
     for (const r of rVd.rows || []) {
-      vdMap[String(Number(r[0]))] = { q: n(r[1]), v: n(r[2]) }
+      const kOf = String(Number(r[0]))
+      vdMap[kOf] = { q: n(r[1]), v: n(r[2]) }
+      vdOficial[kOf] = true
     }
 
     // item 7e4: AD_VENDASPLV não tem alguns produtos; completa pela TGFITE
@@ -274,10 +279,48 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
         ' GROUP BY ' +
         mapa('PVF'),
     )
+    // ==================================================================
+    // CUIDADO — este complemento NÃO pode reintroduzir venda que o ERP zerou.
+    //
+    // MEDIDO (loja 9747, out/26): o Excel do Sankhya mostra Venda Realizada
+    // 0,00 para MELAO MATISSE (9272), MAMAO FORMOSA (9176), MANGUITA (236),
+    // BERINJELA (5625) e AGRIAO HIDRO (7727) — mas essas vendas EXISTEM na
+    // TGFITE. Se eu completar, a quebra desses itens vira negativa e o total
+    // cai R$ 3 mil abaixo do ERP.
+    //
+    // O complemento existe para o caso do item 7e4 original: produto que a
+    // AD_VENDASPLV simplesmente não lista e que ficaria com venda 0 sem
+    // motivo. A distinção é a presença do produto na AD_VENDASPLV: se ele
+    // aparece lá (mesmo com soma 0), a venda 0 é decisão do ERP e eu
+    // RESPEITO; se não aparece, completo.
+    // ==================================================================
+    const produtosNaPlv = {}
+    try {
+      const rPlv = rodar(
+        'SELECT DISTINCT PLV.CODPROD FROM SANKHYA.AD_VENDASPLV PLV ' +
+          ' WHERE PLV.DTNEG >= ' +
+          iniMes +
+          ' AND PLV.DTNEG < ' +
+          fimMes +
+          '   AND PLV.CODPARC=' +
+          cp,
+      )
+      for (const r of rPlv.rows || []) produtosNaPlv[String(Number(r[0]))] = true
+    } catch (_eP) {
+      /* sem lista: mantém o comportamento antigo */
+    }
     for (const r of vdFaltante.rows || []) {
       const kF = String(Number(r[0]))
       const qF = n(r[1])
       if (qF > 0 && !vdMap[kF]) vdMap[kF] = { q: qF, v: n(r[2]) }
+    }
+    // remove a venda completada quando o produto JÁ vinha da AD_VENDASPLV
+    // com venda zero — ali o zero é do ERP
+    for (const r of vdFaltante.rows || []) {
+      const kF = String(Number(r[0]))
+      if (produtosNaPlv[kF] && !vdOficial[kF]) {
+        vdMap[kF] = { q: 0, v: 0 }
+      }
     }
 
     // ------------------------------------------------------------------
@@ -404,8 +447,17 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       qtdCmvGeral += qtdCmv
       const cTot = (custoTotalMat[kD] || 0) + (custoEiMat[kD] || 0)
       custoTotalMat[kD] = cTot
-      if (cTot > 0 && qtdCmv > 0) {
+      // O ERP faz ROUND(CUSTO_TOTAL / DECODE(QTDCMV,0,1,QTDCMV), 2) SEM exigir
+      // que os dois sejam positivos. Medido na loja 9747:
+      //   · item 3775 (AECHEMEA): CUSTO 0 e QTDCMV -5 → CUSTOUNIT 0,00
+      //     (meu fallback dava 14,50 e criava -174,00 de quebra inexistente)
+      //   · item 17 (ALHO DESIDRAT.): CUSTO negativo → CUSTOUNIT -37,80
+      //     (o ERP publica custo negativo; ignorar isso zerava a linha)
+      // Por isso a condição é "diferente de zero", não "maior que zero".
+      if (cTot !== 0 && qtdCmv !== 0) {
         custoMap[kD] = Math.round((cTot / qtdCmv) * 100) / 100
+      } else if (cTot === 0) {
+        custoMap[kD] = 0
       } else if (custoInvMes[kD] > 0) {
         custoMap[kD] = Math.round(custoInvMes[kD] * 100) / 100
       } else if (n(r[3]) > 0) {
