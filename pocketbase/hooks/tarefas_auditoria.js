@@ -59,7 +59,9 @@ onRecordUpdateRequest((e) => {
       autorArea = ''
     }
 
-    const colEv = app.findCollectionByNameOrId('tarefas_eventos')
+    // ATENÇÃO: em `onRecord*Request` o global é `$app` (não `app`, que só
+    // existe nos `*Success`). Usar `app` aqui deu "app is not defined".
+    const colEv = $app.findCollectionByNameOrId('tarefas_eventos')
     const grava = function (tipo, descricao, de, para, direcao, vAnt, vNov) {
       try {
         const ev = new Record(colEv)
@@ -75,7 +77,7 @@ onRecordUpdateRequest((e) => {
         ev.set('origem', 'web')
         if (vAnt !== undefined && vAnt !== null) ev.set('valor_anterior', vAnt)
         if (vNov !== undefined && vNov !== null) ev.set('valor_novo', vNov)
-        app.save(ev)
+        $app.save(ev)
         try {
           console.log('[audit] evento ' + tipo + ' gravado em ' + rec.id)
         } catch (_l) {}
@@ -238,7 +240,7 @@ onRecordCreateRequest((e) => {
     } catch (_a) {}
 
     // só grava quando o registro já tem id (pós-save do PocketBase)
-    const colEv = app.findCollectionByNameOrId('tarefas_eventos')
+    const colEv = $app.findCollectionByNameOrId('tarefas_eventos')
     const ev = new Record(colEv)
     ev.set('tarefa_id', String(rec.id))
     ev.set('tipo', 'criacao')
@@ -251,7 +253,7 @@ onRecordCreateRequest((e) => {
       titulo: rec.getString('titulo'),
       prazo: rec.getString('prazo'),
     })
-    app.save(ev)
+    $app.save(ev)
     try {
       console.log('[audit] evento criacao gravado em ' + rec.id)
     } catch (_l) {}
@@ -284,7 +286,7 @@ onRecordDeleteRequest((e) => {
       }
     } catch (_a) {}
 
-    const colEv = app.findCollectionByNameOrId('tarefas_eventos')
+    const colEv = $app.findCollectionByNameOrId('tarefas_eventos')
     const ev = new Record(colEv)
     ev.set('tarefa_id', String(rec.id))
     ev.set('tipo', 'exclusao')
@@ -301,7 +303,7 @@ onRecordDeleteRequest((e) => {
       prioridade: rec.getString('prioridade_p'),
       entregavel: rec.get('entregavel'),
     })
-    app.save(ev)
+    $app.save(ev)
     try {
       console.log('[audit] evento exclusao gravado em ' + rec.id)
     } catch (_l) {}
