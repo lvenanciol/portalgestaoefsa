@@ -2281,7 +2281,18 @@ export function TarefaDetalheModal({
                 abaSidebar === 'historico' && 'hidden',
               )}
             >
-              {abaLateral === 'detalhes' && (
+              {/* ============================================================
+                  FASE 4 — PAINEL DE PROPRIEDADES DESATIVADO
+                  Regra do briefing: "cada informação aparece em UM único lugar.
+                  Duplicação é regressão."
+                  Prazo, Prioridade e Status já estão no rail (posse) e na
+                  faixa de contexto (snapshot). Mantê-los aqui era a terceira
+                  cópia. A sidebar direita passa a conter APENAS Mensagens e
+                  Histórico.
+                  O bloco fica preservado abaixo (não renderizado) para não
+                  perder vínculo/anexos do histórico recente.
+                  ============================================================ */}
+              {false && abaLateral === 'detalhes' && (
                 <div className="space-y-0.5 text-[11px]">
                   {(tipoVinculo !== 'nenhum' || editandoInline) && (
                     <div className="py-1 border-b border-gray-100 text-gray-600 space-y-1">
@@ -2540,13 +2551,11 @@ export function TarefaDetalheModal({
                 </div>
               )}
 
-              {/* ITEM 3: Chat / Mensagens sempre visível, ABAIXO de
-                  Propriedades (antes era aba e escondia as propriedades). */}
+              {/* FASE 4: a aba já se chama "Mensagens · N" — o título
+                  "Chat / Mensagens" aqui era duplicação do mesmo rótulo. */}
               <div className="mt-3 pt-3 border-t border-gray-200">
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-gray-700 mb-1.5">
-                  <MessageSquare className="h-3.5 w-3.5 text-[#1B5E20]" /> Chat / Mensagens
-                </div>
                 <div className="flex flex-col min-h-[200px]">
+                  {' '}
                   {chatErro && (
                     <p className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1 mb-2">
                       {chatErro}
