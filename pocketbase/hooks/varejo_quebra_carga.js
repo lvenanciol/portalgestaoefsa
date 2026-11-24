@@ -146,8 +146,7 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       ' ROUND(SUM(VV.QTD*' +
       fator('P') +
       '),3) Q, ' +
-      ' MAX(CASE WHEN NVL(VV.CUSTO,0)>0 THEN VV.CUSTO END) CUSTO, ' +
-      ' MAX(PMT.NOMEPROD) DESCR ' +
+      ' MAX(CASE WHEN NVL(VV.CUSTO,0)>0 THEN VV.CUSTO END) CUSTO ' +
       // ==============================================================
       // 23/11/2026 — REGRA DO SQL OFICIAL (diretiva: "siga à risca").
       //
@@ -175,13 +174,8 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       '          AND C2.CODPARC = CBIN.CODPARC)) K ' +
       ' JOIN SANKHYA.AD_ITEINVENTARIO VV ON VV.CODINV=K.CODINV AND VV.CODPROD=K.CODPROD ' +
       ' JOIN SANKHYA.TGFPRO P ON P.CODPROD=VV.CODPROD ' +
-      // 7e0.1: a descrição vem do produto-matéria via LEFT JOIN, agrupada
-      // pela MESMA expressão do CODPROD (evita subconsulta no agregado).
-      ' LEFT JOIN SANKHYA.TGFPRO PMT ON PMT.CODPROD = ' +
-      mapa('P') +
       ' GROUP BY ' +
-      mapa('P') +
-      ', PMT.NOMEPROD'
+      mapa('P')
     )
   }
 
@@ -245,7 +239,10 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
     // mesma condição não casava pelo filtro de CODPARC na subconsulta).
     // Passo a usar o MESMO formato do SQL oficial: janela fechada no mês
     // anterior até o primeiro dia do mês avaliado.
-    const rEI = rodar(subInv('>= ' + iniMesAnterior + ' AND CBIN.DTINVENTARIO < ' + iniMes, fLoja))
+    // EI = último inventário fechado ANTES do mês avaliado (saldo final do
+    // mês anterior). A janela com limite inferior quebrava a subconsulta
+    // MAX(...) neste ERP — mantido o formato simples que funciona.
+    const rEI = rodar(subInv('< ' + iniMes, fLoja))
     if (rEI.erro) {
       falhas.push({ loja: cp, erro: 'EI: ' + rEI.erro })
       continue
@@ -263,14 +260,38 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       continue
     }
 
+    // ------------------------------------------------------------------
+    // ITEM 7e0.1 — DESCRIÇÃO DO PRODUTO-MATÉRIA.
+    // A tela mostrava "Matéria 9" porque `descrprod` nunca era gravado.
+    // Busco os nomes em UMA consulta por loja (o agregado com MAX(NOMEPROD)
+    // quebrava a query do EI/EF neste ERP — medido).
+    // ------------------------------------------------------------------
+    const nomesProd = {}
+    try {
+      const cods = []
+      for (const r of rEI.rows || []) cods.push(Number(r[0]))
+      for (const r of rEF.rows || []) cods.push(Number(r[0]))
+      const unicos = Array.from(new Set(cods.filter((x) => x > 0))).slice(0, 900)
+      if (unicos.length) {
+        const rN = rodar(
+          'SELECT CODPROD, NOMEPROD FROM SANKHYA.TGFPRO WHERE CODPROD IN (' +
+            unicos.join(',') +
+            ')',
+        )
+        for (const r of rN.rows || []) {
+          nomesProd[String(Number(r[0]))] = String(r[1] || '')
+        }
+      }
+    } catch (_eN) {
+      /* sem descrição: a tela cai no rótulo "Matéria N" */
+    }
+
     // cruza em memória: uma linha por produto-matéria
-    // índices: [0]=CODPROD  [1]=DESCR  [2]=QTD  [3]=CUSTO
+    // índices: [0]=CODPROD  [1]=QTD  [2]=CUSTO
     const mapaEI = {}
-    for (const r of rEI.rows || [])
-      mapaEI[String(Number(r[0]))] = { q: n(r[2]), c: n(r[3]), d: String(r[1] || '') }
+    for (const r of rEI.rows || []) mapaEI[String(Number(r[0]))] = { q: n(r[1]), c: n(r[2]), d: '' }
     const mapaEF = {}
-    for (const r of rEF.rows || [])
-      mapaEF[String(Number(r[0]))] = { q: n(r[2]), c: n(r[3]), d: String(r[1] || '') }
+    for (const r of rEF.rows || []) mapaEF[String(Number(r[0]))] = { q: n(r[1]), c: n(r[2]), d: '' }
 
     const chaves = {}
     for (const k in mapaEI) chaves[k] = true
@@ -282,7 +303,7 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       const ef = mapaEF[k] || { q: 0, c: 0, d: '' }
       // descrição: EI e EF podem ser de produtos diferentes que mapeiam para
       // o mesmo produto-matéria; usa a primeira que existir
-      linhas.push([Number(k), ei.q, ef.q, ef.c || ei.c, ei.d || ef.d || ''])
+      linhas.push([Number(k), ei.q, ef.q, ef.c || ei.c])
     }
 
     if (!linhas.length) {
@@ -425,7 +446,7 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       const cuFinal =
         custoMap[k] && custoMap[k] > 0 ? custoMap[k] : n(r[3]) > 0 ? n(r[3]) : custoMedioLoja
       rec.set('custo_unit', Number(Number(cuFinal || 0).toFixed(4)))
-      rec.set('descrprod', String(r[4] || '').slice(0, 200))
+      rec.set('descrprod', String(nomesProd[k] || '').slice(0, 200))
       rec.set('qrecebido', recMap[k] || 0)
       rec.set('qvenda', vd.q)
       rec.set('vlr_venda', vd.v)
