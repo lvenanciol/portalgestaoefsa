@@ -178,6 +178,57 @@ export function TarefaDetalheModal({
   // dos demais hooks: depois do `if (!detalhe) return null` seria condicional.
   const [alterandoEtapa, setAlterandoEtapa] = useState(false)
   const [avisoConclusao, setAvisoConclusao] = useState('')
+  // FASE 4 — aba da sidebar e trilha de auditoria
+  const [abaSidebar, setAbaSidebar] = useState<'mensagens' | 'historico'>('mensagens')
+  const [eventosTrilha, setEventosTrilha] = useState<any[]>([])
+  const [carregandoTrilha, setCarregandoTrilha] = useState(false)
+  const [retencaoDias, setRetencaoDias] = useState<number>(365)
+  const [totalEventos, setTotalEventos] = useState(0)
+
+  // ==========================================================================
+  // FASE 4 — CARREGAR A TRILHA (somente leitura, paginação de 50)
+  //
+  // O efeito vive AQUI, no topo, junto dos outros hooks. Depois do
+  // `if (!detalhe) return null` seria condicional e o lint derrubaria o build
+  // (já aconteceu duas vezes nesta tela).
+  //
+  // A retenção é LIDA de `tarefas_config` — nunca fixa em código.
+  // ==========================================================================
+  const idTarefaTrilha = detalhe?.id || ''
+  useEffect(() => {
+    if (abaSidebar !== 'historico' || !idTarefaTrilha) return
+    let cancelado = false
+    const carregar = async () => {
+      setCarregandoTrilha(true)
+      try {
+        const r = await pb.collection('tarefas_eventos').getList(1, 50, {
+          filter: 'tarefa_id = "' + idTarefaTrilha + '"',
+          sort: '-created',
+        })
+        if (!cancelado) {
+          setEventosTrilha(r.items || [])
+          setTotalEventos(r.totalItems || 0)
+        }
+      } catch (_e) {
+        if (!cancelado) setEventosTrilha([])
+      } finally {
+        if (!cancelado) setCarregandoTrilha(false)
+      }
+      try {
+        const cfg = await pb
+          .collection('tarefas_config')
+          .getFirstListItem('chave = "retencao_eventos_dias"')
+        const v = Number((cfg as any)?.valor)
+        if (!cancelado && isFinite(v) && v > 0) setRetencaoDias(v)
+      } catch (_e) {
+        /* mantém 365 */
+      }
+    }
+    void carregar()
+    return () => {
+      cancelado = true
+    }
+  }, [abaSidebar, idTarefaTrilha])
   // FASE 3: estado do entregável (checklist) e das evidências
   const [entregavelLocal, setEntregavelLocal] = useState<any>(null)
   const [salvandoRequisito, setSalvandoRequisito] = useState(false)
@@ -468,12 +519,6 @@ export function TarefaDetalheModal({
   const [expandSubtarefas, setExpandSubtarefas] = useState(true)
   const [expandAnexos, setExpandAnexos] = useState(true)
   const [abaLateral, setAbaLateral] = useState<'historico' | 'detalhes'>('detalhes')
-  // FASE 4: aba ativa da sidebar direita (Mensagens × Histórico)
-  const [abaSidebar, setAbaSidebar] = useState<'mensagens' | 'historico'>('mensagens')
-  const [eventosTrilha, setEventosTrilha] = useState<any[]>([])
-  const [carregandoTrilha, setCarregandoTrilha] = useState(false)
-  const [retencaoDias, setRetencaoDias] = useState<number>(365)
-  const [totalEventos, setTotalEventos] = useState(0)
   const [painelMobileAberto, setPainelMobileAberto] = useState(false)
   const [novaSub, setNovaSub] = useState('')
   const [subSalvando, setSubSalvando] = useState(false)
@@ -688,50 +733,6 @@ export function TarefaDetalheModal({
     : 0
   // evidências: anexos com nome de arquivo (campo `anexos` do PocketBase)
   const evidenciaCount = Array.isArray((detalhe as any).anexos) ? (detalhe as any).anexos.length : 0
-
-  // ==========================================================================
-  // FASE 4 — TRILHA DE AUDITORIA (somente leitura)
-  //
-  // Paginação de 50 eventos (requisito do briefing). A interface NUNCA
-  // escreve na trilha: a coleção é append-only no backend (updateRule e
-  // deleteRule = null, provado com PATCH/DELETE devolvendo 403).
-  // A retenção é LIDA de `tarefas_config`, nunca fixa em código.
-  // ==========================================================================
-  useEffect(() => {
-    if (abaSidebar !== 'historico' || !detalhe?.id) return
-    let cancelado = false
-    const carregar = async () => {
-      setCarregandoTrilha(true)
-      try {
-        const r = await pb.collection('tarefas_eventos').getList(1, 50, {
-          filter: 'tarefa_id = "' + detalhe.id + '"',
-          sort: '-created',
-        })
-        if (!cancelado) {
-          setEventosTrilha(r.items || [])
-          setTotalEventos(r.totalItems || 0)
-        }
-      } catch (_e) {
-        if (!cancelado) setEventosTrilha([])
-      } finally {
-        if (!cancelado) setCarregandoTrilha(false)
-      }
-      // retenção configurável
-      try {
-        const cfg = await pb
-          .collection('tarefas_config')
-          .getFirstListItem('chave = "retencao_eventos_dias"')
-        const v = Number((cfg as any)?.valor)
-        if (!cancelado && isFinite(v) && v > 0) setRetencaoDias(v)
-      } catch (_e) {
-        /* mantém 365 */
-      }
-    }
-    void carregar()
-    return () => {
-      cancelado = true
-    }
-  }, [abaSidebar, detalhe?.id])
 
   // ==========================================================================
   // FASE 4 — EXPORTAR A TRILHA (só leitura; nada volta para o servidor)
