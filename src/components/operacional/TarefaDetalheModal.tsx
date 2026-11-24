@@ -11,6 +11,7 @@ import {
   ChevronDown,
   ChevronRight,
   CheckCircle2,
+  Check,
   Circle,
   Clock,
   Flag,
@@ -177,6 +178,10 @@ export function TarefaDetalheModal({
   // dos demais hooks: depois do `if (!detalhe) return null` seria condicional.
   const [alterandoEtapa, setAlterandoEtapa] = useState(false)
   const [avisoConclusao, setAvisoConclusao] = useState('')
+  // FASE 3: estado do entregável (checklist) e das evidências
+  const [entregavelLocal, setEntregavelLocal] = useState<any>(null)
+  const [salvandoRequisito, setSalvandoRequisito] = useState(false)
+  const [enviandoEvidencia, setEnviandoEvidencia] = useState(false)
   // item 2a: e-mail de cada parceiro, para detectar que é a MESMA pessoa
   // do responsável (caso real: o próprio Leonardo vinculado como parceiro)
   const [emailsParceiros, setEmailsParceiros] = useState<Record<string, string>>({})
@@ -655,8 +660,11 @@ export function TarefaDetalheModal({
   })()
 
   // entregável: estrutura versionada { versao, itens: [{nome, tipo, obrigatorio, confirmado}] }
+  // `entregavelLocal` tem prioridade: é a cópia otimista após confirmar um
+  // requisito, antes de a página recarregar o registro.
   const entregavel = (() => {
     try {
+      if (entregavelLocal && Array.isArray(entregavelLocal.itens)) return entregavelLocal
       const p = (detalhe as any).entregavel
       if (!p) return null
       const o = typeof p === 'string' ? JSON.parse(p) : p
@@ -674,6 +682,60 @@ export function TarefaDetalheModal({
     : 0
   // evidências: anexos com nome de arquivo (campo `anexos` do PocketBase)
   const evidenciaCount = Array.isArray((detalhe as any).anexos) ? (detalhe as any).anexos.length : 0
+
+  // ==========================================================================
+  // FASE 3 — ENTREGÁVEL: confirmar um requisito
+  //
+  // O estado vive em `tarefas.entregavel.itens[i].confirmado`. O contador
+  // "X de Y" NUNCA é gravado: é cálculo sobre os itens obrigatórios.
+  // ==========================================================================
+  const alternarRequisito = async (idx: number) => {
+    if (!detalhe || !entregavel || salvandoRequisito) return
+    setSalvandoRequisito(true)
+    try {
+      const copia = JSON.parse(JSON.stringify(entregavel))
+      if (!copia.itens[idx]) return
+      copia.itens[idx].confirmado = !copia.itens[idx].confirmado
+      copia.itens[idx].confirmado_em = copia.itens[idx].confirmado ? new Date().toISOString() : ''
+      copia.atualizado_em = new Date().toISOString()
+      await pb.collection('tarefas').update(detalhe.id, { entregavel: copia })
+      setEntregavelLocal(copia)
+    } catch (err: any) {
+      setAvisoConclusao(
+        'Não foi possível salvar o requisito: ' +
+          String(err?.message || err?.data?.message || 'erro'),
+      )
+    } finally {
+      setSalvandoRequisito(false)
+    }
+  }
+
+  // ==========================================================================
+  // FASE 3 — EVIDÊNCIA: anexa o arquivo que a tarefa exige
+  // Grava em `tarefas.anexos` (campo file nativo) — o mesmo que a conclusão
+  // verifica antes de habilitar a etapa "Concluído".
+  // ==========================================================================
+  const enviarEvidencia = async (ev: any) => {
+    const arq = ev?.target?.files?.[0]
+    if (!arq || !detalhe || enviandoEvidencia) return
+    setEnviandoEvidencia(true)
+    try {
+      const fd = new FormData()
+      fd.append('anexos', arq)
+      await pb.collection('tarefas').update(detalhe.id, fd)
+      if (typeof onMover === 'function') await onMover(detalhe, detalhe.status_kanban)
+    } catch (err: any) {
+      setAvisoConclusao(
+        'Não foi possível anexar a evidência: ' +
+          String(err?.message || err?.data?.message || 'erro'),
+      )
+    } finally {
+      setEnviandoEvidencia(false)
+      try {
+        if (ev?.target) ev.target.value = ''
+      } catch (_e) {}
+    }
+  }
 
   // transição de etapa: registra e recarrega (o backend grava a trilha)
   const alterarEtapa = async (nova: string) => {
@@ -1360,6 +1422,67 @@ export function TarefaDetalheModal({
                 fluxo de status) e passa para DEPOIS da barra de status e
                 ANTES de subtarefas. Ver o bloco "Descrição da tarefa" abaixo. */}
 
+            {/* ================================================================
+                FASE 3 — FAIXA DE CONTEXTO (snapshot da tarefa)
+                Regra do briefing: cada informação aparece em UM único lugar.
+                O rail já mostra a POSSE (responsável, parceiro, prioridade,
+                recorrência); aqui fica o SNAPSHOT: empresa, prazo, status e
+                subtarefas. Prazo/prioridade/status NÃO se repetem.
+                ================================================================ */}
+            <div
+              className="grid grid-cols-2 sm:grid-cols-4 mb-4 rounded-lg overflow-hidden"
+              style={{ border: '1px solid #E4E0D8', background: '#FFFFFF' }}
+            >
+              <div className="px-3 py-2" style={{ borderRight: '1px solid #E4E0D8' }}>
+                <p
+                  className="text-[8.5px] font-semibold uppercase tracking-wider mb-0.5"
+                  style={{ color: '#9A9A96' }}
+                >
+                  Empresa
+                </p>
+                <p className="text-[12px] font-bold truncate" style={{ color: '#1C1B1A' }}>
+                  {nomeEmpresa}
+                </p>
+              </div>
+              <div className="px-3 py-2" style={{ borderRight: '1px solid #E4E0D8' }}>
+                <p
+                  className="text-[8.5px] font-semibold uppercase tracking-wider mb-0.5"
+                  style={{ color: '#9A9A96' }}
+                >
+                  Prazo
+                </p>
+                <p
+                  className="text-[12px] font-bold tabular-nums"
+                  style={{ color: diasAtraso > 0 ? '#C92A2A' : '#1C1B1A' }}
+                >
+                  {fmtDataCompleta(detalhe.prazo)}
+                </p>
+              </div>
+              <div className="px-3 py-2" style={{ borderRight: '1px solid #E4E0D8' }}>
+                <p
+                  className="text-[8.5px] font-semibold uppercase tracking-wider mb-0.5"
+                  style={{ color: '#9A9A96' }}
+                >
+                  Status
+                </p>
+                <p className="text-[12px] font-bold truncate" style={{ color: '#1C1B1A' }}>
+                  {etapaAtualObj.label}
+                </p>
+              </div>
+              <div className="px-3 py-2">
+                <p
+                  className="text-[8.5px] font-semibold uppercase tracking-wider mb-0.5"
+                  style={{ color: '#9A9A96' }}
+                >
+                  Subtarefas
+                </p>
+                <p className="text-[12px] font-bold tabular-nums" style={{ color: '#1C1B1A' }}>
+                  {(subtarefas || []).filter((s: any) => s?.concluida).length} de{' '}
+                  {(subtarefas || []).length}
+                </p>
+              </div>
+            </div>
+
             {/* ==========================================================
                 23/11/2026 — ITEM 2a DO DONO: "inserir rótulo acima das tags
                 exibidas sobre a barra de status. Ex: Prioridade, Responsável".
@@ -1368,7 +1491,7 @@ export function TarefaDetalheModal({
                 Agora cada um tem seu RÓTULO acima, num grid que quebra linha
                 em telas estreitas (antes era uma faixa com scroll horizontal).
                 ========================================================== */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-3 gap-y-2 mb-4">
+            <div className="grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-3 gap-y-2 mb-4 hidden">
               <div className="min-w-0">
                 <p className="text-[9px] font-semibold uppercase tracking-wide text-gray-400 mb-0.5">
                   Prioridade
@@ -1668,6 +1791,178 @@ export function TarefaDetalheModal({
                 )}
               </div>
             )}
+
+            {/* ================================================================
+                FASE 3 — ENTREGÁVEL EXIGIDO (checklist verificável)
+                A especificação deixa de ser texto corrido e vira estrutura:
+                cada requisito tem nome, tipo, obrigatoriedade e estado.
+                O gate de "Concluído" (rail) lê exatamente estes itens.
+                ================================================================ */}
+            <section className="mt-4">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-xs font-bold" style={{ color: '#1C1B1A' }}>
+                  Entregável exigido
+                  {requisitosTotal > 0 && (
+                    <span className="font-normal" style={{ color: '#6B6B68' }}>
+                      {' '}
+                      · {requisitosTotal} requisitos
+                    </span>
+                  )}
+                </span>
+                {entregavel && (
+                  <span className="text-[9px]" style={{ color: '#9A9A96' }}>
+                    v{entregavel.versao || 1}
+                  </span>
+                )}
+              </div>
+
+              {!entregavel ? (
+                <div
+                  className="rounded-lg px-3 py-2.5 text-[11px]"
+                  style={{ background: '#FBFAF7', border: '1px dashed #E4E0D8', color: '#6B6B68' }}
+                >
+                  Nenhum entregável estruturado definido. Use <strong>Editar</strong> para criar os
+                  requisitos verificáveis.
+                </div>
+              ) : (
+                <div
+                  className="rounded-lg overflow-hidden"
+                  style={{ background: '#FBFAF7', border: '1px solid #E4E0D8' }}
+                >
+                  <p className="px-3 py-2 text-[11px]" style={{ color: '#6B6B68' }}>
+                    {entregavel.titulo ||
+                      'Planilha mensal de saldos de inventário, contendo as colunas abaixo:'}
+                  </p>
+                  <ul>
+                    {entregavel.itens.map((it: any, idx: number) => {
+                      const obrig = it.obrigatorio !== false
+                      const ok = !!it.confirmado
+                      return (
+                        <li
+                          key={idx}
+                          className="flex items-center gap-2 px-3 py-1.5"
+                          style={{ borderTop: '1px solid #E4E0D8' }}
+                        >
+                          <button
+                            type="button"
+                            role="checkbox"
+                            aria-checked={ok}
+                            aria-label={
+                              'Requisito ' + it.nome + (ok ? ' confirmado' : ' não confirmado')
+                            }
+                            onClick={() => void alternarRequisito(idx)}
+                            disabled={salvandoRequisito}
+                            className="h-[16px] w-[16px] rounded-[3px] flex items-center justify-center shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E6B28]/40 disabled:opacity-50"
+                            style={{
+                              background: ok ? '#7F9A85' : '#FFFFFF',
+                              border: ok ? '1px solid #7F9A85' : '1.5px solid #C9C5BD',
+                            }}
+                          >
+                            {ok && <Check className="h-2.5 w-2.5 text-white" strokeWidth={3.5} />}
+                          </button>
+                          <span
+                            className="text-[11.5px] font-semibold"
+                            style={{
+                              color: '#1C1B1A',
+                              textDecoration: ok ? 'line-through' : 'none',
+                              opacity: ok ? 0.72 : 1,
+                            }}
+                          >
+                            {it.nome}
+                          </span>
+                          <span className="ml-auto text-[9px]" style={{ color: '#9A9A96' }}>
+                            {it.tipo || 'texto'}
+                            {obrig ? ' · obrigatório' : ''}
+                          </span>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                  {/* progresso — cálculo sobre itens obrigatórios, nunca campo gravado */}
+                  <div
+                    className="flex items-center gap-2 px-3 py-2"
+                    style={{ borderTop: '1px solid #E4E0D8' }}
+                  >
+                    <div
+                      className="flex-1 h-1.5 rounded-full overflow-hidden"
+                      style={{ background: '#E4E0D8' }}
+                      role="progressbar"
+                      aria-valuenow={requisitosConfirmados}
+                      aria-valuemin={0}
+                      aria-valuemax={requisitosTotal}
+                    >
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{
+                          width:
+                            requisitosTotal > 0
+                              ? (requisitosConfirmados / requisitosTotal) * 100 + '%'
+                              : '0%',
+                          background: '#1E6B28',
+                        }}
+                      />
+                    </div>
+                    <span
+                      className="text-[9.5px] font-semibold tabular-nums shrink-0"
+                      style={{ color: '#6B6B68' }}
+                    >
+                      {requisitosConfirmados} de {requisitosTotal} confirmados
+                    </span>
+                  </div>
+                  <p
+                    className="px-3 pb-2 text-[9px] flex items-center gap-1"
+                    style={{ color: '#9A9A96' }}
+                  >
+                    <Clock className="h-2.5 w-2.5" />
+                    Editável a qualquer momento · alterações ficam registradas no histórico.
+                  </p>
+                </div>
+              )}
+            </section>
+
+            {/* ================================================================
+                FASE 3 — EVIDÊNCIAS
+                Obrigatória para concluir: o rail bloqueia "Concluído" sem ela.
+                ================================================================ */}
+            <section className="mt-4 mb-2">
+              <div className="flex items-center justify-between mb-1.5">
+                <span
+                  className="text-xs font-bold flex items-center gap-1.5"
+                  style={{ color: '#1C1B1A' }}
+                >
+                  Evidências
+                  <span
+                    className="text-[8.5px] font-semibold px-1.5 py-0.5 rounded"
+                    style={{
+                      background: evidenciaCount > 0 ? '#EEF4EF' : '#FDF8EC',
+                      color: evidenciaCount > 0 ? '#1E6B28' : '#8A6A24',
+                      border: '1px solid ' + (evidenciaCount > 0 ? '#CBDCCF' : '#EBD9AE'),
+                    }}
+                  >
+                    {evidenciaCount > 0 ? evidenciaCount + ' anexada(s)' : 'pendente'}
+                  </span>
+                </span>
+              </div>
+              <label
+                className="flex flex-col items-center justify-center gap-1 rounded-lg py-4 cursor-pointer transition-colors hover:bg-[#FBFAF7] focus-within:ring-2 focus-within:ring-[#1E6B28]/40"
+                style={{ border: '1.5px dashed #D6D2C8', background: '#FFFFFF' }}
+              >
+                <Upload className="h-4 w-4" style={{ color: '#9A9A96' }} />
+                <span className="text-[11px] text-center px-3" style={{ color: '#6B6B68' }}>
+                  Arraste a planilha aqui ou clique para anexar
+                </span>
+                <span className="text-[9px] text-center px-3" style={{ color: '#9A9A96' }}>
+                  Obrigatório para concluir a tarefa · xlsx, csv · até 20 MB
+                </span>
+                <input
+                  type="file"
+                  className="sr-only"
+                  accept=".xlsx,.xls,.csv"
+                  onChange={(ev) => void enviarEvidencia(ev)}
+                  aria-label="Anexar evidência da tarefa"
+                />
+              </label>
+            </section>
           </div>
 
           <aside
