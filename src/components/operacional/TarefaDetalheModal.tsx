@@ -237,6 +237,39 @@ export function TarefaDetalheModal({
   const [avisoReinicio, setAvisoReinicio] = useState(false)
   // PENDÊNCIA 2: confirmação de exclusão citando o nome da tarefa
   const [confirmandoExclusao, setConfirmandoExclusao] = useState(false)
+  // ITEM 2a — parceiros/contatos cadastrados, como fonte de menção no chat.
+  // O mecanismo de "@" já existe para usuários (props `usuariosFiltrados`);
+  // aqui somamos os PARCEIROS, que é o que o dono pediu ("listar parceiros /
+  // contatos cadastrados para serem vinculados e notificados").
+  const [parceirosMencao, setParceirosMencao] = useState<any[]>([])
+  const [menuMencaoAberto, setMenuMencaoAberto] = useState(false)
+  const [filtroMencao, setFiltroMencao] = useState('')
+  const [indiceMencao, setIndiceMencao] = useState(0)
+
+  // carrega os parceiros uma vez, quando a aba Mensagens está ativa
+  useEffect(() => {
+    if (abaSidebar !== 'mensagens') return
+    let vivo = true
+    ;(async () => {
+      try {
+        const rs = await pb.collection('parceiros').getFullList({ sort: 'nome' })
+        if (vivo) {
+          setParceirosMencao(
+            rs.map((r: any) => ({ id: String(r.id), nome: String(r.nome || r.descricao || '') })),
+          )
+        }
+      } catch (_e) {
+        if (vivo) setParceirosMencao([])
+      }
+    })()
+    return () => {
+      vivo = false
+    }
+  }, [abaSidebar])
+
+  const parceirosFiltrados = parceirosMencao
+    .filter((p) => p.nome && p.nome.toLowerCase().indexOf(filtroMencao.toLowerCase()) >= 0)
+    .slice(0, 8)
   // item 2a: e-mail de cada parceiro, para detectar que é a MESMA pessoa
   // do responsável (caso real: o próprio Leonardo vinculado como parceiro)
   const [emailsParceiros, setEmailsParceiros] = useState<Record<string, string>>({})
@@ -391,7 +424,22 @@ export function TarefaDetalheModal({
         dados.parceiros = parceirosEdit
       }
 
+      // ITEM 2b.1: se a estrutura do entregável mudou no modo edição,
+      // versiona e reinicia as confirmações (regra do briefing).
+      if (entregavelLocal && entregavelLocal.estrutura_alterada) {
+        const nova = JSON.parse(JSON.stringify(entregavelLocal))
+        nova.versao = Number(entregavel?.versao || 1) + 1
+        nova.atualizado_em = new Date().toISOString()
+        nova.itens = (nova.itens || []).map((it: any) => ({
+          ...it,
+          confirmado: false,
+          confirmado_em: '',
+        }))
+        delete nova.estrutura_alterada
+        dados.entregavel = nova
+      }
       await pb.collection('tarefas').update(detalhe.id, dados)
+      if (dados.entregavel) setEntregavelLocal(dados.entregavel)
       const upd = await pb.collection('tarefas').getOne(detalhe.id)
       if (onSubtarefasAtualizadas) onSubtarefasAtualizadas(upd)
       setEditandoInline(false)
@@ -811,6 +859,61 @@ export function TarefaDetalheModal({
     } finally {
       setSalvandoRequisito(false)
     }
+  }
+
+  // ==========================================================================
+  // ITEM 2a — INSERIR A MENÇÃO DO PARCEIRO NO TEXTO
+  //
+  // Substitui o trecho "@filtro" pelo "@Nome Completo " e fecha a lista.
+  // O parceiro mencionado fica marcado no texto; a notificação é disparada
+  // pela mesma rota de chat que já existe para usuários.
+  // ==========================================================================
+  const inserirMencaoParceiro = (p: any) => {
+    if (!p) return
+    const atual = String(chatTexto || '')
+    const novo = atual.replace(/@([^\s@]*)$/, '@' + p.nome + ' ')
+    if (setChatTexto) setChatTexto(novo)
+    setMenuMencaoAberto(false)
+    setFiltroMencao('')
+  }
+
+  // ==========================================================================
+  // ITEM 2b.1 — EDITAR O ENTREGÁVEL no modo edição
+  //
+  // Mudar a estrutura exige NOVA VERSÃO (regra do briefing) e reinicia as
+  // confirmações. Aqui só alteramos a cópia local; o commit acontece no
+  // "Salvar" do modo edição, com o aviso de reinício.
+  // ==========================================================================
+  const alterarNomeRequisito = (idx: number, nome: string) => {
+    const base = entregavel || { versao: 1, itens: [] }
+    const copia = JSON.parse(JSON.stringify(base))
+    if (!copia.itens[idx]) return
+    copia.itens[idx].nome = nome
+    copia.estrutura_alterada = true
+    setEntregavelLocal(copia)
+  }
+
+  const removerRequisito = (idx: number) => {
+    const base = entregavel || { versao: 1, itens: [] }
+    const copia = JSON.parse(JSON.stringify(base))
+    copia.itens = copia.itens.filter((_: any, i: number) => i !== idx)
+    copia.estrutura_alterada = true
+    setEntregavelLocal(copia)
+  }
+
+  const adicionarRequisito = () => {
+    const base = entregavel || { versao: 1, itens: [] }
+    const copia = JSON.parse(JSON.stringify(base))
+    copia.itens = copia.itens || []
+    copia.itens.push({
+      ordem: copia.itens.length + 1,
+      nome: '',
+      tipo: 'texto',
+      obrigatorio: true,
+      confirmado: false,
+    })
+    copia.estrutura_alterada = true
+    setEntregavelLocal(copia)
   }
 
   // ==========================================================================
@@ -1282,21 +1385,8 @@ export function TarefaDetalheModal({
           </div>
         </header>
 
-        {/* ================================================================
-            FAIXA DE MODO EDIÇÃO — largura total, logo abaixo do cabeçalho.
-            ================================================================ */}
-        <div
-          className="flex items-center gap-2 px-5 sm:px-6 py-1.5 shrink-0"
-          style={{ background: '#FDF8EC', borderLeft: '3px solid #C08A2E' }}
-          role="note"
-        >
-          <Pencil className="h-3 w-3 shrink-0" style={{ color: '#C08A2E' }} />
-          <p className="text-[10.5px] leading-tight" style={{ color: '#8A6A24' }}>
-            <strong className="font-semibold">Modo edição:</strong> ao clicar em Editar, todos os
-            campos ficam editáveis — responsável, parceiro, prazo, prioridade, entregáveis e
-            evidências.
-          </p>
-        </div>
+        {/* 24/11/2026 — ITEM 2e DO DONO: faixa "Modo edição" REMOVIDA.
+            O texto explicativo não foi pedido na versão final do mockup. */}
 
         <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
           {/* ==============================================================
@@ -1472,14 +1562,9 @@ export function TarefaDetalheModal({
               </div>
             )}
 
-            <div className="px-3 pb-2">
-              <p className="text-[8.5px] leading-tight" style={{ color: '#9A9A96' }}>
-                Alterar etapa registra o evento na trilha de auditoria.
-              </p>
-              <p className="text-[8.5px] leading-tight mt-0.5" style={{ color: '#9A9A96' }}>
-                Qualquer usuário com acesso à tarefa pode alterar a etapa.
-              </p>
-            </div>
+            {/* 24/11/2026 — ITEM 2e: as duas notas do rail foram REMOVIDAS
+                ("Alterar etapa registra o evento…" e "Qualquer usuário com
+                acesso à tarefa pode alterar a etapa"). */}
 
             {/* ---------------- posse: campos com lápis ---------------- */}
             <div className="border-t px-3 py-2.5" style={{ borderColor: '#E4E0D8' }}>
@@ -1491,33 +1576,47 @@ export function TarefaDetalheModal({
                   >
                     Responsável
                   </p>
-                  <div className="flex items-center gap-1.5">
-                    <span
-                      className="h-5 w-5 rounded-full text-white text-[8px] font-bold flex items-center justify-center shrink-0"
-                      style={{ background: '#1E6B28' }}
-                    >
-                      {iniciaisResp}
-                    </span>
-                    <span
-                      className="text-[8px] font-bold px-1 py-0.5 rounded shrink-0"
-                      style={{ background: '#E9ECEF', color: '#6B6B68' }}
-                      title="Área CTR"
-                    >
-                      CTR
-                    </span>
-                    <span
-                      className="text-[11px] font-medium truncate"
-                      style={{ color: '#1C1B1A' }}
-                      title={responsavelNome}
-                    >
-                      {responsavelNome}
-                    </span>
-                    <Pencil
-                      className="h-2.5 w-2.5 ml-auto shrink-0"
-                      style={{ color: '#C9C5BD' }}
-                      aria-hidden="true"
+                  {/* ITEM 2b.2: em modo edição o campo vira input real. */}
+                  {editandoInline ? (
+                    <input
+                      type="text"
+                      value={campos.responsavel}
+                      onChange={(e) => setCampos({ ...campos, responsavel: e.target.value })}
+                      placeholder="Nome do responsável"
+                      aria-label="Responsável pela tarefa"
+                      className="w-full h-6 rounded border px-1.5 text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-[#1E6B28]/25"
+                      style={{ borderColor: '#D6D2C8', color: '#1C1B1A' }}
                     />
-                  </div>
+                  ) : (
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className="h-5 w-5 rounded-full text-white text-[8px] font-bold flex items-center justify-center shrink-0"
+                        style={{ background: '#1E6B28' }}
+                      >
+                        {iniciaisResp}
+                      </span>
+                      <span
+                        className="text-[8px] font-bold px-1 py-0.5 rounded shrink-0"
+                        style={{ background: '#E9ECEF', color: '#6B6B68' }}
+                        title="Área CTR"
+                      >
+                        CTR
+                      </span>
+                      <span
+                        className="text-[11px] font-medium truncate"
+                        style={{ color: '#1C1B1A' }}
+                        title={responsavelNome}
+                      >
+                        {responsavelNome}
+                      </span>
+                      <Pencil
+                        className="h-2.5 w-2.5 ml-auto shrink-0"
+                        style={{ color: '#C9C5BD' }}
+                        aria-hidden="true"
+                        title="Editável no modo edição"
+                      />
+                    </div>
+                  )}
                 </div>
 
                 {parceirosDaTarefa.length > 0 && (
@@ -1560,61 +1659,60 @@ export function TarefaDetalheModal({
                     Prioridade
                   </p>
                   <div className="flex items-center gap-1.5">
-                    <span
-                      className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold"
-                      style={{
-                        background:
-                          prioridadeNome === 'P1'
-                            ? '#FDF3F3'
-                            : prioridadeNome === 'P3'
-                              ? '#EAF4FE'
-                              : '#FFF9DB',
-                        color:
-                          prioridadeNome === 'P1'
-                            ? '#C92A2A'
-                            : prioridadeNome === 'P3'
-                              ? '#1864AB'
-                              : '#8A6A24',
-                        border:
-                          '1px solid ' +
-                          (prioridadeNome === 'P1'
-                            ? '#F5C2C2'
-                            : prioridadeNome === 'P3'
-                              ? '#BFE0FB'
-                              : '#FFE066'),
-                      }}
-                    >
-                      {prioridadeLabel}
-                    </span>
-                    <Pencil
-                      className="h-2.5 w-2.5 ml-auto shrink-0"
-                      style={{ color: '#C9C5BD' }}
-                      aria-hidden="true"
-                    />
+                    {/* ITEM 2b.2: prioridade editável no modo edição */}
+                    {editandoInline ? (
+                      <select
+                        value={campos.prioridade_p}
+                        onChange={(e) => setCampos({ ...campos, prioridade_p: e.target.value })}
+                        aria-label="Prioridade da tarefa"
+                        className="w-full h-6 rounded border px-1 text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-[#1E6B28]/25"
+                        style={{ borderColor: '#D6D2C8', color: '#1C1B1A' }}
+                      >
+                        <option value="P1">P1 — Alta</option>
+                        <option value="P2">P2 — Normal</option>
+                        <option value="P3">P3 — Baixa</option>
+                      </select>
+                    ) : (
+                      <span
+                        className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold"
+                        style={{
+                          background:
+                            prioridadeNome === 'P1'
+                              ? '#FDF3F3'
+                              : prioridadeNome === 'P3'
+                                ? '#EAF4FE'
+                                : '#FFF9DB',
+                          color:
+                            prioridadeNome === 'P1'
+                              ? '#C92A2A'
+                              : prioridadeNome === 'P3'
+                                ? '#1864AB'
+                                : '#8A6A24',
+                          border:
+                            '1px solid ' +
+                            (prioridadeNome === 'P1'
+                              ? '#F5C2C2'
+                              : prioridadeNome === 'P3'
+                                ? '#BFE0FB'
+                                : '#FFE066'),
+                        }}
+                      >
+                        {prioridadeLabel}
+                      </span>
+                    )}
+                    {!editandoInline && (
+                      <Pencil
+                        className="h-2.5 w-2.5 ml-auto shrink-0"
+                        style={{ color: '#C9C5BD' }}
+                        aria-hidden="true"
+                        title="Editável no modo edição"
+                      />
+                    )}
                   </div>
                 </div>
 
-                {recorrenciaLabel !== 'Nenhuma' && (
-                  <div>
-                    <p
-                      className="text-[8.5px] font-semibold uppercase tracking-wider mb-0.5"
-                      style={{ color: '#9A9A96' }}
-                    >
-                      Recorrência
-                    </p>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[11px] font-medium" style={{ color: '#1C1B1A' }}>
-                        {recorrenciaLabel}
-                      </span>
-                      <span
-                        className="text-[8px] px-1 py-0.5 rounded border"
-                        style={{ borderColor: '#E4E0D8', color: '#6B6B68' }}
-                      >
-                        mensal
-                      </span>
-                    </div>
-                  </div>
-                )}
+                {/* ITEM 2c/2d: Recorrência foi para a FAIXA DE CONTEXTO (o
+                    mockup a coloca lá). Regra 10: um dado, um lugar. */}
               </div>
             </div>
 
@@ -1690,7 +1788,7 @@ export function TarefaDetalheModal({
                   {etapaAtualObj.label}
                 </p>
               </div>
-              <div className="px-3 py-2">
+              <div className="px-3 py-2" style={{ borderRight: '1px solid #E4E0D8' }}>
                 <p
                   className="text-[8.5px] font-semibold uppercase tracking-wider mb-0.5"
                   style={{ color: '#9A9A96' }}
@@ -1700,6 +1798,19 @@ export function TarefaDetalheModal({
                 <p className="text-[12px] font-bold tabular-nums" style={{ color: '#1C1B1A' }}>
                   {(subtarefas || []).filter((s: any) => s?.concluida).length} de{' '}
                   {(subtarefas || []).length}
+                </p>
+              </div>
+              {/* ITEM 2c — RECORRÊNCIA na faixa (o mockup pede; fica em UM
+                  lugar só, por isso saiu do rail). */}
+              <div className="px-3 py-2">
+                <p
+                  className="text-[8.5px] font-semibold uppercase tracking-wider mb-0.5"
+                  style={{ color: '#9A9A96' }}
+                >
+                  Recorrência
+                </p>
+                <p className="text-[12px] font-bold truncate" style={{ color: '#1C1B1A' }}>
+                  {recorrenciaLabel}
                 </p>
               </div>
             </div>
@@ -2108,10 +2219,41 @@ export function TarefaDetalheModal({
                     {entregavel.titulo ||
                       'Planilha mensal de saldos de inventário, contendo as colunas abaixo:'}
                   </p>
+                  {/* ITEM 2b.1 — no modo edição o NOME de cada requisito vira
+                      input e é possível adicionar/remover item. Fora dele, só
+                      confirmar (a estrutura é versionada e auditada). */}
                   <ul>
                     {entregavel.itens.map((it: any, idx: number) => {
                       const obrig = it.obrigatorio !== false
                       const ok = !!it.confirmado
+                      if (editandoInline) {
+                        return (
+                          <li
+                            key={idx}
+                            className="flex items-center gap-1.5 px-3 py-1.5"
+                            style={{ borderTop: '1px solid #E4E0D8' }}
+                          >
+                            <input
+                              type="text"
+                              value={it.nome || ''}
+                              onChange={(e) => alterarNomeRequisito(idx, e.target.value)}
+                              aria-label={'Nome do requisito ' + (idx + 1)}
+                              className="flex-1 h-6 rounded border px-1.5 text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-[#1E6B28]/25"
+                              style={{ borderColor: '#D6D2C8', color: '#1C1B1A' }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => removerRequisito(idx)}
+                              className="shrink-0 px-1 py-0.5 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C92A2A]/40"
+                              style={{ color: '#C92A2A' }}
+                              aria-label={'Remover requisito ' + (it.nome || idx + 1)}
+                              title="Remover requisito"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </li>
+                        )
+                      }
                       return (
                         <li
                           key={idx}
@@ -2184,6 +2326,19 @@ export function TarefaDetalheModal({
                       {requisitosConfirmados} de {requisitosTotal} confirmados
                     </span>
                   </div>
+                  {editandoInline && (
+                    <div className="px-3 pb-2">
+                      <button
+                        type="button"
+                        onClick={adicionarRequisito}
+                        className="text-[10px] font-semibold inline-flex items-center gap-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E6B28]/40 rounded px-1"
+                        style={{ color: '#1E6B28' }}
+                      >
+                        <Plus className="h-3 w-3" />
+                        Adicionar requisito
+                      </button>
+                    </div>
+                  )}
                   <p
                     className="px-3 pb-2 text-[9px] flex items-center gap-1"
                     style={{ color: '#9A9A96' }}
@@ -2895,11 +3050,100 @@ export function TarefaDetalheModal({
                     </div>
                   ))}
                 </div>
+                {/* ITEM 2a — LISTA DE MENÇÃO DE PARCEIROS/CONTATOS */}
+                {menuMencaoAberto && parceirosFiltrados.length > 0 && (
+                  <ul
+                    id="lista-mencao-parceiros"
+                    role="listbox"
+                    aria-label="Parceiros e contatos para mencionar"
+                    className="mb-1 rounded border overflow-hidden"
+                    style={{ borderColor: '#E4E0D8', background: '#FFFFFF' }}
+                  >
+                    <li
+                      className="px-2 py-1 text-[8.5px] font-semibold uppercase tracking-wider"
+                      style={{ background: '#FBFAF7', color: '#6B6B68' }}
+                    >
+                      Parceiros / Contatos
+                    </li>
+                    {parceirosFiltrados.map((p, i) => (
+                      <li key={p.id}>
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected={i === indiceMencao}
+                          onMouseDown={(ev) => {
+                            ev.preventDefault()
+                            inserirMencaoParceiro(p)
+                          }}
+                          className="w-full text-left px-2 py-1 text-[11px] flex items-center gap-1.5"
+                          style={{
+                            background: i === indiceMencao ? '#EEF4EF' : 'transparent',
+                            color: '#1C1B1A',
+                          }}
+                        >
+                          <span
+                            className="h-4 w-4 rounded-full text-white text-[7px] font-bold flex items-center justify-center shrink-0"
+                            style={{ background: '#0F4C3A' }}
+                          >
+                            {(p.nome || '?')
+                              .split(' ')
+                              .filter(Boolean)
+                              .slice(0, 2)
+                              .map((s: string) => s[0])
+                              .join('')
+                              .toUpperCase()}
+                          </span>
+                          <span className="truncate">{p.nome}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <div className="flex items-end gap-1.5 shrink-0">
                   <textarea
                     value={textoChat}
-                    onChange={(e) => setTextoChat(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value
+                      setTextoChat(val)
+                      // ITEM 2a: ao digitar "@", abre a lista de parceiros
+                      // e vai filtrando pelo que vem depois do arroba.
+                      const m = val.match(/@([^\s@]*)$/)
+                      if (m) {
+                        setFiltroMencao(m[1])
+                        setIndiceMencao(0)
+                        setMenuMencaoAberto(true)
+                      } else {
+                        setMenuMencaoAberto(false)
+                      }
+                    }}
                     onKeyDown={(e) => {
+                      // ITEM 2a — navegação da lista de PARCEIROS no "@"
+                      if (menuMencaoAberto && e.key === 'ArrowDown') {
+                        e.preventDefault()
+                        setIndiceMencao((i) =>
+                          Math.min(Math.max(0, parceirosFiltrados.length - 1), i + 1),
+                        )
+                        return
+                      }
+                      if (menuMencaoAberto && e.key === 'ArrowUp') {
+                        e.preventDefault()
+                        setIndiceMencao((i) => Math.max(0, i - 1))
+                        return
+                      }
+                      if (
+                        menuMencaoAberto &&
+                        e.key === 'Enter' &&
+                        parceirosFiltrados[indiceMencao]
+                      ) {
+                        e.preventDefault()
+                        inserirMencaoParceiro(parceirosFiltrados[indiceMencao])
+                        return
+                      }
+                      if (menuMencaoAberto && e.key === 'Escape') {
+                        e.preventDefault()
+                        setMenuMencaoAberto(false)
+                        return
+                      }
                       if (mencoesAbertas && e.key === 'ArrowDown') {
                         e.preventDefault()
                         if (setMencoesIndice)
@@ -2920,6 +3164,9 @@ export function TarefaDetalheModal({
                     }}
                     rows={2}
                     placeholder="Escreva uma mensagem… (@ para mencionar)"
+                    aria-label="Mensagem da tarefa"
+                    aria-expanded={menuMencaoAberto}
+                    aria-controls="lista-mencao-parceiros"
                     className="flex-1 rounded border border-gray-300 px-2 py-1.5 text-[11px] bg-white resize-none focus:outline-none focus:ring-2 focus:ring-[#1B5E20]/25"
                   />
                   <Button
@@ -2927,8 +3174,9 @@ export function TarefaDetalheModal({
                     size="sm"
                     onClick={enviar}
                     disabled={enviandoChat}
-                    className="h-8 w-8 p-0 bg-[#1B5E20] hover:bg-[#0F3D13] text-white shrink-0"
+                    className="h-8 w-8 p-0 bg-[#1E6B28] hover:bg-[#18561F] text-white shrink-0"
                     title="Enviar"
+                    aria-label="Enviar mensagem"
                   >
                     {enviandoChat ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
