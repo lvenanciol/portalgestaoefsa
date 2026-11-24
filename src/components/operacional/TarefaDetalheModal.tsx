@@ -671,9 +671,7 @@ export function TarefaDetalheModal({
     ? entregavel.itens.filter((i: any) => i && i.obrigatorio !== false && i.confirmado).length
     : 0
   // evidências: anexos com nome de arquivo (campo `anexos` do PocketBase)
-  const evidenciaCount = Array.isArray((detalhe as any).anexos)
-    ? (detalhe as any).anexos.length
-    : 0
+  const evidenciaCount = Array.isArray((detalhe as any).anexos) ? (detalhe as any).anexos.length : 0
 
   // transição de etapa: registra e recarrega (o backend grava a trilha)
   const alterarEtapa = async (nova: string) => {
@@ -938,26 +936,16 @@ export function TarefaDetalheModal({
               {detalhe.titulo}
             </h2>
 
-            <div className="hidden">              {/* Excluir — SUBORDINADO: outline, vermelho, menor */}
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => onExcluir(detalhe)}
-                className="h-7 px-2.5 text-[10px] font-medium text-[#C92A2A] border-[#E4E0D8] hover:bg-[#FDF3F3] hover:border-[#C92A2A]/40 shadow-none hidden sm:inline-flex items-center gap-1"
-                title="Excluir tarefa"
-              >
-                <Trash2 className="h-3 w-3" />
-                <span>Excluir</span>
-              </Button>
+            {/* botão de propriedades só no mobile (o rail ocupa o desktop) */}
             <Button
               type="button"
               variant="outline"
               size="sm"
               onClick={() => setPainelMobileAberto((v) => !v)}
-              className="h-8 px-2.5 text-xs text-gray-700 border-gray-200 lg:hidden flex items-center gap-1.5"
+              className="h-8 px-2.5 text-[11px] text-gray-700 border-gray-200 lg:hidden flex items-center gap-1.5"
               title="Ver propriedades e chat"
             >
-              <SlidersHorizontal className="h-3.5 w-3.5 text-[#1B5E20]" />
+              <SlidersHorizontal className="h-3.5 w-3.5 text-[#1E6B28]" />
               <span className="hidden sm:inline">Propriedades</span>
             </Button>
 
