@@ -173,6 +173,10 @@ export function TarefaDetalheModal({
   // `if (!detalhe) return null` eles seriam condicionais (lint derrubou).
   // ==========================================================================
   const [nomesParceiros, setNomesParceiros] = useState<Record<string, string>>({})
+  // EVOLUÇÃO (23/11/2026) — estado do rail de fluxo. Declarado no TOPO junto
+  // dos demais hooks: depois do `if (!detalhe) return null` seria condicional.
+  const [alterandoEtapa, setAlterandoEtapa] = useState(false)
+  const [avisoConclusao, setAvisoConclusao] = useState('')
   // item 2a: e-mail de cada parceiro, para detectar que é a MESMA pessoa
   // do responsável (caso real: o próprio Leonardo vinculado como parceiro)
   const [emailsParceiros, setEmailsParceiros] = useState<Record<string, string>>({})
@@ -641,8 +645,6 @@ export function TarefaDetalheModal({
   //   · "Concluído" exige TODOS os requisitos + ao menos 1 evidência
   //   · dias em atraso vem do BACKEND (`dias_atraso`), nunca recalculado aqui
   // ==========================================================================
-  const [alterandoEtapa, setAlterandoEtapa] = useState(false)
-  const [avisoConclusao, setAvisoConclusao] = useState('')
 
   // dias em atraso: campo calculado no backend (hook). Fallback local só para
   // o caso de registro antigo, nunca para "corrigir" o backend.
