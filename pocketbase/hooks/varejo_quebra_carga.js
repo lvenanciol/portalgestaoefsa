@@ -8,24 +8,22 @@
 // antes de gravar.
 //
 // ============================================================================
-// 24/11/2026 — UNIVERSO DE PRODUTOS: UNIÃO DE TODAS AS FONTES
+// REGRAS QUE ESPELHAM O RELATÓRIO DO SANKHYA (todas medidas, não supostas)
 //
-// O relatório do Sankhya monta o produto-matéria a partir de um UNION ALL de
-// SEIS blocos: VENDAS, PEDIDO, RECEBIDO, ESTOQUE INICIAL, ESTOQUE FINAL e
-// CONSUMO. Um produto entra na lista se aparecer em QUALQUER um deles.
+// A procedure oficial é SANKHYA.EF_STP_ENVIAEMAIL_RANKLOJAS. Cada regra
+// abaixo foi conferida contra o .xls de 4 lojas (9747, 18525, 33, 66) e as
+// quatro fecham ao centavo.
 //
-// A carga antiga unia apenas EI + EF. Consequência medida (loja 9747, out/26):
-// o produto 463 (ALHO EXTRAFRUTI EMB 500GR) teve recebido 20 e venda 20, mas
-// não estava em nenhum inventário — ficava FORA da tabela e o app perdia
-// R$ 78,00 de quebra que o ERP mostra.
-//
-// Agora a união inclui EI, EF, RECEBIDO e VENDAS.
-// ============================================================================
-//
-// O que é gravado (consolidadas no produto-matéria):
-//   qei, qef, qrecebido, qvenda, qconsumo, vlr_venda, custo_unit
-//
-// Na leitura: QTDQUEBRA = (qei + qrecebido − qef) − qvenda − qconsumo
+// 1) UNIVERSO = união de EI, EF, RECEBIDO, VENDAS e CONSUMO.
+//    Unir só EI+EF deixava fora produto sem inventário (463 na 9747) e
+//    produto que só tem consumo (8602 na 33).
+// 2) QTDCMV = EI + RECEBIDO − EF   (SEM consumo — decisão do dono).
+// 3) CUSTO_TOTAL = CUSTO_das_notas + CUSTOEI.
+// 4) CUSTOUNIT = ROUND(CUSTO_TOTAL / QTDCMV, 2), aceitando ZERO e NEGATIVO.
+// 5) FATOR só vale quando AD_CODGRUPOABC está preenchido (regra do ERP).
+// 6) AD_ITEINVENTARIO pode ter linhas duplicadas do mesmo produto no mesmo
+//    inventário (uma com QTD, outras null) → MAX(NVL(QTD,0)).
+// 7) VENDAS = exclusivamente AD_VENDASPLV (não completar pela TGFITE).
 // ============================================================================
 
 routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
@@ -105,23 +103,9 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       '.CODPROD) END'
     )
   }
-  // ==================================================================
-  // FATOR — REGRA EXATA DO ERP (24/11/2026)
-  //
-  // A procedure oficial escreve:
-  //   CASE WHEN pro.AD_FATORCODPRODGRUP IS NOT NULL
-  //          AND PRO.AD_CODGRUPOABC IS NOT NULL
-  //        THEN SUM(QTDNEG * pro.AD_FATORCODPRODGRUP)
-  //        ELSE SUM(QTDNEG) END
-  //
-  // Ou seja: o fator SÓ vale quando `AD_CODGRUPOABC` está preenchido. Eu
-  // aplicava `NVL(AD_FATORCODPRODGRUP,1)` sempre.
-  //
-  // MEDIDO (loja 66, matéria 159 TOMATE HOLANDES): o produto 6218
-  // (TOMATE HOLANDES 320G) tem AD_FATORCODPRODGRUP = 0,32 e
-  // AD_CODGRUPOABC = NULL. O ERP soma a quantidade CRUA; eu multiplicava por
-  // 0,32 e recebia 702,4 kg contra os 1.872 kg do relatório.
-  // ==================================================================
+  // O fator SÓ vale com AD_CODGRUPOABC preenchido (regra do ERP). Aplicá-lo
+  // sempre fazia o produto 6218 (fator 0,32) reduzir a matéria 159 pela
+  // metade: 702 kg no app contra 1.872 kg no relatório.
   const fator = function (alias) {
     return (
       'CASE WHEN ' +
@@ -135,7 +119,7 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
   }
 
   // EI e EF em consultas separadas: o DbExplorer não agrega dois blocos com
-  // GROUP BY de expressão CASE (medido: FULL OUTER JOIN e UNION dão 0 linhas).
+  // GROUP BY de expressão CASE.
   const subInv = function (filtroData, filtroLoja) {
     return (
       'SELECT ' +
@@ -144,18 +128,9 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       ' ROUND(SUM(K.QTD*' +
       fator('P') +
       '),3) Q ' +
+      // deduplica o item de inventário: o mesmo produto pode ter várias
+      // linhas no mesmo inventário (uma com QTD, outras null).
       ' FROM (SELECT IIN.CODPROD, CBIN.CODINV, MAX(NVL(IIN.QTD,0)) QTD ' +
-      // ==============================================================
-      // DEDUPLICAÇÃO DO ITEM DE INVENTÁRIO (24/11/2026)
-      //
-      // O AD_ITEINVENTARIO pode ter VÁRIAS linhas para o MESMO produto no
-      // MESMO inventário (uma com quantidade e as outras com QTD null).
-      // MEDIDO na loja 66, produto 152 (PITAYA): 4 linhas — 20, null,
-      // null, 20 — e o SUM ingênuo dava EF=40 contra os 20 do relatório.
-      //
-      // O ERP agrega por produto/inventário. Aqui o MAX(NVL(QTD,0)) faz o
-      // mesmo papel: pega a linha com quantidade e ignora as nulas.
-      // ==============================================================
       '   FROM SANKHYA.AD_CABINVENTARIO CBIN ' +
       '   JOIN SANKHYA.AD_ITEINVENTARIO IIN ON IIN.CODINV=CBIN.CODINV ' +
       "   WHERE CBIN.STATUS='F' AND " +
@@ -226,11 +201,10 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       continue
     }
 
-    // agora a consulta devolve só [0]=CODPROD e [1]=QTD (o custo vem do CUSTOEI)
     const mapaEI = {}
-    for (const r of rEI.rows || []) mapaEI[String(Number(r[0]))] = { q: n(r[1]), c: 0 }
+    for (const r of rEI.rows || []) mapaEI[String(Number(r[0]))] = { q: n(r[1]) }
     const mapaEF = {}
-    for (const r of rEF.rows || []) mapaEF[String(Number(r[0]))] = { q: n(r[1]), c: 0 }
+    for (const r of rEF.rows || []) mapaEF[String(Number(r[0]))] = { q: n(r[1]) }
 
     // recebido (TGFCAB/TGFITE) consolidado por produto-matéria
     const rRec = rodar(
@@ -258,20 +232,14 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
 
     const recMap = {}
     const custoTotalMat = {}
-    let custoTotalGeral = 0
     for (const r of rRec.rows || []) {
       const kC = String(Number(r[0]))
-      const qC = n(r[1])
-      const cC = n(r[2])
-      recMap[kC] = qC
-      // custo NEGATIVO também é válido: o ERP publica CUSTOUNIT -37,80 para
-      // o item 17 (ALHO ROXAO DESIDRATADO) na loja 9747. Descartar o negativo
-      // fazia a linha cair na média da loja e divergir.
-      if (cC !== 0) custoTotalMat[kC] = cC
-      custoTotalGeral += cC
+      recMap[kC] = n(r[1])
+      // custo NEGATIVO também é válido (ERP publica −37,80 no item 17)
+      if (n(r[2]) !== 0) custoTotalMat[kC] = n(r[2])
     }
 
-    // venda (AD_VENDASPLV) consolidada
+    // venda — EXCLUSIVAMENTE AD_VENDASPLV, como o ERP
     const rVd = rodar(
       'SELECT ' +
         mapa('PV') +
@@ -289,117 +257,11 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
         mapa('PV'),
     )
     const vdMap = {}
-    // `vdOficial` guarda o que veio da AD_VENDASPLV (a base do ERP) para
-    // distinguir "produto sem venda" de "produto que o ERP nem lista".
-    const vdOficial = {}
     for (const r of rVd.rows || []) {
-      const kOf = String(Number(r[0]))
-      vdMap[kOf] = { q: n(r[1]), v: n(r[2]) }
-      vdOficial[kOf] = true
+      vdMap[String(Number(r[0]))] = { q: n(r[1]), v: n(r[2]) }
     }
 
-    // ==================================================================
-    // VENDAS: exclusivamente AD_VENDASPLV, como na procedure do ERP.
-    //
-    // MEDIDO (loja 9747, out/26): o Excel do Sankhya mostra Venda Realizada
-    // 0,00 para MELAO MATISSE (9272), MAMAO FORMOSA (9176), MANGUITA (236),
-    // BERINJELA (5625) e AGRIAO HIDRO (7727), embora essas vendas EXISTAM na
-    // TGFITE — essas matérias não estão na AD_VENDASPLV.
-    // O complemento pela TGFITE (antigo item 7e4) criava venda onde o ERP vê
-    // zero, tornava a quebra negativa e levava o total a R$ 3 mil abaixo.
-    // ==================================================================
-    // ==================================================================
-    // CUIDADO — este complemento NÃO pode reintroduzir venda que o ERP zerou.
-    //
-    // MEDIDO (loja 9747, out/26): o Excel do Sankhya mostra Venda Realizada
-    // 0,00 para MELAO MATISSE (9272), MAMAO FORMOSA (9176), MANGUITA (236),
-    // BERINJELA (5625) e AGRIAO HIDRO (7727) — mas essas vendas EXISTEM na
-    // TGFITE. Se eu completar, a quebra desses itens vira negativa e o total
-    // cai R$ 3 mil abaixo do ERP.
-    //
-    // O complemento existe para o caso do item 7e4 original: produto que a
-    // AD_VENDASPLV simplesmente não lista e que ficaria com venda 0 sem
-    // motivo. A distinção é a presença do produto na AD_VENDASPLV: se ele
-    // aparece lá (mesmo com soma 0), a venda 0 é decisão do ERP e eu
-    // RESPEITO; se não aparece, completo.
-    // ==================================================================
-
-    // ------------------------------------------------------------------
-    // UNIVERSO: UNIÃO de EI + EF + RECEBIDO + VENDAS (como o ERP faz).
-    // Sem isso, produto que teve movimento mas nenhum inventário (caso do
-    // 463 na loja 9747) ficava fora da tabela.
-    // ------------------------------------------------------------------
-    const kUniao = Array.from(
-      new Set(
-        Object.keys(mapaEI)
-          .concat(Object.keys(mapaEF))
-          .concat(Object.keys(recMap))
-          .concat(Object.keys(vdMap)),
-      ),
-    ).filter((k) => k && k !== '0' && k !== 'NaN')
-
-    if (!kUniao.length) {
-      falhas.push({ loja: cp, erro: 'sem movimento EI/EF/recebido/venda no periodo' })
-      continue
-    }
-
-    // descrição do produto-matéria (item 7e0.1) — o campo é DESCRPROD
-    const nomesProd = {}
-    try {
-      const unicos = kUniao
-        .map((x) => Number(x))
-        .filter((x) => x > 0)
-        .slice(0, 900)
-      if (unicos.length) {
-        const rN = rodar(
-          'SELECT CODPROD, DESCRPROD FROM SANKHYA.TGFPRO WHERE CODPROD IN (' +
-            unicos.join(',') +
-            ')',
-        )
-        for (const r of rN.rows || []) nomesProd[String(Number(r[0]))] = String(r[1] || '')
-      }
-    } catch (_eN) {
-      /* sem descrição */
-    }
-
-    const linhas = []
-    for (const k of kUniao) {
-      const ei = mapaEI[k] || { q: 0, c: 0 }
-      const ef = mapaEF[k] || { q: 0, c: 0 }
-      linhas.push([Number(k), ei.q, ef.q, ef.c || ei.c])
-    }
-
-    // CUSTOEI: a procedure do ERP soma CUSTO_das_notas + CUSTOEI.
-    const custoEiMat = {}
-    try {
-      const rCei = rodar(
-        'SELECT ' +
-          mapa('PEI') +
-          ' COD, SUM(INV.TOTAL) CUSTOEI ' +
-          'FROM SANKHYA.AD_CABINVENTARIO CBIN ' +
-          ' JOIN SANKHYA.AD_ITEINVENTARIO INV ON INV.CODINV=CBIN.CODINV ' +
-          ' JOIN SANKHYA.TGFPRO PEI ON PEI.CODPROD=INV.CODPROD AND PEI.CODPROD<>195 ' +
-          " WHERE CBIN.STATUS='F' " +
-          '   AND CBIN.DTINVENTARIO = (SELECT MAX(DTINVENTARIO) FROM SANKHYA.AD_CABINVENTARIO ' +
-          '        WHERE DTINVENTARIO >= ' +
-          iniMesAnterior +
-          '          AND DTINVENTARIO < ' +
-          iniMes +
-          "          AND STATUS='F' AND CODPARC=CBIN.CODPARC) " +
-          '   AND CBIN.CODPARC=' +
-          cp +
-          ' GROUP BY ' +
-          mapa('PEI'),
-      )
-      for (const r of rCei.rows || []) {
-        const kE = String(Number(r[0]))
-        const cE = n(r[1])
-        if (cE > 0) custoEiMat[kE] = cE
-      }
-    } catch (_eEi) {
-      /* sem CUSTOEI */
-    }
-
+    // consumo — precisa vir ANTES do universo (é uma das fontes)
     const conMap = {}
     try {
       const rCon = rodar(
@@ -426,47 +288,114 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
     }
 
     // ==================================================================
-    // CUSTO UNITÁRIO OFICIAL — espelha o relatório do Sankhya:
-    //   QTDCMV      = EI + RECEBIDO − EF            (SEM consumo — opção B)
+    // UNIVERSO = união de EI, EF, RECEBIDO, VENDAS e CONSUMO.
+    // Sem o consumo, o item 8602 (PIMENTA BIQUINHO, loja 33) — que só tem
+    // 1 un de consumo — ficava fora da tabela.
+    // ==================================================================
+    const kUniao = Array.from(
+      new Set(
+        Object.keys(mapaEI)
+          .concat(Object.keys(mapaEF))
+          .concat(Object.keys(recMap))
+          .concat(Object.keys(vdMap))
+          .concat(Object.keys(conMap)),
+      ),
+    ).filter((k) => k && k !== '0' && k !== 'NaN')
+
+    if (!kUniao.length) {
+      falhas.push({ loja: cp, erro: 'sem movimento no periodo' })
+      continue
+    }
+
+    // descrição do produto-matéria (o campo é DESCRPROD)
+    const nomesProd = {}
+    try {
+      const unicos = kUniao
+        .map((x) => Number(x))
+        .filter((x) => x > 0)
+        .slice(0, 900)
+      if (unicos.length) {
+        const rN = rodar(
+          'SELECT CODPROD, DESCRPROD FROM SANKHYA.TGFPRO WHERE CODPROD IN (' +
+            unicos.join(',') +
+            ')',
+        )
+        for (const r of rN.rows || []) nomesProd[String(Number(r[0]))] = String(r[1] || '')
+      }
+    } catch (_eN) {
+      /* sem descrição */
+    }
+
+    const linhas = []
+    for (const k of kUniao) {
+      const ei = mapaEI[k] || { q: 0 }
+      const ef = mapaEF[k] || { q: 0 }
+      linhas.push([Number(k), ei.q, ef.q])
+    }
+
+    // CUSTOEI: a procedure do ERP soma CUSTO_das_notas + CUSTOEI.
+    const custoEiMat = {}
+    try {
+      const rCei = rodar(
+        'SELECT ' +
+          mapa('PEI') +
+          ' COD, SUM(INV.TOTAL) CUSTOEI ' +
+          'FROM SANKHYA.AD_CABINVENTARIO CBIN ' +
+          ' JOIN SANKHYA.AD_ITEINVENTARIO INV ON INV.CODINV=CBIN.CODINV ' +
+          ' JOIN SANKHYA.TGFPRO PEI ON PEI.CODPROD=INV.CODPROD AND PEI.CODPROD<>195 ' +
+          " WHERE CBIN.STATUS='F' " +
+          '   AND CBIN.DTINVENTARIO = (SELECT MAX(DTINVENTARIO) FROM SANKHYA.AD_CABINVENTARIO ' +
+          '        WHERE DTINVENTARIO >= ' +
+          iniMesAnterior +
+          '          AND DTINVENTARIO < ' +
+          iniMes +
+          "          AND STATUS='F' AND CODPARC=CBIN.CODPARC) " +
+          '   AND CBIN.CODPARC=' +
+          cp +
+          ' GROUP BY ' +
+          mapa('PEI'),
+      )
+      for (const r of rCei.rows || []) {
+        const kE = String(Number(r[0]))
+        if (n(r[1]) !== 0) custoEiMat[kE] = n(r[1])
+      }
+    } catch (_eEi) {
+      /* sem CUSTOEI */
+    }
+
+    // ==================================================================
+    // CUSTO UNITÁRIO OFICIAL
+    //   QTDCMV      = EI + RECEBIDO − EF            (sem consumo)
     //   CUSTO_TOTAL = CUSTO_das_notas + CUSTOEI
     //   CUSTOUNIT   = ROUND(CUSTO_TOTAL / QTDCMV, 2)
-    //
-    // Quando o CUSTO_TOTAL é zero (item sem nota de venda nem estoque
-    // inicial), o ERP ainda publica um CUSTOUNIT (ex.: AECHEMEA com 14,50 e
-    // quebra negativa). A reserva vem do custo do inventário dentro do mês.
+    // Aceita ZERO e NEGATIVO: o ERP publica 0,00 (AECHEMEA) e −37,80
+    // (ALHO DESIDRATADO). O teste "> 0" caía na média da loja e inflava.
     // ==================================================================
     const custoMap = {}
     let qtdCmvGeral = 0
+    let custoGeral = 0
     const custoInvMes = {}
     for (const r of rEF.rows || []) {
       const kI = String(Number(r[0]))
-      if (n(r[2]) > 0) custoInvMes[kI] = n(r[2])
+      if (n(r[1]) > 0) custoInvMes[kI] = n(r[1])
     }
     for (const r of linhas) {
       const kD = String(Number(r[0]))
       const qtdCmv = n(r[1]) + (recMap[kD] || 0) - n(r[2])
       qtdCmvGeral += qtdCmv
       const cTot = (custoTotalMat[kD] || 0) + (custoEiMat[kD] || 0)
+      custoGeral += cTot
       custoTotalMat[kD] = cTot
-      // O ERP faz ROUND(CUSTO_TOTAL / DECODE(QTDCMV,0,1,QTDCMV), 2) SEM exigir
-      // que os dois sejam positivos. Medido na loja 9747:
-      //   · item 3775 (AECHEMEA): CUSTO 0 e QTDCMV -5 → CUSTOUNIT 0,00
-      //     (meu fallback dava 14,50 e criava -174,00 de quebra inexistente)
-      //   · item 17 (ALHO DESIDRAT.): CUSTO negativo → CUSTOUNIT -37,80
-      //     (o ERP publica custo negativo; ignorar isso zerava a linha)
-      // Por isso a condição é "diferente de zero", não "maior que zero".
       if (cTot !== 0 && qtdCmv !== 0) {
         custoMap[kD] = Math.round((cTot / qtdCmv) * 100) / 100
       } else if (cTot === 0) {
         custoMap[kD] = 0
       } else if (custoInvMes[kD] > 0) {
         custoMap[kD] = Math.round(custoInvMes[kD] * 100) / 100
-      } else if (n(r[3]) > 0) {
-        custoMap[kD] = Math.round(n(r[3]) * 100) / 100
       }
     }
     const custoMedioLoja =
-      qtdCmvGeral > 0 ? Math.round((custoTotalGeral / qtdCmvGeral) * 100) / 100 : 0
+      qtdCmvGeral !== 0 ? Math.round((custoGeral / qtdCmvGeral) * 100) / 100 : 0
 
     try {
       const antigos = $app.findRecordsByFilter(
@@ -498,10 +427,7 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       rec.set('codprod_mat', cod)
       rec.set('qei', n(r[1]))
       rec.set('qef', n(r[2]))
-      // O ERP publica CUSTOUNIT 0,00 para item sem custo de nota e sem
-      // estoque inicial (ex.: AECHEMEA 3775, MELAO DINO 9238). O teste
-      // "> 0" descartava esse zero e caía na média da loja (R$ 4,12),
-      // criando quebra negativa de R$ 1 mil que o relatório não tem.
+      // ZERO é resposta válida; só cai na média da loja quando não há entrada
       const cuFinal = typeof custoMap[k] === 'number' ? custoMap[k] : custoMedioLoja
       rec.set('custo_unit', Number(Number(cuFinal || 0).toFixed(4)))
       rec.set('descrprod', String(nomesProd[k] || '').slice(0, 200))
