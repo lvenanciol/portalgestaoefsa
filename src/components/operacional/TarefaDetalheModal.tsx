@@ -646,6 +646,8 @@ export function TarefaDetalheModal({
   }
 
   const [expandSubtarefas, setExpandSubtarefas] = useState(true)
+  // ITEM 2c — índice da subtarefa em edição (null = nenhuma)
+  const [editandoSub, setEditandoSub] = useState<number | null>(null)
   const [expandAnexos, setExpandAnexos] = useState(true)
   const [abaLateral, setAbaLateral] = useState<'historico' | 'detalhes'>('detalhes')
   // FASE 4: o painel legado de Propriedades fica DESLIGADO. Prazo, prioridade
@@ -802,6 +804,25 @@ export function TarefaDetalheModal({
     }
   }
 
+  // ITEM 2c (24/11/2026) — EDITAR SUBTAREFA. Antes só havia adicionar,
+  // marcar e remover; o texto de uma subtarefa criada não podia ser
+  // corrigido sem apagar e criar de novo.
+  const editarSub = async (idx: number, texto: string) => {
+    const t = String(texto || '').trim()
+    if (!t) {
+      setSubErro('O texto da subtarefa não pode ficar vazio.')
+      return
+    }
+    try {
+      const novas = subtarefas.map((s, i) => (i === idx ? { ...s, texto: t } : s))
+      await pb.collection('tarefas').update(detalhe.id, { subtarefas: novas })
+      const upd = await pb.collection('tarefas').getOne(detalhe.id)
+      if (onSubtarefasAtualizadas) onSubtarefasAtualizadas(upd)
+    } catch (err: any) {
+      setSubErro(String(err?.message || 'Falha ao editar.'))
+    }
+  }
+
   const removerSub = async (idx: number) => {
     try {
       const novas = subtarefas.filter((_, i) => i !== idx)
@@ -945,13 +966,34 @@ export function TarefaDetalheModal({
   // O parceiro mencionado fica marcado no texto; a notificação é disparada
   // pela mesma rota de chat que já existe para usuários.
   // ==========================================================================
+  // ITEM 2b (24/11/2026) — o contato clicado não entrava na mensagem.
+  //
+  // DUAS CAUSAS prováveis, ambas tratadas aqui:
+  //  1) a regex `@([^\s@]*)$` só casava quando o @ estava no FIM absoluto do
+  //     texto. Se o usuário digitasse "@" no meio ou houvesse espaço depois,
+  //     o replace não encontrava nada e o nome não entrava — sem erro visível.
+  //  2) só existia o caminho do mouse (onMouseDown). Toque e teclado não
+  //     inseriam.
+  // Agora: procura o ÚLTIMO @ do texto, substitui o trecho depois dele pelo
+  // nome e reposiciona o cursor no fim.
   const inserirMencaoParceiro = (p: any) => {
-    if (!p) return
+    if (!p || !p.nome) return
     const atual = String(chatTexto || '')
-    const novo = atual.replace(/@([^\s@]*)$/, '@' + p.nome + ' ')
+    const pos = atual.lastIndexOf('@')
+    const novo = pos >= 0 ? atual.slice(0, pos) + '@' + p.nome + ' ' : atual + '@' + p.nome + ' '
     if (setChatTexto) setChatTexto(novo)
     setMenuMencaoAberto(false)
     setFiltroMencao('')
+    try {
+      const el = document.getElementById('campo-mensagem-tarefa') as HTMLTextAreaElement | null
+      if (el) {
+        el.value = novo
+        el.focus()
+        el.setSelectionRange(novo.length, novo.length)
+      }
+    } catch (_e) {
+      /* foco best-effort */
+    }
   }
 
   // ==========================================================================
@@ -2011,8 +2053,14 @@ export function TarefaDetalheModal({
                     )}
                   </div>
                 ) : (
-                  <p className="text-[12px] font-bold truncate" style={{ color: '#1C1B1A' }}>
-                    {nomeEmpresa}
+                  /* ITEM 2a (24/11) — no modo VISUALIZAÇÃO a empresa mostrava
+                     só o nome. Agora exibe ícone + nome, igual ao dropdown. */
+                  <p
+                    className="text-[12px] font-bold truncate flex items-center gap-1"
+                    style={{ color: '#1C1B1A' }}
+                  >
+                    <EmpresaIcon nome={nomeEmpresa} className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{nomeEmpresa}</span>
                   </p>
                 )}
               </div>
@@ -2348,14 +2396,47 @@ export function TarefaDetalheModal({
                           <Circle className="h-4 w-4 text-gray-300" />
                         )}
                       </button>
-                      <span
-                        className={cn(
-                          'flex-1 text-xs',
-                          s.ok ? 'line-through text-gray-400' : 'text-gray-700',
-                        )}
+                      {/* ITEM 2c — duplo clique no texto abre a edição */}
+                      {editandoSub === idx ? (
+                        <input
+                          autoFocus
+                          defaultValue={s.texto}
+                          onBlur={(e) => {
+                            void editarSub(idx, e.target.value)
+                            setEditandoSub(null)
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              void editarSub(idx, (e.target as HTMLInputElement).value)
+                              setEditandoSub(null)
+                            }
+                            if (e.key === 'Escape') setEditandoSub(null)
+                          }}
+                          aria-label={'Editar subtarefa ' + (idx + 1)}
+                          className="flex-1 text-xs rounded border px-1.5 py-0.5 bg-white focus:outline-none focus:ring-2 focus:ring-[#1E6B28]/25"
+                          style={{ borderColor: '#D6D2C8', color: '#1C1B1A' }}
+                        />
+                      ) : (
+                        <span
+                          onDoubleClick={() => setEditandoSub(idx)}
+                          title="Duplo clique para editar"
+                          className={cn(
+                            'flex-1 text-xs cursor-text',
+                            s.ok ? 'line-through text-gray-400' : 'text-gray-700',
+                          )}
+                        >
+                          {s.texto}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setEditandoSub(idx)}
+                        className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-[#1E6B28] shrink-0"
+                        title="Editar subtarefa"
+                        aria-label={'Editar subtarefa ' + (idx + 1)}
                       >
-                        {s.texto}
-                      </span>
+                        <Pencil className="h-3 w-3" />
+                      </button>
                       <button
                         type="button"
                         onClick={() => removerSub(idx)}
