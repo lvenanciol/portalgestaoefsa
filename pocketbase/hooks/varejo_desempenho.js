@@ -49,7 +49,10 @@ routerAdd(
       // item 7f: a grade mudou de fonte (TGFCAB -> AD_VENDASPLV). Subir a
       // versão da chave invalida o cache antigo, senão o dono veria o número
       // velho por até 7 dias e reportaria o bug de novo.
-      'varejo_desempenho_v7_' +
+      // v8: o a.a. da quebra passou a ler a tabela produto-matéria (régua
+      // nova). Sem subir a chave, o payload v7 em cache continuaria
+      // servindo o 90,1% fixo para todas as redes.
+      'varejo_desempenho_v8_' +
       aba +
       '_' +
       ano +
