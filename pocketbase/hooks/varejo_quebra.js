@@ -904,7 +904,12 @@ routerAdd(
               // negativa (ex.: loja 9747, AGLAONEMA -1 un × 151,73 = -151,73
               // e ALHO PICADO -9 un × 15,52 = -139,68). Zerar aqui apagava
               // esses itens do total e fazia o app ficar ACIMA do ERP.
-              vlr_quebra: Number((qb * custo).toFixed(2)),
+              // round2 (meio para cima, como o Oracle) — toFixed usa a
+              // representação binária e arredonda x.xx5 para baixo.
+              vlr_quebra:
+                Number(
+                  (Math.sign(qb * custo) || 1) * Math.round((Math.abs(qb * custo) + 1e-9) * 100),
+                ) / 100,
               perc_quebra_qtd: disp !== 0 ? Number(((qb / disp) * 100).toFixed(2)) : null,
               // ITEM 7e9 — % QUEBRA = Valor Quebra ÷ Valor Vendido.
               // Antes saía vazio porque a tela lia outro campo; aqui já vem

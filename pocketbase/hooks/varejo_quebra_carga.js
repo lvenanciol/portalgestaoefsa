@@ -90,6 +90,23 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
     return isNaN(x) ? 0 : x
   }
 
+  // ==================================================================
+  // ARREDONDAMENTO DECIMAL "MEIO PARA CIMA" — igual ao ROUND do Oracle
+  //
+  // MEDIDO (loja 66, produto 8244 SUBSTRATO): CUSTO_TOTAL 140,70 ÷ QTDCMV 4
+  // = 35,175 exato. O Oracle devolve 35,18 (CUSTOUNIT do relatório) e o
+  // Math.round do JS devolvia 35,17, porque 35,175 em float64 é
+  // representado como 35,174999999999997 e cai para baixo.
+  // A tolerância de 1e-9 só afeta o caso exato de meio (x.xx5), que é
+  // justamente onde a diferença acontece.
+  // ==================================================================
+  const round2 = function (v) {
+    const x = Number(v)
+    if (isNaN(x)) return 0
+    const sinal = x < 0 ? -1 : 1
+    return (sinal * Math.round((Math.abs(x) + 1e-9) * 100)) / 100
+  }
+
   const mapa = function (alias) {
     return (
       'CASE WHEN ' +
@@ -387,15 +404,14 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       custoGeral += cTot
       custoTotalMat[kD] = cTot
       if (cTot !== 0 && qtdCmv !== 0) {
-        custoMap[kD] = Math.round((cTot / qtdCmv) * 100) / 100
+        custoMap[kD] = round2(cTot / qtdCmv)
       } else if (cTot === 0) {
         custoMap[kD] = 0
       } else if (custoInvMes[kD] > 0) {
-        custoMap[kD] = Math.round(custoInvMes[kD] * 100) / 100
+        custoMap[kD] = round2(custoInvMes[kD])
       }
     }
-    const custoMedioLoja =
-      qtdCmvGeral !== 0 ? Math.round((custoGeral / qtdCmvGeral) * 100) / 100 : 0
+    const custoMedioLoja = qtdCmvGeral !== 0 ? round2(custoGeral / qtdCmvGeral) : 0
 
     try {
       const antigos = $app.findRecordsByFilter(
