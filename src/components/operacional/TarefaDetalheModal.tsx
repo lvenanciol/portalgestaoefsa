@@ -733,7 +733,9 @@ export function TarefaDetalheModal({
       setEnviandoEvidencia(false)
       try {
         if (ev?.target) ev.target.value = ''
-      } catch (_e) {}
+      } catch (_e) {
+        /* input pode já ter sido desmontado */
+      }
     }
   }
 
