@@ -237,6 +237,12 @@ export function TarefaDetalheModal({
   const [avisoReinicio, setAvisoReinicio] = useState(false)
   // PENDÊNCIA 2: confirmação de exclusão citando o nome da tarefa
   const [confirmandoExclusao, setConfirmandoExclusao] = useState(false)
+  // ITEM 2b1 — popover de parceiro/contato e seleção múltipla
+  const [popoverParceiro, setPopoverParceiro] = useState(false)
+  const [parceirosSelecionados, setParceirosSelecionados] = useState<string[]>([])
+  // ITEM 2a/2b — listas para os dropdowns de empresa e responsável
+  const [empresasDisponiveis, setEmpresasDisponiveis] = useState<string[]>([])
+  const [usuariosDisponiveis, setUsuariosDisponiveis] = useState<any[]>([])
   // ITEM 2a — parceiros/contatos cadastrados, como fonte de menção no chat.
   // O mecanismo de "@" já existe para usuários (props `usuariosFiltrados`);
   // aqui somamos os PARCEIROS, que é o que o dono pediu ("listar parceiros /
@@ -270,6 +276,53 @@ export function TarefaDetalheModal({
   const parceirosFiltrados = parceirosMencao
     .filter((p) => p.nome && p.nome.toLowerCase().indexOf(filtroMencao.toLowerCase()) >= 0)
     .slice(0, 8)
+
+  // ITEM 2a — empresas vindas do cadastro (fallback nas 3 do grupo)
+  useEffect(() => {
+    let vivo = true
+    ;(async () => {
+      try {
+        const rs = await pb.collection('empresas').getFullList({ sort: 'nome' })
+        const nomes = rs.map((r: any) => String(r.nome || r.descricao || '')).filter(Boolean)
+        if (vivo) setEmpresasDisponiveis(nomes)
+      } catch (_e) {
+        if (vivo) setEmpresasDisponiveis(['Casafruti', 'Extrafruti', 'FoldBox'])
+      }
+    })()
+    return () => {
+      vivo = false
+    }
+  }, [])
+
+  // ITEM 2b — usuários para o dropdown de responsável
+  useEffect(() => {
+    let vivo = true
+    ;(async () => {
+      try {
+        const rs = await pb.collection('users').getFullList({ sort: 'name' })
+        if (vivo) {
+          setUsuariosDisponiveis(
+            rs.map((r: any) => ({
+              nome: String(r.name || r.nome || r.email || ''),
+              area: String(r.area || ''),
+            })),
+          )
+        }
+      } catch (_e) {
+        if (vivo) setUsuariosDisponiveis([])
+      }
+    })()
+    return () => {
+      vivo = false
+    }
+  }, [])
+
+  // ITEM 2b1 — marca/desmarca um parceiro na seleção
+  const alternarParceiro = (id: string) => {
+    setParceirosSelecionados((atual) =>
+      atual.includes(id) ? atual.filter((x) => x !== id) : atual.concat([id]),
+    )
+  }
   // item 2a: e-mail de cada parceiro, para detectar que é a MESMA pessoa
   // do responsável (caso real: o próprio Leonardo vinculado como parceiro)
   const [emailsParceiros, setEmailsParceiros] = useState<Record<string, string>>({})
@@ -372,6 +425,14 @@ export function TarefaDetalheModal({
   })
 
   const abrirEdicaoInline = () => {
+    // ITEM 2b1 — carrega a seleção atual de parceiros ao entrar em edição
+    try {
+      let ids: any = detalhe?.parceiros
+      if (typeof ids === 'string') ids = JSON.parse(ids)
+      setParceirosSelecionados(Array.isArray(ids) ? ids.map((x: any) => String(x)) : [])
+    } catch (_e) {
+      setParceirosSelecionados([])
+    }
     setCampos({
       titulo: String(detalhe?.titulo || ''),
       descricao: String(detalhe?.descricao || ''),
@@ -423,6 +484,9 @@ export function TarefaDetalheModal({
       if (parceirosEdit.length > 0) {
         dados.parceiros = parceirosEdit
       }
+
+      // ITEM 2b1 — grava a seleção de parceiros (JSON de IDs)
+      dados.parceiros = parceirosSelecionados
 
       // ITEM 2b.1: se a estrutura do entregável mudou no modo edição,
       // versiona e reinicia as confirmações (regra do briefing).
@@ -1223,7 +1287,20 @@ export function TarefaDetalheModal({
             `pr-12` abre a faixa do X na linha 1. */}
         <header className="px-5 sm:px-6 pr-12 pt-3 pb-2.5 border-b border-[#E4E0D8] bg-white shrink-0">
           {/* ---------------- LINHA 1: breadcrumb + voltar ---------------- */}
-          <div className="flex items-center justify-between gap-3 mb-1.5">
+          <div className="flex items-center gap-3 mb-1.5">
+            {/* ITEM 2e — "Voltar à lista" saiu do canto superior direito.
+                O X do Dialog é `absolute right-4 top-4` no primitivo e não
+                há padding que resolva em todas as larguras. Trazendo o link
+                para a ESQUERDA, o canto direito fica livre só para o X. */}
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-[#6B6B68] hover:text-[#1C1B1A] shrink-0 py-1 px-1 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E6B28]/40"
+            >
+              <ArrowLeft className="h-3 w-3" />
+              <span>Voltar à lista</span>
+            </button>
+            <span className="text-[#C9C5BD] shrink-0">|</span>
             <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#6B6B68] min-w-0">
               <span className="hover:text-[#1C1B1A] cursor-pointer shrink-0" onClick={onClose}>
                 Tarefas
@@ -1241,14 +1318,6 @@ export function TarefaDetalheModal({
               <span className="text-[#C9C5BD] shrink-0">/</span>
               <span className="truncate text-[#8A8A86]">{detalhe.titulo}</span>
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-[#6B6B68] hover:text-[#1C1B1A] shrink-0 py-1 px-1 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E6B28]/40"
-            >
-              <ArrowLeft className="h-3 w-3" />
-              <span>Voltar à lista</span>
-            </button>
           </div>
 
           {/* ---------------- LINHA 2: título + ações ---------------- */}
@@ -1598,17 +1667,30 @@ export function TarefaDetalheModal({
                   >
                     Responsável
                   </p>
-                  {/* ITEM 2b.2: em modo edição o campo vira input real. */}
+                  {/* ITEM 2b — Responsável como DROPDOWN (lista de usuários),
+                      não texto livre: evita nome digitado errado e casa com
+                      o mesmo cadastro usado nas menções do chat. */}
                   {editandoInline ? (
-                    <input
-                      type="text"
+                    <select
                       value={campos.responsavel}
                       onChange={(e) => setCampos({ ...campos, responsavel: e.target.value })}
-                      placeholder="Nome do responsável"
                       aria-label="Responsável pela tarefa"
-                      className="w-full h-6 rounded border px-1.5 text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-[#1E6B28]/25"
+                      className="w-full h-6 rounded border px-1 text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-[#1E6B28]/25"
                       style={{ borderColor: '#D6D2C8', color: '#1C1B1A' }}
-                    />
+                    >
+                      <option value="">— selecionar —</option>
+                      {usuariosDisponiveis.map((u: any) => (
+                        <option key={u.nome} value={u.nome}>
+                          {u.nome}
+                          {u.area ? ' · ' + u.area : ''}
+                        </option>
+                      ))}
+                      {/* mantém o valor atual mesmo se não estiver na lista */}
+                      {campos.responsavel &&
+                        !usuariosDisponiveis.some((u: any) => u.nome === campos.responsavel) && (
+                          <option value={campos.responsavel}>{campos.responsavel}</option>
+                        )}
+                    </select>
                   ) : (
                     <div className="flex items-center gap-1.5">
                       <span
@@ -1646,37 +1728,93 @@ export function TarefaDetalheModal({
                   )}
                 </div>
 
-                {parceirosDaTarefa.length > 0 && (
-                  <div>
-                    <p
-                      className="text-[8.5px] font-semibold uppercase tracking-wider mb-0.5"
-                      style={{ color: '#9A9A96' }}
+                {/* ======================================================
+                    ITEM 2b1 — PARCEIRO / CONTATO como POPOVER multi-seleção.
+                    Antes o bloco só aparecia quando já havia parceiro (não
+                    dava para ADICIONAR) e o lápis não fazia nada. Agora:
+                    · a seção existe SEMPRE, com ou sem parceiro;
+                    · o botão abre um popover com a lista de parceiros
+                      cadastrados (checkbox = seleciona um ou vários);
+                    · a seleção é gravada em `tarefas.parceiros` (JSON).
+                    ====================================================== */}
+                <div>
+                  <p
+                    className="text-[8.5px] font-semibold uppercase tracking-wider mb-0.5"
+                    style={{ color: '#9A9A96' }}
+                  >
+                    Parceiro / Contato
+                  </p>
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!editandoInline) abrirEdicaoInline()
+                        setPopoverParceiro((v) => !v)
+                      }}
+                      className="w-full flex items-center gap-1.5 rounded px-1 py-0.5 hover:bg-[#F2EFE8] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E6B28]/40"
+                      aria-haspopup="listbox"
+                      aria-expanded={popoverParceiro}
+                      aria-label="Selecionar parceiro ou contato"
                     >
-                      Parceiro / Contato
-                    </p>
-                    <div className="flex items-center gap-1.5">
                       <Users className="h-3 w-3 shrink-0" style={{ color: '#6B6B68' }} />
                       <span
-                        className="text-[8px] font-bold px-1 py-0.5 rounded shrink-0"
-                        style={{ background: '#E9ECEF', color: '#6B6B68' }}
+                        className="text-[11px] font-medium truncate text-left"
+                        style={{ color: parceirosSelecionados.length ? '#1C1B1A' : '#9A9A96' }}
                       >
-                        CTR
+                        {parceirosSelecionados.length
+                          ? parceirosSelecionados
+                              .map(
+                                (id) =>
+                                  (parceirosMencao.find((p) => p.id === id)?.nome || id) as string,
+                              )
+                              .join(', ')
+                          : 'selecionar…'}
                       </span>
-                      <span
-                        className="text-[11px] font-medium truncate"
-                        style={{ color: '#1C1B1A' }}
-                        title={parceirosDaTarefa.map((p: any) => p.nome).join(', ')}
-                      >
-                        {parceirosDaTarefa.map((p: any) => p.nome).join(', ')}
-                      </span>
-                      <Pencil
+                      <ChevronDown
                         className="h-2.5 w-2.5 ml-auto shrink-0"
-                        style={{ color: '#C9C5BD' }}
-                        aria-hidden="true"
+                        style={{ color: '#8A8A86' }}
                       />
-                    </div>
+                    </button>
+
+                    {popoverParceiro && (
+                      <div
+                        className="absolute left-0 right-0 top-full mt-1 z-40 rounded border max-h-56 overflow-y-auto"
+                        style={{ background: '#FFFFFF', borderColor: '#E4E0D8' }}
+                        role="listbox"
+                        aria-multiselectable="true"
+                        aria-label="Parceiros e contatos"
+                      >
+                        {parceirosMencao.length === 0 ? (
+                          <p className="px-2 py-2 text-[10px]" style={{ color: '#9A9A96' }}>
+                            Nenhum parceiro cadastrado.
+                          </p>
+                        ) : (
+                          parceirosMencao.map((pp) => {
+                            const marcado = parceirosSelecionados.includes(pp.id)
+                            return (
+                              <label
+                                key={pp.id}
+                                className="flex items-center gap-1.5 px-2 py-1 cursor-pointer hover:bg-[#F7F6F2]"
+                                style={{ background: marcado ? '#EEF4EF' : 'transparent' }}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={marcado}
+                                  onChange={() => alternarParceiro(pp.id)}
+                                  className="h-3 w-3 shrink-0"
+                                  aria-label={'Selecionar ' + pp.nome}
+                                />
+                                <span className="text-[11px] truncate" style={{ color: '#1C1B1A' }}>
+                                  {pp.nome}
+                                </span>
+                              </label>
+                            )
+                          })
+                        )}
+                      </div>
+                    )}
                   </div>
-                )}
+                </div>
 
                 <div>
                   <p
@@ -1785,6 +1923,8 @@ export function TarefaDetalheModal({
               className="grid grid-cols-2 lg:grid-cols-5 mb-4 rounded-lg"
               style={{ border: '1px solid #E4E0D8', background: '#FFFFFF' }}
             >
+              {/* ITEM 2a — no modo edição a célula vira seletor de empresa
+                  (com ícone + nome), não texto fixo. */}
               <div className="px-3 py-2" style={{ borderRight: '1px solid #E4E0D8' }}>
                 <p
                   className="text-[8.5px] font-semibold uppercase tracking-wider mb-0.5"
@@ -1792,9 +1932,31 @@ export function TarefaDetalheModal({
                 >
                   Empresa
                 </p>
-                <p className="text-[12px] font-bold truncate" style={{ color: '#1C1B1A' }}>
-                  {nomeEmpresa}
-                </p>
+                {editandoInline ? (
+                  <div className="flex items-center gap-1">
+                    <EmpresaIcon
+                      nome={campos.empresa || nomeEmpresa}
+                      className="h-3.5 w-3.5 shrink-0"
+                    />
+                    <select
+                      value={campos.empresa}
+                      onChange={(e) => setCampos({ ...campos, empresa: e.target.value })}
+                      aria-label="Empresa da tarefa"
+                      className="w-full rounded border px-1 py-0.5 text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-[#1E6B28]/25"
+                      style={{ borderColor: '#D6D2C8', color: '#1C1B1A' }}
+                    >
+                      {empresasDisponiveis.map((em) => (
+                        <option key={em} value={em}>
+                          {em}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <p className="text-[12px] font-bold truncate" style={{ color: '#1C1B1A' }}>
+                    {nomeEmpresa}
+                  </p>
+                )}
               </div>
               <div className="px-3 py-2" style={{ borderRight: '1px solid #E4E0D8' }}>
                 <p
@@ -1803,12 +1965,27 @@ export function TarefaDetalheModal({
                 >
                   Prazo
                 </p>
-                <p
-                  className="text-[12px] font-bold tabular-nums"
-                  style={{ color: diasAtraso > 0 ? '#C92A2A' : '#1C1B1A' }}
-                >
-                  {fmtDataCompleta(detalhe.prazo)}
-                </p>
+                {/* ITEM 2a — prazo como calendário nativo no modo edição */}
+                {editandoInline ? (
+                  <input
+                    type="date"
+                    value={campos.prazo}
+                    onChange={(e) => setCampos({ ...campos, prazo: e.target.value })}
+                    aria-label="Prazo da tarefa"
+                    className="w-full rounded border px-1 py-0.5 text-[11px] bg-white tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1E6B28]/25"
+                    style={{
+                      borderColor: '#D6D2C8',
+                      color: diasAtraso > 0 ? '#C92A2A' : '#1C1B1A',
+                    }}
+                  />
+                ) : (
+                  <p
+                    className="text-[12px] font-bold tabular-nums"
+                    style={{ color: diasAtraso > 0 ? '#C92A2A' : '#1C1B1A' }}
+                  >
+                    {fmtDataCompleta(detalhe.prazo)}
+                  </p>
+                )}
               </div>
               <div className="px-3 py-2" style={{ borderRight: '1px solid #E4E0D8' }}>
                 <p
@@ -1817,9 +1994,26 @@ export function TarefaDetalheModal({
                 >
                   Status
                 </p>
-                <p className="text-[12px] font-bold truncate" style={{ color: '#1C1B1A' }}>
-                  {etapaAtualObj.label}
-                </p>
+                {/* ITEM 2a — status como seletor no modo edição */}
+                {editandoInline ? (
+                  <select
+                    value={campos.status_kanban}
+                    onChange={(e) => setCampos({ ...campos, status_kanban: e.target.value })}
+                    aria-label="Status da tarefa"
+                    className="w-full rounded border px-1 py-0.5 text-[11px] bg-white focus:outline-none focus:ring-2 focus:ring-[#1E6B28]/25"
+                    style={{ borderColor: '#D6D2C8', color: '#1C1B1A' }}
+                  >
+                    {etapas.map((et: any) => (
+                      <option key={et.key} value={et.key}>
+                        {et.label}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <p className="text-[12px] font-bold truncate" style={{ color: '#1C1B1A' }}>
+                    {etapaAtualObj.label}
+                  </p>
+                )}
               </div>
               <div className="px-3 py-2" style={{ borderRight: '1px solid #E4E0D8' }}>
                 <p
