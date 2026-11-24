@@ -344,7 +344,22 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
         mapa('PMR'),
     )
     const recMap = {}
-    // custo médio ponderado por matéria = custo total ÷ quantidade recebida
+    // ==================================================================
+    // CUSTO UNITÁRIO OFICIAL — 24/11/2026 (ITEM 7e12 do dono)
+    //
+    // A fórmula foi lida DENTRO do ERP, na procedure que gera o relatório
+    // "Quebra por Loja" (SANKHYA.EF_STP_ENVIAEMAIL_RANKLOJAS, linha 153):
+    //
+    //   CUSTOUNIT = ROUND(CUSTO_TOTAL / DECODE(SUM(QTDCMV),0,1,SUM(QTDCMV)), 2)
+    //
+    // onde QTDCMV = EI + RECEBIDO − EF   (não é a quantidade recebida!)
+    //       CUSTO_TOTAL = SUM(ITE.QTDNEG * AD_CUSTOMEDIOGER) das notas de venda
+    //
+    // O app dividia pela QUANTIDADE RECEBIDA, o que inflava o custo unitário
+    // e fazia o Valor Quebra sair 5–12% acima do Sankhya em toda a loja.
+    // Por isso o divisor é preenchido DEPOIS, quando o EI/EF já são conhecidos.
+    // ==================================================================
+    const custoTotalMat = {}
     const custoMap = {}
     let custoTotalGeral = 0
     let qtdRecebidaGeral = 0
@@ -353,14 +368,27 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       const qC = n(r[1])
       const cC = n(r[2])
       recMap[kC] = qC
-      if (qC > 0 && cC > 0) {
-        custoMap[kC] = cC / qC
-        custoTotalGeral += cC
-        qtdRecebidaGeral += qC
+      if (cC > 0) custoTotalMat[kC] = cC
+      custoTotalGeral += cC
+      qtdRecebidaGeral += qC
+    }
+    // divisor oficial por matéria: QTDCMV = EI + RECEBIDO − EF
+    for (const r of linhas) {
+      const kD = String(Number(r[0]))
+      const qtdCmv = n(r[1]) + (recMap[kD] || 0) - n(r[2])
+      const cTot = custoTotalMat[kD] || 0
+      if (cTot > 0 && qtdCmv > 0) {
+        custoMap[kD] = Math.round((cTot / qtdCmv) * 100) / 100
       }
     }
-    // custo médio da loja: reserva quando a matéria não tem recebimento
-    const custoMedioLoja = qtdRecebidaGeral > 0 ? custoTotalGeral / qtdRecebidaGeral : 0
+    // reserva: média da loja pelo mesmo divisor oficial (QTDCMV total)
+    let qtdCmvGeral = 0
+    for (const r of linhas) {
+      const kG = String(Number(r[0]))
+      qtdCmvGeral += n(r[1]) + (recMap[kG] || 0) - n(r[2])
+    }
+    const custoMedioLoja =
+      qtdCmvGeral > 0 ? Math.round((custoTotalGeral / qtdCmvGeral) * 100) / 100 : 0
 
     // venda (AD_VENDASPLV) consolidada
     const rVd = rodar(
