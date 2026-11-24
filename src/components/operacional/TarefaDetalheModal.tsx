@@ -1770,10 +1770,10 @@ export function TarefaDetalheModal({
                 recorrência); aqui fica o SNAPSHOT: empresa, prazo, status e
                 subtarefas. Prazo/prioridade/status NÃO se repetem.
                 ================================================================ */}
+            {/* ITEM 2d — a faixa tinha 4 colunas para 5 células, então a
+                Recorrência caía numa 2ª linha e aparecia CORTADA pelo
+                `overflow-hidden`. Agora são 5 colunas (2 no mobile). */}
             <div
-              {/* ITEM 2d — a faixa tinha 4 colunas para 5 células, então a
-                  Recorrência caía numa 2ª linha e aparecia CORTADA pelo
-                  `overflow-hidden`. Agora são 5 colunas (2 no mobile). */}
               className="grid grid-cols-2 lg:grid-cols-5 mb-4 rounded-lg"
               style={{ border: '1px solid #E4E0D8', background: '#FFFFFF' }}
             >
