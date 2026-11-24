@@ -141,11 +141,21 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       'SELECT ' +
       mapa('P') +
       ' CODPROD, ' +
-      ' ROUND(SUM(VV.QTD*' +
+      ' ROUND(SUM(K.QTD*' +
       fator('P') +
-      '),3) Q, ' +
-      ' MAX(CASE WHEN NVL(VV.CUSTO,0)>0 THEN VV.CUSTO END) CUSTO ' +
-      ' FROM (SELECT IIN.CODPROD, CBIN.CODINV ' +
+      '),3) Q ' +
+      ' FROM (SELECT IIN.CODPROD, CBIN.CODINV, MAX(NVL(IIN.QTD,0)) QTD ' +
+      // ==============================================================
+      // DEDUPLICAÇÃO DO ITEM DE INVENTÁRIO (24/11/2026)
+      //
+      // O AD_ITEINVENTARIO pode ter VÁRIAS linhas para o MESMO produto no
+      // MESMO inventário (uma com quantidade e as outras com QTD null).
+      // MEDIDO na loja 66, produto 152 (PITAYA): 4 linhas — 20, null,
+      // null, 20 — e o SUM ingênuo dava EF=40 contra os 20 do relatório.
+      //
+      // O ERP agrega por produto/inventário. Aqui o MAX(NVL(QTD,0)) faz o
+      // mesmo papel: pega a linha com quantidade e ignora as nulas.
+      // ==============================================================
       '   FROM SANKHYA.AD_CABINVENTARIO CBIN ' +
       '   JOIN SANKHYA.AD_ITEINVENTARIO IIN ON IIN.CODINV=CBIN.CODINV ' +
       "   WHERE CBIN.STATUS='F' AND " +
@@ -155,9 +165,9 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       filtroLoja.replace(/CBIN\./g, 'C2.') +
       '          AND C2.DTINVENTARIO ' +
       filtroData.replace(/CBIN\./g, 'C2.') +
-      '          AND C2.CODPARC = CBIN.CODPARC)) K ' +
-      ' JOIN SANKHYA.AD_ITEINVENTARIO VV ON VV.CODINV=K.CODINV AND VV.CODPROD=K.CODPROD ' +
-      ' JOIN SANKHYA.TGFPRO P ON P.CODPROD=VV.CODPROD ' +
+      '          AND C2.CODPARC = CBIN.CODPARC) ' +
+      '   GROUP BY IIN.CODPROD, CBIN.CODINV) K ' +
+      ' JOIN SANKHYA.TGFPRO P ON P.CODPROD=K.CODPROD ' +
       ' GROUP BY ' +
       mapa('P')
     )
@@ -216,10 +226,11 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       continue
     }
 
+    // agora a consulta devolve só [0]=CODPROD e [1]=QTD (o custo vem do CUSTOEI)
     const mapaEI = {}
-    for (const r of rEI.rows || []) mapaEI[String(Number(r[0]))] = { q: n(r[1]), c: n(r[2]) }
+    for (const r of rEI.rows || []) mapaEI[String(Number(r[0]))] = { q: n(r[1]), c: 0 }
     const mapaEF = {}
-    for (const r of rEF.rows || []) mapaEF[String(Number(r[0]))] = { q: n(r[1]), c: n(r[2]) }
+    for (const r of rEF.rows || []) mapaEF[String(Number(r[0]))] = { q: n(r[1]), c: 0 }
 
     // recebido (TGFCAB/TGFITE) consolidado por produto-matéria
     const rRec = rodar(
