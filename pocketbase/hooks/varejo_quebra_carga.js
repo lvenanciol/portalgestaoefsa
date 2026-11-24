@@ -429,7 +429,13 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       const qtdCmv = n(r[1]) + (recMap[kD] || 0) - n(r[2])
       const cNotas = custoTotalMat[kD] || 0
       const cEi = custoEiMat[kD] ? custoEiMat[kD].total : 0
-      const cTot = cNotas > 0 ? cNotas : cEi
+      // ATENÇÃO — o DECODE do ERP está DENTRO de um SUM que percorre as
+      // linhas do UNION (VENDAS/PEDIDO/RECEBIDO/EI/EF/CONSUMO). Na linha
+      // RECEBIDO há CUSTO>0 e na linha EI há CUSTO=0. Então o resultado é a
+      // SOMA das duas, não uma escolha entre elas:
+      //   CUSTO_TOTAL = CUSTO_das_notas + CUSTOEI
+      // Prova (loja 9747, matéria 7899): 4.476,60 + 200,00 = 4.676,60 = xlsx.
+      const cTot = cNotas + cEi
       if (cTot > 0 && qtdCmv > 0) {
         custoMap[kD] = Math.round((cTot / qtdCmv) * 100) / 100
       }
