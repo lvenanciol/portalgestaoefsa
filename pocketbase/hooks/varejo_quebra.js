@@ -909,6 +909,7 @@ routerAdd(
                 vlrVd > 0 && qb > 0 ? Number((((qb * custo) / vlrVd) * 100).toFixed(2)) : null,
               // ITEM 7e10/7e11 — % a.a e Var p.p do item, preenchidos no
               // bloco de ano anterior (abaixo), aqui só o encaixe.
+              // 7e10/7e11 preenchidos a partir do mapa do ano anterior
               perc_aa: null,
               var_pp: null,
               sem_inventario: qei === 0 && qef === 0,
@@ -922,6 +923,67 @@ routerAdd(
         }
       } catch (_eC) {
         /* tabela ausente: cai no SQL antigo */
+      }
+
+      // ==================================================================
+      // ITENS 7e10 e 7e11 — % QUEBRA A.A. E VAR P.P. POR ITEM
+      //
+      // O % a.a. do item é o mesmo cálculo (Valor Quebra ÷ Valor Vendido)
+      // aplicado ao MESMO mês do ano anterior. A tabela `quebra_produto_materia`
+      // já guarda esse período quando a carga roda para ele — então leio de lá
+      // em vez de repetir a consulta pesada de inventário.
+      //
+      // Var p.p. = % atual − % a.a. (positivo = piorou).
+      // ==================================================================
+      try {
+        const periodoAA = (ano - 1) * 100 + mes
+        const itensDa = itensPorLoja[cpDet] || []
+        if (itensDa.length) {
+          const antAA = []
+          for (let pgAA = 0; pgAA < 30; pgAA++) {
+            const loteAA = $app.findRecordsByFilter(
+              'quebra_produto_materia',
+              'periodo = ' + periodoAA + ' && codparc = ' + Number(lojaFiltro),
+              'id',
+              2000,
+              pgAA * 2000,
+            )
+            for (const ra of loteAA) antAA.push(ra)
+            if (loteAA.length < 2000) break
+          }
+          const mapaAA = {}
+          for (const ra of antAA) {
+            const qeiA = Number(ra.get('qei') || 0)
+            const qefA = Number(ra.get('qef') || 0)
+            const qrecA = Number(ra.get('qrecebido') || 0)
+            const qvdA = Number(ra.get('qvenda') || 0)
+            const qcsA = Number(ra.get('qconsumo') || 0)
+            const cuA = Number(ra.get('custo_unit') || 0)
+            const vlrA = Number(ra.get('vlr_venda') || 0)
+            const qbA = qeiA + qrecA - qefA - qvdA - qcsA
+            mapaAA[String(Number(ra.get('codprod_mat')))] = {
+              perc: vlrA > 0 && qbA > 0 ? ((qbA * cuA) / vlrA) * 100 : null,
+            }
+          }
+          let comAA = 0
+          for (const it of itensDa) {
+            const alvo = mapaAA[String(it.codprod)]
+            if (alvo && alvo.perc !== null && alvo.perc !== undefined) {
+              it.perc_aa = Number(alvo.perc.toFixed(2))
+              if (it.perc_quebra_vlr !== null && it.perc_quebra_vlr !== undefined) {
+                it.var_pp = Number((it.perc_quebra_vlr - it.perc_aa).toFixed(2))
+              }
+              comAA++
+            }
+          }
+          try {
+            console.log('[7e10] loja ' + cpDet + ' itens=' + itensDa.length + ' com_aa=' + comAA)
+          } catch (_l) {}
+        }
+      } catch (_eAA) {
+        try {
+          console.log('[7e10] erro: ' + String(_eAA).slice(0, 120))
+        } catch (_l) {}
       }
 
       if (!composicaoDaTabela) {

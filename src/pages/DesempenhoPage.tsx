@@ -4117,7 +4117,7 @@ export default function DesempenhoPage() {
                                           </th>
                                           <th
                                             className="text-right font-semibold cursor-help"
-                                            title="% Quebra = Qtd Quebra ÷ (EI + Recebido − EF). Vazio quando a base é zero."
+                                            title="% Quebra = Valor Quebra ÷ Valor Vendido (7e9)."
                                           >
                                             % Quebra
                                           </th>
@@ -4229,10 +4229,16 @@ export default function DesempenhoPage() {
                                                 className="text-right tabular-nums"
                                                 style={{ color: T.text }}
                                               >
-                                                {it.perc_quebra_estoque === null ||
-                                                it.perc_quebra_estoque === undefined
+                                                {/* 7e9 — a rota entrega
+                                                    `perc_quebra_vlr` (Valor
+                                                    Quebra ÷ Valor Vendido).
+                                                    `perc_quebra_estoque` nunca
+                                                    existiu e deixava a célula
+                                                    vazia. */}
+                                                {it.perc_quebra_vlr === null ||
+                                                it.perc_quebra_vlr === undefined
                                                   ? '—'
-                                                  : pct(it.perc_quebra_estoque)}
+                                                  : pct(it.perc_quebra_vlr)}
                                               </td>
                                               <td
                                                 className="text-right tabular-nums"
