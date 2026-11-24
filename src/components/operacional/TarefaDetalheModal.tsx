@@ -519,6 +519,11 @@ export function TarefaDetalheModal({
   const [expandSubtarefas, setExpandSubtarefas] = useState(true)
   const [expandAnexos, setExpandAnexos] = useState(true)
   const [abaLateral, setAbaLateral] = useState<'historico' | 'detalhes'>('detalhes')
+  // FASE 4: o painel legado de Propriedades fica DESLIGADO. Prazo, prioridade
+  // e status já aparecem no rail (posse) e na faixa de contexto (snapshot);
+  // mantê-los aqui seria a terceira cópia, e o briefing proíbe duplicação.
+  // A constante permite reativar pontualmente sem reescrever o bloco.
+  const mostrarPainelLegado = false
   const [painelMobileAberto, setPainelMobileAberto] = useState(false)
   const [novaSub, setNovaSub] = useState('')
   const [subSalvando, setSubSalvando] = useState(false)
@@ -2292,7 +2297,7 @@ export function TarefaDetalheModal({
                   O bloco fica preservado abaixo (não renderizado) para não
                   perder vínculo/anexos do histórico recente.
                   ============================================================ */}
-              {false && abaLateral === 'detalhes' && (
+              {abaLateral === 'detalhes' && mostrarPainelLegado && (
                 <div className="space-y-0.5 text-[11px]">
                   {(tipoVinculo !== 'nenhum' || editandoInline) && (
                     <div className="py-1 border-b border-gray-100 text-gray-600 space-y-1">
