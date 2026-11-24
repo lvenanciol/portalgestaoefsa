@@ -214,6 +214,10 @@ onRecordAfterUpdateSuccess((e) => {
     }
   } catch (_e) {
     /* auditoria nunca derruba a request */
+  } finally {
+    // SEM `e.next()` o hook "come" a requisição: o realtime e os demais
+    // handlers after-success nunca rodam (warn level 4 nos logs).
+    e.next()
   }
 }, 'tarefas')
 
@@ -248,7 +252,10 @@ onRecordAfterCreateSuccess((e) => {
     ev.set('origem', 'web')
     ev.set('valor_novo', { titulo: rec.getString('titulo'), prazo: rec.getString('prazo') })
     app.save(ev)
-  } catch (_e) {}
+  } catch (_e) {
+  } finally {
+    e.next()
+  }
 }, 'tarefas')
 
 // ---------------------------------------------------------------------------
@@ -290,5 +297,8 @@ onRecordAfterDeleteSuccess((e) => {
       entregavel: rec.get('entregavel'),
     })
     app.save(ev)
-  } catch (_e) {}
+  } catch (_e) {
+  } finally {
+    e.next()
+  }
 }, 'tarefas')
