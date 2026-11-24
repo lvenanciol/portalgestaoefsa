@@ -233,6 +233,8 @@ export function TarefaDetalheModal({
   const [entregavelLocal, setEntregavelLocal] = useState<any>(null)
   const [salvandoRequisito, setSalvandoRequisito] = useState(false)
   const [enviandoEvidencia, setEnviandoEvidencia] = useState(false)
+  // FASE 5: aviso de reinício ao criar nova versão do entregável
+  const [avisoReinicio, setAvisoReinicio] = useState(false)
   // item 2a: e-mail de cada parceiro, para detectar que é a MESMA pessoa
   // do responsável (caso real: o próprio Leonardo vinculado como parceiro)
   const [emailsParceiros, setEmailsParceiros] = useState<Record<string, string>>({})
@@ -810,6 +812,36 @@ export function TarefaDetalheModal({
   }
 
   // ==========================================================================
+  // FASE 5 — NOVA VERSÃO DO ENTREGÁVEL
+  //
+  // Regra do briefing: alterar o entregável cria NOVA VERSÃO, REINICIA o
+  // contador de confirmações e gera evento na trilha. O aviso prévio é dado
+  // ANTES (bloco `avisoReinicio`), nunca depois.
+  // ==========================================================================
+  const novaVersaoEntregavel = async () => {
+    if (!detalhe || !entregavel) return
+    try {
+      const copia = JSON.parse(JSON.stringify(entregavel))
+      copia.versao = Number(copia.versao || 1) + 1
+      copia.atualizado_em = new Date().toISOString()
+      // reinicia TODAS as confirmações
+      copia.itens = (copia.itens || []).map((it: any) => ({
+        ...it,
+        confirmado: false,
+        confirmado_em: '',
+      }))
+      await pb.collection('tarefas').update(detalhe.id, { entregavel: copia })
+      setEntregavelLocal(copia)
+      setAvisoReinicio(false)
+    } catch (err: any) {
+      setAvisoConclusao(
+        'Não foi possível criar a nova versão: ' +
+          String(err?.message || err?.data?.message || 'erro'),
+      )
+    }
+  }
+
+  // ==========================================================================
   // FASE 3 — EVIDÊNCIA: anexa o arquivo que a tarefa exige
   // Grava em `tarefas.anexos` (campo file nativo) — o mesmo que a conclusão
   // verifica antes de habilitar a etapa "Concluído".
@@ -1230,10 +1262,25 @@ export function TarefaDetalheModal({
                 const concluida = iAtual >= 0 && idx < iAtual
                 // "Concluído" só habilita com 5 requisitos + evidência
                 const ehConclusao = e.key === 'concluido'
+                // FASE 5 — GATE DE CONCLUSÃO
+                // Regras do briefing, todas verificadas no clique:
+                //   · todos os requisitos OBRIGATÓRIOS confirmados
+                //   · ao menos 1 evidência anexada
+                // O motivo do bloqueio é exibido junto ao controle, não só
+                // como alerta genérico.
                 const reqOk = requisitosConfirmados
                 const reqTotal = requisitosTotal
                 const temEvid = evidenciaCount > 0
-                const bloqueada = ehConclusao && (reqOk < reqTotal || !temEvid)
+                const faltamReq = Math.max(0, reqTotal - reqOk)
+                const bloqueada = ehConclusao && (faltamReq > 0 || !temEvid)
+                // motivo textual do bloqueio (mostrado na legenda da etapa)
+                const motivoBloqueio = !bloqueada
+                  ? ''
+                  : faltamReq > 0 && !temEvid
+                    ? 'faltam ' + faltamReq + ' requisito(s) e a evidência'
+                    : faltamReq > 0
+                      ? 'faltam ' + faltamReq + ' de ' + reqTotal + ' requisitos'
+                      : 'falta anexar a evidência'
                 return (
                   <li key={e.key} className="relative">
                     {/* spine vertical */}
@@ -1248,12 +1295,24 @@ export function TarefaDetalheModal({
                       type="button"
                       onClick={() => {
                         if (bloqueada) {
-                          setAvisoConclusao(
-                            'Faltam ' +
-                              Math.max(0, reqTotal - reqOk) +
-                              ' requisito(s)' +
-                              (temEvid ? '' : ' e ao menos 1 evidência'),
-                          )
+                          // FASE 5 — o clique bloqueado EXPLICA o que falta e
+                          // leva o usuário ao ponto pendente (requisito aberto
+                          // ou zona de evidência), em vez de só recusar.
+                          setAvisoConclusao('Para concluir: ' + motivoBloqueio + '.')
+                          const alvoId = faltamReq > 0 ? 'entregavel-secao' : 'evidencia-secao'
+                          try {
+                            const el = document.getElementById(alvoId)
+                            if (el) {
+                              el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                              el.style.transition = 'box-shadow .4s'
+                              el.style.boxShadow = '0 0 0 3px rgba(192,138,46,.45)'
+                              setTimeout(() => {
+                                el.style.boxShadow = 'none'
+                              }, 1600)
+                            }
+                          } catch (_e) {
+                            /* rolagem é melhoria, não requisito */
+                          }
                           return
                         }
                         void alterarEtapa(e.key)
@@ -1323,9 +1382,7 @@ export function TarefaDetalheModal({
                               ? 'concluída'
                               : ehConclusao
                                 ? bloqueada
-                                  ? 'clique para concluir · exige ' +
-                                    reqTotal +
-                                    ' requisitos e evidência'
+                                  ? 'clique para concluir · ' + motivoBloqueio
                                   : 'clique para concluir'
                                 : 'não iniciada'}
                         </span>
@@ -1904,7 +1961,7 @@ export function TarefaDetalheModal({
                 cada requisito tem nome, tipo, obrigatoriedade e estado.
                 O gate de "Concluído" (rail) lê exatamente estes itens.
                 ================================================================ */}
-            <section className="mt-4">
+            <section className="mt-4" id="entregavel-secao">
               <div className="flex items-center justify-between mb-1.5">
                 <span className="text-xs font-bold" style={{ color: '#1C1B1A' }}>
                   Entregável exigido
@@ -1916,11 +1973,60 @@ export function TarefaDetalheModal({
                   )}
                 </span>
                 {entregavel && (
-                  <span className="text-[9px]" style={{ color: '#9A9A96' }}>
-                    v{entregavel.versao || 1}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      // FASE 5 — AVISO PRÉVIO DE REINÍCIO
+                      // Regra do briefing: "Alterar o entregável cria nova
+                      // versão, reinicia o contador de confirmações e gera
+                      // evento; antes de salvar, exibir aviso."
+                      if (requisitosConfirmados > 0) setAvisoReinicio(true)
+                      else void novaVersaoEntregavel()
+                    }}
+                    className="text-[9px] hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E6B28]/40 rounded px-1"
+                    style={{ color: '#6B6B68', border: '1px solid #E4E0D8' }}
+                    title="Criar nova versão do entregável"
+                  >
+                    v{entregavel.versao || 1} · nova versão
+                  </button>
                 )}
               </div>
+
+              {/* aviso prévio exigido pelo briefing */}
+              {avisoReinicio && (
+                <div
+                  className="rounded-lg px-3 py-2 mb-1.5 text-[10.5px] leading-snug"
+                  style={{ background: '#FDF8EC', border: '1px solid #EBD9AE', color: '#8A6A24' }}
+                  role="alertdialog"
+                  aria-label="Confirmação de nova versão do entregável"
+                >
+                  <p className="font-semibold">Alterar o entregável reinicia a conferência.</p>
+                  <p className="mt-0.5">
+                    {requisitosConfirmados} requisito(s) confirmado(s) será(ão) desmarcado(s).
+                  </p>
+                  <div className="flex items-center gap-1.5 mt-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAvisoReinicio(false)
+                        void novaVersaoEntregavel()
+                      }}
+                      className="text-[10px] font-semibold px-2 py-1 rounded text-white"
+                      style={{ background: '#C08A2E' }}
+                    >
+                      Criar nova versão
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAvisoReinicio(false)}
+                      className="text-[10px] font-medium px-2 py-1 rounded"
+                      style={{ border: '1px solid #E4E0D8', color: '#1C1B1A' }}
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {!entregavel ? (
                 <div
@@ -2030,7 +2136,7 @@ export function TarefaDetalheModal({
                 FASE 3 — EVIDÊNCIAS
                 Obrigatória para concluir: o rail bloqueia "Concluído" sem ela.
                 ================================================================ */}
-            <section className="mt-4 mb-2">
+            <section className="mt-4 mb-2" id="evidencia-secao">
               <div className="flex items-center justify-between mb-1.5">
                 <span
                   className="text-xs font-bold flex items-center gap-1.5"
