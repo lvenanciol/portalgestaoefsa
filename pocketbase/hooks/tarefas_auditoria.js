@@ -51,11 +51,14 @@ onRecordBeforeUpdateRequest((e) => {
   }
 }, 'tarefas')
 
-onRecordAfterUpdateRequest((e) => {
+onRecordAfterUpdateSuccess((e) => {
   try {
     const rec = e.record
     const orig = rec.original()
     const colEv = app.findCollectionByNameOrId('tarefas_eventos')
+    try {
+      console.log('[audit] update tarefa ' + rec.id + ' disparou')
+    } catch (_l) {}
 
     // autor: quem está logado no request (ou sistema)
     let autorId = ''
@@ -217,10 +220,13 @@ onRecordAfterUpdateRequest((e) => {
 // ---------------------------------------------------------------------------
 // Ao CRIAR: evento de criação com snapshot
 // ---------------------------------------------------------------------------
-onRecordAfterCreateRequest((e) => {
+onRecordAfterCreateSuccess((e) => {
   try {
     const rec = e.record
     const colEv = app.findCollectionByNameOrId('tarefas_eventos')
+    try {
+      console.log('[audit] create tarefa ' + rec.id + ' disparou')
+    } catch (_l) {}
     let autorNome = rec.getString('responsavel') || 'Sistema'
     let autorId = ''
     let autorArea = ''
@@ -249,10 +255,13 @@ onRecordAfterCreateRequest((e) => {
 // Ao EXCLUIR: evento com snapshot do estado anterior (a trilha sobrevive ao
 // registro apagado — por isso `tarefa_id` é texto, não relation).
 // ---------------------------------------------------------------------------
-onRecordAfterDeleteRequest((e) => {
+onRecordAfterDeleteSuccess((e) => {
   try {
     const rec = e.record
     const colEv = app.findCollectionByNameOrId('tarefas_eventos')
+    try {
+      console.log('[audit] delete tarefa ' + rec.id + ' disparou')
+    } catch (_l) {}
     let autorNome = 'Sistema'
     let autorId = ''
     let autorArea = ''
