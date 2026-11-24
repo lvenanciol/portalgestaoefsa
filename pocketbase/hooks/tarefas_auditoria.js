@@ -19,6 +19,13 @@
 // Ao SALVAR uma tarefa: calcula dias_atraso, carimba etapa_iniciada_em e grava
 // o evento correspondente.
 // ---------------------------------------------------------------------------
+onRecordUpdateRequest((e) => {
+  try {
+    console.log('[audit] UPDATE disparou para ' + e.record.id)
+  } catch (_l) {}
+  e.next()
+}, 'tarefas')
+
 onRecordBeforeUpdateRequest((e) => {
   try {
     const rec = e.record
