@@ -49,7 +49,7 @@ routerAdd(
       // item 7f: a grade mudou de fonte (TGFCAB -> AD_VENDASPLV). Subir a
       // versão da chave invalida o cache antigo, senão o dono veria o número
       // velho por até 7 dias e reportaria o bug de novo.
-      'varejo_desempenho_v5_' +
+      'varejo_desempenho_v6_' +
       aba +
       '_' +
       ano +
@@ -1257,6 +1257,7 @@ routerAdd(
           vlr: 0,
           pesoCusto: 0,
           somaCusto: 0,
+          vlrQuebra: 0,
         }
         o.qei += Number(rm.get('qei') || 0)
         o.qef += Number(rm.get('qef') || 0)
@@ -1276,6 +1277,26 @@ routerAdd(
         if (cuM > 0 && qbM > 0) {
           o.somaCusto += cuM * qbM
           o.pesoCusto += qbM
+        }
+        // ============================================================
+        // 23/11/2026 — VALOR QUEBRA SOMADO ITEM A ITEM (régua do Sankhya).
+        //
+        // MEDIDO contra a tela oficial (loja 7382, nov/26):
+        //   Sankhya:  Qtd Quebra 16.131,12 | Valor Quebra R$ 74.063,09
+        //   tabela :  Qtd 16.109          | R$ 74.621,47  (0,75%)
+        //
+        // Somar no nível da loja (qtd total × custo médio ponderado) dava
+        // R$ 7,65M no consolidado — média ponderada NÃO reproduz a soma dos
+        // produtos. Aqui acumulo o valor de cada matéria, como o ERP faz.
+        // ============================================================
+        const qbItemDes =
+          Number(rm.get('qei') || 0) +
+          Number(rm.get('qrecebido') || 0) -
+          Number(rm.get('qef') || 0) -
+          Number(rm.get('qvenda') || 0) -
+          Number(rm.get('qconsumo') || 0)
+        if (cuM > 0 && qbItemDes !== 0) {
+          o.vlrQuebra += Math.abs(qbItemDes) * cuM
         }
         matPorLojaDes[cpM] = o
       }
@@ -1390,12 +1411,10 @@ routerAdd(
         // reserva para loja sem inventário no período.
         // ==============================================================
         const matLoja = matPorLojaDes[String(lp.codparc)]
-        if (matLoja && matLoja.pesoCusto > 0) {
-          // CUSTO UNITÁRIO da tabela (custo do inventário), NUNCA preço de
-          // venda. Valor Quebra = Qtd Quebra × Custo Unit — a fórmula do dono.
-          const qbM = matLoja.qei + matLoja.qrec - matLoja.qef - matLoja.qvenda - matLoja.qcons
-          const custoUnitM = matLoja.somaCusto / matLoja.pesoCusto
-          lp.quebra_valor = Number((Math.abs(qbM) * custoUnitM).toFixed(2))
+        if (matLoja && matLoja.vlrQuebra > 0) {
+          // VALOR QUEBRA somado item a item — mesma régua da rota
+          // /varejo/quebra e da tela oficial do Sankhya.
+          lp.quebra_valor = Number(matLoja.vlrQuebra.toFixed(2))
           lp.vlr_quebra = lp.quebra_valor
         } else {
           lp.quebra_valor =
