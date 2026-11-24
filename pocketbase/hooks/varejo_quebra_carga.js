@@ -228,7 +228,10 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       const qC = n(r[1])
       const cC = n(r[2])
       recMap[kC] = qC
-      if (cC > 0) custoTotalMat[kC] = cC
+      // custo NEGATIVO também é válido: o ERP publica CUSTOUNIT -37,80 para
+      // o item 17 (ALHO ROXAO DESIDRATADO) na loja 9747. Descartar o negativo
+      // fazia a linha cair na média da loja e divergir.
+      if (cC !== 0) custoTotalMat[kC] = cC
       custoTotalGeral += cC
     }
 
@@ -459,7 +462,11 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       rec.set('codprod_mat', cod)
       rec.set('qei', n(r[1]))
       rec.set('qef', n(r[2]))
-      const cuFinal = custoMap[k] && custoMap[k] > 0 ? custoMap[k] : custoMedioLoja
+      // O ERP publica CUSTOUNIT 0,00 para item sem custo de nota e sem
+      // estoque inicial (ex.: AECHEMEA 3775, MELAO DINO 9238). O teste
+      // "> 0" descartava esse zero e caía na média da loja (R$ 4,12),
+      // criando quebra negativa de R$ 1 mil que o relatório não tem.
+      const cuFinal = typeof custoMap[k] === 'number' ? custoMap[k] : custoMedioLoja
       rec.set('custo_unit', Number(Number(cuFinal || 0).toFixed(4)))
       rec.set('descrprod', String(nomesProd[k] || '').slice(0, 200))
       rec.set('qrecebido', recMap[k] || 0)
