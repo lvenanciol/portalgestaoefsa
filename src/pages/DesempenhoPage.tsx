@@ -821,7 +821,11 @@ export default function DesempenhoPage() {
         setSelecionadas([])
       } catch (e: any) {
         // Mensagem CLARA quando é lentidão, não falha do sistema.
-        const abortado = e?.name === 'AbortError' || /abort/i.test(String(e?.message || ''))
+        // O SDK embrulha o erro em ClientResponseError com `isAbort: true`
+        // (verificado no pocketbase 0.28: `isAbort = ... || e.name ===
+        // 'AbortError'`). Checar só `name` não pegava; `isAbort` é o campo.
+        const abortado =
+          e?.isAbort === true || e?.name === 'AbortError' || /abort/i.test(String(e?.message || ''))
         setErro(
           abortado
             ? 'A consulta passou de 150 s e foi interrompida. O ERP ainda pode estar calculando: aguarde um minuto e clique em Atualizar — na segunda tentativa o resultado vem do cache.'
