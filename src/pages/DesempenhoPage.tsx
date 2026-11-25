@@ -217,7 +217,9 @@ const comp = (v: any) => {
     return (x / 1e3).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' Mil'
   return n(x)
 }
-const pct = (v: any, d = 1) =>
+// ITEM (b) DO DONO — 25/11/2026: "% e valores com 2 casas decimais".
+// Antes 1 casa (7,7%). Agora 2 (7,66%), igual ao Ranking do ERP.
+const pct = (v: any, d = 2) =>
   v === null || v === undefined ? '—' : Number(v).toFixed(d).replace('.', ',') + '%'
 
 // ---------------- preferências por usuário ----------------
@@ -4314,6 +4316,81 @@ export default function DesempenhoPage() {
                                       {l.loja}
                                     </span>
                                   </button>
+
+                                  {/* ==========================================
+                                      ITEM (c) DO DONO — 25/11/2026:
+                                      "exibir valores consolidados na linha da
+                                      loja, mesmo quando a composição de itens
+                                      da loja estiver recolhida".
+
+                                      Antes o resumo só aparecia com a loja
+                                      ABERTA (dependia de `itens.length > 0`).
+                                      Agora usa SEMPRE os campos da grade, que
+                                      chegam no payload sem precisar abrir a
+                                      loja: itens (contagem), qtd de quebra,
+                                      valor, % e % a.a. Ao abrir, os mesmos
+                                      campos continuam válidos — não há salto
+                                      de valor entre recolhido e aberto.
+                                      ========================================== */}
+                                  <div
+                                    className="ml-5 flex items-center gap-2 px-1 pb-1 text-[10px] tabular-nums"
+                                    style={{ borderBottom: `1px dotted ${T.border}` }}
+                                  >
+                                    <span
+                                      style={{ color: T.muted }}
+                                      title="Produtos com movimento na loja"
+                                    >
+                                      {l.itens === null || l.itens === undefined
+                                        ? '— itens'
+                                        : n(l.itens) + ' itens'}
+                                    </span>
+                                    <span
+                                      className="ml-auto"
+                                      style={{ color: T.text }}
+                                      title="Valor da quebra da loja (Qtd Quebra × Custo Unit)"
+                                    >
+                                      {brl(l.vlr_quebra ?? l.quebra_valor)}
+                                    </span>
+                                    <span
+                                      className="w-16 text-right"
+                                      style={{ color: T.muted }}
+                                      title="Quantidade de quebra da loja"
+                                    >
+                                      {l.qtd_quebra === null || l.qtd_quebra === undefined
+                                        ? '—'
+                                        : n(l.qtd_quebra)}
+                                    </span>
+                                    <span
+                                      className="w-14 text-right font-semibold"
+                                      style={{ color: T.neg }}
+                                      title="% Quebra = Valor Quebra ÷ Venda"
+                                    >
+                                      {pct(l.perc_quebra_venda ?? l.quebra)}
+                                    </span>
+                                    <span
+                                      className="w-14 text-right"
+                                      style={{ color: T.muted }}
+                                      title="% Quebra do mesmo mês do ano anterior"
+                                    >
+                                      {pct(l.quebra_aa)}
+                                    </span>
+                                    <span
+                                      className="w-14 text-right"
+                                      style={{ color: T.muted }}
+                                      title="% Limite de quebra (meta da loja)"
+                                    >
+                                      {pct(l.limite_quebra)}
+                                    </span>
+                                    <span
+                                      className="w-14 text-right font-semibold"
+                                      style={{ color: (l.quebra_var_aa || 0) > 0 ? T.neg : T.pos }}
+                                      title="Variação em pontos percentuais"
+                                    >
+                                      {l.quebra_var_aa === null || l.quebra_var_aa === undefined
+                                        ? '—'
+                                        : (l.quebra_var_aa > 0 ? '+' : '') + pct(l.quebra_var_aa)}
+                                    </span>
+                                  </div>
 
                                   {abL && carregandoLoja === String(l.codparc) && (
                                     <div
