@@ -2251,17 +2251,28 @@ export default function DesempenhoPage() {
     // 23/11/2026 — `valorGradeCalc` deixou de existir ao remover o fallback
     // por %. Uso `valorGrade`, que é a soma de `vlr_quebra` (régua oficial).
     const valor = algumDetalhe && valorItens > 0 ? valorItens : valorGrade
-    // % do nível: usa a carga real quando há detalhe; senão a % da grade
-    const pctNivel = algumDetalhe
-      ? carga > 0
-        ? Number(((qtdQuebra / carga) * 100).toFixed(2))
-        : null
-      : lojasDoNivel.length
-        ? Number(
-            (
-              lojasDoNivel.reduce((a, l) => a + (Number(l.quebra) || 0), 0) / lojasDoNivel.length
-            ).toFixed(2),
-          )
+    // ==================================================================
+    // ITEM (d) DO DONO — 25/11/2026
+    // "cada nível superior deve ser o consolidado do nível mais analítico,
+    //  na ordem loja -> bandeira -> rede -> canal".
+    //
+    // ANTES, sem o detalhe por produto carregado, o % do nível era a MÉDIA
+    // das % das lojas. Média de percentual NÃO é o consolidado: uma loja com
+    // R$ 1 de venda pesava igual a uma com R$ 1 milhão.
+    //
+    // AGORA o % do nível é sempre `Σ valor quebra ÷ Σ venda` — a mesma
+    // conta em todos os níveis, o que garante que bandeira = soma das lojas,
+    // rede = soma das bandeiras e canal = soma das redes.
+    // ==================================================================
+    let vendaNivelPct = 0
+    for (const l of lojasDoNivel) {
+      const vp = Number((l as any).vlr_venda ?? (l as any).faturamento ?? 0)
+      vendaNivelPct += isFinite(vp) ? vp : 0
+    }
+    const valorNivelPct = algumDetalhe && valorItens > 0 ? valorItens : valorGrade
+    const pctNivel =
+      vendaNivelPct > 0 && valorNivelPct !== 0
+        ? Number(((valorNivelPct / vendaNivelPct) * 100).toFixed(2))
         : null
     // ==========================================================
     // 22/11/2026 — ITEM 7b DO DONO: cada nível deve exibir
@@ -4113,6 +4124,45 @@ export default function DesempenhoPage() {
                                 (a, x) => a + (Number(x.vlr_quebra ?? x.valor) || 0),
                                 0,
                               )
+                              // ==============================================
+                              // ITENS (a), (b) e (c) DO DONO — 25/11/2026
+                              //
+                              // (a) o % do cabeçalho da loja saía 123,9%: ele usava
+                              //     `l.vlr_quebra / l.vlr_venda` da GRADE, e o
+                              //     `vlr_venda` da grade não é o valor vendido do mês
+                              //     (na loja 66 é null e caía noutro campo).
+                              //     Agora, com o detalhe carregado, o % é
+                              //     Valor Quebra ÷ Valor Vendido DOS PRÓPRIOS ITENS.
+                              // (b) o cabeçalho era uma linha flex própria, com 6
+                              //     valores soltos, e não alinhava com as 13 colunas
+                              //     da tabela. Agora ele é uma linha de TOTAL dentro
+                              //     da tabela, célula sob célula.
+                              // (c) os totais vêm dos itens, que já batem ao centavo
+                              //     com o .xls do Sankhya.
+                              // ==============================================
+                              const totEI = itens.reduce((a, x) => a + (Number(x.ei) || 0), 0)
+                              const totRec = itens.reduce(
+                                (a, x) => a + (Number(x.recebido) || 0),
+                                0,
+                              )
+                              const totEF = itens.reduce((a, x) => a + (Number(x.ef) || 0), 0)
+                              const totVend = itens.reduce((a, x) => a + (Number(x.vendas) || 0), 0)
+                              const totCons = itens.reduce(
+                                (a, x) => a + (Number(x.consumo) || 0),
+                                0,
+                              )
+                              const totQtd = itens.reduce(
+                                (a, x) => a + (Number(x.qtd_quebra) || 0),
+                                0,
+                              )
+                              const totVVenda = itens.reduce(
+                                (a, x) => a + (Number(x.vlr_venda) || 0),
+                                0,
+                              )
+                              const percLojaDet =
+                                totVVenda > 0 && tot !== 0
+                                  ? Number(((tot / totVVenda) * 100).toFixed(2))
+                                  : null
                               return (
                                 <div key={chL} className="ml-3">
                                   <button
@@ -4133,71 +4183,6 @@ export default function DesempenhoPage() {
                                       {l.loja}
                                     </span>
                                   </button>
-                                  {/* ==========================================
-                                    item 7b DO DONO: o nível LOJA tinha só
-                                    Itens/Valor/%. Agora traz as MESMAS cinco
-                                    colunas dos níveis acima: Quebra %,
-                                    Quebra % a.a e % Var.
-                                    ========================================== */}
-                                  <div className="ml-4 flex items-center gap-2 px-1 pb-0.5 text-[10px]">
-                                    <span
-                                      className="tabular-nums"
-                                      style={{ color: itens.length ? T.text : T.muted }}
-                                      title="Qtd de itens com quebra nesta loja"
-                                    >
-                                      {itens.length > 0 ? n(itens.length) + ' itens' : '— itens'}
-                                    </span>
-                                    <span
-                                      className="ml-auto tabular-nums font-semibold"
-                                      style={{ color: T.text }}
-                                      title="Valor da quebra da loja"
-                                    >
-                                      {brl(
-                                        itens.length > 0
-                                          ? tot
-                                          : Number(l.vlr_quebra ?? l.quebra_valor) || 0,
-                                      )}
-                                    </span>
-                                    {/* item 7b: Quebra QTD da loja */}
-                                    <span
-                                      className="tabular-nums w-16 text-right"
-                                      style={{ color: T.text }}
-                                      title="Qtd de quebra da loja"
-                                    >
-                                      {l.qtd_quebra === null || l.qtd_quebra === undefined
-                                        ? '—'
-                                        : n(l.qtd_quebra)}
-                                    </span>
-                                    <span
-                                      className="tabular-nums font-semibold w-14 text-right"
-                                      style={{ color: T.neg }}
-                                      title="% Quebra da loja = Valor Quebra ÷ Receita (régua oficial)"
-                                    >
-                                      {Number(l.vlr_venda) > 0 && Number(l.vlr_quebra) > 0
-                                        ? pct((Number(l.vlr_quebra) / Number(l.vlr_venda)) * 100)
-                                        : l.quebra !== null && l.quebra !== undefined
-                                          ? pct(l.quebra)
-                                          : '—'}
-                                    </span>
-                                    <span
-                                      className="tabular-nums w-14 text-right"
-                                      style={{ color: T.muted }}
-                                      title="Quebra % do mesmo mês do ano anterior"
-                                    >
-                                      {l.quebra_aa === null || l.quebra_aa === undefined
-                                        ? '—'
-                                        : pct(l.quebra_aa)}
-                                    </span>
-                                    <span
-                                      className="tabular-nums font-semibold w-14 text-right"
-                                      style={{ color: (l.quebra_var_aa || 0) > 0 ? T.neg : T.pos }}
-                                      title="Variação do % de quebra contra o ano anterior"
-                                    >
-                                      {l.quebra_var_aa === null || l.quebra_var_aa === undefined
-                                        ? '—'
-                                        : (l.quebra_var_aa > 0 ? '+' : '') + pct(l.quebra_var_aa)}
-                                    </span>
-                                  </div>
 
                                   {abL && carregandoLoja === String(l.codparc) && (
                                     <div
@@ -4427,6 +4412,97 @@ export default function DesempenhoPage() {
                                               </td>
                                             </tr>
                                           ))}
+                                        {/* ==========================
+                                            ITEM (b) DO DONO — a linha de TOTAL
+                                            da loja agora é uma LINHA DA TABELA,
+                                            célula sob célula, na mesma ordem do
+                                            cabeçalho. Antes era um bloco flex
+                                            solto que desalinhava tudo.
+                                            ITEM (a) — o % vem dos itens
+                                            (Valor Quebra ÷ Valor Vendido), não
+                                            do `vlr_venda` da grade.
+                                        ========================== */}
+                                        <tr
+                                          className="border-t-2 font-bold"
+                                          style={{ borderColor: T.border }}
+                                        >
+                                          <td className="py-0.5 pr-2" />
+                                          <td
+                                            className="py-0.5 text-[10px] uppercase"
+                                            style={{ color: T.text }}
+                                          >
+                                            Total da loja
+                                          </td>
+                                          <td
+                                            className="text-right tabular-nums"
+                                            style={{ color: T.text }}
+                                          >
+                                            {n(totEI, 0)}
+                                          </td>
+                                          <td
+                                            className="text-right tabular-nums"
+                                            style={{ color: T.text }}
+                                          >
+                                            {n(totRec, 0)}
+                                          </td>
+                                          <td
+                                            className="text-right tabular-nums"
+                                            style={{ color: T.text }}
+                                          >
+                                            {n(totEF, 0)}
+                                          </td>
+                                          <td
+                                            className="text-right tabular-nums"
+                                            style={{ color: T.text }}
+                                          >
+                                            {n(totVend, 0)}
+                                          </td>
+                                          <td
+                                            className="text-right tabular-nums"
+                                            style={{ color: T.text }}
+                                          >
+                                            {n(totCons, 0)}
+                                          </td>
+                                          <td
+                                            className="text-right tabular-nums"
+                                            style={{ color: T.text }}
+                                          >
+                                            {n(totQtd, 0)}
+                                          </td>
+                                          <td
+                                            className="text-right tabular-nums"
+                                            style={{ color: T.neg }}
+                                          >
+                                            {percLojaDet === null ? '—' : pct(percLojaDet)}
+                                          </td>
+                                          <td className="text-right tabular-nums" />
+                                          <td
+                                            className="text-right tabular-nums"
+                                            style={{ color: T.text }}
+                                          >
+                                            {brl(tot)}
+                                          </td>
+                                          <td
+                                            className="text-right tabular-nums"
+                                            style={{ color: T.muted }}
+                                          >
+                                            {l.quebra_aa === null || l.quebra_aa === undefined
+                                              ? '—'
+                                              : pct(l.quebra_aa)}
+                                          </td>
+                                          <td
+                                            className="text-right tabular-nums"
+                                            style={{
+                                              color: (l.quebra_var_aa || 0) > 0 ? T.neg : T.pos,
+                                            }}
+                                          >
+                                            {l.quebra_var_aa === null ||
+                                            l.quebra_var_aa === undefined
+                                              ? '—'
+                                              : (l.quebra_var_aa > 0 ? '+' : '') +
+                                                pct(l.quebra_var_aa)}
+                                          </td>
+                                        </tr>
                                       </tbody>
                                     </table>
                                   )}
