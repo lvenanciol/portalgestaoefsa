@@ -469,6 +469,10 @@ export default function DesempenhoPage() {
   const [dados, setDados] = useState<Resposta | null>(null)
   const [loading, setLoading] = useState(true)
   const [erro, setErro] = useState('')
+  // 25/11/2026 — AVISO DE ESPERA LONGA. A rota leva ~58 s com o cache frio
+  // (medido em 24/11 no log: execTime 57.907 ms). O navegador desistia antes
+  // e o usuário via "Something went wrong" sem saber que era só demora.
+  const [esperandoSegundos, setEsperandoSegundos] = useState(0)
   const [filtrosAbertos, setFiltrosAbertos] = useState(() => prefs.filtrosAbertos === true)
   // item 3: persistir a visibilidade do painel de filtros.
   // 20/11/2026 — ESTE useEffect ESTAVA ANTES DA DECLARAÇÃO do useState e
@@ -711,10 +715,30 @@ export default function DesempenhoPage() {
       }
       setLoading(true)
       setErro('')
+      setEsperandoSegundos(0)
+      // cronômetro para o aviso "ainda carregando" a partir de 8 s
+      const t0 = Date.now()
+      const cron = setInterval(
+        () => setEsperandoSegundos(Math.floor((Date.now() - t0) / 1000)),
+        1000,
+      )
       try {
-        const r = (await pb.send('/backend/v1/varejo/desempenho?' + qs(forcar), {
-          method: 'GET',
-        })) as Resposta
+        // TIMEOUT EXPLÍCITO: a rota leva ~58 s com o cache frio (medido no
+        // log em 24/11). Antes, o navegador desistia antes do servidor
+        // responder e o erro aparecia como "Something went wrong", sem
+        // explicar que era lentidão. Aqui espero até 150 s e, ao estourar,
+        // mostro mensagem clara com a opção de tentar de novo.
+        const ctl = new AbortController()
+        const idTimeout = setTimeout(() => ctl.abort(), 150000)
+        let r: Resposta
+        try {
+          r = (await pb.send('/backend/v1/varejo/desempenho?' + qs(forcar), {
+            method: 'GET',
+            signal: ctl.signal,
+          })) as Resposta
+        } finally {
+          clearTimeout(idTimeout)
+        }
 
         let quebraLojas: any[] = []
         try {
@@ -795,10 +819,18 @@ export default function DesempenhoPage() {
         setDados(r)
         mem.current[kk] = r
         setSelecionadas([])
-      } catch (e) {
-        setErro(String(e))
+      } catch (e: any) {
+        // Mensagem CLARA quando é lentidão, não falha do sistema.
+        const abortado = e?.name === 'AbortError' || /abort/i.test(String(e?.message || ''))
+        setErro(
+          abortado
+            ? 'A consulta passou de 150 s e foi interrompida. O ERP ainda pode estar calculando: aguarde um minuto e clique em Atualizar — na segunda tentativa o resultado vem do cache.'
+            : String(e?.message || e),
+        )
         setDados(null)
       } finally {
+        clearInterval(cron)
+        setEsperandoSegundos(0)
         setLoading(false)
       }
     },
@@ -1297,21 +1329,54 @@ export default function DesempenhoPage() {
 
   if (loading && !dados) {
     return (
-      <div className="flex items-center justify-center py-16" style={{ background: T.bg }}>
-        <Loader2 className="h-6 w-6 animate-spin" style={{ color: T.nav }} />
-        <span className="ml-2 text-sm" style={{ color: T.muted }}>
-          Carregando indicadores…
-        </span>
+      <div
+        className="flex flex-col items-center justify-center py-16 gap-2"
+        style={{ background: T.bg }}
+        role="status"
+        aria-live="polite"
+      >
+        <div className="flex items-center">
+          <Loader2 className="h-6 w-6 animate-spin" style={{ color: T.nav }} />
+          <span className="ml-2 text-sm" style={{ color: T.muted }}>
+            Carregando indicadores…
+          </span>
+        </div>
+        {/* A partir de 8 s explica que é o ERP calculando, não travamento.
+            A rota leva ~58 s com o cache frio (medido no log em 24/11). */}
+        {esperandoSegundos >= 8 && (
+          <p className="text-[11px] text-center max-w-md px-4" style={{ color: T.muted }}>
+            O ERP está calculando as 77 lojas — isso leva cerca de um minuto quando o cache está
+            frio. Já são <strong>{esperandoSegundos}s</strong>; pode deixar aberto, o resultado
+            aparece sozinho.
+          </p>
+        )}
       </div>
     )
   }
   if (erro || !dados) {
     return (
       <div
-        className="p-4 rounded-lg border flex items-center gap-2"
+        className="p-4 rounded-lg border flex flex-col gap-2"
         style={{ background: T.tintRed, borderColor: '#fecaca', color: T.neg }}
+        role="alert"
       >
-        <AlertTriangle className="h-4 w-4" /> Erro: {erro || 'sem dados'}
+        <div className="flex items-start gap-2">
+          <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+          <span className="text-[12px] leading-snug">{erro || 'sem dados'}</span>
+        </div>
+        {/* Botão explícito: antes o usuário ficava sem ação diante do erro. */}
+        <div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => void carregar(true)}
+            className="h-7 px-2 text-[11px]"
+          >
+            <RefreshCw className="h-3 w-3 mr-1" />
+            Tentar novamente
+          </Button>
+        </div>
       </div>
     )
   }
