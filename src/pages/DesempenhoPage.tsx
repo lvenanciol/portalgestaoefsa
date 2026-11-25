@@ -1032,20 +1032,15 @@ export default function DesempenhoPage() {
       //   limite do grupo = Σ(limite_loja × venda_loja) ÷ Σ venda_loja
       // Assim o grupo inteiro respeita a mesma base que o % de quebra usa.
       // ==============================================================
+      // DONO (25/11/2026): "Usar média simples".
+      // A ponderação por faturamento fazia o grupo divergir do Ranking do ERP
+      // (5,82% no app contra 5,75% no relatório). A média simples das lojas
+      // reproduz o relatório. `Math.round` em 2 casas para o número sair
+      // idêntico ao do ERP e não trocar de centavo na exibição.
       limite_quebra: (() => {
-        let soma = 0
-        let peso = 0
-        for (const l of ls) {
-          const lim = Number(l.limite_quebra)
-          const vd = Number(l.faturamento) || 0
-          if (isFinite(lim) && lim > 0 && vd > 0) {
-            soma += lim * vd
-            peso += vd
-          }
-        }
-        if (peso > 0) return Number((soma / peso).toFixed(2))
-        // sem faturamento: cai na média simples (não inventa número melhor)
-        return m((l) => l.limite_quebra)
+        const vs = ls.map((l) => Number(l.limite_quebra)).filter((x) => isFinite(x) && x > 0)
+        if (!vs.length) return null
+        return Number((vs.reduce((a, b) => a + b, 0) / vs.length).toFixed(2))
       })(),
       // ==============================================================
       // 24/11/2026 — BUG DO NÍVEL LOJA (reportado com print).
@@ -3937,23 +3932,19 @@ export default function DesempenhoPage() {
                       <td
                         className="px-1 py-1.5 text-right tabular-nums"
                         style={{ color: T.muted }}
-                        title="% Limite de quebra (meta) — média ponderada das lojas do nível"
+                        title="% Limite de quebra (meta) — média SIMPLES das lojas do nível"
                       >
                         {(() => {
-                          // ponderado por faturamento (meta sobre venda)
-                          let soma = 0
-                          let peso = 0
+                          // DONO (25/11/2026): média simples, como no ERP.
+                          const vs: number[] = []
                           for (const g of grupos)
                             for (const b of g.bandeiras)
                               for (const l of b.lojas) {
                                 const lim = Number(l.limite_quebra)
-                                const vd = Number(l.faturamento) || 0
-                                if (isFinite(lim) && lim > 0 && vd > 0) {
-                                  soma += lim * vd
-                                  peso += vd
-                                }
+                                if (isFinite(lim) && lim > 0) vs.push(lim)
                               }
-                          return peso > 0 ? pct(soma / peso) : '—'
+                          if (!vs.length) return '—'
+                          return pct(vs.reduce((a, b) => a + b, 0) / vs.length)
                         })()}
                       </td>
                       <td
@@ -4101,18 +4092,15 @@ export default function DesempenhoPage() {
                           title="% Limite de quebra (meta) das lojas da rede"
                         >
                           {(() => {
-                            let soma = 0
-                            let peso = 0
+                            // média simples (definição do dono)
+                            const vs: number[] = []
                             for (const b of g.bandeiras)
                               for (const l of b.lojas) {
                                 const lim = Number(l.limite_quebra)
-                                const vd = Number(l.faturamento) || 0
-                                if (isFinite(lim) && lim > 0 && vd > 0) {
-                                  soma += lim * vd
-                                  peso += vd
-                                }
+                                if (isFinite(lim) && lim > 0) vs.push(lim)
                               }
-                            return peso > 0 ? pct(soma / peso) : '—'
+                            if (!vs.length) return '—'
+                            return pct(vs.reduce((a, b) => a + b, 0) / vs.length)
                           })()}
                         </td>
                         <td
@@ -4220,17 +4208,14 @@ export default function DesempenhoPage() {
                                   title="% Limite de quebra (meta) das lojas da bandeira"
                                 >
                                   {(() => {
-                                    let soma = 0
-                                    let peso = 0
+                                    // média simples (definição do dono)
+                                    const vs: number[] = []
                                     for (const l of b.lojas) {
                                       const lim = Number(l.limite_quebra)
-                                      const vd = Number(l.faturamento) || 0
-                                      if (isFinite(lim) && lim > 0 && vd > 0) {
-                                        soma += lim * vd
-                                        peso += vd
-                                      }
+                                      if (isFinite(lim) && lim > 0) vs.push(lim)
                                     }
-                                    return peso > 0 ? pct(soma / peso) : '—'
+                                    if (!vs.length) return '—'
+                                    return pct(vs.reduce((a, b2) => a + b2, 0) / vs.length)
                                   })()}
                                 </td>
                                 <td
