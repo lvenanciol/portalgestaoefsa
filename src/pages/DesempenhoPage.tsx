@@ -2217,6 +2217,19 @@ export default function DesempenhoPage() {
   // de onde veio.
   // ==========================================================================
   const resumoNivel = (lojasDoNivel: any[]) => {
+    // ==================================================================
+    // ITEM (d) DO DONO — 25/11/2026: "cada nível superior deve ser o
+    // consolidado do nível mais analítico".
+    //
+    // BUG GRAVE que estava aqui: assim que UMA loja era aberta, o nível
+    // inteiro passava a somar SÓ as lojas abertas — as outras eram ignoradas.
+    // Resultado medido: o Varejo caiu de R$ 5.570.041 para R$ 4.584.418 ao
+    // abrir uma única loja.
+    //
+    // AGORA: soma LOJA POR LOJA, usando o detalhe quando ele existe para
+    // aquela loja e a GRADE quando não existe. O total do nível passa a ser
+    // sempre a soma das lojas, independentemente de quantas foram abertas.
+    // ==================================================================
     let itens = 0
     let valorItens = 0
     let qtdQuebra = 0
@@ -2228,13 +2241,18 @@ export default function DesempenhoPage() {
       if (det.length > 0) {
         algumDetalhe = true
         itens += det.length
+        // esta loja tem detalhe: usa o detalhe DELA
         for (const x of det) {
           valorItens += Number(x.vlr_quebra) || 0
           qtdQuebra += Number(x.qtd_quebra) || 0
           carga += Number(x.ei || 0) + Number(x.recebido || 0) - Number(x.ef || 0) || 0
         }
-      } else if (!l.quebra_valor && !l.quebra) {
-        semInventario += 1
+      } else {
+        // esta loja NÃO tem detalhe: usa a grade DELA (não some do total)
+        valorItens += Number(l.vlr_quebra ?? l.quebra_valor) || 0
+        qtdQuebra += Number(l.qtd_quebra) || 0
+        itens += Number(l.itens) || 0
+        if (!l.quebra_valor && !l.quebra) semInventario += 1
       }
     }
     // ==================================================================
@@ -2274,7 +2292,9 @@ export default function DesempenhoPage() {
     // realmente tem valor; senão caio na grade.
     // 23/11/2026 — `valorGradeCalc` deixou de existir ao remover o fallback
     // por %. Uso `valorGrade`, que é a soma de `vlr_quebra` (régua oficial).
-    const valor = algumDetalhe && valorItens > 0 ? valorItens : valorGrade
+    // `valorItens` já é a soma híbrida (detalhe onde existe, grade onde não),
+    // loja a loja. `valorGrade` fica como reserva só se nada veio.
+    const valor = valorItens !== 0 ? valorItens : valorGrade
     // ==================================================================
     // ITEM (d) DO DONO — 25/11/2026
     // "cada nível superior deve ser o consolidado do nível mais analítico,
@@ -2293,7 +2313,7 @@ export default function DesempenhoPage() {
       const vp = Number((l as any).vlr_venda ?? (l as any).faturamento ?? 0)
       vendaNivelPct += isFinite(vp) ? vp : 0
     }
-    const valorNivelPct = algumDetalhe && valorItens > 0 ? valorItens : valorGrade
+    const valorNivelPct = valorItens !== 0 ? valorItens : valorGrade
     const pctNivel =
       vendaNivelPct > 0 && valorNivelPct !== 0
         ? Number(((valorNivelPct / vendaNivelPct) * 100).toFixed(2))
@@ -2355,10 +2375,8 @@ export default function DesempenhoPage() {
     // produto carregado. Sem ele, somo `quebra_qtd` das lojas da grade (que
     // vem da mesma query, um nível acima).
     // a rota devolve `qtd_quebra` por loja (não `quebra_qtd`)
-    let qtdQuebraNivel = algumDetalhe ? qtdQuebra : 0
-    if (!algumDetalhe) {
-      for (const l of lojasDoNivel) qtdQuebraNivel += Number(l.qtd_quebra) || 0
-    }
+    // `qtdQuebra` já soma detalhe + grade loja a loja
+    let qtdQuebraNivel = qtdQuebra
     if (!qtdQuebraNivel) qtdQuebraNivel = null
     // ==================================================================
     // 23/11/2026 — ITENS 7a–7d, SEMÂNTICA DEFINIDA PELO DONO:
@@ -2394,7 +2412,9 @@ export default function DesempenhoPage() {
         : null
 
     return {
-      itens: algumDetalhe ? itens : null,
+      // `itens` já soma o detalhe das lojas abertas + a contagem da grade das
+      // demais — o total do nível não depende mais de quantas foram abertas.
+      itens: itens > 0 ? itens : null,
       valor,
       // `perc` continua sendo o % sobre QTDCMV (usado em telas antigas);
       // `perc_receita` é a régua oficial pedida no 7a–7d.
