@@ -2217,8 +2217,8 @@ export default function DesempenhoPage() {
       let valorQAA = 0
       for (const l of lojasDoNivel) {
         const pa = Number((l as any).quebra_aa)
-        const fatL = Number(l.faturamento) || 0
         const va = Number(l.quebra_valor_anterior) || 0
+        // venda a.a. derivada: valor de quebra a.a. ÷ (% a.a. / 100)
         const vendaLAA = va > 0 && pa > 0 ? (va / pa) * 100 : 0
         if (pa !== null && !isNaN(pa) && vendaLAA > 0) {
           valorQAA += va > 0 ? va : (pa / 100) * vendaLAA
@@ -2229,7 +2229,6 @@ export default function DesempenhoPage() {
         // % a.a. do nível = quebra a.a. total ÷ venda a.a. total
         percAnterior = Number(((valorQAA / vendaAA) * 100).toFixed(2))
       }
-      if (peso > 0) percAnterior = Number((soma / peso).toFixed(2))
     }
     const varPerc =
       pctNivel !== null && percAnterior !== null && percAnterior > 0
