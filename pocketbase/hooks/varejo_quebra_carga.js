@@ -403,16 +403,19 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
       const cTot = (custoTotalMat[kD] || 0) + (custoEiMat[kD] || 0)
       custoGeral += cTot
       custoTotalMat[kD] = cTot
-      if (cTot !== 0 && qtdCmv !== 0) {
-        custoMap[kD] = round2(cTot / qtdCmv)
-      } else if (cTot === 0) {
+      // FIEL AO ERP: `ROUND(CUSTO_TOTAL / DECODE(QTDCMV, 0, 1, QTDCMV), 2)`.
+      // Quando o QTDCMV é ZERO o ERP divide por 1, então o CUSTOUNIT vira o
+      // próprio CUSTO_TOTAL. Isso parece estranho, mas é o comportamento do
+      // relatório: o item 2078 (MELAO DINO) da loja 66 tem EI=60 e EF=60,
+      // QTDCMV=0, e o xlsx mostra CUSTOUNIT 343,20 — que é o CUSTOEI, não
+      // um custo por unidade. Como a Qtd Quebra dele é 0, o Valor Quebra
+      // continua 0 e nada se distorce no total.
+      // Antes eu caía na média da loja (5,39) e a linha divergia do ERP.
+      if (cTot !== 0) {
+        custoMap[kD] = round2(cTot / (qtdCmv !== 0 ? qtdCmv : 1))
+      } else {
         custoMap[kD] = 0
       }
-      // O `custoInvMes` NÃO serve como fallback: ele guarda a QUANTIDADE do
-      // inventário, não o custo. Usá-lo gravava `custo_unit` = 60 (a
-      // quantidade) no item 2078 da loja 66, cujo custo real é 343,20.
-      // Quando não há custo de nota nem CUSTOEI, o custo é ZERO — e com
-      // quebra zero o valor quebra é zero, que é o que o ERP mostra.
     }
     const custoMedioLoja = qtdCmvGeral !== 0 ? round2(custoGeral / qtdCmvGeral) : 0
 
