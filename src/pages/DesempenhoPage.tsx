@@ -4503,7 +4503,14 @@ export default function DesempenhoPage() {
                                               (Number(b.vlr_quebra) || 0) -
                                               (Number(a.vlr_quebra) || 0),
                                           )
-                                          .slice(0, 40)
+                                          // ITEM (d) DO DONO — 25/11/2026:
+                                          // "exibir todos os itens inventariados
+                                          // ao invés de somente o top 50".
+                                          // O `.slice(0, 40)` cortava a lista em
+                                          // 40 linhas na TELA, mesmo com o
+                                          // backend devolvendo todos os itens da
+                                          // loja (467 na 66). Removido: agora
+                                          // aparece o inventário inteiro.
                                           .map((it: any) => (
                                             <tr
                                               key={it.codprod}
