@@ -172,6 +172,7 @@ interface Loja {
   quebra_valor_anterior?: number | null
   quebra_aa?: number | null
   quebra_var_aa?: number | null
+  perc_quebra_venda?: number | null
   itens?: number | null
   vlr_venda?: number | null
   custo_unit?: number | null
