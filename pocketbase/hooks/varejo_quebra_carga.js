@@ -407,9 +407,12 @@ routerAdd('POST', '/backend/v1/varejo/quebra-carga', (e) => {
         custoMap[kD] = round2(cTot / qtdCmv)
       } else if (cTot === 0) {
         custoMap[kD] = 0
-      } else if (custoInvMes[kD] > 0) {
-        custoMap[kD] = round2(custoInvMes[kD])
       }
+      // O `custoInvMes` NÃO serve como fallback: ele guarda a QUANTIDADE do
+      // inventário, não o custo. Usá-lo gravava `custo_unit` = 60 (a
+      // quantidade) no item 2078 da loja 66, cujo custo real é 343,20.
+      // Quando não há custo de nota nem CUSTOEI, o custo é ZERO — e com
+      // quebra zero o valor quebra é zero, que é o que o ERP mostra.
     }
     const custoMedioLoja = qtdCmvGeral !== 0 ? round2(custoGeral / qtdCmvGeral) : 0
 
