@@ -720,13 +720,21 @@ routerAdd(
         // (vlr_venda é o valor vendido; o custo vem de custo_unit)
         vlrQuebra = 0
         try {
-          const recsV = $app.findRecordsByFilter(
-            'quebra_produto_materia',
-            'periodo = ' + periodoMateria + ' && codparc = ' + codparc,
-            '',
-            2000,
-            0,
-          )
+          // PAGINADO (25/11/2026): o limite de 2.000 linhas truncava as lojas
+          // maiores (66 tem 467 itens, mas o total do período passa de 25 mil
+          // linhas). O valor da loja precisa somar TODOS os itens dela.
+          const recsV = []
+          for (let pgV = 0; pgV < 40; pgV++) {
+            const loteV = $app.findRecordsByFilter(
+              'quebra_produto_materia',
+              'periodo = ' + periodoMateria + ' && codparc = ' + codparc,
+              'id',
+              2000,
+              pgV * 2000,
+            )
+            for (const rv of loteV) recsV.push(rv)
+            if (loteV.length < 2000) break
+          }
           for (const rv of recsV) {
             const qei = Number(rv.get('qei') || 0)
             const qef = Number(rv.get('qef') || 0)
@@ -749,7 +757,14 @@ routerAdd(
             // que produziu o valor mais coerente (R$ 4,29M) enquanto eu
             // investigo a régua do custo com o dono.
             const custo = custoBase
-            if (qbItem > 0 && custo > 0) vlrQuebra += qbItem * custo
+            // ==========================================================
+            // SEM `qbItem > 0` (25/11/2026): o teste descartava a quebra
+            // NEGATIVA, que o ERP publica (loja 18-EB - ITB = −2,01% no
+            // Ranking). O certo é somar com o sinal: qbItem × custo.
+            // Custo ZERO é válido (o ERP publica 0,00 em alguns itens) e
+            // não altera a soma — não precisa ser excluído.
+            // ==========================================================
+            if (qbItem !== 0 && isFinite(custo)) vlrQuebra += qbItem * custo
           }
         } catch (_eV) {
           /* mantém 0 */

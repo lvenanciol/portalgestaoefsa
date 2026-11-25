@@ -1323,6 +1323,8 @@ routerAdd(
           somaCusto: 0,
           vlrQuebra: 0,
           vendaTab: 0,
+          itens: 0,
+          qtdQuebra: 0,
         }
         o.qei += Number(rm.get('qei') || 0)
         o.qef += Number(rm.get('qef') || 0)
@@ -1369,6 +1371,9 @@ routerAdd(
         }
         // para o % da loja é preciso a RECEITA da tabela, não a da grade
         o.vendaTab += Number(rm.get('vlr_venda') || 0)
+        // CONTAGEM de itens (nunca soma de quantidade) e a qtd de quebra
+        o.itens += 1
+        o.qtdQuebra += qbItemDes
         matPorLojaDes[cpM] = o
       }
     } catch (_eM) {
@@ -1455,6 +1460,18 @@ routerAdd(
         })(),
         limite_quebra:
           quebraRank[m.CC] && quebraRank[m.CC].LIMITE !== null ? quebraRank[m.CC].LIMITE : lim,
+        // ==============================================================
+        // ITEM (e) DO DONO — 25/11/2026: "verificar e corrigir se a coluna
+        // 'qtd itens' está exibindo a 'qtd de itens' ou a soma de alguma qtd".
+        //
+        // A grade devolvia `itens: null` e o front caía num fallback que
+        // somava coisas diferentes. Aqui vai o número CERTO: a CONTAGEM de
+        // produtos-matéria com movimento na loja no período — nunca uma soma
+        // de quantidades.
+        // Também publico `qtd_quebra` por loja (estava null na grade).
+        // ==============================================================
+        itens: matLojaDes ? matLojaDes.itens : null,
+        qtd_quebra: matLojaDes ? Number(matLojaDes.qtdQuebra.toFixed(2)) : null,
         funcionarios: funcPorLoja[String(cp)] !== undefined ? funcPorLoja[String(cp)] : null,
         qtd_aa: varPct(qL, aa.QTD),
         participacao: null,
