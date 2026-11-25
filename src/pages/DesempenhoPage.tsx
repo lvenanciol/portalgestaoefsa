@@ -2230,10 +2230,19 @@ export default function DesempenhoPage() {
         percAnterior = Number(((valorQAA / vendaAA) * 100).toFixed(2))
       }
     }
-    const varPerc =
-      pctNivel !== null && percAnterior !== null && percAnterior > 0
-        ? Number((pctNivel - percAnterior).toFixed(2))
-        : null
+    // ==============================================================
+    // VAR P.P. — comparação HONESTA (24/11/2026)
+    //
+    // A tabela exibe `perc_receita` (valor quebra ÷ receita). Mas o
+    // `pctNivel` acima, quando NÃO há detalhe por produto, é a MÉDIA das %
+    // das lojas (régua QTDCMV). Comparar um com o outro dava +82,0% em vez
+    // de +3,4 — duas métricas diferentes na mesma conta.
+    //
+    // Aqui o % ATUAL é recalculado na MESMA régua do a.a. (sobre a receita),
+    // e o a.a. também. Ambos viram "valor de quebra ÷ venda".
+    // ==============================================================
+    // (o cálculo do var p.p. fica DEPOIS de `vendaNivel`, mais abaixo)
+    let varPerc: number | null = null
     const varValor =
       valor > 0 && valorAnterior > 0
         ? Number((((valor - valorAnterior) / valorAnterior) * 100).toFixed(2))
@@ -2273,6 +2282,12 @@ export default function DesempenhoPage() {
     // % quebra sobre a RECEITA (régua do dono), não sobre QTDCMV
     const percSobreReceita =
       vendaNivel > 0 && valor > 0 ? Number(((valor / vendaNivel) * 100).toFixed(2)) : null
+    // VAR P.P.: agora `vendaNivel` existe — compara na MESMA régua do a.a.
+    // (valor de quebra ÷ receita), nunca média de % contra % sobre receita.
+    varPerc =
+      percSobreReceita !== null && percAnterior !== null && percAnterior > 0
+        ? Number((percSobreReceita - percAnterior).toFixed(2))
+        : null
 
     return {
       itens: algumDetalhe ? itens : null,
