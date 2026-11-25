@@ -164,6 +164,20 @@ interface Loja {
   // quebra vinda da query oficial do dashboard "Quebra TOP 50"
   quebra_qtd_pct?: number | null
   quebra_valor?: number | null
+  // 25/11/2026 — campos usados pela composição e pelo consolidado de nível.
+  // Faltavam na interface e eram acessados com `(l as any)`; declarados aqui
+  // o typecheck novo passa a cobrir esses acessos.
+  vlr_quebra?: number | null
+  qtd_quebra?: number | null
+  quebra_valor_anterior?: number | null
+  quebra_aa?: number | null
+  quebra_var_aa?: number | null
+  limite_quebra?: number | null
+  itens?: number | null
+  vlr_venda?: number | null
+  custo_unit?: number | null
+  ajuste_quebra?: number | null
+  vlr_quebra_ajustado?: number | null
 }
 
 interface Resposta {
@@ -2684,7 +2698,7 @@ export default function DesempenhoPage() {
     drillQtde && mm ? (
       <div
         className="fixed inset-0 z-[60] bg-black/40 flex items-center justify-center p-4"
-        onClick={() => setDrillQtde(false)}
+        onClick={() => setDrillQtde(null)}
       >
         <div
           className="bg-white w-full max-w-3xl max-h-[85vh] flex flex-col shadow-2xl"
@@ -2703,7 +2717,7 @@ export default function DesempenhoPage() {
                 {MESES[f.mes - 1]}/{f.ano} · Canal → Rede → Bandeira → Loja
               </p>
             </div>
-            <button type="button" onClick={() => setDrillQtde(false)} className="p-1">
+            <button type="button" onClick={() => setDrillQtde(null)} className="p-1">
               <X className="h-4 w-4" style={{ color: T.muted }} />
             </button>
           </div>
@@ -3806,7 +3820,7 @@ export default function DesempenhoPage() {
                             Varejo (Redes)
                           </span>
                           <span className="text-[9px] shrink-0" style={{ color: T.muted }}>
-                            ({grupos.reduce((a, g) => a + g.nLojas, 0)} lojas)
+                            ({grupos.reduce((a, g) => a + Number(g.nLojas || 0), 0)} lojas)
                           </span>
                         </button>
                       </td>
