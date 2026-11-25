@@ -56,7 +56,8 @@ routerAdd(
       // sinal correto e o % sobre a receita. Sem subir a chave, o payload
       // anterior (63,88% onde o ERP mostra −10,31%) continuaria em cache.
       // v10: AJUSTEQUEBRA somado ao valor de quebra (definição do dono)
-      'varejo_desempenho_v10_' +
+      // v11: grade passou a publicar `itens` (contagem) e `qtd_quebra`
+      'varejo_desempenho_v11_' +
       aba +
       '_' +
       ano +
