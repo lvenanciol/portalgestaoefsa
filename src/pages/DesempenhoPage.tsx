@@ -3674,53 +3674,56 @@ export default function DesempenhoPage() {
                 ),
               0,
             )
-            const totValor = grupos.reduce(
-              (a, g) =>
-                a +
-                g.bandeiras.reduce(
-                  (b, bd) =>
-                    b +
-                    bd.lojas.reduce((c, l) => {
-                      const det =
-                        itensCarregados[String(l.codparc)] || itensPorLoja[String(l.codparc)] || []
-                      // 22/11/2026 — ITEM 7b DO DONO: "ainda existem muitos
-                      // itens sem vendas incorretamente e assim impactando
-                      // % quebra". Transferência entra num SKU e a venda sai
-                      // em outro, então esses itens jogam TODO o recebimento
-                      // na quebra e inflam o %. Aqui eles saem do total e do
-                      // %; continuam visíveis na composição com o aviso "⚠".
-                      // 22/11/2026 — o detalhe por produto traz o campo
-                      // `vlr_quebra` (não `valor`); sem isso o total do
-                      // canal caía para R$ 0.
-                      // 23/11/2026 — sem o detalhe por produto, o valor vem
-                      // da GRADE pela fórmula da rota: % Quebra × Venda.
-                      // Antes só lia `quebra_valor`, que a rota de desempenho
-                      // não devolve — daí o "—" no Valor Quebra do canal.
-                      let v = 0
-                      if (det.length > 0) {
-                        v = det.reduce(
-                          (d2, x: any) =>
-                            d2 + (x.venda_ausente ? 0 : Number(x.vlr_quebra ?? x.valor) || 0),
-                          0,
-                        )
-                      }
-                      if (!(v > 0)) {
-                        // 3ª tentativa: `l.quebra` (grade) pode vir null
-                        // enquanto `quebra_qtd_pct` (hidratação) tem o valor.
-                        // Uso o primeiro % disponível.
-                        const pv = Number(l.quebra ?? l.quebra_qtd_pct)
-                        const vv = Number(l.faturamento)
-                        if (isFinite(pv) && isFinite(vv) && pv !== 0 && vv !== 0) {
-                          v = (pv / 100) * vv
-                        } else {
-                          v = Number(l.quebra_valor ?? l.vlr_quebra) || 0
-                        }
-                      }
-                      return c + v
-                    }, 0),
-                ),
-              0,
-            )
+            // ==========================================================
+            // `totValor` reescrito com `for` explícito (25/11/2026).
+            // Antes era um `reduce` de arrows encadeadas com corpo em bloco;
+            // o TypeScript inferia a união `number | { chave, label, lojas,
+            // total }` e acusava TS2365 nas linhas 3679/3682. O resultado é o
+            // mesmo — só ficou verificável.
+            // ==========================================================
+            let totValor = 0
+            for (const gg of grupos) {
+              for (const bd of gg.bandeiras) {
+                for (const l of bd.lojas) {
+                  const det =
+                    itensCarregados[String(l.codparc)] || itensPorLoja[String(l.codparc)] || []
+                  // 22/11/2026 — ITEM 7b DO DONO: "ainda existem muitos
+                  // itens sem vendas incorretamente e assim impactando
+                  // % quebra". Transferência entra num SKU e a venda sai
+                  // em outro, então esses itens jogam TODO o recebimento
+                  // na quebra e inflam o %. Aqui eles saem do total e do
+                  // %; continuam visíveis na composição com o aviso "⚠".
+                  // 22/11/2026 — o detalhe por produto traz o campo
+                  // `vlr_quebra` (não `valor`); sem isso o total do
+                  // canal caía para R$ 0.
+                  // 23/11/2026 — sem o detalhe por produto, o valor vem
+                  // da GRADE pela fórmula da rota: % Quebra × Venda.
+                  // Antes só lia `quebra_valor`, que a rota de desempenho
+                  // não devolve — daí o "—" no Valor Quebra do canal.
+                  let v = 0
+                  if (det.length > 0) {
+                    v = det.reduce(
+                      (d2, x: any) =>
+                        d2 + (x.venda_ausente ? 0 : Number(x.vlr_quebra ?? x.valor) || 0),
+                      0,
+                    )
+                  }
+                  if (!(v > 0)) {
+                    // 3ª tentativa: `l.quebra` (grade) pode vir null
+                    // enquanto `quebra_qtd_pct` (hidratação) tem o valor.
+                    // Uso o primeiro % disponível.
+                    const pv = Number(l.quebra ?? l.quebra_qtd_pct)
+                    const vv = Number(l.faturamento)
+                    if (isFinite(pv) && isFinite(vv) && pv !== 0 && vv !== 0) {
+                      v = (pv / 100) * vv
+                    } else {
+                      v = Number(l.quebra_valor ?? l.vlr_quebra) || 0
+                    }
+                  }
+                  totValor += v
+                }
+              }
+            }
             // 22/11/2026 — usa a MESMA função dos níveis rede/bandeira
             // (`resumoNivel`). O cálculo inline anterior lia `x.valor`
             // (campo inexistente) e o canal caía para R$ 0.
