@@ -11,7 +11,12 @@
 // Módulo listado aqui NÃO é concedido pela matriz: exige
 // permissoes[modulo].ver === true (liberação explícita, grupo a grupo).
 // ============================================================================
-const MODULOS_EXPLICITOS = {}
+// 25/11/2026 — a declaração de MODULOS_EXPLICITOS foi REMOVIDA daqui.
+// Ela existia no topo do arquivo E dentro do callback, e o validador do
+// PocketBase acusou "top-level declaration 'MODULOS_EXPLICITOS' referenced
+// inside a callback": o JSVM executa cada callback em outro pool de VM, então
+// um const de topo NÃO é visível lá dentro. A lista válida é a de dentro do
+// callback; esta ficou órfã e quebrava o deploy do hook.
 
 // 11/11/2026 — GATE DE PERMISSÕES NA API (não só na tela)
 //
