@@ -1,11 +1,1 @@
-[
-  "src/pages/DesempenhoPage.tsx :: TS2339 :: Property 'itens' does not exist on type 'Loja'.",
-  "src/pages/DesempenhoPage.tsx :: TS2339 :: Property 'qtd_quebra' does not exist on type 'Loja'.",
-  "src/pages/DesempenhoPage.tsx :: TS2339 :: Property 'quebra_valor_anterior' does not exist on type 'Loja'.",
-  "src/pages/DesempenhoPage.tsx :: TS2339 :: Property 'vlr_quebra' does not exist on type 'Loja'.",
-  "src/pages/DesempenhoPage.tsx :: TS2345 :: Argument of type 'false' is not assignable to parameter of type 'SetStateAction<\"cupons\" | \"quebra\" | \"qtd\" | \"preco\" | \"ticket\" | \"cmv\" | \"lojas\">'.",
-  "src/pages/DesempenhoPage.tsx :: TS2365 :: Operator '+' cannot be applied to types 'number' and '{ chave: string; label: string; lojas: Loja[]; total: { ating: number; participacao: number; meta: number; faturamento: number; ating_venda: number; cresc_aa: number; quantidade: number; qtd_aa: number; ... 16 more ...; funcionarios: number; }; }'.",
-  "src/pages/DesempenhoPage.tsx :: TS2365 :: Operator '+' cannot be applied to types '{ chave: string; label: string; lojas: Loja[]; total: { ating: number; participacao: number; meta: number; faturamento: number; ating_venda: number; cresc_aa: number; quantidade: number; qtd_aa: number; ... 16 more ...; funcionarios: number; }; }' and 'number'.",
-  "src/pages/DesempenhoPage.tsx :: TS2551 :: Property 'quebra_aa' does not exist on type 'Loja'. Did you mean 'quebra'?",
-  "src/pages/DesempenhoPage.tsx :: TS2551 :: Property 'quebra_var_aa' does not exist on type 'Loja'. Did you mean 'quebra_valor'?"
-]
+[]

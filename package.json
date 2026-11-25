@@ -7,7 +7,7 @@
   "scripts": {
     "start": "vite dev",
     "dev": "vite",
-    "prebuild": "node scripts/_tcdiag.mjs || node scripts/gen-version.mjs",
+    "prebuild": "node scripts/typecheck.mjs && node scripts/gen-version.mjs && vitest run --passWithNoTests --silent",
     "typecheck": "node scripts/typecheck.mjs",
     "typecheck:baseline": "node scripts/typecheck.mjs --gravar-baseline",
     "build": "vite build",
