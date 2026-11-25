@@ -55,7 +55,8 @@ routerAdd(
       // v9: a grade da quebra passou a ler a tabela produto-matéria com o
       // sinal correto e o % sobre a receita. Sem subir a chave, o payload
       // anterior (63,88% onde o ERP mostra −10,31%) continuaria em cache.
-      'varejo_desempenho_v9_' +
+      // v10: AJUSTEQUEBRA somado ao valor de quebra (definição do dono)
+      'varejo_desempenho_v10_' +
       aba +
       '_' +
       ano +
@@ -910,7 +911,11 @@ routerAdd(
       'quebra_rank',
       'SELECT R.CODCENCUS, ' +
         'ROUND(100*SUM(NVL(R.AJUSTEQUEBRA,0))/NULLIF(SUM(R.VLRVENDABRUTA),0),2) QUEBRA_PCT, ' +
-        'MAX(P.AD_PERCTETOQUEBRA) LIMITE ' +
+        'MAX(P.AD_PERCTETOQUEBRA) LIMITE, ' +
+        // AJUSTE QUEBRA — coluna da tela "Resumo Lojas" (AD_RESUMOLOJAS).
+        // Conforme o dono (25/11/2026): "o valor da coluna é SOMADO ao valor
+        // de quebra para fins de apuração do % de quebra".
+        'ROUND(SUM(NVL(R.AJUSTEQUEBRA,0)),2) AJUSTE ' +
         'FROM SANKHYA.AD_RESUMOLOJAS R ' +
         'JOIN SANKHYA.TGFPAR P ON P.AD_CODCENCUS = R.CODCENCUS ' +
         'WHERE R.ANO = ' +
@@ -922,7 +927,11 @@ routerAdd(
     )
     const quebraRank = {}
     for (const r of quebraRankRows) {
-      quebraRank[String(v(r, 0))] = { PCT: n(v(r, 1)), LIMITE: n(v(r, 2)) }
+      quebraRank[String(v(r, 0))] = {
+        PCT: n(v(r, 1)),
+        LIMITE: n(v(r, 2)),
+        AJUSTE: n(v(r, 3)),
+      }
     }
 
     // FUNCIONÁRIOS POR LOJA — EF_VIEW_FUNCIONARIOS_LOJAS (1.798 vínculos).
@@ -1486,7 +1495,22 @@ routerAdd(
           // receita da PRÓPRIA tabela (mesma base do valor).
           // ----------------------------------------------------------
           if (matLoja.vendaTab > 0) {
-            const pctLoja = Number(((matLoja.vlrQuebra / matLoja.vendaTab) * 100).toFixed(2))
+            // ==========================================================
+            // AJUSTE QUEBRA — definição do dono (25/11/2026):
+            // "AD_RESUMOLOJAS.AJUSTEQUEBRA é uma coluna na tela Resumo lojas
+            //  onde o valor é SOMADO ao valor de quebra para fins de
+            //  apuração do % de quebra."
+            //
+            // O valor apurado item a item NÃO contém esse ajuste: é um
+            // lançamento à parte, feito na tela (out/26 tem 3 lojas com
+            // ajuste: +17.712,68 · −19.803,80 · +7.499,50).
+            // Somando antes de dividir pela venda, o % fecha com o ERP.
+            // ==========================================================
+            const ajuste = ((quebraRank as any)[String((lp as any).codcencus)] || {}).AJUSTE || 0
+            const valorComAjuste = matLoja.vlrQuebra + ajuste
+            const pctLoja = Number(((valorComAjuste / matLoja.vendaTab) * 100).toFixed(2))
+            ;(lp as any).ajuste_quebra = ajuste
+            ;(lp as any).vlr_quebra_ajustado = Number(valorComAjuste.toFixed(2))
             lp.perc_quebra_venda = pctLoja
             lp.perc_quebra_qtd = pctLoja
             lp.quebra = pctLoja
