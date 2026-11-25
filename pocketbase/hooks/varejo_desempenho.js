@@ -1471,8 +1471,10 @@ routerAdd(
         // de quantidades.
         // Também publico `qtd_quebra` por loja (estava null na grade).
         // ==============================================================
-        itens: matLojaDes ? matLojaDes.itens : null,
-        qtd_quebra: matLojaDes ? Number(matLojaDes.qtdQuebra.toFixed(2)) : null,
+        itens: matPorLojaDes[String(cp)] ? matPorLojaDes[String(cp)].itens : null,
+        qtd_quebra: matPorLojaDes[String(cp)]
+          ? Number(matPorLojaDes[String(cp)].qtdQuebra.toFixed(2))
+          : null,
         funcionarios: funcPorLoja[String(cp)] !== undefined ? funcPorLoja[String(cp)] : null,
         qtd_aa: varPct(qL, aa.QTD),
         participacao: null,
