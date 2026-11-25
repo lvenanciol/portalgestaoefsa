@@ -1310,6 +1310,7 @@ routerAdd(
           pesoCusto: 0,
           somaCusto: 0,
           vlrQuebra: 0,
+          vendaTab: 0,
         }
         o.qei += Number(rm.get('qei') || 0)
         o.qef += Number(rm.get('qef') || 0)
@@ -1347,9 +1348,15 @@ routerAdd(
           Number(rm.get('qef') || 0) -
           Number(rm.get('qvenda') || 0) -
           Number(rm.get('qconsumo') || 0)
-        if (cuM > 0 && qbItemDes !== 0) {
-          o.vlrQuebra += Math.abs(qbItemDes) * cuM
+        // SEM `Math.abs`: a quebra NEGATIVA é legítima e o ERP a mostra
+        // assim (loja 14010 tem −10,31% no resumo oficial). Absoluto aqui
+        // transformava −R$ 34.785 em +R$ 34.785, e a grade divergia em
+        // TODAS as 76 lojas.
+        if (cuM !== 0 && qbItemDes !== 0) {
+          o.vlrQuebra += qbItemDes * cuM
         }
+        // para o % da loja é preciso a RECEITA da tabela, não a da grade
+        o.vendaTab += Number(rm.get('vlr_venda') || 0)
         matPorLojaDes[cpM] = o
       }
     } catch (_eM) {
@@ -1463,11 +1470,25 @@ routerAdd(
         // reserva para loja sem inventário no período.
         // ==============================================================
         const matLoja = matPorLojaDes[String(lp.codparc)]
-        if (matLoja && matLoja.vlrQuebra > 0) {
+        if (matLoja && matLoja.vlrQuebra !== 0) {
           // VALOR QUEBRA somado item a item — mesma régua da rota
           // /varejo/quebra e da tela oficial do Sankhya.
           lp.quebra_valor = Number(matLoja.vlrQuebra.toFixed(2))
           lp.vlr_quebra = lp.quebra_valor
+          // ----------------------------------------------------------
+          // % QUEBRA DA LOJA — item (b) do dono (25/11/2026).
+          // A grade vinha com `perc_quebra_venda` da régua ANTIGA (sobre
+          // QTDCMV): 63,88% na loja 14010 contra −10,31% do resumo do ERP.
+          // O resumo usa VLRQUEBRA ÷ VLRVENDA, então aqui recalculo com a
+          // receita da PRÓPRIA tabela (mesma base do valor).
+          // ----------------------------------------------------------
+          if (matLoja.vendaTab > 0) {
+            const pctLoja = Number(((matLoja.vlrQuebra / matLoja.vendaTab) * 100).toFixed(2))
+            lp.perc_quebra_venda = pctLoja
+            lp.perc_quebra_qtd = pctLoja
+            lp.quebra = pctLoja
+            lp.quebra_qtd_pct = pctLoja
+          }
         } else {
           lp.quebra_valor =
             pq !== null && pq !== undefined && vd ? Number(((pq / 100) * vd).toFixed(2)) : null

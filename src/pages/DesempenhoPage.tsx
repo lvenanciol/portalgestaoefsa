@@ -3725,6 +3725,16 @@ export default function DesempenhoPage() {
                       >
                         Quebra % a.a
                       </th>
+                      {/* ITEM (b) DO DONO — 25/11/2026: coluna com a META de
+                          quebra da loja. No ERP é TGFPAR.AD_PERCTETOQUEBRA
+                          ("% Limite Quebra Valor" no Resumo de Quebra). */}
+                      <th
+                        className="px-1 py-1 text-right text-[10px] font-semibold cursor-help"
+                        style={{ width: '8%', color: T.muted }}
+                        title="% Limite de Quebra — meta por loja (TGFPAR.AD_PERCTETOQUEBRA). Mesma coluna '% Limite Quebra Valor' do Resumo de Quebra do ERP."
+                      >
+                        % Limite
+                      </th>
                       <th
                         className="px-1 py-1 text-right text-[10px] font-semibold"
                         style={{ width: '10%', color: T.muted }}
@@ -3860,6 +3870,21 @@ export default function DesempenhoPage() {
                         title="% Quebra do mesmo mês do ano anterior"
                       >
                         {rCanal.perc_anterior === null ? '—' : pct(rCanal.perc_anterior)}
+                      </td>
+                      <td
+                        className="px-1 py-1.5 text-right tabular-nums"
+                        style={{ color: T.muted }}
+                        title="% Limite de quebra (meta) — média ponderada das lojas do nível"
+                      >
+                        {(() => {
+                          const vs = grupos
+                            .flatMap((g) => g.bandeiras)
+                            .flatMap((b) => b.lojas)
+                            .map((l) => Number(l.limite_quebra))
+                            .filter((x) => isFinite(x) && x > 0)
+                          if (!vs.length) return '—'
+                          return pct(vs.reduce((a, b) => a + b, 0) / vs.length)
+                        })()}
                       </td>
                       <td
                         className="px-1 py-1.5 text-right tabular-nums font-semibold"
@@ -4001,6 +4026,19 @@ export default function DesempenhoPage() {
                             : pct(rR.perc_anterior)}
                         </td>
                         <td
+                          className="px-1 py-1 text-right tabular-nums"
+                          style={{ color: T.muted }}
+                          title="% Limite de quebra (meta) das lojas da rede"
+                        >
+                          {(() => {
+                            const vs = g.bandeiras
+                              .flatMap((b) => b.lojas)
+                              .map((l) => Number(l.limite_quebra))
+                              .filter((x) => isFinite(x) && x > 0)
+                            return vs.length ? pct(vs.reduce((a, b) => a + b, 0) / vs.length) : '—'
+                          })()}
+                        </td>
+                        <td
                           className="px-1 py-1 text-right tabular-nums font-semibold"
                           style={{ color: (rR.var_perc_aa || 0) > 0 ? T.neg : T.pos }}
                           title="Variação do % de quebra contra o ano anterior"
@@ -4098,6 +4136,20 @@ export default function DesempenhoPage() {
                                   {rB.perc_anterior === null || rB.perc_anterior === undefined
                                     ? '—'
                                     : pct(rB.perc_anterior)}
+                                </td>
+                                <td
+                                  className="px-1 py-1 text-right tabular-nums"
+                                  style={{ color: T.muted }}
+                                  title="% Limite de quebra (meta) das lojas da bandeira"
+                                >
+                                  {(() => {
+                                    const vs = b.lojas
+                                      .map((l) => Number(l.limite_quebra))
+                                      .filter((x) => isFinite(x) && x > 0)
+                                    return vs.length
+                                      ? pct(vs.reduce((a, b2) => a + b2, 0) / vs.length)
+                                      : '—'
+                                  })()}
                                 </td>
                                 <td
                                   className="px-1 py-1 text-right tabular-nums font-semibold"
@@ -4399,6 +4451,11 @@ export default function DesempenhoPage() {
                                                   ? '—'
                                                   : pct(it.perc_aa)}
                                               </td>
+                                              {/* % Limite é meta da LOJA, não do
+                                                  item — a célula fica vazia para
+                                                  não repetir o mesmo número em
+                                                  467 linhas. */}
+                                              <td className="text-right tabular-nums" />
                                               {/* 7e11: Var p.p = atual − a.a */}
                                               <td
                                                 className="text-right tabular-nums font-semibold"
@@ -4489,6 +4546,16 @@ export default function DesempenhoPage() {
                                             {l.quebra_aa === null || l.quebra_aa === undefined
                                               ? '—'
                                               : pct(l.quebra_aa)}
+                                          </td>
+                                          <td
+                                            className="text-right tabular-nums"
+                                            style={{ color: T.muted }}
+                                            title="% Limite de quebra da loja (TGFPAR.AD_PERCTETOQUEBRA)"
+                                          >
+                                            {l.limite_quebra === null ||
+                                            l.limite_quebra === undefined
+                                              ? '—'
+                                              : pct(l.limite_quebra)}
                                           </td>
                                           <td
                                             className="text-right tabular-nums"
