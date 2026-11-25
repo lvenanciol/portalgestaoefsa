@@ -52,7 +52,10 @@ routerAdd(
       // v8: o a.a. da quebra passou a ler a tabela produto-matéria (régua
       // nova). Sem subir a chave, o payload v7 em cache continuaria
       // servindo o 90,1% fixo para todas as redes.
-      'varejo_desempenho_v8_' +
+      // v9: a grade da quebra passou a ler a tabela produto-matéria com o
+      // sinal correto e o % sobre a receita. Sem subir a chave, o payload
+      // anterior (63,88% onde o ERP mostra −10,31%) continuaria em cache.
+      'varejo_desempenho_v9_' +
       aba +
       '_' +
       ano +
