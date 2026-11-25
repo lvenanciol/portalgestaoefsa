@@ -1506,11 +1506,11 @@ routerAdd(
             // ajuste: +17.712,68 · −19.803,80 · +7.499,50).
             // Somando antes de dividir pela venda, o % fecha com o ERP.
             // ==========================================================
-            const ajuste = ((quebraRank as any)[String((lp as any).codcencus)] || {}).AJUSTE || 0
+            const ajuste = (quebraRank[String(lp.codcencus)] || {}).AJUSTE || 0
             const valorComAjuste = matLoja.vlrQuebra + ajuste
             const pctLoja = Number(((valorComAjuste / matLoja.vendaTab) * 100).toFixed(2))
-            ;(lp as any).ajuste_quebra = ajuste
-            ;(lp as any).vlr_quebra_ajustado = Number(valorComAjuste.toFixed(2))
+            lp.ajuste_quebra = ajuste
+            lp.vlr_quebra_ajustado = Number(valorComAjuste.toFixed(2))
             lp.perc_quebra_venda = pctLoja
             lp.perc_quebra_qtd = pctLoja
             lp.quebra = pctLoja
