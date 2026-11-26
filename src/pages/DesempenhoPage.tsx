@@ -42,8 +42,6 @@ import {
   Receipt,
   Ticket,
   Store,
-  Maximize2,
-  Minimize2,
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { Button } from '@/components/ui/button'
