@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import {
   Database,
   Loader2,
@@ -10,22 +10,32 @@ import {
   EyeOff,
   Save,
   Plug,
+  Building2,
+  AlertTriangle,
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
-import { useAuth } from '@/hooks/use-auth'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { testarConexao, loadRecords, readField } from '@/services/sankhya-service'
 import { cn } from '@/lib/utils'
 
-// TAREFA B — tela Sankhya (espelho do SankhyaAdmin do Foldbox, adaptado ao
-// PGE): credenciais (OAuth + fallback legado), teste de conexão, sync de
-// pedidos e auditoria das últimas ações.
+// ============================================================================
+// TELA SANKHYA — UMA ABA POR EMPRESA (TAREFA CASAFRUTI, 26/11/2026)
+//
+// Antes: uma tela só, com as credenciais da Extrafruti.
+// Agora: duas abas independentes — EXTRAFRUTI (a que já funcionava) e
+// CASAFRUTI (nova, com a mesma estrutura). Cada aba lê e grava o SEU próprio
+// registro em `integracoes_config` (chaves 'sankhya' e 'sankhya_casafruti'),
+// então salvar uma nunca mexe na outra.
+//
+// A tela diz a verdade sobre o estado: se a edge daquela empresa não estiver
+// configurada, mostra "conector pendente" com o motivo, em vez de um botão
+// que falha sem explicação.
+// ============================================================================
 
-interface CredsStatus {
+interface Creds {
   base_url: string
   client_id: string
   client_secret: string
@@ -33,6 +43,34 @@ interface CredsStatus {
   token: string
   user: string
   password: string
+}
+
+interface RespostaConfig {
+  success?: boolean
+  empresa?: string
+  chave_banco?: string
+  config?: Partial<Creds>
+  has_client_id?: boolean
+  has_client_secret?: boolean
+  has_appkey?: boolean
+  has_token?: boolean
+  has_user?: boolean
+  has_password?: boolean
+  tem_credencial?: boolean
+  conector_pronto?: boolean
+  conector_motivo?: string
+  atualizado_em?: string | null
+  atualizado_por?: string
+}
+
+const VAZIO: Creds = {
+  base_url: 'https://api.sankhya.com.br',
+  client_id: '',
+  client_secret: '',
+  appkey: '',
+  token: '',
+  user: '',
+  password: '',
 }
 
 const fmtDateTime = (iso?: string | null) => {
@@ -48,72 +86,73 @@ const fmtDateTime = (iso?: string | null) => {
   }
 }
 
-export default function SankhyaPage() {
-  const { user } = useAuth()
+const EMPRESAS = [
+  {
+    id: 'extrafruti',
+    nome: 'EXTRAFRUTI',
+    rota: 'extrafruti',
+    descricao: 'Conector em produção — é o banco que alimenta indicadores e a quebra.',
+  },
+  {
+    id: 'casafruti',
+    nome: 'CASAFRUTI',
+    rota: 'casafruti',
+    descricao: 'Conector novo — outro banco Sankhya, credenciais próprias e independentes.',
+  },
+] as const
+
+function AbaEmpresa({ empresaId }: { empresaId: 'extrafruti' | 'casafruti' }) {
   const [loading, setLoading] = useState(true)
   const [salvando, setSalvando] = useState(false)
   const [msg, setMsg] = useState('')
   const [erro, setErro] = useState('')
-
-  // credenciais
-  const [creds, setCreds] = useState<CredsStatus>({
-    base_url: 'https://api.sankhya.com.br',
-    client_id: '',
-    client_secret: '',
-    appkey: '',
-    token: '',
-    user: '',
-    password: '',
-  })
+  const [creds, setCreds] = useState<Creds>(VAZIO)
   const [flags, setFlags] = useState<Record<string, boolean>>({})
-  const [atualizadoEm, setAtualizadoEm] = useState<string | null>(null)
+  const [meta, setMeta] = useState<RespostaConfig | null>(null)
   const [showSecret, setShowSecret] = useState<Record<string, boolean>>({})
-
-  // teste conexão
   const [testando, setTestando] = useState(false)
   const [teste, setTeste] = useState<{ ok?: boolean; msg?: string; quando?: string } | null>(null)
 
-  // sync pedidos (loadRecords TGFCAB)
-  const [syncando, setSyncando] = useState(false)
-  const [syncRes, setSyncRes] = useState<any>(null)
-
-  const carregar = async () => {
+  const carregar = useCallback(async () => {
     setLoading(true)
+    setErro('')
     try {
-      const r = (await pb.send('/backend/v1/integracoes/sankhya/config', { method: 'GET' })) as any
-      if (r.success && r.config) {
-        setCreds({ ...creds, ...r.config })
+      const r = (await pb.send('/backend/v1/integracoes/sankhya/config?empresa=' + empresaId, {
+        method: 'GET',
+      })) as RespostaConfig
+      if (r.success) {
+        setCreds({ ...VAZIO, ...(r.config || {}) })
         setFlags({
-          has_client_id: r.has_client_id,
-          has_client_secret: r.has_client_secret,
-          has_appkey: r.has_appkey,
-          has_token: r.has_token,
-          has_user: r.has_user,
-          has_password: r.has_password,
+          has_client_id: !!r.has_client_id,
+          has_client_secret: !!r.has_client_secret,
+          has_appkey: !!r.has_appkey,
+          has_token: !!r.has_token,
+          has_user: !!r.has_user,
+          has_password: !!r.has_password,
         })
-        setAtualizadoEm(r.atualizado_em)
+        setMeta(r)
       }
     } catch (e) {
       setErro(String(e))
     } finally {
       setLoading(false)
     }
-  }
+  }, [empresaId])
 
   useEffect(() => {
-    carregar()
-  }, [])
+    void carregar()
+  }, [carregar])
 
   const salvar = async () => {
     setSalvando(true)
     setMsg('')
     setErro('')
     try {
-      await pb.send('/backend/v1/integracoes/sankhya/config', {
+      await pb.send('/backend/v1/integracoes/sankhya/config?empresa=' + empresaId, {
         method: 'POST',
-        body: JSON.stringify(creds),
+        body: JSON.stringify({ ...creds, empresa: empresaId }),
       })
-      setMsg('Credenciais salvas com sucesso.')
+      setMsg('Credenciais salvas com sucesso nesta empresa.')
       await carregar()
     } catch (e) {
       setErro('Falha ao salvar: ' + String(e))
@@ -122,20 +161,44 @@ export default function SankhyaPage() {
     }
   }
 
-  const testarConexaoAgora = async () => {
+  const testarConexao = async () => {
     setTestando(true)
     setTeste(null)
     try {
-      const r = (await testarConexao()) as any
-      const ok = r.ok && (!r.data || r.data.ok !== false)
-      setTeste({
-        ok,
-        msg: ok
-          ? 'Conexão estabelecida — OAuth Sankhya OK (via edge proxy).'
-          : 'Falha: ' + ((r.data && (r.data.erro || r.data.error)) || r.erro || 'HTTP ' + r.status),
-        quando: new Date().toLocaleString('pt-BR'),
-      })
+      const r = (await pb.send('/backend/v1/sankhya/proxy', {
+        method: 'POST',
+        body: JSON.stringify({
+          op: 'dbExplorer',
+          empresa: empresaId,
+          payload: {
+            requestBody: {
+              serviceName: 'DbExplorerSP.executeQuery',
+              requestBody: { sql: 'SELECT USER FROM DUAL' },
+            },
+          },
+        }),
+      })) as any
+
+      const inner = r?.data?.responseBody
+      const usuario = inner?.rows?.[0]?.[0]
+      if (r.ok) {
+        setTeste({
+          ok: true,
+          msg:
+            'Conexão estabelecida com o Sankhya ' +
+            (empresaId === 'casafruti' ? 'Casafruti' : 'Extrafruti') +
+            (usuario ? ' — usuário do banco: ' + usuario : ''),
+          quando: new Date().toLocaleString('pt-BR'),
+        })
+      } else {
+        setTeste({
+          ok: false,
+          msg: r?.erro || r?.data?.erro || 'Falha na conexão (HTTP ' + (r?.status ?? '?') + ')',
+          quando: new Date().toLocaleString('pt-BR'),
+        })
+      }
     } catch (e: any) {
+      // 502 = conector daquela empresa ainda não provisionado
       setTeste({
         ok: false,
         msg: e?.message || String(e),
@@ -146,44 +209,8 @@ export default function SankhyaPage() {
     }
   }
 
-  const sincronizarPedidos = async () => {
-    setSyncando(true)
-    setSyncRes(null)
-    try {
-      const r = (await loadRecords(
-        'CabecalhoNota',
-        'NUNOTA,NUMNOTA,STATUSNOTA,DTFATUR,VLRNOTA',
-        'this.DTFATUR > 01/10/2026',
-        '0',
-      )) as any
-      const xml = r?.data?.responseBody?.xml
-      let total = 0
-      let primeira = ''
-      if (xml) {
-        const recs = String(xml).match(/<record[\s\S]*?<\/record>/g) || []
-        total = recs.length
-        if (recs[0]) {
-          const m = recs[0].match(/NUNOTA="([^"]*)"/)
-          primeira = m ? m[1] : ''
-        }
-      }
-      setSyncRes({
-        ok: r.ok,
-        total,
-        primeira,
-        msg: r.ok
-          ? 'Consulta OK — ' + total + ' registro(s) desde 01/10/2026.'
-          : 'Falha na consulta.',
-      })
-    } catch (e: any) {
-      setSyncRes({ ok: false, msg: e?.message || String(e) })
-    } finally {
-      setSyncando(false)
-    }
-  }
-
   const campo = (
-    key: keyof CredsStatus,
+    key: keyof Creds,
     label: string,
     opts: { secret?: boolean; placeholder?: string } = {},
   ) => {
@@ -209,12 +236,14 @@ export default function SankhyaPage() {
             placeholder={opts.placeholder || ''}
             type={oculto ? 'password' : 'text'}
             className="h-10 bg-gray-50 text-[13px]"
+            autoComplete="off"
           />
           {opts.secret && (
             <button
               type="button"
               onClick={() => setShowSecret({ ...showSecret, [key]: !showSecret[key] })}
               className="p-2 text-gray-400 hover:text-gray-600"
+              title={showSecret[key] ? 'Ocultar' : 'Mostrar'}
             >
               {showSecret[key] ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
             </button>
@@ -232,32 +261,41 @@ export default function SankhyaPage() {
     )
 
   return (
-    <div className="space-y-5 pb-8">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-gray-200/80">
-        <div>
-          <h1 className="text-2xl lg:text-[26px] font-bold text-gray-900 tracking-tight flex items-center gap-2.5">
-            <Database className="h-6 w-6 text-[#1B5E20]" /> Sankhya
-          </h1>
-          <p className="text-xs sm:text-[13px] text-gray-500 mt-0.5">
-            Integração com a API Sankhya — credenciais, conexão e sincronização
-            {atualizadoEm && (
-              <span className="text-xs"> · config atualizada {fmtDateTime(atualizadoEm)}</span>
+    <div className="space-y-4">
+      {/* Estado do conector — diz a verdade antes de qualquer clique */}
+      <div
+        className={cn(
+          'flex items-start gap-2.5 p-3 rounded-lg border',
+          meta?.conector_pronto
+            ? 'bg-emerald-50 border-emerald-200'
+            : 'bg-amber-50 border-amber-200',
+        )}
+      >
+        {meta?.conector_pronto ? (
+          <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+        ) : (
+          <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+        )}
+        <div className="text-[12px] leading-relaxed">
+          <div
+            className={cn(
+              'font-semibold',
+              meta?.conector_pronto ? 'text-emerald-800' : 'text-amber-900',
             )}
-          </p>
+          >
+            {meta?.conector_pronto ? 'Conector ativo' : 'Conector pendente de provisionamento'}
+          </div>
+          <div className={meta?.conector_pronto ? 'text-emerald-700' : 'text-amber-800'}>
+            {meta?.conector_pronto
+              ? 'Credenciais e rota de saída configuradas para esta empresa.'
+              : meta?.conector_motivo || 'Rota de saída não configurada para esta empresa.'}
+          </div>
+          <div className="text-[11px] text-gray-500 mt-1">
+            Registro no banco: <span className="font-mono">{meta?.chave_banco || '—'}</span>
+            {meta?.tem_credencial ? ' · credencial salva' : ' · nenhuma credencial salva'}
+            {meta?.atualizado_em ? ' · atualizado ' + fmtDateTime(meta.atualizado_em) : ''}
+          </div>
         </div>
-        <Button
-          onClick={testarConexaoAgora}
-          disabled={testando}
-          className="h-9 bg-[#1B5E20] hover:bg-[#0F3D13] text-white"
-        >
-          {testando ? (
-            <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
-          ) : (
-            <Plug className="h-4 w-4 mr-1.5" />
-          )}
-          Testar conexão
-        </Button>
       </div>
 
       {msg && (
@@ -271,7 +309,57 @@ export default function SankhyaPage() {
         </div>
       )}
 
-      {/* Resultado do teste */}
+      <div className="bg-white rounded-xl border border-[#E5E7EB] p-5 shadow-xs space-y-4">
+        <div className="flex items-start gap-2.5 p-3 rounded-lg bg-sky-50 border border-sky-200">
+          <Info className="h-4 w-4 text-sky-600 shrink-0 mt-0.5" />
+          <p className="text-[12px] text-sky-800 leading-relaxed">
+            As chamadas ao Sankhya saem por uma <strong>edge proxy</strong> (IPs autorizados no app
+            OAuth), porque o IP deste portal não está na allowlist. As credenciais abaixo
+            identificam a empresa no Sankhya —{' '}
+            <strong>não são as mesmas entre Extrafruti e Casafruti</strong>.
+          </p>
+        </div>
+
+        <div className="grid gap-3">
+          {campo('base_url', 'Base URL', { placeholder: 'https://api.sankhya.com.br' })}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {campo('client_id', 'Client ID (OAuth)')}
+            {campo('client_secret', 'Client Secret (OAuth)', { secret: true })}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {campo('appkey', 'App Key (legado)', { secret: true })}
+            {campo('token', 'Token (legado)', { secret: true })}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {campo('user', 'Usuário (legado)')}
+            {campo('password', 'Senha (legado)', { secret: true })}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
+          <Button variant="outline" onClick={testarConexao} disabled={testando} className="h-9">
+            {testando ? (
+              <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+            ) : (
+              <Plug className="h-4 w-4 mr-1.5" />
+            )}
+            Testar conexão
+          </Button>
+          <Button
+            onClick={salvar}
+            disabled={salvando}
+            className="h-9 bg-[#1B5E20] hover:bg-[#0F3D13] text-white"
+          >
+            {salvando ? (
+              <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+            ) : (
+              <Save className="h-4 w-4 mr-1.5" />
+            )}
+            Salvar credenciais
+          </Button>
+        </div>
+      </div>
+
       {teste && (
         <div
           className={cn(
@@ -292,100 +380,38 @@ export default function SankhyaPage() {
           </div>
         </div>
       )}
+    </div>
+  )
+}
 
-      <Tabs defaultValue="credenciais">
+export default function SankhyaPage() {
+  return (
+    <div className="space-y-5 pb-8">
+      <div className="pb-2 border-b border-gray-200/80">
+        <h1 className="text-2xl lg:text-[26px] font-bold text-gray-900 tracking-tight flex items-center gap-2.5">
+          <Database className="h-6 w-6 text-[#1B5E20]" /> Sankhya
+        </h1>
+        <p className="text-xs sm:text-[13px] text-gray-500 mt-0.5">
+          Uma aba por empresa — cada conector tem credenciais e banco próprios.
+        </p>
+      </div>
+
+      <Tabs defaultValue="extrafruti">
         <TabsList className="bg-gray-100">
-          <TabsTrigger value="credenciais" className="gap-1.5 text-xs">
-            <Plug className="h-3.5 w-3.5" /> Credenciais
-          </TabsTrigger>
-          <TabsTrigger value="sincronizacao" className="gap-1.5 text-xs">
-            <RefreshCw className="h-3.5 w-3.5" /> Sincronização
-          </TabsTrigger>
+          {EMPRESAS.map((emp) => (
+            <TabsTrigger key={emp.id} value={emp.id} className="gap-1.5 text-xs">
+              <Building2 className="h-3.5 w-3.5" /> {emp.nome}
+            </TabsTrigger>
+          ))}
         </TabsList>
 
-        {/* ===== ABA CREDENCIAIS ===== */}
-        <TabsContent value="credenciais">
-          <div className="bg-white rounded-xl border border-[#E5E7EB] p-5 shadow-xs space-y-4">
-            <div className="flex items-start gap-2.5 p-3 rounded-lg bg-sky-50 border border-sky-200">
-              <Info className="h-4 w-4 text-sky-600 shrink-0 mt-0.5" />
-              <p className="text-[12px] text-sky-800 leading-relaxed">
-                As chamadas do portal passam pela <strong>edge proxy do Foldbox</strong> (IPs
-                autorizados no app OAuth da Sankhya). Informe aqui as credenciais usadas por essa
-                proxy — OAuth 2.0 (client_id/secret) ou legado (token/appkey/user).
-              </p>
-            </div>
-
-            <div className="grid gap-3">
-              {campo('base_url', 'Base URL', { placeholder: 'https://api.sankhya.com.br' })}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {campo('client_id', 'Client ID (OAuth)')}
-                {campo('client_secret', 'Client Secret (OAuth)', { secret: true })}
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {campo('appkey', 'App Key (legado)', { secret: true })}
-                {campo('token', 'Token (legado)', { secret: true })}
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {campo('user', 'Usuário (legado)')}
-                {campo('password', 'Senha (legado)', { secret: true })}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
-              <Button
-                onClick={salvar}
-                disabled={salvando}
-                className="h-9 bg-[#1B5E20] hover:bg-[#0F3D13] text-white"
-              >
-                {salvando ? (
-                  <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
-                ) : (
-                  <Save className="h-4 w-4 mr-1.5" />
-                )}
-                Salvar credenciais
-              </Button>
-            </div>
-          </div>
-        </TabsContent>
-
-        {/* ===== ABA SINCRONIZAÇÃO ===== */}
-        <TabsContent value="sincronizacao">
-          <div className="bg-white rounded-xl border border-[#E5E7EB] p-5 shadow-xs space-y-4">
-            <p className="text-[12px] text-gray-600 leading-relaxed">
-              Consulta de sanidade na API Sankhya: carrega os últimos pedidos faturados
-              (CabecalhoNota) para validar credenciais, rede e permissões do usuário OAuth.
-            </p>
-            <Button
-              onClick={sincronizarPedidos}
-              disabled={syncando}
-              className="h-9 bg-[#1B5E20] hover:bg-[#0F3D13] text-white"
-            >
-              {syncando ? (
-                <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
-              ) : (
-                <RefreshCw className="h-4 w-4 mr-1.5" />
-              )}
-              Sincronizar agora
-            </Button>
-            {syncRes && (
-              <div
-                className={cn(
-                  'p-3 rounded-lg border text-[12px]',
-                  syncRes.ok
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                    : 'bg-red-50 border-red-200 text-red-800',
-                )}
-              >
-                <div className="font-semibold">{syncRes.msg}</div>
-                {syncRes.primeira && (
-                  <div className="text-[11px] mt-1">
-                    Primeiro registro: NUNOTA {syncRes.primeira}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </TabsContent>
+        {EMPRESAS.map((emp) => (
+          <TabsContent key={emp.id} value={emp.id} className="space-y-3">
+            <p className="text-[12px] text-gray-600 leading-relaxed">{emp.descricao}</p>
+            {/* key força remontar por aba: estado de uma não vaza para a outra */}
+            <AbaEmpresa key={emp.id} empresaId={emp.id} />
+          </TabsContent>
+        ))}
       </Tabs>
     </div>
   )

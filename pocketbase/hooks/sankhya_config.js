@@ -1,8 +1,40 @@
-// TAREFA B — config Sankhya (espelho do sankhya-service do Foldbox):
-// GET /backend/v1/integracoes/sankhya/config → status mascarado das credenciais
-// POST /backend/v1/integracoes/sankhya/config → salva credenciais (JSONB em
-// integracoes_config.integracao='sankhya'; segredos preservados se mascarados)
-// + auditoria. A conexão real segue via sankhya_proxy (edge Foldbox).
+// ============================================================================
+// CONFIG SANKHYA POR EMPRESA — TAREFA CASAFRUTI (26/11/2026)
+//
+// Pedido do dono:
+//   1) aba para a integração Sankhya CASAFRUTI e aba para EXTRAFRUTI (a atual);
+//   2) espelhar a estrutura da Extrafruti para CONFIGURAR a Casafruti;
+//   3) conector Sankhya Casafruti SEPARADO — outro banco, não o da Extrafruti.
+//
+// COMO A SEPARAÇÃO É FEITA
+//   - `integracoes_config.integracao` passa a aceitar dois valores:
+//       'sankhya'            → EXTRAFRUTI (o conector que já existia)
+//       'sankhya_casafruti'  → CASAFRUTI  (novo)
+//   - Toda rota aceita `?empresa=extrafruti|casafruti` (padrão: extrafruti, para
+//     não quebrar nada do que já existe).
+//   - As credenciais ficam em registros distintos: trocar a Casafruti NUNCA
+//     altera a Extrafruti e vice-versa.
+//
+// O QUE AINDA DEPENDE DE FORA DESTE APP (declarado, não escondido)
+//   O PGE não fala com o Sankhya direto: as chamadas saem por uma edge proxy
+//   (IPs autorizados no app OAuth), porque o IP do pod Skip não está na
+//   allowlist — 401 invalid_client já medido. Para a Casafruti funcionar de
+//   ponta a ponta é preciso uma SEGUNDA edge/credencial do lado de lá. Enquanto
+//   ela não existir, a rota responde com `conector_pronto: false` e o motivo,
+//   em vez de fingir que conectou.
+// ============================================================================
+
+// Chave no banco para cada empresa. Extrafruti mantém 'sankhya' para
+// compatibilidade com tudo que já lê esse registro.
+const chaveEmpresa = function (empresa) {
+  const e = String(empresa || 'extrafruti').toLowerCase()
+  if (e === 'casafruti' || e === 'casa') return 'sankhya_casafruti'
+  return 'sankhya'
+}
+const nomeEmpresa = function (empresa) {
+  const e = String(empresa || 'extrafruti').toLowerCase()
+  return e === 'casafruti' || e === 'casa' ? 'Casafruti' : 'Extrafruti'
+}
 
 routerAdd(
   'GET',
@@ -10,9 +42,13 @@ routerAdd(
   (e) => {
     const auth = e.auth
     if (!auth) return e.unauthorizedError('Autenticação obrigatória.')
+    const q = e.requestInfo().query || {}
+    const empresa = q.empresa || 'extrafruti'
+    const chave = chaveEmpresa(empresa)
+
     let cfg = null
     try {
-      cfg = $app.findFirstRecordByFilter('integracoes_config', "integracao = 'sankhya'")
+      cfg = $app.findFirstRecordByFilter('integracoes_config', "integracao = '" + chave + "'")
     } catch (_) {}
     const c = cfg ? cfg.get('config') || {} : {}
     const mask = function (v, keep) {
@@ -23,8 +59,32 @@ routerAdd(
     const tem = function (v) {
       return !!v && !String(v).startsWith('••••')
     }
+
+    // O conector é considerado PRONTO quando existe credencial salva E existe
+    // edge configurada para aquela empresa. A Extrafruti usa as variáveis
+    // históricas; a Casafruti exige as próprias.
+    const ehCasa = chave === 'sankhya_casafruti'
+    let edgeOk = false
+    let edgeMotivo = ''
+    try {
+      const url = ehCasa
+        ? $secrets.get('PGE_EDGE_URL_CASAFRUTI') || ''
+        : $secrets.get('PGE_EDGE_URL') || ''
+      const seg = ehCasa
+        ? $secrets.get('PGE_PROXY_SECRET_CASAFRUTI') || ''
+        : $secrets.get('PGE_PROXY_SECRET') || ''
+      edgeOk = !!url && !!seg
+      if (!edgeOk) {
+        edgeMotivo = ehCasa
+          ? 'Falta a edge proxy da Casafruti (PGE_EDGE_URL_CASAFRUTI / PGE_PROXY_SECRET_CASAFRUTI). O pod do Skip não tem IP autorizado no OAuth Sankhya, então a conexão precisa sair por uma edge.'
+          : 'Falta a edge proxy da Extrafruti (PGE_EDGE_URL / PGE_PROXY_SECRET).'
+      }
+    } catch (_) {}
+
     return e.json(200, {
       success: true,
+      empresa: nomeEmpresa(empresa),
+      chave_banco: chave,
       config: {
         base_url: c.base_url || 'https://api.sankhya.com.br',
         client_id: tem(c.client_id) ? mask(c.client_id, 6) : '',
@@ -40,6 +100,9 @@ routerAdd(
       has_token: tem(c.token),
       has_user: !!c.user,
       has_password: tem(c.password),
+      tem_credencial: tem(c.client_id) || tem(c.token) || !!c.user,
+      conector_pronto: edgeOk,
+      conector_motivo: edgeOk ? '' : edgeMotivo,
       atualizado_em: cfg ? cfg.getDateTime('updated').string() : null,
       atualizado_por: c.atualizado_por || '',
     })
@@ -61,10 +124,14 @@ routerAdd(
     if (!isAdmin && !e.hasSuperuserAuth()) {
       throw new ForbiddenError('Acesso restrito a administradores.')
     }
+    const q = e.requestInfo().query || {}
     const body = e.requestInfo().body || {}
+    const empresa = q.empresa || body.empresa || 'extrafruti'
+    const chave = chaveEmpresa(empresa)
+
     let cfg = null
     try {
-      cfg = $app.findFirstRecordByFilter('integracoes_config', "integracao = 'sankhya'")
+      cfg = $app.findFirstRecordByFilter('integracoes_config', "integracao = '" + chave + "'")
     } catch (_) {}
     const atual = cfg ? cfg.get('config') || {} : {}
     const manter = function (novo, antigo) {
@@ -79,6 +146,7 @@ routerAdd(
       token: manter(body.token, atual.token),
       user: String(body.user || '').trim() || atual.user || '',
       password: manter(body.password, atual.password),
+      empresa: nomeEmpresa(empresa),
       atualizado_por: auth.getString('email'),
     }
     if (cfg) {
@@ -88,28 +156,28 @@ routerAdd(
     } else {
       const col = $app.findCollectionByNameOrId('integracoes_config')
       const r = new Record(col)
-      r.set('integracao', 'sankhya')
+      r.set('integracao', chave)
       r.set('config', config)
       r.set('atualizado_por', auth.getString('email'))
       $app.save(r)
     }
-    // auditoria
     try {
       const aid = $security.randomString(15)
       $app
         .db()
         .newQuery(
-          "INSERT INTO auditoria (id, usuario_id, usuario_email, acao, modulo, detalhe, created, updated) VALUES ({:id}, {:uid}, {:uemail}, 'sankhya_config_salvar', 'integracoes', 'Credenciais Sankhya salvas', {:now}, {:now})",
+          "INSERT INTO auditoria (id, usuario_id, usuario_email, acao, modulo, detalhe, created, updated) VALUES ({:id}, {:uid}, {:uemail}, 'sankhya_config_salvar', 'integracoes', {:det}, {:now}, {:now})",
         )
         .bind({
           id: aid,
           uid: auth.id,
           uemail: auth.getString('email'),
+          det: 'Credenciais Sankhya salvas — ' + nomeEmpresa(empresa),
           now: new DateTime().string(),
         })
         .execute()
     } catch (_) {}
-    return e.json(200, { success: true })
+    return e.json(200, { success: true, empresa: nomeEmpresa(empresa), chave_banco: chave })
   },
   $apis.requireAuth(),
 )

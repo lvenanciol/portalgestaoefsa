@@ -27,12 +27,31 @@ routerAdd(
     if (!op) return e.badRequestError('op é obrigatório')
     const payload = body.payload || {}
 
-    const edgeUrl = $secrets.get('PGE_EDGE_URL') || ''
-    const edgeSecret = $secrets.get('PGE_PROXY_SECRET') || ''
+    // ------------------------------------------------------------------
+    // CONECTOR POR EMPRESA — 26/11/2026
+    // Extrafruti usa as variáveis históricas; Casafruti exige as próprias,
+    // porque é OUTRO banco Sankhya e a credencial de uma não abre a outra.
+    // Sem a edge da Casafruti a rota responde 502 com o motivo, em vez de
+    // cair silenciosamente no banco da Extrafruti (o que misturaria dados).
+    // ------------------------------------------------------------------
+    const qp = e.requestInfo().query || {}
+    const empresa = String(body.empresa || qp.empresa || 'extrafruti').toLowerCase()
+    const ehCasa = empresa === 'casafruti' || empresa === 'casa'
+
+    const edgeUrl = ehCasa
+      ? $secrets.get('PGE_EDGE_URL_CASAFRUTI') || ''
+      : $secrets.get('PGE_EDGE_URL') || ''
+    const edgeSecret = ehCasa
+      ? $secrets.get('PGE_PROXY_SECRET_CASAFRUTI') || ''
+      : $secrets.get('PGE_PROXY_SECRET') || ''
     if (!edgeUrl || !edgeSecret) {
       return e.json(502, {
         ok: false,
-        erro: 'Proxy não configurado (PGE_EDGE_URL/PGE_PROXY_SECRET).',
+        empresa: ehCasa ? 'Casafruti' : 'Extrafruti',
+        conector_pronto: false,
+        erro: ehCasa
+          ? 'Conector Sankhya Casafruti ainda não configurado. O PGE não acessa o Sankhya direto (o IP do pod não está na allowlist do OAuth) — é preciso uma edge proxy da Casafruti e as variáveis PGE_EDGE_URL_CASAFRUTI e PGE_PROXY_SECRET_CASAFRUTI.'
+          : 'Proxy não configurado (PGE_EDGE_URL/PGE_PROXY_SECRET).',
       })
     }
 
@@ -78,6 +97,7 @@ routerAdd(
     const d = resposta.data || {}
     return e.json(200, {
       ok: resposta.status === 200 && d.ok !== false,
+      empresa: ehCasa ? 'Casafruti' : 'Extrafruti',
       via: d.via || null,
       status: resposta.status,
       data: d.data !== undefined ? d.data : d,
