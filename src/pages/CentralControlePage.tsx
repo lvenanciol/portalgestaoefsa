@@ -61,7 +61,12 @@ interface MenuRec {
   central?: boolean
 }
 
-const ICONES: Record<string, React.ComponentType<{ className?: string }>> = {
+type IconeLucide = React.ComponentType<{
+  className?: string
+  style?: React.CSSProperties
+}>
+
+const ICONES: Record<string, IconeLucide> = {
   dashboard: LayoutDashboard,
   briefcase: Briefcase,
   'bar-chart': BarChart3,

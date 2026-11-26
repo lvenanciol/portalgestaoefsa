@@ -59,7 +59,14 @@ interface MenuRec {
   ativo?: boolean
 }
 
-const ICONES: Record<string, React.ComponentType<{ className?: string }>> = {
+// O ícone recebe `className` E `style` (a cor do ícone vem por style).
+// Tipar só com className fazia o TS recusar a chamada (TS2769).
+type IconeLucide = React.ComponentType<{
+  className?: string
+  style?: React.CSSProperties
+}>
+
+const ICONES: Record<string, IconeLucide> = {
   dashboard: LayoutDashboard,
   briefcase: Briefcase,
   'bar-chart': BarChart3,
