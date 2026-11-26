@@ -121,23 +121,23 @@ export default function InicioPage() {
 
   const secoes = useMemo(() => {
     if (!menus) return []
-    const porSecao = new Map<string, MenuRec[]>()
+    const porSecao: Record<string, MenuRec[]> = {}
     for (const m of menus) {
       if (!m.ativo || !m.rota) continue
       // permissão: só entra o que o grupo pode abrir
       if (!menuVisivel(permissoes, m.rota)) continue
       const sec = (m.secao || 'OUTROS').toUpperCase()
-      if (!porSecao.has(sec)) porSecao.set(sec, [])
-      porSecao.get(sec)!.push(m)
+      if (!porSecao[sec]) porSecao[sec] = []
+      porSecao[sec].push(m)
     }
-    const ordenadas = [...porSecao.keys()].sort((a, b) => {
+    const ordenadas = Object.keys(porSecao).sort((a, b) => {
       const ia = ORDEM_SECOES.indexOf(a)
       const ib = ORDEM_SECOES.indexOf(b)
       return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib)
     })
     return ordenadas.map((s) => ({
       titulo: s,
-      telas: porSecao.get(s)!.sort((a, b) => (a.ordem || 99) - (b.ordem || 99)),
+      telas: porSecao[s].sort((a, b) => (a.ordem || 99) - (b.ordem || 99)),
     }))
   }, [menus, permissoes])
 
