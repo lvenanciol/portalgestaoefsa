@@ -76,6 +76,27 @@ export function EmpresaLogosProvider({ children }: { children: React.ReactNode }
         return pb.files.getURL(logoRec, val)
       }
 
+      // ==================================================================
+      // ÍCONE POR EMPRESA (26/11/2026 — item 2a do dono)
+      //
+      // "O item do cabeçalho 'empresa' quando empresa = foldbox deve exibir
+      //  ícone/emblema (ao invés da logomarca) + nome da empresa".
+      //
+      // A regra anterior era "logomarca sempre que existir". Para a FoldBox
+      // isso está errado: a logomarca é uma arte horizontal com o nome escrito,
+      // que num ícone de 14px vira um borrão ilegível. O emblema é o símbolo
+      // quadrado, feito para esse tamanho.
+      //
+      // Aqui a FoldBox passa a preferir EMBLEMA. As demais empresas continuam
+      // exatamente como estavam (logomarca primeiro), para não mexer no que já
+      // estava aprovado.
+      // ==================================================================
+      const ehFoldbox = n.indexOf('foldbox') >= 0 || n.indexOf('fold box') >= 0
+      if (ehFoldbox) {
+        const urlEmbFb = getUrl('emblema')
+        if (urlEmbFb) return urlEmbFb
+      }
+
       // Preferência: LOGOMARCA (arte completa) antes do emblema — emblemas gerados
       // no modo "Preencher Espaço" (cover) saíam cortados (bug Extrafruti).
       const urlLogo = getUrl('logo')

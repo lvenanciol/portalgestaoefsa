@@ -976,14 +976,44 @@ export function TarefaDetalheModal({
   //     inseriam.
   // Agora: procura o ÚLTIMO @ do texto, substitui o trecho depois dele pelo
   // nome e reposiciona o cursor no fim.
-  const inserirMencaoParceiro = (p: any) => {
+  // ==========================================================================
+  // ITEM 2b (26/11/2026) — CAUSA RAIZ: DUAS FONTES DE TEXTO.
+  //
+  // O textarea é controlado por `textoChat`, que lê `chatTexto || novoChat`.
+  // A inserção escrevia SÓ em `chatTexto`. Quando o modal recebe o texto por
+  // `novoChat` (e `chatTexto` é ''), `setChatTexto(novo)` tinha efeito zero —
+  // e como `novoChat` continuava preenchido, a expressão `chatTexto || novoChat`
+  // devolvia o `novoChat` ANTIGO. Resultado: o contato era "selecionado" na
+  // lista, a lista fechava e NADA aparecia na mensagem, sem erro nenhum.
+  //
+  // Correção: usar o MESMO setter e a MESMA fonte que o textarea usa
+  // (`setTextoChat` + `textoChat`), que já respeitam prop, callback e estado
+  // interno na ordem certa.
+  // ==========================================================================
+  // ATENÇÃO À ORDEM (TDZ): `textoChat` e `setTextoChat` são declarados mais
+  // abaixo neste componente. Uma arrow function declarada AQUI capturaria
+  // variáveis ainda no "temporal dead zone" e estouraria ao clicar. Por isso
+  // a inserção usa `function` (hoisted) e lê as fontes de dentro do corpo,
+  // no momento do clique — quando tudo já está inicializado.
+  function inserirMencaoParceiro(p: any) {
     if (!p || !p.nome) return
-    const atual = String(chatTexto || '')
+    // Mesma fonte do textarea: `chatTexto || novoChat`. Se `chatTexto` estiver
+    // vazio e `novoChat` preenchido, a leitura correta vem de `novoChat`.
+    const atual = String(chatTexto || novoChat || '')
     const pos = atual.lastIndexOf('@')
     const novo = pos >= 0 ? atual.slice(0, pos) + '@' + p.nome + ' ' : atual + '@' + p.nome + ' '
-    if (setChatTexto) setChatTexto(novo)
+    // Grava nas DUAS fontes: é isso que o textarea controlado enxerga, e o
+    // valor não fica ambíguo se o pai trocar de fonte depois.
+    try {
+      if (aoDigitarChat) aoDigitarChat(novo)
+      if (setChatTexto) setChatTexto(novo)
+      if (setNovoChat) setNovoChat(novo)
+    } catch (_e) {
+      /* alguma prop ausente: as demais já receberam */
+    }
     setMenuMencaoAberto(false)
     setFiltroMencao('')
+    setIndiceMencao(0)
     try {
       const el = document.getElementById('campo-mensagem-tarefa') as HTMLTextAreaElement | null
       if (el) {
