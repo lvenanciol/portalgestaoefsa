@@ -108,7 +108,7 @@ export default function InicioPage() {
     let vivo = true
     ;(async () => {
       try {
-        const r = await pb.collection('menus').getFullList({ sort: 'secao,ordem' })
+        const r = await pb.collection('menus').getFullList()
         if (vivo) setMenus(r as unknown as MenuRec[])
       } catch (e) {
         if (vivo) setErro('Não foi possível carregar as telas.')
