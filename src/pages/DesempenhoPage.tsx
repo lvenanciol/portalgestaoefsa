@@ -4346,7 +4346,7 @@ export default function DesempenhoPage({
                                     >
                                       {abL ? '−' : '+'}
                                     </span>
-                                    <span className="text-[11px]" style={{ color: T.text }}>
+                                    <span className="text-[11px] flex-1" style={{ color: T.text }}>
                                       {l.loja}
                                     </span>
                                   </button>
@@ -4366,19 +4366,101 @@ export default function DesempenhoPage({
                                       campos continuam válidos — não há salto
                                       de valor entre recolhido e aberto.
                                       ========================================== */}
-                                  <div
-                                    className="ml-5 flex items-center gap-2 px-1 pb-1 text-[10px] tabular-nums"
-                                    style={{ borderBottom: `1px dotted ${T.border}` }}
+                                  {/* ==========================================
+                                      ITEM 7d DO DONO — 26/11/2026 (2ª rodada)
+                                      "alinhados com o cabeçalho".
+
+                                      O resumo da loja era um `flex` com larguras
+                                      soltas (w-16, w-14) que NÃO coincidiam com
+                                      as colunas do cabeçalho — no print, os
+                                      valores apareciam deslocados. Agora é uma
+                                      TABELA com as MESMAS larguras percentuais
+                                      do thead (36/10/11/12/10/11/8/...) e
+                                      `tableLayout: fixed`, então cada número cai
+                                      debaixo da sua coluna.
+                                      ========================================== */}
+                                  <table
+                                    className="ml-3 my-0.5 w-[calc(100%-0.75rem)] text-[10px] tabular-nums"
+                                    style={{ tableLayout: 'fixed', borderBottom: `1px dotted ${T.border}` }}
                                   >
-                                    {/* ==========================================
-                                        ITEM 7d DO DONO — 26/11/2026: no nível
-                                        LOJA a ordem é
-                                          quebra qtd · qtd itens · Valor Quebra ·
-                                          Quebra % · Quebra % a.a · % Limite · Var p.p
-                                        A célula de Quebra QTD vinha DEPOIS do
-                                        valor e com largura própria; agora ela
-                                        abre a linha, seguida de qtd itens.
-                                        ========================================== */}
+                                    <tbody>
+                                      <tr>
+                                        {/* Quebra QTD */}
+                                        <td
+                                          className="px-1 py-0.5 text-right"
+                                          style={{ width: '10%', color: T.text }}
+                                          title="Quebra QTD — soma da quantidade de quebra dos itens da loja"
+                                        >
+                                          {l.qtd_quebra === null || l.qtd_quebra === undefined
+                                            ? '—'
+                                            : n(l.qtd_quebra)}
+                                        </td>
+                                        {/* Qtd Itens */}
+                                        <td
+                                          className="px-1 py-0.5 text-right"
+                                          style={{ width: '11%', color: T.muted }}
+                                          title="Qtd Itens — produtos com movimento na loja"
+                                        >
+                                          {l.itens === null || l.itens === undefined
+                                            ? '—'
+                                            : n(l.itens)}
+                                        </td>
+                                        {/* Valor Quebra */}
+                                        <td
+                                          className="px-1 py-0.5 text-right"
+                                          style={{ width: '12%', color: T.text }}
+                                          title="Valor Quebra = Qtd Quebra × Custo Unit"
+                                        >
+                                          {brl(l.vlr_quebra ?? l.quebra_valor)}
+                                        </td>
+                                        {/* Quebra % */}
+                                        <td
+                                          className="px-1 py-0.5 text-right font-semibold"
+                                          style={{ width: '10%', color: T.neg }}
+                                          title="% Quebra = Valor Quebra ÷ Venda"
+                                        >
+                                          {pct(l.perc_quebra_venda ?? l.quebra)}
+                                        </td>
+                                        {/* Quebra % a.a */}
+                                        <td
+                                          className="px-1 py-0.5 text-right"
+                                          style={{ width: '11%', color: T.muted }}
+                                          title="% Quebra do mesmo mês do ano anterior"
+                                        >
+                                          {pct(l.quebra_aa)}
+                                        </td>
+                                        {/* % Limite */}
+                                        <td
+                                          className="px-1 py-0.5 text-right"
+                                          style={{ width: '8%', color: T.muted }}
+                                          title="% Limite de quebra (meta da loja)"
+                                        >
+                                          {pct(l.limite_quebra)}
+                                        </td>
+                                        {/* Var p.p — + 2 colunas vazias de
+                                            preenchimento para fechar a grade */}
+                                        <td
+                                          className="px-1 py-0.5 text-right font-semibold"
+                                          style={{
+                                            width: '10%',
+                                            color: (l.quebra_var_aa || 0) > 0 ? T.neg : T.pos,
+                                          }}
+                                          title="Variação em pontos percentuais"
+                                        >
+                                          {l.quebra_var_aa === null || l.quebra_var_aa === undefined
+                                            ? '—'
+                                            : (l.quebra_var_aa > 0 ? '+' : '') + pct(l.quebra_var_aa)}
+                                        </td>
+                                        <td colSpan={2} />
+                                      </tr>
+                                    </tbody>
+                                  </table>
+                                  {/* Linha da loja: resumo em GRADE alinhada ao
+                                      cabeçalho (item 7d). O bloco flex antigo foi
+                                      removido — ele usava larguras soltas (w-14/w-16)
+                                      que não coincidiam com as colunas do thead. */}
+                                  {false && (
+                                  <div>
                                     <span
                                       className="w-16 text-right shrink-0"
                                       style={{ color: T.muted }}
@@ -4933,14 +5015,36 @@ export default function DesempenhoPage({
                 onChange={(v: any) => setCampo('mes', Number(v))}
                 options={MESES.map((m, i) => ({ v: String(i + 1), l: m.slice(0, 3) }))}
               />
-              <Sel
-                label="Rede"
-                largura={130}
-                value={f.aba === 'varejo' ? f.rede : ''}
-                onChange={(v: any) => setCampo('rede', v)}
-                options={f.aba === 'varejo' ? REDES : [{ v: '', l: '—' }]}
-                disabled={f.aba !== 'varejo'}
-              />
+              {/* ======================================================
+                  TAREFA CASAFRUTI (26/11/2026) — item 1:
+                  "Remover filtro, agrupamentos e citações a canal, rede,
+                  supervisor e bandeira" na tela Gestão Casafruti.
+
+                  O Sankhya da Casafruti não tem essa hierarquia (é outra
+                  base), então esses filtros não teriam de onde puxar opções
+                  — apareceriam vazios e confundiriam. Na tela da Casafruti
+                  eles simplesmente NÃO existem.
+                  ====================================================== */}
+              {!empresaFixa && (
+                <>
+                  <Sel
+                    label="Rede"
+                    largura={130}
+                    value={f.aba === 'varejo' ? f.rede : ''}
+                    onChange={(v: any) => setCampo('rede', v)}
+                    options={f.aba === 'varejo' ? REDES : [{ v: '', l: '—' }]}
+                    disabled={f.aba !== 'varejo'}
+                  />
+                  <Sel
+                    label="Bandeira"
+                    largura={150}
+                    value={f.tipoGrupo}
+                    onChange={(v: any) => setCampo('tipoGrupo', v)}
+                    options={carteiraBandeira}
+                    disabled={f.aba !== 'varejo'}
+                  />
+                </>
+              )}
               <Sel
                 label="Tipo Loja"
                 largura={130}
@@ -4951,14 +5055,6 @@ export default function DesempenhoPage({
                   { v: 'nova', l: 'NSS' },
                   { v: 'existente', l: 'SSS' },
                 ]}
-              />
-              <Sel
-                label="Bandeira"
-                largura={150}
-                value={f.tipoGrupo}
-                onChange={(v: any) => setCampo('tipoGrupo', v)}
-                options={carteiraBandeira}
-                disabled={f.aba !== 'varejo'}
               />
               <Sel
                 label="Tipo Venda"
@@ -4981,19 +5077,21 @@ export default function DesempenhoPage({
                   ...(dados.lojas || []).map((l) => ({ v: String(l.codparc), l: l.loja })),
                 ]}
               />
-              <Sel
-                label="Supervisor"
-                largura={182}
-                value={f.supervisor}
-                onChange={(v: any) => setCampo('supervisor', v)}
-                options={[
-                  { v: '', l: 'Todos' },
-                  ...(dados.supervisores || []).map((s) => ({
-                    v: String(s.codparc),
-                    l: s.qtd ? `${s.nome} (${s.qtd})` : s.nome,
-                  })),
-                ]}
-              />
+              {!empresaFixa && (
+                <Sel
+                  label="Supervisor"
+                  largura={182}
+                  value={f.supervisor}
+                  onChange={(v: any) => setCampo('supervisor', v)}
+                  options={[
+                    { v: '', l: 'Todos' },
+                    ...(dados.supervisores || []).map((s) => ({
+                      v: String(s.codparc),
+                      l: s.qtd ? `${s.nome} (${s.qtd})` : s.nome,
+                    })),
+                  ]}
+                />
+              )}
             </div>
           </>
         )}
