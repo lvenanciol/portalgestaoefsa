@@ -223,6 +223,10 @@ export const MENU_MODULOS: Record<string, string> = {
   '/': 'dashboard-executivo',
   '/financeiro': 'financeiro-contabil',
   '/desempenho': 'desempenho-unidade',
+  // 26/11/2026 — GESTÃO CASAFRUTI. Usa o mesmo módulo de permissão da tela
+  // Desempenho: é a mesma informação, só de outra empresa. Sem esta linha o
+  // guard fail-closed bloquearia a tela para todo grupo não-Admin.
+  '/gestao-casafruti': 'desempenho-unidade',
   '/indicadores': 'indicadores',
   '/documentos': 'documentos-importacoes',
   '/tarefas': 'tarefas-agenda',

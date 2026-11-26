@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import InicioPage from './pages/InicioPage'
 import CentralControlePage from './pages/CentralControlePage'
+import GestaoCasafrutiPage from './pages/GestaoCasafrutiPage'
 import { Toaster } from '@/components/ui/toaster'
 import { Toaster as Sonner } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -217,6 +218,16 @@ const AppRoutes = () => {
           element={
             <RotaProtegida>
               <DesempenhoPage />
+            </RotaProtegida>
+          }
+        />
+        {/* GESTÃO CASAFRUTI — mesma tela, lendo o Sankhya da Casafruti.
+            Rota própria para o menu poder apontar para ela. */}
+        <Route
+          path="/gestao-casafruti"
+          element={
+            <RotaProtegida>
+              <GestaoCasafrutiPage />
             </RotaProtegida>
           }
         />

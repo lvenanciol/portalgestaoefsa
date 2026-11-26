@@ -326,6 +326,21 @@ export function SidebarContent({ onItemClick }: { onItemClick?: () => void }) {
     // do estático que o banco não cobre — assim uma tela nova no código nunca
     // fica invisível só porque alguém esqueceu de criar a linha em `menus`.
     // ------------------------------------------------------------------
+    // ==================================================================
+    // BUG CORRIGIDO 26/11/2026 — SEÇÃO NOVA NÃO APARECIA
+    //
+    // "As alterações/edições realizadas na árvore de menus não estão sendo
+    //  aplicadas na sidebar à direita da tela" (dono).
+    //
+    // CAUSA: `ordemSecoes` era uma lista FIXA de 7 nomes. O laço percorria
+    // SOMENTE essas seções — então uma seção criada na Árvore de Menus (ex.:
+    // "GESTÃO CASAFRUTI") nunca entrava na sidebar, por mais que estivesse
+    // gravada no banco. O que não estava na lista era simplesmente ignorado.
+    //
+    // CORREÇÃO: depois de montar as seções conhecidas na ordem oficial,
+    // acrescento as seções que existem no BANCO e não estão na lista. Assim
+    // a árvore volta a mandar no menu, como o dono espera.
+    // ==================================================================
     const out: NavSection[] = []
     for (const sec of ordemSecoes) {
       const doBanco = (menusDb || [])
@@ -357,6 +372,33 @@ export function SidebarContent({ onItemClick }: { onItemClick?: () => void }) {
       const faltantes = estatica.filter((i) => !rotasBanco.has(i.rota))
       out.push({ title: sec, items: [...doBanco, ...faltantes] })
     }
+
+    // ------------------------------------------------------------------
+    // SEÇÕES CRIADAS NA ÁRVORE DE MENUS (26/11/2026)
+    // Tudo que existe no banco e não está em `ordemSecoes` entra no fim,
+    // na ordem em que a própria árvore define. Sem isso, criar/renomear
+    // seção no CRUD não mudava nada na sidebar.
+    // ------------------------------------------------------------------
+    const jaIncluidas = new Set(out.map((s) => s.title))
+    const outras: string[] = []
+    for (const m of menusDb || []) {
+      const sec = String(m.secao || '').trim()
+      if (!sec || jaIncluidas.has(sec) || outras.indexOf(sec) >= 0) continue
+      outras.push(sec)
+    }
+    for (const sec of outras) {
+      const itens = (menusDb || [])
+        .filter((m) => m.secao === sec && m.ativo)
+        .sort((a, b) => (a.ordem || 99) - (b.ordem || 99))
+        .map((m) => ({
+          label: ROTULOS_POR_ROTA[m.rota || ''] || m.titulo,
+          rota: m.rota || '',
+          icon: ICONES[m.icone] || FolderKanban,
+        }))
+        .filter((i) => i.rota)
+      if (itens.length) out.push({ title: sec, items: itens })
+    }
+
     return out.length ? out : navSections
   })()
 

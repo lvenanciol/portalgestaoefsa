@@ -42,6 +42,8 @@ import {
   Receipt,
   Ticket,
   Store,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { Button } from '@/components/ui/button'
@@ -453,8 +455,24 @@ type CardId = (typeof CARDS)[number]
 type Bloco = 'cards' | 'grade' | 'grafico'
 
 // ============================================================================
-export default function DesempenhoPage() {
+// ============================================================================
+// EMPRESA DOS DADOS — TAREFA CASAFRUTI (26/11/2026)
+//
+// A tela "Gestão Casafruti" é a MESMA "Desempenho por Unidade", só que lendo o
+// Sankhya da Casafruti. Em vez de duplicar 5.000 linhas de código (que
+// divergiriam na primeira correção), a página recebe a empresa por prop e
+// propaga para todas as rotas do backend, que repassam ao proxy.
+// Sem prop, o comportamento é idêntico ao de antes (Extrafruti).
+// ============================================================================
+export default function DesempenhoPage({
+  empresaFixa,
+}: {
+  empresaFixa?: 'extrafruti' | 'casafruti'
+} = {}) {
   const { pode } = useBotoes()
+  // usado em toda chamada ao backend: '&empresa=casafruti' quando for a tela
+  // da Casafruti, string vazia na tela padrão (Extrafruti).
+  const sufEmpresa = empresaFixa ? '&empresa=' + empresaFixa : ''
   const { user } = useAuth() as { user?: { id?: string } }
   const uid = String((user as any)?.id || 'anon')
   const prefs = useMemo(() => lerPrefs(uid), [uid])
@@ -542,6 +560,8 @@ export default function DesempenhoPage() {
   const [drawerAberto, setDrawerAberto] = useState(false)
   const bellRef = useRef<HTMLDivElement | null>(null)
   const [drillQuebra, setDrillQuebra] = useState(false)
+  // ITEM 7e (26/11/2026): tela cheia no modal de Composição da Quebra
+  const [quebraTelaCheia, setQuebraTelaCheia] = useState(false)
   // item 7: perda declarada dos canais atacado/distribuição (sem inventário)
   const [perdaCanais, setPerdaCanais] = useState<any[]>([])
   // 23/11/2026 — % de quebra oficial do período (referência do card)
@@ -595,6 +615,7 @@ export default function DesempenhoPage() {
         f.ano +
         '&mes=' +
         f.mes +
+        sufEmpresa +
         // quando o modal é o de Qtde/Kg, drillCanais é null e a URL saía com
         // `metrica=null`, devolvendo canais vazios (tabela só com cabeçalho).
         '&metrica=' +
@@ -628,7 +649,7 @@ export default function DesempenhoPage() {
     setErroComposicao('')
     try {
       const r: any = await pb.send(
-        '/backend/v1/varejo/quebra?ano=' + f.ano + '&mes=' + f.mes + '&loja=' + chave,
+        '/backend/v1/varejo/quebra?ano=' + f.ano + '&mes=' + f.mes + '&loja=' + chave + sufEmpresa,
         { method: 'GET' },
       )
       const itens =
@@ -748,7 +769,7 @@ export default function DesempenhoPage() {
         const idTimeout = setTimeout(() => ctl.abort(), 150000)
         let r: Resposta
         try {
-          r = (await pb.send('/backend/v1/varejo/desempenho?' + qs(forcar), {
+          r = (await pb.send('/backend/v1/varejo/desempenho?' + qs(forcar) + sufEmpresa, {
             method: 'GET',
             signal: ctl.signal,
           })) as Resposta
@@ -769,6 +790,7 @@ export default function DesempenhoPage() {
           if (f.tipoLoja) qsQ.set('tipoloja', f.tipoLoja)
           if (f.loja) qsQ.set('loja', String(f.loja))
           if (f.supervisor) qsQ.set('supervisor', String(f.supervisor))
+          if (empresaFixa) qsQ.set('empresa', empresaFixa)
           const qb = (await pb.send('/backend/v1/varejo/quebra?' + qsQ.toString(), {
             method: 'GET',
           })) as { ok: boolean; lojas: any[]; perda_canais?: any[] }
@@ -3522,9 +3544,16 @@ export default function DesempenhoPage() {
       className="fixed inset-0 z-[60] bg-black/40 flex items-center justify-center p-4"
       onClick={() => setDrillQuebra(false)}
     >
+      {/* ITEM 7e DO DONO (26/11/2026): "+30% de largura e maximizar".
+          Antes: max-w-4xl (896px). +30% = 1164px → uso max-w-[1164px].
+          O botão de maximizar troca para a tela inteira (inset-0, sem
+          arredondamento), e volta pelo mesmo botão ou pelo X. */}
       <div
-        className="bg-white w-full max-w-4xl max-h-[85vh] flex flex-col shadow-2xl"
-        style={{ borderRadius: 8 }}
+        className={cn(
+          'bg-white w-full max-h-[85vh] flex flex-col shadow-2xl',
+          quebraTelaCheia ? 'max-w-none h-screen max-h-screen rounded-none' : 'max-w-[1164px]',
+        )}
+        style={{ borderRadius: quebraTelaCheia ? 0 : 8 }}
         onClick={(e) => e.stopPropagation()}
       >
         <div
@@ -3539,14 +3568,35 @@ export default function DesempenhoPage() {
               {nomeCanal} · {MESES[f.mes - 1]}/{f.ano} · Rede → Bandeira → Loja → Produto
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setDrillQuebra(false)}
-            className="p-1"
-            style={{ color: T.muted }}
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-1">
+            {/* ITEM 7e: maximizar / restaurar */}
+            <button
+              type="button"
+              onClick={() => setQuebraTelaCheia((v) => !v)}
+              className="p-1"
+              style={{ color: T.muted }}
+              title={quebraTelaCheia ? 'Restaurar tamanho' : 'Maximizar (tela cheia)'}
+              aria-label={quebraTelaCheia ? 'Restaurar tamanho' : 'Maximizar'}
+            >
+              {quebraTelaCheia ? (
+                <Minimize2 className="h-4 w-4" />
+              ) : (
+                <Maximize2 className="h-4 w-4" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDrillQuebra(false)
+                setQuebraTelaCheia(false)
+              }}
+              className="p-1"
+              style={{ color: T.muted }}
+              title="Fechar"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
         <div className="flex-1 overflow-auto p-3">
           {/* ==========================================================
@@ -4322,13 +4372,30 @@ export default function DesempenhoPage() {
                                     className="ml-5 flex items-center gap-2 px-1 pb-1 text-[10px] tabular-nums"
                                     style={{ borderBottom: `1px dotted ${T.border}` }}
                                   >
+                                    {/* ==========================================
+                                        ITEM 7d DO DONO — 26/11/2026: no nível
+                                        LOJA a ordem é
+                                          quebra qtd · qtd itens · Valor Quebra ·
+                                          Quebra % · Quebra % a.a · % Limite · Var p.p
+                                        A célula de Quebra QTD vinha DEPOIS do
+                                        valor e com largura própria; agora ela
+                                        abre a linha, seguida de qtd itens.
+                                        ========================================== */}
                                     <span
+                                      className="w-16 text-right shrink-0"
                                       style={{ color: T.muted }}
-                                      title="Produtos com movimento na loja"
+                                      title="Quebra QTD — soma da quantidade de quebra dos itens da loja"
                                     >
-                                      {l.itens === null || l.itens === undefined
-                                        ? '— itens'
-                                        : n(l.itens) + ' itens'}
+                                      {l.qtd_quebra === null || l.qtd_quebra === undefined
+                                        ? '—'
+                                        : n(l.qtd_quebra)}
+                                    </span>
+                                    <span
+                                      className="w-16 text-right shrink-0"
+                                      style={{ color: T.muted }}
+                                      title="Qtd Itens — produtos com movimento na loja"
+                                    >
+                                      {l.itens === null || l.itens === undefined ? '—' : n(l.itens)}
                                     </span>
                                     <span
                                       className="ml-auto"
@@ -4336,15 +4403,6 @@ export default function DesempenhoPage() {
                                       title="Valor da quebra da loja (Qtd Quebra × Custo Unit)"
                                     >
                                       {brl(l.vlr_quebra ?? l.quebra_valor)}
-                                    </span>
-                                    <span
-                                      className="w-16 text-right"
-                                      style={{ color: T.muted }}
-                                      title="Quantidade de quebra da loja"
-                                    >
-                                      {l.qtd_quebra === null || l.qtd_quebra === undefined
-                                        ? '—'
-                                        : n(l.qtd_quebra)}
                                     </span>
                                     <span
                                       className="w-14 text-right font-semibold"
