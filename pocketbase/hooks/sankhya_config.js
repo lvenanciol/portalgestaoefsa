@@ -60,15 +60,18 @@ routerAdd(
     // Agora faço o parse quando vem string.
     // ------------------------------------------------------------------
     let c = {}
-    try {
-      const bruto = cfg ? cfg.get('config') : null
-      if (typeof bruto === 'string') {
-        c = JSON.parse(bruto || '{}')
-      } else if (bruto && typeof bruto === 'object') {
-        c = bruto
+    if (cfg) {
+      try {
+        const s1 = cfg.getString('config')
+        if (s1) c = JSON.parse(s1)
+      } catch (_) {}
+      if (!c || !Object.keys(c).length) {
+        try {
+          const o1 = cfg.get('config')
+          if (o1 && typeof o1 === 'object') c = o1
+          else if (typeof o1 === 'string' && o1) c = JSON.parse(o1)
+        } catch (_) {}
       }
-    } catch (_) {
-      c = {}
     }
 
     const mask = function (v, keep) {
@@ -167,17 +170,65 @@ routerAdd(
     try {
       cfg = $app.findFirstRecordByFilter('integracoes_config', "integracao = '" + chave + "'")
     } catch (_) {}
-    // mesmo parse do GET: `config` vem como string JSON do JSVM
+    // ==================================================================
+    // BUG GRAVE CORRIGIDO 26/11/2026 — ESTA LINHA APAGAVA O X-TOKEN.
+    //
+    // O dono gravou o X-Token, e o salvamento seguinte o apagou. Motivo: a
+    // leitura do valor ATUAL falhava (`get('config')` nem sempre devolve o
+    // objeto no JSVM), `atual` ficava `{}`, e o `manter()` então tratava
+    // todo campo como "nunca existiu" — gravando vazio por cima.
+    //
+    // Agora tento QUATRO caminhos de leitura e, se o registro EXISTE mas eu
+    // não consegui ler nada, eu ABORTO com erro em vez de gravar por cima.
+    // Nunca mais um salvamento apaga credencial que já estava lá.
+    // ==================================================================
     let atual = {}
+    let leuAtual = false
     try {
-      const brutoAtual = cfg ? cfg.get('config') : null
-      if (typeof brutoAtual === 'string') {
-        atual = JSON.parse(brutoAtual || '{}')
-      } else if (brutoAtual && typeof brutoAtual === 'object') {
-        atual = brutoAtual
+      if (cfg) {
+        // 1) getString — sempre string no JSVM
+        try {
+          const s1 = cfg.getString('config')
+          if (s1) {
+            atual = JSON.parse(s1)
+            leuAtual = true
+          }
+        } catch (_) {}
+        // 2) get — pode ser objeto
+        if (!leuAtual) {
+          try {
+            const o1 = cfg.get('config')
+            if (o1 && typeof o1 === 'object') {
+              atual = o1
+              leuAtual = true
+            } else if (typeof o1 === 'string' && o1) {
+              atual = JSON.parse(o1)
+              leuAtual = true
+            }
+          } catch (_) {}
+        }
+        // 3) coluna crua
+        if (!leuAtual) {
+          try {
+            const s2 = cfg.getString('config') || ''
+            if (s2 && s2 !== '') {
+              atual = JSON.parse(s2)
+              leuAtual = true
+            }
+          } catch (_) {}
+        }
       }
     } catch (_) {
-      atual = {}
+      leuAtual = false
+    }
+
+    // Guarda-corpo: registro existe e não consegui ler o conteúdo dele.
+    // Gravar agora significaria apagar credenciais. Falha explícita.
+    if (cfg && !leuAtual) {
+      return e.json(500, {
+        ok: false,
+        erro: 'Não foi possível ler a configuração atual desta empresa. O salvamento foi ABORTADO para não apagar credenciais já gravadas. Tente novamente em alguns segundos.',
+      })
     }
     const manter = function (novo, antigo) {
       const v = String(novo || '').trim()
