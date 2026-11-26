@@ -69,6 +69,9 @@ routerAdd(
     rec.set('ordem', ordem)
     rec.set('icone', icone)
     rec.set('ativo', ativo)
+    // marcadores opcionais (item criado já pode nascer no Início/Central)
+    rec.set('central', !!body.central)
+    rec.set('inicio', !!body.inicio)
     $app.save(rec)
 
     return e.json(200, { ok: true, id: rec.id })
@@ -129,12 +132,20 @@ routerAdd(
     const icone = String(body.icone || '').trim() || 'file-text'
     const ativo = body.ativo === undefined ? !!rec.get('ativo') : !!body.ativo
 
+    // 26/11/2026 — marcadores das telas Início / Central de Controle.
+    // Só sobrescreve quando o campo VEIO no corpo; caso contrário mantém o
+    // que estava gravado (um salvamento de título não pode zerar a marcação).
+    const temCentral = Object.prototype.hasOwnProperty.call(body, 'central')
+    const temInicio = Object.prototype.hasOwnProperty.call(body, 'inicio')
+
     rec.set('titulo', titulo)
     rec.set('rota', rota || null)
     rec.set('secao', secao)
     rec.set('ordem', ordem)
     rec.set('icone', icone)
     rec.set('ativo', ativo)
+    if (temCentral) rec.set('central', !!body.central)
+    if (temInicio) rec.set('inicio', !!body.inicio)
     $app.save(rec)
 
     return e.json(200, { ok: true })

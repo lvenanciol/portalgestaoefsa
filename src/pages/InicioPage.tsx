@@ -1,178 +1,234 @@
-import { useEffect, useState } from 'react'
-import { CalendarDays, AlertCircle, Loader2 } from 'lucide-react'
-import { useAuth } from '@/hooks/use-auth'
-import { useApp } from '@/context/AppContext'
-import { useRealtime } from '@/hooks/use-realtime'
-import { carregarDadosDoUsuario } from '@/services/alertas-service'
-import { CriticalAlert, Commitment } from '@/data/mockData'
-import { cn } from '@/lib/utils'
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import {
+  Loader2,
+  LayoutDashboard,
+  Briefcase,
+  BarChart3,
+  LineChart,
+  FileText,
+  CalendarDays,
+  FolderKanban,
+  Users,
+  Mail,
+  FileCheck2,
+  ChartColumnBig,
+  Sparkles,
+  ListTree,
+  ShieldCheck,
+  Settings,
+  Plug,
+  Database,
+  MessageCircle,
+  Compass,
+  Navigation,
+  Stethoscope,
+  GitBranch,
+  Target,
+  ListChecks,
+  TrendingUp,
+  Home,
+  ArrowRight,
+} from 'lucide-react'
+import pb from '@/lib/pocketbase/client'
+import { usePermissoes } from '@/hooks/use-permissoes'
+import { menuVisivel } from '@/services/permissoes-service'
 
 /**
- * TELA DEFAULT /inicio — dashboard reduzido para usuários/grupos SEM permissão
- * de Dashboard Executivo. Duas seções (Próximos Compromissos e Alertas
- * Críticos), ambas exibindo somente itens em que o usuário logado participa
- * (responsável, mencionado ou participante — helper alertas-usuario),
- * ordenados por data. Fail-closed: sem vínculo, nada aparece.
+ * TELA INÍCIO — conceito do painel admin do Foldbox (26/11/2026)
+ *
+ * Pedido do dono: "TELA INÍCIO: deve exibir cards com o nome da seção e
+ * listando as telas existentes com seus ícones à esquerda do nome da tela".
+ *
+ * Estrutura: um card por SEÇÃO da árvore de menus. Dentro do card, a lista das
+ * telas daquela seção, cada uma com o ícone à esquerda e o nome à direita.
+ * Clicar no nome navega. As telas vêm da coleção `menus` (a MESMA fonte da
+ * sidebar e da Árvore de Menus), então criar uma tela nova no CRUD já a faz
+ * aparecer aqui — não existe lista paralela para sair de sincronia.
+ *
+ * Respeita permissão: a tela que o grupo não pode ver não aparece.
  */
-export default function InicioPage() {
-  const { user } = useAuth()
-  const { empresas } = useApp()
-  const [alertas, setAlertas] = useState<CriticalAlert[]>([])
-  const [compromissos, setCompromissos] = useState<Commitment[]>([])
-  const [carregando, setCarregando] = useState(true)
 
-  const carregar = async () => {
-    if (!user) return
-    setCarregando(true)
-    try {
-      const dados = await carregarDadosDoUsuario(user)
-      setAlertas(dados.alertas)
-      setCompromissos(dados.compromissos)
-    } catch (_) {
-      setAlertas([])
-      setCompromissos([])
-    } finally {
-      setCarregando(false)
-    }
-  }
+interface MenuRec {
+  id: string
+  titulo?: string
+  rota?: string
+  secao?: string
+  icone?: string
+  ordem?: number
+  ativo?: boolean
+}
+
+const ICONES: Record<string, React.ComponentType<{ className?: string }>> = {
+  dashboard: LayoutDashboard,
+  briefcase: Briefcase,
+  'bar-chart': BarChart3,
+  'line-chart': LineChart,
+  'file-text': FileText,
+  calendar: CalendarDays,
+  folder: FolderKanban,
+  users: Users,
+  mail: Mail,
+  'file-check': FileCheck2,
+  chart: ChartColumnBig,
+  sparkles: Sparkles,
+  'list-tree': ListTree,
+  shield: ShieldCheck,
+  settings: Settings,
+  plug: Plug,
+  database: Database,
+  message: MessageCircle,
+  navigation: Navigation,
+  search: Stethoscope,
+  'git-branch': GitBranch,
+  target: Target,
+  'list-check': ListChecks,
+  'trending-up': TrendingUp,
+  compass: Compass,
+}
+
+// Mesma ordem da sidebar — o Início não pode contradizer o menu.
+const ORDEM_SECOES = [
+  'PLANO ESTRATÉGICO',
+  'LL5',
+  'GESTÃO',
+  'OPERAÇÃO',
+  'RELACIONAMENTO',
+  'PLATAFORMA',
+  'INTEGRAÇÕES',
+]
+
+export default function InicioPage() {
+  const navigate = useNavigate()
+  const { permissoes, carregando } = usePermissoes()
+  const [menus, setMenus] = useState<MenuRec[] | null>(null)
+  const [erro, setErro] = useState('')
 
   useEffect(() => {
-    carregar()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id])
+    let vivo = true
+    ;(async () => {
+      try {
+        const r = await pb.collection('menus').getFullList({ sort: 'secao,ordem' })
+        if (vivo) setMenus(r as unknown as MenuRec[])
+      } catch (e) {
+        if (vivo) setErro('Não foi possível carregar as telas.')
+      }
+    })()
+    return () => {
+      vivo = false
+    }
+  }, [])
 
-  useRealtime('tarefas', () => {
-    carregar()
-  })
-  useRealtime('atas_reunioes', () => {
-    carregar()
-  })
+  const secoes = useMemo(() => {
+    if (!menus) return []
+    const porSecao = new Map<string, MenuRec[]>()
+    for (const m of menus) {
+      if (!m.ativo || !m.rota) continue
+      // permissão: só entra o que o grupo pode abrir
+      if (!menuVisivel(permissoes, m.rota)) continue
+      const sec = (m.secao || 'OUTROS').toUpperCase()
+      if (!porSecao.has(sec)) porSecao.set(sec, [])
+      porSecao.get(sec)!.push(m)
+    }
+    const ordenadas = [...porSecao.keys()].sort((a, b) => {
+      const ia = ORDEM_SECOES.indexOf(a)
+      const ib = ORDEM_SECOES.indexOf(b)
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib)
+    })
+    return ordenadas.map((s) => ({
+      titulo: s,
+      telas: porSecao.get(s)!.sort((a, b) => (a.ordem || 99) - (b.ordem || 99)),
+    }))
+  }, [menus, permissoes])
+
+  const totalTelas = secoes.reduce((a, s) => a + s.telas.length, 0)
+
+  if (carregando || menus === null)
+    return (
+      <div className="flex items-center justify-center py-20 text-gray-400">
+        <Loader2 className="h-6 w-6 animate-spin" />
+      </div>
+    )
 
   return (
-    <div className="p-4 md:p-6 space-y-6">
+    <div className="p-4 md:p-6 space-y-5">
       {/* Cabeçalho */}
-      <div>
-        <h1 className="text-xl font-bold text-gray-900">Início</h1>
-        <p className="text-sm text-gray-500 mt-0.5">
-          Olá{user?.name ? ', ' + user.name.split(' ')[0] : ''} — aqui está o que depende de você.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2">
+            <Home className="h-5 w-5" style={{ color: '#14532d' }} />
+            Início
+          </h1>
+          <p className="text-sm text-gray-500 mt-0.5">
+            {totalTelas} tela{totalTelas === 1 ? '' : 's'} em {secoes.length} grupo
+            {secoes.length === 1 ? '' : 's'} — clique para abrir.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => navigate('/central-controle')}
+          className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-[12px] font-semibold text-white transition-colors"
+          style={{ background: '#14532d' }}
+        >
+          Ir para a Central de Controle
+          <ArrowRight className="h-3.5 w-3.5" />
+        </button>
       </div>
 
-      {carregando ? (
-        <div className="flex items-center justify-center py-24 text-gray-400">
-          <Loader2 className="h-6 w-6 animate-spin" />
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* SEÇÃO: Próximos Compromissos */}
-          <div className="bg-white rounded-xl border border-[#E5E7EB] p-5 shadow-xs">
-            <div className="flex items-center justify-between pb-3 border-b border-gray-100 mb-3">
-              <div className="flex items-center gap-2">
-                <div className="h-8 w-8 rounded-lg bg-emerald-50 border border-emerald-200/60 flex items-center justify-center text-[#1B5E20]">
-                  <CalendarDays className="h-4 w-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-gray-900">Próximos Compromissos</h3>
-                  <p className="text-[11px] text-gray-500">
-                    Só o que você participa ou é responsável
-                  </p>
-                </div>
-              </div>
-              <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-[#1B5E20] tabular-nums">
-                {compromissos.length}
-              </span>
-            </div>
-            <div className="space-y-2.5">
-              {compromissos.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between gap-3 p-2.5 rounded-lg border border-gray-100 bg-emerald-50/40 hover:bg-emerald-50/70 transition-colors"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="flex flex-col items-center justify-center w-11 h-11 rounded-lg bg-emerald-50 border border-emerald-200/60 text-[#1B5E20] shrink-0">
-                      <span className="text-xs font-extrabold leading-none tabular-nums">
-                        {item.day}
-                      </span>
-                      <span className="text-[9px] font-bold uppercase tracking-wider text-[#1B5E20]/80">
-                        {item.monthShort}
-                      </span>
-                    </div>
-                    <div className="min-w-0">
-                      <span className="text-xs font-semibold text-gray-800 line-clamp-1 block">
-                        {item.title}
-                      </span>
-                      <span className="text-[11px] text-gray-500 truncate block">
-                        {item.time} | {item.location}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              ))}
-              {compromissos.length === 0 && (
-                <p className="text-center text-[12px] text-gray-400 py-8">
-                  Nenhum compromisso futuro com a sua participação.
-                </p>
-              )}
-            </div>
-          </div>
-
-          {/* SEÇÃO: Alertas Críticos */}
-          <div className="bg-white rounded-xl border border-[#E5E7EB] p-5 shadow-xs">
-            <div className="flex items-center justify-between pb-3 border-b border-gray-100 mb-3">
-              <div className="flex items-center gap-2">
-                <div className="h-8 w-8 rounded-lg bg-red-50 border border-red-200/60 flex items-center justify-center text-red-600">
-                  <AlertCircle className="h-4 w-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-gray-900">Alertas Críticos</h3>
-                  <p className="text-[11px] text-gray-500">
-                    Ocorrências ligadas a você que demandam ação
-                  </p>
-                </div>
-              </div>
-              <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700 tabular-nums">
-                {alertas.length}
-              </span>
-            </div>
-            <div className="space-y-3">
-              {alertas.map((alert) => (
-                <div
-                  key={alert.id}
-                  className="p-3 rounded-lg border border-gray-100 bg-gray-50/50 hover:bg-gray-50 transition-colors flex items-center justify-between gap-3"
-                >
-                  <div className="flex items-start gap-2.5 min-w-0">
-                    <span
-                      className={cn(
-                        'mt-1 w-2.5 h-2.5 rounded-full shrink-0 shadow-2xs',
-                        alert.severity === 'critical' ? 'bg-[#DC2626]' : 'bg-[#F59E0B]',
-                      )}
-                      title={alert.severity === 'critical' ? 'Crítico' : 'Atenção'}
-                    />
-                    <div className="min-w-0">
-                      <span className="text-xs font-bold text-gray-900 block truncate">
-                        {alert.title}
-                      </span>
-                      <span className="text-[12px] text-gray-600 block truncate">
-                        {alert.description}
-                      </span>
-                    </div>
-                  </div>
-                  {alert.detail && (
-                    <span className="text-[11px] font-semibold text-gray-500 shrink-0">
-                      {alert.detail}
-                    </span>
-                  )}
-                </div>
-              ))}
-              {alertas.length === 0 && (
-                <p className="text-center text-[12px] text-gray-400 py-8">
-                  Nenhum alerta crítico ligado a você no momento.
-                </p>
-              )}
-            </div>
-          </div>
+      {erro && (
+        <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-[12px] text-red-700">
+          {erro}
         </div>
       )}
+
+      {secoes.length === 0 && !erro && (
+        <p className="text-center text-[13px] text-gray-400 py-16">
+          Nenhuma tela disponível para o seu grupo.
+        </p>
+      )}
+
+      {/* Um card por SEÇÃO */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        {secoes.map((s) => (
+          <div
+            key={s.titulo}
+            className="bg-white rounded-xl border flex flex-col overflow-hidden"
+            style={{ borderColor: '#e5e7eb' }}
+          >
+            <div
+              className="px-4 py-2.5 border-b flex items-center justify-between"
+              style={{ borderColor: '#f3f4f6', background: '#fafafa' }}
+            >
+              <h2 className="text-[11px] font-bold uppercase tracking-wider text-gray-600">
+                {s.titulo}
+              </h2>
+              <span className="text-[10px] font-semibold text-gray-400 tabular-nums">
+                {s.telas.length}
+              </span>
+            </div>
+            <div className="p-1.5 flex-1">
+              {s.telas.map((t) => {
+                const Icon = ICONES[t.icone || ''] || FileText
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => navigate(t.rota || '/')}
+                    className="group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left hover:bg-gray-50 transition-colors"
+                  >
+                    <Icon className="h-4 w-4 shrink-0" style={{ color: '#14532d' }} />
+                    <span className="text-[12.5px] text-gray-800 truncate flex-1">{t.titulo}</span>
+                    <ArrowRight
+                      className="h-3 w-3 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"
+                      style={{ color: '#9ca3af' }}
+                    />
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   )
 }

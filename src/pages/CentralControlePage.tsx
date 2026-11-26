@@ -1,296 +1,225 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  LayoutGrid,
   Loader2,
-  ClipboardList,
-  AlertTriangle,
-  FolderKanban,
+  LayoutGrid,
+  LayoutDashboard,
+  Briefcase,
+  BarChart3,
+  LineChart,
   FileText,
+  CalendarDays,
+  FolderKanban,
   Users,
+  Mail,
+  FileCheck2,
+  ChartColumnBig,
+  Sparkles,
+  ListTree,
+  ShieldCheck,
+  Settings,
+  Plug,
+  Database,
+  MessageCircle,
+  Navigation,
+  Stethoscope,
+  GitBranch,
+  Target,
+  ListChecks,
+  TrendingUp,
+  Compass,
   ArrowRight,
-  CalendarClock,
+  ArrowLeft,
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
-import { useAuth } from '@/hooks/use-auth'
-import { useRealtime } from '@/hooks/use-realtime'
-import { cn } from '@/lib/utils'
+import { usePermissoes } from '@/hooks/use-permissoes'
+import { menuVisivel } from '@/services/permissoes-service'
 
 /**
- * CENTRAL DE CONTROLE — 26/11/2026
+ * CENTRAL DE CONTROLE — conceito do painel admin do Foldbox (26/11/2026)
  *
- * Pedido do dono: "crie como item da sidebar, igual à sidebar do painel admin
- * do Foldbox, um item 'Central de Controle' com o mesmo conceito".
+ * Pedido do dono: "deve exibir ícones e telas que estejam com o checkbox
+ * 'central' marcados na linha da tela na tela Árvore de Menus".
  *
- * Conceito: uma tela de operação, não de indicadores. Reúne o que EXIGE AÇÃO
- * agora — tarefas atrasadas, tarefas da semana, alertas e volume por área —
- * com atalho direto para cada tela. Diferente do Início (que é pessoal, "o que
- * depende de você"), aqui o recorte é operacional e consolidado.
+ * Portanto esta tela NÃO decide o que mostrar: ela obedece à marcação feita na
+ * Árvore de Menus (coluna `central` da coleção `menus`). Uma tela entra aqui
+ * quando alguém marcou o checkbox; sai quando desmarca. Sem marcação, mostra o
+ * estado vazio explicando onde marcar — nunca uma lista inventada.
  *
- * REGRA DO DONO: nada é estimado. Cada número sai de uma consulta real; se a
- * coleção não responder, o cartão mostra "—" em vez de zero inventado.
+ * Diferença para o Início: o Início é a vitrine completa (todas as seções);
+ * aqui é o recorte de trabalho, o que a pessoa usa no dia a dia.
  */
 
-interface Tarefa {
+interface MenuRec {
   id: string
   titulo?: string
-  status?: string
-  status_kanban?: string
-  prazo?: string
-  empresa?: string
-  responsavel_nome?: string
+  rota?: string
+  secao?: string
+  icone?: string
+  ordem?: number
+  ativo?: boolean
+  central?: boolean
 }
 
-const n = (v: number | null | undefined) =>
-  v === null || v === undefined ? '—' : Number(v).toLocaleString('pt-BR')
-
-// Data de hoje em ISO local (toISOString desloca o dia em UTC — regra conhecida)
-const hojeISO = () => {
-  const d = new Date()
-  const mm = String(d.getMonth() + 1).padStart(2, '0')
-  const dd = String(d.getDate()).padStart(2, '0')
-  return `${d.getFullYear()}-${mm}-${dd}`
+const ICONES: Record<string, React.ComponentType<{ className?: string }>> = {
+  dashboard: LayoutDashboard,
+  briefcase: Briefcase,
+  'bar-chart': BarChart3,
+  'line-chart': LineChart,
+  'file-text': FileText,
+  calendar: CalendarDays,
+  folder: FolderKanban,
+  users: Users,
+  mail: Mail,
+  'file-check': FileCheck2,
+  chart: ChartColumnBig,
+  sparkles: Sparkles,
+  'list-tree': ListTree,
+  shield: ShieldCheck,
+  settings: Settings,
+  plug: Plug,
+  database: Database,
+  message: MessageCircle,
+  navigation: Navigation,
+  search: Stethoscope,
+  'git-branch': GitBranch,
+  target: Target,
+  'list-check': ListChecks,
+  'trending-up': TrendingUp,
+  compass: Compass,
 }
 
 export default function CentralControlePage() {
   const navigate = useNavigate()
-  const { user } = useAuth()
-  const [tarefas, setTarefas] = useState<Tarefa[] | null>(null)
-  const [atas, setAtas] = useState<number | null>(null)
-  const [projetos, setProjetos] = useState<number | null>(null)
-  const [documentos, setDocumentos] = useState<number | null>(null)
-  const [parceiros, setParceiros] = useState<number | null>(null)
-  const [carregando, setCarregando] = useState(true)
-
-  const carregar = async () => {
-    setCarregando(true)
-    // Cada coleção é independente: uma falha não pode zerar as outras
-    // (lição de 11/11: Promise.all derrubava a tela inteira).
-    const [rT, rA, rP, rD, rC] = await Promise.allSettled([
-      pb.collection('tarefas').getFullList({ sort: 'prazo' }),
-      pb.collection('atas_reunioes').getList(1, 1),
-      pb.collection('projetos').getList(1, 1),
-      pb.collection('documentos').getList(1, 1),
-      pb.collection('parceiros').getList(1, 1),
-    ])
-    setTarefas(rT.status === 'fulfilled' ? (rT.value as unknown as Tarefa[]) : null)
-    setAtas(rA.status === 'fulfilled' ? rA.value.totalItems : null)
-    setProjetos(rP.status === 'fulfilled' ? rP.value.totalItems : null)
-    setDocumentos(rD.status === 'fulfilled' ? rD.value.totalItems : null)
-    setParceiros(rC.status === 'fulfilled' ? rC.value.totalItems : null)
-    setCarregando(false)
-  }
+  const { permissoes, carregando } = usePermissoes()
+  const [menus, setMenus] = useState<MenuRec[] | null>(null)
+  const [erro, setErro] = useState('')
 
   useEffect(() => {
-    void carregar()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id])
+    let vivo = true
+    ;(async () => {
+      try {
+        const r = await pb.collection('menus').getFullList({ sort: 'secao,ordem' })
+        if (vivo) setMenus(r as unknown as MenuRec[])
+      } catch (e) {
+        if (vivo) setErro('Não foi possível carregar as telas marcadas.')
+      }
+    })()
+    return () => {
+      vivo = false
+    }
+  }, [])
 
-  useRealtime('tarefas', () => {
-    void carregar()
-  })
-
-  // Derivados das tarefas — sem inventar: se a lista não veio, tudo fica null
-  const resumo = useMemo(() => {
-    if (!tarefas) return { abertas: null, atrasadas: null, semana: null, semPrazo: null }
-    const hoje = hojeISO()
-    const fim = new Date()
-    fim.setDate(fim.getDate() + 7)
-    const fimISO = `${fim.getFullYear()}-${String(fim.getMonth() + 1).padStart(2, '0')}-${String(fim.getDate()).padStart(2, '0')}`
-
-    const abertas = tarefas.filter(
-      (t) => t.status !== 'concluida' && t.status_kanban !== 'concluido',
-    )
-    const atrasadas = abertas.filter((t) => !!t.prazo && t.prazo.slice(0, 10) < hoje)
-    const semana = abertas.filter((t) => {
-      const p = (t.prazo || '').slice(0, 10)
-      return p && p >= hoje && p <= fimISO
+  // Só entra o que está marcado como `central` E o grupo pode abrir
+  const marcadas = (menus || [])
+    .filter((m) => !!m.central && !!m.ativo && !!m.rota)
+    .filter((m) => menuVisivel(permissoes, m.rota!))
+    .sort((a, b) => {
+      const s = (a.secao || '').localeCompare(b.secao || '')
+      if (s !== 0) return s
+      return (a.ordem || 99) - (b.ordem || 99)
     })
-    const semPrazo = abertas.filter((t) => !t.prazo)
-    return { abertas, atrasadas, semana, semPrazo }
-  }, [tarefas])
 
-  const cartoes = [
-    {
-      id: 'atrasadas',
-      titulo: 'Tarefas atrasadas',
-      valor: resumo.atrasadas ? resumo.atrasadas.length : null,
-      detalhe: 'Prazo vencido e ainda em aberto',
-      icon: AlertTriangle,
-      cor: '#b91c1c',
-      fundo: '#fef2f2',
-      rota: '/tarefas',
-    },
-    {
-      id: 'semana',
-      titulo: 'Vencem em 7 dias',
-      valor: resumo.semana ? resumo.semana.length : null,
-      detalhe: 'Ação necessária nesta semana',
-      icon: CalendarClock,
-      cor: '#b45309',
-      fundo: '#fffbeb',
-      rota: '/tarefas',
-    },
-    {
-      id: 'abertas',
-      titulo: 'Tarefas em aberto',
-      valor: resumo.abertas ? resumo.abertas.length : null,
-      detalhe: 'Total na esteira (todas as áreas)',
-      icon: ClipboardList,
-      cor: '#1d4ed8',
-      fundo: '#eff6ff',
-      rota: '/tarefas',
-    },
-    {
-      id: 'semprazo',
-      titulo: 'Sem prazo definido',
-      valor: resumo.semPrazo ? resumo.semPrazo.length : null,
-      detalhe: 'Aberto sem data — risco de esquecimento',
-      icon: FileText,
-      cor: '#6d28d9',
-      fundo: '#f5f3ff',
-      rota: '/tarefas',
-    },
-  ]
-
-  const volumes = [
-    { label: 'Reuniões & Atas', valor: atas, rota: '/atas', icon: Users },
-    { label: 'Projetos', valor: projetos, rota: '/projetos', icon: FolderKanban },
-    { label: 'Documentos', valor: documentos, rota: '/documentos', icon: FileText },
-    { label: 'Parceiros & Contatos', valor: parceiros, rota: '/parceiros', icon: Users },
-  ]
+  if (carregando || menus === null)
+    return (
+      <div className="flex items-center justify-center py-20 text-gray-400">
+        <Loader2 className="h-6 w-6 animate-spin" />
+      </div>
+    )
 
   return (
     <div className="p-4 md:p-6 space-y-5">
-      <div className="flex items-start justify-between gap-3">
+      {/* Cabeçalho */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2">
             <LayoutGrid className="h-5 w-5" style={{ color: '#14532d' }} />
             Central de Controle
           </h1>
           <p className="text-sm text-gray-500 mt-0.5">
-            O que exige ação agora — operação consolidada, não indicadores.
+            {marcadas.length} tela{marcadas.length === 1 ? '' : 's'} marcada
+            {marcadas.length === 1 ? '' : 's'} · definidas em Árvore de Menus → coluna “Central”
           </p>
         </div>
-        {carregando && <Loader2 className="h-5 w-5 animate-spin text-gray-400 mt-1" />}
+        <button
+          type="button"
+          onClick={() => navigate('/inicio')}
+          className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-[12px] font-semibold border transition-colors hover:bg-gray-50"
+          style={{ borderColor: '#d1d5db', color: '#374151' }}
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Início
+        </button>
       </div>
 
-      {/* Cartões de ação */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {cartoes.map((c) => {
-          const Icon = c.icon
-          return (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => navigate(c.rota)}
-              className="group text-left bg-white rounded-xl border p-4 transition-all hover:shadow-md"
-              style={{ borderColor: '#e5e7eb' }}
-            >
-              <div className="flex items-start justify-between">
-                <span
-                  className="inline-flex items-center justify-center h-8 w-8 rounded-lg"
-                  style={{ background: c.fundo, color: c.cor }}
-                >
-                  <Icon className="h-4 w-4" />
-                </span>
-                <ArrowRight
-                  className="h-3.5 w-3.5 opacity-0 group-hover:opacity-100 transition-opacity"
-                  style={{ color: '#9ca3af' }}
-                />
-              </div>
-              <div className="mt-2.5 text-[22px] font-bold leading-none tabular-nums text-gray-900">
-                {n(c.valor)}
-              </div>
-              <div className="mt-1 text-[11px] font-semibold text-gray-700">{c.titulo}</div>
-              <div className="text-[10px] text-gray-500 leading-tight mt-0.5">{c.detalhe}</div>
-            </button>
-          )
-        })}
-      </div>
-
-      {/* Lista de atrasadas — o que o dono precisa ver primeiro */}
-      <div className="bg-white rounded-xl border" style={{ borderColor: '#e5e7eb' }}>
-        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="h-4 w-4" style={{ color: '#b91c1c' }} />
-            <h2 className="text-sm font-bold text-gray-900">Atrasadas — prioridade de hoje</h2>
-          </div>
-          <span
-            className="text-xs font-bold px-2 py-0.5 rounded-full tabular-nums"
-            style={{ background: '#fef2f2', color: '#b91c1c' }}
-          >
-            {n(resumo.atrasadas ? resumo.atrasadas.length : null)}
-          </span>
+      {erro && (
+        <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-[12px] text-red-700">
+          {erro}
         </div>
-        <div className="divide-y divide-gray-100">
-          {(resumo.atrasadas || []).slice(0, 8).map((t) => {
-            const atraso = Math.floor(
-              (new Date(hojeISO()).getTime() -
-                new Date((t.prazo || '').slice(0, 10) + 'T00:00:00').getTime()) /
-                86400000,
-            )
+      )}
+
+      {marcadas.length === 0 && !erro && (
+        <div
+          className="bg-white rounded-xl border p-8 text-center"
+          style={{ borderColor: '#e5e7eb' }}
+        >
+          <LayoutGrid className="h-8 w-8 mx-auto mb-2" style={{ color: '#d1d5db' }} />
+          <p className="text-[13px] font-semibold text-gray-700">
+            Nenhuma tela marcada como Central de Controle
+          </p>
+          <p className="text-[12px] text-gray-500 mt-1 max-w-md mx-auto leading-relaxed">
+            Abra <strong>Plataforma → Árvore de Menus</strong> e marque o checkbox
+            <strong> “Central”</strong> na linha das telas que devem aparecer aqui. A tela respeita
+            exatamente essa marcação.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate('/menus')}
+            className="mt-3 inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12px] font-semibold text-white"
+            style={{ background: '#14532d' }}
+          >
+            Abrir Árvore de Menus
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Cards das telas marcadas */}
+      {marcadas.length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+          {marcadas.map((m) => {
+            const Icon = ICONES[m.icone || ''] || FileText
             return (
               <button
-                key={t.id}
+                key={m.id}
                 type="button"
-                onClick={() => navigate('/tarefas?tarefa=' + t.id)}
-                className="w-full text-left px-4 py-2 hover:bg-gray-50 transition-colors flex items-center gap-3"
+                onClick={() => navigate(m.rota || '/')}
+                className="group bg-white rounded-xl border p-4 text-left transition-all hover:shadow-md"
+                style={{ borderColor: '#e5e7eb' }}
               >
-                <span
-                  className="text-[11px] font-bold tabular-nums shrink-0"
-                  style={{ color: '#b91c1c' }}
-                >
-                  {atraso > 0 ? `${atraso}d` : 'hoje'}
-                </span>
-                <span className="text-[12px] text-gray-800 truncate flex-1">
-                  {t.titulo || '(sem título)'}
-                </span>
-                {t.empresa && (
-                  <span className="text-[10px] text-gray-500 shrink-0">{t.empresa}</span>
-                )}
+                <div className="flex items-start gap-3">
+                  <span
+                    className="inline-flex items-center justify-center h-10 w-10 rounded-lg shrink-0"
+                    style={{ background: '#f0fdf4', color: '#14532d' }}
+                  >
+                    <Icon className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13px] font-bold text-gray-900 truncate">{m.titulo}</div>
+                    <div className="text-[10px] text-gray-500 uppercase tracking-wide mt-0.5">
+                      {m.secao}
+                    </div>
+                  </div>
+                  <ArrowRight
+                    className="h-4 w-4 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity mt-1"
+                    style={{ color: '#9ca3af' }}
+                  />
+                </div>
               </button>
             )
           })}
-          {resumo.atrasadas && resumo.atrasadas.length === 0 && (
-            <p className="text-center text-[12px] text-gray-400 py-8">
-              Nenhuma tarefa atrasada. Esteira em dia.
-            </p>
-          )}
-          {!resumo.atrasadas && (
-            <p className="text-center text-[12px] text-gray-400 py-8">
-              Não foi possível ler as tarefas agora — tente atualizar a página.
-            </p>
-          )}
         </div>
-      </div>
-
-      {/* Volumes por área — atalho direto */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {volumes.map((v) => {
-          const Icon = v.icon
-          return (
-            <button
-              key={v.label}
-              type="button"
-              onClick={() => navigate(v.rota)}
-              className={cn(
-                'flex items-center gap-2.5 bg-white rounded-xl border px-3 py-2.5 text-left',
-                'hover:shadow-sm transition-all',
-              )}
-              style={{ borderColor: '#e5e7eb' }}
-            >
-              <Icon className="h-4 w-4 shrink-0" style={{ color: '#14532d' }} />
-              <div className="min-w-0">
-                <div className="text-[15px] font-bold tabular-nums text-gray-900 leading-none">
-                  {n(v.valor)}
-                </div>
-                <div className="text-[10px] text-gray-500 truncate">{v.label}</div>
-              </div>
-            </button>
-          )
-        })}
-      </div>
+      )}
     </div>
   )
 }

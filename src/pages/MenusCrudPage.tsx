@@ -26,6 +26,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Select,
   SelectContent,
@@ -82,6 +83,10 @@ interface MenuItem {
   ordem: number
   icone: string
   ativo: boolean
+  // 26/11/2026 — marcadores das telas Início e Central de Controle.
+  // Nascem false; definidos por tela aqui na Árvore de Menus.
+  central?: boolean
+  inicio?: boolean
 }
 
 const SECOES_PADRAO = ['LL5', 'GESTÃO', 'OPERAÇÃO', 'RELACIONAMENTO', 'PLATAFORMA', 'INTEGRAÇÕES']
@@ -381,6 +386,50 @@ export default function MenusCrudPage() {
       await carregar()
     } catch (e: any) {
       tratarErro(e, 'Falha ao alterar visibilidade')
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // MARCAR / DESMARCAR na linha (26/11/2026)
+  // `central` → aparece na Central de Controle
+  // `inicio`  → aparece no Início
+  // Grava direto na coleção `menus` e recarrega. Só admin.
+  // ------------------------------------------------------------------
+  const toggleMarcador = async (i: MenuItem, campo: 'central' | 'inicio') => {
+    if (!isAdmin) return
+    try {
+      const corpo: Record<string, unknown> = {
+        ativo: i.ativo,
+        central: !!i.central,
+        inicio: !!i.inicio,
+      }
+      corpo[campo] = !i[campo]
+      await pb.send('/backend/v1/menus/editar', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          id: i.id,
+          titulo: i.titulo,
+          rota: i.rota,
+          secao: i.secao,
+          ordem: i.ordem,
+          icone: i.icone,
+          ...corpo,
+        }),
+      })
+      await carregar()
+      toast({
+        title:
+          campo === 'central'
+            ? !i.central
+              ? 'Adicionada à Central de Controle'
+              : 'Removida da Central de Controle'
+            : !i.inicio
+              ? 'Adicionada ao Início'
+              : 'Removida do Início',
+        description: i.titulo,
+      })
+    } catch (e: any) {
+      tratarErro(e, 'Falha ao alterar marcação')
     }
   }
 
@@ -739,6 +788,35 @@ export default function MenusCrudPage() {
                             </button>
                           </div>
                         )}
+
+                        {/* MARCAR CENTRAL / INÍCIO — 26/11/2026.
+                            Define, tela a tela, o que aparece na Central de
+                            Controle e no Início (mesmo conceito do painel
+                            admin do Foldbox). */}
+                        <label
+                          className="flex items-center gap-1 shrink-0 cursor-pointer"
+                          title="Exibir na Central de Controle"
+                        >
+                          <Checkbox
+                            checked={!!i.central}
+                            onCheckedChange={() => toggleMarcador(i, 'central')}
+                            disabled={!isAdmin}
+                            className="h-3.5 w-3.5"
+                          />
+                          <span className="text-[10px] font-semibold text-gray-500">Central</span>
+                        </label>
+                        <label
+                          className="flex items-center gap-1 shrink-0 cursor-pointer"
+                          title="Exibir no Início"
+                        >
+                          <Checkbox
+                            checked={!!i.inicio}
+                            onCheckedChange={() => toggleMarcador(i, 'inicio')}
+                            disabled={!isAdmin}
+                            className="h-3.5 w-3.5"
+                          />
+                          <span className="text-[10px] font-semibold text-gray-500">Início</span>
+                        </label>
 
                         <Switch
                           checked={i.ativo}
