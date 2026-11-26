@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import InicioPage from './pages/InicioPage'
+import CentralControlePage from './pages/CentralControlePage'
 import { Toaster } from '@/components/ui/toaster'
 import { Toaster as Sonner } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -190,6 +191,16 @@ const AppRoutes = () => {
           element={
             <RotaProtegida>
               <InicioPage />
+            </RotaProtegida>
+          }
+        />
+        {/* CENTRAL DE CONTROLE — 26/11/2026. Item fixo da sidebar, ao lado de
+            Início: recorte operacional (o que exige ação agora), não indicador. */}
+        <Route
+          path="/central-controle"
+          element={
+            <RotaProtegida>
+              <CentralControlePage />
             </RotaProtegida>
           }
         />

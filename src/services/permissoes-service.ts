@@ -243,6 +243,12 @@ export const MENU_MODULOS: Record<string, string> = {
   '/menus': 'arvore-menus',
   '/acessos': 'controle-acessos',
   '/configuracoes': 'configuracoes',
+  // 26/11/2026 — CENTRAL DE CONTROLE. Item fixo da sidebar (ao lado de
+  // Início), então precisa de módulo declarado: sem ele o guard é FAIL-CLOSED
+  // e a tela ficaria bloqueada para todo grupo não-Admin, inclusive com o item
+  // aparecendo no menu. Usa o módulo do Dashboard Executivo — é a mesma
+  // natureza de informação (visão consolidada da operação).
+  '/central-controle': 'dashboard-executivo',
   // 18/11/2026 — MÓDULO /pen (Plano Estratégico).
   // Sem estas entradas a Sidebar esconderia a seção inteira para qualquer
   // grupo que não fosse Admin (menuVisivel é FAIL-CLOSED para rota sem

@@ -20,6 +20,9 @@ import {
   X,
   Leaf,
   ChevronDown,
+  Home,
+  LayoutGrid,
+  ChevronRight,
   Plug,
   Database,
   MessageCircle,
@@ -56,14 +59,29 @@ import { useRealtime } from '@/hooks/use-realtime'
 import { idiomaSalvo, traduzir } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
+// ============================================================================
+// ÁRVORE NA SIDEBAR — 26/11/2026 (mesmo conceito do painel admin do Foldbox)
+//
+// O dono pediu dois comportamentos:
+//   1) seções expandem/recolhem as telas (árvore, não lista corrida);
+//   2) os itens "Início" e "Central de Controle" no topo, fixos.
+//
+// `filhos` permite níveis abaixo de um item (usado pelo Plano Estratégico e
+// pelos grupos de Integrações). Seção fechada esconde as telas; o estado de
+// cada seção é lembrado por usuário no localStorage, para a sidebar abrir do
+// mesmo jeito em que foi deixada.
+// ============================================================================
+interface NavItem {
+  label: string
+  rota: string
+  icon: React.ComponentType<{ className?: string }>
+  active?: boolean
+  filhos?: { label: string; rota: string }[]
+}
+
 interface NavSection {
   title: string
-  items: {
-    label: string
-    rota: string
-    icon: React.ComponentType<{ className?: string }>
-    active?: boolean
-  }[]
+  items: NavItem[]
 }
 
 // 15/11/2026 — NOMENCLATURA OFICIAL DAS ROTAS.
@@ -75,6 +93,22 @@ interface NavSection {
 const ROTULOS_POR_ROTA: Record<string, string> = {
   '/tarefas': 'Tarefas',
 }
+
+// ============================================================================
+// ITENS FIXOS DO TOPO — 26/11/2026
+//
+// Pedido do dono: "crie como item da sidebar, igual à sidebar do painel admin
+// do Foldbox, um item 'Início' e 'Central de Controle' com o mesmo conceito".
+//
+// Ficam ACIMA das seções, sempre visíveis, sem grupo e sem poder recolher:
+// Início é a porta de entrada; Central de Controle concentra a operação do
+// dia (o que exige ação agora). Nenhum dos dois depende da árvore de menus
+// do banco — são pontos de navegação permanentes.
+// ============================================================================
+const ITENS_FIXOS: NavItem[] = [
+  { label: 'Início', rota: '/inicio', icon: Home },
+  { label: 'Central de Controle', rota: '/central-controle', icon: LayoutGrid },
+]
 
 // SPEC mockup: menu seccionado completo — rota casa com MENU_MODULOS
 const navSections: NavSection[] = [
@@ -153,6 +187,34 @@ export function SidebarContent({ onItemClick }: { onItemClick?: () => void }) {
   const [menusDb, setMenusDb] = useState<any[] | null>(null)
   const [idiomaTick, setIdiomaTick] = useState(0)
   const [seletorEmpresas, setSeletorEmpresas] = useState(false)
+
+  // -------------------------------------------------------------------------
+  // ESTADO DA ÁRVORE — 26/11/2026
+  //
+  // Cada seção abre e fecha; o que está aberto fica guardado por usuário, para
+  // a sidebar voltar como foi deixada (mesmo conceito do painel admin do
+  // Foldbox). Chave separada das do painel admin de propósito: são apps
+  // diferentes e não devem compartilhar estado.
+  // -------------------------------------------------------------------------
+  const CHAVE_SECOES = 'pge_nav_secoes'
+  const [secoesAbertas, setSecoesAbertas] = useState<Record<string, boolean>>(() => {
+    try {
+      const salvo = localStorage.getItem(CHAVE_SECOES)
+      return salvo ? JSON.parse(salvo) : {}
+    } catch {
+      return {}
+    }
+  })
+  const gravarSecoes = (nv: Record<string, boolean>) => {
+    setSecoesAbertas(nv)
+    try {
+      localStorage.setItem(CHAVE_SECOES, JSON.stringify(nv))
+    } catch {
+      /* bloqueado: a árvore funciona, só não memoriza */
+    }
+  }
+  // Seção sem preferência gravada nasce ABERTA — o dono precisa ver as telas.
+  const secaoAberta = (titulo: string) => secoesAbertas[titulo] !== false
   // T4d (21/10): logos REAIS da coleção logomarcas (upload na tela Logomarcas)
   const [logos, setLogos] = useState<any[]>([])
 
@@ -467,18 +529,78 @@ export function SidebarContent({ onItemClick }: { onItemClick?: () => void }) {
             Carregando permissões…
           </div>
         )}
+        {/* ============================================================
+            ITENS FIXOS DO TOPO — Início e Central de Controle.
+            Ficam fora das seções e não recolhem: são pontos permanentes
+            de navegação (pedido do dono, 26/11/2026).
+            ============================================================ */}
+        {permissoes !== null && (
+          <div
+            className="space-y-0.5 pb-1"
+            style={{ borderBottom: '1px solid rgba(255,255,255,0.10)' }}
+          >
+            {ITENS_FIXOS.filter((item) =>
+              menuVisivel(permissoes === false ? null : permissoes, item.rota),
+            ).map((item) => {
+              const Icon = item.icon
+              const isActive = location.pathname === item.rota
+              return (
+                <button
+                  key={item.rota}
+                  type="button"
+                  onClick={() => {
+                    navigate(item.rota)
+                    if (onItemClick) onItemClick()
+                  }}
+                  className={cn(
+                    'group relative flex items-center w-full h-[36px] px-3 gap-3 rounded-lg text-[13.5px] font-medium transition-all duration-150 text-left',
+                    isActive
+                      ? 'bg-white/15 text-white shadow-sm'
+                      : 'text-emerald-50/80 hover:text-white hover:bg-white/5',
+                  )}
+                >
+                  {isActive && (
+                    <span className="absolute left-0 top-1.5 bottom-1.5 w-1 bg-emerald-300 rounded-r" />
+                  )}
+                  <Icon
+                    className={cn(
+                      'h-4 w-4 shrink-0',
+                      isActive ? 'text-emerald-300' : 'text-emerald-100/70 group-hover:text-white',
+                    )}
+                  />
+                  <span className="truncate">{item.label}</span>
+                </button>
+              )
+            })}
+          </div>
+        )}
         {permissoes !== null &&
           secoesDinamicas.map((section) => {
             const visiveis = section.items.filter((item) =>
               menuVisivel(permissoes === false ? null : permissoes, item.rota),
             )
             if (visiveis.length === 0) return null
+            const aberta = secaoAberta(section.title)
             return (
               <div key={section.title} className="space-y-1">
-                <div className="px-3 text-[11px] font-bold tracking-wider text-emerald-100/60 uppercase">
-                  {section.title}
-                </div>
-                <div className="space-y-0.5">
+                {/* CABEÇALHO RECOLHÍVEL DA SEÇÃO — clique expande/recolhe as
+                    telas do grupo (árvore igual ao painel admin do Foldbox). */}
+                <button
+                  type="button"
+                  onClick={() => gravarSecoes({ ...secoesAbertas, [section.title]: !aberta })}
+                  aria-expanded={aberta}
+                  className="w-full flex items-center gap-1.5 px-3 text-[11px] font-bold tracking-wider text-emerald-100/60 uppercase hover:text-emerald-100/90 transition-colors"
+                  title={aberta ? 'Recolher telas' : 'Expandir telas'}
+                >
+                  <ChevronRight
+                    className={cn('h-3 w-3 shrink-0 transition-transform', aberta && 'rotate-90')}
+                  />
+                  <span className="truncate">{section.title}</span>
+                  <span className="ml-auto text-[10px] font-semibold opacity-60">
+                    {visiveis.length}
+                  </span>
+                </button>
+                <div className={cn('space-y-0.5', !aberta && 'hidden')}>
                   {visiveis.map((item) => {
                     const Icon = item.icon
                     const isActive =
