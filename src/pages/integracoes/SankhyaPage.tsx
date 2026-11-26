@@ -41,6 +41,7 @@ interface Creds {
   client_secret: string
   appkey: string
   token: string
+  x_token: string
   user: string
   password: string
 }
@@ -54,6 +55,7 @@ interface RespostaConfig {
   has_client_secret?: boolean
   has_appkey?: boolean
   has_token?: boolean
+  has_x_token?: boolean
   has_user?: boolean
   has_password?: boolean
   tem_credencial?: boolean
@@ -69,6 +71,7 @@ const VAZIO: Creds = {
   client_secret: '',
   appkey: '',
   token: '',
+  x_token: '',
   user: '',
   password: '',
 }
@@ -127,6 +130,7 @@ function AbaEmpresa({ empresaId }: { empresaId: 'extrafruti' | 'casafruti' }) {
           has_client_secret: !!r.has_client_secret,
           has_appkey: !!r.has_appkey,
           has_token: !!r.has_token,
+          has_x_token: !!r.has_x_token,
           has_user: !!r.has_user,
           has_password: !!r.has_password,
         })
@@ -329,6 +333,14 @@ function AbaEmpresa({ empresaId }: { empresaId: 'extrafruti' | 'casafruti' }) {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {campo('appkey', 'App Key (legado)', { secret: true })}
             {campo('token', 'Token (legado)', { secret: true })}
+          </div>
+          {/* X-TOKEN — credencial de serviço do Sankhya (header X-Token).
+              Na Casafruti este é o campo que identifica o OUTRO banco. */}
+          <div className="grid grid-cols-1 gap-3">
+            {campo('x_token', 'X-Token (credencial de serviço Sankhya)', {
+              secret: true,
+              placeholder: 'token do banco desta empresa',
+            })}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {campo('user', 'Usuário (legado)')}

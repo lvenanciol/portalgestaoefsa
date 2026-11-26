@@ -58,20 +58,28 @@ routerAdd(
     }
 
     // conector PRONTO = credencial salva + edge configurada para esta empresa
+    // CONECTOR PRONTO (26/11/2026 — opção A):
+    // Extrafruti e Casafruti usam a MESMA edge. Então o que a Casafruti
+    // precisa é: (1) a edge principal existir e (2) ter credencial própria
+    // salva. Não há variável nova a criar no Skip Cloud.
     let edgeOk = false
     let edgeMotivo = ''
     try {
-      const url = ehCasa
-        ? $secrets.get('PGE_EDGE_URL_CASAFRUTI') || ''
-        : $secrets.get('PGE_EDGE_URL') || ''
-      const seg = ehCasa
-        ? $secrets.get('PGE_PROXY_SECRET_CASAFRUTI') || ''
-        : $secrets.get('PGE_PROXY_SECRET') || ''
-      edgeOk = !!url && !!seg
-      if (!edgeOk) {
+      const urlBase = $secrets.get('PGE_EDGE_URL') || ''
+      const segBase = $secrets.get('PGE_PROXY_SECRET') || ''
+      const urlCasa = $secrets.get('PGE_EDGE_URL_CASAFRUTI') || ''
+      const segCasa = $secrets.get('PGE_PROXY_SECRET_CASAFRUTI') || ''
+      const temEdge = ehCasa
+        ? !!((urlCasa && segCasa) || (urlBase && segBase))
+        : !!urlBase && !!segBase
+      const temCred = tem(c.client_id) || tem(c.token) || tem(c.x_token) || !!c.user
+      edgeOk = temEdge && temCred
+      if (!temEdge) {
+        edgeMotivo = 'Rota de saída (edge proxy) não configurada no Skip Cloud.'
+      } else if (!temCred) {
         edgeMotivo = ehCasa
-          ? 'Falta a edge proxy da Casafruti (PGE_EDGE_URL_CASAFRUTI / PGE_PROXY_SECRET_CASAFRUTI). O pod do Skip não tem IP autorizado no OAuth Sankhya, então a conexão precisa sair por uma edge.'
-          : 'Falta a edge proxy da Extrafruti (PGE_EDGE_URL / PGE_PROXY_SECRET).'
+          ? 'Preencha as credenciais do Sankhya Casafruti abaixo (Client ID/Secret, Token ou X-Token) — são de outro banco e não podem ser as da Extrafruti.'
+          : 'Preencha as credenciais do Sankhya Extrafruti abaixo.'
       }
     } catch (_) {}
 
@@ -85,6 +93,10 @@ routerAdd(
         client_secret: tem(c.client_secret) ? mask(c.client_secret, 4) : '',
         appkey: tem(c.appkey) ? mask(c.appkey, 4) : '',
         token: tem(c.token) ? mask(c.token, 6) : '',
+        // X-TOKEN (26/11/2026): credencial de serviço do Sankhya (header
+        // X-Token). Entrou porque a Casafruti é OUTRO banco e usa as próprias
+        // credenciais — este é o campo que o dono pediu para preencher.
+        x_token: tem(c.x_token) ? mask(c.x_token, 4) : '',
         user: c.user || '',
         password: tem(c.password) ? '••••••••' : '',
       },
@@ -92,9 +104,10 @@ routerAdd(
       has_client_secret: tem(c.client_secret),
       has_appkey: tem(c.appkey),
       has_token: tem(c.token),
+      has_x_token: tem(c.x_token),
       has_user: !!c.user,
       has_password: tem(c.password),
-      tem_credencial: tem(c.client_id) || tem(c.token) || !!c.user,
+      tem_credencial: tem(c.client_id) || tem(c.token) || tem(c.x_token) || !!c.user,
       conector_pronto: edgeOk,
       conector_motivo: edgeOk ? '' : edgeMotivo,
       atualizado_em: cfg ? cfg.getDateTime('updated').string() : null,
@@ -142,6 +155,7 @@ routerAdd(
       client_secret: manter(body.client_secret, atual.client_secret),
       appkey: manter(body.appkey, atual.appkey),
       token: manter(body.token, atual.token),
+      x_token: manter(body.x_token, atual.x_token),
       user: String(body.user || '').trim() || atual.user || '',
       password: manter(body.password, atual.password),
       empresa: empresaNome,

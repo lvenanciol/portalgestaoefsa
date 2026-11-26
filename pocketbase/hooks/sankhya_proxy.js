@@ -38,21 +38,70 @@ routerAdd(
     const empresa = String(body.empresa || qp.empresa || 'extrafruti').toLowerCase()
     const ehCasa = empresa === 'casafruti' || empresa === 'casa'
 
+    // ------------------------------------------------------------------
+    // UMA EDGE PARA AS DUAS EMPRESAS — opção A (definida com o dono)
+    //
+    // A MESMA edge (PGE_EDGE_URL / PGE_PROXY_SECRET) atende Extrafruti e
+    // Casafruti. Ela já tem as credenciais da Extrafruti dentro dela e passa
+    // a receber as da Casafruti em `credenciais` no corpo.
+    //
+    // Se por algum motivo existirem as variáveis dedicadas da Casafruti
+    // (PGE_EDGE_URL_CASAFRUTI), elas têm prioridade — permite migrar para
+    // duas edges sem mexer em código. Sem elas, cai na edge principal.
+    // ------------------------------------------------------------------
+    const edgeUrlCasaDedicada = $secrets.get('PGE_EDGE_URL_CASAFRUTI') || ''
+    const edgeSecretCasaDedicado = $secrets.get('PGE_PROXY_SECRET_CASAFRUTI') || ''
     const edgeUrl = ehCasa
-      ? $secrets.get('PGE_EDGE_URL_CASAFRUTI') || ''
+      ? edgeUrlCasaDedicada || $secrets.get('PGE_EDGE_URL') || ''
       : $secrets.get('PGE_EDGE_URL') || ''
     const edgeSecret = ehCasa
-      ? $secrets.get('PGE_PROXY_SECRET_CASAFRUTI') || ''
+      ? edgeSecretCasaDedicado || $secrets.get('PGE_PROXY_SECRET') || ''
       : $secrets.get('PGE_PROXY_SECRET') || ''
     if (!edgeUrl || !edgeSecret) {
       return e.json(502, {
         ok: false,
         empresa: ehCasa ? 'Casafruti' : 'Extrafruti',
         conector_pronto: false,
-        erro: ehCasa
-          ? 'Conector Sankhya Casafruti ainda não configurado. O PGE não acessa o Sankhya direto (o IP do pod não está na allowlist do OAuth) — é preciso uma edge proxy da Casafruti e as variáveis PGE_EDGE_URL_CASAFRUTI e PGE_PROXY_SECRET_CASAFRUTI.'
-          : 'Proxy não configurado (PGE_EDGE_URL/PGE_PROXY_SECRET).',
+        erro: 'Proxy não configurado (PGE_EDGE_URL/PGE_PROXY_SECRET).',
       })
+    }
+
+    // ------------------------------------------------------------------
+    // CREDENCIAIS DO CONECTOR (26/11/2026)
+    //
+    // A edge atual tem as credenciais da Extrafruti FIXAS no código dela.
+    // Para a Casafruti funcionar com UMA edge só (opção A acordada com o
+    // dono), a edge passa a receber as credenciais daquele banco junto com
+    // `empresa` no topo do corpo.
+    //
+    // A EXTRAFRUTI CONTINUA IDÊNTICA: para ela NADA é enviado e a edge usa as
+    // credenciais que já tem — preserva o que está funcionando em produção.
+    // ------------------------------------------------------------------
+    let credCasa = null
+    if (ehCasa) {
+      try {
+        const cfgRec = $app.findFirstRecordByFilter(
+          'integracoes_config',
+          "integracao = 'sankhya_casafruti'",
+        )
+        const cc = cfgRec ? cfgRec.get('config') || {} : {}
+        const limpo = function (v) {
+          const s = String(v || '').trim()
+          return s && !s.startsWith('••••') ? s : ''
+        }
+        credCasa = {
+          base_url: limpo(cc.base_url) || 'https://api.sankhya.com.br',
+          client_id: limpo(cc.client_id),
+          client_secret: limpo(cc.client_secret),
+          appkey: limpo(cc.appkey),
+          token: limpo(cc.token),
+          x_token: limpo(cc.x_token),
+          user: String(cc.user || '').trim(),
+          password: limpo(cc.password),
+        }
+      } catch (_) {
+        credCasa = null
+      }
     }
 
     let resposta
@@ -61,15 +110,16 @@ routerAdd(
         url: edgeUrl,
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': edgeSecret },
-        // `empresa` vai TAMBÉM no topo (26/11/2026): hoje a edge lê o
-        // payload, mas mandar no nível de cima permite que ela escolha o
-        // banco Sabkhya sem precisar entrar em `payload` — e ignora sem
-        // quebrar nada enquanto a edge atual não souber o parâmetro.
-        body: JSON.stringify({
-          op: op,
-          empresa: ehCasa ? 'casafruti' : 'extrafruti',
-          payload: payload,
-        }),
+        body: JSON.stringify(
+          credCasa
+            ? {
+                op: op,
+                empresa: 'casafruti',
+                credenciais: credCasa,
+                payload: payload,
+              }
+            : { op: op, empresa: 'extrafruti', payload: payload },
+        ),
         timeout: 45,
       })
       let parsed = null
