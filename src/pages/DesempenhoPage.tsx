@@ -4381,7 +4381,10 @@ export default function DesempenhoPage({
                                       ========================================== */}
                                   <table
                                     className="ml-3 my-0.5 w-[calc(100%-0.75rem)] text-[10px] tabular-nums"
-                                    style={{ tableLayout: 'fixed', borderBottom: `1px dotted ${T.border}` }}
+                                    style={{
+                                      tableLayout: 'fixed',
+                                      borderBottom: `1px dotted ${T.border}`,
+                                    }}
                                   >
                                     <tbody>
                                       <tr>
@@ -4449,7 +4452,8 @@ export default function DesempenhoPage({
                                         >
                                           {l.quebra_var_aa === null || l.quebra_var_aa === undefined
                                             ? '—'
-                                            : (l.quebra_var_aa > 0 ? '+' : '') + pct(l.quebra_var_aa)}
+                                            : (l.quebra_var_aa > 0 ? '+' : '') +
+                                              pct(l.quebra_var_aa)}
                                         </td>
                                         <td colSpan={2} />
                                       </tr>
@@ -4459,62 +4463,6 @@ export default function DesempenhoPage({
                                       cabeçalho (item 7d). O bloco flex antigo foi
                                       removido — ele usava larguras soltas (w-14/w-16)
                                       que não coincidiam com as colunas do thead. */}
-                                  {false && (
-                                  <div>
-                                    <span
-                                      className="w-16 text-right shrink-0"
-                                      style={{ color: T.muted }}
-                                      title="Quebra QTD — soma da quantidade de quebra dos itens da loja"
-                                    >
-                                      {l.qtd_quebra === null || l.qtd_quebra === undefined
-                                        ? '—'
-                                        : n(l.qtd_quebra)}
-                                    </span>
-                                    <span
-                                      className="w-16 text-right shrink-0"
-                                      style={{ color: T.muted }}
-                                      title="Qtd Itens — produtos com movimento na loja"
-                                    >
-                                      {l.itens === null || l.itens === undefined ? '—' : n(l.itens)}
-                                    </span>
-                                    <span
-                                      className="ml-auto"
-                                      style={{ color: T.text }}
-                                      title="Valor da quebra da loja (Qtd Quebra × Custo Unit)"
-                                    >
-                                      {brl(l.vlr_quebra ?? l.quebra_valor)}
-                                    </span>
-                                    <span
-                                      className="w-14 text-right font-semibold"
-                                      style={{ color: T.neg }}
-                                      title="% Quebra = Valor Quebra ÷ Venda"
-                                    >
-                                      {pct(l.perc_quebra_venda ?? l.quebra)}
-                                    </span>
-                                    <span
-                                      className="w-14 text-right"
-                                      style={{ color: T.muted }}
-                                      title="% Quebra do mesmo mês do ano anterior"
-                                    >
-                                      {pct(l.quebra_aa)}
-                                    </span>
-                                    <span
-                                      className="w-14 text-right"
-                                      style={{ color: T.muted }}
-                                      title="% Limite de quebra (meta da loja)"
-                                    >
-                                      {pct(l.limite_quebra)}
-                                    </span>
-                                    <span
-                                      className="w-14 text-right font-semibold"
-                                      style={{ color: (l.quebra_var_aa || 0) > 0 ? T.neg : T.pos }}
-                                      title="Variação em pontos percentuais"
-                                    >
-                                      {l.quebra_var_aa === null || l.quebra_var_aa === undefined
-                                        ? '—'
-                                        : (l.quebra_var_aa > 0 ? '+' : '') + pct(l.quebra_var_aa)}
-                                    </span>
-                                  </div>
 
                                   {abL && carregandoLoja === String(l.codparc) && (
                                     <div
