@@ -61,7 +61,15 @@ routerAdd(
         url: edgeUrl,
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': edgeSecret },
-        body: JSON.stringify({ op: op, payload: payload }),
+        // `empresa` vai TAMBÉM no topo (26/11/2026): hoje a edge lê o
+        // payload, mas mandar no nível de cima permite que ela escolha o
+        // banco Sabkhya sem precisar entrar em `payload` — e ignora sem
+        // quebrar nada enquanto a edge atual não souber o parâmetro.
+        body: JSON.stringify({
+          op: op,
+          empresa: ehCasa ? 'casafruti' : 'extrafruti',
+          payload: payload,
+        }),
         timeout: 45,
       })
       let parsed = null
