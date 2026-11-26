@@ -1,5 +1,5 @@
 // ============================================================================
-// ÁRVORE DE MENUS — CRUD de seções e itens (15/11/2026)
+// ÁRVORE DE MENUS — CRUD de seções e itens
 //
 // POR QUE UM HOOK E NÃO A API DIRETA
 // A coleção `menus` tem createRule/updateRule/deleteRule = null. Nenhuma
@@ -10,12 +10,11 @@
 // rodam em outro pool de VM e um helper de topo causaria ReferenceError.
 // Todo o auxiliar é declarado DENTRO de cada callback.
 //
-// ENDPOINTS (todos POST, exigem Admin):
-//   /backend/v1/menus/criar      {titulo, rota, secao, ordem, icone, ativo}
-//   /backend/v1/menus/editar     {id, ...campos}
-//   /backend/v1/menus/excluir    {id}
-//   /backend/v1/menus/mover      {id, secao, ordem}
-//   /backend/v1/menus/reordenar  {secao, ids: []}
+// MARCADORES INÍCIO / CENTRAL (26/11/2026)
+// A coleção `menus` ganhou os campos `central` e `inicio` (migração 0091).
+// Eles definem o que aparece na Central de Controle e no Início, exatamente
+// como no painel admin do Foldbox. A gravação é feita AQUI, porque a API
+// direta é bloqueada pelas regras da coleção.
 // ============================================================================
 
 // ---------------------------------------------------------------------------
@@ -69,9 +68,11 @@ routerAdd(
     rec.set('ordem', ordem)
     rec.set('icone', icone)
     rec.set('ativo', ativo)
-    // marcadores opcionais (item criado já pode nascer no Início/Central)
-    rec.set('central', !!body.central)
-    rec.set('inicio', !!body.inicio)
+    // marcadores opcionais (o item já pode nascer no Início/Central)
+    try {
+      rec.set('central', !!body.central)
+      rec.set('inicio', !!body.inicio)
+    } catch (_) {}
     $app.save(rec)
 
     return e.json(200, { ok: true, id: rec.id })
@@ -128,15 +129,11 @@ routerAdd(
       }
     }
 
-    const ordem = Number.isFinite(Number(body.ordem)) ? Number(body.ordem) : rec.get('ordem') || 99
+    const ordem = Number.isFinite(Number(body.ordem))
+      ? Number(body.ordem)
+      : Number(rec.get('ordem')) || 99
     const icone = String(body.icone || '').trim() || 'file-text'
     const ativo = body.ativo === undefined ? !!rec.get('ativo') : !!body.ativo
-
-    // 26/11/2026 — marcadores das telas Início / Central de Controle.
-    // Só sobrescreve quando o campo VEIO no corpo; caso contrário mantém o
-    // que estava gravado (um salvamento de título não pode zerar a marcação).
-    const temCentral = Object.prototype.hasOwnProperty.call(body, 'central')
-    const temInicio = Object.prototype.hasOwnProperty.call(body, 'inicio')
 
     rec.set('titulo', titulo)
     rec.set('rota', rota || null)
@@ -144,11 +141,26 @@ routerAdd(
     rec.set('ordem', ordem)
     rec.set('icone', icone)
     rec.set('ativo', ativo)
-    if (temCentral) rec.set('central', !!body.central)
-    if (temInicio) rec.set('inicio', !!body.inicio)
+
+    // MARCADORES: só sobrescreve quando o campo VEIO no corpo. Um salvamento
+    // de título não pode zerar a marcação feita na Árvore de Menus.
+    if (Object.prototype.hasOwnProperty.call(body, 'central')) {
+      rec.set('central', body.central === true)
+    }
+    if (Object.prototype.hasOwnProperty.call(body, 'inicio')) {
+      rec.set('inicio', body.inicio === true)
+    }
+
     $app.save(rec)
 
-    return e.json(200, { ok: true })
+    // devolve o estado real gravado — o cliente confere sem precisar reler
+    let centralFinal = false
+    let inicioFinal = false
+    try {
+      centralFinal = !!rec.get('central')
+      inicioFinal = !!rec.get('inicio')
+    } catch (_) {}
+    return e.json(200, { ok: true, central: centralFinal, inicio: inicioFinal })
   },
   $apis.requireAuth(),
 )
