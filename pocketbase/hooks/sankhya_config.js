@@ -47,7 +47,30 @@ routerAdd(
     try {
       cfg = $app.findFirstRecordByFilter('integracoes_config', "integracao = '" + chave + "'")
     } catch (_) {}
-    const c = cfg ? cfg.get('config') || {} : {}
+
+    // ------------------------------------------------------------------
+    // BUG CORRIGIDO 26/11/2026 — `get('config')` devolve STRING JSON.
+    //
+    // O campo `config` é do tipo json, mas o JSVM entrega o valor como
+    // STRING. `c.x_token` sobre uma string é `undefined`, então TODOS os
+    // campos saíam vazios e `tem_credencial` era sempre false — mesmo com o
+    // X-Token gravado no banco (provado: 9212bf6f-... estava lá).
+    // Sintoma que o dono viu: "gravei o x-token e testei com sucesso", mas a
+    // tela continuava dizendo que faltava credencial.
+    // Agora faço o parse quando vem string.
+    // ------------------------------------------------------------------
+    let c = {}
+    try {
+      const bruto = cfg ? cfg.get('config') : null
+      if (typeof bruto === 'string') {
+        c = JSON.parse(bruto || '{}')
+      } else if (bruto && typeof bruto === 'object') {
+        c = bruto
+      }
+    } catch (_) {
+      c = {}
+    }
+
     const mask = function (v, keep) {
       if (!v) return ''
       if (v.length <= keep) return '••••••'
@@ -144,7 +167,18 @@ routerAdd(
     try {
       cfg = $app.findFirstRecordByFilter('integracoes_config', "integracao = '" + chave + "'")
     } catch (_) {}
-    const atual = cfg ? cfg.get('config') || {} : {}
+    // mesmo parse do GET: `config` vem como string JSON do JSVM
+    let atual = {}
+    try {
+      const brutoAtual = cfg ? cfg.get('config') : null
+      if (typeof brutoAtual === 'string') {
+        atual = JSON.parse(brutoAtual || '{}')
+      } else if (brutoAtual && typeof brutoAtual === 'object') {
+        atual = brutoAtual
+      }
+    } catch (_) {
+      atual = {}
+    }
     const manter = function (novo, antigo) {
       const v = String(novo || '').trim()
       return v && !v.startsWith('••••') ? v : antigo || ''

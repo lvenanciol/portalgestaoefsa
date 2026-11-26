@@ -84,7 +84,19 @@ routerAdd(
           'integracoes_config',
           "integracao = 'sankhya_casafruti'",
         )
-        const cc = cfgRec ? cfgRec.get('config') || {} : {}
+        // `config` vem como STRING JSON no JSVM — sem o parse, toda
+        // credencial sairia vazia e a edge recusaria (bug 26/11/2026).
+        let cc = {}
+        try {
+          const brutoCc = cfgRec ? cfgRec.get('config') : null
+          if (typeof brutoCc === 'string') {
+            cc = JSON.parse(brutoCc || '{}')
+          } else if (brutoCc && typeof brutoCc === 'object') {
+            cc = brutoCc
+          }
+        } catch (_) {
+          cc = {}
+        }
         const limpo = function (v) {
           const s = String(v || '').trim()
           return s && !s.startsWith('••••') ? s : ''
