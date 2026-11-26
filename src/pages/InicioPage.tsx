@@ -57,6 +57,9 @@ interface MenuRec {
   icone?: string
   ordem?: number
   ativo?: boolean
+  // marcadores da Árvore de Menus (migração 0091)
+  central?: boolean
+  inicio?: boolean
 }
 
 // O ícone recebe `className` E `style` (a cor do ícone vem por style).
@@ -129,8 +132,22 @@ export default function InicioPage() {
   const secoes = useMemo(() => {
     if (!menus) return []
     const porSecao: Record<string, MenuRec[]> = {}
+    // ==================================================================
+    // FILTRO PELO CHECKBOX "INÍCIO" (26/11/2026 — decisão do dono)
+    //
+    // Antes o Início mostrava TODAS as telas. Agora ele obedece à marcação
+    // feita na Árvore de Menus, igual à Central de Controle — só entra a tela
+    // com o checkbox "Início" marcado.
+    //
+    // REGRA DE TRANSIÇÃO: se NENHUMA tela estiver marcada, o Início continua
+    // mostrando todas (senão a tela ficaria vazia no primeiro acesso, antes
+    // de alguém configurar). Assim que a primeira marcação existir, o filtro
+    // passa a valer integralmente.
+    // ==================================================================
+    const algumaMarcada = menus.some((m) => !!m.inicio && !!m.ativo && !!m.rota)
     for (const m of menus) {
       if (!m.ativo || !m.rota) continue
+      if (algumaMarcada && !m.inicio) continue
       // permissão: só entra o que o grupo pode abrir
       if (!menuVisivel(permissoes, m.rota)) continue
       const sec = (m.secao || 'OUTROS').toUpperCase()
@@ -169,6 +186,9 @@ export default function InicioPage() {
           <p className="text-sm text-gray-500 mt-0.5">
             {totalTelas} tela{totalTelas === 1 ? '' : 's'} em {secoes.length} grupo
             {secoes.length === 1 ? '' : 's'} — clique para abrir.
+            <span className="block text-[11px] text-gray-400 mt-0.5">
+              Definido em Árvore de Menus → coluna “Início”
+            </span>
           </p>
         </div>
         <button
