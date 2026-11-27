@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { DesempenhoCasafruti } from '@/components/casafruti/DesempenhoCasafruti'
 import { CardInventarioCasafruti } from '@/components/casafruti/CardInventario'
 import { CardEstoqueCasafruti } from '@/components/casafruti/CardEstoque'
+import { CardsPerdasConsumo } from '@/components/casafruti/CardsPerdasConsumo'
 
 /**
  * GESTÃO CASAFRUTI — 26-27/11/2026
@@ -47,10 +48,13 @@ export default function GestaoCasafrutiPage() {
       {/* Desempenho — KPIs + lista de empresas */}
       <DesempenhoCasafruti ano={ano} mes={mes} />
 
-      {/* Cards operacionais */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+      {/* Cards operacionais — todos de dados da Casafruti (TGFCTE/TGFCAB) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
         <CardInventarioCasafruti ano={ano} mes={mes} />
         <CardEstoqueCasafruti ano={ano} mes={mes} />
+        {/* PERDAS (CODTIPOPER 1111) e CONSUMO (1109): cards exclusivos,
+            porque são saídas fora da venda e têm custo/ação próprios. */}
+        <CardsPerdasConsumo ano={ano} mes={mes} />
       </div>
     </div>
   )
