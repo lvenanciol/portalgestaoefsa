@@ -301,6 +301,84 @@ routerAdd(
 
     const rAA = rodar(SQL_AA)
 
+    // ---------------- 6. MÊS ANTERIOR ----------------
+    // Item 6a do dono (27/11/2026): a grade precisa da coluna "M.A" (mês
+    // anterior). Para 1º de janeiro o mês anterior é dezembro do ano anterior.
+    const anoMA = mes === 1 ? ano - 1 : ano
+    const mesMA = mes === 1 ? 12 : mes - 1
+    const mmMA = String(mesMA).padStart(2, '0')
+    const proxMesMA = mesMA === 12 ? '01' : String(mesMA + 1).padStart(2, '0')
+    const anoFimMA = mesMA === 12 ? anoMA + 1 : anoMA
+    const iniMA = "TO_DATE('01/" + mmMA + '/' + anoMA + "','DD/MM/YYYY')"
+    const fimMA = "TO_DATE('01/" + proxMesMA + '/' + anoFimMA + "','DD/MM/YYYY')"
+
+    const SQL_MA =
+      'SELECT CAB.CODEMP, COUNT(*) CUPONS, ROUND(SUM(CAB.VLRNOTA),2) FATURAMENTO ' +
+      'FROM TGFCAB CAB ' +
+      "WHERE CAB.TIPMOV = 'V' AND CAB.DTNEG >= " +
+      iniMA +
+      ' AND CAB.DTNEG < ' +
+      fimMA +
+      '  AND ( CAB.CODTIPOPER = 1154 ' +
+      '        OR ( CAB.CODTIPOPER IN (1150, 1557, 1109) ' +
+      '             AND NOT EXISTS (SELECT 1 FROM TGFCAB X WHERE X.CODEMP = CAB.CODEMP ' +
+      "                               AND X.TIPMOV = 'V' AND X.CODTIPOPER = 1154 " +
+      '                               AND X.DTNEG >= ' +
+      iniMA +
+      '                               AND X.DTNEG < ' +
+      fimMA +
+      ' ) ) ) ' +
+      filtroLoja +
+      'GROUP BY CAB.CODEMP ORDER BY CAB.CODEMP'
+
+    const rMA = rodar(SQL_MA)
+
+    // custo do mês anterior (para o CMV M.A)
+    const SQL_CMV_MA =
+      'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
+      'SELECT CAB.CODEMP, ROUND(SUM(ITE.QTDNEG * NVL(K.CUSMED,0)),2) CUSTO ' +
+      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+      'LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' +
+      "WHERE CAB.TIPMOV = 'V' AND CAB.DTNEG >= " +
+      iniMA +
+      ' AND CAB.DTNEG < ' +
+      fimMA +
+      '  AND ( CAB.CODTIPOPER = 1154 ' +
+      '        OR ( CAB.CODTIPOPER IN (1150, 1557, 1109) ' +
+      '             AND NOT EXISTS (SELECT 1 FROM TGFCAB X WHERE X.CODEMP = CAB.CODEMP ' +
+      "                               AND X.TIPMOV = 'V' AND X.CODTIPOPER = 1154 " +
+      '                               AND X.DTNEG >= ' +
+      iniMA +
+      '                               AND X.DTNEG < ' +
+      fimMA +
+      ' ) ) ) ' +
+      filtroLoja +
+      'GROUP BY CAB.CODEMP ORDER BY CAB.CODEMP'
+
+    const rCmvMA = rodar(SQL_CMV_MA)
+
+    // quantidade do mês anterior (para preço/ticket M.A)
+    const SQL_QTD_MA =
+      'SELECT CAB.CODEMP, ROUND(SUM(ITE.QTDNEG),2) QTD ' +
+      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+      "WHERE CAB.TIPMOV = 'V' AND CAB.DTNEG >= " +
+      iniMA +
+      ' AND CAB.DTNEG < ' +
+      fimMA +
+      '  AND ( CAB.CODTIPOPER = 1154 ' +
+      '        OR ( CAB.CODTIPOPER IN (1150, 1557, 1109) ' +
+      '             AND NOT EXISTS (SELECT 1 FROM TGFCAB X WHERE X.CODEMP = CAB.CODEMP ' +
+      "                               AND X.TIPMOV = 'V' AND X.CODTIPOPER = 1154 " +
+      '                               AND X.DTNEG >= ' +
+      iniMA +
+      '                               AND X.DTNEG < ' +
+      fimMA +
+      ' ) ) ) ' +
+      filtroLoja +
+      'GROUP BY CAB.CODEMP ORDER BY CAB.CODEMP'
+
+    const rQtdMA = rodar(SQL_QTD_MA)
+
     // ---------------- cruzamento ----------------
     const mapaFat = {}
     for (const row of rFat.rows || []) {
@@ -321,6 +399,24 @@ routerAdd(
         mapaAA[String(n(row[0]))] = { cupons: n(row[1]) || 0, faturamento: n(row[2]) || 0 }
       }
     }
+    const mapaMA = {}
+    if (!rMA.erro) {
+      for (const row of rMA.rows || []) {
+        mapaMA[String(n(row[0]))] = { cupons: n(row[1]) || 0, faturamento: n(row[2]) || 0 }
+      }
+    }
+    const mapaCmvMA = {}
+    if (!rCmvMA.erro) {
+      for (const row of rCmvMA.rows || []) {
+        mapaCmvMA[String(n(row[0]))] = n(row[1]) || 0
+      }
+    }
+    const mapaQtdMA = {}
+    if (!rQtdMA.erro) {
+      for (const row of rQtdMA.rows || []) {
+        mapaQtdMA[String(n(row[0]))] = n(row[1]) || 0
+      }
+    }
 
     const lojas = []
     const chaves = Object.keys(nomeEmp).sort(function (a, b) {
@@ -335,6 +431,17 @@ routerAdd(
       const aa = mapaAA[k] || { cupons: 0, faturamento: 0 }
       const cmvPct = fat.faturamento ? round2((custo / fat.faturamento) * 100) : null
       const cmvAA = aa.faturamento ? round2((custo / aa.faturamento) * 100) : null
+
+      // ---- MÊS ANTERIOR (item 6a) ----
+      // O custo do mês anterior vem de `mapaCmvMA`, não do custo atual: usar o
+      // custo de hoje para dividir a venda de ontem inventaria uma margem que
+      // nunca existiu.
+      const ma = mapaMA[k] || { cupons: 0, faturamento: 0 }
+      const custoMA = mapaCmvMA[k] || 0
+      const qtdMA = mapaQtdMA[k] || 0
+      const cmvMA = ma.faturamento ? round2((custoMA / ma.faturamento) * 100) : null
+      const precoMA = qtdMA ? round2(ma.faturamento / qtdMA) : null
+      const ticketMA = ma.cupons ? round2(ma.faturamento / ma.cupons) : null
       lojas.push({
         codemp: Number(k),
         loja: nomeEmp[k],
@@ -354,6 +461,14 @@ routerAdd(
         cmv_aa: cmvAA,
         cresc_aa: varPct(fat.faturamento, aa.faturamento),
         cupons_aa: varPct(fat.cupons, aa.cupons),
+        // ---- M.A: mês anterior (item 6a) ----
+        faturamento_ma: round2(ma.faturamento),
+        cupons_ma: ma.cupons,
+        cmv_ma: cmvMA,
+        ticket_ma: ticketMA,
+        preco_ma: precoMA,
+        cresc_ma: varPct(fat.faturamento, ma.faturamento),
+        cupons_var_ma: varPct(fat.cupons, ma.cupons),
         limite_quebra: null,
         meta: null,
         ating_venda: null,
@@ -404,6 +519,10 @@ routerAdd(
     let tCusto = 0
     let tFatAA = 0
     let tCupAA = 0
+    let tFatMA = 0
+    let tCupMA = 0
+    let tCustoMA = 0
+    let tQtdMA = 0
     let qtdLojas = 0
     let qtdCds = 0
     for (const l of lojas) {
@@ -421,6 +540,13 @@ routerAdd(
           tFatAA += aa.faturamento || 0
           tCupAA += aa.cupons || 0
         }
+        const ma = mapaMA[k]
+        if (ma) {
+          tFatMA += ma.faturamento || 0
+          tCupMA += ma.cupons || 0
+        }
+        tCustoMA += mapaCmvMA[k] || 0
+        tQtdMA += mapaQtdMA[k] || 0
       } else {
         qtdCds++
       }
@@ -438,10 +564,165 @@ routerAdd(
       }
     }
 
+    // ------------------------------------------------------------------
+    // DETALHE POR GRUPO DE PRODUTOS (itens 1 a 5 do dono, 27/11/2026)
+    //
+    // Cada card abre uma tela com o grupo de produtos e as cinco colunas:
+    //   R$ Mês · R$ A.A · % var a.a · R$ M.A · % var m.a
+    //
+    // Só LOJAS entram (TOP 1154) — o CD distorceria o grupo, como distorce o
+    // consolidado. O recorte é o mesmo dos cards, para os números baterem.
+    // ------------------------------------------------------------------
+    const SQL_GRUPO =
+      'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
+      'SELECT GRU.CODGRUPOPROD, GRU.DESCRGRUPOPROD, ' +
+      '  ROUND(SUM(CASE WHEN CAB.DTNEG >= ' +
+      ini +
+      ' AND CAB.DTNEG < ' +
+      fim +
+      ' THEN CAB.VLRNOTA ELSE 0 END),2) MES, ' +
+      '  ROUND(SUM(CASE WHEN CAB.DTNEG >= ' +
+      iniAA +
+      ' AND CAB.DTNEG < ' +
+      fimAA +
+      ' THEN CAB.VLRNOTA ELSE 0 END),2) AA, ' +
+      '  ROUND(SUM(CASE WHEN CAB.DTNEG >= ' +
+      iniMA +
+      ' AND CAB.DTNEG < ' +
+      fimMA +
+      ' THEN CAB.VLRNOTA ELSE 0 END),2) MA, ' +
+      '  ROUND(SUM(CASE WHEN CAB.DTNEG >= ' +
+      ini +
+      ' AND CAB.DTNEG < ' +
+      fim +
+      ' THEN ITE.QTDNEG * NVL(K.CUSMED,0) ELSE 0 END),2) CUSTO_MES, ' +
+      '  ROUND(SUM(CASE WHEN CAB.DTNEG >= ' +
+      iniAA +
+      ' AND CAB.DTNEG < ' +
+      fimAA +
+      ' THEN ITE.QTDNEG * NVL(K.CUSMED,0) ELSE 0 END),2) CUSTO_AA, ' +
+      '  ROUND(SUM(CASE WHEN CAB.DTNEG >= ' +
+      iniMA +
+      ' AND CAB.DTNEG < ' +
+      fimMA +
+      ' THEN ITE.QTDNEG * NVL(K.CUSMED,0) ELSE 0 END),2) CUSTO_MA, ' +
+      '  ROUND(SUM(CASE WHEN CAB.DTNEG >= ' +
+      ini +
+      ' AND CAB.DTNEG < ' +
+      fim +
+      ' THEN ITE.QTDNEG ELSE 0 END),2) QTD_MES, ' +
+      '  ROUND(SUM(CASE WHEN CAB.DTNEG >= ' +
+      iniAA +
+      ' AND CAB.DTNEG < ' +
+      fimAA +
+      ' THEN ITE.QTDNEG ELSE 0 END),2) QTD_AA, ' +
+      '  ROUND(SUM(CASE WHEN CAB.DTNEG >= ' +
+      iniMA +
+      ' AND CAB.DTNEG < ' +
+      fimMA +
+      ' THEN ITE.QTDNEG ELSE 0 END),2) QTD_MA, ' +
+      // CUPONS por grupo: COUNT(DISTINCT NUNOTA) daquele grupo no período.
+      // É a contagem honesta — a nota pode ter vários grupos, então a soma
+      // entre grupos É MAIOR que o total de cupons da loja. A tela avisa isso.
+      '  COUNT(DISTINCT CASE WHEN CAB.DTNEG >= ' +
+      ini +
+      ' AND CAB.DTNEG < ' +
+      fim +
+      ' THEN CAB.NUNOTA END) CUP_MES, ' +
+      '  COUNT(DISTINCT CASE WHEN CAB.DTNEG >= ' +
+      iniAA +
+      ' AND CAB.DTNEG < ' +
+      fimAA +
+      ' THEN CAB.NUNOTA END) CUP_AA, ' +
+      '  COUNT(DISTINCT CASE WHEN CAB.DTNEG >= ' +
+      iniMA +
+      ' AND CAB.DTNEG < ' +
+      fimMA +
+      ' THEN CAB.NUNOTA END) CUP_MA ' +
+      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+      'LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' +
+      'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
+      'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
+      "WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER = 1154 " +
+      '  AND CAB.DTNEG >= ' +
+      iniAA +
+      ' AND CAB.DTNEG < ' +
+      fim +
+      filtroLoja +
+      'GROUP BY GRU.CODGRUPOPROD, GRU.DESCRGRUPOPROD ' +
+      'ORDER BY MES DESC NULLS LAST'
+
+    const rGrupo = rodar(SQL_GRUPO)
+    const grupos = []
+    if (!rGrupo.erro) {
+      for (const row of rGrupo.rows || []) {
+        const mesF = n(row[2]) || 0
+        const aaF = n(row[3]) || 0
+        const maF = n(row[4]) || 0
+        const cMes = n(row[5]) || 0
+        const cAA = n(row[6]) || 0
+        const cMA = n(row[7]) || 0
+        const qMes = n(row[8]) || 0
+        const qAA = n(row[9]) || 0
+        const qMA = n(row[10]) || 0
+        const cmvMes = mesF ? (cMes / mesF) * 100 : null
+        const cmvAA = aaF ? (cAA / aaF) * 100 : null
+        const cmvMA = maF ? (cMA / maF) * 100 : null
+        const prMes = qMes ? mesF / qMes : null
+        const prAA = qAA ? aaF / qAA : null
+        const prMA = qMA ? maF / qMA : null
+        grupos.push({
+          codgrupo: n(row[0]),
+          grupo: row[1] ? String(row[1]) : '(sem grupo)',
+          faturamento_mes: round2(mesF),
+          faturamento_aa: round2(aaF),
+          faturamento_ma: round2(maF),
+          var_aa: varPct(mesF, aaF),
+          var_ma: varPct(mesF, maF),
+          cmv_mes: round2(cmvMes),
+          cmv_aa: round2(cmvAA),
+          cmv_ma: round2(cmvMA),
+          cmv_var_aa: varPct(cmvMes, cmvAA),
+          cmv_var_ma: varPct(cmvMes, cmvMA),
+          qtd_mes: round2(qMes),
+          qtd_aa: round2(qAA),
+          qtd_ma: round2(qMA),
+          preco_mes: round2(prMes),
+          preco_aa: round2(prAA),
+          preco_ma: round2(prMA),
+          preco_var_aa: varPct(prMes, prAA),
+          preco_var_ma: varPct(prMes, prMA),
+          // cupons do grupo (notas distintas que contêm o grupo)
+          cupons_mes: n(row[11]) || 0,
+          cupons_aa: n(row[12]) || 0,
+          cupons_ma: n(row[13]) || 0,
+          cupons_var_aa: varPct(n(row[11]) || 0, n(row[12]) || 0),
+          cupons_var_ma: varPct(n(row[11]) || 0, n(row[13]) || 0),
+          // ticket do grupo = faturamento do grupo ÷ cupons do grupo
+          ticket_mes: n(row[11]) ? round2(mesF / n(row[11])) : null,
+          ticket_aa: n(row[12]) ? round2(aaF / n(row[12])) : null,
+          ticket_ma: n(row[13]) ? round2(maF / n(row[13])) : null,
+          ticket_var_aa: varPct(
+            n(row[11]) ? mesF / n(row[11]) : null,
+            n(row[12]) ? aaF / n(row[12]) : null,
+          ),
+          ticket_var_ma: varPct(
+            n(row[11]) ? mesF / n(row[11]) : null,
+            n(row[13]) ? maF / n(row[13]) : null,
+          ),
+        })
+      }
+    }
+
     const out = {
       ok: true,
-      schema_v: 1,
+      schema_v: 2,
       empresa: 'Casafruti',
+      comparativos: {
+        aa: 'mesmo mes de ' + (ano - 1),
+        ma: mmMA + '/' + anoMA,
+      },
+      grupos: grupos,
       fonte: 'TGFCAB + TGFITE + TGFCUS (sem AD_*)',
       periodo: 'Mês ' + mm + '/' + ano,
       filtros_aplicados: { ano: ano, mes: mes, loja: lojaFiltro || null },
@@ -458,10 +739,18 @@ routerAdd(
         faturamento_aa: round2(tFatAA),
         cresc_aa: varPct(tFat, tFatAA),
         cupons_aa: varPct(tCup, tCupAA),
+        // ---- M.A: mês anterior (item 6a) ----
+        faturamento_ma: round2(tFatMA),
+        cresc_ma: varPct(tFat, tFatMA),
+        cupons_ma: tCupMA,
+        cupons_var_ma: varPct(tCup, tCupMA),
+        cmv_ma: tFatMA ? round2((tCustoMA / tFatMA) * 100) : null,
+        ticket_ma: tCupMA ? round2(tFatMA / tCupMA) : null,
+        preco_ma: tQtdMA ? round2(tFatMA / tQtdMA) : null,
         lojas: qtdLojas,
         cds: qtdCds,
         // aviso explícito para a tela não "esconder" a exclusão
-        escopo: 'Somente lojas. O CD entra na lista como linha própria.',
+        escopo: 'Somente lojas. O CD aparece em bloco próprio, fora da grade.',
       },
       cd_resumo: qtdCds
         ? {
@@ -472,7 +761,12 @@ routerAdd(
             ticket_medio: cdCup ? round2(cdFat / cdCup) : null,
           }
         : null,
-      lojas: lojas,
+      // ITEM 6c DO DONO: "remover o CD da grade e da composição dos cards".
+      // A grade recebe SÓ as lojas. O resumo do CD continua em `cd_resumo`,
+      // que a tela usa apenas em faixa informativa — nunca somado aos cards.
+      lojas: lojas.filter(function (l) {
+        return l.tipo === 'LOJA'
+      }),
       fontes: {
         faturamento: 'TGFCAB.VLRNOTA · TOP 1154 (lojas) / 1150-1557-1109 (CD)',
         quantidade: 'TGFITE.QTDNEG',

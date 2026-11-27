@@ -101,60 +101,50 @@ function CardResumo({
     <button
       type="button"
       onClick={onAbrir}
-      className="w-full text-left bg-white rounded-xl border p-4 hover:shadow-md transition-shadow"
+      className="w-full flex-1 min-h-0 text-left bg-white rounded-xl border p-2.5 flex flex-col hover:shadow-md transition-shadow"
       style={{ borderColor: '#e5e7eb' }}
     >
       <div className="flex items-start justify-between gap-2">
-        <div className="flex items-start gap-2">
+        <div className="flex items-start gap-1.5 min-w-0">
           <span
-            className="inline-flex items-center justify-center h-9 w-9 rounded-lg shrink-0"
+            className="inline-flex items-center justify-center h-6 w-6 rounded-md shrink-0"
             style={{ background: cor + '18', color: cor }}
           >
-            <Icon className="h-4.5 w-4.5" />
+            <Icon className="h-3 w-3" />
           </span>
-          <div>
-            <div className="text-[13px] font-bold text-gray-900">{titulo}</div>
-            <div className="text-[10px] text-gray-500">{descTop}</div>
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold text-gray-900 leading-tight">{titulo}</div>
+            <div className="text-[8.5px] text-gray-500 leading-tight">{descTop}</div>
           </div>
         </div>
       </div>
 
-      <div className="mt-3 flex items-end justify-between gap-2">
-        <div>
-          <div className="text-[9.5px] font-semibold uppercase tracking-wide text-gray-500">
-            Valor no mês
-          </div>
-          <div className="text-[16px] font-bold tabular-nums" style={{ color: cor }}>
-            {brlMil(dados?.total_valor)}
-          </div>
+      <div className="mt-1 flex items-end justify-between gap-1 flex-wrap">
+        <div
+          className="text-[13px] font-bold tabular-nums leading-tight break-words"
+          style={{ color: cor }}
+        >
+          {brlMil(dados?.total_valor)}
         </div>
         {dados?.variacao_aa !== null && dados?.variacao_aa !== undefined && (
           <span
-            className="inline-flex items-center gap-0.5 text-[10.5px] font-semibold tabular-nums"
+            className="inline-flex items-center gap-0.5 text-[9px] font-semibold tabular-nums shrink-0"
             style={{ color: dados.variacao_aa >= 0 ? '#b91c1c' : '#047857' }}
             title={ehPerda ? 'Aumento de perda é ruim' : 'Aumento de consumo é ruim'}
           >
             {dados.variacao_aa >= 0 ? (
-              <ArrowUpRight className="h-3 w-3" />
+              <ArrowUpRight className="h-2.5 w-2.5" />
             ) : (
-              <ArrowDownRight className="h-3 w-3" />
+              <ArrowDownRight className="h-2.5 w-2.5" />
             )}
             {dados.variacao_aa >= 0 ? '+' : ''}
-            {dados.variacao_aa.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% A.A.
+            {dados.variacao_aa.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%
           </span>
         )}
       </div>
 
-      <div className="mt-2 flex items-center gap-3 text-[10px] text-gray-500">
-        <span className="tabular-nums">{num(dados?.total_qtd, 0)} un/kg</span>
-        <span className="text-gray-300">|</span>
-        <span className="tabular-nums">{num(dados?.total_notas, 0)} notas</span>
-        <span className="text-gray-300">|</span>
-        <span className="tabular-nums">{(dados?.empresas || []).length} empresas</span>
-      </div>
-
-      <div className="mt-1.5 text-[10px] text-gray-400">
-        Clique para ver o detalhe por produto e por empresa
+      <div className="mt-auto pt-0.5 text-[8.5px] text-gray-400 tabular-nums leading-tight">
+        {num(dados?.total_notas, 0)} notas · {(dados?.empresas || []).length} emp
       </div>
     </button>
   )
@@ -218,10 +208,14 @@ export function CardsPerdasConsumo({ ano, mes }: { ano: number; mes: number }) {
       </div>
     )
 
+  // Este componente devolve DOIS cards, empilhados numa única célula da grade
+  // de 5 colunas — mesma altura dos demais para a faixa ficar alinhada.
   return (
     <>
-      <CardResumo tipo="perda" dados={perdas} onAbrir={() => setAberto('perda')} />
-      <CardResumo tipo="consumo" dados={consumo} onAbrir={() => setAberto('consumo')} />
+      <div className="h-full min-h-[104px] flex flex-col gap-1.5">
+        <CardResumo tipo="perda" dados={perdas} onAbrir={() => setAberto('perda')} />
+        <CardResumo tipo="consumo" dados={consumo} onAbrir={() => setAberto('consumo')} />
+      </div>
 
       {aberto && <DetalhePC tipo={aberto} ano={ano} mes={mes} onFechar={() => setAberto(null)} />}
     </>

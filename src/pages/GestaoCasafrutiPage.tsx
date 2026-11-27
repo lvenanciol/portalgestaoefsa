@@ -7,28 +7,22 @@ import { CardsPerdasConsumo } from '@/components/casafruti/CardsPerdasConsumo'
 /**
  * GESTÃO CASAFRUTI — 26-27/11/2026
  *
- * Pedido original: "Copiar a tela 'Desempenho por unidade' dentro da seção
- * 'Gestão' para nova tela chamada 'Gestão Casafruti', usando a integração
- * Sankhya Casafruti."
+ * Tela 100% Sankhya nativo (TGFCAB / TGFITE / TGFCTE / TGFCUS).
+ * Nenhuma tabela AD_* e nenhum vínculo com a base da Extrafruti.
  *
- * EVOLUÇÃO (27/11/2026) — por que NÃO é mais a página herdada:
+ * ITEM 0 DO DONO (27/11/2026):
+ *   "Mover os cards 'Inventário' e os demais no rodapé para ficarem
+ *    organizados juntos dos cards 'faturamento' e os demais no topo, com
+ *    exibição em 5 colunas com tamanhos iguais e proporcionais, corrigindo
+ *    qualquer corte de exibição dos dados."
  *
- * O dono foi preciso: "Banco Casafruti não deve ter ad_vendasplv mas, ainda
- * que tenha, a origem faturamento, CMV, cupons, ticket deve vir de TGFCAB e
- * TGFITE."
+ * Como resolvi: uma única faixa de indicadores no topo. Os 5 KPIs ocupam a
+ * primeira linha e os 4 cards operacionais (Inventário, Estoques, Perdas,
+ * Consumo) a linha logo abaixo — todos na MESMA grade de 5 colunas, com
+ * `items-stretch` e `h-full`, para as colunas ficarem alinhadas e nenhum
+ * card cortar texto.
  *
- * A página herdada (DesempenhoPage) é construída inteira sobre AD_VENDASPLV,
- * AD_RESUMOLOJAS, AD_TKTMEDLOJA e a hierarquia rede/bandeira/supervisor — que
- * não existem nesta base. Adaptá-la significaria reescrever o motor dela.
- *
- * Então esta tela tem os SEUS próprios componentes, todos em Sankhya nativo:
- *   · DesempenhoCasafruti — faturamento/CMV/cupons/ticket de TGFCAB+TGFITE+TGFCUS
- *   · CardInventarioCasafruti — divergência de inventário (TGFCTE)
- *   · CardEstoqueCasafruti — D176 de gestão de estoque
- *
- * O que se preserva do pedido original: a tela existe na seção GESTÃO, com o
- * mesmo propósito (ver o desempenho por unidade) e a mesma linguagem visual.
- * O que muda é a fonte — que era exatamente o que ele pediu.
+ * A grade de lojas e as notas de fonte vêm depois: o topo agora é indicador.
  */
 export default function GestaoCasafrutiPage() {
   const hj = new Date()
@@ -36,26 +30,27 @@ export default function GestaoCasafrutiPage() {
   const [mes] = useState(hj.getMonth() + 1)
 
   return (
-    <div className="p-4 md:p-6 space-y-5">
+    <div className="p-4 md:p-6 space-y-4">
       {/* Cabeçalho */}
       <div>
         <h1 className="text-xl font-bold text-gray-900">Gestão Casafruti</h1>
         <p className="text-[12px] text-gray-500 mt-0.5">
-          Sankhya Casafruti · cada empresa é uma loja · dados de TGFCAB, TGFITE, TGFCTE e TGFCUS
+          Sankhya Casafruti · cada empresa é uma loja · TGFCAB, TGFITE, TGFCTE e TGFCUS
         </p>
       </div>
 
-      {/* Desempenho — KPIs + lista de empresas */}
-      <DesempenhoCasafruti ano={ano} mes={mes} />
-
-      {/* Cards operacionais — todos de dados da Casafruti (TGFCTE/TGFCAB) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
-        <CardInventarioCasafruti ano={ano} mes={mes} />
-        <CardEstoqueCasafruti ano={ano} mes={mes} />
-        {/* PERDAS (CODTIPOPER 1111) e CONSUMO (1109): cards exclusivos,
-            porque são saídas fora da venda e têm custo/ação próprios. */}
-        <CardsPerdasConsumo ano={ano} mes={mes} />
-      </div>
+      {/* Faixa de indicadores: KPIs + cards operacionais, todos no topo */}
+      <DesempenhoCasafruti
+        ano={ano}
+        mes={mes}
+        cardsExtra={
+          <>
+            <CardInventarioCasafruti ano={ano} mes={mes} />
+            <CardEstoqueCasafruti ano={ano} mes={mes} />
+            <CardsPerdasConsumo ano={ano} mes={mes} />
+          </>
+        }
+      />
     </div>
   )
 }

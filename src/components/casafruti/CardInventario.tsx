@@ -71,6 +71,27 @@ const brl = (v?: number | null) =>
     ? '—'
     : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
+/**
+ * Formato compacto para os cards do topo.
+ *
+ * ITEM 0 DO DONO: "corrigindo qualquer corte de exibição dos dados".
+ * R$ -8.169.042,69 não cabe num card de 1/5 de tela sem estourar a linha;
+ * o compacto cabe e a tela de detalhe mostra o valor por extenso.
+ */
+const brlMil = (v?: number | null) => {
+  if (v === null || v === undefined) return '—'
+  const abs = Math.abs(v)
+  if (abs >= 1_000_000)
+    return `${v < 0 ? '-' : ''}R$ ${(Math.abs(v) / 1_000_000).toLocaleString('pt-BR', {
+      maximumFractionDigits: 1,
+    })} Mi`
+  if (abs >= 1_000)
+    return `${v < 0 ? '-' : ''}R$ ${(Math.abs(v) / 1_000).toLocaleString('pt-BR', {
+      maximumFractionDigits: 0,
+    })} mil`
+  return brl(v)
+}
+
 const num = (v?: number | null, dec = 2) =>
   v === null || v === undefined
     ? '—'
@@ -141,61 +162,61 @@ export function CardInventarioCasafruti({ ano, mes }: { ano: number; mes: number
       <button
         type="button"
         onClick={() => setAberto(true)}
-        className="w-full text-left bg-white rounded-xl border p-4 hover:shadow-md transition-shadow"
+        className="w-full text-left bg-white rounded-xl border p-3 h-full min-h-[104px] flex flex-col hover:shadow-md transition-shadow"
         style={{ borderColor: '#e5e7eb' }}
       >
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-2">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
             <span
-              className="inline-flex items-center justify-center h-9 w-9 rounded-lg"
+              className="inline-flex items-center justify-center h-7 w-7 rounded-md shrink-0"
               style={{ background: '#f0fdf4', color: '#14532d' }}
             >
-              <ClipboardList className="h-4.5 w-4.5" />
+              <ClipboardList className="h-3.5 w-3.5" />
             </span>
-            <div>
-              <div className="text-[13px] font-bold text-gray-900">Inventário</div>
-              <div className="text-[10.5px] text-gray-500">
-                {cons ? `${cons.total_lojas} lojas · ${cons.total_inventarios} inventários` : '—'}
-                {ultima ? ` · último ${dtBr(ultima)}` : ''}
+            <div className="min-w-0">
+              <div className="text-[11.5px] font-bold text-gray-900 leading-tight">Inventário</div>
+              <div className="text-[9.5px] text-gray-500 leading-tight">
+                {cons ? `${cons.total_lojas} lojas` : '—'}
+                {ultima ? ` · ${dtBr(ultima)}` : ''}
               </div>
             </div>
           </div>
         </div>
 
         {cons && (
-          <div className="mt-3 grid grid-cols-3 gap-2">
-            <div className="rounded-lg px-2 py-1.5" style={{ background: '#fef2f2' }}>
-              <div className="text-[9.5px] font-semibold uppercase tracking-wide text-red-700">
+          <div className="mt-2 grid grid-cols-3 gap-1">
+            <div className="rounded px-1 py-1 min-w-0" style={{ background: '#fef2f2' }}>
+              <div className="text-[8px] font-semibold uppercase tracking-wide text-red-700 leading-none">
                 Faltas
               </div>
-              <div className="text-[12px] font-bold text-red-800 tabular-nums">
-                {brl(cons.faltas)}
+              <div className="text-[9.5px] font-bold text-red-800 tabular-nums leading-tight break-words">
+                {brlMil(cons.faltas)}
               </div>
             </div>
-            <div className="rounded-lg px-2 py-1.5" style={{ background: '#f0fdf4' }}>
-              <div className="text-[9.5px] font-semibold uppercase tracking-wide text-emerald-700">
+            <div className="rounded px-1 py-1 min-w-0" style={{ background: '#f0fdf4' }}>
+              <div className="text-[8px] font-semibold uppercase tracking-wide text-emerald-700 leading-none">
                 Sobras
               </div>
-              <div className="text-[12px] font-bold text-emerald-800 tabular-nums">
-                {brl(cons.sobras)}
+              <div className="text-[9.5px] font-bold text-emerald-800 tabular-nums leading-tight break-words">
+                {brlMil(cons.sobras)}
               </div>
             </div>
-            <div className="rounded-lg px-2 py-1.5" style={{ background: '#f8fafc' }}>
-              <div className="text-[9.5px] font-semibold uppercase tracking-wide text-gray-600">
-                Ajuste líquido
+            <div className="rounded px-1 py-1 min-w-0" style={{ background: '#f8fafc' }}>
+              <div className="text-[8px] font-semibold uppercase tracking-wide text-gray-600 leading-none">
+                Líquido
               </div>
               <div
-                className="text-[12px] font-bold tabular-nums"
+                className="text-[9.5px] font-bold tabular-nums leading-tight break-words"
                 style={{ color: cons.ajuste_liquido < 0 ? '#b91c1c' : '#047857' }}
               >
-                {brl(cons.ajuste_liquido)}
+                {brlMil(cons.ajuste_liquido)}
               </div>
             </div>
           </div>
         )}
 
-        <div className="mt-2 text-[10px] text-gray-400">
-          Clique para ver a lista por loja e o detalhe por produto
+        <div className="mt-auto pt-1 text-[8.5px] text-gray-400 leading-tight">
+          Clique para ver por loja e por produto
         </div>
       </button>
 

@@ -162,29 +162,29 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
       <button
         type="button"
         onClick={() => setAberto(true)}
-        className="w-full text-left bg-white rounded-xl border p-4 hover:shadow-md transition-shadow"
+        className="w-full text-left bg-white rounded-xl border p-3 h-full min-h-[104px] flex flex-col hover:shadow-md transition-shadow"
         style={{ borderColor: '#e5e7eb' }}
       >
-        <div className="flex items-start gap-2">
+        <div className="flex items-start gap-1.5 min-w-0">
           <span
-            className="inline-flex items-center justify-center h-9 w-9 rounded-lg"
+            className="inline-flex items-center justify-center h-7 w-7 rounded-md shrink-0"
             style={{ background: '#eff6ff', color: '#1d4ed8' }}
           >
-            <Boxes className="h-4.5 w-4.5" />
+            <Boxes className="h-3.5 w-3.5" />
           </span>
-          <div>
-            <div className="text-[13px] font-bold text-gray-900">Estoques</div>
-            <div className="text-[10.5px] text-gray-500">
+          <div className="min-w-0">
+            <div className="text-[11.5px] font-bold text-gray-900 leading-tight">Estoques</div>
+            <div className="text-[9.5px] text-gray-500 leading-tight">
               {lojas.length} lojas
-              {ultima ? ` · último inventário ${dtBr(ultima)}` : ''}
+              {ultima ? ` · ${dtBr(ultima)}` : ''}
             </div>
           </div>
         </div>
-        <div className="mt-3 text-[10.5px] text-gray-500">
-          Giro · cobertura · ruptura · excesso — parâmetros informados ao abrir
+        <div className="mt-2 text-[9.5px] text-gray-500 leading-tight">
+          Giro · cobertura · ruptura · excesso
         </div>
-        <div className="mt-1.5 text-[10px] text-gray-400">
-          Clique para informar o período e ver o detalhe por loja
+        <div className="mt-auto pt-1 text-[8.5px] text-gray-400 leading-tight">
+          Clique para informar o período e ver o detalhe
         </div>
       </button>
 
