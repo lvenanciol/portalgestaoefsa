@@ -546,6 +546,8 @@ export function DesempenhoCasafruti({
           periodo={`${String(mes).padStart(2, '0')}/${ano}`}
           comparativos={dados?.comparativos}
           onFechar={() => setDetalhe(null)}
+          ano={ano}
+          mes={mes}
         />
       )}
     </div>
@@ -611,15 +613,43 @@ function DetalheGrupo({
   periodo,
   comparativos,
   onFechar,
+  anoRef,
 }: {
   tipo: TipoDetalhe
   grupos: GrupoDes[]
   periodo: string
   comparativos?: { aa?: string; ma?: string }
   onFechar: () => void
+  ano: number
+  mes: number
 }) {
   const [telaCheia, setTelaCheia] = useState(false)
   const meta = META_DETALHE[tipo]
+
+  // ITEM 3 DO DONO: duplo clique num grupo abre "produtos do grupo" com as
+  // MESMAS colunas (Mês · A.A · % var a.a · M.A · % var m.a).
+  const [grupoAberto, setGrupoAberto] = useState<GrupoDes | null>(null)
+  const [produtos, setProdutos] = useState<any[] | null>(null)
+  const [carregandoProd, setCarregandoProd] = useState(false)
+  const [erroProd, setErroProd] = useState('')
+
+  const abrirGrupo = async (g: GrupoDes) => {
+    setGrupoAberto(g)
+    setProdutos(null)
+    setErroProd('')
+    setCarregandoProd(true)
+    try {
+      const r = (await pb.send(
+        `/backend/v1/casafruti/desempenho?ano=${ano}&mes=${mes}&grupo=${g.codgrupo}`,
+        { method: 'GET' },
+      )) as any
+      setProdutos(r?.produtos || [])
+    } catch (e: any) {
+      setErroProd(e?.message || String(e))
+    } finally {
+      setCarregandoProd(false)
+    }
+  }
 
   /**
    * Cada métrica lê os campos certos do grupo.
@@ -772,7 +802,13 @@ function DetalheGrupo({
               {grupos.map((g) => {
                 const r = linha(g)
                 return (
-                  <tr key={String(g.codgrupo)} style={{ borderBottom: '1px solid #f9fafb' }}>
+                  <tr
+                    key={String(g.codgrupo)}
+                    style={{ borderBottom: '1px solid #f9fafb', cursor: 'pointer' }}
+                    className="hover:bg-blue-50"
+                    onDoubleClick={() => void abrirGrupo(g)}
+                    title="Duplo clique para ver os produtos do grupo"
+                  >
                     <td className="px-3 py-1.5 text-gray-900 truncate" title={g.grupo}>
                       {g.grupo}
                     </td>
@@ -852,11 +888,171 @@ function DetalheGrupo({
           </table>
         </div>
 
+        {/* ---- PRODUTOS DO GRUPO (duplo clique) ---- */}
+        {grupoAberto && (
+          <div
+            className="border-t px-4 py-3 shrink-0 max-h-[46%] overflow-auto"
+            style={{ borderColor: '#e5e7eb', background: '#fbfcfd' }}
+          >
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <div className="text-[12px] font-bold text-gray-900">
+                Produtos do grupo · {grupoAberto.grupo}
+              </div>
+              <div className="flex items-center gap-2">
+                {produtos && (
+                  <span className="text-[10.5px] text-gray-500 tabular-nums">
+                    {num(produtos.length, 0)} produtos
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGrupoAberto(null)
+                    setProdutos(null)
+                  }}
+                  className="text-[10.5px] underline text-gray-500 hover:text-gray-700"
+                >
+                  fechar
+                </button>
+              </div>
+            </div>
+
+            {carregandoProd && (
+              <div className="flex items-center gap-2 py-4 text-[11px] text-gray-500">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Carregando produtos do grupo…
+              </div>
+            )}
+
+            {erroProd && <div className="text-[11px] text-red-700 py-1">{erroProd}</div>}
+
+            {!carregandoProd && produtos && (
+              <table className="w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
+                <thead className="sticky top-0 bg-gray-50">
+                  <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
+                    <th
+                      className="text-left px-2 py-1.5 font-semibold text-gray-600"
+                      style={{ width: '30%' }}
+                    >
+                      Produto
+                    </th>
+                    <th
+                      className="text-right px-2 py-1.5 font-semibold text-gray-600"
+                      style={{ width: '14%' }}
+                    >
+                      {meta.cMes}
+                    </th>
+                    <th
+                      className="text-right px-2 py-1.5 font-semibold text-gray-600"
+                      style={{ width: '14%' }}
+                    >
+                      {meta.cAA}
+                    </th>
+                    <th
+                      className="text-right px-2 py-1.5 font-semibold text-gray-600"
+                      style={{ width: '9%' }}
+                    >
+                      % var a.a
+                    </th>
+                    <th
+                      className="text-right px-2 py-1.5 font-semibold text-gray-600"
+                      style={{ width: '14%' }}
+                    >
+                      {meta.cMA}
+                    </th>
+                    <th
+                      className="text-right px-3 py-1.5 font-semibold text-gray-600"
+                      style={{ width: '9%' }}
+                    >
+                      % var m.a
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {produtos.map((p: any) => {
+                    const r =
+                      tipo === 'faturamento'
+                        ? {
+                            mes: p.faturamento_mes,
+                            aa: p.faturamento_aa,
+                            ma: p.faturamento_ma,
+                            vAA: p.var_aa,
+                            vMA: p.var_ma,
+                          }
+                        : tipo === 'cmv'
+                          ? {
+                              mes: p.cmv_mes,
+                              aa: p.cmv_aa,
+                              ma: p.cmv_ma,
+                              vAA: p.cmv_var_aa,
+                              vMA: p.cmv_var_ma,
+                            }
+                          : tipo === 'cupons'
+                            ? {
+                                mes: p.cupons_mes,
+                                aa: p.cupons_aa,
+                                ma: p.cupons_ma,
+                                vAA: p.cupons_var_aa,
+                                vMA: p.cupons_var_ma,
+                              }
+                            : tipo === 'ticket'
+                              ? {
+                                  mes: p.ticket_mes,
+                                  aa: p.ticket_aa,
+                                  ma: p.ticket_ma,
+                                  vAA: p.ticket_var_aa,
+                                  vMA: p.ticket_var_ma,
+                                }
+                              : {
+                                  mes: p.preco_mes,
+                                  aa: p.preco_aa,
+                                  ma: p.preco_ma,
+                                  vAA: p.preco_var_aa,
+                                  vMA: p.preco_var_ma,
+                                }
+                    return (
+                      <tr key={p.codprod} style={{ borderBottom: '1px solid #f3f4f6' }}>
+                        <td className="px-2 py-1 text-gray-900 truncate" title={p.produto}>
+                          {p.codprod} · {p.produto}
+                        </td>
+                        <td className="px-2 py-1 text-right tabular-nums font-semibold text-gray-900">
+                          {fmt(r.mes)}
+                        </td>
+                        <td className="px-2 py-1 text-right tabular-nums text-gray-600">
+                          {fmt(r.aa)}
+                        </td>
+                        <td
+                          className="px-2 py-1 text-right tabular-nums font-semibold"
+                          style={{ color: (r.vAA || 0) >= 0 ? '#047857' : '#b91c1c' }}
+                        >
+                          {varTxt(r.vAA)}
+                        </td>
+                        <td className="px-2 py-1 text-right tabular-nums text-gray-600">
+                          {fmt(r.ma)}
+                        </td>
+                        <td
+                          className="px-3 py-1 text-right tabular-nums font-semibold"
+                          style={{ color: (r.vMA || 0) >= 0 ? '#047857' : '#b91c1c' }}
+                        >
+                          {varTxt(r.vMA)}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
+        )}
+
         <div
           className="px-4 py-2 border-t text-[10px] text-gray-500 flex items-center justify-between gap-3 shrink-0"
           style={{ borderColor: '#e5e7eb' }}
         >
-          <span>Fonte: TGFCAB + TGFITE + TGFCUS · TOP 1154 (lojas) · sem AD_*</span>
+          <span>
+            Fonte: TGFCAB + TGFITE + TGFCUS · TOP 1154 (lojas) · sem AD_* · duplo clique num grupo
+            mostra os produtos
+          </span>
           {tipo === 'cupons' && (
             <span className="text-amber-700">
               Cupons: a nota consolida vários grupos — o valor é rateado pela participação no

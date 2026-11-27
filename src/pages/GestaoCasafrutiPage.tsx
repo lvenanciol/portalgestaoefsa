@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useApp } from '@/context/AppContext'
 import { DesempenhoCasafruti } from '@/components/casafruti/DesempenhoCasafruti'
 import { CardInventarioCasafruti } from '@/components/casafruti/CardInventario'
 import { CardEstoqueCasafruti } from '@/components/casafruti/CardEstoque'
@@ -25,9 +25,15 @@ import { CardPerdas, CardConsumo } from '@/components/casafruti/CardsPerdasConsu
  * A grade de lojas e as notas de fonte vêm depois: o topo agora é indicador.
  */
 export default function GestaoCasafrutiPage() {
-  const hj = new Date()
-  const [ano] = useState(hj.getFullYear())
-  const [mes] = useState(hj.getMonth() + 1)
+  // ITEM 2 DO DONO (27/11/2026): "Ao clicar no card considerar o dropdown
+  // 'mês' no topo do app para filtrar período."
+  //
+  // O período vem do AppContext — o MESMO que o Topbar altera e que persiste
+  // em localStorage por usuário. Antes a tela usava `new Date()` e ignorava o
+  // dropdown; agora ela reage a ele como qualquer outra tela do portal.
+  const { periodo } = useApp()
+  const ano = periodo.ano
+  const mes = periodo.mes
 
   return (
     <div className="p-4 md:p-6 space-y-4">

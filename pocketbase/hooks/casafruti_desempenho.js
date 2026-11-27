@@ -661,6 +661,9 @@ routerAdd(
     // (mês, A.A, M.A), agrupo por GRUPO + JANELA direto no banco: o Oracle
     // devolve uma linha por grupo por janela e a soma é trivial.
     // ------------------------------------------------------------------
+    // ITEM 1 DO DONO (27/11/2026): "Criar linha 'sem grupo'".
+    // Uso NVL para que o produto sem TGFGRU caia numa linha própria em vez de
+    // desaparecer — é isso que fazia a soma dos grupos não fechar com o KPI.
     const SQL_GRUPO_OTIM =
       'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
       'SELECT CODGRUPO, DESCRGRUPO, ' +
@@ -677,7 +680,8 @@ routerAdd(
       '  MAX(CASE WHEN JANELA = 2 THEN CUP ELSE 0 END) CUP_AA, ' +
       '  MAX(CASE WHEN JANELA = 3 THEN CUP ELSE 0 END) CUP_MA ' +
       'FROM ( ' +
-      '  SELECT GRU.CODGRUPOPROD CODGRUPO, GRU.DESCRGRUPOPROD DESCRGRUPO, ' +
+      '  SELECT NVL(GRU.CODGRUPOPROD, -1) CODGRUPO, ' +
+      "         NVL(GRU.DESCRGRUPOPROD, '(sem grupo)') DESCRGRUPO, " +
       '    CASE WHEN CAB.DTNEG >= ' +
       ini +
       ' AND CAB.DTNEG < ' +
@@ -711,7 +715,7 @@ routerAdd(
       '    AND CAB.DTNEG < ' +
       fim +
       filtroLoja +
-      '  GROUP BY GRU.CODGRUPOPROD, GRU.DESCRGRUPOPROD, ' +
+      '  GROUP BY NVL(GRU.CODGRUPOPROD, -1), NVL(GRU.DESCRGRUPOPROD, '(sem grupo)'), ' +
       '    CASE WHEN CAB.DTNEG >= ' +
       ini +
       ' AND CAB.DTNEG < ' +
@@ -789,6 +793,157 @@ routerAdd(
           ),
         })
       }
+    }
+
+    // ------------------------------------------------------------------
+    // PRODUTOS DE UM GRUPO (item 3 do dono, 27/11/2026)
+    //
+    // "Ao clicar 2x em um grupo de produtos exibir 'produtos do grupo' com
+    //  mesmas colunas do grupo."
+    //
+    // Só roda quando `grupo` vem na query — assim o carregamento normal da
+    // tela não paga esse custo.
+    // ------------------------------------------------------------------
+    const grupoPedido = String(q.grupo || '').trim()
+    if (grupoPedido) {
+      const gid = parseInt(grupoPedido, 10)
+      if (isNaN(gid)) {
+        return e.json(400, { ok: false, erro: 'grupo inválido.' })
+      }
+      // gid = -1 é a linha "(sem grupo)"
+      const condGrupo =
+        gid === -1
+          ? ' AND PRO.CODGRUPOPROD IS NULL '
+          : ' AND PRO.CODGRUPOPROD = ' + gid + ' '
+
+      const SQL_PROD =
+        'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
+        'SELECT CODPROD, DESCRPROD, ' +
+        '  SUM(CASE WHEN JANELA = 1 THEN FAT ELSE 0 END) MES, ' +
+        '  SUM(CASE WHEN JANELA = 2 THEN FAT ELSE 0 END) AA, ' +
+        '  SUM(CASE WHEN JANELA = 3 THEN FAT ELSE 0 END) MA, ' +
+        '  SUM(CASE WHEN JANELA = 1 THEN CUSTO ELSE 0 END) CUSTO_MES, ' +
+        '  SUM(CASE WHEN JANELA = 2 THEN CUSTO ELSE 0 END) CUSTO_AA, ' +
+        '  SUM(CASE WHEN JANELA = 3 THEN CUSTO ELSE 0 END) CUSTO_MA, ' +
+        '  SUM(CASE WHEN JANELA = 1 THEN QTD ELSE 0 END) QTD_MES, ' +
+        '  SUM(CASE WHEN JANELA = 2 THEN QTD ELSE 0 END) QTD_AA, ' +
+        '  SUM(CASE WHEN JANELA = 3 THEN QTD ELSE 0 END) QTD_MA, ' +
+        '  MAX(CASE WHEN JANELA = 1 THEN CUP ELSE 0 END) CUP_MES, ' +
+        '  MAX(CASE WHEN JANELA = 2 THEN CUP ELSE 0 END) CUP_AA, ' +
+        '  MAX(CASE WHEN JANELA = 3 THEN CUP ELSE 0 END) CUP_MA ' +
+        'FROM ( ' +
+        '  SELECT PRO.CODPROD, PRO.DESCRPROD, ' +
+        '    CASE WHEN CAB.DTNEG >= ' +
+        ini +
+        ' AND CAB.DTNEG < ' +
+        fim +
+        ' THEN 1 ' +
+        '         WHEN CAB.DTNEG >= ' +
+        iniAA +
+        ' AND CAB.DTNEG < ' +
+        fimAA +
+        ' THEN 2 ' +
+        '         WHEN CAB.DTNEG >= ' +
+        iniMA +
+        ' AND CAB.DTNEG < ' +
+        fimMA +
+        ' THEN 3 END JANELA, ' +
+        '    SUM(ITE.VLRTOT) FAT, SUM(ITE.QTDNEG * NVL(K.CUSMED,0)) CUSTO, ' +
+        '    SUM(ITE.QTDNEG) QTD, COUNT(DISTINCT CAB.NUNOTA) CUP ' +
+        '  FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+        '  LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' +
+        '  LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
+        "  WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER = 1154 " +
+        '    AND CAB.DTNEG >= ' +
+        iniAA +
+        '    AND CAB.DTNEG < ' +
+        fim +
+        condGrupo +
+        filtroLoja +
+        '  GROUP BY PRO.CODPROD, PRO.DESCRPROD, ' +
+        '    CASE WHEN CAB.DTNEG >= ' +
+        ini +
+        ' AND CAB.DTNEG < ' +
+        fim +
+        ' THEN 1 ' +
+        '         WHEN CAB.DTNEG >= ' +
+        iniAA +
+        ' AND CAB.DTNEG < ' +
+        fimAA +
+        ' THEN 2 ' +
+        '         WHEN CAB.DTNEG >= ' +
+        iniMA +
+        ' AND CAB.DTNEG < ' +
+        fimMA +
+        ' THEN 3 END ' +
+        ') WHERE JANELA IS NOT NULL ' +
+        'GROUP BY CODPROD, DESCRPROD ORDER BY MES DESC NULLS LAST'
+
+      const rProd = rodar(SQL_PROD)
+      if (rProd.erro) return e.json(502, { ok: false, erro: 'produtos: ' + rProd.erro })
+
+      const produtos = []
+      for (const row of rProd.rows || []) {
+        const mesF = n(row[2]) || 0
+        const aaF = n(row[3]) || 0
+        const maF = n(row[4]) || 0
+        const cMes = n(row[5]) || 0
+        const cAA = n(row[6]) || 0
+        const cMA = n(row[7]) || 0
+        const qMes = n(row[8]) || 0
+        const qAA = n(row[9]) || 0
+        const qMA = n(row[10]) || 0
+        const cupMes = n(row[11]) || 0
+        const cupAA = n(row[12]) || 0
+        const cupMA = n(row[13]) || 0
+        const cmvMes = mesF ? (cMes / mesF) * 100 : null
+        const cmvAA = aaF ? (cAA / aaF) * 100 : null
+        const cmvMA = maF ? (cMA / maF) * 100 : null
+        const prMes = qMes ? mesF / qMes : null
+        const prAA = qAA ? aaF / qAA : null
+        const prMA = qMA ? maF / qMA : null
+        const tkMes = cupMes ? mesF / cupMes : null
+        const tkAA = cupAA ? aaF / cupAA : null
+        const tkMA = cupMA ? maF / cupMA : null
+        produtos.push({
+          codprod: n(row[0]),
+          produto: row[1] ? String(row[1]) : '(sem descrição)',
+          faturamento_mes: round2(mesF),
+          faturamento_aa: round2(aaF),
+          faturamento_ma: round2(maF),
+          var_aa: varPct(mesF, aaF),
+          var_ma: varPct(mesF, maF),
+          cmv_mes: round2(cmvMes),
+          cmv_aa: round2(cmvAA),
+          cmv_ma: round2(cmvMA),
+          cmv_var_aa: varPct(cmvMes, cmvAA),
+          cmv_var_ma: varPct(cmvMes, cmvMA),
+          cupons_mes: cupMes,
+          cupons_aa: cupAA,
+          cupons_ma: cupMA,
+          cupons_var_aa: varPct(cupMes, cupAA),
+          cupons_var_ma: varPct(cupMes, cupMA),
+          ticket_mes: round2(tkMes),
+          ticket_aa: round2(tkAA),
+          ticket_ma: round2(tkMA),
+          ticket_var_aa: varPct(tkMes, tkAA),
+          ticket_var_ma: varPct(tkMes, tkMA),
+          preco_mes: round2(prMes),
+          preco_aa: round2(prAA),
+          preco_ma: round2(prMA),
+          preco_var_aa: varPct(prMes, prAA),
+          preco_var_ma: varPct(prMes, prMA),
+        })
+      }
+
+      return e.json(200, {
+        ok: true,
+        empresa: 'Casafruti',
+        grupo: gid,
+        periodo: 'Mês ' + mm + '/' + ano,
+        comparativos: { aa: 'mesmo mes de ' + (ano - 1), ma: mmMA + '/' + anoMA },
+        produtos: produtos,
+      })
     }
 
     const out = {
