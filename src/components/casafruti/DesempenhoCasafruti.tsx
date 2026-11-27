@@ -747,6 +747,26 @@ function DetalheGrupo({
   const totalFatAA = listaAtiva.reduce((a, g) => a + (g.faturamento_aa || 0), 0)
   const totalFatMA = listaAtiva.reduce((a, g) => a + (g.faturamento_ma || 0), 0)
 
+  /**
+   * % DE PARTICIPAÇÃO NAS VENDAS
+   *
+   * Sempre sobre FATURAMENTO (a venda), qualquer que seja o card aberto — a
+   * participação é uma medida de mix, não da métrica escolhida.
+   *
+   * No nível PAI: o grupo ÷ faturamento total das lojas no mês.
+   * No nível FILHO: o subgrupo ÷ faturamento do grupo PAI aberto. Comparar o
+   * filho com a rede inteira daria números de 0,1% que não ajudam a decidir
+   * nada; contra o pai, vê-se o peso real de cada família.
+   */
+  const pctPart = (g: GrupoDes) => {
+    const base = paiAberto
+      ? (subgrupos || []).reduce((a, x) => a + (x.faturamento_mes || 0), 0)
+      : (nivel1 || []).reduce((a, x) => a + (x.faturamento_mes || 0), 0)
+    if (!base) return '—'
+    const v = ((g.faturamento_mes || 0) / base) * 100
+    return v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%'
+  }
+
   const linha = (g: GrupoDes) => {
     if (tipo === 'faturamento') {
       return {
@@ -845,13 +865,29 @@ function DetalheGrupo({
               <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
                 <th
                   className="text-left px-3 py-2 font-semibold text-gray-600"
-                  style={{ width: '30%' }}
+                  style={{ width: '26%' }}
                 >
                   {paiAberto ? 'Subgrupo' : 'Grupo pai de produtos'}
                 </th>
+                {/* PARTICIPAÇÃO (27/11/2026): quanto este grupo representa do
+                    faturamento das LOJAS no mês — igual em todos os cards,
+                    porque a base é sempre a venda. No nível filho, o % é
+                    sobre o total do grupo PAI aberto, não sobre a rede: é
+                    assim que se vê o peso de cada subgrupo dentro da família. */}
                 <th
                   className="text-right px-2 py-2 font-semibold text-gray-600"
-                  style={{ width: '14%' }}
+                  style={{ width: '8%' }}
+                  title={
+                    paiAberto
+                      ? 'Participação do subgrupo no faturamento do grupo pai'
+                      : 'Participação do grupo no faturamento das lojas'
+                  }
+                >
+                  % Part.
+                </th>
+                <th
+                  className="text-right px-2 py-2 font-semibold text-gray-600"
+                  style={{ width: '13%' }}
                 >
                   {meta.cMes}
                 </th>
@@ -903,6 +939,9 @@ function DetalheGrupo({
                     <td className="px-3 py-1.5 text-gray-900 truncate" title={g.grupo}>
                       {g.grupo}
                     </td>
+                    <td className="px-2 py-1.5 text-right tabular-nums text-gray-600">
+                      {pctPart(g)}
+                    </td>
                     <td className="px-2 py-1.5 text-right tabular-nums font-semibold text-gray-900">
                       {fmt(r.mes)}
                     </td>
@@ -933,6 +972,9 @@ function DetalheGrupo({
                 <td className="px-3 py-2 font-bold text-gray-700">
                   TOTAL ({(paiAberto ? subgrupos || [] : nivel1 || []).length}{' '}
                   {paiAberto ? 'subgrupos' : 'grupos'})
+                </td>
+                <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-600">
+                  {paiAberto ? '100,00%' : '100,00%'}
                 </td>
                 <td className="px-2 py-2 text-right tabular-nums font-bold text-gray-900">
                   {tipo === 'faturamento'
