@@ -740,9 +740,12 @@ function DetalheGrupo({
    * grupo sobre o total (proporção de participação), e a tela avisa isso no
    * rodapé. É a única leitura honesta para "cupons por grupo".
    */
-  const totalFatMes = grupos.reduce((a, g) => a + (g.faturamento_mes || 0), 0)
-  const totalFatAA = grupos.reduce((a, g) => a + (g.faturamento_aa || 0), 0)
-  const totalFatMA = grupos.reduce((a, g) => a + (g.faturamento_ma || 0), 0)
+  // lista ativa: os PAIS, ou os FILHOS quando um pai está aberto
+  const listaAtiva: GrupoDes[] = paiAberto ? subgrupos || [] : nivel1 || []
+
+  const totalFatMes = listaAtiva.reduce((a, g) => a + (g.faturamento_mes || 0), 0)
+  const totalFatAA = listaAtiva.reduce((a, g) => a + (g.faturamento_aa || 0), 0)
+  const totalFatMA = listaAtiva.reduce((a, g) => a + (g.faturamento_ma || 0), 0)
 
   const linha = (g: GrupoDes) => {
     if (tipo === 'faturamento') {
@@ -939,7 +942,7 @@ function DetalheGrupo({
                           totalFatMes /
                             Math.max(
                               1,
-                              grupos.reduce((a, g) => a + g.qtd_mes, 0),
+                              listaAtiva.reduce((a, g) => a + g.qtd_mes, 0),
                             ),
                         )
                       : '—'}
@@ -952,7 +955,7 @@ function DetalheGrupo({
                           totalFatAA /
                             Math.max(
                               1,
-                              grupos.reduce((a, g) => a + g.qtd_aa, 0),
+                              listaAtiva.reduce((a, g) => a + g.qtd_aa, 0),
                             ),
                         )
                       : '—'}
@@ -966,7 +969,7 @@ function DetalheGrupo({
                           totalFatMA /
                             Math.max(
                               1,
-                              grupos.reduce((a, g) => a + g.qtd_ma, 0),
+                              listaAtiva.reduce((a, g) => a + g.qtd_ma, 0),
                             ),
                         )
                       : '—'}
