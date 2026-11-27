@@ -286,10 +286,14 @@ routerAdd(
       fim +
       filtroEmp +
       '  ) GROUP BY I.NUNOTA ' +
-      '), ' +
+      // ATENÇÃO À VÍRGULA (bug 27/11/2026): quando `precisoCusto` é false o
+      // CTE `K` inteiro não entra, e o texto anterior deixava um `,` solto
+      // antes do SELECT — sintaxe inválida no Oracle, que devolvia 502 em
+      // TODAS as chamadas com tipo diferente de cmv.
+      ' ) ' +
       (precisoCusto
-        ? 'K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ), '
-        : '') +
+        ? ', K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) '
+        : ' ') +
       'SELECT CODGRUPO, DESCRGRUPO, ' +
       '  SUM(CASE WHEN JANELA = 1 THEN FAT ELSE 0 END) MES, ' +
       '  SUM(CASE WHEN JANELA = 2 THEN FAT ELSE 0 END) AA, ' +
