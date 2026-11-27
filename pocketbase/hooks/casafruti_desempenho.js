@@ -652,7 +652,78 @@ routerAdd(
       'GROUP BY GRU.CODGRUPOPROD, GRU.DESCRGRUPOPROD ' +
       'ORDER BY MES DESC NULLS LAST'
 
-    const rGrupo = rodar(SQL_GRUPO)
+    // ------------------------------------------------------------------
+    // AGRUPAMENTO NA ORIGEM (otimização 27/11/2026)
+    //
+    // A primeira versão agrupava por DIA e depois somava por período dentro
+    // de um CASE — pesado o bastante para estourar o timeout de 120 s junto
+    // com as outras consultas. Como aqui só interessa o TOTAL de cada janela
+    // (mês, A.A, M.A), agrupo por GRUPO + JANELA direto no banco: o Oracle
+    // devolve uma linha por grupo por janela e a soma é trivial.
+    // ------------------------------------------------------------------
+    const SQL_GRUPO_OTIM =
+      'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
+      'SELECT CODGRUPO, DESCRGRUPO, ' +
+      '  SUM(CASE WHEN JANELA = 1 THEN FAT ELSE 0 END) MES, ' +
+      '  SUM(CASE WHEN JANELA = 2 THEN FAT ELSE 0 END) AA, ' +
+      '  SUM(CASE WHEN JANELA = 3 THEN FAT ELSE 0 END) MA, ' +
+      '  SUM(CASE WHEN JANELA = 1 THEN CUSTO ELSE 0 END) CUSTO_MES, ' +
+      '  SUM(CASE WHEN JANELA = 2 THEN CUSTO ELSE 0 END) CUSTO_AA, ' +
+      '  SUM(CASE WHEN JANELA = 3 THEN CUSTO ELSE 0 END) CUSTO_MA, ' +
+      '  SUM(CASE WHEN JANELA = 1 THEN QTD ELSE 0 END) QTD_MES, ' +
+      '  SUM(CASE WHEN JANELA = 2 THEN QTD ELSE 0 END) QTD_AA, ' +
+      '  SUM(CASE WHEN JANELA = 3 THEN QTD ELSE 0 END) QTD_MA, ' +
+      '  MAX(CASE WHEN JANELA = 1 THEN CUP ELSE 0 END) CUP_MES, ' +
+      '  MAX(CASE WHEN JANELA = 2 THEN CUP ELSE 0 END) CUP_AA, ' +
+      '  MAX(CASE WHEN JANELA = 3 THEN CUP ELSE 0 END) CUP_MA ' +
+      'FROM ( ' +
+      '  SELECT GRU.CODGRUPOPROD CODGRUPO, GRU.DESCRGRUPOPROD DESCRGRUPO, ' +
+      '    CASE WHEN CAB.DTNEG >= ' +
+      ini +
+      ' AND CAB.DTNEG < ' +
+      fim +
+      ' THEN 1 ' +
+      '         WHEN CAB.DTNEG >= ' +
+      iniAA +
+      ' AND CAB.DTNEG < ' +
+      fimAA +
+      ' THEN 2 ' +
+      '         WHEN CAB.DTNEG >= ' +
+      iniMA +
+      ' AND CAB.DTNEG < ' +
+      fimMA +
+      ' THEN 3 END JANELA, ' +
+      '    SUM(CAB.VLRNOTA) FAT, SUM(ITE.QTDNEG * NVL(K.CUSMED,0)) CUSTO, ' +
+      '    SUM(ITE.QTDNEG) QTD, COUNT(DISTINCT CAB.NUNOTA) CUP ' +
+      '  FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+      '  LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' +
+      '  LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
+      '  LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
+      "  WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER = 1154 " +
+      '    AND CAB.DTNEG >= ' +
+      iniAA +
+      '    AND CAB.DTNEG < ' +
+      fim +
+      filtroLoja +
+      '  GROUP BY GRU.CODGRUPOPROD, GRU.DESCRGRUPOPROD, ' +
+      '    CASE WHEN CAB.DTNEG >= ' +
+      ini +
+      ' AND CAB.DTNEG < ' +
+      fim +
+      ' THEN 1 ' +
+      '         WHEN CAB.DTNEG >= ' +
+      iniAA +
+      ' AND CAB.DTNEG < ' +
+      fimAA +
+      ' THEN 2 ' +
+      '         WHEN CAB.DTNEG >= ' +
+      iniMA +
+      ' AND CAB.DTNEG < ' +
+      fimMA +
+      ' THEN 3 END ' +
+      ') WHERE JANELA IS NOT NULL GROUP BY CODGRUPO, DESCRGRUPO ORDER BY MES DESC NULLS LAST'
+
+    const rGrupo = rodar(SQL_GRUPO_OTIM)
     const grupos = []
     if (!rGrupo.erro) {
       for (const row of rGrupo.rows || []) {
