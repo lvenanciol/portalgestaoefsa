@@ -409,8 +409,16 @@ routerAdd(
       cache: { hit: false },
     }
 
-    // grava o cache
+    // ------------------------------------------------------------------
+    // SÓ GRAVA CACHE COM DADO (correção 27/11/2026)
+    //
+    // Uma rodada anterior gravou resultado VAZIO com ok:true quando a consulta
+    // estourou o tempo, e a partir daí a tela mostrava "0 grupos" em 2 s para
+    // sempre. Consulta de agregação que volta vazia é FALHA, não "não há
+    // dado" — nesse caso não se cacheia nada.
+    // ------------------------------------------------------------------
     try {
+      if (!grupos.length) throw new Error('sem linhas — não cacheia')
       const col = $app.findCollectionByNameOrId('sankhya_cache')
       let rec = null
       try {
