@@ -265,9 +265,27 @@ routerAdd(
      * Assim a soma dos grupos passa a fechar EXATAMENTE com o faturamento do
      * card, e nenhum grupo é penalizado de forma arbitrária.
      */
+    // ------------------------------------------------------------------
+    // OTIMIZAÇÃO (27/11/2026)
+    //
+    // A primeira versão criava `NOTA` agregando TGFITE INTEIRA — milhões de
+    // linhas, e a consulta morria no timeout devolvendo zero grupos.
+    //
+    // Aqui a subquery já é restrita ao período e ao tipo de operação, então
+    // percorre só as notas que interessam. MUITO mais leve.
+    // ------------------------------------------------------------------
     const SQL =
       'WITH NOTA AS ( ' +
-      '  SELECT NUNOTA, SUM(VLRTOT) TOT_ITENS FROM TGFITE GROUP BY NUNOTA ' +
+      '  SELECT I.NUNOTA, SUM(I.VLRTOT) TOT_ITENS ' +
+      '  FROM TGFITE I ' +
+      '  WHERE I.NUNOTA IN ( ' +
+      "    SELECT C.NUNOTA FROM TGFCAB C WHERE C.TIPMOV = 'V' AND C.CODTIPOPER = 1154 " +
+      '    AND C.DTNEG >= ' +
+      iniAA +
+      '    AND C.DTNEG < ' +
+      fim +
+      filtroEmp +
+      '  ) GROUP BY I.NUNOTA ' +
       '), ' +
       (precisoCusto
         ? 'K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ), '
