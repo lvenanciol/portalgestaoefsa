@@ -131,9 +131,17 @@ routerAdd(
                 op: op,
                 empresa: 'casafruti',
                 credenciais: credCasa,
+                // 27/11/2026 — diagnóstico cruzado: permite à edge testar o
+                // X-Token desta empresa com o app OAuth já autorizado.
+                x_token: String(body.x_token || ''),
                 payload: payload,
               }
-            : { op: op, empresa: 'extrafruti', payload: payload },
+            : {
+                op: op,
+                empresa: 'extrafruti',
+                x_token: String(body.x_token || ''),
+                payload: payload,
+              },
         ),
         timeout: 45,
       })
