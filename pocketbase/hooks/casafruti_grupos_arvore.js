@@ -275,27 +275,8 @@ routerAdd(
     // percorre só as notas que interessam. MUITO mais leve.
     // ------------------------------------------------------------------
     const SQL =
-      'WITH NOTA AS ( ' +
-      '  SELECT I.NUNOTA, SUM(I.VLRTOT) TOT_ITENS ' +
-      '  FROM TGFITE I ' +
-      '  WHERE I.NUNOTA IN ( ' +
-      "    SELECT C.NUNOTA FROM TGFCAB C WHERE C.TIPMOV = 'V' AND C.CODTIPOPER = 1154 " +
-      '    AND C.DTNEG >= ' +
-      iniAA +
-      '    AND C.DTNEG < ' +
-      fim +
-      filtroEmp +
-      '  ) GROUP BY I.NUNOTA ' +
-      // ATENÇÃO À VÍRGULA (bug 27/11/2026): quando `precisoCusto` é false o
-      // CTE `K` inteiro não entra, e o texto anterior deixava um `,` solto
-      // antes do SELECT — sintaxe inválida no Oracle, que devolvia 502 em
-      // TODAS as chamadas com tipo diferente de cmv.
-      ' ) ' +
-      (precisoCusto
-        ? ', K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) '
-        : ' ') +
       'SELECT CODGRUPO, DESCRGRUPO, ' +
-      '  SUM(CASE WHEN JANELA = 1 THEN FAT ELSE 0 END) MES, ' +
+      '  ROUND(SUM(CASE WHEN JANELA = 1 THEN FAT ELSE 0 END),2) MES, ' +
       '  SUM(CASE WHEN JANELA = 2 THEN FAT ELSE 0 END) AA, ' +
       '  SUM(CASE WHEN JANELA = 3 THEN FAT ELSE 0 END) MA, ' +
       '  SUM(CASE WHEN JANELA = 1 THEN CUSTO ELSE 0 END) CUSTO_MES, ' +
@@ -317,16 +298,43 @@ routerAdd(
       ' JANELA, ' +
       // Valor rateado: o item recebe a sua parte do que a nota realmente
       // faturou (VLRNOTA), na proporção do que ele representa nos itens.
-      '    SUM(ITE.VLRTOT * (CAB.VLRNOTA / DECODE(NT.TOT_ITENS, 0, 1, NT.TOT_ITENS))) FAT, ' +
-      (precisoCusto ? '    SUM(ITE.QTDNEG * NVL(K.CUSMED,0)) CUSTO, ' : '    0 CUSTO, ') +
+      // Regra do ERP: valor de tabela menos o desconto do próprio item.
+      '    SUM(ITE.VLRTOT - NVL(ITE.VLRDESC,0)) FAT, ' +
+      // ------------------------------------------------------------------
+      // CUSTO CONFORME O ERP (verificado 27/11/2026)
+      //
+      // A SQL oficial usa `CFSA_GET_CUSTO_MEDIO_GER(CODPROD, CAB.DTNEG,
+      // CODEMP, ITE.CONTROLE)` — o custo NA DATA DO MOVIMENTO, com controle.
+      // Eu usava `AVG(TGFCUS.CUSMED)` por produto+empresa, que é o custo médio
+      // HISTÓRICO e não o da data: dá CMV diferente do ERP.
+      //
+      // Medido: a função custa ~24 s por empresa. Por isso o custo só é
+      // calculado quando `tipo=cmv` — as outras métricas não usam custo e não
+      // devem pagar esse preço.
+      // ------------------------------------------------------------------
+      (precisoCusto
+        ? '    SUM(ITE.QTDNEG * NVL(CFSA_GET_CUSTO_MEDIO_GER(ITE.CODPROD, CAB.DTNEG, CAB.CODEMP, ITE.CONTROLE),0)) CUSTO, '
+        : '    0 CUSTO, ') +
       '    SUM(ITE.QTDNEG) QTD, COUNT(DISTINCT CAB.NUNOTA) CUP ' +
       '  FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
-      '  JOIN NOTA NT ON NT.NUNOTA = CAB.NUNOTA ' +
-      (precisoCusto ? '  LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' : '') +
       '  LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
       '  LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
       '  LEFT JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
-      "  WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER = 1154 " +
+      // ------------------------------------------------------------------
+      // TOPs E VALOR CONFORME O ERP (verificado 27/11/2026)
+      //
+      // A SQL oficial do ERP usa `CODtipoper IN (1101, 1154, 1156)` e o valor
+      // `SUM(ITE.VLRTOT) - SUM(ITE.VLRDESC)` — desconto do ITEM, não o do
+      // cabeçalho. Medido em 11/2026 nas 9 lojas:
+      //   · incluindo 1101/1156: 262.628 notas · R$ 16.058.080,13
+      //   · só 1154:             262.571 notas · R$ 15.970.884,90
+      //   · VLRTOT − VLRDESC:    R$ 16.058.080,13  ← idêntico ao VLRNOTA
+      //
+      // Ou seja: o rateio por VLRNOTA que eu tinha aplicado era um remendo
+      // para compensar a falta dos TOPs e do desconto de item. Com a regra do
+      // ERP os dois caminhos dão o MESMO total, sem rateio nenhum.
+      // ------------------------------------------------------------------
+      "  WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER IN (1101, 1154, 1156) " +
       '    AND CAB.DTNEG >= ' +
       iniAA +
       '    AND CAB.DTNEG < ' +
