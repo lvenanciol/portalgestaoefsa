@@ -188,10 +188,17 @@ routerAdd(
       if (!cobRaw) {
         return e.json(400, {
           ok: false,
-          erro: 'Informe a cobertura (dias). O filtro é obrigatório — use 999 para não filtrar.',
+          erro: 'Informe os dias de cobertura. O filtro é obrigatório: a tela mostra os produtos com giro igual ou acima do número digitado.',
         })
       }
-      const cobertura = Math.max(0, parseInt(cobRaw, 10) || 0)
+      const cobNum = parseInt(cobRaw, 10)
+      if (isNaN(cobNum) || cobNum < 0) {
+        return e.json(400, {
+          ok: false,
+          erro: 'Cobertura inválida: informe um número de dias (ex.: 30, 60, 999).',
+        })
+      }
+      const cobertura = cobNum
 
       // janelas de vendas/compras — padrão: últimos 30 dias
       const hoje = new Date()
@@ -336,16 +343,38 @@ routerAdd(
         vFim +
         "','DD/MM/YYYY') " +
         "    AND CAB.TIPMOV = 'V' " +
-        '    AND (CAB.CODTIPOPER = 1154 OR ' +
-        '         (CAB.CODTIPOPER IN (1150, 1557) ' +
-        '          AND NOT EXISTS (SELECT 1 FROM TGFCAB X WHERE X.CODEMP = ' +
+        '    AND (CAB.CODTIPOPER = 1154 ' +
+        // ---- LOJA: venda por cupom fiscal (1154) -------------------------
+        // ---- CD:   não vende, TRANSFERE e CONSUME ------------------------
+        //
+        // Confirmado pelo dono (27/11/2026): "CODTIPOPER = 1154 refere-se a
+        // vendas por cupom fiscal e o CD não faz vendas, ele transfere para as
+        // unidades, ou consome".
+        //
+        // Medido no CD RJ no período de 30 dias:
+        //   1150 TRANSFERENCIA ENTRE FILIAIS ... SAIDA   25.256 notas
+        //   1557 TRANSFERENCIA USO CONSUMO - SAIDA          504
+        //   1109 NF CONSUMO                                  60
+        //   1111 NF PERDA/DESCARTE                          205
+        //   1198/1502 AJUSTE DE ESTOQUE (ACERTO)             42
+        //
+        // O que é GIRO (demanda real): transferência + consumo → 1150, 1557,
+        // 1109. É isso que o CD "vendeu" para a rede.
+        //
+        // FICARAM DE FORA, de propósito:
+        //   · 1111 NF PERDA/DESCARTE — é perda, não saída por demanda;
+        //     contá-la como giro mascararia ruptura.
+        //   · 1198 / 1502 AJUSTE DE ESTOQUE — já entram no saldo via
+        //     MOV_AJUSTE; somar aqui contaria duas vezes.
+        '         OR ((CAB.CODTIPOPER IN (1150, 1557, 1109)) ' +
+        '             AND NOT EXISTS (SELECT 1 FROM TGFCAB X WHERE X.CODEMP = ' +
         empUnica +
-        "            AND X.TIPMOV = 'V' AND X.CODTIPOPER = 1154 " +
-        "            AND X.DTNEG BETWEEN TO_DATE('" +
+        "               AND X.TIPMOV = 'V' AND X.CODTIPOPER = 1154 " +
+        "               AND X.DTNEG BETWEEN TO_DATE('" +
         vIni +
         "','DD/MM/YYYY') AND TO_DATE('" +
         vFim +
-        "','DD/MM/YYYY')))) " +
+        "','DD/MM/YYYY'))) " +
         '    AND ITE.CODPROD NOT IN (2002479) ' +
         '  GROUP BY ITE.CODPROD ' +
         '), ' +
@@ -407,11 +436,20 @@ routerAdd(
         '       ROUND(SALDO * CUSTO, 2) VALOR_ESTOQUE, ' +
         '       CASE WHEN PRECO > 0 THEN ROUND((CUSTO / PRECO) * 100, 2) ELSE NULL END PERC_CMV ' +
         'FROM RES ' +
-        'WHERE ' +
+        // ------------------------------------------------------------------
+        // FILTRO DE COBERTURA — SEMPRE CORTA (decisão do dono, 27/11/2026)
+        //
+        // "O filtro sempre corta — o usuário sempre deve digitar dias de
+        //  cobertura." Então não existe mais o caso especial de 999: o número
+        // digitado vale como número.
+        //
+        // `DIAS IS NULL` entra junto porque a D176 dá NULL para produto sem
+        // saldo e sem venda — ele continua na lista (é o caso de "nunca
+        // apareceu"), e descartá-lo esconderia item do estoque.
+        // ------------------------------------------------------------------
+        'WHERE (DIAS IS NULL OR DIAS >= ' +
         String(cobertura) +
-        ' >= 999 OR DIAS IS NULL OR DIAS >= ' +
-        String(cobertura) +
-        ' ORDER BY DIAS ASC NULLS LAST, DESCRPROD'
+        ') ORDER BY DIAS ASC NULLS LAST, DESCRPROD'
 
       const rIt = rodar(SQL)
       if (rIt.erro) return e.json(502, { ok: false, erro: rIt.erro })
