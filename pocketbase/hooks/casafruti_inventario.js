@@ -86,17 +86,29 @@ routerAdd(
     // ---------------- 1. EMPRESAS E A DATA DO ÚLTIMO INVENTÁRIO ----------------
     // Uma consulta leve: por empresa, a maior DTCONTAGEM e quantos produtos.
     // É isso que alimenta o card (uma linha por loja, com a data dela).
-    const SQL_EMPRESAS =
-      'SELECT E.CODEMP, E.RAZAOABREV, ' +
-      '       (SELECT MAX(C.DTCONTAGEM) FROM TGFCTE C WHERE C.CODEMP = E.CODEMP AND C.SEQUENCIA = 1) AS ULT_DATA, ' +
-      '       (SELECT COUNT(DISTINCT C.CODPROD) FROM TGFCTE C WHERE C.CODEMP = E.CODEMP AND C.SEQUENCIA IN (1,2) ' +
-      '          AND C.DTCONTAGEM = (SELECT MAX(DTCONTAGEM) FROM TGFCTE WHERE CODEMP = E.CODEMP AND SEQUENCIA = 1)) AS ITENS ' +
-      'FROM SANKHYA.TSIEMP E ' +
-      'WHERE E.CODEMP IN (SELECT DISTINCT CODEMP FROM TGFCTE) ' +
-      'ORDER BY E.CODEMP'
+    // DUAS CONSULTAS SIMPLES em vez de uma com subquery correlacionada.
+    // A versão com subquery por linha levava a edge a devolver HTTP 400
+    // (consulta pesada demais). Separadas, cada uma responde em ~2 s e o
+    // cruzamento por CODEMP é feito aqui, em memória.
+    const rEmp = rodar('SELECT CODEMP, RAZAOABREV FROM SANKHYA.TSIEMP ORDER BY CODEMP')
+    if (rEmp.erro) return e.json(502, { ok: false, erro: 'empresas: ' + rEmp.erro })
 
-    const rEmp = rodar(SQL_EMPRESAS)
-    if (rEmp.erro) return e.json(502, { ok: false, erro: rEmp.erro })
+    const rUlt = rodar(
+      'SELECT CODEMP, MAX(DTCONTAGEM) ULT, COUNT(DISTINCT CODPROD) ITENS ' +
+        'FROM TGFCTE WHERE SEQUENCIA IN (1,2) GROUP BY CODEMP ORDER BY CODEMP',
+    )
+    if (rUlt.erro) return e.json(502, { ok: false, erro: 'inventarios: ' + rUlt.erro })
+
+    // CODEMP -> {ult_data, itens}
+    const porCodemp = {}
+    for (const row of rUlt.rows || []) {
+      const c = n(row[0])
+      if (c === null) continue
+      porCodemp[String(c)] = {
+        ult_data: row[1] ? String(row[1]).slice(0, 10) : null,
+        itens: n(row[2]) || 0,
+      }
+    }
 
     const empresas = []
     const admIgnoradas = []
@@ -108,11 +120,14 @@ routerAdd(
         admIgnoradas.push(nome)
         continue
       }
+      const inv = porCodemp[String(codemp)]
+      // empresa sem inventário registrado não entra no card
+      if (!inv || !inv.ult_data) continue
       empresas.push({
         codemp: codemp,
         empresa: nome,
-        ult_data: row[2] ? String(row[2]).slice(0, 10) : null,
-        itens: n(row[3]) || 0,
+        ult_data: inv.ult_data,
+        itens: inv.itens,
       })
     }
 
