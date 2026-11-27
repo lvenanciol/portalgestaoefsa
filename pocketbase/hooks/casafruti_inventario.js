@@ -137,6 +137,9 @@ routerAdd(
       '  ) I ON I.CODEMP = S.CODEMP AND I.DTREF = S.DTREF AND I.CODPROD = S.CODPROD ' +
       '), ' +
       // só a ÚLTIMA data de contagem por empresa
+      // CADA EMPRESA TEM SUA PRÓPRIA DATA (dono, 27/11/2026): o MAX é por
+      // CODEMP, então cada loja mostra o último inventário dela — não uma
+      // data única para todo o grupo.
       'ULT AS ( ' +
       '  SELECT CODEMP, MAX(DTREF) AS DTULT FROM BASE_CTE GROUP BY CODEMP ' +
       '), ' +
@@ -173,6 +176,8 @@ routerAdd(
       '  FROM BASE_FILTRADA B ' +
       ') ' +
       'SELECT B.CODEMP, B.DTREF AS DTNEG, B.CODPROD, DP.DESCRPROD, ' +
+      // RAZAOABREV vem do TSIEMP: é o nome que identifica ADM/CD/loja.
+      '       (SELECT RAZAOABREV FROM SANKHYA.TSIEMP E WHERE E.CODEMP = B.CODEMP) AS EMPRESA_NOME, ' +
       '       DP.CODGRUPAI, DP.DESCRGRUPAI, DP.CODGRUPOPROD, DP.DESCRGRUPOPROD, ' +
       '       B.QTDESTSD, B.QTDINV, ' +
       '       (B.QTDESTSD + NVL(MA.AJUSTE_QTD,0)) AS SALDO_FINAL_QTD, ' +
@@ -190,34 +195,59 @@ routerAdd(
     const r = rodar(SQL)
     if (r.erro) return e.json(502, { ok: false, erro: r.erro })
 
+    // ------------------------------------------------------------------
+    // EXCLUIR AS ADMINISTRATIVAS (dono, 27/11/2026):
+    // "Para fins de inventários exclua somente os ADM's. CD's possuem
+    //  inventários também."
+    //
+    // O critério é o NOME da empresa (TSIEMP.RAZAOABREV), não uma lista de
+    // códigos: assim, se abrirem uma nova ADM, ela sai do card sem mexer
+    // no código. CD, loja e qualquer outra entram normalmente.
+    // ------------------------------------------------------------------
+    const ehAdm = function (razao) {
+      const t = String(razao || '')
+        .toUpperCase()
+        .trim()
+      // pega "ADM RJ", "ADM ES", "ADMINISTRATIVA", "ADM" etc.
+      return t === 'ADM' || t.indexOf('ADM ') === 0 || t.indexOf('ADMINISTRAT') === 0
+    }
+
     const linhas = (r.rows || []).map(function (row) {
       return {
         codemp: n(row[0]),
         dtnneg: row[1] ? String(row[1]).slice(0, 10) : null,
         codprod: n(row[2]),
         descrprod: row[3] ? String(row[3]) : '',
-        codgrupai: n(row[4]),
-        descrgrupai: row[5] ? String(row[5]) : '',
-        codgrupo: n(row[6]),
-        descrgrupo: row[7] ? String(row[7]) : '',
-        qtd_sistema: n(row[8]),
-        qtd_inventario: n(row[9]),
-        saldo_final: n(row[10]),
-        custo_unit: n(row[11]),
-        val_estoque_antes: n(row[12]),
-        div_qtd: n(row[13]),
-        div_valor: n(row[14]),
-        val_estoque_apos: n(row[15]),
+        empresa_nome: row[4] ? String(row[4]) : '', // RAZAOABREV
+        codgrupai: n(row[5]),
+        descrgrupai: row[6] ? String(row[6]) : '',
+        codgrupo: n(row[7]),
+        descrgrupo: row[8] ? String(row[8]) : '',
+        qtd_sistema: n(row[9]),
+        qtd_inventario: n(row[10]),
+        saldo_final: n(row[11]),
+        custo_unit: n(row[12]),
+        val_estoque_antes: n(row[13]),
+        div_qtd: n(row[14]),
+        div_valor: n(row[15]),
+        val_estoque_apos: n(row[16]),
       }
     })
 
     // resumo por empresa (cada empresa = uma loja)
+    // As ADM's são descartadas AQUI (critério do dono); CD's entram normalmente.
     const porEmp = {}
+    let admIgnoradas = []
     for (const l of linhas) {
+      if (ehAdm(l.empresa_nome)) {
+        if (admIgnoradas.indexOf(l.empresa_nome) < 0) admIgnoradas.push(l.empresa_nome)
+        continue
+      }
       const k = String(l.codemp)
       if (!porEmp[k]) {
         porEmp[k] = {
           codemp: l.codemp,
+          empresa: l.empresa_nome,
           data: l.dtnneg,
           itens: 0,
           qtd_sistema: 0,
@@ -244,14 +274,27 @@ routerAdd(
       return s
     })
 
+    // cada empresa tem a própria data: a "última" global é só referência
+    let ultimaGlobal = null
+    for (const s of resumo) {
+      if (s.data && (!ultimaGlobal || s.data > ultimaGlobal)) ultimaGlobal = s.data
+    }
+
+    // linhas efetivamente exibidas (sem ADM)
+    const linhasOk = linhas.filter(function (l) {
+      return !ehAdm(l.empresa_nome)
+    })
+
     return e.json(200, {
       ok: true,
       empresa: 'Casafruti',
-      // a data do último inventário encontrado (pode estar FORA do mês filtrado)
-      ultima_data: resumo.length ? resumo[0].data : null,
-      total_linhas: linhas.length,
+      // a maior data entre as empresas (cada uma tem a sua)
+      ultima_data: ultimaGlobal,
+      total_empresas: resumo.length,
+      total_linhas: linhasOk.length,
+      adm_ignoradas: admIgnoradas,
       resumo: resumo,
-      linhas: linhas,
+      linhas: linhasOk,
     })
   },
   $apis.requireAuth(),
