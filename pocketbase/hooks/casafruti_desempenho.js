@@ -836,12 +836,46 @@ routerAdd(
       // Agora o join de custo só entra quando `tipo=cmv`. As demais métricas
       // respondem em segundos.
       // ------------------------------------------------------------------
+      // ------------------------------------------------------------------
+      // POR QUE UMA CONSULTA POR JANELA (27/11/2026)
+      //
+      // Uma única consulta cobrindo 12 meses (nov/2025 → dez/2026) não usa o
+      // índice de data e estourava 120 s, devolvendo vazio. Com o intervalo
+      // de UM mês cada, cada chamada é leve e rápida. São no máximo 3
+      // chamadas (mês, A.A, M.A) — e só a de CMV junta o custo.
+      // ------------------------------------------------------------------
       const precisoCusto = String(q.tipo || '') === 'cmv'
-      const SQL_PROD =
-        (precisoCusto
-          ? 'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) '
-          : 'WITH VAZIO AS ( SELECT 1 X FROM DUAL ) ') +
-        'SELECT CODPROD, DESCRPROD, ' +
+      const sqlUmaJanela = function (iniJ, fimJ) {
+        return (
+          (precisoCusto
+            ? 'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) '
+            : '') +
+          'SELECT PRO.CODPROD, PRO.DESCRPROD, ' +
+          '  ROUND(SUM(ITE.VLRTOT),2) FAT, ' +
+          (precisoCusto
+            ? '  ROUND(SUM(ITE.QTDNEG * NVL(K.CUSMED,0)),2) CUSTO, '
+            : '  0 CUSTO, ') +
+          '  ROUND(SUM(ITE.QTDNEG),2) QTD, COUNT(DISTINCT CAB.NUNOTA) CUP ' +
+          'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+          (precisoCusto
+            ? 'LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP '
+            : '') +
+          'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
+          "WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER = 1154 " +
+          '  AND CAB.DTNEG >= ' +
+          iniJ +
+          ' AND CAB.DTNEG < ' +
+          fimJ +
+          condGrupo +
+          filtroLoja +
+          'GROUP BY PRO.CODPROD, PRO.DESCRPROD'
+        )
+      }
+
+      const SQL_PROD_LEGADO =
+        'SELECT 1 X FROM DUAL WHERE 1=0' +
+        ' AND 1=' +
+<<<<<FIM>>>
         '  SUM(CASE WHEN JANELA = 1 THEN FAT ELSE 0 END) MES, ' +
         '  SUM(CASE WHEN JANELA = 2 THEN FAT ELSE 0 END) AA, ' +
         '  SUM(CASE WHEN JANELA = 3 THEN FAT ELSE 0 END) MA, ' +
@@ -907,11 +941,104 @@ routerAdd(
         ') WHERE JANELA IS NOT NULL ' +
         'GROUP BY CODPROD, DESCRPROD ORDER BY MES DESC NULLS LAST'
 
-      const rProd = rodar(SQL_PROD)
-      if (rProd.erro) return e.json(502, { ok: false, erro: 'produtos: ' + rProd.erro })
+      // ------------------------------------------------------------------
+      // 3 JANELAS DE 1 MÊS (correção 27/11/2026)
+      //
+      // Uma consulta cobrindo 12 meses (nov/2025 → dez/2026) não usa o índice
+      // de data e estourava o tempo, devolvendo vazio — foi por isso que o
+      // duplo clique no grupo mostrava "0 produtos". Cada janela agora é uma
+      // consulta de UM mês, rápida; o merge por CODPROD é feito aqui.
+      // ------------------------------------------------------------------
+      const sqlJanela = function (iniJ, fimJ) {
+        return (
+          (precisoCusto
+            ? 'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) '
+            : '') +
+          'SELECT PRO.CODPROD, PRO.DESCRPROD, ROUND(SUM(ITE.VLRTOT),2) FAT, ' +
+          (precisoCusto ? 'ROUND(SUM(ITE.QTDNEG * NVL(K.CUSMED,0)),2) CUSTO, ' : '0 CUSTO, ') +
+          'ROUND(SUM(ITE.QTDNEG),2) QTD, COUNT(DISTINCT CAB.NUNOTA) CUP ' +
+          'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+          (precisoCusto
+            ? 'LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP '
+            : '') +
+          'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
+          "WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER = 1154 " +
+          '  AND CAB.DTNEG >= ' +
+          iniJ +
+          ' AND CAB.DTNEG < ' +
+          fimJ +
+          condGrupo +
+          filtroLoja +
+          'GROUP BY PRO.CODPROD, PRO.DESCRPROD'
+        )
+      }
+
+      const j1 = rodar(sqlJanela(ini, fim))
+      const j2 = rodar(sqlJanela(iniAA, fimAA))
+      const j3 = rodar(sqlJanela(iniMA, fimMA))
+      if (j1.erro) return e.json(502, { ok: false, erro: 'produtos: ' + j1.erro })
+
+      const mapaP = {}
+      const absorverP = function (res, sufixo) {
+        if (res.erro || !res.rows) return
+        for (const row of res.rows) {
+          const cp = String(n(row[0]))
+          if (!mapaP[cp]) {
+            mapaP[cp] = {
+              codprod: n(row[0]),
+              descrprod: row[1] ? String(row[1]) : '(sem descricao)',
+              fat_mes: 0,
+              fat_aa: 0,
+              fat_ma: 0,
+              custo_mes: 0,
+              custo_aa: 0,
+              custo_ma: 0,
+              qtd_mes: 0,
+              qtd_aa: 0,
+              qtd_ma: 0,
+              cup_mes: 0,
+              cup_aa: 0,
+              cup_ma: 0,
+            }
+          }
+          const p = mapaP[cp]
+          p['fat_' + sufixo] = n(row[2]) || 0
+          p['custo_' + sufixo] = n(row[3]) || 0
+          p['qtd_' + sufixo] = n(row[4]) || 0
+          p['cup_' + sufixo] = n(row[5]) || 0
+        }
+      }
+      absorverP(j1, 'mes')
+      absorverP(j2, 'aa')
+      absorverP(j3, 'ma')
+
+      // Linhas no MESMO formato posicional que o cálculo abaixo espera,
+      // para não duplicar a lógica de CMV/ticket/preço.
+      const linhasProd = Object.keys(mapaP).map(function (cp) {
+        const p = mapaP[cp]
+        return [
+          p.codprod,
+          p.descrprod,
+          p.fat_mes,
+          p.fat_aa,
+          p.fat_ma,
+          p.custo_mes,
+          p.custo_aa,
+          p.custo_ma,
+          p.qtd_mes,
+          p.qtd_aa,
+          p.qtd_ma,
+          p.cup_mes,
+          p.cup_aa,
+          p.cup_ma,
+        ]
+      })
+      linhasProd.sort(function (a, b) {
+        return (b[2] || 0) - (a[2] || 0)
+      })
 
       const produtos = []
-      for (const row of rProd.rows || []) {
+      for (const row of linhasProd) {
         const mesF = n(row[2]) || 0
         const aaF = n(row[3]) || 0
         const maF = n(row[4]) || 0
