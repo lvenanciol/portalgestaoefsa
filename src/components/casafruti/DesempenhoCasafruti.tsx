@@ -542,7 +542,6 @@ export function DesempenhoCasafruti({
       {detalhe && (
         <DetalheGrupo
           tipo={detalhe}
-          grupos={dados?.grupos || []}
           periodo={`${String(mes).padStart(2, '0')}/${ano}`}
           comparativos={dados?.comparativos}
           onFechar={() => setDetalhe(null)}
@@ -609,7 +608,6 @@ const META_DETALHE: Record<
 
 function DetalheGrupo({
   tipo,
-  grupos,
   periodo,
   comparativos,
   onFechar,
@@ -617,13 +615,44 @@ function DetalheGrupo({
   mes,
 }: {
   tipo: TipoDetalhe
-  grupos: GrupoDes[]
   periodo: string
   comparativos?: { aa?: string; ma?: string }
   onFechar: () => void
   ano: number
   mes: number
 }) {
+  /**
+   * NÍVEL 1 = GRUPO PAI (item do dono 27/11/2026).
+   *
+   * O detalhe começa nos grupos PAI (HORTIFRUTI, PRÁTICOS, JARDIM…) buscados
+   * de /casafruti/grupos-arvore?nivel=pai. O duplo clique no pai carrega os
+   * FILHOS; o duplo clique no filho carrega os PRODUTOS (painel de baixo).
+   */
+  const [nivel1, setNivel1] = useState<GrupoDes[] | null>(null)
+  const [carregandoN1, setCarregandoN1] = useState(true)
+  const [erroN1, setErroN1] = useState('')
+
+  useEffect(() => {
+    let vivo = true
+    ;(async () => {
+      setCarregandoN1(true)
+      setErroN1('')
+      try {
+        const r = (await pb.send(
+          `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&nivel=pai&tipo=${tipo}`,
+          { method: 'GET' },
+        )) as any
+        if (vivo) setNivel1(r?.grupos || [])
+      } catch (e: any) {
+        if (vivo) setErroN1(e?.message || String(e))
+      } finally {
+        if (vivo) setCarregandoN1(false)
+      }
+    })()
+    return () => {
+      vivo = false
+    }
+  }, [ano, mes, tipo])
   const [telaCheia, setTelaCheia] = useState(false)
   const meta = META_DETALHE[tipo]
 
@@ -850,7 +879,7 @@ function DetalheGrupo({
               </tr>
             </thead>
             <tbody>
-              {(paiAberto ? subgrupos || [] : grupos).map((g) => {
+              {(paiAberto ? subgrupos || [] : nivel1 || []).map((g) => {
                 const r = linha(g)
                 return (
                   <tr
