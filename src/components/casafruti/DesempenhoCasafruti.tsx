@@ -613,7 +613,8 @@ function DetalheGrupo({
   periodo,
   comparativos,
   onFechar,
-  anoRef,
+  ano,
+  mes,
 }: {
   tipo: TipoDetalhe
   grupos: GrupoDes[]

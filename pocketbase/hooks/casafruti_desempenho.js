@@ -715,7 +715,7 @@ routerAdd(
       '    AND CAB.DTNEG < ' +
       fim +
       filtroLoja +
-      '  GROUP BY NVL(GRU.CODGRUPOPROD, -1), NVL(GRU.DESCRGRUPOPROD, '(sem grupo)'), ' +
+      "  GROUP BY NVL(GRU.CODGRUPOPROD, -1), NVL(GRU.DESCRGRUPOPROD, '(sem grupo)'), " +
       '    CASE WHEN CAB.DTNEG >= ' +
       ini +
       ' AND CAB.DTNEG < ' +
@@ -812,9 +812,7 @@ routerAdd(
       }
       // gid = -1 é a linha "(sem grupo)"
       const condGrupo =
-        gid === -1
-          ? ' AND PRO.CODGRUPOPROD IS NULL '
-          : ' AND PRO.CODGRUPOPROD = ' + gid + ' '
+        gid === -1 ? ' AND PRO.CODGRUPOPROD IS NULL ' : ' AND PRO.CODGRUPOPROD = ' + gid + ' '
 
       const SQL_PROD =
         'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
