@@ -872,10 +872,7 @@ routerAdd(
         )
       }
 
-      const SQL_PROD_LEGADO =
-        'SELECT 1 X FROM DUAL WHERE 1=0' +
-        ' AND 1=' +
-<<<<<FIM>>>
+      const SQL_PROD_LEGADO = '' +
         '  SUM(CASE WHEN JANELA = 1 THEN FAT ELSE 0 END) MES, ' +
         '  SUM(CASE WHEN JANELA = 2 THEN FAT ELSE 0 END) AA, ' +
         '  SUM(CASE WHEN JANELA = 3 THEN FAT ELSE 0 END) MA, ' +
