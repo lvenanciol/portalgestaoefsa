@@ -50,6 +50,55 @@ routerAdd(
       return e.json(502, { ok: false, erro: 'Proxy Sankhya não configurado.' })
     }
 
+    // ------------------------------------------------------------------
+    // CREDENCIAIS — 27/11/2026
+    //
+    // A edge exige o `credenciais.x_token` para a Casafruti (é o X-Token que
+    // aponta a base Oracle). Sem isso ela responde 400 e o hook aparecia como
+    // "edge HTTP 400" — foi o que aconteceu na primeira tentativa.
+    // Leio o registro 'sankhya_casafruti' aqui e repasso.
+    // ------------------------------------------------------------------
+    let credCasa = null
+    try {
+      const cfgRec = $app.findFirstRecordByFilter(
+        'integracoes_config',
+        "integracao = 'sankhya_casafruti'",
+      )
+      if (cfgRec) {
+        // `config` pode vir como string JSON no JSVM — tentar os dois caminhos
+        let cc = {}
+        try {
+          const s1 = cfgRec.getString('config')
+          if (s1) cc = JSON.parse(s1)
+        } catch (_) {}
+        if (!cc || !Object.keys(cc).length) {
+          try {
+            const o1 = cfgRec.get('config')
+            if (o1 && typeof o1 === 'object') cc = o1
+            else if (typeof o1 === 'string' && o1) cc = JSON.parse(o1)
+          } catch (_) {}
+        }
+        const limpo = function (v) {
+          const s = String(v || '').trim()
+          return s && s.indexOf('•') === -1 ? s : ''
+        }
+        credCasa = {
+          base_url: limpo(cc.base_url) || 'https://api.sankhya.com.br',
+          x_token: limpo(cc.x_token) || limpo(cc.token),
+          user: String(cc.user || '').trim(),
+          password: limpo(cc.password),
+        }
+      }
+    } catch (_) {
+      credCasa = null
+    }
+    if (!credCasa || !credCasa.x_token) {
+      return e.json(400, {
+        ok: false,
+        erro: 'X-Token da Casafruti não configurado. Abra Integrações → Sankhya → aba CASAFRUTI e preencha o X-Token.',
+      })
+    }
+
     const rodar = function (sql) {
       try {
         const res = $http.send({
@@ -59,6 +108,7 @@ routerAdd(
           body: JSON.stringify({
             op: 'dbExplorer',
             empresa: 'casafruti',
+            credenciais: credCasa,
             payload: {
               requestBody: { serviceName: 'DbExplorerSP.executeQuery', requestBody: { sql: sql } },
             },
