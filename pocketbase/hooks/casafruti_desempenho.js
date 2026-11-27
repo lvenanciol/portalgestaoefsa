@@ -1,0 +1,385 @@
+// ============================================================================
+// CASAFRUTI — DESEMPENHO POR UNIDADE (Sankhya nativo)
+// GET /backend/v1/casafruti/desempenho?ano=2026&mes=11[&loja=11]
+//
+// DIRETRIZ DO DONO (27/11/2026)
+//   "Banco Casafruti não deve ter ad_vendasplv mas, ainda que tenha, a origem
+//    faturamento, CMV, cupons, ticket deve vir de TGFCAB e TGFITE."
+//
+// Portanto este hook NÃO usa nenhuma tabela AD_*. Tudo sai de:
+//   · TGFCAB  → cabeçalho da nota (data, empresa, TOP, valor do documento)
+//   · TGFITE  → itens (quantidade e valor por produto)
+//   · TGFCUS  → custo médio por produto/empresa (CMV)
+//   · SANKHYA.TSIEMP → nome da empresa (= loja nesta base)
+//
+// REGRAS DESTA BASE (confirmadas com o dono)
+//  · Cada EMPRESA (CODEMP) é uma LOJA. Não existe rede/bandeira/supervisor.
+//  · ADM's ficam fora; CD's participam.
+//  · FATURAMENTO = venda por CUPOM FISCAL (CODTIPOPER 1154) nas lojas.
+//    O CD não vende: transfere (1150/1557) e consome (1109) — quando a
+//    empresa não tem 1154, esses TOPs formam o "giro" dela.
+//  · CUPONS = quantidade de NOTAS (TGFCAB) no mesmo recorte.
+//  · TICKET = faturamento ÷ cupons.
+//  · CMV = custo (TGFCUS.CUSMED) ÷ faturamento.
+//
+// ARMADILHA MEDIDA: `SUM(C.VLRNOTA)` com JOIN em TGFITE multiplica o valor do
+// cabeçalho pelo número de itens da nota. Por isso o faturamento é somado em
+// DUAS consultas separadas: uma no cabeçalho (VLRNOTA) e outra nos itens
+// (VLRTOT/QTDNEG), e cruzadas por CODEMP em memória. Nunca no mesmo SELECT.
+// ============================================================================
+
+routerAdd(
+  'GET',
+  '/backend/v1/casafruti/desempenho',
+  (e) => {
+    const auth = e.auth
+    if (!auth) return e.unauthorizedError('Autenticação obrigatória.')
+
+    const q = e.requestInfo().query || {}
+    const ano = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
+    const mes = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
+    const lojaFiltro = String(q.loja || '').trim()
+
+    const mm = String(mes).padStart(2, '0')
+    const proxMes = mes === 12 ? '01' : String(mes + 1).padStart(2, '0')
+    const anoFim = mes === 12 ? ano + 1 : ano
+    const ini = "TO_DATE('01/" + mm + '/' + ano + "','DD/MM/YYYY')"
+    const fim = "TO_DATE('01/" + proxMes + '/' + anoFim + "','DD/MM/YYYY')"
+    // mesmo mês do ano anterior
+    const iniAA = "TO_DATE('01/" + mm + '/' + (ano - 1) + "','DD/MM/YYYY')"
+    const fimAA = "TO_DATE('01/" + proxMes + '/' + (ano - 1) + "','DD/MM/YYYY')"
+
+    const ehAdm = function (razao) {
+      const t = String(razao || '')
+        .toUpperCase()
+        .trim()
+      return t === 'ADM' || t.indexOf('ADM ') === 0 || t.indexOf('ADMINISTRAT') === 0
+    }
+    const isoData = function (v) {
+      if (!v) return null
+      const s = String(v).trim()
+      if (s.indexOf('-') > 0) return s.slice(0, 10)
+      const so = s.replace(/[^0-9]/g, '')
+      if (so.length >= 8) return so.slice(4, 8) + '-' + so.slice(2, 4) + '-' + so.slice(0, 2)
+      return null
+    }
+
+    const edgeUrl = $secrets.get('PGE_EDGE_URL') || ''
+    const edgeSecret = $secrets.get('PGE_PROXY_SECRET') || ''
+    if (!edgeUrl || !edgeSecret) {
+      return e.json(502, { ok: false, erro: 'Proxy Sankhya não configurado.' })
+    }
+
+    // credenciais da Casafruti (X-Token aponta a base)
+    let credCasa = null
+    try {
+      const cfgRec = $app.findFirstRecordByFilter(
+        'integracoes_config',
+        "integracao = 'sankhya_casafruti'",
+      )
+      if (cfgRec) {
+        let cc = {}
+        try {
+          const s1 = cfgRec.getString('config')
+          if (s1) cc = JSON.parse(s1)
+        } catch (_) {}
+        if (!cc || !Object.keys(cc).length) {
+          try {
+            const o1 = cfgRec.get('config')
+            if (o1 && typeof o1 === 'object') cc = o1
+            else if (typeof o1 === 'string' && o1) JSON.parse(o1)
+          } catch (_) {}
+        }
+        const limpo = function (v) {
+          const s = String(v || '').trim()
+          return s && s.indexOf('•') === -1 ? s : ''
+        }
+        credCasa = {
+          base_url: limpo(cc.base_url) || 'https://api.sankhya.com.br',
+          x_token: limpo(cc.x_token) || limpo(cc.token),
+          user: String(cc.user || '').trim(),
+          password: limpo(cc.password),
+        }
+      }
+    } catch (_) {
+      credCasa = null
+    }
+    if (!credCasa || !credCasa.x_token) {
+      return e.json(400, {
+        ok: false,
+        erro: 'X-Token da Casafruti não configurado (Integrações → Sankhya → aba CASAFRUTI).',
+      })
+    }
+
+    const rodar = function (sql) {
+      try {
+        const res = $http.send({
+          url: edgeUrl,
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': edgeSecret },
+          body: JSON.stringify({
+            op: 'dbExplorer',
+            empresa: 'casafruti',
+            credenciais: credCasa,
+            payload: {
+              requestBody: { serviceName: 'DbExplorerSP.executeQuery', requestBody: { sql: sql } },
+            },
+          }),
+          timeout: 180,
+        })
+        if (res.statusCode !== 200) return { erro: 'edge HTTP ' + res.statusCode }
+        const d = res.json || {}
+        const rb = (d.data && d.data.responseBody) || {}
+        if (rb.rows === undefined) {
+          return { erro: (d.data && (d.data.statusMessage || d.data.erro)) || 'sem rows' }
+        }
+        return { rows: rb.rows || [] }
+      } catch (err) {
+        return { erro: 'excecao: ' + String(err).slice(0, 150) }
+      }
+    }
+
+    const n = function (v) {
+      if (v === null || v === undefined || v === '') return null
+      const x = Number(v)
+      return isNaN(x) ? null : x
+    }
+    const round2 = function (v) {
+      return v === null || v === undefined ? null : Math.round(v * 100) / 100
+    }
+    const varPct = function (atual, anterior) {
+      if (atual === null || atual === undefined) return null
+      if (!anterior) return null
+      return Math.round(((atual - anterior) / anterior) * 1000) / 10
+    }
+
+    // filtro de empresa (loja) — só numérico
+    const filtroLoja = /^\d+$/.test(lojaFiltro) ? ' AND CAB.CODEMP = ' + lojaFiltro + ' ' : ''
+
+    // ---------------- 1. EMPRESAS ----------------
+    const rEmp = rodar('SELECT CODEMP, RAZAOABREV FROM SANKHYA.TSIEMP ORDER BY CODEMP')
+    if (rEmp.erro) return e.json(502, { ok: false, erro: 'empresas: ' + rEmp.erro })
+    const nomeEmp = {}
+    const admIgnoradas = []
+    for (const row of rEmp.rows || []) {
+      const ce = n(row[0])
+      const nome = row[1] ? String(row[1]) : ''
+      if (ce === null) continue
+      if (ehAdm(nome)) {
+        admIgnoradas.push(nome)
+        continue
+      }
+      nomeEmp[String(ce)] = nome
+    }
+
+    // ---------------- 2. FATURAMENTO (CABEÇALHO) ----------------
+    // VLRNOTA é do cabeçalho: somar aqui NÃO multiplica por item.
+    // Regra do giro: 1154 nas lojas; 1150/1557/1109 no CD (que não tem 1154).
+    const SQL_FAT =
+      'SELECT CAB.CODEMP, COUNT(*) CUPONS, ROUND(SUM(CAB.VLRNOTA),2) FATURAMENTO ' +
+      'FROM TGFCAB CAB ' +
+      "WHERE CAB.TIPMOV = 'V' AND CAB.DTNEG >= " +
+      ini +
+      ' AND CAB.DTNEG < ' +
+      fim +
+      '  AND ( CAB.CODTIPOPER = 1154 ' +
+      '        OR ( CAB.CODTIPOPER IN (1150, 1557, 1109) ' +
+      '             AND NOT EXISTS (SELECT 1 FROM TGFCAB X WHERE X.CODEMP = CAB.CODEMP ' +
+      "                               AND X.TIPMOV = 'V' AND X.CODTIPOPER = 1154 " +
+      '                               AND X.DTNEG >= ' +
+      ini +
+      '                               AND X.DTNEG < ' +
+      fim +
+      ' ) ) ) ' +
+      filtroLoja +
+      'GROUP BY CAB.CODEMP ORDER BY CAB.CODEMP'
+
+    const rFat = rodar(SQL_FAT)
+    if (rFat.erro) return e.json(502, { ok: false, erro: 'faturamento: ' + rFat.erro })
+
+    // ---------------- 3. QUANTIDADE (ITENS) ----------------
+    // QTDNEG/VLRTOT são do ITEM: o join com TGFITE é obrigatório aqui.
+    const SQL_QTD =
+      'SELECT CAB.CODEMP, ROUND(SUM(ITE.QTDNEG),2) QTD, ROUND(SUM(ITE.VLRTOT),2) VLR_ITENS ' +
+      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+      "WHERE CAB.TIPMOV = 'V' AND CAB.DTNEG >= " +
+      ini +
+      ' AND CAB.DTNEG < ' +
+      fim +
+      '  AND ( CAB.CODTIPOPER = 1154 ' +
+      '        OR ( CAB.CODTIPOPER IN (1150, 1557, 1109) ' +
+      '             AND NOT EXISTS (SELECT 1 FROM TGFCAB X WHERE X.CODEMP = CAB.CODEMP ' +
+      "                               AND X.TIPMOV = 'V' AND X.CODTIPOPER = 1154 " +
+      '                               AND X.DTNEG >= ' +
+      ini +
+      '                               AND X.DTNEG < ' +
+      fim +
+      ' ) ) ) ' +
+      filtroLoja +
+      'GROUP BY CAB.CODEMP ORDER BY CAB.CODEMP'
+
+    const rQtd = rodar(SQL_QTD)
+    if (rQtd.erro) return e.json(502, { ok: false, erro: 'quantidade: ' + rQtd.erro })
+
+    // ---------------- 4. CMV (CUSTO MÉDIO) ----------------
+    // TGFCUS tem histórico: até 566 linhas por produto+empresa. O join cru
+    // multiplicaria o valor. Agrupo ANTES de juntar (1 linha por chave).
+    const SQL_CMV =
+      'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
+      'SELECT CAB.CODEMP, ROUND(SUM(ITE.QTDNEG * NVL(K.CUSMED,0)),2) CUSTO ' +
+      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+      'LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' +
+      "WHERE CAB.TIPMOV = 'V' AND CAB.DTNEG >= " +
+      ini +
+      ' AND CAB.DTNEG < ' +
+      fim +
+      '  AND ( CAB.CODTIPOPER = 1154 ' +
+      '        OR ( CAB.CODTIPOPER IN (1150, 1557, 1109) ' +
+      '             AND NOT EXISTS (SELECT 1 FROM TGFCAB X WHERE X.CODEMP = CAB.CODEMP ' +
+      "                               AND X.TIPMOV = 'V' AND X.CODTIPOPER = 1154 " +
+      '                               AND X.DTNEG >= ' +
+      ini +
+      '                               AND X.DTNEG < ' +
+      fim +
+      ' ) ) ) ' +
+      filtroLoja +
+      'GROUP BY CAB.CODEMP ORDER BY CAB.CODEMP'
+
+    const rCmv = rodar(SQL_CMV)
+    if (rCmv.erro) return e.json(502, { ok: false, erro: 'cmv: ' + rCmv.erro })
+
+    // ---------------- 5. ANO ANTERIOR (mesmo mês) ----------------
+    const SQL_AA =
+      'SELECT CAB.CODEMP, COUNT(*) CUPONS, ROUND(SUM(CAB.VLRNOTA),2) FATURAMENTO ' +
+      'FROM TGFCAB CAB ' +
+      "WHERE CAB.TIPMOV = 'V' AND CAB.DTNEG >= " +
+      iniAA +
+      ' AND CAB.DTNEG < ' +
+      fimAA +
+      '  AND ( CAB.CODTIPOPER = 1154 ' +
+      '        OR ( CAB.CODTIPOPER IN (1150, 1557, 1109) ' +
+      '             AND NOT EXISTS (SELECT 1 FROM TGFCAB X WHERE X.CODEMP = CAB.CODEMP ' +
+      "                               AND X.TIPMOV = 'V' AND X.CODTIPOPER = 1154 " +
+      '                               AND X.DTNEG >= ' +
+      iniAA +
+      '                               AND X.DTNEG < ' +
+      fimAA +
+      ' ) ) ) ' +
+      filtroLoja +
+      'GROUP BY CAB.CODEMP ORDER BY CAB.CODEMP'
+
+    const rAA = rodar(SQL_AA)
+
+    // ---------------- cruzamento ----------------
+    const mapaFat = {}
+    for (const row of rFat.rows || []) {
+      const ce = String(n(row[0]))
+      mapaFat[ce] = { cupons: n(row[1]) || 0, faturamento: n(row[2]) || 0 }
+    }
+    const mapaQtd = {}
+    for (const row of rQtd.rows || []) {
+      mapaQtd[String(n(row[0]))] = { qtd: n(row[1]) || 0, vlrItens: n(row[2]) || 0 }
+    }
+    const mapaCmv = {}
+    for (const row of rCmv.rows || []) {
+      mapaCmv[String(n(row[0]))] = n(row[1]) || 0
+    }
+    const mapaAA = {}
+    if (!rAA.erro) {
+      for (const row of rAA.rows || []) {
+        mapaAA[String(n(row[0]))] = { cupons: n(row[1]) || 0, faturamento: n(row[2]) || 0 }
+      }
+    }
+
+    const lojas = []
+    const chaves = Object.keys(nomeEmp).sort(function (a, b) {
+      return Number(a) - Number(b)
+    })
+    for (const k of chaves) {
+      const fat = mapaFat[k]
+      // loja sem movimento no período não entra (evita linha zerada)
+      if (!fat || !fat.faturamento) continue
+      const qd = mapaQtd[k] || { qtd: 0, vlrItens: 0 }
+      const custo = mapaCmv[k] || 0
+      const aa = mapaAA[k] || { cupons: 0, faturamento: 0 }
+      const cmvPct = fat.faturamento ? round2((custo / fat.faturamento) * 100) : null
+      const cmvAA = aa.faturamento ? round2((custo / aa.faturamento) * 100) : null
+      lojas.push({
+        codemp: Number(k),
+        loja: nomeEmp[k],
+        // nomes que a tela herdada já usa
+        codparc: Number(k),
+        rede: 'CASAFRUTI',
+        bandeira: 'CASAFRUTI',
+        cupons: fat.cupons,
+        faturamento: round2(fat.faturamento),
+        quantidade: qd.qtd,
+        valor_itens: round2(qd.vlrItens),
+        preco_medio: qd.qtd ? round2(fat.faturamento / qd.qtd) : null,
+        ticket_medio: fat.cupons ? round2(fat.faturamento / fat.cupons) : null,
+        custo: round2(custo),
+        cmv_parcial: cmvPct,
+        cmv_orcado: null,
+        cmv_aa: cmvAA,
+        cresc_aa: varPct(fat.faturamento, aa.faturamento),
+        cupons_aa: varPct(fat.cupons, aa.cupons),
+        limite_quebra: null,
+        meta: null,
+        ating_venda: null,
+        tipoloja: 'Loja',
+        loja_nova: false,
+        funcionarios: 0,
+      })
+    }
+
+    // totais
+    let tFat = 0
+    let tQtd = 0
+    let tCup = 0
+    let tCusto = 0
+    let tFatAA = 0
+    let tCupAA = 0
+    for (const l of lojas) {
+      tFat += l.faturamento || 0
+      tQtd += l.quantidade || 0
+      tCup += l.cupons || 0
+      tCusto += l.custo || 0
+      const aa = mapaAA[String(l.codemp)]
+      if (aa) {
+        tFatAA += aa.faturamento || 0
+        tCupAA += aa.cupons || 0
+      }
+    }
+
+    return e.json(200, {
+      ok: true,
+      schema_v: 1,
+      empresa: 'Casafruti',
+      fonte: 'TGFCAB + TGFITE + TGFCUS (sem AD_*)',
+      periodo: 'Mês ' + mm + '/' + ano,
+      filtros_aplicados: { ano: ano, mes: mes, loja: lojaFiltro || null },
+      adm_ignoradas: admIgnoradas,
+      kpis: {
+        faturamento: round2(tFat),
+        quantidade_kg: round2(tQtd),
+        preco_medio: tQtd ? round2(tFat / tQtd) : null,
+        cupons: tCup,
+        ticket_medio: tCup ? round2(tFat / tCup) : null,
+        cmv_valor: round2(tCusto),
+        cmv_parcial: tFat ? round2((tCusto / tFat) * 100) : null,
+        faturamento_aa: round2(tFatAA),
+        cresc_aa: varPct(tFat, tFatAA),
+        cupons_aa: varPct(tCup, tCupAA),
+        lojas: lojas.length,
+      },
+      lojas: lojas,
+      fontes: {
+        faturamento: 'TGFCAB.VLRNOTA · TOP 1154 (lojas) / 1150-1557-1109 (CD)',
+        quantidade: 'TGFITE.QTDNEG',
+        cupons: 'COUNT(*) de notas em TGFCAB',
+        cmv: 'TGFITE.QTDNEG × TGFCUS.CUSMED ÷ TGFCAB.VLRNOTA',
+      },
+    })
+  },
+  $apis.requireAuth(),
+)
