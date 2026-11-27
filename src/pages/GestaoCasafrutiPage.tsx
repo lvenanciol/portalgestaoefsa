@@ -1,25 +1,33 @@
 import { useState } from 'react'
-import DesempenhoPage from '@/pages/DesempenhoPage'
+import { DesempenhoCasafruti } from '@/components/casafruti/DesempenhoCasafruti'
 import { CardInventarioCasafruti } from '@/components/casafruti/CardInventario'
 import { CardEstoqueCasafruti } from '@/components/casafruti/CardEstoque'
 
 /**
  * GESTÃO CASAFRUTI — 26-27/11/2026
  *
- * Pedido do dono: "Copiar a tela 'Desempenho por unidade' dentro da seção
- * 'Gestão' para nova tela chamada 'Gestão Casafruti'. A nova tela deverá
- * utilizar a integração Sankhya Casafruti para alimentar e buscar os dados."
+ * Pedido original: "Copiar a tela 'Desempenho por unidade' dentro da seção
+ * 'Gestão' para nova tela chamada 'Gestão Casafruti', usando a integração
+ * Sankhya Casafruti."
  *
- * DECISÃO DE ARQUITETURA: não copiei as ~5.000 linhas da página.
- * Duas telas com o mesmo código divergem na primeira correção. Em vez disso,
- * a MESMA página recebe `empresaFixa` e propaga para as rotas do backend.
- * Layout, filtros e gráficos idênticos por construção; só a origem do dado
- * muda — que é exatamente o que o dono pediu.
+ * EVOLUÇÃO (27/11/2026) — por que NÃO é mais a página herdada:
  *
- * CARDS PRÓPRIOS DA CASAFRUTI (27/11/2026)
- * Esta base não tem a hierarquia rede/bandeira/supervisor da Extrafruti, e
- * tem métricas que só existem nela (inventário por loja). Por isso a tela
- * acrescenta uma faixa de cards próprios acima da página herdada.
+ * O dono foi preciso: "Banco Casafruti não deve ter ad_vendasplv mas, ainda
+ * que tenha, a origem faturamento, CMV, cupons, ticket deve vir de TGFCAB e
+ * TGFITE."
+ *
+ * A página herdada (DesempenhoPage) é construída inteira sobre AD_VENDASPLV,
+ * AD_RESUMOLOJAS, AD_TKTMEDLOJA e a hierarquia rede/bandeira/supervisor — que
+ * não existem nesta base. Adaptá-la significaria reescrever o motor dela.
+ *
+ * Então esta tela tem os SEUS próprios componentes, todos em Sankhya nativo:
+ *   · DesempenhoCasafruti — faturamento/CMV/cupons/ticket de TGFCAB+TGFITE+TGFCUS
+ *   · CardInventarioCasafruti — divergência de inventário (TGFCTE)
+ *   · CardEstoqueCasafruti — D176 de gestão de estoque
+ *
+ * O que se preserva do pedido original: a tela existe na seção GESTÃO, com o
+ * mesmo propósito (ver o desempenho por unidade) e a mesma linguagem visual.
+ * O que muda é a fonte — que era exatamente o que ele pediu.
  */
 export default function GestaoCasafrutiPage() {
   const hj = new Date()
@@ -27,17 +35,23 @@ export default function GestaoCasafrutiPage() {
   const [mes] = useState(hj.getMonth() + 1)
 
   return (
-    <div className="space-y-4">
-      {/* Faixa de cards exclusivos da base Casafruti */}
-      <div className="px-4 md:px-6 pt-4">
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-          <CardInventarioCasafruti ano={ano} mes={mes} />
-          <CardEstoqueCasafruti ano={ano} mes={mes} />
-        </div>
+    <div className="p-4 md:p-6 space-y-5">
+      {/* Cabeçalho */}
+      <div>
+        <h1 className="text-xl font-bold text-gray-900">Gestão Casafruti</h1>
+        <p className="text-[12px] text-gray-500 mt-0.5">
+          Sankhya Casafruti · cada empresa é uma loja · dados de TGFCAB, TGFITE, TGFCTE e TGFCUS
+        </p>
       </div>
 
-      {/* Página herdada (Desempenho por Unidade) com a empresa fixa */}
-      <DesempenhoPage empresaFixa="casafruti" />
+      {/* Desempenho — KPIs + lista de empresas */}
+      <DesempenhoCasafruti ano={ano} mes={mes} />
+
+      {/* Cards operacionais */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+        <CardInventarioCasafruti ano={ano} mes={mes} />
+        <CardEstoqueCasafruti ano={ano} mes={mes} />
+      </div>
     </div>
   )
 }
