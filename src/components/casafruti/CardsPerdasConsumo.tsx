@@ -80,6 +80,32 @@ const brlMil = (v?: number | null) => {
   return brl(v)
 }
 
+/**
+ * BUSCA COMPARTILHADA (27/11/2026)
+ *
+ * Os dois cards pedem o MESMO endpoint, que leva ~23 s. Sem compartilhar, a
+ * tela disparava duas chamadas simultâneas e uma delas caía em "Something
+ * went wrong" (o navegador desistia da segunda).
+ *
+ * Aqui a requisição é uma só, guardada por chave num mapa de promises: o
+ * primeiro card dispara e o segundo reaproveita a MESMA promise.
+ */
+const requisicoesPC = new Map<string, Promise<any>>()
+
+function buscarPC(ano: number, mes: number): Promise<any> {
+  const chave = String(ano) + '-' + String(mes)
+  const existente = requisicoesPC.get(chave)
+  if (existente) return existente
+  const p = pb
+    .send(`/backend/v1/casafruti/perdas-consumo?ano=${ano}&mes=${mes}`, { method: 'GET' })
+    .catch((e: any) => {
+      requisicoesPC.delete(chave)
+      throw e
+    })
+  requisicoesPC.set(chave, p)
+  return p
+}
+
 /** Busca os dois blocos uma vez e devolve para os dois cards. */
 function usePerdasConsumo(ano: number, mes: number) {
   const [carregando, setCarregando] = useState(true)
@@ -93,9 +119,7 @@ function usePerdasConsumo(ano: number, mes: number) {
       setCarregando(true)
       setErro('')
       try {
-        const r = (await pb.send(`/backend/v1/casafruti/perdas-consumo?ano=${ano}&mes=${mes}`, {
-          method: 'GET',
-        })) as any
+        const r = (await buscarPC(ano, mes)) as any
         if (!vivo) return
         setPerdas(r?.perdas || null)
         setConsumo(r?.consumo || null)

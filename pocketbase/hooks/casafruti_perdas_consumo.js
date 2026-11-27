@@ -39,6 +39,51 @@ routerAdd(
     const tipo = String(q.tipo || '').toLowerCase() // 'perda' | 'consumo' | vazio = resumo
     const empFiltro = String(q.empresa || '').trim()
 
+    // ------------------------------------------------------------------
+    // CACHE — 27/11/2026
+    //
+    // O resumo roda QUATRO consultas com AVG sobre TGFCUS inteira (~23 s).
+    // Como a tela monta os cards de Perdas e Consumo ao mesmo tempo, eram
+    // duas chamadas simultâneas ao mesmo trabalho — e a segunda estourava.
+    // Com cache por (ano, mês, tipo), a primeira grava e as demais leem.
+    // ------------------------------------------------------------------
+    const chaveCachePC = 'casafruti_pc_' + ano + '_' + mes + '_' + (tipo || 'resumo')
+    try {
+      const recCache = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+        c: chaveCachePC,
+      })
+      if (recCache) {
+        const g = JSON.parse(recCache.getString('payload') || '{}')
+        if (g && g.ok) {
+          g.cache = { hit: true }
+          return e.json(200, g)
+        }
+      }
+    } catch (_) {}
+
+    const gravarCachePC = function (obj) {
+      try {
+        const col = $app.findCollectionByNameOrId('sankhya_cache')
+        let rec = null
+        try {
+          rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveCachePC })
+        } catch (_) {}
+        if (rec) {
+          rec.set('payload', JSON.stringify(obj))
+          rec.set('gerado_em', new DateTime().string())
+          rec.set('status', 'ok')
+          $app.save(rec)
+        } else {
+          const novo = new Record(col)
+          novo.set('chave', chaveCachePC)
+          novo.set('payload', JSON.stringify(obj))
+          novo.set('gerado_em', new DateTime().string())
+          novo.set('status', 'ok')
+          $app.save(novo)
+        }
+      } catch (_) {}
+    }
+
     const mm = String(mes).padStart(2, '0')
     const proxMes = mes === 12 ? '01' : String(mes + 1).padStart(2, '0')
     const anoFim = mes === 12 ? ano + 1 : ano
@@ -238,7 +283,7 @@ routerAdd(
 
     // ---- sem `tipo`: resumo dos dois (o card)
     if (!tipo) {
-      return e.json(200, {
+      const respResumo = {
         ok: true,
         empresa: 'Casafruti',
         periodo: 'Mês ' + mm + '/' + ano,
@@ -250,7 +295,10 @@ routerAdd(
           perda: '1111 · NF PERDA/DESCARTE',
           consumo: '1109 · NF CONSUMO',
         },
-      })
+        cache: { hit: false },
+      }
+      gravarCachePC(respResumo)
+      return e.json(200, respResumo)
     }
 
     // ---- com `tipo`: detalhe por produto (as notas daquele TOP)
@@ -311,7 +359,7 @@ routerAdd(
 
     const resumoBase = tipo === 'perda' ? montar(rPerda, rPerdaAA) : montar(rConsumo, rConsumoAA)
 
-    return e.json(200, {
+    const respDetalhe = {
       ok: true,
       empresa: 'Casafruti',
       tipo: tipo,
@@ -330,7 +378,10 @@ routerAdd(
         por_empresa: resumoBase.empresas,
       },
       itens: itens,
-    })
+    }
+
+    gravarCachePC(respDetalhe)
+    return e.json(200, respDetalhe)
   },
   $apis.requireAuth(),
 )
