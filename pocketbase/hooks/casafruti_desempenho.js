@@ -852,9 +852,7 @@ routerAdd(
             : '') +
           'SELECT PRO.CODPROD, PRO.DESCRPROD, ' +
           '  ROUND(SUM(ITE.VLRTOT),2) FAT, ' +
-          (precisoCusto
-            ? '  ROUND(SUM(ITE.QTDNEG * NVL(K.CUSMED,0)),2) CUSTO, '
-            : '  0 CUSTO, ') +
+          (precisoCusto ? '  ROUND(SUM(ITE.QTDNEG * NVL(K.CUSMED,0)),2) CUSTO, ' : '  0 CUSTO, ') +
           '  ROUND(SUM(ITE.QTDNEG),2) QTD, COUNT(DISTINCT CAB.NUNOTA) CUP ' +
           'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
           (precisoCusto
@@ -872,7 +870,8 @@ routerAdd(
         )
       }
 
-      const SQL_PROD_LEGADO = '' +
+      const SQL_PROD_LEGADO =
+        '' +
         '  SUM(CASE WHEN JANELA = 1 THEN FAT ELSE 0 END) MES, ' +
         '  SUM(CASE WHEN JANELA = 2 THEN FAT ELSE 0 END) AA, ' +
         '  SUM(CASE WHEN JANELA = 3 THEN FAT ELSE 0 END) MA, ' +
