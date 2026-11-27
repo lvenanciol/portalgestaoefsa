@@ -693,7 +693,13 @@ routerAdd(
       ' AND CAB.DTNEG < ' +
       fimMA +
       ' THEN 3 END JANELA, ' +
-      '    SUM(CAB.VLRNOTA) FAT, SUM(ITE.QTDNEG * NVL(K.CUSMED,0)) CUSTO, ' +
+      // ARMADILHA CORRIGIDA 27/11/2026:
+      // `VLRNOTA` é do CABEÇALHO. Somá-lo num SELECT que tem JOIN com TGFITE
+      // multiplica o valor pelo número de itens da nota — a soma dos grupos
+      // deu R$ 169,6 Mi contra R$ 15,7 Mi do KPI (10,8x, exatamente a média de
+      // itens por nota). Aqui o valor do grupo vem de `ITE.VLRTOT`, que é do
+      // ITEM e portanto soma corretamente.
+      '    SUM(ITE.VLRTOT) FAT, SUM(ITE.QTDNEG * NVL(K.CUSMED,0)) CUSTO, ' +
       '    SUM(ITE.QTDNEG) QTD, COUNT(DISTINCT CAB.NUNOTA) CUP ' +
       '  FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
       '  LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' +
