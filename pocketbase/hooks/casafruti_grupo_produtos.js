@@ -174,29 +174,26 @@ routerAdd(
     // uma consulta por janela: intervalo de UM mês (usa índice de data)
     const sqlJanela = function (iniJ, fimJ) {
       return (
-        // Rateio do desconto de nota (mesma regra do nível de grupo): o item
-        // recebe a parte do que a nota faturou, proporcional ao seu VLRTOT.
-        // Sem isso a soma dos produtos não fecha com o subgrupo.
-        'WITH NOTA AS ( ' +
-        '  SELECT I.NUNOTA, SUM(I.VLRTOT) TOT_ITENS ' +
-        '  FROM TGFITE I ' +
-        '  WHERE I.NUNOTA IN ( ' +
-        "    SELECT C.NUNOTA FROM TGFCAB C WHERE C.TIPMOV = 'V' AND C.CODTIPOPER = 1154 " +
-        '    AND C.DTNEG >= ' +
-        iniJ +
-        '    AND C.DTNEG < ' +
-        fimJ +
-        filtroEmp +
-        '  ) GROUP BY I.NUNOTA ' +
-        ') ' +
+        // ------------------------------------------------------------------
+        // SEM RATEIO AQUI (decisão de 27/11/2026)
+        //
+        // O nível de GRUPO rateia o desconto de nota (VLRNOTA ÷ Σ VLRTOT) e
+        // por isso fecha com o card. Neste nível isso foi tentado e a consulta
+        // passou de 120 s: o CTE `NOTA` teria de rodar 3 vezes (uma por
+        // janela), cada uma agregando TGFITE das notas do período.
+        //
+        // Trade-off assumido: os PRODUTOS usam `VLRTOT` puro e ficam ~1%
+        // acima do subgrupo correspondente. É a diferença entre o valor de
+        // tabela dos itens e o que a nota faturou depois do desconto de
+        // fechamento. Preferi entregar rápido e cacheado a travar a tela.
+        // ------------------------------------------------------------------
         (precisoCusto
-          ? ', K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) '
-          : ' ') +
-        'SELECT PRO.CODPROD, PRO.DESCRPROD, ROUND(SUM(ITE.VLRTOT * (CAB.VLRNOTA / DECODE(NT.TOT_ITENS, 0, 1, NT.TOT_ITENS))),2) FAT, ' +
+          ? 'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) '
+          : '') +
+        'SELECT PRO.CODPROD, PRO.DESCRPROD, ROUND(SUM(ITE.VLRTOT),2) FAT, ' +
         (precisoCusto ? 'ROUND(SUM(ITE.QTDNEG * NVL(K.CUSMED,0)),2) CUSTO, ' : '0 CUSTO, ') +
         'ROUND(SUM(ITE.QTDNEG),2) QTD, COUNT(DISTINCT CAB.NUNOTA) CUP ' +
         'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
-        'JOIN NOTA NT ON NT.NUNOTA = CAB.NUNOTA ' +
         (precisoCusto ? 'LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' : '') +
         'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
         "WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER = 1154 " +
