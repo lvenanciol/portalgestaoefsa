@@ -150,12 +150,33 @@ routerAdd(
     if (rUlt.erro) return e.json(502, { ok: false, erro: 'inventarios: ' + rUlt.erro })
 
     // CODEMP -> {ult_data, itens}
+    //
+    // A data vem do Oracle no formato de EXIBIÇÃO do gateway ("24112026" ou
+    // "24112026 00:00:00"), não ISO. Normalizo para AAAA-MM-DD aqui; sem isso
+    // a tela mostraria "24112026" e a comparação de datas entre empresas
+    // ficaria errada.
+    const isoData = function (v) {
+      if (!v) return null
+      const s = String(v).trim()
+      // já ISO
+      if (s.indexOf('-') > 0) return s.slice(0, 10)
+      // DDMMYYYY
+      const so = s.replace(/[^0-9]/g, '')
+      if (so.length >= 8) {
+        const d = so.slice(0, 2)
+        const m = so.slice(2, 4)
+        const a = so.slice(4, 8)
+        return a + '-' + m + '-' + d
+      }
+      return null
+    }
+
     const porCodemp = {}
     for (const row of rUlt.rows || []) {
       const c = n(row[0])
       if (c === null) continue
       porCodemp[String(c)] = {
-        ult_data: row[1] ? String(row[1]).slice(0, 10) : null,
+        ult_data: isoData(row[1]),
         itens: n(row[2]) || 0,
       }
     }
