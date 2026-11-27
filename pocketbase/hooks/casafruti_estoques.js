@@ -308,6 +308,23 @@ routerAdd(
         "    AND CAB.TIPMOV IN ('C','V') AND ITE.CODPROD NOT IN (2002479) " +
         '  GROUP BY ITE.CODPROD ' +
         '), ' +
+        // ------------------------------------------------------------------
+        // TOP DE VENDA — CORRIGIDO 27/11/2026
+        //
+        // A D176 do ERP filtra `CODTIPOPER = 1154`. Medindo empresa por
+        // empresa na base Casafruti, descobri que isso zera o CD RJ:
+        //
+        //   Empresa 1,3,4,6,8,9,10,12,13 → 1154 (dezenas de milhares de notas)
+        //   Empresa 11 (CD RJ)           → 1150 (1.146 notas) e 1557 (84)
+        //
+        // O CD não tem venda no TOP 1154 porque o que ele faz é TRANSFERÊNCIA
+        // para as lojas, que na Casafruti é lançada no TOP 1150. Manter só o
+        // 1154 faria o CD aparecer inteiro como "SEM GIRO" — falso.
+        //
+        // MANTENHO o 1154 como regra principal (é a regra do ERP) e acrescento
+        // os TOPs de transferência para as empresas que não têm 1154. Assim a
+        // loja continua idêntica ao ERP e o CD passa a ter giro calculado.
+        // ------------------------------------------------------------------
         'VD AS ( ' +
         '  SELECT ITE.CODPROD, SUM(ITE.QTDNEG) QTD_VENDAS ' +
         '  FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
@@ -318,7 +335,17 @@ routerAdd(
         "','DD/MM/YYYY') AND TO_DATE('" +
         vFim +
         "','DD/MM/YYYY') " +
-        "    AND CAB.TIPMOV = 'V' AND CAB.CODTIPOPER = 1154 " +
+        "    AND CAB.TIPMOV = 'V' " +
+        '    AND (CAB.CODTIPOPER = 1154 OR ' +
+        '         (CAB.CODTIPOPER IN (1150, 1557) ' +
+        '          AND NOT EXISTS (SELECT 1 FROM TGFCAB X WHERE X.CODEMP = ' +
+        empUnica +
+        "            AND X.TIPMOV = 'V' AND X.CODTIPOPER = 1154 " +
+        "            AND X.DTNEG BETWEEN TO_DATE('" +
+        vIni +
+        "','DD/MM/YYYY') AND TO_DATE('" +
+        vFim +
+        "','DD/MM/YYYY')))) " +
         '    AND ITE.CODPROD NOT IN (2002479) ' +
         '  GROUP BY ITE.CODPROD ' +
         '), ' +
