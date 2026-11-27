@@ -54,6 +54,34 @@ routerAdd(
       gid === -1 ? ' AND PRO.CODGRUPOPROD IS NULL ' : ' AND PRO.CODGRUPOPROD = ' + gid + ' '
     const filtroEmp = /^\d+$/.test(empFiltro) ? ' AND CAB.CODEMP = ' + empFiltro + ' ' : ''
 
+    // ------------------------------------------------------------------
+    // CACHE (item 3 do dono, 27/11/2026): "96 s é lento para uso repetido"
+    //
+    // A consulta de produtos leva ~96 s porque percorre quatro meses de notas
+    // de um grupo inteiro. Como o mês fechado não muda, cada recorte fica
+    // gravado por (ano, mês, grupo, tipo) e a segunda abertura é instantânea.
+    // ------------------------------------------------------------------
+    const chaveProd =
+      'casafruti_gp_' + ano + '_' + mes + '_g' + gid + '_' + tipo + '_' + (empFiltro || 'todas')
+
+    const forcarProd = String(q.forcar || '') === '1'
+    if (!forcarProd) {
+      try {
+        const rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveProd })
+        if (rec) {
+          const g = JSON.parse(rec.getString('payload') || '{}')
+          if (g && g.ok && (g.produtos || []).length) {
+            const idadeMin =
+              (Date.now() - new Date(rec.getString('gerado_em') || 0).getTime()) / 60000
+            if (idadeMin < 720) {
+              g.cache = { hit: true, idade_min: Math.round(idadeMin) }
+              return e.json(200, g)
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
     const edgeUrl = $secrets.get('PGE_EDGE_URL') || ''
     const edgeSecret = $secrets.get('PGE_PROXY_SECRET') || ''
     if (!edgeUrl || !edgeSecret) {
@@ -146,13 +174,29 @@ routerAdd(
     // uma consulta por janela: intervalo de UM mês (usa índice de data)
     const sqlJanela = function (iniJ, fimJ) {
       return (
+        // Rateio do desconto de nota (mesma regra do nível de grupo): o item
+        // recebe a parte do que a nota faturou, proporcional ao seu VLRTOT.
+        // Sem isso a soma dos produtos não fecha com o subgrupo.
+        'WITH NOTA AS ( ' +
+        '  SELECT I.NUNOTA, SUM(I.VLRTOT) TOT_ITENS ' +
+        '  FROM TGFITE I ' +
+        '  WHERE I.NUNOTA IN ( ' +
+        "    SELECT C.NUNOTA FROM TGFCAB C WHERE C.TIPMOV = 'V' AND C.CODTIPOPER = 1154 " +
+        '    AND C.DTNEG >= ' +
+        iniJ +
+        '    AND C.DTNEG < ' +
+        fimJ +
+        filtroEmp +
+        '  ) GROUP BY I.NUNOTA ' +
+        ') ' +
         (precisoCusto
-          ? 'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) '
-          : '') +
-        'SELECT PRO.CODPROD, PRO.DESCRPROD, ROUND(SUM(ITE.VLRTOT),2) FAT, ' +
+          ? ', K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) '
+          : ' ') +
+        'SELECT PRO.CODPROD, PRO.DESCRPROD, ROUND(SUM(ITE.VLRTOT * (CAB.VLRNOTA / DECODE(NT.TOT_ITENS, 0, 1, NT.TOT_ITENS))),2) FAT, ' +
         (precisoCusto ? 'ROUND(SUM(ITE.QTDNEG * NVL(K.CUSMED,0)),2) CUSTO, ' : '0 CUSTO, ') +
         'ROUND(SUM(ITE.QTDNEG),2) QTD, COUNT(DISTINCT CAB.NUNOTA) CUP ' +
         'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+        'JOIN NOTA NT ON NT.NUNOTA = CAB.NUNOTA ' +
         (precisoCusto ? 'LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' : '') +
         'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
         "WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER = 1154 " +
@@ -254,7 +298,7 @@ routerAdd(
       return (b.faturamento_mes || 0) - (a.faturamento_mes || 0)
     })
 
-    return e.json(200, {
+    const outProd = {
       ok: true,
       empresa: 'Casafruti',
       grupo: gid,
@@ -263,7 +307,34 @@ routerAdd(
       comparativos: { aa: 'mesmo mês de ' + (ano - 1), ma: mmMA + '/' + anoMA },
       total: produtos.length,
       produtos: produtos,
-    })
+      cache: { hit: false },
+    }
+
+    // só cacheia quando há produto — resultado vazio é sintoma de falha
+    if (produtos.length) {
+      try {
+        const col = $app.findCollectionByNameOrId('sankhya_cache')
+        let rec = null
+        try {
+          rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveProd })
+        } catch (_) {}
+        if (rec) {
+          rec.set('payload', JSON.stringify(outProd))
+          rec.set('gerado_em', new DateTime().string())
+          rec.set('status', 'ok')
+          $app.save(rec)
+        } else {
+          const novo = new Record(col)
+          novo.set('chave', chaveProd)
+          novo.set('payload', JSON.stringify(outProd))
+          novo.set('gerado_em', new DateTime().string())
+          novo.set('status', 'ok')
+          $app.save(novo)
+        }
+      } catch (_) {}
+    }
+
+    return e.json(200, outProd)
   },
   $apis.requireAuth(),
 )
