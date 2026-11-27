@@ -78,15 +78,23 @@ const brl = (v?: number | null) =>
  * R$ -8.169.042,69 não cabe num card de 1/5 de tela sem estourar a linha;
  * o compacto cabe e a tela de detalhe mostra o valor por extenso.
  */
+/**
+ * Formato compacto para os cards do topo.
+ *
+ * O sinal fica ANTES do "R$" e o número sai em módulo — é a convenção
+ * contábil brasileira (-R$ 8,2 Mi), e evita o texto quebrar em duas linhas
+ * dentro de um card de 1/5 de tela.
+ */
 const brlMil = (v?: number | null) => {
   if (v === null || v === undefined) return '—'
   const abs = Math.abs(v)
+  const sinal = v < 0 ? '-' : ''
   if (abs >= 1_000_000)
-    return `${v < 0 ? '-' : ''}R$ ${(Math.abs(v) / 1_000_000).toLocaleString('pt-BR', {
+    return `${sinal}R$ ${(abs / 1_000_000).toLocaleString('pt-BR', {
       maximumFractionDigits: 1,
     })} Mi`
   if (abs >= 1_000)
-    return `${v < 0 ? '-' : ''}R$ ${(Math.abs(v) / 1_000).toLocaleString('pt-BR', {
+    return `${sinal}R$ ${(abs / 1_000).toLocaleString('pt-BR', {
       maximumFractionDigits: 0,
     })} mil`
   return brl(v)
@@ -184,29 +192,34 @@ export function CardInventarioCasafruti({ ano, mes }: { ano: number; mes: number
         </div>
 
         {cons && (
-          <div className="mt-2 grid grid-cols-3 gap-1">
-            <div className="rounded px-1 py-1 min-w-0" style={{ background: '#fef2f2' }}>
-              <div className="text-[8px] font-semibold uppercase tracking-wide text-red-700 leading-none">
+          /* CORREÇÃO 27/11/2026 — o card cortava Faltas/Sobras/Líquido.
+             O bloco de valores não tinha altura reservada e, com o card
+             esticado pela grade (items-stretch), o texto era comprimido.
+             Agora: espaço fixo por bloco, texto com `whitespace-nowrap` e
+             fonte legível, e o rodapé não empurra mais nada. */
+          <div className="mt-2 grid grid-cols-3 gap-1 shrink-0">
+            <div className="rounded px-1.5 py-1.5 min-w-0" style={{ background: '#fef2f2' }}>
+              <div className="text-[8px] font-semibold uppercase tracking-wide text-red-700 leading-none whitespace-nowrap">
                 Faltas
               </div>
-              <div className="text-[9.5px] font-bold text-red-800 tabular-nums leading-tight break-words">
+              <div className="text-[10px] font-bold text-red-800 tabular-nums leading-snug whitespace-nowrap mt-0.5">
                 {brlMil(cons.faltas)}
               </div>
             </div>
-            <div className="rounded px-1 py-1 min-w-0" style={{ background: '#f0fdf4' }}>
-              <div className="text-[8px] font-semibold uppercase tracking-wide text-emerald-700 leading-none">
+            <div className="rounded px-1.5 py-1.5 min-w-0" style={{ background: '#f0fdf4' }}>
+              <div className="text-[8px] font-semibold uppercase tracking-wide text-emerald-700 leading-none whitespace-nowrap">
                 Sobras
               </div>
-              <div className="text-[9.5px] font-bold text-emerald-800 tabular-nums leading-tight break-words">
+              <div className="text-[10px] font-bold text-emerald-800 tabular-nums leading-snug whitespace-nowrap mt-0.5">
                 {brlMil(cons.sobras)}
               </div>
             </div>
-            <div className="rounded px-1 py-1 min-w-0" style={{ background: '#f8fafc' }}>
-              <div className="text-[8px] font-semibold uppercase tracking-wide text-gray-600 leading-none">
+            <div className="rounded px-1.5 py-1.5 min-w-0" style={{ background: '#f8fafc' }}>
+              <div className="text-[8px] font-semibold uppercase tracking-wide text-gray-600 leading-none whitespace-nowrap">
                 Líquido
               </div>
               <div
-                className="text-[9.5px] font-bold tabular-nums leading-tight break-words"
+                className="text-[10px] font-bold tabular-nums leading-snug whitespace-nowrap mt-0.5"
                 style={{ color: cons.ajuste_liquido < 0 ? '#b91c1c' : '#047857' }}
               >
                 {brlMil(cons.ajuste_liquido)}
