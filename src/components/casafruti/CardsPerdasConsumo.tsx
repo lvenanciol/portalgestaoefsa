@@ -5,7 +5,7 @@ import {
   X,
   Maximize2,
   Minimize2,
-  TriangleAlert,
+  AlertTriangle as TriangleAlert,
   CupSoda,
   ArrowUpRight,
   ArrowDownRight,
