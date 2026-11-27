@@ -48,7 +48,18 @@ routerAdd(
     // inteira). O dono pediu "A + B": cache na consulta E cron diário para
     // aquecer. A chave inclui ano, mês e loja, então cada recorte tem o seu.
     // ------------------------------------------------------------------
-    const chaveCacheDes = 'casafruti_des_' + ano + '_' + mes + '_' + (lojaFiltro || 'todas')
+    // BUG CORRIGIDO 27/11/2026: a chave ignorava `grupo`, então a chamada que
+    // pede os PRODUTOS de um grupo recebia o cache do resumo (sem produtos).
+    // Agora o grupo faz parte da chave — cada recorte tem o seu cache.
+    const grupoChave = String(q.grupo || '').trim()
+    const chaveCacheDes =
+      'casafruti_des_' +
+      ano +
+      '_' +
+      mes +
+      '_' +
+      (lojaFiltro || 'todas') +
+      (grupoChave ? '_g' + grupoChave : '')
 
     if (!forcar) {
       try {
