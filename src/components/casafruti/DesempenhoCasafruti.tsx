@@ -641,7 +641,12 @@ function DetalheGrupo({
     setCarregandoProd(true)
     try {
       const r = (await pb.send(
-        `/backend/v1/casafruti/desempenho?ano=${ano}&mes=${mes}&grupo=${g.codgrupo}&tipo=${tipo}`,
+        // Rota PRÓPRIA (27/11/2026): a consulta de produtos dentro do hook de
+        // desempenho rodava depois das 92 agregações (~111 s) e estourava os
+        // 120 s. Aqui ela faz só as 3 janelas de 1 mês.
+        `/backend/v1/casafruti/grupo-produtos?ano=${ano}&mes=${mes}&grupo=${
+          g.codgrupo
+        }&tipo=${tipo}`,
         { method: 'GET' },
       )) as any
       setProdutos(r?.produtos || [])
