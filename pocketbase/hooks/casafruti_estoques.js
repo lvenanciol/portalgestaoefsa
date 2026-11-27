@@ -184,11 +184,15 @@ routerAdd(
       }
 
       // COBERTURA é OBRIGATÓRIA (decisão do dono). 999 = sem corte.
-      const cobRaw = String(q.cobertura || '').trim()
-      if (!cobRaw) {
+      // COBERTURA OBRIGATÓRIA — padrão 0 na tela (decisão do dono 27/11/2026).
+      // "Deixar 0": o campo abre com 0, que não corta nada (todo produto tem
+      // dias >= 0). O usuário troca pelo número que quiser. Continua sendo
+      // obrigatoriamente preenchido — vazio é recusado para não consultar à toa.
+      const cobRaw = String(q.cobertura === undefined ? '' : q.cobertura).trim()
+      if (cobRaw === '') {
         return e.json(400, {
           ok: false,
-          erro: 'Informe os dias de cobertura. O filtro é obrigatório: a tela mostra os produtos com giro igual ou acima do número digitado.',
+          erro: 'Informe os dias de cobertura (use 0 para não filtrar). A tela mostra os produtos com giro igual ou acima do número digitado.',
         })
       }
       const cobNum = parseInt(cobRaw, 10)
@@ -615,9 +619,10 @@ routerAdd(
       total_itens: somaItens,
       adm_ignoradas: admIgnoradas,
       empresas: lista,
-      // parâmetros padrão sugeridos: últimos 30 dias
+      // parâmetros padrão: cobertura 0 (não corta nada) e janelas de 30 dias.
+      // O modal abre com estes valores já preenchidos, editáveis.
       parametros_padrao: {
-        cobertura: 999,
+        cobertura: 0,
         vendas_dias: 30,
         compras_dias: 30,
       },

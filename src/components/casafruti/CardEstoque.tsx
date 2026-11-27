@@ -1,0 +1,724 @@
+import { useEffect, useState } from 'react'
+import {
+  Loader2,
+  AlertTriangle,
+  X,
+  Maximize2,
+  Minimize2,
+  Boxes,
+  CalendarDays,
+  Search,
+  SlidersHorizontal,
+  ArrowLeft,
+  PackageX,
+  PackageMinus,
+  PackagePlus,
+  PackageCheck,
+} from 'lucide-react'
+import pb from '@/lib/pocketbase/client'
+import { cn } from '@/lib/utils'
+
+/**
+ * CARD + DETALHE DE ESTOQUES — CASAFRUTI (D176, 27/11/2026)
+ *
+ * Critérios definidos pelo dono:
+ *  · Cada EMPRESA (CODEMP) é uma loja. ADM's fora; CD's participam.
+ *  · O período do inventário é o ÚLTIMO de cada loja (pode estar fora do mês).
+ *  · Ao clicar no card, o usuário INFORMA os parâmetros antes de consultar:
+ *      - Cobertura (dias) — OBRIGATÓRIA, padrão 0 (0 = não corta)
+ *      - Vendas de/até   — padrão últimos 30 dias
+ *      - Compras de/até  — padrão últimos 30 dias
+ *  · O filtro SEMPRE corta: mostra produtos com dias de giro >= cobertura.
+ *  · As 4 categorias da D176: Ruptura · Sem giro · Excesso · Normal.
+ *
+ * O detalhe por loja custa 12-14s (SNK_PRECO + CFSA por produto) e é
+ * cacheado por (loja + inventário + parâmetros) no backend.
+ */
+
+interface LojaEst {
+  codemp: number
+  empresa: string
+  data: string
+  itens: number
+  valor_estoque?: number | null
+}
+
+interface CatEst {
+  itens: number
+  valor: number
+}
+
+interface ResumoEst {
+  itens: number
+  valor_estoque: number
+  ruptura: CatEst
+  sem_giro: CatEst
+  excesso: CatEst
+  normal: CatEst
+}
+
+interface ItemEst {
+  codprod: number
+  descrprod: string
+  descrgrupo?: string
+  qtd_sistema: number | null
+  saldo: number | null
+  custo: number | null
+  preco: number | null
+  qtd_vendas: number | null
+  qtd_compras: number | null
+  dias: number | null
+  status: string
+  valor_estoque: number | null
+  perc_cmv: number | null
+}
+
+const brl = (v?: number | null) =>
+  v === null || v === undefined
+    ? '—'
+    : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+
+const num = (v?: number | null, dec = 2) =>
+  v === null || v === undefined
+    ? '—'
+    : v.toLocaleString('pt-BR', { minimumFractionDigits: dec, maximumFractionDigits: dec })
+
+const dtBr = (iso?: string | null) => {
+  if (!iso) return '—'
+  const p = String(iso).slice(0, 10).split('-')
+  return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : iso
+}
+
+const hojeBr = () => {
+  const d = new Date()
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`
+}
+const menosDiasBr = (dias: number) => {
+  const d = new Date(Date.now() - dias * 86400000)
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`
+}
+
+const CORES: Record<string, { bg: string; fg: string; icon: any; label: string }> = {
+  RUPTURA: { bg: '#fef2f2', fg: '#b91c1c', icon: PackageX, label: 'Ruptura' },
+  'SEM GIRO': { bg: '#fffbeb', fg: '#b45309', icon: PackageMinus, label: 'Sem giro' },
+  EXCESSO: { bg: '#eff6ff', fg: '#1d4ed8', icon: PackagePlus, label: 'Excesso' },
+  NORMAL: { bg: '#f0fdf4', fg: '#047857', icon: PackageCheck, label: 'Normal' },
+}
+
+export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number }) {
+  const [carregando, setCarregando] = useState(true)
+  const [erro, setErro] = useState('')
+  const [lojas, setLojas] = useState<LojaEst[]>([])
+  const [ultima, setUltima] = useState<string | null>(null)
+  const [adm, setAdm] = useState<string[]>([])
+  const [aberto, setAberto] = useState(false)
+
+  useEffect(() => {
+    let vivo = true
+    ;(async () => {
+      setCarregando(true)
+      setErro('')
+      try {
+        const r = (await pb.send(`/backend/v1/casafruti/estoques?ano=${ano}&mes=${mes}`, {
+          method: 'GET',
+        })) as any
+        if (!vivo) return
+        setLojas(r?.empresas || [])
+        setUltima(r?.ultima_data || null)
+        setAdm(r?.adm_ignoradas || [])
+      } catch (e: any) {
+        if (vivo) setErro(e?.message || String(e))
+      } finally {
+        if (vivo) setCarregando(false)
+      }
+    })()
+    return () => {
+      vivo = false
+    }
+  }, [ano, mes])
+
+  if (carregando)
+    return (
+      <div className="bg-white rounded-xl border p-5" style={{ borderColor: '#e5e7eb' }}>
+        <div className="flex items-center gap-2 text-gray-500 text-[12px]">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Carregando as lojas…
+        </div>
+      </div>
+    )
+
+  if (erro)
+    return (
+      <div className="bg-white rounded-xl border p-4" style={{ borderColor: '#fecaca' }}>
+        <div className="flex items-start gap-2 text-[12px] text-red-700">
+          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+          <span>Estoques: {erro}</span>
+        </div>
+      </div>
+    )
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setAberto(true)}
+        className="w-full text-left bg-white rounded-xl border p-4 hover:shadow-md transition-shadow"
+        style={{ borderColor: '#e5e7eb' }}
+      >
+        <div className="flex items-start gap-2">
+          <span
+            className="inline-flex items-center justify-center h-9 w-9 rounded-lg"
+            style={{ background: '#eff6ff', color: '#1d4ed8' }}
+          >
+            <Boxes className="h-4.5 w-4.5" />
+          </span>
+          <div>
+            <div className="text-[13px] font-bold text-gray-900">Estoques</div>
+            <div className="text-[10.5px] text-gray-500">
+              {lojas.length} lojas
+              {ultima ? ` · último inventário ${dtBr(ultima)}` : ''}
+            </div>
+          </div>
+        </div>
+        <div className="mt-3 text-[10.5px] text-gray-500">
+          Giro · cobertura · ruptura · excesso — parâmetros informados ao abrir
+        </div>
+        <div className="mt-1.5 text-[10px] text-gray-400">
+          Clique para informar o período e ver o detalhe por loja
+        </div>
+      </button>
+
+      {aberto && (
+        <DetalheEstoque lojas={lojas} admIgnoradas={adm} onFechar={() => setAberto(false)} />
+      )}
+    </>
+  )
+}
+
+function DetalheEstoque({
+  lojas,
+  admIgnoradas,
+  onFechar,
+}: {
+  lojas: LojaEst[]
+  admIgnoradas: string[]
+  onFechar: () => void
+}) {
+  const [telaCheia, setTelaCheia] = useState(false)
+
+  // ---- parâmetros (obrigatórios antes de consultar) ----
+  const [cobertura, setCobertura] = useState('0')
+  const [vIni, setVIni] = useState(menosDiasBr(30))
+  const [vFim, setVFim] = useState(hojeBr())
+  const [cIni, setCIni] = useState(menosDiasBr(30))
+  const [cFim, setCFim] = useState(hojeBr())
+  const [erroParam, setErroParam] = useState('')
+
+  // ---- resultado ----
+  const [sel, setSel] = useState<LojaEst | null>(null)
+  const [resumo, setResumo] = useState<ResumoEst | null>(null)
+  const [itens, setItens] = useState<ItemEst[] | null>(null)
+  const [carregando, setCarregando] = useState(false)
+  const [erro, setErro] = useState('')
+  const [filtroStatus, setFiltroStatus] = useState('')
+  const [busca, setBusca] = useState('')
+
+  const consultar = async (l: LojaEst, cob: string) => {
+    setErro('')
+    setCarregando(true)
+    setItens(null)
+    setResumo(null)
+    try {
+      const qs = new URLSearchParams({
+        empresa: String(l.codemp),
+        cobertura: cob,
+        vendas_ini: vIni,
+        vendas_fim: vFim,
+        compras_ini: cIni,
+        compras_fim: cFim,
+      })
+      const r = (await pb.send(`/backend/v1/casafruti/estoques?${qs.toString()}`, {
+        method: 'GET',
+      })) as any
+      setResumo(r?.resumo || null)
+      setItens(r?.itens || [])
+    } catch (e: any) {
+      setErro(e?.message || String(e))
+    } finally {
+      setCarregando(false)
+    }
+  }
+
+  const abrirLoja = (l: LojaEst) => {
+    // validação: cobertura é obrigatória
+    const cob = String(cobertura).trim()
+    if (cob === '') {
+      setErroParam('Informe os dias de cobertura (use 0 para não filtrar).')
+      return
+    }
+    const n = parseInt(cob, 10)
+    if (isNaN(n) || n < 0) {
+      setErroParam('Cobertura inválida: informe um número de dias.')
+      return
+    }
+    const rx = /^\d{2}\/\d{2}\/\d{4}$/
+    if (!rx.test(vIni) || !rx.test(vFim) || !rx.test(cIni) || !rx.test(cFim)) {
+      setErroParam('Datas devem estar no formato DD/MM/AAAA.')
+      return
+    }
+    setErroParam('')
+    setFiltroStatus('')
+    setBusca('')
+    setSel(l)
+    void consultar(l, cob)
+  }
+
+  const aplicarNovamente = () => {
+    if (!sel) return
+    const n = parseInt(String(cobertura), 10)
+    if (isNaN(n) || n < 0) {
+      setErroParam('Cobertura inválida: informe um número de dias.')
+      return
+    }
+    setErroParam('')
+    void consultar(sel, String(n))
+  }
+
+  const visiveis = (itens || [])
+    .filter((i) => (filtroStatus ? i.status === filtroStatus : true))
+    .filter((i) =>
+      busca
+        ? String(i.descrprod || '')
+            .toLowerCase()
+            .includes(busca.toLowerCase())
+        : true,
+    )
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] bg-black/40 flex items-center justify-center p-4"
+      onClick={onFechar}
+    >
+      <div
+        className={cn(
+          'bg-white w-full flex flex-col shadow-2xl overflow-hidden',
+          telaCheia ? 'max-w-none h-screen rounded-none' : 'max-w-[1240px] max-h-[90vh] rounded-lg',
+        )}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* -------- CABEÇALHO + PARÂMETROS -------- */}
+        <div className="px-4 py-3 border-b shrink-0" style={{ borderColor: '#e5e7eb' }}>
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <h3 className="text-[15px] font-bold text-gray-900 flex items-center gap-2">
+                <Boxes className="h-4 w-4" style={{ color: '#1d4ed8' }} />
+                Estoques — Casafruti
+              </h3>
+              <p className="text-[11px] text-gray-500 mt-0.5">
+                {lojas.length} lojas · inventário mais recente de cada uma
+                {admIgnoradas.length ? ` · ADM's fora: ${admIgnoradas.join(', ')}` : ''}
+              </p>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => setTelaCheia((v) => !v)}
+                className="p-1.5 rounded hover:bg-gray-100 text-gray-500"
+                title={telaCheia ? 'Restaurar' : 'Maximizar'}
+              >
+                {telaCheia ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={onFechar}
+                className="p-1.5 rounded hover:bg-gray-100 text-gray-500"
+                title="Fechar"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* FAIXA DE PARÂMETROS */}
+          <div
+            className="mt-2.5 rounded-lg border px-3 py-2 flex flex-wrap items-end gap-x-3 gap-y-2"
+            style={{ borderColor: '#e5e7eb', background: '#fafafa' }}
+          >
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-gray-600">
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              Parâmetros
+            </div>
+
+            <label className="flex flex-col gap-0.5">
+              <span className="text-[9.5px] font-semibold uppercase tracking-wide text-gray-500">
+                Cobertura (dias) *
+              </span>
+              <input
+                type="number"
+                min={0}
+                value={cobertura}
+                onChange={(e) => setCobertura(e.target.value)}
+                className="h-7 w-24 px-2 rounded border text-[11px] tabular-nums"
+                style={{ borderColor: '#d1d5db' }}
+                title="Obrigatório. 0 = não filtra. O filtro mostra produtos com giro >= este número."
+              />
+            </label>
+
+            <label className="flex flex-col gap-0.5">
+              <span className="text-[9.5px] font-semibold uppercase tracking-wide text-gray-500">
+                Vendas de
+              </span>
+              <input
+                value={vIni}
+                onChange={(e) => setVIni(e.target.value)}
+                className="h-7 w-24 px-2 rounded border text-[11px] tabular-nums"
+                style={{ borderColor: '#d1d5db' }}
+                placeholder="DD/MM/AAAA"
+              />
+            </label>
+            <label className="flex flex-col gap-0.5">
+              <span className="text-[9.5px] font-semibold uppercase tracking-wide text-gray-500">
+                até
+              </span>
+              <input
+                value={vFim}
+                onChange={(e) => setVFim(e.target.value)}
+                className="h-7 w-24 px-2 rounded border text-[11px] tabular-nums"
+                style={{ borderColor: '#d1d5db' }}
+                placeholder="DD/MM/AAAA"
+              />
+            </label>
+
+            <label className="flex flex-col gap-0.5">
+              <span className="text-[9.5px] font-semibold uppercase tracking-wide text-gray-500">
+                Compras de
+              </span>
+              <input
+                value={cIni}
+                onChange={(e) => setCIni(e.target.value)}
+                className="h-7 w-24 px-2 rounded border text-[11px] tabular-nums"
+                style={{ borderColor: '#d1d5db' }}
+                placeholder="DD/MM/AAAA"
+              />
+            </label>
+            <label className="flex flex-col gap-0.5">
+              <span className="text-[9.5px] font-semibold uppercase tracking-wide text-gray-500">
+                até
+              </span>
+              <input
+                value={cFim}
+                onChange={(e) => setCFim(e.target.value)}
+                className="h-7 w-24 px-2 rounded border text-[11px] tabular-nums"
+                style={{ borderColor: '#d1d5db' }}
+                placeholder="DD/MM/AAAA"
+              />
+            </label>
+
+            {sel && (
+              <button
+                type="button"
+                onClick={aplicarNovamente}
+                className="h-7 px-2.5 rounded text-[11px] font-semibold text-white"
+                style={{ background: '#1d4ed8' }}
+              >
+                Aplicar
+              </button>
+            )}
+          </div>
+
+          {erroParam && <div className="mt-1.5 text-[11px] text-red-700">{erroParam}</div>}
+
+          {/* CONSOLIDADO DA LOJA ABERTA */}
+          {resumo && (
+            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]">
+              <span className="font-bold text-gray-900">{sel?.empresa}</span>
+              <span className="text-gray-500">
+                inventário {dtBr(sel?.data)} · {num(resumo.itens, 0)} itens ·{' '}
+                <strong className="text-gray-800">{brl(resumo.valor_estoque)}</strong> em estoque
+              </span>
+              {(['RUPTURA', 'SEM GIRO', 'EXCESSO', 'NORMAL'] as const).map((k) => {
+                const cfg = CORES[k]
+                const valor = (resumo as any)[k === 'SEM GIRO' ? 'sem_giro' : k.toLowerCase()] as
+                  | CatEst
+                  | undefined
+                const Icon = cfg.icon
+                return (
+                  <span key={k} className="inline-flex items-center gap-1">
+                    <Icon className="h-3.5 w-3.5" style={{ color: cfg.fg }} />
+                    <span className="text-gray-600">{cfg.label}:</span>
+                    <strong className="tabular-nums" style={{ color: cfg.fg }}>
+                      {num(valor?.itens || 0, 0)}
+                    </strong>
+                    <span className="text-gray-400 tabular-nums">{brl(valor?.valor || 0)}</span>
+                  </span>
+                )
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* -------- CORPO -------- */}
+        <div className="flex-1 overflow-auto">
+          {!sel && (
+            <table className="w-full text-[11.5px]" style={{ tableLayout: 'fixed' }}>
+              <thead className="sticky top-0 bg-gray-50">
+                <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
+                  <th
+                    className="text-left px-3 py-2 font-semibold text-gray-600"
+                    style={{ width: '6%' }}
+                  >
+                    Cód
+                  </th>
+                  <th
+                    className="text-left px-2 py-2 font-semibold text-gray-600"
+                    style={{ width: '52%' }}
+                  >
+                    Loja
+                  </th>
+                  <th
+                    className="text-center px-2 py-2 font-semibold text-gray-600"
+                    style={{ width: '16%' }}
+                  >
+                    Último inventário
+                  </th>
+                  <th
+                    className="text-right px-3 py-2 font-semibold text-gray-600"
+                    style={{ width: '12%' }}
+                  >
+                    Itens
+                  </th>
+                  <th
+                    className="text-right px-3 py-2 font-semibold text-gray-600"
+                    style={{ width: '14%' }}
+                  >
+                    Ação
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {lojas.map((l) => (
+                  <tr
+                    key={l.codemp}
+                    className="hover:bg-gray-50 cursor-pointer"
+                    style={{ borderBottom: '1px solid #f3f4f6' }}
+                    onClick={() => abrirLoja(l)}
+                  >
+                    <td className="px-3 py-1.5 text-gray-500 tabular-nums">{l.codemp}</td>
+                    <td className="px-2 py-1.5 text-gray-900 font-medium truncate">{l.empresa}</td>
+                    <td className="px-2 py-1.5 text-center text-gray-600 tabular-nums">
+                      <span className="inline-flex items-center gap-1">
+                        <CalendarDays className="h-3 w-3 text-gray-400" />
+                        {dtBr(l.data)}
+                      </span>
+                    </td>
+                    <td className="px-3 py-1.5 text-right tabular-nums text-gray-700">
+                      {num(l.itens, 0)}
+                    </td>
+                    <td className="px-3 py-1.5 text-right text-blue-700 font-semibold">
+                      Ver estoque →
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+
+          {sel && (
+            <div className="p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSel(null)
+                    setItens(null)
+                    setResumo(null)
+                    setBusca('')
+                    setFiltroStatus('')
+                  }}
+                  className="h-7 px-2 rounded border text-[11px] text-gray-600 hover:bg-gray-50 inline-flex items-center gap-1"
+                  style={{ borderColor: '#d1d5db' }}
+                >
+                  <ArrowLeft className="h-3 w-3" />
+                  Voltar às lojas
+                </button>
+
+                <div className="flex items-center gap-1.5">
+                  <div className="relative">
+                    <Search className="h-3 w-3 absolute left-2 top-2 text-gray-400" />
+                    <input
+                      value={busca}
+                      onChange={(e) => setBusca(e.target.value)}
+                      placeholder="Buscar produto…"
+                      className="h-7 pl-6 pr-2 rounded border text-[11px] w-52"
+                      style={{ borderColor: '#d1d5db' }}
+                    />
+                  </div>
+                  <select
+                    value={filtroStatus}
+                    onChange={(e) => setFiltroStatus(e.target.value)}
+                    className="h-7 px-2 rounded border text-[11px]"
+                    style={{ borderColor: '#d1d5db' }}
+                  >
+                    <option value="">Todos os status</option>
+                    <option value="RUPTURA">Ruptura</option>
+                    <option value="SEM GIRO">Sem giro</option>
+                    <option value="EXCESSO">Excesso</option>
+                    <option value="NORMAL">Normal</option>
+                  </select>
+                  <span className="text-[10.5px] text-gray-500 tabular-nums">
+                    {num(visiveis.length, 0)} itens
+                  </span>
+                </div>
+              </div>
+
+              {carregando && (
+                <div className="flex flex-col items-center gap-2 py-12 text-[12px] text-gray-500">
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                  Calculando estoque, preço e giro…
+                  <span className="text-[10.5px] text-gray-400">
+                    A função de custo roda produto a produto — pode levar até 20s
+                  </span>
+                </div>
+              )}
+
+              {erro && (
+                <div className="p-2 rounded bg-red-50 border border-red-200 text-[11px] text-red-700">
+                  {erro}
+                </div>
+              )}
+
+              {!carregando && itens && (
+                <div className="overflow-auto">
+                  <table className="w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
+                    <thead className="sticky top-0 bg-gray-50">
+                      <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
+                        <th
+                          className="text-left px-2 py-1.5 font-semibold text-gray-600"
+                          style={{ width: '5%' }}
+                        >
+                          Cód
+                        </th>
+                        <th
+                          className="text-left px-2 py-1.5 font-semibold text-gray-600"
+                          style={{ width: '30%' }}
+                        >
+                          Produto
+                        </th>
+                        <th
+                          className="text-right px-1 py-1.5 font-semibold text-gray-600"
+                          style={{ width: '8%' }}
+                        >
+                          Saldo
+                        </th>
+                        <th
+                          className="text-right px-1 py-1.5 font-semibold text-gray-600"
+                          style={{ width: '7%' }}
+                        >
+                          Vendido
+                        </th>
+                        <th
+                          className="text-right px-1 py-1.5 font-semibold text-gray-600"
+                          style={{ width: '7%' }}
+                        >
+                          Custo
+                        </th>
+                        <th
+                          className="text-right px-1 py-1.5 font-semibold text-gray-600"
+                          style={{ width: '7%' }}
+                        >
+                          Preço
+                        </th>
+                        <th
+                          className="text-right px-1 py-1.5 font-semibold text-gray-600"
+                          style={{ width: '6%' }}
+                        >
+                          % CMV
+                        </th>
+                        <th
+                          className="text-right px-1 py-1.5 font-semibold text-gray-600"
+                          style={{ width: '7%' }}
+                        >
+                          Dias
+                        </th>
+                        <th
+                          className="text-left px-2 py-1.5 font-semibold text-gray-600"
+                          style={{ width: '11%' }}
+                        >
+                          Status
+                        </th>
+                        <th
+                          className="text-right px-2 py-1.5 font-semibold text-gray-600"
+                          style={{ width: '12%' }}
+                        >
+                          Valor estoque
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visiveis.slice(0, 600).map((i) => {
+                        const cfg = CORES[i.status] || CORES.NORMAL
+                        return (
+                          <tr key={i.codprod} style={{ borderBottom: '1px solid #f9fafb' }}>
+                            <td className="px-2 py-1 text-gray-500 tabular-nums">{i.codprod}</td>
+                            <td className="px-2 py-1 text-gray-900 truncate" title={i.descrprod}>
+                              {i.descrprod}
+                            </td>
+                            <td className="px-1 py-1 text-right tabular-nums text-gray-700">
+                              {num(i.saldo, 0)}
+                            </td>
+                            <td className="px-1 py-1 text-right tabular-nums text-gray-600">
+                              {num(i.qtd_vendas, 0)}
+                            </td>
+                            <td className="px-1 py-1 text-right tabular-nums text-gray-600">
+                              {brl(i.custo)}
+                            </td>
+                            <td className="px-1 py-1 text-right tabular-nums text-gray-600">
+                              {brl(i.preco)}
+                            </td>
+                            <td className="px-1 py-1 text-right tabular-nums text-gray-600">
+                              {i.perc_cmv === null ? '—' : num(i.perc_cmv) + '%'}
+                            </td>
+                            <td className="px-1 py-1 text-right tabular-nums text-gray-700">
+                              {i.dias === null ? '—' : num(i.dias, 1)}
+                            </td>
+                            <td className="px-2 py-1">
+                              <span
+                                className="inline-block px-1.5 py-0.5 rounded text-[9.5px] font-bold"
+                                style={{ background: cfg.bg, color: cfg.fg }}
+                              >
+                                {cfg.label}
+                              </span>
+                            </td>
+                            <td className="px-2 py-1 text-right tabular-nums text-gray-800">
+                              {brl(i.valor_estoque)}
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                  {visiveis.length > 600 && (
+                    <div className="text-[10px] text-gray-400 py-2 text-center">
+                      Mostrando 600 de {num(visiveis.length, 0)} — use a busca ou o filtro de
+                      status.
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div
+          className="px-4 py-2 border-t text-[10px] text-gray-500 flex items-center justify-between shrink-0"
+          style={{ borderColor: '#e5e7eb' }}
+        >
+          <span>
+            Fonte: Sankhya Casafruti · TGFCTE + TGFCAB/TGFITE · custo CFSA_GET_CUSTO_MEDIO_GER
+          </span>
+          <span>Giro: lojas 1154 (cupom) · CD 1150/1557/1109 (transferência e consumo)</span>
+        </div>
+      </div>
+    </div>
+  )
+}

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import DesempenhoPage from '@/pages/DesempenhoPage'
 import { CardInventarioCasafruti } from '@/components/casafruti/CardInventario'
+import { CardEstoqueCasafruti } from '@/components/casafruti/CardEstoque'
 
 /**
  * GESTÃO CASAFRUTI — 26-27/11/2026
@@ -31,6 +32,7 @@ export default function GestaoCasafrutiPage() {
       <div className="px-4 md:px-6 pt-4">
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
           <CardInventarioCasafruti ano={ano} mes={mes} />
+          <CardEstoqueCasafruti ano={ano} mes={mes} />
         </div>
       </div>
 
