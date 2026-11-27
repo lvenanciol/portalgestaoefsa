@@ -634,6 +634,51 @@ function DetalheGrupo({
   const [carregandoProd, setCarregandoProd] = useState(false)
   const [erroProd, setErroProd] = useState('')
 
+  /**
+   * DOIS NÍVEIS (27/11/2026)
+   *
+   * O dono pediu: nível 1 = grupo PAI; duplo clique no pai abre os FILHOS com
+   * as mesmas colunas; duplo clique no filho abre os PRODUTOS.
+   *
+   * `subAberto` guarda o pai cujos filhos estão à vista. A tabela principal
+   * mostra os filhos quando há um pai aberto, e o painel de baixo mostra os
+   * produtos quando há um filho aberto.
+   */
+  const [paiAberto, setPaiAberto] = useState<GrupoDes | null>(null)
+  const [subgrupos, setSubgrupos] = useState<GrupoDes[] | null>(null)
+  const [carregandoSub, setCarregandoSub] = useState(false)
+  const [erroSub, setErroSub] = useState('')
+
+  const abrirSubgrupos = async (g: GrupoDes) => {
+    // se já está aberto, fecha (volta ao nível 1)
+    if (paiAberto && paiAberto.codgrupo === g.codgrupo) {
+      setPaiAberto(null)
+      setSubgrupos(null)
+      setGrupoAberto(null)
+      setProdutos(null)
+      return
+    }
+    setPaiAberto(g)
+    setSubgrupos(null)
+    setErroSub('')
+    setGrupoAberto(null)
+    setProdutos(null)
+    setCarregandoSub(true)
+    try {
+      const r = (await pb.send(
+        `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&nivel=filho&pai=${
+          g.codgrupo
+        }&tipo=${tipo}`,
+        { method: 'GET' },
+      )) as any
+      setSubgrupos(r?.grupos || [])
+    } catch (e: any) {
+      setErroSub(e?.message || String(e))
+    } finally {
+      setCarregandoSub(false)
+    }
+  }
+
   const abrirGrupo = async (g: GrupoDes) => {
     setGrupoAberto(g)
     setProdutos(null)
@@ -770,7 +815,7 @@ function DetalheGrupo({
                   className="text-left px-3 py-2 font-semibold text-gray-600"
                   style={{ width: '30%' }}
                 >
-                  Grupo de produtos
+                  {paiAberto ? 'Subgrupo' : 'Grupo pai de produtos'}
                 </th>
                 <th
                   className="text-right px-2 py-2 font-semibold text-gray-600"
@@ -805,15 +850,23 @@ function DetalheGrupo({
               </tr>
             </thead>
             <tbody>
-              {grupos.map((g) => {
+              {(paiAberto ? subgrupos || [] : grupos).map((g) => {
                 const r = linha(g)
                 return (
                   <tr
                     key={String(g.codgrupo)}
                     style={{ borderBottom: '1px solid #f9fafb', cursor: 'pointer' }}
                     className="hover:bg-blue-50"
-                    onDoubleClick={() => void abrirGrupo(g)}
-                    title="Duplo clique para ver os produtos do grupo"
+                    onDoubleClick={() => {
+                      // nível 1 (pai) → abre subgrupos; nível filho → produtos
+                      if (paiAberto) void abrirGrupo(g)
+                      else void abrirSubgrupos(g)
+                    }}
+                    title={
+                      paiAberto
+                        ? 'Duplo clique para ver os produtos do subgrupo'
+                        : 'Duplo clique para ver os subgrupos deste grupo'
+                    }
                   >
                     <td className="px-3 py-1.5 text-gray-900 truncate" title={g.grupo}>
                       {g.grupo}
