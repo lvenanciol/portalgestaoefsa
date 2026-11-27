@@ -248,9 +248,29 @@ routerAdd(
             ') '
         : ''
 
+    /**
+     * RATEIO DO DESCONTO DE NOTA — correção dos 2,68% (27/11/2026)
+     *
+     * Medido em 11/2026:
+     *   VLRNOTA (cabeçalho, o que o cliente pagou)  R$ 15.842.623,44
+     *   VLRTOT  (soma dos itens, antes do desconto)  R$ 16.273.310,18
+     *   diferença                                     R$   430.686,74 (2,72%)
+     *
+     * `VLRDESCTOT` é desconto aplicado no FECHAMENTO da nota e não é
+     * distribuído aos itens. Por isso a soma dos grupos (que vem de VLRTOT)
+     * nunca fechava com o KPI (que vem de VLRNOTA).
+     *
+     * Solução: ratear o desconto proporcionalmente a cada item, usando
+     *   fator = VLRNOTA / SUM(VLRTOT da nota)
+     * Assim a soma dos grupos passa a fechar EXATAMENTE com o faturamento do
+     * card, e nenhum grupo é penalizado de forma arbitrária.
+     */
     const SQL =
+      'WITH NOTA AS ( ' +
+      '  SELECT NUNOTA, SUM(VLRTOT) TOT_ITENS FROM TGFITE GROUP BY NUNOTA ' +
+      '), ' +
       (precisoCusto
-        ? 'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) '
+        ? 'K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ), '
         : '') +
       'SELECT CODGRUPO, DESCRGRUPO, ' +
       '  SUM(CASE WHEN JANELA = 1 THEN FAT ELSE 0 END) MES, ' +
@@ -273,10 +293,13 @@ routerAdd(
       ' DESCRGRUPO, ' +
       caseJanela +
       ' JANELA, ' +
-      '    SUM(ITE.VLRTOT) FAT, ' +
+      // Valor rateado: o item recebe a sua parte do que a nota realmente
+      // faturou (VLRNOTA), na proporção do que ele representa nos itens.
+      '    SUM(ITE.VLRTOT * (CAB.VLRNOTA / DECODE(NT.TOT_ITENS, 0, 1, NT.TOT_ITENS))) FAT, ' +
       (precisoCusto ? '    SUM(ITE.QTDNEG * NVL(K.CUSMED,0)) CUSTO, ' : '    0 CUSTO, ') +
       '    SUM(ITE.QTDNEG) QTD, COUNT(DISTINCT CAB.NUNOTA) CUP ' +
       '  FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+      '  JOIN NOTA NT ON NT.NUNOTA = CAB.NUNOTA ' +
       (precisoCusto ? '  LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' : '') +
       '  LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
       '  LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
