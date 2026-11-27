@@ -1,0 +1,563 @@
+// ============================================================================
+// CASAFRUTI — ESTOQUES (D176: gestão de estoque por produto)
+// GET /backend/v1/casafruti/estoques?ano=2026&mes=11
+// GET /backend/v1/casafruti/estoques?empresa=11&cobertura=999&vendas_ini=..&vendas_fim=..&compras_ini=..&compras_fim=..
+//
+// CRITÉRIOS DEFINIDOS PELO DONO (27/11/2026)
+//  · No banco Casafruti cada EMPRESA (CODEMP) é uma loja.
+//  · O período de inventário é o ÚLTIMO inventário existente de cada loja.
+//  · Vendas e compras: padrão dos últimos 30 dias, PRÉ-PREENCHIDO e editável
+//    (são pedidos ao usuário ao clicar no card).
+//  · :P_COBERTURA é de PREENCHIMENTO OBRIGATÓRIO — a tela pede antes de
+//    consultar. Não existe "null".
+//  · :TOP50 é ignorado: sempre todos os itens.
+//  · Excluir SOMENTE as ADM's; CD's participam.
+//
+// ARQUITETURA (mesma do inventário, pelo mesmo motivo)
+// A D176 chama SNK_PRECO e CFSA_GET_CUSTO_MEDIO_GER por produto. Medi:
+//   · SNK_PRECO em 1 produto: 2 s
+//   · custo+saldo de 1 loja (3.934 itens): 8 s
+// Rodar as 11 lojas de uma vez estoura o tempo do request. Então:
+//   · CARD  → resumo leve (data e itens), depois agregado por loja, cacheado
+//   · DETALHE → uma loja por vez, cacheado por (loja + inventário + parâmetros)
+//
+// STATUS (as 4 categorias da D176, com a ordem do ERP — ela importa):
+//   1) RUPTURA  saldo = 0 e vendeu
+//   2) SEM GIRO saldo > 0 e não vendeu
+//   3) EXCESSO  dias de venda > 31
+//   4) NORMAL   o resto
+// ============================================================================
+
+routerAdd(
+  'GET',
+  '/backend/v1/casafruti/estoques',
+  (e) => {
+    const auth = e.auth
+    if (!auth) return e.unauthorizedError('Autenticação obrigatória.')
+
+    const q = e.requestInfo().query || {}
+    const ano = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
+    const mes = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
+
+    const ehAdm = function (razao) {
+      const t = String(razao || '')
+        .toUpperCase()
+        .trim()
+      return t === 'ADM' || t.indexOf('ADM ') === 0 || t.indexOf('ADMINISTRAT') === 0
+    }
+
+    const isoData = function (v) {
+      if (!v) return null
+      const s = String(v).trim()
+      if (s.indexOf('-') > 0) return s.slice(0, 10)
+      const so = s.replace(/[^0-9]/g, '')
+      if (so.length >= 8) return so.slice(4, 8) + '-' + so.slice(2, 4) + '-' + so.slice(0, 2)
+      return null
+    }
+    const dBr = function (iso) {
+      if (!iso) return ''
+      const p = String(iso).slice(0, 10).split('-')
+      return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : ''
+    }
+
+    const edgeUrl = $secrets.get('PGE_EDGE_URL') || ''
+    const edgeSecret = $secrets.get('PGE_PROXY_SECRET') || ''
+    if (!edgeUrl || !edgeSecret) {
+      return e.json(502, { ok: false, erro: 'Proxy Sankhya não configurado.' })
+    }
+
+    // credenciais da Casafruti (o X-Token é o que aponta a base)
+    let credCasa = null
+    try {
+      const cfgRec = $app.findFirstRecordByFilter(
+        'integracoes_config',
+        "integracao = 'sankhya_casafruti'",
+      )
+      if (cfgRec) {
+        let cc = {}
+        try {
+          const s1 = cfgRec.getString('config')
+          if (s1) cc = JSON.parse(s1)
+        } catch (_) {}
+        if (!cc || !Object.keys(cc).length) {
+          try {
+            const o1 = cfgRec.get('config')
+            if (o1 && typeof o1 === 'object') cc = o1
+            else if (typeof o1 === 'string' && o1) cc = JSON.parse(o1)
+          } catch (_) {}
+        }
+        const limpo = function (v) {
+          const s = String(v || '').trim()
+          return s && s.indexOf('•') === -1 ? s : ''
+        }
+        credCasa = {
+          base_url: limpo(cc.base_url) || 'https://api.sankhya.com.br',
+          x_token: limpo(cc.x_token) || limpo(cc.token),
+          user: String(cc.user || '').trim(),
+          password: limpo(cc.password),
+        }
+      }
+    } catch (_) {
+      credCasa = null
+    }
+    if (!credCasa || !credCasa.x_token) {
+      return e.json(400, {
+        ok: false,
+        erro: 'X-Token da Casafruti não configurado (Integrações → Sankhya → aba CASAFRUTI).',
+      })
+    }
+
+    const rodar = function (sql) {
+      try {
+        const res = $http.send({
+          url: edgeUrl,
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': edgeSecret },
+          body: JSON.stringify({
+            op: 'dbExplorer',
+            empresa: 'casafruti',
+            credenciais: credCasa,
+            payload: {
+              requestBody: { serviceName: 'DbExplorerSP.executeQuery', requestBody: { sql: sql } },
+            },
+          }),
+          timeout: 180,
+        })
+        if (res.statusCode !== 200) return { erro: 'edge HTTP ' + res.statusCode }
+        const d = res.json || {}
+        const rb = (d.data && d.data.responseBody) || {}
+        if (rb.rows === undefined) {
+          return { erro: (d.data && (d.data.statusMessage || d.data.erro)) || 'sem rows' }
+        }
+        return { rows: rb.rows || [] }
+      } catch (err) {
+        return { erro: 'excecao: ' + String(err).slice(0, 150) }
+      }
+    }
+
+    const n = function (v) {
+      if (v === null || v === undefined || v === '') return null
+      const x = Number(v)
+      return isNaN(x) ? null : x
+    }
+
+    // ---------------- listas base (empresas + último inventário) ----------------
+    const rEmp = rodar('SELECT CODEMP, RAZAOABREV FROM SANKHYA.TSIEMP ORDER BY CODEMP')
+    if (rEmp.erro) return e.json(502, { ok: false, erro: 'empresas: ' + rEmp.erro })
+
+    const rUlt = rodar(
+      'SELECT CODEMP, MAX(DTCONTAGEM) ULT, COUNT(DISTINCT CODPROD) ITENS ' +
+        'FROM TGFCTE WHERE SEQUENCIA IN (1,2) GROUP BY CODEMP ORDER BY CODEMP',
+    )
+    if (rUlt.erro) return e.json(502, { ok: false, erro: 'inventarios: ' + rUlt.erro })
+
+    const porCodemp = {}
+    for (const row of rUlt.rows || []) {
+      const c = n(row[0])
+      if (c === null) continue
+      porCodemp[String(c)] = { ult_data: isoData(row[1]), itens: n(row[2]) || 0 }
+    }
+
+    const empresas = []
+    const admIgnoradas = []
+    for (const row of rEmp.rows || []) {
+      const codemp = n(row[0])
+      const nome = row[1] ? String(row[1]) : ''
+      if (codemp === null) continue
+      if (ehAdm(nome)) {
+        admIgnoradas.push(nome)
+        continue
+      }
+      const inv = porCodemp[String(codemp)]
+      if (!inv || !inv.ult_data) continue
+      empresas.push({ codemp: codemp, empresa: nome, ult_data: inv.ult_data, itens: inv.itens })
+    }
+
+    // ---------------- DETALHE DE UMA LOJA ----------------
+    const empUnica = parseInt(String(q.empresa || ''), 10)
+    if (empUnica) {
+      const alvo = empresas.filter(function (x) {
+        return x.codemp === empUnica
+      })[0]
+      if (!alvo) {
+        return e.json(404, { ok: false, erro: 'Empresa não encontrada ou é administrativa.' })
+      }
+
+      // COBERTURA é OBRIGATÓRIA (decisão do dono). 999 = sem corte.
+      const cobRaw = String(q.cobertura || '').trim()
+      if (!cobRaw) {
+        return e.json(400, {
+          ok: false,
+          erro: 'Informe a cobertura (dias). O filtro é obrigatório — use 999 para não filtrar.',
+        })
+      }
+      const cobertura = Math.max(0, parseInt(cobRaw, 10) || 0)
+
+      // janelas de vendas/compras — padrão: últimos 30 dias
+      const hoje = new Date()
+      const fmt = function (d) {
+        const dd = String(d.getUTCDate()).padStart(2, '0')
+        const mm = String(d.getUTCMonth() + 1).padStart(2, '0')
+        return dd + '/' + mm + '/' + d.getUTCFullYear()
+      }
+      const ha30 = new Date(hoje.getTime() - 30 * 86400000)
+      const vIni = String(q.vendas_ini || fmt(ha30)).trim()
+      const vFim = String(q.vendas_fim || fmt(hoje)).trim()
+      const cIni = String(q.compras_ini || fmt(ha30)).trim()
+      const cFim = String(q.compras_fim || fmt(hoje)).trim()
+
+      const validarData = function (s) {
+        return /^\d{2}\/\d{2}\/\d{4}$/.test(s) ? s : null
+      }
+      if (!validarData(vIni) || !validarData(vFim) || !validarData(cIni) || !validarData(cFim)) {
+        return e.json(400, { ok: false, erro: 'Datas devem estar no formato DD/MM/AAAA.' })
+      }
+
+      const dIso = alvo.ult_data
+      const dRef = dBr(dIso)
+      const chaveCache =
+        'casafruti_est_' +
+        empUnica +
+        '_' +
+        dIso.replace(/-/g, '') +
+        '_' +
+        String(cobertura) +
+        '_' +
+        vIni.replace(/\//g, '') +
+        vFim.replace(/\//g, '') +
+        '_' +
+        cIni.replace(/\//g, '') +
+        cFim.replace(/\//g, '')
+
+      let rec = null
+      try {
+        rec = $app.findFirstRecordByFilter('sankhya_cache', "chave = '" + chaveCache + "'")
+      } catch (_) {}
+      if (rec) {
+        try {
+          const g = JSON.parse(rec.getString('payload') || '{}')
+          if (g && g.codemp === empUnica) return e.json(200, g)
+        } catch (_) {}
+      }
+
+      // dias corridos entre as datas de vendas (para o giro diário)
+      const diasVenda = (function () {
+        const p1 = vFim.split('/')
+        const p2 = vIni.split('/')
+        const d1 = new Date(Number(p1[2]), Number(p1[1]) - 1, Number(p1[0]))
+        const d2 = new Date(Number(p2[2]), Number(p2[1]) - 1, Number(p2[0]))
+        const dif = Math.round((d1.getTime() - d2.getTime()) / 86400000) + 1
+        return dif > 0 ? dif : 1
+      })()
+
+      // Tabelas de preço por empresa (mesma regra da D176 do ERP)
+      const tabOferta =
+        [1, 3, 4, 7, 8, 12, 13].indexOf(empUnica) >= 0
+          ? 14
+          : 9 === empUnica || 10 === empUnica
+            ? 15
+            : 'NULL'
+      const tabLoja =
+        empUnica === 1
+          ? 4
+          : empUnica === 3
+            ? 5
+            : empUnica === 4
+              ? 6
+              : empUnica === 6
+                ? 7
+                : empUnica === 7
+                  ? 8
+                  : empUnica === 8
+                    ? 9
+                    : empUnica === 9
+                      ? 10
+                      : empUnica === 10
+                        ? 11
+                        : empUnica === 12
+                          ? 12
+                          : empUnica === 13
+                            ? 13
+                            : 'NULL'
+      const tabNormal = empUnica === 6 ? 3 : 2
+
+      const SQL =
+        'WITH B AS ( ' +
+        '  SELECT CTE.CODEMP, CTE.DTCONTAGEM DTREF, CTE.CODPROD, ' +
+        '         SUM(CASE WHEN CTE.SEQUENCIA = 1 THEN CTE.QTDEST ELSE 0 END) QTDESTSD, ' +
+        '         SUM(CASE WHEN CTE.SEQUENCIA = 2 THEN CTE.QTDEST ELSE 0 END) QTDINV ' +
+        '  FROM TGFCTE CTE ' +
+        '  WHERE CTE.CODEMP = ' +
+        empUnica +
+        '    AND CTE.SEQUENCIA IN (1,2) ' +
+        "    AND CTE.DTCONTAGEM = TO_DATE('" +
+        dRef +
+        "','DD/MM/YYYY') " +
+        '  GROUP BY CTE.CODEMP, CTE.DTCONTAGEM, CTE.CODPROD ' +
+        '), ' +
+        'AJ AS ( ' +
+        '  SELECT ITE.CODPROD, ' +
+        "         SUM(CASE CAB.TIPMOV WHEN 'C' THEN ITE.QTDNEG WHEN 'V' THEN ITE.QTDNEG * -1 ELSE 0 END) AJUSTE_QTD " +
+        '  FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+        '  WHERE CAB.CODEMP = ' +
+        empUnica +
+        "    AND CAB.DTNEG = TO_DATE('" +
+        dRef +
+        "','DD/MM/YYYY') " +
+        '    AND CAB.CODTIPOPER IN (1500,1502) ' +
+        "    AND CAB.TIPMOV IN ('C','V') AND ITE.CODPROD NOT IN (2002479) " +
+        '  GROUP BY ITE.CODPROD ' +
+        '), ' +
+        'VD AS ( ' +
+        '  SELECT ITE.CODPROD, SUM(ITE.QTDNEG) QTD_VENDAS ' +
+        '  FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+        '  WHERE CAB.CODEMP = ' +
+        empUnica +
+        "    AND CAB.DTNEG BETWEEN TO_DATE('" +
+        vIni +
+        "','DD/MM/YYYY') AND TO_DATE('" +
+        vFim +
+        "','DD/MM/YYYY') " +
+        "    AND CAB.TIPMOV = 'V' AND CAB.CODTIPOPER = 1154 " +
+        '    AND ITE.CODPROD NOT IN (2002479) ' +
+        '  GROUP BY ITE.CODPROD ' +
+        '), ' +
+        'CP AS ( ' +
+        '  SELECT ITE.CODPROD, SUM(ITE.QTDNEG) QTD_COMPRAS ' +
+        '  FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+        '  WHERE CAB.CODEMP = ' +
+        empUnica +
+        "    AND CAB.DTNEG BETWEEN TO_DATE('" +
+        cIni +
+        "','DD/MM/YYYY') AND TO_DATE('" +
+        cFim +
+        "','DD/MM/YYYY') " +
+        "    AND CAB.TIPMOV = 'C' " +
+        '    AND ITE.CODPROD NOT IN (2002479) ' +
+        '  GROUP BY ITE.CODPROD ' +
+        '), ' +
+        'PR AS ( ' +
+        '  SELECT PRO.CODPROD, PRO.DESCRPROD, GRU.CODGRUPOPROD, GRU.DESCRGRUPOPROD, ' +
+        '         GRUPAI.CODGRUPOPROD CODGRUPAI, GRUPAI.DESCRGRUPOPROD DESCRGRUPAI ' +
+        '  FROM TGFPRO PRO JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
+        '  JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
+        '  WHERE GRU.CODGRUPOPROD NOT IN (130300, 150800) ' +
+        '), ' +
+        'BASE AS ( ' +
+        '  SELECT B.CODEMP, B.DTREF, B.CODPROD, PR.DESCRPROD, PR.CODGRUPAI, PR.DESCRGRUPAI, ' +
+        '         PR.CODGRUPOPROD, PR.DESCRGRUPOPROD, B.QTDESTSD, B.QTDINV, ' +
+        '         (B.QTDESTSD + NVL(AJ.AJUSTE_QTD,0)) SALDO, ' +
+        '         NVL(CFSA_GET_CUSTO_MEDIO_GER(B.CODPROD, B.DTREF, B.CODEMP, NULL),0) CUSTO, ' +
+        '         NVL(VD.QTD_VENDAS,0) QTD_VENDAS, NVL(CP.QTD_COMPRAS,0) QTD_COMPRAS, ' +
+        '         COALESCE(NULLIF(SNK_PRECO(' +
+        tabOferta +
+        ', B.CODPROD),0), NULLIF(SNK_PRECO(' +
+        tabLoja +
+        ', B.CODPROD),0), NULLIF(SNK_PRECO(' +
+        tabNormal +
+        ', B.CODPROD),0), 0) PRECO ' +
+        '  FROM B ' +
+        '  JOIN PR ON PR.CODPROD = B.CODPROD ' +
+        '  LEFT JOIN AJ ON AJ.CODPROD = B.CODPROD ' +
+        '  LEFT JOIN VD ON VD.CODPROD = B.CODPROD ' +
+        '  LEFT JOIN CP ON CP.CODPROD = B.CODPROD ' +
+        '), ' +
+        'RES AS ( ' +
+        '  SELECT BASE.*, ' +
+        '    CASE WHEN QTD_VENDAS = 0 AND SALDO > 0 THEN 999 ' +
+        '         WHEN QTD_VENDAS = 0 THEN NULL ' +
+        '         ELSE ROUND(SALDO / (QTD_VENDAS / ' +
+        diasVenda +
+        '), 1) END DIAS ' +
+        '  FROM BASE ' +
+        ') ' +
+        'SELECT CODEMP, DTREF, CODPROD, DESCRPROD, CODGRUPAI, DESCRGRUPAI, CODGRUPOPROD, DESCRGRUPOPROD, ' +
+        '       QTDESTSD, QTDINV, SALDO, CUSTO, QTD_VENDAS, QTD_COMPRAS, PRECO, DIAS, ' +
+        "       CASE WHEN SALDO = 0 AND QTD_VENDAS > 0 THEN 'RUPTURA' " +
+        "            WHEN SALDO > 0 AND QTD_VENDAS = 0 THEN 'SEM GIRO' " +
+        "            WHEN DIAS > 31 THEN 'EXCESSO' " +
+        "            ELSE 'NORMAL' END STATUS, " +
+        '       ROUND(SALDO * CUSTO, 2) VALOR_ESTOQUE, ' +
+        '       CASE WHEN PRECO > 0 THEN ROUND((CUSTO / PRECO) * 100, 2) ELSE NULL END PERC_CMV ' +
+        'FROM RES ' +
+        'WHERE ' +
+        String(cobertura) +
+        ' >= 999 OR DIAS IS NULL OR DIAS >= ' +
+        String(cobertura) +
+        ' ORDER BY DIAS ASC NULLS LAST, DESCRPROD'
+
+      const rIt = rodar(SQL)
+      if (rIt.erro) return e.json(502, { ok: false, erro: rIt.erro })
+
+      const itens = (rIt.rows || []).map(function (row) {
+        return {
+          codemp: n(row[0]),
+          data: row[1] ? isoData(row[1]) : dIso,
+          codprod: n(row[2]),
+          descrprod: row[3] ? String(row[3]) : '',
+          codgrupai: n(row[4]),
+          descrgrupai: row[5] ? String(row[5]) : '',
+          codgrupo: n(row[6]),
+          descrgrupo: row[7] ? String(row[7]) : '',
+          qtd_sistema: n(row[8]),
+          qtd_inventario: n(row[9]),
+          saldo: n(row[10]),
+          custo: n(row[11]),
+          qtd_vendas: n(row[12]),
+          qtd_compras: n(row[13]),
+          preco: n(row[14]),
+          dias: n(row[15]),
+          status: row[16] ? String(row[16]) : 'NORMAL',
+          valor_estoque: n(row[17]),
+          perc_cmv: n(row[18]),
+        }
+      })
+
+      // consolidado por status
+      let vRuptura = 0
+      let vSemGiro = 0
+      let vExcesso = 0
+      let vNormal = 0
+      let nRuptura = 0
+      let nSemGiro = 0
+      let nExcesso = 0
+      let nNormal = 0
+      let vTotal = 0
+      for (const it of itens) {
+        const v = it.valor_estoque || 0
+        vTotal += v
+        if (it.status === 'RUPTURA') {
+          nRuptura++
+          vRuptura += v
+        } else if (it.status === 'SEM GIRO') {
+          nSemGiro++
+          vSemGiro += v
+        } else if (it.status === 'EXCESSO') {
+          nExcesso++
+          vExcesso += v
+        } else {
+          nNormal++
+          vNormal += v
+        }
+      }
+
+      const resposta = {
+        ok: true,
+        empresa: alvo.empresa,
+        codemp: alvo.codemp,
+        data: dIso,
+        parametros: {
+          cobertura: cobertura,
+          vendas_ini: vIni,
+          vendas_fim: vFim,
+          compras_ini: cIni,
+          compras_fim: cFim,
+          dias_venda: diasVenda,
+        },
+        resumo: {
+          codemp: alvo.codemp,
+          empresa: alvo.empresa,
+          data: dIso,
+          itens: itens.length,
+          valor_estoque: Math.round(vTotal * 100) / 100,
+          ruptura: { itens: nRuptura, valor: Math.round(vRuptura * 100) / 100 },
+          sem_giro: { itens: nSemGiro, valor: Math.round(vSemGiro * 100) / 100 },
+          excesso: { itens: nExcesso, valor: Math.round(vExcesso * 100) / 100 },
+          normal: { itens: nNormal, valor: Math.round(vNormal * 100) / 100 },
+        },
+        itens: itens,
+      }
+
+      try {
+        const col = $app.findCollectionByNameOrId('sankhya_cache')
+        const agora = new DateTime().string()
+        if (rec) {
+          rec.set('payload', JSON.stringify(resposta))
+          rec.set('gerado_em', agora)
+          rec.set('status', 'ok')
+          $app.save(rec)
+        } else {
+          const novo = new Record(col)
+          novo.set('chave', chaveCache)
+          novo.set('payload', JSON.stringify(resposta))
+          novo.set('gerado_em', agora)
+          novo.set('status', 'ok')
+          $app.save(novo)
+        }
+      } catch (_) {}
+
+      return e.json(200, resposta)
+    }
+
+    // ---------------- RESUMO DO CARD ----------------
+    // Agregado leve: data e itens de cada loja (sem preço/custo, que é o caro).
+    // O valor de estoque e as 4 categorias aparecem no detalhe, que é cacheado.
+    const lista = empresas.map(function (emp) {
+      return {
+        codemp: emp.codemp,
+        empresa: emp.empresa,
+        data: emp.ult_data,
+        itens: emp.itens,
+        valor_estoque: null,
+        ruptura: null,
+        sem_giro: null,
+        excesso: null,
+        normal: null,
+        detalhe_carregado: false,
+      }
+    })
+
+    // aproveita o que já estiver em cache de alguma combinação de parâmetros
+    for (const l of lista) {
+      try {
+        const prefixo = 'casafruti_est_' + l.codemp + '_' + String(l.data).replace(/-/g, '') + '_'
+        const achados = $app.findRecordsByFilter(
+          'sankhya_cache',
+          "chave ~ '" + prefixo + "'",
+          '-gerado_em',
+          1,
+          0,
+        )
+        if (achados && achados.length) {
+          const g = JSON.parse(achados[0].getString('payload') || '{}')
+          if (g && g.resumo) {
+            l.valor_estoque = g.resumo.valor_estoque
+            l.ruptura = g.resumo.ruptura
+            l.sem_giro = g.resumo.sem_giro
+            l.excesso = g.resumo.excesso
+            l.normal = g.resumo.normal
+            l.detalhe_carregado = true
+          }
+        }
+      } catch (_) {}
+    }
+
+    lista.sort(function (a, b) {
+      return a.codemp - b.codemp
+    })
+
+    let ultimaGlobal = null
+    let somaItens = 0
+    for (const s of lista) {
+      if (s.data && (!ultimaGlobal || s.data > ultimaGlobal)) ultimaGlobal = s.data
+      somaItens += s.itens || 0
+    }
+
+    return e.json(200, {
+      ok: true,
+      empresa: 'Casafruti',
+      ultima_data: ultimaGlobal,
+      total_empresas: lista.length,
+      total_itens: somaItens,
+      adm_ignoradas: admIgnoradas,
+      empresas: lista,
+      // parâmetros padrão sugeridos: últimos 30 dias
+      parametros_padrao: {
+        cobertura: 999,
+        vendas_dias: 30,
+        compras_dias: 30,
+      },
+    })
+  },
+  $apis.requireAuth(),
+)
