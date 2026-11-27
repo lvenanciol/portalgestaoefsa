@@ -192,14 +192,24 @@ routerAdd(
     // SQL base: valor e quantidade por EMPRESA para um TOP, num período.
     // O custo vem de TGFCUS já agregado (evita multiplicação pelo histórico).
     // ----------------------------------------------------------------
+    /**
+     * RESUMO LEVE (27/11/2026)
+     *
+     * O card não precisa de R$: precisa de quantidade, notas e a variação.
+     * O VALOR em R$ exigia `AVG(CUSMED)` sobre TGFCUS inteira, o que somado às
+     * quatro janelas levava ~23 s e fazia o navegador desistir da chamada
+     * ("Something went wrong" nos dois cards).
+     *
+     * Aqui o resumo usa SUM(ITE.VLRTOT), que já vem na nota e é IMEDIATO.
+     * Nesses TOPs (perda/consumo) a nota não tem margem: VLRTOT é o valor de
+     * saída a custo. O detalhe por produto continua trazendo o custo exato.
+     */
     const sqlPorEmpresa = function (tops, iniD, fimD) {
       return (
-        'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
         'SELECT CAB.CODEMP, COUNT(DISTINCT CAB.NUNOTA) NOTAS, ' +
         '       ROUND(SUM(ITE.QTDNEG),2) QTD, ' +
-        '       ROUND(SUM(ITE.QTDNEG * NVL(K.CUSMED,0)),2) VALOR ' +
+        '       ROUND(SUM(ITE.VLRTOT),2) VALOR ' +
         'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
-        'LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' +
         "WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER IN (" +
         tops +
         ') ' +
