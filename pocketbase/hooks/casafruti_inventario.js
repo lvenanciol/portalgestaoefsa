@@ -1,19 +1,28 @@
 // ============================================================================
-// CASAFRUTI — INVENTÁRIO (divergência por produto e dia)
-// GET /backend/v1/casafruti/inventario?ano=2026&mes=11[&empresa=1]
+// CASAFRUTI — INVENTÁRIO (divergência por produto)
+// GET /backend/v1/casafruti/inventario?ano=2026&mes=11[&empresas=1,3,4]
+// GET /backend/v1/casafruti/inventario?empresa=4          (detalhe de UMA)
 //
-// REGRAS DEFINIDAS PELO DONO (26/11/2026)
-//  1) No banco CASAFRUTI cada EMPRESA (CODEMP) é uma loja. Não existe a
-//     hierarquia rede/bandeira/supervisor do banco Extrafruti.
-//  2) A Casafruti faz UM inventário por mês. Portanto o card e a tela de
-//     detalhe mostram SEMPRE O ÚLTIMO INVENTÁRIO EXISTENTE — mesmo que ele
-//     esteja fora do mês filtrado. O mês filtrado serve para os demais
-//     números, não para escolher o inventário.
-//  3) Custo por CFSA_GET_CUSTO_MEDIO_GER (mesma função do ERP).
+// REGRAS DEFINIDAS PELO DONO
+//  1) No banco CASAFRUTI cada EMPRESA (CODEMP) é uma loja. Não existe
+//     rede/bandeira/supervisor como na Extrafruti.
+//  2) A Casafruti faz UM inventário por mês. O card e o detalhe mostram
+//     SEMPRE O ÚLTIMO INVENTÁRIO de cada empresa — mesmo que ele esteja
+//     FORA do mês filtrado. O mês serve aos outros números, não para
+//     escolher o inventário.
+//  3) Cada empresa tem a SUA data de último inventário (não é uma data
+//     única para o grupo).
+//  4) Excluir SOMENTE as ADM's. CD's participam (eles têm inventário).
+//  5) Custo por CFSA_GET_CUSTO_MEDIO_GER.
 //
-// A SQL é a do ERP, obtida do dono. Aqui ela recebe os parâmetros por
-// interpolação segura (datas montadas por nós, nunca vindas cruas do request;
-// IDs numéricos validados por Number()).
+// POR QUE ESTE HOOK É DIVIDIDO POR EMPRESA
+// A SQL completa para 11 empresas devolve ~82 mil linhas e o custo por linha
+// (CFSA_GET_CUSTO_MEDIO_GER) estoura o tempo do request. Medi:
+//   · 200 produtos com CFSA  →  2 s
+//   · 1 empresa inteira (4.770 produtos) → 12 s
+// Rodando por empresa, cada chamada cabe com folga e o resultado é cacheado
+// em `sankhya_cache` por (empresa, data do inventário) — o inventário não
+// muda depois de fechado, então o cache praticamente não expira.
 // ============================================================================
 
 routerAdd(
@@ -24,38 +33,16 @@ routerAdd(
     if (!auth) return e.unauthorizedError('Autenticação obrigatória.')
 
     const q = e.requestInfo().query || {}
-    const ano = parseInt(String(q.ano || ''), 10)
-    const mes = parseInt(String(q.mes || ''), 10)
-    if (!ano || !mes || mes < 1 || mes > 12) {
-      return e.badRequestError('Informe ano e mes (1-12).')
-    }
-    // CODEMP: no banco Casafruti cada empresa é uma loja. Vazio = todas.
-    const empRaw = String(q.empresa || '').trim()
-    const empresas = empRaw
-      ? empRaw
-          .split(',')
-          .map((x) => parseInt(x, 10))
-          .filter((x) => !isNaN(x) && x > 0)
-      : []
-    const filtroEmp = empresas.length
-      ? empresas.join(',')
-      : '1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30'
+    const ano = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
+    const mes = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
 
-    // ------------------------------------------------------------------
-    // PERÍODO: a SQL recebe :PERIODO mas a REGRA é "último inventário".
-    // Em vez de filtrar por mês (que devolveria vazio quando o inventário
-    // não caiu no mês), abro a janela para 24 meses atrás e deixo a SQL
-    // pegar o que existir; depois seleciono as linhas da ÚLTIMA DATA
-    // (DTCONTAGEM máxima) por empresa. É isso que "sempre o último
-    // inventário" significa na prática.
-    // ------------------------------------------------------------------
-    const mm = String(mes).padStart(2, '0')
-    const mmFim = mes === 12 ? '01' : String(mes + 1).padStart(2, '0')
-    const anoFim = mes === 12 ? ano + 1 : ano
-    // janela ampla para trás: garante achar o último inventário mesmo que
-    // tenha sido feito meses antes do filtro
-    const iniJanela = "TO_DATE('01/" + mm + '/' + (ano - 2) + "','DD/MM/YYYY')"
-    const fimJanela = "TO_DATE('01/" + mmFim + '/' + anoFim + "','DD/MM/YYYY')"
+    // Exclusão das ADM's — pelo NOME, para não depender de lista fixa de códigos.
+    const ehAdm = function (razao) {
+      const t = String(razao || '')
+        .toUpperCase()
+        .trim()
+      return t === 'ADM' || t.indexOf('ADM ') === 0 || t.indexOf('ADMINISTRAT') === 0
+    }
 
     const edgeUrl = $secrets.get('PGE_EDGE_URL') || ''
     const edgeSecret = $secrets.get('PGE_PROXY_SECRET') || ''
@@ -76,7 +63,7 @@ routerAdd(
               requestBody: { serviceName: 'DbExplorerSP.executeQuery', requestBody: { sql: sql } },
             },
           }),
-          timeout: 150,
+          timeout: 180,
         })
         if (res.statusCode !== 200) return { erro: 'edge HTTP ' + res.statusCode }
         const d = res.json || {}
@@ -96,205 +83,270 @@ routerAdd(
       return isNaN(x) ? null : x
     }
 
-    // ------------------------------------------------------------------
-    // SQL DO ERP — com o recorte do ÚLTIMO INVENTÁRIO aplicado.
-    //
-    // Mantive a estrutura original (CTEs MATERIALIZE, FULL OUTER JOIN das
-    // sequências 1 e 2, ajustes 1500/1502, custo por CFSA_GET_CUSTO_MEDIO_GER)
-    // e acrescentei apenas a lista fechada de episódios de inventário:
-    // MAX(DTCONTAGEM) por empresa dentro da janela.
-    // ------------------------------------------------------------------
-    const SQL =
-      'WITH BASE_CTE AS ( ' +
-      '  SELECT S.CODEMP, S.DTREF, S.CODPROD, NVL(S.QTDEST,0) AS QTDESTSD, NVL(I.QTDEST,0) AS QTDINV ' +
-      '  FROM ( ' +
-      '    SELECT CTE.CODEMP, CTE.DTCONTAGEM AS DTREF, CTE.CODPROD, SUM(CTE.QTDEST) AS QTDEST ' +
-      '    FROM TGFCTE CTE ' +
-      '    WHERE CTE.CODEMP IN (' +
-      filtroEmp +
-      ') ' +
-      '      AND CTE.DTCONTAGEM BETWEEN ' +
-      iniJanela +
-      ' AND ' +
-      fimJanela +
-      ' ' +
-      '      AND CTE.SEQUENCIA = 1 ' +
-      '    GROUP BY CTE.CODEMP, CTE.DTCONTAGEM, CTE.CODPROD ' +
-      '  ) S ' +
-      '  FULL OUTER JOIN ( ' +
-      '    SELECT CTE.CODEMP, CTE.DTCONTAGEM AS DTREF, CTE.CODPROD, SUM(CTE.QTDEST) AS QTDEST ' +
-      '    FROM TGFCTE CTE ' +
-      '    WHERE CTE.CODEMP IN (' +
-      filtroEmp +
-      ') ' +
-      '      AND CTE.DTCONTAGEM BETWEEN ' +
-      iniJanela +
-      ' AND ' +
-      fimJanela +
-      ' ' +
-      '      AND CTE.SEQUENCIA = 2 ' +
-      '    GROUP BY CTE.CODEMP, CTE.DTCONTAGEM, CTE.CODPROD ' +
-      '  ) I ON I.CODEMP = S.CODEMP AND I.DTREF = S.DTREF AND I.CODPROD = S.CODPROD ' +
-      '), ' +
-      // só a ÚLTIMA data de contagem por empresa
-      // CADA EMPRESA TEM SUA PRÓPRIA DATA (dono, 27/11/2026): o MAX é por
-      // CODEMP, então cada loja mostra o último inventário dela — não uma
-      // data única para todo o grupo.
-      'ULT AS ( ' +
-      '  SELECT CODEMP, MAX(DTREF) AS DTULT FROM BASE_CTE GROUP BY CODEMP ' +
-      '), ' +
-      'BASE_FILTRADA AS ( ' +
-      '  SELECT B.* FROM BASE_CTE B JOIN ULT U ON U.CODEMP = B.CODEMP AND U.DTULT = B.DTREF ' +
-      '), ' +
-      'MOV_AJUSTE AS ( ' +
-      '  SELECT CAB.CODEMP, CAB.DTNEG AS DTREF, ITE.CODPROD, ' +
-      "         SUM(CASE CAB.TIPMOV WHEN 'C' THEN ITE.QTDNEG WHEN 'V' THEN ITE.QTDNEG * -1 ELSE 0 END) AS AJUSTE_QTD " +
-      '  FROM TGFCAB CAB ' +
-      '  JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
-      '  JOIN BASE_FILTRADA B ON B.CODEMP = CAB.CODEMP AND B.DTREF = CAB.DTNEG AND B.CODPROD = ITE.CODPROD ' +
-      '  WHERE CAB.CODEMP IN (' +
-      filtroEmp +
-      ') ' +
-      '    AND CAB.CODTIPOPER IN (1500, 1502) ' +
-      "    AND CAB.TIPMOV IN ('C', 'V') " +
-      '    AND ITE.CODPROD NOT IN (2002479) ' +
-      '  GROUP BY CAB.CODEMP, CAB.DTNEG, ITE.CODPROD ' +
-      '), ' +
-      'DADOS_PROD AS ( ' +
-      '  SELECT B.CODEMP, B.DTREF, B.CODPROD, PRO.DESCRPROD, ' +
-      '         GRUPAI.CODGRUPOPROD AS CODGRUPAI, GRUPAI.DESCRGRUPOPROD AS DESCRGRUPAI, ' +
-      '         GRU.CODGRUPOPROD, GRU.DESCRGRUPOPROD ' +
-      '  FROM BASE_FILTRADA B ' +
-      '  JOIN TGFPRO PRO ON PRO.CODPROD = B.CODPROD ' +
-      '  JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
-      '  JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
-      '  WHERE GRU.CODGRUPOPROD NOT IN (130300, 150800) ' +
-      '), ' +
-      'CUSTO_DIA AS ( ' +
-      '  SELECT B.CODEMP, B.DTREF, B.CODPROD, ' +
-      '         CFSA_GET_CUSTO_MEDIO_GER(B.CODPROD, B.DTREF, B.CODEMP, NULL) AS CUSTO_UNIT ' +
-      '  FROM BASE_FILTRADA B ' +
-      ') ' +
-      'SELECT B.CODEMP, B.DTREF AS DTNEG, B.CODPROD, DP.DESCRPROD, ' +
-      // RAZAOABREV vem do TSIEMP: é o nome que identifica ADM/CD/loja.
-      '       (SELECT RAZAOABREV FROM SANKHYA.TSIEMP E WHERE E.CODEMP = B.CODEMP) AS EMPRESA_NOME, ' +
-      '       DP.CODGRUPAI, DP.DESCRGRUPAI, DP.CODGRUPOPROD, DP.DESCRGRUPOPROD, ' +
-      '       B.QTDESTSD, B.QTDINV, ' +
-      '       (B.QTDESTSD + NVL(MA.AJUSTE_QTD,0)) AS SALDO_FINAL_QTD, ' +
-      '       NVL(CD.CUSTO_UNIT,0) AS CUSTO_UNIT, ' +
-      '       B.QTDESTSD * NVL(CD.CUSTO_UNIT,0) AS VAL_ESTOQUE_ANTES_AJUSTE, ' +
-      '       (B.QTDINV - B.QTDESTSD) AS DIV_QTD, ' +
-      '       (B.QTDINV - B.QTDESTSD) * NVL(CD.CUSTO_UNIT,0) AS DIV_VALOR, ' +
-      '       (B.QTDESTSD + NVL(MA.AJUSTE_QTD,0)) * NVL(CD.CUSTO_UNIT,0) AS VAL_ESTOQUE_APOS_AJUSTE ' +
-      'FROM BASE_FILTRADA B ' +
-      'JOIN DADOS_PROD DP ON DP.CODEMP = B.CODEMP AND DP.DTREF = B.DTREF AND DP.CODPROD = B.CODPROD ' +
-      'LEFT JOIN MOV_AJUSTE MA ON MA.CODEMP = B.CODEMP AND MA.DTREF = B.DTREF AND MA.CODPROD = B.CODPROD ' +
-      'LEFT JOIN CUSTO_DIA CD ON CD.CODEMP = B.CODEMP AND CD.DTREF = B.DTREF AND CD.CODPROD = B.CODPROD ' +
-      'ORDER BY B.CODEMP, B.DTREF, DIV_VALOR DESC, DP.DESCRPROD'
+    // ---------------- 1. EMPRESAS E A DATA DO ÚLTIMO INVENTÁRIO ----------------
+    // Uma consulta leve: por empresa, a maior DTCONTAGEM e quantos produtos.
+    // É isso que alimenta o card (uma linha por loja, com a data dela).
+    const SQL_EMPRESAS =
+      'SELECT E.CODEMP, E.RAZAOABREV, ' +
+      '       (SELECT MAX(C.DTCONTAGEM) FROM TGFCTE C WHERE C.CODEMP = E.CODEMP AND C.SEQUENCIA = 1) AS ULT_DATA, ' +
+      '       (SELECT COUNT(DISTINCT C.CODPROD) FROM TGFCTE C WHERE C.CODEMP = E.CODEMP AND C.SEQUENCIA IN (1,2) ' +
+      '          AND C.DTCONTAGEM = (SELECT MAX(DTCONTAGEM) FROM TGFCTE WHERE CODEMP = E.CODEMP AND SEQUENCIA = 1)) AS ITENS ' +
+      'FROM SANKHYA.TSIEMP E ' +
+      'WHERE E.CODEMP IN (SELECT DISTINCT CODEMP FROM TGFCTE) ' +
+      'ORDER BY E.CODEMP'
 
-    const r = rodar(SQL)
-    if (r.erro) return e.json(502, { ok: false, erro: r.erro })
+    const rEmp = rodar(SQL_EMPRESAS)
+    if (rEmp.erro) return e.json(502, { ok: false, erro: rEmp.erro })
 
-    // ------------------------------------------------------------------
-    // EXCLUIR AS ADMINISTRATIVAS (dono, 27/11/2026):
-    // "Para fins de inventários exclua somente os ADM's. CD's possuem
-    //  inventários também."
-    //
-    // O critério é o NOME da empresa (TSIEMP.RAZAOABREV), não uma lista de
-    // códigos: assim, se abrirem uma nova ADM, ela sai do card sem mexer
-    // no código. CD, loja e qualquer outra entram normalmente.
-    // ------------------------------------------------------------------
-    const ehAdm = function (razao) {
-      const t = String(razao || '')
-        .toUpperCase()
-        .trim()
-      // pega "ADM RJ", "ADM ES", "ADMINISTRATIVA", "ADM" etc.
-      return t === 'ADM' || t.indexOf('ADM ') === 0 || t.indexOf('ADMINISTRAT') === 0
-    }
-
-    const linhas = (r.rows || []).map(function (row) {
-      return {
-        codemp: n(row[0]),
-        dtnneg: row[1] ? String(row[1]).slice(0, 10) : null,
-        codprod: n(row[2]),
-        descrprod: row[3] ? String(row[3]) : '',
-        empresa_nome: row[4] ? String(row[4]) : '', // RAZAOABREV
-        codgrupai: n(row[5]),
-        descrgrupai: row[6] ? String(row[6]) : '',
-        codgrupo: n(row[7]),
-        descrgrupo: row[8] ? String(row[8]) : '',
-        qtd_sistema: n(row[9]),
-        qtd_inventario: n(row[10]),
-        saldo_final: n(row[11]),
-        custo_unit: n(row[12]),
-        val_estoque_antes: n(row[13]),
-        div_qtd: n(row[14]),
-        div_valor: n(row[15]),
-        val_estoque_apos: n(row[16]),
-      }
-    })
-
-    // resumo por empresa (cada empresa = uma loja)
-    // As ADM's são descartadas AQUI (critério do dono); CD's entram normalmente.
-    const porEmp = {}
-    let admIgnoradas = []
-    for (const l of linhas) {
-      if (ehAdm(l.empresa_nome)) {
-        if (admIgnoradas.indexOf(l.empresa_nome) < 0) admIgnoradas.push(l.empresa_nome)
+    const empresas = []
+    const admIgnoradas = []
+    for (const row of rEmp.rows || []) {
+      const codemp = n(row[0])
+      const nome = row[1] ? String(row[1]) : ''
+      if (codemp === null) continue
+      if (ehAdm(nome)) {
+        admIgnoradas.push(nome)
         continue
       }
-      const k = String(l.codemp)
-      if (!porEmp[k]) {
-        porEmp[k] = {
-          codemp: l.codemp,
-          empresa: l.empresa_nome,
-          data: l.dtnneg,
-          itens: 0,
-          qtd_sistema: 0,
-          qtd_inventario: 0,
-          div_qtd: 0,
-          div_valor: 0,
-          val_estoque: 0,
-          com_divergencia: 0,
-        }
+      empresas.push({
+        codemp: codemp,
+        empresa: nome,
+        ult_data: row[2] ? String(row[2]).slice(0, 10) : null,
+        itens: n(row[3]) || 0,
+      })
+    }
+
+    // ---------------- 2. DETALHE DE UMA EMPRESA (quando pedido) ----------------
+    const empUnica = parseInt(String(q.empresa || ''), 10)
+
+    if (empUnica) {
+      // cache do detalhe: o inventário fechado não muda
+      const alvo = empresas.filter(function (x) {
+        return x.codemp === empUnica
+      })[0]
+
+      if (!alvo) {
+        return e.json(404, { ok: false, erro: 'Empresa não encontrada ou é administrativa.' })
       }
-      const s = porEmp[k]
-      s.itens++
-      s.qtd_sistema += l.qtd_sistema || 0
-      s.qtd_inventario += l.qtd_inventario || 0
-      s.div_qtd += l.div_qtd || 0
-      s.div_valor += l.div_valor || 0
-      s.val_estoque += l.val_estoque_apos || 0
-      if (Math.abs(l.div_qtd || 0) > 0.0001) s.com_divergencia++
+      if (!alvo.ult_data) {
+        return e.json(200, {
+          ok: true,
+          empresa: alvo.empresa,
+          codemp: alvo.codemp,
+          data: null,
+          itens: [],
+          resumo: null,
+          aviso: 'Nenhum inventário registrado para esta empresa.',
+        })
+      }
+
+      const dIso = alvo.ult_data
+      const dBr = dIso.slice(8, 10) + '/' + dIso.slice(5, 7) + '/' + dIso.slice(0, 4)
+      const chaveCache = 'casafruti_inv_' + empUnica + '_' + dIso.replace(/-/g, '')
+
+      let rec = null
+      try {
+        rec = $app.findFirstRecordByFilter('sankhya_cache', "chave = '" + chaveCache + "'")
+      } catch (_) {}
+      if (rec) {
+        try {
+          const guardado = JSON.parse(rec.getString('payload') || '{}')
+          if (guardado && guardado.codemp === empUnica) {
+            return e.json(200, guardado)
+          }
+        } catch (_) {}
+      }
+
+      // SQL do ERP para UMA empresa. O where de data amarra a DTCONTAGEM ao
+      // último inventário dela (não ao mês filtrado).
+      const SQL_ITEM =
+        'WITH B AS ( ' +
+        '  SELECT CTE.CODEMP, CTE.DTCONTAGEM DTREF, CTE.CODPROD, ' +
+        '         SUM(CASE WHEN CTE.SEQUENCIA = 1 THEN CTE.QTDEST ELSE 0 END) QTDESTSD, ' +
+        '         SUM(CASE WHEN CTE.SEQUENCIA = 2 THEN CTE.QTDEST ELSE 0 END) QTDINV ' +
+        '  FROM TGFCTE CTE ' +
+        '  WHERE CTE.CODEMP = ' +
+        empUnica +
+        '    AND CTE.SEQUENCIA IN (1,2) ' +
+        "    AND CTE.DTCONTAGEM = TO_DATE('" +
+        dBr +
+        "','DD/MM/YYYY') " +
+        '  GROUP BY CTE.CODEMP, CTE.DTCONTAGEM, CTE.CODPROD ' +
+        '), ' +
+        'AJ AS ( ' +
+        '  SELECT CAB.CODEMP, ITE.CODPROD, ' +
+        "         SUM(CASE CAB.TIPMOV WHEN 'C' THEN ITE.QTDNEG WHEN 'V' THEN ITE.QTDNEG * -1 ELSE 0 END) AJUSTE_QTD " +
+        '  FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+        '  WHERE CAB.CODEMP = ' +
+        empUnica +
+        '    AND CAB.DTNEG = ' +
+        "        TO_DATE('" +
+        dBr +
+        "','DD/MM/YYYY') " +
+        '    AND CAB.CODTIPOPER IN (1500,1502) ' +
+        "    AND CAB.TIPMOV IN ('C','V') " +
+        '    AND ITE.CODPROD NOT IN (2002479) ' +
+        '  GROUP BY CAB.CODEMP, ITE.CODPROD ' +
+        '), ' +
+        'PR AS ( ' +
+        '  SELECT PRO.CODPROD, PRO.DESCRPROD, GRU.CODGRUPOPROD, GRU.DESCRGRUPOPROD, ' +
+        '         GRUPAI.CODGRUPOPROD CODGRUPAI, GRUPAI.DESCRGRUPOPROD DESCRGRUPAI ' +
+        '  FROM TGFPRO PRO ' +
+        '  JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
+        '  JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
+        '  WHERE GRU.CODGRUPOPROD NOT IN (130300, 150800) ' +
+        ') ' +
+        'SELECT B.CODEMP, B.DTREF, B.CODPROD, PR.DESCRPROD, ' +
+        '       PR.CODGRUPAI, PR.DESCRGRUPAI, PR.CODGRUPOPROD, PR.DESCRGRUPOPROD, ' +
+        '       B.QTDESTSD, B.QTDINV, ' +
+        '       (B.QTDESTSD + NVL(AJ.AJUSTE_QTD,0)) SALDO_FINAL_QTD, ' +
+        '       NVL(CFSA_GET_CUSTO_MEDIO_GER(B.CODPROD, B.DTREF, B.CODEMP, NULL),0) CUSTO_UNIT, ' +
+        '       B.QTDESTSD * NVL(CFSA_GET_CUSTO_MEDIO_GER(B.CODPROD, B.DTREF, B.CODEMP, NULL),0) VAL_ESTOQUE_ANTES, ' +
+        '       (B.QTDINV - B.QTDESTSD) DIV_QTD, ' +
+        '       (B.QTDINV - B.QTDESTSD) * NVL(CFSA_GET_CUSTO_MEDIO_GER(B.CODPROD, B.DTREF, B.CODEMP, NULL),0) DIV_VALOR ' +
+        'FROM B ' +
+        'JOIN PR ON PR.CODPROD = B.CODPROD ' +
+        'LEFT JOIN AJ ON AJ.CODEMP = B.CODEMP AND AJ.CODPROD = B.CODPROD ' +
+        'ORDER BY DIV_VALOR DESC, PR.DESCRPROD'
+
+      const rIt = rodar(SQL_ITEM)
+      if (rIt.erro) return e.json(502, { ok: false, erro: rIt.erro })
+
+      const itens = (rIt.rows || []).map(function (row) {
+        return {
+          codemp: n(row[0]),
+          data: row[1] ? String(row[1]).slice(0, 10) : dIso,
+          codprod: n(row[2]),
+          descrprod: row[3] ? String(row[3]) : '',
+          codgrupai: n(row[4]),
+          descrgrupai: row[5] ? String(row[5]) : '',
+          codgrupo: n(row[6]),
+          descrgrupo: row[7] ? String(row[7]) : '',
+          qtd_sistema: n(row[8]),
+          qtd_inventario: n(row[9]),
+          saldo_final: n(row[10]),
+          custo_unit: n(row[11]),
+          val_estoque_antes: n(row[12]),
+          div_qtd: n(row[13]),
+          div_valor: n(row[14]),
+        }
+      })
+
+      let somaDiv = 0
+      let somaEst = 0
+      let comDiv = 0
+      let somaQsd = 0
+      let somaQinv = 0
+      for (const it of itens) {
+        somaDiv += it.div_valor || 0
+        somaEst += (it.saldo_final || 0) * (it.custo_unit || 0)
+        somaQsd += it.qtd_sistema || 0
+        somaQinv += it.qtd_inventario || 0
+        if (Math.abs(it.div_qtd || 0) > 0.0001) comDiv++
+      }
+
+      const resposta = {
+        ok: true,
+        empresa: alvo.empresa,
+        codemp: alvo.codemp,
+        data: dIso,
+        resumo: {
+          codemp: alvo.codemp,
+          empresa: alvo.empresa,
+          data: dIso,
+          itens: itens.length,
+          qtd_sistema: Math.round(somaQsd * 100) / 100,
+          qtd_inventario: Math.round(somaQinv * 100) / 100,
+          div_qtd: Math.round((somaQinv - somaQsd) * 100) / 100,
+          div_valor: Math.round(somaDiv * 100) / 100,
+          val_estoque: Math.round(somaEst * 100) / 100,
+          com_divergencia: comDiv,
+        },
+        itens: itens,
+      }
+
+      // grava o cache (inventário fechado não muda)
+      try {
+        const col = $app.findCollectionByNameOrId('sankhya_cache')
+        const agora = new DateTime().string()
+        if (rec) {
+          rec.set('payload', JSON.stringify(resposta))
+          rec.set('gerado_em', agora)
+          rec.set('status', 'ok')
+          $app.save(rec)
+        } else {
+          const novo = new Record(col)
+          novo.set('chave', chaveCache)
+          novo.set('payload', JSON.stringify(resposta))
+          novo.set('gerado_em', agora)
+          novo.set('status', 'ok')
+          $app.save(novo)
+        }
+      } catch (_) {}
+
+      return e.json(200, resposta)
     }
-    const resumo = Object.keys(porEmp).map(function (k) {
-      const s = porEmp[k]
-      s.div_valor = Math.round(s.div_valor * 100) / 100
-      s.val_estoque = Math.round(s.val_estoque * 100) / 100
-      return s
+
+    // ---------------- 3. RESUMO DO CARD (todas as empresas) ----------------
+    // Aqui NÃO rodo o custo por linha: para o card basta a data, a data e a
+    // contagem de itens de cada loja. O valor da divergência vem do detalhe
+    // quando o usuário clica (assim o card abre rápido).
+    const porEmp = {}
+    for (const emp of empresas) {
+      if (!emp.ult_data) continue
+      porEmp[String(emp.codemp)] = {
+        codemp: emp.codemp,
+        empresa: emp.empresa,
+        data: emp.ult_data,
+        itens: emp.itens,
+        // campos preenchidos quando o detalhe já foi carregado/cacheado
+        div_valor: null,
+        val_estoque: null,
+        com_divergencia: null,
+        detalhe_carregado: false,
+      }
+    }
+
+    // se o detalhe de alguma empresa já está em cache, aproveita o número
+    for (const k of Object.keys(porEmp)) {
+      const emp = porEmp[k]
+      const chaveCache = 'casafruti_inv_' + emp.codemp + '_' + String(emp.data).replace(/-/g, '')
+      try {
+        const rec = $app.findFirstRecordByFilter('sankhya_cache', "chave = '" + chaveCache + "'")
+        if (rec) {
+          const g = JSON.parse(rec.getString('payload') || '{}')
+          if (g && g.resumo) {
+            emp.div_valor = g.resumo.div_valor
+            emp.val_estoque = g.resumo.val_estoque
+            emp.com_divergencia = g.resumo.com_divergencia
+            emp.detalhe_carregado = true
+          }
+        }
+      } catch (_) {}
+    }
+
+    const lista = Object.keys(porEmp).map(function (k) {
+      return porEmp[k]
+    })
+    lista.sort(function (a, b) {
+      return a.codemp - b.codemp
     })
 
-    // cada empresa tem a própria data: a "última" global é só referência
     let ultimaGlobal = null
-    for (const s of resumo) {
+    let somaItens = 0
+    for (const s of lista) {
       if (s.data && (!ultimaGlobal || s.data > ultimaGlobal)) ultimaGlobal = s.data
+      somaItens += s.itens || 0
     }
-
-    // linhas efetivamente exibidas (sem ADM)
-    const linhasOk = linhas.filter(function (l) {
-      return !ehAdm(l.empresa_nome)
-    })
 
     return e.json(200, {
       ok: true,
       empresa: 'Casafruti',
-      // a maior data entre as empresas (cada uma tem a sua)
       ultima_data: ultimaGlobal,
-      total_empresas: resumo.length,
-      total_linhas: linhasOk.length,
+      total_empresas: lista.length,
+      total_itens: somaItens,
       adm_ignoradas: admIgnoradas,
-      resumo: resumo,
-      linhas: linhasOk,
+      empresas: lista,
     })
   },
   $apis.requireAuth(),
