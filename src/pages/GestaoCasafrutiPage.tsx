@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { DesempenhoCasafruti } from '@/components/casafruti/DesempenhoCasafruti'
 import { CardInventarioCasafruti } from '@/components/casafruti/CardInventario'
 import { CardEstoqueCasafruti } from '@/components/casafruti/CardEstoque'
-import { CardsPerdasConsumo } from '@/components/casafruti/CardsPerdasConsumo'
+import { CardPerdas, CardConsumo } from '@/components/casafruti/CardsPerdasConsumo'
 
 /**
  * GESTÃO CASAFRUTI — 26-27/11/2026
@@ -47,7 +47,8 @@ export default function GestaoCasafrutiPage() {
           <>
             <CardInventarioCasafruti ano={ano} mes={mes} />
             <CardEstoqueCasafruti ano={ano} mes={mes} />
-            <CardsPerdasConsumo ano={ano} mes={mes} />
+            <CardPerdas ano={ano} mes={mes} />
+            <CardConsumo ano={ano} mes={mes} />
           </>
         }
       />

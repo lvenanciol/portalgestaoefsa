@@ -5,32 +5,29 @@ import {
   X,
   Maximize2,
   Minimize2,
-  AlertTriangle as TriangleAlert,
   CupSoda,
   ArrowUpRight,
   ArrowDownRight,
   Search,
-  ArrowLeft,
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { cn } from '@/lib/utils'
 
 /**
- * CARDS "PERDAS" e "CONSUMO" — CASAFRUTI (27/11/2026)
+ * CARDS "PERDAS" (CODTIPOPER 1111) e "CONSUMO" (1109) — CASAFRUTI
  *
- * Pedido do dono:
- *   "Criar card adicional ainda exclusivo para exibir PERDAS por meio da
- *    CODTIPOPER = 1111"
- *   "Criar card adicional ainda exclusivo para exibir CONSUMO por meio da
- *    CODTIPOPER = 1109"
+ * Pedido do dono (27/11/2026): um card EXCLUSIVO para cada TOP.
  *
- * Por que cards SEPARADOS: perda e consumo são saídas que não passam por
- * venda. Misturá-las com faturamento esconderia quanto a operação perde por
- * descarte e quanto consome internamente — que são custos com dono e ação
- * próprios.
+ * Por que separados: perda e consumo são saídas que não passam por venda.
+ * Misturá-las com faturamento esconderia quanto a operação descarta e quanto
+ * consome internamente — custos com dono e ação próprios.
  *
- * Fonte: TGFCAB + TGFITE + TGFCUS (Sankhya nativo). Valor = custo
- * (QTDNEG × CUSMED), porque nesses TOPs não há margem.
+ * Fonte: TGFCAB + TGFITE + TGFCUS (Sankhya nativo, sem AD_*).
+ * Valor = QTDNEG × custo médio, porque nesses TOPs não há margem.
+ *
+ * Este arquivo exporta DOIS componentes independentes (CardPerdas e
+ * CardConsumo) em vez de um que devolve dois cards: cada um ocupa a sua
+ * célula na grade de 5 colunas da tela, o que mantém a altura alinhada.
  */
 
 interface EmpPC {
@@ -75,87 +72,20 @@ const num = (v?: number | null, dec = 0) =>
 const brlMil = (v?: number | null) => {
   if (v === null || v === undefined) return '—'
   const abs = Math.abs(v)
+  const neg = v < 0 ? '-' : ''
   if (abs >= 1_000_000)
-    return `R$ ${(v / 1_000_000).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} Mi`
+    return `${neg}R$ ${(abs / 1_000_000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} Mi`
   if (abs >= 1_000)
-    return `R$ ${(v / 1_000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil`
+    return `${neg}R$ ${(abs / 1_000).toLocaleString('pt-BR', { maximumFractionDigits: 0 })} mil`
   return brl(v)
 }
 
-function CardResumo({
-  tipo,
-  dados,
-  onAbrir,
-}: {
-  tipo: 'perda' | 'consumo'
-  dados: BlocoPC | null
-  onAbrir: () => void
-}) {
-  const ehPerda = tipo === 'perda'
-  const Icon = ehPerda ? TriangleAlert : CupSoda
-  const cor = ehPerda ? '#b91c1c' : '#b45309'
-  const titulo = ehPerda ? 'Perdas' : 'Consumo'
-  const descTop = ehPerda ? '1111 · NF PERDA/DESCARTE' : '1109 · NF CONSUMO'
-
-  return (
-    <button
-      type="button"
-      onClick={onAbrir}
-      className="w-full flex-1 min-h-0 text-left bg-white rounded-xl border p-2.5 flex flex-col hover:shadow-md transition-shadow"
-      style={{ borderColor: '#e5e7eb' }}
-    >
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex items-start gap-1.5 min-w-0">
-          <span
-            className="inline-flex items-center justify-center h-6 w-6 rounded-md shrink-0"
-            style={{ background: cor + '18', color: cor }}
-          >
-            <Icon className="h-3 w-3" />
-          </span>
-          <div className="min-w-0">
-            <div className="text-[11px] font-bold text-gray-900 leading-tight">{titulo}</div>
-            <div className="text-[8.5px] text-gray-500 leading-tight">{descTop}</div>
-          </div>
-        </div>
-      </div>
-
-      <div className="mt-1 flex items-end justify-between gap-1 flex-wrap">
-        <div
-          className="text-[13px] font-bold tabular-nums leading-tight break-words"
-          style={{ color: cor }}
-        >
-          {brlMil(dados?.total_valor)}
-        </div>
-        {dados?.variacao_aa !== null && dados?.variacao_aa !== undefined && (
-          <span
-            className="inline-flex items-center gap-0.5 text-[9px] font-semibold tabular-nums shrink-0"
-            style={{ color: dados.variacao_aa >= 0 ? '#b91c1c' : '#047857' }}
-            title={ehPerda ? 'Aumento de perda é ruim' : 'Aumento de consumo é ruim'}
-          >
-            {dados.variacao_aa >= 0 ? (
-              <ArrowUpRight className="h-2.5 w-2.5" />
-            ) : (
-              <ArrowDownRight className="h-2.5 w-2.5" />
-            )}
-            {dados.variacao_aa >= 0 ? '+' : ''}
-            {dados.variacao_aa.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%
-          </span>
-        )}
-      </div>
-
-      <div className="mt-auto pt-0.5 text-[8.5px] text-gray-400 tabular-nums leading-tight">
-        {num(dados?.total_notas, 0)} notas · {(dados?.empresas || []).length} emp
-      </div>
-    </button>
-  )
-}
-
-export function CardsPerdasConsumo({ ano, mes }: { ano: number; mes: number }) {
+/** Busca os dois blocos uma vez e devolve para os dois cards. */
+function usePerdasConsumo(ano: number, mes: number) {
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
   const [perdas, setPerdas] = useState<BlocoPC | null>(null)
   const [consumo, setConsumo] = useState<BlocoPC | null>(null)
-  const [aberto, setAberto] = useState<'perda' | 'consumo' | null>(null)
 
   useEffect(() => {
     let vivo = true
@@ -180,44 +110,138 @@ export function CardsPerdasConsumo({ ano, mes }: { ano: number; mes: number }) {
     }
   }, [ano, mes])
 
-  if (carregando)
-    return (
-      <>
-        {[0, 1].map((i) => (
-          <div
-            key={i}
-            className="bg-white rounded-xl border p-4"
-            style={{ borderColor: '#e5e7eb' }}
-          >
-            <div className="flex items-center gap-2 text-gray-500 text-[11.5px]">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Calculando…
-            </div>
-          </div>
-        ))}
-      </>
-    )
+  return { carregando, erro, perdas, consumo }
+}
+
+function CardBase({
+  titulo,
+  descTop,
+  dados,
+  cor,
+  ehPerda,
+  carregando,
+  erro,
+  onAbrir,
+}: {
+  titulo: string
+  descTop: string
+  dados: BlocoPC | null
+  cor: string
+  ehPerda: boolean
+  carregando: boolean
+  erro: string
+  onAbrir: () => void
+}) {
+  const Icon = ehPerda ? AlertTriangle : CupSoda
 
   if (erro)
     return (
-      <div className="bg-white rounded-xl border p-4" style={{ borderColor: '#fecaca' }}>
-        <div className="flex items-start gap-2 text-[12px] text-red-700">
-          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-          <span>Perdas/Consumo: {erro}</span>
+      <div
+        className="w-full bg-white rounded-xl border p-2.5 h-full min-h-[104px] flex flex-col justify-center"
+        style={{ borderColor: '#fecaca' }}
+      >
+        <div className="text-[9.5px] text-red-700 leading-tight">
+          {titulo}: {erro}
         </div>
       </div>
     )
 
-  // Este componente devolve DOIS cards, empilhados numa única célula da grade
-  // de 5 colunas — mesma altura dos demais para a faixa ficar alinhada.
   return (
-    <>
-      <div className="h-full min-h-[104px] flex flex-col gap-1.5">
-        <CardResumo tipo="perda" dados={perdas} onAbrir={() => setAberto('perda')} />
-        <CardResumo tipo="consumo" dados={consumo} onAbrir={() => setAberto('consumo')} />
+    <button
+      type="button"
+      onClick={onAbrir}
+      disabled={carregando}
+      className="w-full text-left bg-white rounded-xl border p-2.5 h-full min-h-[104px] flex flex-col hover:shadow-md transition-shadow disabled:opacity-60"
+      style={{ borderColor: '#e5e7eb' }}
+    >
+      <div className="flex items-start gap-1.5 min-w-0">
+        <span
+          className="inline-flex items-center justify-center h-6 w-6 rounded-md shrink-0"
+          style={{ background: cor + '18', color: cor }}
+        >
+          <Icon className="h-3 w-3" />
+        </span>
+        <div className="min-w-0">
+          <div className="text-[11px] font-bold text-gray-900 leading-tight">{titulo}</div>
+          <div className="text-[8.5px] text-gray-500 leading-tight">{descTop}</div>
+        </div>
       </div>
 
-      {aberto && <DetalhePC tipo={aberto} ano={ano} mes={mes} onFechar={() => setAberto(null)} />}
+      {carregando ? (
+        <div className="flex-1 flex items-center mt-1">
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-gray-400" />
+        </div>
+      ) : (
+        <div className="flex-1 flex items-center mt-1">
+          <div
+            className="text-[13px] font-bold tabular-nums leading-tight break-words"
+            style={{ color: cor }}
+          >
+            {brlMil(dados?.total_valor)}
+          </div>
+        </div>
+      )}
+
+      <div className="flex items-center gap-1 mt-0.5 text-[8.5px] min-h-[11px] flex-wrap">
+        {dados?.variacao_aa !== null && dados?.variacao_aa !== undefined && (
+          <span
+            className="inline-flex items-center gap-0.5 font-semibold tabular-nums shrink-0"
+            style={{ color: dados.variacao_aa >= 0 ? '#b91c1c' : '#047857' }}
+            title={ehPerda ? 'Aumento de perda é ruim' : 'Aumento de consumo é ruim'}
+          >
+            {dados.variacao_aa >= 0 ? (
+              <ArrowUpRight className="h-2.5 w-2.5" />
+            ) : (
+              <ArrowDownRight className="h-2.5 w-2.5" />
+            )}
+            {dados.variacao_aa >= 0 ? '+' : ''}
+            {dados.variacao_aa.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%
+          </span>
+        )}
+        <span className="text-gray-400 tabular-nums truncate">
+          {num(dados?.total_notas, 0)} notas
+        </span>
+      </div>
+    </button>
+  )
+}
+
+export function CardPerdas({ ano, mes }: { ano: number; mes: number }) {
+  const { carregando, erro, perdas } = usePerdasConsumo(ano, mes)
+  const [aberto, setAberto] = useState(false)
+  return (
+    <>
+      <CardBase
+        titulo="Perdas"
+        descTop="1111 · NF PERDA/DESCARTE"
+        dados={perdas}
+        cor="#b91c1c"
+        ehPerda
+        carregando={carregando}
+        erro={erro}
+        onAbrir={() => setAberto(true)}
+      />
+      {aberto && <DetalhePC tipo="perda" ano={ano} mes={mes} onFechar={() => setAberto(false)} />}
+    </>
+  )
+}
+
+export function CardConsumo({ ano, mes }: { ano: number; mes: number }) {
+  const { carregando, erro, consumo } = usePerdasConsumo(ano, mes)
+  const [aberto, setAberto] = useState(false)
+  return (
+    <>
+      <CardBase
+        titulo="Consumo"
+        descTop="1109 · NF CONSUMO"
+        dados={consumo}
+        cor="#b45309"
+        ehPerda={false}
+        carregando={carregando}
+        erro={erro}
+        onAbrir={() => setAberto(true)}
+      />
+      {aberto && <DetalhePC tipo="consumo" ano={ano} mes={mes} onFechar={() => setAberto(false)} />}
     </>
   )
 }
@@ -294,16 +318,7 @@ function DetalhePC({
         <div className="px-4 py-3 border-b shrink-0" style={{ borderColor: '#e5e7eb' }}>
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <h3 className="text-[15px] font-bold text-gray-900 flex items-center gap-2">
-                <span style={{ color: cor }}>
-                  {ehPerda ? (
-                    <TriangleAlert className="h-4 w-4" />
-                  ) : (
-                    <CupSoda className="h-4 w-4" />
-                  )}
-                </span>
-                {titulo} — Casafruti
-              </h3>
+              <h3 className="text-[15px] font-bold text-gray-900">{titulo} — Casafruti</h3>
               <p className="text-[11px] text-gray-500 mt-0.5">
                 CODTIPOPER {dados?.top || (ehPerda ? '1111' : '1109')} ·{' '}
                 {dados?.descricao_top || (ehPerda ? 'NF PERDA/DESCARTE' : 'NF CONSUMO')} ·{' '}
@@ -332,8 +347,8 @@ function DetalhePC({
 
           {resumo && (
             <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px]">
-              <span>
-                <span className="text-gray-600">Valor: </span>
+              <span className="text-gray-600">
+                Valor:{' '}
                 <strong className="tabular-nums" style={{ color: cor }}>
                   {brl(resumo.total_valor)}
                 </strong>
@@ -354,10 +369,6 @@ function DetalhePC({
                 >
                   {resumo.variacao_aa >= 0 ? '+' : ''}
                   {resumo.variacao_aa.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% A.A.
-                  <span className="text-gray-400 font-normal">
-                    {' '}
-                    (R$ {brlMil(resumo.total_valor_aa)})
-                  </span>
                 </span>
               )}
             </div>
