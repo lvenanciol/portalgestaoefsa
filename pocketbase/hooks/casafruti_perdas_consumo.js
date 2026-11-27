@@ -1,0 +1,336 @@
+// ============================================================================
+// CASAFRUTI — PERDAS (CODTIPOPER 1111) E CONSUMO (CODTIPOPER 1109)
+// GET /backend/v1/casafruti/perdas-consumo?ano=2026&mes=11
+// GET /backend/v1/casafruti/perdas-consumo?ano=..&mes=..&tipo=perda|consumo[&empresa=11]
+//
+// PEDIDO DO DONO (27/11/2026)
+//   "Criar card adicional ainda exclusivo para exibir PERDAS por meio da
+//    CODTIPOPER = 1111"
+//   "Criar card adicional ainda exclusivo para exibir CONSUMO por meio da
+//    CODTIPOPER = 1109"
+//
+// DESCOBERTA QUE ORIENTA O CÁLCULO
+// No banco Casafruti, medido em 27/11/2026:
+//   · 1111 = "NF PERDA/DESCARTE"   → TIPMOV 'V' (saída, diminui o estoque)
+//   · 1109 = "NF CONSUMO"          → TIPMOV 'V' (saída, diminui o estoque)
+// Os dois são SAÍDA por natureza, não venda. Por isso ficam FORA do
+// faturamento e do giro — e ganham cards próprios, como o dono quer.
+//
+// FONTE: TGFCAB + TGFITE (Sankhya nativo). O VALOR da perda/consumo é o custo
+// do item (QTDNEG × TGFCUS.CUSMED), porque nesses TOPs o VLRTOT costuma vir
+// igual ao custo (não há margem numa perda). Uso o custo para o R$ e a
+// QTDNEG para a quantidade.
+//
+// ARMADILHA MEDIDA: TGFCUS tem até 566 linhas por produto+empresa (histórico
+// por data). O join cru multiplica o valor — agrego AVG(CUSMED) por
+// CODPROD+CODEMP ANTES de juntar.
+// ============================================================================
+
+routerAdd(
+  'GET',
+  '/backend/v1/casafruti/perdas-consumo',
+  (e) => {
+    const auth = e.auth
+    if (!auth) return e.unauthorizedError('Autenticação obrigatória.')
+
+    const q = e.requestInfo().query || {}
+    const ano = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
+    const mes = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
+    const tipo = String(q.tipo || '').toLowerCase() // 'perda' | 'consumo' | vazio = resumo
+    const empFiltro = String(q.empresa || '').trim()
+
+    const mm = String(mes).padStart(2, '0')
+    const proxMes = mes === 12 ? '01' : String(mes + 1).padStart(2, '0')
+    const anoFim = mes === 12 ? ano + 1 : ano
+    const ini = "TO_DATE('01/" + mm + '/' + ano + "','DD/MM/YYYY')"
+    const fim = "TO_DATE('01/" + proxMes + '/' + anoFim + "','DD/MM/YYYY')"
+    const iniAA = "TO_DATE('01/" + mm + '/' + (ano - 1) + "','DD/MM/YYYY')"
+    const fimAA = "TO_DATE('01/" + proxMes + '/' + (ano - 1) + "','DD/MM/YYYY')"
+
+    const ehAdm = function (razao) {
+      const t = String(razao || '')
+        .toUpperCase()
+        .trim()
+      return t === 'ADM' || t.indexOf('ADM ') === 0 || t.indexOf('ADMINISTRAT') === 0
+    }
+
+    const edgeUrl = $secrets.get('PGE_EDGE_URL') || ''
+    const edgeSecret = $secrets.get('PGE_PROXY_SECRET') || ''
+    if (!edgeUrl || !edgeSecret) {
+      return e.json(502, { ok: false, erro: 'Proxy Sankhya não configurado.' })
+    }
+
+    let credCasa = null
+    try {
+      const cfgRec = $app.findFirstRecordByFilter(
+        'integracoes_config',
+        "integracao = 'sankhya_casafruti'",
+      )
+      if (cfgRec) {
+        let cc = {}
+        try {
+          const s1 = cfgRec.getString('config')
+          if (s1) cc = JSON.parse(s1)
+        } catch (_) {}
+        if (!cc || !Object.keys(cc).length) {
+          try {
+            const o1 = cfgRec.get('config')
+            if (o1 && typeof o1 === 'object') cc = o1
+            else if (typeof o1 === 'string' && o1) cc = JSON.parse(o1)
+          } catch (_) {}
+        }
+        const limpo = function (v) {
+          const s = String(v || '').trim()
+          return s && s.indexOf('•') === -1 ? s : ''
+        }
+        credCasa = {
+          base_url: limpo(cc.base_url) || 'https://api.sankhya.com.br',
+          x_token: limpo(cc.x_token) || limpo(cc.token),
+          user: String(cc.user || '').trim(),
+          password: limpo(cc.password),
+        }
+      }
+    } catch (_) {
+      credCasa = null
+    }
+    if (!credCasa || !credCasa.x_token) {
+      return e.json(400, {
+        ok: false,
+        erro: 'X-Token da Casafruti não configurado (Integrações → Sankhya → aba CASAFRUTI).',
+      })
+    }
+
+    const rodar = function (sql) {
+      try {
+        const res = $http.send({
+          url: edgeUrl,
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': edgeSecret },
+          body: JSON.stringify({
+            op: 'dbExplorer',
+            empresa: 'casafruti',
+            credenciais: credCasa,
+            payload: {
+              requestBody: { serviceName: 'DbExplorerSP.executeQuery', requestBody: { sql: sql } },
+            },
+          }),
+          timeout: 180,
+        })
+        if (res.statusCode !== 200) return { erro: 'edge HTTP ' + res.statusCode }
+        const d = res.json || {}
+        const rb = (d.data && d.data.responseBody) || {}
+        if (rb.rows === undefined) {
+          return { erro: (d.data && (d.data.statusMessage || d.data.erro)) || 'sem rows' }
+        }
+        return { rows: rb.rows || [] }
+      } catch (err) {
+        return { erro: 'excecao: ' + String(err).slice(0, 150) }
+      }
+    }
+
+    const n = function (v) {
+      if (v === null || v === undefined || v === '') return null
+      const x = Number(v)
+      return isNaN(x) ? null : x
+    }
+    const round2 = function (v) {
+      return v === null || v === undefined ? null : Math.round(v * 100) / 100
+    }
+    const varPct = function (atual, anterior) {
+      if (!anterior) return null
+      return Math.round(((atual - anterior) / anterior) * 1000) / 10
+    }
+
+    const filtroEmp = /^\d+$/.test(empFiltro) ? ' AND CAB.CODEMP = ' + empFiltro + ' ' : ''
+
+    // ----------------------------------------------------------------
+    // SQL base: valor e quantidade por EMPRESA para um TOP, num período.
+    // O custo vem de TGFCUS já agregado (evita multiplicação pelo histórico).
+    // ----------------------------------------------------------------
+    const sqlPorEmpresa = function (tops, iniD, fimD) {
+      return (
+        'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
+        'SELECT CAB.CODEMP, COUNT(DISTINCT CAB.NUNOTA) NOTAS, ' +
+        '       ROUND(SUM(ITE.QTDNEG),2) QTD, ' +
+        '       ROUND(SUM(ITE.QTDNEG * NVL(K.CUSMED,0)),2) VALOR ' +
+        'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+        'LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' +
+        "WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER IN (" +
+        tops +
+        ') ' +
+        '  AND CAB.DTNEG >= ' +
+        iniD +
+        ' AND CAB.DTNEG < ' +
+        fimD +
+        filtroEmp +
+        'GROUP BY CAB.CODEMP ORDER BY CAB.CODEMP'
+      )
+    }
+
+    // ---- totais dos dois TOPs no mês (e no ano anterior) ----
+    const rPerda = rodar(sqlPorEmpresa('1111', ini, fim))
+    const rConsumo = rodar(sqlPorEmpresa('1109', ini, fim))
+    const rPerdaAA = rodar(sqlPorEmpresa('1111', iniAA, fimAA))
+    const rConsumoAA = rodar(sqlPorEmpresa('1109', iniAA, fimAA))
+
+    // nomes das empresas
+    const rEmp = rodar('SELECT CODEMP, RAZAOABREV FROM SANKHYA.TSIEMP ORDER BY CODEMP')
+    const nomeEmp = {}
+    const admIgnoradas = []
+    for (const row of rEmp.rows || []) {
+      const ce = n(row[0])
+      const nome = row[1] ? String(row[1]) : ''
+      if (ce === null) continue
+      if (ehAdm(nome)) {
+        admIgnoradas.push(nome)
+        continue
+      }
+      nomeEmp[String(ce)] = nome
+    }
+
+    const montar = function (r, rAA) {
+      const porEmp = {}
+      let tQtd = 0
+      let tValor = 0
+      let tNotas = 0
+      for (const row of r.rows || []) {
+        const ce = n(row[0])
+        if (ce === null) continue
+        const k = String(ce)
+        if (!nomeEmp[k]) continue // ADM ou empresa inexistente
+        porEmp[k] = {
+          codemp: ce,
+          empresa: nomeEmp[k],
+          notas: n(row[1]) || 0,
+          qtd: n(row[2]) || 0,
+          valor: n(row[3]) || 0,
+        }
+        tQtd += n(row[2]) || 0
+        tValor += n(row[3]) || 0
+        tNotas += n(row[1]) || 0
+      }
+      let tValorAA = 0
+      let tQtdAA = 0
+      for (const row of rAA.rows || []) {
+        const ce = n(row[0])
+        if (ce === null) continue
+        if (!nomeEmp[String(ce)]) continue
+        tValorAA += n(row[3]) || 0
+        tQtdAA += n(row[2]) || 0
+      }
+      const lista = Object.keys(porEmp)
+        .map(function (k) {
+          return porEmp[k]
+        })
+        .sort(function (a, b) {
+          return b.valor - a.valor
+        })
+      return {
+        empresas: lista,
+        total_qtd: round2(tQtd),
+        total_valor: round2(tValor),
+        total_notas: tNotas,
+        total_valor_aa: round2(tValorAA),
+        total_qtd_aa: round2(tQtdAA),
+        variacao_aa: varPct(tValor, tValorAA),
+      }
+    }
+
+    // ---- sem `tipo`: resumo dos dois (o card)
+    if (!tipo) {
+      return e.json(200, {
+        ok: true,
+        empresa: 'Casafruti',
+        periodo: 'Mês ' + mm + '/' + ano,
+        fonte: 'TGFCAB + TGFITE + TGFCUS (sem AD_*)',
+        adm_ignoradas: admIgnoradas,
+        perdas: montar(rPerda, rPerdaAA),
+        consumo: montar(rConsumo, rConsumoAA),
+        topos: {
+          perda: '1111 · NF PERDA/DESCARTE',
+          consumo: '1109 · NF CONSUMO',
+        },
+      })
+    }
+
+    // ---- com `tipo`: detalhe por produto (as notas daquele TOP)
+    if (tipo !== 'perda' && tipo !== 'consumo') {
+      return e.json(400, { ok: false, erro: "tipo deve ser 'perda' ou 'consumo'." })
+    }
+    const topDet = tipo === 'perda' ? '1111' : '1109'
+
+    const SQL_DET =
+      'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
+      'SELECT CAB.CODEMP, ITE.CODPROD, PRO.DESCRPROD, ' +
+      '       GRU.DESCRGRUPOPROD, ' +
+      '       ROUND(SUM(ITE.QTDNEG),2) QTD, ' +
+      '       ROUND(SUM(ITE.QTDNEG * NVL(K.CUSMED,0)),2) VALOR, ' +
+      '       ROUND(SUM(ITE.QTDNEG * NVL(K.CUSMED,0)) / DECODE(SUM(ITE.QTDNEG),0,1,SUM(ITE.QTDNEG)), 4) CUSTO_UNIT, ' +
+      '       COUNT(DISTINCT CAB.NUNOTA) NOTAS ' +
+      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+      'LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' +
+      'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
+      'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
+      "WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER = " +
+      topDet +
+      '  AND CAB.DTNEG >= ' +
+      ini +
+      ' AND CAB.DTNEG < ' +
+      fim +
+      filtroEmp +
+      'GROUP BY CAB.CODEMP, ITE.CODPROD, PRO.DESCRPROD, GRU.DESCRGRUPOPROD ' +
+      'ORDER BY VALOR DESC'
+
+    const rDet = rodar(SQL_DET)
+    if (rDet.erro) return e.json(502, { ok: false, erro: 'detalhe: ' + rDet.erro })
+
+    const itens = []
+    for (const row of rDet.rows || []) {
+      const ce = n(row[0])
+      if (ce === null) continue
+      if (!nomeEmp[String(ce)]) continue
+      itens.push({
+        codemp: ce,
+        empresa: nomeEmp[String(ce)],
+        codprod: n(row[1]),
+        descrprod: row[2] ? String(row[2]) : '',
+        grupo: row[3] ? String(row[3]) : '',
+        qtd: n(row[4]),
+        valor: n(row[5]),
+        custo_unit: n(row[6]),
+        notas: n(row[7]) || 0,
+      })
+    }
+
+    let sQtd = 0
+    let sValor = 0
+    for (const it of itens) {
+      sQtd += it.qtd || 0
+      sValor += it.valor || 0
+    }
+
+    const resumoBase = tipo === 'perda' ? montar(rPerda, rPerdaAA) : montar(rConsumo, rConsumoAA)
+
+    return e.json(200, {
+      ok: true,
+      empresa: 'Casafruti',
+      tipo: tipo,
+      titulo: tipo === 'perda' ? 'Perdas' : 'Consumo',
+      top: topDet,
+      descricao_top: tipo === 'perda' ? 'NF PERDA/DESCARTE' : 'NF CONSUMO',
+      periodo: 'Mês ' + mm + '/' + ano,
+      fonte: 'TGFCAB + TGFITE + TGFCUS (sem AD_*)',
+      resumo: {
+        itens: itens.length,
+        total_qtd: round2(sQtd),
+        total_valor: round2(sValor),
+        total_notas: resumoBase.total_notas,
+        total_valor_aa: resumoBase.total_valor_aa,
+        variacao_aa: resumoBase.variacao_aa,
+        por_empresa: resumoBase.empresas,
+      },
+      itens: itens,
+    })
+  },
+  $apis.requireAuth(),
+)
