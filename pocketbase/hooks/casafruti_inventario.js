@@ -323,8 +323,17 @@ routerAdd(
       let comDiv = 0
       let somaQsd = 0
       let somaQinv = 0
+      // ITEM 2 DO DONO (27/11/2026): no cabeçalho do detalhe, linha com
+      // "R$ Ajuste a mais (sobras)" e "R$ Ajuste a menos (faltas)".
+      // Sobra = divergência positiva (contou mais que o sistema);
+      // falta = divergência negativa (contou menos).
+      let somaFaltas = 0
+      let somaSobras = 0
       for (const it of itens) {
-        somaDiv += it.div_valor || 0
+        const dv = it.div_valor || 0
+        somaDiv += dv
+        if (dv < 0) somaFaltas += dv
+        else if (dv > 0) somaSobras += dv
         somaEst += (it.saldo_final || 0) * (it.custo_unit || 0)
         somaQsd += it.qtd_sistema || 0
         somaQinv += it.qtd_inventario || 0
@@ -345,6 +354,9 @@ routerAdd(
           qtd_inventario: Math.round(somaQinv * 100) / 100,
           div_qtd: Math.round((somaQinv - somaQsd) * 100) / 100,
           div_valor: Math.round(somaDiv * 100) / 100,
+          // linhas pedidas no cabeçalho do detalhe
+          faltas: Math.round(somaFaltas * 100) / 100,
+          sobras: Math.round(somaSobras * 100) / 100,
           val_estoque: Math.round(somaEst * 100) / 100,
           com_divergencia: comDiv,
         },
@@ -373,56 +385,145 @@ routerAdd(
       return e.json(200, resposta)
     }
 
-    // ---------------- 3. RESUMO DO CARD (todas as empresas) ----------------
-    // Aqui NÃO rodo o custo por linha: para o card basta a data, a data e a
-    // contagem de itens de cada loja. O valor da divergência vem do detalhe
-    // quando o usuário clica (assim o card abre rápido).
-    const porEmp = {}
+    // ---------------- 3. CONSOLIDADO DO CARD ----------------
+    //
+    // O dono pediu (27/11/2026): no card só o CONSOLIDADO —
+    //   total de lojas · total de inventários · ajuste líquido (sobras-faltas)
+    //   R$ Faltas · R$ Sobras — e a LISTA fica no detalhe.
+    //
+    // O agregado de R$ exige chamar CFSA_GET_CUSTO_MEDIO_GER por produto.
+    // Medi: 36s para as 11 lojas de uma vez. Como o inventário fechado não
+    // muda, o resultado é cacheado por (conjunto de empresas + data) e a
+    // segunda abertura é instantânea.
+    const codemps = empresas.map(function (x) {
+      return x.codemp
+    })
+    // assinatura do cache: os códigos + a maior data de inventário do conjunto
+    let maiorData = null
     for (const emp of empresas) {
-      if (!emp.ult_data) continue
-      porEmp[String(emp.codemp)] = {
+      if (emp.ult_data && (!maiorData || emp.ult_data > maiorData)) maiorData = emp.ult_data
+    }
+    const chaveConsolidado =
+      'casafruti_inv_cons_' + codemps.join('_') + '_' + String(maiorData || 'sem').replace(/-/g, '')
+
+    let consolidado = null
+    let cacheCons = null
+    try {
+      cacheCons = $app.findFirstRecordByFilter(
+        'sankhya_cache',
+        "chave = '" + chaveConsolidado + "'",
+      )
+      if (cacheCons) {
+        const g = JSON.parse(cacheCons.getString('payload') || '{}')
+        if (g && g.ok) consolidado = g
+      }
+    } catch (_) {}
+
+    if (!consolidado && codemps.length) {
+      const listaIds = codemps.join(',')
+      const SQL_AGG =
+        'WITH U AS ( ' +
+        '  SELECT CODEMP, MAX(DTCONTAGEM) D FROM TGFCTE WHERE SEQUENCIA = 1 AND CODEMP IN (' +
+        listaIds +
+        ') GROUP BY CODEMP ' +
+        '), B AS ( ' +
+        '  SELECT C.CODEMP, C.CODPROD, C.DTCONTAGEM, ' +
+        '         SUM(CASE WHEN C.SEQUENCIA = 1 THEN C.QTDEST ELSE 0 END) QSD, ' +
+        '         SUM(CASE WHEN C.SEQUENCIA = 2 THEN C.QTDEST ELSE 0 END) QINV ' +
+        '  FROM TGFCTE C JOIN U ON U.CODEMP = C.CODEMP AND U.D = C.DTCONTAGEM ' +
+        '  WHERE C.SEQUENCIA IN (1,2) AND C.CODEMP IN (' +
+        listaIds +
+        ') ' +
+        '  GROUP BY C.CODEMP, C.CODPROD, C.DTCONTAGEM ' +
+        '), V AS ( ' +
+        '  SELECT CODEMP, (QINV - QSD) DQ, ' +
+        '         (QINV - QSD) * NVL(CFSA_GET_CUSTO_MEDIO_GER(CODPROD, DTCONTAGEM, CODEMP, NULL), 0) DV ' +
+        '  FROM B ' +
+        ') ' +
+        'SELECT CODEMP, COUNT(*) ITENS, ' +
+        '       ROUND(SUM(CASE WHEN DV < 0 THEN DV ELSE 0 END), 2) FALTAS, ' +
+        '       ROUND(SUM(CASE WHEN DV > 0 THEN DV ELSE 0 END), 2) SOBRAS, ' +
+        '       ROUND(SUM(DV), 2) LIQUIDO, ' +
+        '       SUM(CASE WHEN ABS(DQ) > 0.0001 THEN 1 ELSE 0 END) COM_DIV ' +
+        'FROM V GROUP BY CODEMP ORDER BY CODEMP'
+
+      const rAgg = rodar(SQL_AGG)
+      if (!rAgg.erro) {
+        const porEmpAgg = {}
+        let tf = 0
+        let ts = 0
+        let tl = 0
+        let ti = 0
+        let td = 0
+        for (const row of rAgg.rows || []) {
+          const ce = n(row[0])
+          const it = n(row[1]) || 0
+          const fa = n(row[2]) || 0
+          const so = n(row[3]) || 0
+          const li = n(row[4]) || 0
+          const cd = n(row[5]) || 0
+          porEmpAgg[String(ce)] = { itens: it, faltas: fa, sobras: so, liquido: li, com_div: cd }
+          tf += fa
+          ts += so
+          tl += li
+          ti += it
+          td += cd
+        }
+        consolidado = {
+          ok: true,
+          gerado_em: new DateTime().string(),
+          total_lojas: codemps.length,
+          total_inventarios: codemps.length,
+          total_itens: ti,
+          total_divergencias: td,
+          faltas: Math.round(tf * 100) / 100,
+          sobras: Math.round(ts * 100) / 100,
+          ajuste_liquido: Math.round(tl * 100) / 100,
+          por_empresa: porEmpAgg,
+        }
+        // grava o cache
+        try {
+          const col = $app.findCollectionByNameOrId('sankhya_cache')
+          const agora = new DateTime().string()
+          if (cacheCons) {
+            cacheCons.set('payload', JSON.stringify(consolidado))
+            cacheCons.set('gerado_em', agora)
+            cacheCons.set('status', 'ok')
+            $app.save(cacheCons)
+          } else {
+            const novo = new Record(col)
+            novo.set('chave', chaveConsolidado)
+            novo.set('payload', JSON.stringify(consolidado))
+            novo.set('gerado_em', agora)
+            novo.set('status', 'ok')
+            $app.save(novo)
+          }
+        } catch (_) {}
+      }
+    }
+
+    // monta a lista de lojas do detalhe (sem os R$, que ficam no consolidado)
+    const lista = empresas.map(function (emp) {
+      const agg =
+        consolidado && consolidado.por_empresa ? consolidado.por_empresa[String(emp.codemp)] : null
+      return {
         codemp: emp.codemp,
         empresa: emp.empresa,
         data: emp.ult_data,
         itens: emp.itens,
-        // campos preenchidos quando o detalhe já foi carregado/cacheado
-        div_valor: null,
-        val_estoque: null,
-        com_divergencia: null,
-        detalhe_carregado: false,
+        faltas: agg ? agg.faltas : null,
+        sobras: agg ? agg.sobras : null,
+        ajuste_liquido: agg ? agg.liquido : null,
+        com_divergencia: agg ? agg.com_div : null,
       }
-    }
-
-    // se o detalhe de alguma empresa já está em cache, aproveita o número
-    for (const k of Object.keys(porEmp)) {
-      const emp = porEmp[k]
-      const chaveCache = 'casafruti_inv_' + emp.codemp + '_' + String(emp.data).replace(/-/g, '')
-      try {
-        const rec = $app.findFirstRecordByFilter('sankhya_cache', "chave = '" + chaveCache + "'")
-        if (rec) {
-          const g = JSON.parse(rec.getString('payload') || '{}')
-          if (g && g.resumo) {
-            emp.div_valor = g.resumo.div_valor
-            emp.val_estoque = g.resumo.val_estoque
-            emp.com_divergencia = g.resumo.com_divergencia
-            emp.detalhe_carregado = true
-          }
-        }
-      } catch (_) {}
-    }
-
-    const lista = Object.keys(porEmp).map(function (k) {
-      return porEmp[k]
     })
     lista.sort(function (a, b) {
       return a.codemp - b.codemp
     })
 
     let ultimaGlobal = null
-    let somaItens = 0
     for (const s of lista) {
       if (s.data && (!ultimaGlobal || s.data > ultimaGlobal)) ultimaGlobal = s.data
-      somaItens += s.itens || 0
     }
 
     return e.json(200, {
@@ -430,7 +531,20 @@ routerAdd(
       empresa: 'Casafruti',
       ultima_data: ultimaGlobal,
       total_empresas: lista.length,
-      total_itens: somaItens,
+      total_itens: consolidado ? consolidado.total_itens : 0,
+      // consolidado exibido no card (pedido do dono)
+      consolidado: consolidado
+        ? {
+            total_lojas: consolidado.total_lojas,
+            total_inventarios: consolidado.total_inventarios,
+            total_itens: consolidado.total_itens,
+            total_divergencias: consolidado.total_divergencias,
+            faltas: consolidado.faltas,
+            sobras: consolidado.sobras,
+            ajuste_liquido: consolidado.ajuste_liquido,
+            calculado_em: consolidado.gerado_em,
+          }
+        : null,
       adm_ignoradas: admIgnoradas,
       empresas: lista,
     })
