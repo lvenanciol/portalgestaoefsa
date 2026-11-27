@@ -227,11 +227,25 @@ routerAdd(
         : "NVL(GRU.DESCRGRUPOPROD, '(sem grupo)')"
 
     // filtro do pai: inclui os filhos órfãos de pai (CODGRUPAI nulo) na -1
+    // ------------------------------------------------------------------
+    // FILTRO DO PAI — CORRIGIDO 27/11/2026
+    //
+    // A primeira versão filtrava por `GRU.CODGRUPAI = pai` sobre o LEFT JOIN
+    // de TGFGRU. O Oracle não tinha como usar índice nesse caminho e a
+    // consulta passava de 120 s, devolvendo VAZIO — o duplo clique no pai
+    // mostrava "nenhum subgrupo".
+    //
+    // Agora o filtro é `PRO.CODGRUPOPROD IN (subgrupos do pai)`: a subquery
+    // roda em TGFGRU (tabela pequena) e o filtro principal cai em
+    // TGFPRO.CODGRUPOPROD, que é indexado por natureza.
+    // ------------------------------------------------------------------
     const filtroPai =
       nivel === 'filho'
         ? pai === -1
-          ? ' AND GRU.CODGRUPAI IS NULL '
-          : ' AND GRU.CODGRUPAI = ' + pai + ' '
+          ? ' AND PRO.CODGRUPOPROD IS NULL '
+          : ' AND PRO.CODGRUPOPROD IN (SELECT G.CODGRUPOPROD FROM TGFGRU G WHERE G.CODGRUPAI = ' +
+            pai +
+            ') '
         : ''
 
     const SQL =
