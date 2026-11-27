@@ -641,7 +641,7 @@ function DetalheGrupo({
     setCarregandoProd(true)
     try {
       const r = (await pb.send(
-        `/backend/v1/casafruti/desempenho?ano=${ano}&mes=${mes}&grupo=${g.codgrupo}`,
+        `/backend/v1/casafruti/desempenho?ano=${ano}&mes=${mes}&grupo=${g.codgrupo}&tipo=${tipo}`,
         { method: 'GET' },
       )) as any
       setProdutos(r?.produtos || [])

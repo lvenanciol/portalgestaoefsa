@@ -59,7 +59,7 @@ routerAdd(
       mes +
       '_' +
       (lojaFiltro || 'todas') +
-      (grupoChave ? '_g' + grupoChave : '')
+      (grupoChave ? '_g' + grupoChave + '_t' + String(q.tipo || 'x') : '')
 
     if (!forcar) {
       try {
@@ -825,8 +825,22 @@ routerAdd(
       const condGrupo =
         gid === -1 ? ' AND PRO.CODGRUPOPROD IS NULL ' : ' AND PRO.CODGRUPOPROD = ' + gid + ' '
 
+      // ------------------------------------------------------------------
+      // PERFORMANCE (27/11/2026)
+      //
+      // A versão anterior juntava `TGFCUS` (AVG por produto+empresa) SEMPRE,
+      // mesmo quando a métrica pedida era faturamento/cupons/ticket/preço —
+      // que não usam custo. Esse join sobre a tabela inteira levava a consulta
+      // a estourar o tempo e a tela recebia lista vazia.
+      //
+      // Agora o join de custo só entra quando `tipo=cmv`. As demais métricas
+      // respondem em segundos.
+      // ------------------------------------------------------------------
+      const precisoCusto = String(q.tipo || '') === 'cmv'
       const SQL_PROD =
-        'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
+        (precisoCusto
+          ? 'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) '
+          : 'WITH VAZIO AS ( SELECT 1 X FROM DUAL ) ') +
         'SELECT CODPROD, DESCRPROD, ' +
         '  SUM(CASE WHEN JANELA = 1 THEN FAT ELSE 0 END) MES, ' +
         '  SUM(CASE WHEN JANELA = 2 THEN FAT ELSE 0 END) AA, ' +
@@ -857,10 +871,15 @@ routerAdd(
         ' AND CAB.DTNEG < ' +
         fimMA +
         ' THEN 3 END JANELA, ' +
-        '    SUM(ITE.VLRTOT) FAT, SUM(ITE.QTDNEG * NVL(K.CUSMED,0)) CUSTO, ' +
+        '    SUM(ITE.VLRTOT) FAT, ' +
+        (precisoCusto
+          ? '    SUM(ITE.QTDNEG * NVL(K.CUSMED,0)) CUSTO, '
+          : '    SUM(ITE.QTDNEG * 0) CUSTO, ') +
         '    SUM(ITE.QTDNEG) QTD, COUNT(DISTINCT CAB.NUNOTA) CUP ' +
         '  FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
-        '  LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' +
+        (precisoCusto
+          ? '  LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP '
+          : '') +
         '  LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
         "  WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER = 1154 " +
         '    AND CAB.DTNEG >= ' +
