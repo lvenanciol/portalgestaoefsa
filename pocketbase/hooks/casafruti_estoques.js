@@ -343,7 +343,6 @@ routerAdd(
         vFim +
         "','DD/MM/YYYY') " +
         "    AND CAB.TIPMOV = 'V' " +
-        '    AND (CAB.CODTIPOPER = 1154 ' +
         // ---- LOJA: venda por cupom fiscal (1154) -------------------------
         // ---- CD:   não vende, TRANSFERE e CONSUME ------------------------
         //
@@ -351,30 +350,30 @@ routerAdd(
         // vendas por cupom fiscal e o CD não faz vendas, ele transfere para as
         // unidades, ou consome".
         //
-        // Medido no CD RJ no período de 30 dias:
+        // Medido no CD RJ em 30 dias:
         //   1150 TRANSFERENCIA ENTRE FILIAIS ... SAIDA   25.256 notas
         //   1557 TRANSFERENCIA USO CONSUMO - SAIDA          504
         //   1109 NF CONSUMO                                  60
         //   1111 NF PERDA/DESCARTE                          205
         //   1198/1502 AJUSTE DE ESTOQUE (ACERTO)             42
         //
-        // O que é GIRO (demanda real): transferência + consumo → 1150, 1557,
-        // 1109. É isso que o CD "vendeu" para a rede.
-        //
-        // FICARAM DE FORA, de propósito:
-        //   · 1111 NF PERDA/DESCARTE — é perda, não saída por demanda;
-        //     contá-la como giro mascararia ruptura.
-        //   · 1198 / 1502 AJUSTE DE ESTOQUE — já entram no saldo via
-        //     MOV_AJUSTE; somar aqui contaria duas vezes.
-        '         OR ((CAB.CODTIPOPER IN (1150, 1557, 1109)) ' +
-        '             AND NOT EXISTS (SELECT 1 FROM TGFCAB X WHERE X.CODEMP = ' +
+        // GIRO = transferência + consumo (1150, 1557, 1109): é o que o CD
+        // "vendeu" para a rede.
+        // FORA, de propósito: 1111 é perda (não é demanda) e 1198/1502 são
+        // ajuste — estes já entram no saldo por MOV_AJUSTE, somar aqui
+        // contaria duas vezes.
+        '    AND ( CAB.CODTIPOPER = 1154 ' +
+        '          OR ( CAB.CODTIPOPER IN (1150, 1557, 1109) ' +
+        '               AND NOT EXISTS (SELECT 1 FROM TGFCAB X ' +
+        '                               WHERE X.CODEMP = ' +
         empUnica +
-        "               AND X.TIPMOV = 'V' AND X.CODTIPOPER = 1154 " +
-        "               AND X.DTNEG BETWEEN TO_DATE('" +
+        "                                 AND X.TIPMOV = 'V' " +
+        '                                 AND X.CODTIPOPER = 1154 ' +
+        "                                 AND X.DTNEG BETWEEN TO_DATE('" +
         vIni +
         "','DD/MM/YYYY') AND TO_DATE('" +
         vFim +
-        "','DD/MM/YYYY'))) " +
+        "','DD/MM/YYYY') ) ) ) " +
         '    AND ITE.CODPROD NOT IN (2002479) ' +
         '  GROUP BY ITE.CODPROD ' +
         '), ' +
