@@ -1,0 +1,588 @@
+import { useEffect, useState } from 'react'
+import {
+  Loader2,
+  AlertTriangle,
+  X,
+  Maximize2,
+  Minimize2,
+  ClipboardList,
+  ArrowUpRight,
+  ArrowDownRight,
+  Package,
+  CalendarDays,
+} from 'lucide-react'
+import pb from '@/lib/pocketbase/client'
+import { cn } from '@/lib/utils'
+
+/**
+ * CARD + DETALHE DE INVENTÁRIO — CASAFRUTI (27/11/2026)
+ *
+ * Pedido do dono:
+ *  1) O CARD mostra só o consolidado: total de lojas, total de inventários,
+ *     ajuste líquido (sobras − faltas), R$ Faltas e R$ Sobras. A lista fica
+ *     no detalhe.
+ *  2) No CABEÇALHO do detalhe, uma linha com R$ Ajuste a mais (sobras) e
+ *     R$ Ajuste a menos (faltas).
+ *
+ * Regras de negócio (definidas pelo dono):
+ *  · No banco Casafruti cada EMPRESA (CODEMP) é uma loja.
+ *  · Cada loja tem a SUA data de último inventário — e o app mostra sempre
+ *    esse último, mesmo que esteja fora do mês filtrado.
+ *  · ADM's ficam fora; CD's participam.
+ */
+
+interface Consolidado {
+  total_lojas: number
+  total_inventarios: number
+  total_itens: number
+  total_divergencias: number
+  faltas: number
+  sobras: number
+  ajuste_liquido: number
+  calculado_em?: string
+}
+
+interface LojaInv {
+  codemp: number
+  empresa: string
+  data: string
+  itens: number
+  faltas?: number | null
+  sobras?: number | null
+  ajuste_liquido?: number | null
+  com_divergencia?: number | null
+}
+
+interface ItemInv {
+  codprod: number
+  descrprod: string
+  descrgrupai?: string
+  descrgrupo?: string
+  qtd_sistema: number | null
+  qtd_inventario: number | null
+  saldo_final: number | null
+  custo_unit: number | null
+  div_qtd: number | null
+  div_valor: number | null
+}
+
+const brl = (v?: number | null) =>
+  v === null || v === undefined
+    ? '—'
+    : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+
+const num = (v?: number | null, dec = 2) =>
+  v === null || v === undefined
+    ? '—'
+    : v.toLocaleString('pt-BR', { minimumFractionDigits: dec, maximumFractionDigits: dec })
+
+const dtBr = (iso?: string | null) => {
+  if (!iso) return '—'
+  const p = String(iso).slice(0, 10).split('-')
+  return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : iso
+}
+
+export function CardInventarioCasafruti({ ano, mes }: { ano: number; mes: number }) {
+  const [carregando, setCarregando] = useState(true)
+  const [erro, setErro] = useState('')
+  const [cons, setCons] = useState<Consolidado | null>(null)
+  const [lojas, setLojas] = useState<LojaInv[]>([])
+  const [ultima, setUltima] = useState<string | null>(null)
+  const [adm, setAdm] = useState<string[]>([])
+  const [aberto, setAberto] = useState(false)
+
+  useEffect(() => {
+    let vivo = true
+    ;(async () => {
+      setCarregando(true)
+      setErro('')
+      try {
+        const r = (await pb.send(`/backend/v1/casafruti/inventario?ano=${ano}&mes=${mes}`, {
+          method: 'GET',
+        })) as any
+        if (!vivo) return
+        setCons(r?.consolidado || null)
+        setLojas(r?.empresas || [])
+        setUltima(r?.ultima_data || null)
+        setAdm(r?.adm_ignoradas || [])
+      } catch (e: any) {
+        if (vivo) setErro(e?.message || String(e))
+      } finally {
+        if (vivo) setCarregando(false)
+      }
+    })()
+    return () => {
+      vivo = false
+    }
+  }, [ano, mes])
+
+  if (carregando)
+    return (
+      <div className="bg-white rounded-xl border p-5" style={{ borderColor: '#e5e7eb' }}>
+        <div className="flex items-center gap-2 text-gray-500 text-[12px]">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Calculando o inventário das lojas…
+        </div>
+      </div>
+    )
+
+  if (erro)
+    return (
+      <div className="bg-white rounded-xl border p-4" style={{ borderColor: '#fecaca' }}>
+        <div className="flex items-start gap-2 text-[12px] text-red-700">
+          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+          <span>Inventário: {erro}</span>
+        </div>
+      </div>
+    )
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setAberto(true)}
+        className="w-full text-left bg-white rounded-xl border p-4 hover:shadow-md transition-shadow"
+        style={{ borderColor: '#e5e7eb' }}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span
+              className="inline-flex items-center justify-center h-9 w-9 rounded-lg"
+              style={{ background: '#f0fdf4', color: '#14532d' }}
+            >
+              <ClipboardList className="h-4.5 w-4.5" />
+            </span>
+            <div>
+              <div className="text-[13px] font-bold text-gray-900">Inventário</div>
+              <div className="text-[10.5px] text-gray-500">
+                {cons ? `${cons.total_lojas} lojas · ${cons.total_inventarios} inventários` : '—'}
+                {ultima ? ` · último ${dtBr(ultima)}` : ''}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {cons && (
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            <div className="rounded-lg px-2 py-1.5" style={{ background: '#fef2f2' }}>
+              <div className="text-[9.5px] font-semibold uppercase tracking-wide text-red-700">
+                Faltas
+              </div>
+              <div className="text-[12px] font-bold text-red-800 tabular-nums">
+                {brl(cons.faltas)}
+              </div>
+            </div>
+            <div className="rounded-lg px-2 py-1.5" style={{ background: '#f0fdf4' }}>
+              <div className="text-[9.5px] font-semibold uppercase tracking-wide text-emerald-700">
+                Sobras
+              </div>
+              <div className="text-[12px] font-bold text-emerald-800 tabular-nums">
+                {brl(cons.sobras)}
+              </div>
+            </div>
+            <div className="rounded-lg px-2 py-1.5" style={{ background: '#f8fafc' }}>
+              <div className="text-[9.5px] font-semibold uppercase tracking-wide text-gray-600">
+                Ajuste líquido
+              </div>
+              <div
+                className="text-[12px] font-bold tabular-nums"
+                style={{ color: cons.ajuste_liquido < 0 ? '#b91c1c' : '#047857' }}
+              >
+                {brl(cons.ajuste_liquido)}
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="mt-2 text-[10px] text-gray-400">
+          Clique para ver a lista por loja e o detalhe por produto
+        </div>
+      </button>
+
+      {aberto && (
+        <DetalheInventario
+          lojas={lojas}
+          consolidado={cons}
+          admIgnoradas={adm}
+          onFechar={() => setAberto(false)}
+        />
+      )}
+    </>
+  )
+}
+
+function DetalheInventario({
+  lojas,
+  consolidado,
+  admIgnoradas,
+  onFechar,
+}: {
+  lojas: LojaInv[]
+  consolidado: Consolidado | null
+  admIgnoradas: string[]
+  onFechar: () => void
+}) {
+  const [telaCheia, setTelaCheia] = useState(false)
+  const [sel, setSel] = useState<LojaInv | null>(null)
+  const [itens, setItens] = useState<ItemInv[] | null>(null)
+  const [carregandoItens, setCarregandoItens] = useState(false)
+  const [erroItens, setErroItens] = useState('')
+  const [busca, setBusca] = useState('')
+
+  const abrirLoja = async (l: LojaInv) => {
+    if (sel?.codemp === l.codemp) {
+      setSel(null)
+      setItens(null)
+      return
+    }
+    setSel(l)
+    setItens(null)
+    setErroItens('')
+    setCarregandoItens(true)
+    try {
+      const r = (await pb.send(`/backend/v1/casafruti/inventario?empresa=${l.codemp}`, {
+        method: 'GET',
+      })) as any
+      setItens(r?.itens || [])
+    } catch (e: any) {
+      setErroItens(e?.message || String(e))
+    } finally {
+      setCarregandoItens(false)
+    }
+  }
+
+  const filtrados = (itens || []).filter((i) =>
+    busca
+      ? String(i.descrprod || '')
+          .toLowerCase()
+          .includes(busca.toLowerCase())
+      : true,
+  )
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] bg-black/40 flex items-center justify-center p-4"
+      onClick={onFechar}
+    >
+      <div
+        className={cn(
+          'bg-white w-full flex flex-col shadow-2xl overflow-hidden',
+          telaCheia ? 'max-w-none h-screen rounded-none' : 'max-w-[1100px] max-h-[88vh] rounded-lg',
+        )}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* -------- CABEÇALHO -------- */}
+        <div className="px-4 py-3 border-b shrink-0" style={{ borderColor: '#e5e7eb' }}>
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <h3 className="text-[15px] font-bold text-gray-900 flex items-center gap-2">
+                <ClipboardList className="h-4 w-4" style={{ color: '#14532d' }} />
+                Inventário — Casafruti
+              </h3>
+              <p className="text-[11px] text-gray-500 mt-0.5">
+                {lojas.length} lojas · último inventário de cada uma (o mais recente, mesmo fora do
+                mês filtrado)
+                {admIgnoradas.length ? ` · ADM's fora: ${admIgnoradas.join(', ')}` : ''}
+              </p>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => setTelaCheia((v) => !v)}
+                className="p-1.5 rounded hover:bg-gray-100 text-gray-500"
+                title={telaCheia ? 'Restaurar' : 'Maximizar'}
+              >
+                {telaCheia ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={onFechar}
+                className="p-1.5 rounded hover:bg-gray-100 text-gray-500"
+                title="Fechar"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* ITEM 2 DO DONO: linha com ajuste a mais/a menos no cabeçalho */}
+          {consolidado && (
+            <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[11.5px]">
+              <span className="inline-flex items-center gap-1.5">
+                <ArrowDownRight className="h-3.5 w-3.5 text-red-600" />
+                <span className="text-gray-600">Ajuste a menos (faltas):</span>
+                <strong className="tabular-nums text-red-700">{brl(consolidado.faltas)}</strong>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <ArrowUpRight className="h-3.5 w-3.5 text-emerald-600" />
+                <span className="text-gray-600">Ajuste a mais (sobras):</span>
+                <strong className="tabular-nums text-emerald-700">{brl(consolidado.sobras)}</strong>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="text-gray-600">Líquido:</span>
+                <strong
+                  className="tabular-nums"
+                  style={{ color: consolidado.ajuste_liquido < 0 ? '#b91c1c' : '#047857' }}
+                >
+                  {brl(consolidado.ajuste_liquido)}
+                </strong>
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-gray-500">
+                <Package className="h-3.5 w-3.5" />
+                <span className="tabular-nums">{num(consolidado.total_itens, 0)} itens</span>
+                <span className="text-gray-300">|</span>
+                <span className="tabular-nums">
+                  {num(consolidado.total_divergencias, 0)} com divergência
+                </span>
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* -------- CORPO -------- */}
+        <div className="flex-1 overflow-auto">
+          {!sel && (
+            <table className="w-full text-[11.5px]" style={{ tableLayout: 'fixed' }}>
+              <thead className="sticky top-0 bg-gray-50">
+                <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
+                  <th
+                    className="text-left px-3 py-2 font-semibold text-gray-600"
+                    style={{ width: '6%' }}
+                  >
+                    Cód
+                  </th>
+                  <th
+                    className="text-left px-2 py-2 font-semibold text-gray-600"
+                    style={{ width: '30%' }}
+                  >
+                    Loja
+                  </th>
+                  <th
+                    className="text-center px-2 py-2 font-semibold text-gray-600"
+                    style={{ width: '13%' }}
+                  >
+                    Último inventário
+                  </th>
+                  <th
+                    className="text-right px-2 py-2 font-semibold text-gray-600"
+                    style={{ width: '9%' }}
+                  >
+                    Itens
+                  </th>
+                  <th
+                    className="text-right px-2 py-2 font-semibold text-gray-600"
+                    style={{ width: '13%' }}
+                  >
+                    Faltas
+                  </th>
+                  <th
+                    className="text-right px-2 py-2 font-semibold text-gray-600"
+                    style={{ width: '13%' }}
+                  >
+                    Sobras
+                  </th>
+                  <th
+                    className="text-right px-3 py-2 font-semibold text-gray-600"
+                    style={{ width: '16%' }}
+                  >
+                    Ajuste líquido
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {lojas.map((l) => (
+                  <tr
+                    key={l.codemp}
+                    className="hover:bg-gray-50 cursor-pointer"
+                    style={{ borderBottom: '1px solid #f3f4f6' }}
+                    onClick={() => void abrirLoja(l)}
+                  >
+                    <td className="px-3 py-1.5 text-gray-500 tabular-nums">{l.codemp}</td>
+                    <td className="px-2 py-1.5 text-gray-900 font-medium truncate">{l.empresa}</td>
+                    <td className="px-2 py-1.5 text-center text-gray-600 tabular-nums">
+                      <span className="inline-flex items-center gap-1">
+                        <CalendarDays className="h-3 w-3 text-gray-400" />
+                        {dtBr(l.data)}
+                      </span>
+                    </td>
+                    <td className="px-2 py-1.5 text-right tabular-nums text-gray-700">
+                      {num(l.itens, 0)}
+                    </td>
+                    <td className="px-2 py-1.5 text-right tabular-nums text-red-700">
+                      {l.faltas === null || l.faltas === undefined ? '—' : brl(l.faltas)}
+                    </td>
+                    <td className="px-2 py-1.5 text-right tabular-nums text-emerald-700">
+                      {l.sobras === null || l.sobras === undefined ? '—' : brl(l.sobras)}
+                    </td>
+                    <td
+                      className="px-3 py-1.5 text-right tabular-nums font-semibold"
+                      style={{
+                        color:
+                          l.ajuste_liquido === null || l.ajuste_liquido === undefined
+                            ? '#9ca3af'
+                            : l.ajuste_liquido < 0
+                              ? '#b91c1c'
+                              : '#047857',
+                      }}
+                    >
+                      {l.ajuste_liquido === null || l.ajuste_liquido === undefined
+                        ? '—'
+                        : brl(l.ajuste_liquido)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+
+          {sel && (
+            <div className="p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <div className="text-[12px]">
+                  <span className="font-bold text-gray-900">{sel.empresa}</span>
+                  <span className="text-gray-500">
+                    {' '}
+                    · inventário de {dtBr(sel.data)} · {num(sel.itens, 0)} itens
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    value={busca}
+                    onChange={(e) => setBusca(e.target.value)}
+                    placeholder="Buscar produto…"
+                    className="h-7 px-2 rounded border text-[11px] w-56"
+                    style={{ borderColor: '#d1d5db' }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSel(null)
+                      setItens(null)
+                      setBusca('')
+                    }}
+                    className="h-7 px-2 rounded border text-[11px] text-gray-600 hover:bg-gray-50"
+                    style={{ borderColor: '#d1d5db' }}
+                  >
+                    ← Voltar às lojas
+                  </button>
+                </div>
+              </div>
+
+              {carregandoItens && (
+                <div className="flex items-center gap-2 py-10 justify-center text-[12px] text-gray-500">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Carregando os itens do inventário…
+                </div>
+              )}
+
+              {erroItens && (
+                <div className="p-2 rounded bg-red-50 border border-red-200 text-[11px] text-red-700">
+                  {erroItens}
+                </div>
+              )}
+
+              {!carregandoItens && itens && (
+                <div className="overflow-auto">
+                  <table className="w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
+                    <thead className="sticky top-0 bg-gray-50">
+                      <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
+                        <th
+                          className="text-left px-2 py-1.5 font-semibold text-gray-600"
+                          style={{ width: '6%' }}
+                        >
+                          Cód
+                        </th>
+                        <th
+                          className="text-left px-2 py-1.5 font-semibold text-gray-600"
+                          style={{ width: '38%' }}
+                        >
+                          Produto
+                        </th>
+                        <th
+                          className="text-right px-1 py-1.5 font-semibold text-gray-600"
+                          style={{ width: '9%' }}
+                        >
+                          Sist.
+                        </th>
+                        <th
+                          className="text-right px-1 py-1.5 font-semibold text-gray-600"
+                          style={{ width: '9%' }}
+                        >
+                          Invent.
+                        </th>
+                        <th
+                          className="text-right px-1 py-1.5 font-semibold text-gray-600"
+                          style={{ width: '9%' }}
+                        >
+                          Div. qtd
+                        </th>
+                        <th
+                          className="text-right px-1 py-1.5 font-semibold text-gray-600"
+                          style={{ width: '9%' }}
+                        >
+                          Custo un.
+                        </th>
+                        <th
+                          className="text-right px-2 py-1.5 font-semibold text-gray-600"
+                          style={{ width: '10%' }}
+                        >
+                          Div. valor
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filtrados.slice(0, 500).map((i) => (
+                        <tr key={i.codprod} style={{ borderBottom: '1px solid #f9fafb' }}>
+                          <td className="px-2 py-1 text-gray-500 tabular-nums">{i.codprod}</td>
+                          <td className="px-2 py-1 text-gray-900 truncate" title={i.descrprod}>
+                            {i.descrprod}
+                          </td>
+                          <td className="px-1 py-1 text-right tabular-nums text-gray-600">
+                            {num(i.qtd_sistema)}
+                          </td>
+                          <td className="px-1 py-1 text-right tabular-nums text-gray-600">
+                            {num(i.qtd_inventario)}
+                          </td>
+                          <td
+                            className="px-1 py-1 text-right tabular-nums font-semibold"
+                            style={{ color: (i.div_qtd || 0) < 0 ? '#b91c1c' : '#047857' }}
+                          >
+                            {num(i.div_qtd)}
+                          </td>
+                          <td className="px-1 py-1 text-right tabular-nums text-gray-600">
+                            {brl(i.custo_unit)}
+                          </td>
+                          <td
+                            className="px-2 py-1 text-right tabular-nums font-semibold"
+                            style={{ color: (i.div_valor || 0) < 0 ? '#b91c1c' : '#047857' }}
+                          >
+                            {brl(i.div_valor)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {filtrados.length > 500 && (
+                    <div className="text-[10px] text-gray-400 py-2 text-center">
+                      Mostrando 500 de {num(filtrados.length, 0)} itens — use a busca para refinar.
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div
+          className="px-4 py-2 border-t text-[10px] text-gray-500 flex items-center justify-between shrink-0"
+          style={{ borderColor: '#e5e7eb' }}
+        >
+          <span>
+            Fonte: Sankhya Casafruti · TGFCTE (sequências 1 e 2) · custo CFSA_GET_CUSTO_MEDIO_GER
+          </span>
+          <span>Cada empresa = uma loja · ADM's excluídas</span>
+        </div>
+      </div>
+    </div>
+  )
+}
