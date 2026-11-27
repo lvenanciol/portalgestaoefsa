@@ -928,7 +928,8 @@ function DetalheGrupo({
             <tfoot>
               <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
                 <td className="px-3 py-2 font-bold text-gray-700">
-                  TOTAL ({grupos.length} grupos)
+                  TOTAL ({(paiAberto ? subgrupos || [] : nivel1 || []).length}{' '}
+                  {paiAberto ? 'subgrupos' : 'grupos'})
                 </td>
                 <td className="px-2 py-2 text-right tabular-nums font-bold text-gray-900">
                   {tipo === 'faturamento'
