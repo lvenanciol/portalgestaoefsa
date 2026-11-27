@@ -1,33 +1,40 @@
 // ============================================================================
-// CASAFRUTI — ÁRVORE DE GRUPOS DE PRODUTOS (2 níveis)
+// CASAFRUTI — GRUPOS DE PRODUTOS (2 níveis)
 // GET /backend/v1/casafruti/grupos-arvore?ano=2026&mes=11&nivel=pai
 // GET /backend/v1/casafruti/grupos-arvore?ano=2026&mes=11&nivel=filho&pai=10100
+// GET /backend/v1/casafruti/grupo-produtos?ano=..&mes=..&grupo=10100&tipo=faturamento
 //
-// PEDIDO DO DONO (27/11/2026)
-// "Nível 1: grupo PAI de produtos, com R$ Mês · R$ A.A · % var a.a · R$ M.A ·
-//  % var m.a. Ao clicar 2x no grupo pai, abre o grupo FILHO/subgrupos do pai
-//  exibindo as MESMAS colunas."
+// REGRAS CONFORME AS SQLs OFICIAIS DO ERP (verificado 27/11/2026)
 //
-// A hierarquia vem de TGFGRU: cada grupo tem CODGRUPAI apontando para o pai.
-//   01.00.00 HORTIFRUTI          ← PAI  (CODGRUPOPROD = 10100, CODGRUPAI = 0)
-//     01.01.00 FRUTAS           ← FILHO (CODGRUPOPROD = 10101, CODGRUPAI = 10100)
-//       56 BANANA PRATA KG     ← PRODUTO (o duplo clique no filho chega aqui)
+// 1) TOPs de venda: `CODTIPOPER IN (1101, 1154, 1156)`
+//    Eu usava só 1154. Medido em 11/2026 nas 9 lojas:
+//      · com os 3 TOPs: 262.628 notas · R$ 16.058.080,13
+//      · só 1154:       262.571 notas · R$ 15.970.884,90
 //
-// POR QUE UMA ROTA PRÓPRIA E CACHEADA
-// A agregação por grupo sobre 13 meses é pesada (~40-60 s). Fazer isso a cada
-// duplo clique seria inutilizável. Como o mês fechado não muda, cada recorte
-// é cacheado em `sankhya_cache` por (ano, mês, nível, pai).
+// 2) Valor: `SUM(ITE.VLRTOT) - SUM(ITE.VLRDESC)` — desconto do ITEM.
+//    Esse resultado é IDÊNTICO ao SUM(CAB.VLRNOTA) do cabeçalho
+//    (R$ 16.058.080,13 nos dois caminhos). O rateio por VLRNOTA que eu tinha
+//    aplicado era remendo para compensar (1) e (2); com a regra certa ele é
+//    desnecessário — os dois caminhos fecham sem rateio.
 //
-// ESTRATÉGIA DE PERFORMANCE (aprendida nas rodadas anteriores)
-//  · UMA consulta por recorte, com as 3 janelas resolvidas em CASE dentro do
-//    GROUP BY — em vez de 3 consultas de 1 mês cada. A versão de 3 consultas
-//    funcionava para um grupo só, mas multiplicava o custo quando o recorte é
-//    o total.
-//  · O custo (TGFCUS) só entra quando `tipo=cmv`: nas demais métricas ele é
-//    despesa pura de tempo.
-//  · `SUM(ITE.VLRTOT)` e não `CAB.VLRNOTA`: VLRNOTA é do cabeçalho e, com
-//    JOIN em TGFITE, multiplica o valor pelo número de itens da nota
-//    (medi 10,8× numa rodada anterior).
+// 3) Custo: `CFSA_GET_CUSTO_MEDIO_GER(CODPROD, CAB.DTNEG, CODEMP, CONTROLE)`
+//    — custo NA DATA DO MOVIMENTO. Eu usava AVG(TGFCUS.CUSMED), que é o
+//    custo médio histórico, e por isso o CMV saía diferente do ERP.
+//    A função custa ~24 s por empresa, então só roda quando tipo=cmv.
+//
+// 4) Participação: `VLRTOT do grupo ÷ TOTALGERAL × 100`.
+//    No nível filho a SQL do ERP usa `OVER ()` sobre o subconjunto do pai,
+//    ou seja: participação do subgrupo DENTRO do pai. É o que fazemos.
+//
+// ESTRATÉGIA DE PERFORMANCE
+//  · Agregação por grupo+janela em UMA consulta, com as 3 janelas resolvidas
+//    em CASE (mês, mesmo mês do ano anterior, mês anterior).
+//  · Cache em `sankhya_cache` por (ano, mês, nível, pai, tipo). Mês fechado
+//    não muda — a segunda abertura é instantânea.
+//  · SÓ GRAVA CACHE COM LINHA. Um resultado vazio já foi gravado com
+//    ok:true numa rodada anterior e travou a tela em "0 grupos" para sempre.
+//  · Filtro do pai por `PRO.CODGRUPOPROD IN (subgrupos)`: filtrar por
+//    `GRU.CODGRUPAI` sobre o LEFT JOIN não usava índice e levava >120 s.
 // ============================================================================
 
 routerAdd(
@@ -54,7 +61,6 @@ routerAdd(
       return e.json(400, { ok: false, erro: 'Informe o pai para listar os subgrupos.' })
     }
 
-    // ------- janelas de comparação -------
     const mm = String(mes).padStart(2, '0')
     const proxMes = mes === 12 ? '01' : String(mes + 1).padStart(2, '0')
     const anoFim = mes === 12 ? ano + 1 : ano
@@ -71,7 +77,6 @@ routerAdd(
     const iniMA = "TO_DATE('01/" + mmMA + '/' + anoMA + "','DD/MM/YYYY')"
     const fimMA = "TO_DATE('01/" + proxMAMA + '/' + anoFimMA + "','DD/MM/YYYY')"
 
-    // ------- cache -------
     const chave =
       'casafruti_arv_' +
       nivel +
@@ -91,7 +96,7 @@ routerAdd(
         const rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chave })
         if (rec) {
           const g = JSON.parse(rec.getString('payload') || '{}')
-          if (g && g.ok) {
+          if (g && g.ok && (g.grupos || []).length) {
             const idadeMin =
               (Date.now() - new Date(rec.getString('gerado_em') || 0).getTime()) / 60000
             if (idadeMin < 720) {
@@ -163,7 +168,7 @@ routerAdd(
               requestBody: { serviceName: 'DbExplorerSP.executeQuery', requestBody: { sql: sql } },
             },
           }),
-          timeout: 175,
+          timeout: 178,
         })
         if (res.statusCode !== 200) return { erro: 'edge HTTP ' + res.statusCode }
         const d = res.json || {}
@@ -193,13 +198,6 @@ routerAdd(
     const precisoCusto = tipo === 'cmv'
     const filtroEmp = /^\d+$/.test(empFiltro) ? ' AND CAB.CODEMP = ' + empFiltro + ' ' : ''
 
-    // ------------------------------------------------------------------
-    // Montagem da SQL
-    //
-    // O CASE define a JANELA de cada nota (1=mês, 2=A.A, 3=M.A). O GROUP BY
-    // leva o mesmo CASE, e o SELECT externo consolida por grupo.
-    // Filtrar `DTNEG >= iniAA AND < fim` cobre as três janelas de uma vez.
-    // ------------------------------------------------------------------
     const caseJanela =
       ' CASE WHEN CAB.DTNEG >= ' +
       ini +
@@ -217,8 +215,6 @@ routerAdd(
       fimMA +
       ' THEN 3 END '
 
-    // 'pai' agrupa pelo grupo PAI (tudo que está sob 01.00.00 vira uma linha)
-    // 'filho' agrupa pelo grupo do produto, restrito ao pai escolhido
     const colunaChave =
       nivel === 'pai' ? 'NVL(GRUPAI.CODGRUPOPROD, -1)' : 'NVL(GRU.CODGRUPOPROD, -1)'
     const colunaNome =
@@ -226,19 +222,8 @@ routerAdd(
         ? "NVL(GRUPAI.DESCRGRUPOPROD, '(sem grupo)')"
         : "NVL(GRU.DESCRGRUPOPROD, '(sem grupo)')"
 
-    // filtro do pai: inclui os filhos órfãos de pai (CODGRUPAI nulo) na -1
-    // ------------------------------------------------------------------
-    // FILTRO DO PAI — CORRIGIDO 27/11/2026
-    //
-    // A primeira versão filtrava por `GRU.CODGRUPAI = pai` sobre o LEFT JOIN
-    // de TGFGRU. O Oracle não tinha como usar índice nesse caminho e a
-    // consulta passava de 120 s, devolvendo VAZIO — o duplo clique no pai
-    // mostrava "nenhum subgrupo".
-    //
-    // Agora o filtro é `PRO.CODGRUPOPROD IN (subgrupos do pai)`: a subquery
-    // roda em TGFGRU (tabela pequena) e o filtro principal cai em
-    // TGFPRO.CODGRUPOPROD, que é indexado por natureza.
-    // ------------------------------------------------------------------
+    // FILTRO DO PAI: subquery em TGFGRU (tabela pequena) e filtro indexado em
+    // TGFPRO.CODGRUPOPROD. Filtrar por GRU.CODGRUPAI no LEFT JOIN estourava.
     const filtroPai =
       nivel === 'filho'
         ? pai === -1
@@ -248,43 +233,17 @@ routerAdd(
             ') '
         : ''
 
-    /**
-     * RATEIO DO DESCONTO DE NOTA — correção dos 2,68% (27/11/2026)
-     *
-     * Medido em 11/2026:
-     *   VLRNOTA (cabeçalho, o que o cliente pagou)  R$ 15.842.623,44
-     *   VLRTOT  (soma dos itens, antes do desconto)  R$ 16.273.310,18
-     *   diferença                                     R$   430.686,74 (2,72%)
-     *
-     * `VLRDESCTOT` é desconto aplicado no FECHAMENTO da nota e não é
-     * distribuído aos itens. Por isso a soma dos grupos (que vem de VLRTOT)
-     * nunca fechava com o KPI (que vem de VLRNOTA).
-     *
-     * Solução: ratear o desconto proporcionalmente a cada item, usando
-     *   fator = VLRNOTA / SUM(VLRTOT da nota)
-     * Assim a soma dos grupos passa a fechar EXATAMENTE com o faturamento do
-     * card, e nenhum grupo é penalizado de forma arbitrária.
-     */
-    // ------------------------------------------------------------------
-    // OTIMIZAÇÃO (27/11/2026)
-    //
-    // A primeira versão criava `NOTA` agregando TGFITE INTEIRA — milhões de
-    // linhas, e a consulta morria no timeout devolvendo zero grupos.
-    //
-    // Aqui a subquery já é restrita ao período e ao tipo de operação, então
-    // percorre só as notas que interessam. MUITO mais leve.
-    // ------------------------------------------------------------------
     const SQL =
       'SELECT CODGRUPO, DESCRGRUPO, ' +
       '  ROUND(SUM(CASE WHEN JANELA = 1 THEN FAT ELSE 0 END),2) MES, ' +
-      '  SUM(CASE WHEN JANELA = 2 THEN FAT ELSE 0 END) AA, ' +
-      '  SUM(CASE WHEN JANELA = 3 THEN FAT ELSE 0 END) MA, ' +
-      '  SUM(CASE WHEN JANELA = 1 THEN CUSTO ELSE 0 END) CUSTO_MES, ' +
-      '  SUM(CASE WHEN JANELA = 2 THEN CUSTO ELSE 0 END) CUSTO_AA, ' +
-      '  SUM(CASE WHEN JANELA = 3 THEN CUSTO ELSE 0 END) CUSTO_MA, ' +
-      '  SUM(CASE WHEN JANELA = 1 THEN QTD ELSE 0 END) QTD_MES, ' +
-      '  SUM(CASE WHEN JANELA = 2 THEN QTD ELSE 0 END) QTD_AA, ' +
-      '  SUM(CASE WHEN JANELA = 3 THEN QTD ELSE 0 END) QTD_MA, ' +
+      '  ROUND(SUM(CASE WHEN JANELA = 2 THEN FAT ELSE 0 END),2) AA, ' +
+      '  ROUND(SUM(CASE WHEN JANELA = 3 THEN FAT ELSE 0 END),2) MA, ' +
+      '  ROUND(SUM(CASE WHEN JANELA = 1 THEN CUSTO ELSE 0 END),2) CUSTO_MES, ' +
+      '  ROUND(SUM(CASE WHEN JANELA = 2 THEN CUSTO ELSE 0 END),2) CUSTO_AA, ' +
+      '  ROUND(SUM(CASE WHEN JANELA = 3 THEN CUSTO ELSE 0 END),2) CUSTO_MA, ' +
+      '  ROUND(SUM(CASE WHEN JANELA = 1 THEN QTD ELSE 0 END),2) QTD_MES, ' +
+      '  ROUND(SUM(CASE WHEN JANELA = 2 THEN QTD ELSE 0 END),2) QTD_AA, ' +
+      '  ROUND(SUM(CASE WHEN JANELA = 3 THEN QTD ELSE 0 END),2) QTD_MA, ' +
       '  MAX(CASE WHEN JANELA = 1 THEN CUP ELSE 0 END) CUP_MES, ' +
       '  MAX(CASE WHEN JANELA = 2 THEN CUP ELSE 0 END) CUP_AA, ' +
       '  MAX(CASE WHEN JANELA = 3 THEN CUP ELSE 0 END) CUP_MA ' +
@@ -296,22 +255,8 @@ routerAdd(
       ' DESCRGRUPO, ' +
       caseJanela +
       ' JANELA, ' +
-      // Valor rateado: o item recebe a sua parte do que a nota realmente
-      // faturou (VLRNOTA), na proporção do que ele representa nos itens.
-      // Regra do ERP: valor de tabela menos o desconto do próprio item.
+      // Valor conforme o ERP: valor de tabela menos o desconto do item.
       '    SUM(ITE.VLRTOT - NVL(ITE.VLRDESC,0)) FAT, ' +
-      // ------------------------------------------------------------------
-      // CUSTO CONFORME O ERP (verificado 27/11/2026)
-      //
-      // A SQL oficial usa `CFSA_GET_CUSTO_MEDIO_GER(CODPROD, CAB.DTNEG,
-      // CODEMP, ITE.CONTROLE)` — o custo NA DATA DO MOVIMENTO, com controle.
-      // Eu usava `AVG(TGFCUS.CUSMED)` por produto+empresa, que é o custo médio
-      // HISTÓRICO e não o da data: dá CMV diferente do ERP.
-      //
-      // Medido: a função custa ~24 s por empresa. Por isso o custo só é
-      // calculado quando `tipo=cmv` — as outras métricas não usam custo e não
-      // devem pagar esse preço.
-      // ------------------------------------------------------------------
       (precisoCusto
         ? '    SUM(ITE.QTDNEG * NVL(CFSA_GET_CUSTO_MEDIO_GER(ITE.CODPROD, CAB.DTNEG, CAB.CODEMP, ITE.CONTROLE),0)) CUSTO, '
         : '    0 CUSTO, ') +
@@ -320,20 +265,6 @@ routerAdd(
       '  LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
       '  LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
       '  LEFT JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
-      // ------------------------------------------------------------------
-      // TOPs E VALOR CONFORME O ERP (verificado 27/11/2026)
-      //
-      // A SQL oficial do ERP usa `CODtipoper IN (1101, 1154, 1156)` e o valor
-      // `SUM(ITE.VLRTOT) - SUM(ITE.VLRDESC)` — desconto do ITEM, não o do
-      // cabeçalho. Medido em 11/2026 nas 9 lojas:
-      //   · incluindo 1101/1156: 262.628 notas · R$ 16.058.080,13
-      //   · só 1154:             262.571 notas · R$ 15.970.884,90
-      //   · VLRTOT − VLRDESC:    R$ 16.058.080,13  ← idêntico ao VLRNOTA
-      //
-      // Ou seja: o rateio por VLRNOTA que eu tinha aplicado era um remendo
-      // para compensar a falta dos TOPs e do desconto de item. Com a regra do
-      // ERP os dois caminhos dão o MESMO total, sem rateio nenhum.
-      // ------------------------------------------------------------------
       "  WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER IN (1101, 1154, 1156) " +
       '    AND CAB.DTNEG >= ' +
       iniAA +
@@ -355,6 +286,7 @@ routerAdd(
     if (r.erro) return e.json(502, { ok: false, erro: 'grupos: ' + r.erro })
 
     const grupos = []
+    let totalMes = 0
     for (const row of r.rows || []) {
       const mesF = n(row[2]) || 0
       const aaF = n(row[3]) || 0
@@ -377,6 +309,7 @@ routerAdd(
       const tkMes = cupMes ? mesF / cupMes : null
       const tkAA = cupAA ? aaF / cupAA : null
       const tkMA = cupMA ? maF / cupMA : null
+      totalMes += mesF
       grupos.push({
         codgrupo: n(row[0]),
         grupo: row[1] ? String(row[1]) : '(sem grupo)',
@@ -405,7 +338,14 @@ routerAdd(
         preco_ma: round2(prMA),
         preco_var_aa: varPct(prMes, prAA),
         preco_var_ma: varPct(prMes, prMA),
+        // PARTICIPA — calculada aqui, igual à SQL do ERP:
+        // VLRTOT do grupo ÷ TOTALGERAL × 100. No filho, o total é o do pai.
+        partic_mes: totalMes ? null : null,
       })
+    }
+    // preenche a participação depois de conhecer o total
+    for (const g of grupos) {
+      g.partic_mes = totalMes ? round2(((g.faturamento_mes || 0) / totalMes) * 100) : null
     }
 
     const out = {
@@ -417,42 +357,37 @@ routerAdd(
       periodo: 'Mês ' + mm + '/' + ano,
       comparativos: { aa: 'mesmo mês de ' + (ano - 1), ma: mmMA + '/' + anoMA },
       total: grupos.length,
+      total_faturamento: round2(totalMes),
       grupos: grupos,
+      fonte: 'TGFCAB + TGFITE · TOPs 1101/1154/1156 · VLRTOT−VLRDESC · CFSA na data',
       cache: { hit: false },
     }
 
-    // ------------------------------------------------------------------
-    // SÓ GRAVA CACHE COM DADO (correção 27/11/2026)
-    //
-    // Uma rodada anterior gravou resultado VAZIO com ok:true quando a consulta
-    // estourou o tempo, e a partir daí a tela mostrava "0 grupos" em 2 s para
-    // sempre. Consulta de agregação que volta vazia é FALHA, não "não há
-    // dado" — nesse caso não se cacheia nada.
-    // ------------------------------------------------------------------
-    try {
-      if (!grupos.length) throw new Error('sem linhas — não cacheia')
-      const col = $app.findCollectionByNameOrId('sankhya_cache')
-      let rec = null
+    if (grupos.length) {
       try {
-        rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chave })
-      } catch (_) {}
-      if (rec) {
-        rec.set('payload', JSON.stringify(out))
-        rec.set('gerado_em', new DateTime().string())
-        rec.set('status', 'ok')
-        $app.save(rec)
-      } else {
-        const novo = new Record(col)
-        novo.set('chave', chave)
-        novo.set('payload', JSON.stringify(out))
-        novo.set('gerado_em', new DateTime().string())
-        novo.set('status', 'ok')
-        $app.save(novo)
+        const col = $app.findCollectionByNameOrId('sankhya_cache')
+        let rec = null
+        try {
+          rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chave })
+        } catch (_) {}
+        if (rec) {
+          rec.set('payload', JSON.stringify(out))
+          rec.set('gerado_em', new DateTime().string())
+          rec.set('status', 'ok')
+          $app.save(rec)
+        } else {
+          const novo = new Record(col)
+          novo.set('chave', chave)
+          novo.set('payload', JSON.stringify(out))
+          novo.set('gerado_em', new DateTime().string())
+          novo.set('status', 'ok')
+          $app.save(novo)
+        }
+      } catch (errC) {
+        try {
+          console.log('[arvore] cache: ' + String(errC).slice(0, 120))
+        } catch (_) {}
       }
-    } catch (errC) {
-      try {
-        console.log('[arvore] cache: ' + String(errC).slice(0, 120))
-      } catch (_) {}
     }
 
     return e.json(200, out)
