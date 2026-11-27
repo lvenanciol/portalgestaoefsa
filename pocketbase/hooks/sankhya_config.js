@@ -79,8 +79,22 @@ routerAdd(
       if (v.length <= keep) return '••••••'
       return v.slice(0, keep) + '••••••••' + v.slice(-4)
     }
+    // ------------------------------------------------------------------
+    // BUG CORRIGIDO 27/11/2026 — O TESTE ERA `startsWith('••••')`.
+    //
+    // O `mask()` devolve os PRIMEIROS caracteres reais e só depois os
+    // pontinhos: "4cc18a••••••••708f". Como esse valor NÃO começa com
+    // "••••", o teste antigo dizia "é credencial real" e:
+    //   • o GET marcava `has_client_id: true` (parecia salvo) — ok, é salvo;
+    //   • mas o POST, ao salvar qualquer coisa, gravava a MÁSCARA por cima
+    //     da credencial verdadeira. Depois disso a máscara virava o valor
+    //     real e a autenticação nunca mais funcionou.
+    // Sintoma que o dono viu: "Client ID e Client Secret preenchidos
+    // novamente. app não está persistindo estes dados?".
+    // Correção: máscara é qualquer valor que CONTENHA "•", não só prefixo.
+    // ------------------------------------------------------------------
     const tem = function (v) {
-      return !!v && !String(v).startsWith('••••')
+      return !!v && String(v).indexOf('•') === -1
     }
 
     // conector PRONTO = credencial salva + edge configurada para esta empresa
@@ -230,9 +244,14 @@ routerAdd(
         erro: 'Não foi possível ler a configuração atual desta empresa. O salvamento foi ABORTADO para não apagar credenciais já gravadas. Tente novamente em alguns segundos.',
       })
     }
+    // BUG CORRIGIDO 27/11/2026 — mesma causa do `tem`: a máscara devolvida
+    // pelo GET é "4cc18a••••••••708f", que NÃO começa com "••••". Com o
+    // teste antigo, salvar a tela gravava a mídia mascarada por cima da
+    // credencial real e a conexão morria. Agora qualquer "•" indica máscara.
     const manter = function (novo, antigo) {
       const v = String(novo || '').trim()
-      return v && !v.startsWith('••••') ? v : antigo || ''
+      const ehMascara = v.indexOf('•') >= 0
+      return v && !ehMascara ? v : antigo || ''
     }
     const config = {
       base_url: String(body.base_url || 'https://api.sankhya.com.br').trim(),

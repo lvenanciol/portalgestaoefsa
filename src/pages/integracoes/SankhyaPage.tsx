@@ -147,14 +147,30 @@ function AbaEmpresa({ empresaId }: { empresaId: 'extrafruti' | 'casafruti' }) {
     void carregar()
   }, [carregar])
 
+  // ==========================================================================
+  // SALVAR SEM REENVIAR MÁSCARA (26/11/2026)
+  //
+  // O GET devolve o segredo mascarado ("4cc18a••••••••708f") só para o usuário
+  // reconhecer que existe. Se a tela manda esse texto de volta no POST, o
+  // backend grava a máscara como se fosse a credencial — e a conexão morre.
+  // Aqui, todo campo que ainda contém "•" é OMITIDO do corpo: assim o backend
+  // preserva o valor real que já está no banco.
+  // ==========================================================================
   const salvar = async () => {
     setSalvando(true)
     setMsg('')
     setErro('')
     try {
+      const enviar: Record<string, string> = {}
+      for (const k of Object.keys(creds) as (keyof Creds)[]) {
+        const val = String(creds[k] || '')
+        if (val.indexOf('•') >= 0) continue // máscara: não reenviar
+        enviar[k] = val
+      }
+      enviar.empresa = empresaId
       await pb.send('/backend/v1/integracoes/sankhya/config?empresa=' + empresaId, {
         method: 'POST',
-        body: JSON.stringify({ ...creds, empresa: empresaId }),
+        body: JSON.stringify(enviar),
       })
       setMsg('Credenciais salvas com sucesso nesta empresa.')
       await carregar()
