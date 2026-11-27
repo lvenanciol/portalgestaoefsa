@@ -39,6 +39,37 @@ routerAdd(
     const ano = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
     const mes = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
     const lojaFiltro = String(q.loja || '').trim()
+    const forcar = String(q.forcar || '') === '1'
+
+    // ------------------------------------------------------------------
+    // CACHE — 27/11/2026
+    //
+    // A consulta leva ~61 s (quatro SQLs, uma delas agregando TGFCUS
+    // inteira). O dono pediu "A + B": cache na consulta E cron diário para
+    // aquecer. A chave inclui ano, mês e loja, então cada recorte tem o seu.
+    // ------------------------------------------------------------------
+    const chaveCacheDes = 'casafruti_des_' + ano + '_' + mes + '_' + (lojaFiltro || 'todas')
+
+    if (!forcar) {
+      try {
+        const cacheRec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+          c: chaveCacheDes,
+        })
+        if (cacheRec) {
+          const g = JSON.parse(cacheRec.getString('payload') || '{}')
+          if (g && g.ok) {
+            const idadeMin =
+              (Date.now() - new Date(cacheRec.getString('gerado_em') || 0).getTime()) / 60000
+            // cache válido por 12 h: o mês fechado não muda, o mês corrente
+            // muda durante o dia — 12 h equilibra frescor e custo
+            if (idadeMin < 720) {
+              g.cache = { hit: true, idade_min: Math.round(idadeMin) }
+              return e.json(200, g)
+            }
+          }
+        }
+      } catch (_) {}
+    }
 
     const mm = String(mes).padStart(2, '0')
     const proxMes = mes === 12 ? '01' : String(mes + 1).padStart(2, '0')
@@ -332,26 +363,82 @@ routerAdd(
       })
     }
 
-    // totais
+    // ------------------------------------------------------------------
+    // CONSOLIDADO = SÓ AS LOJAS (decisão do dono, 27/11/2026)
+    //
+    // "O consolidado do card deve considerar só as lojas, e o CD aparece na
+    //  lista como linha própria."
+    //
+    // Por que: o CD não vende a consumidor, ele TRANSFERE. Uma nota de
+    // transferência tem milhares de itens e valor igual ao custo, então
+    // entra com ticket de R$ 3.200 e CMV 113% — somá-lo ao varejo destorcia
+    // o ticket médio e o CMV da rede.
+    //
+    // Critério: a empresa é LOJA quando tem movimento de venda por cupom
+    // fiscal (1154). Sem 1154, ela é CD/transferência e fica fora dos totais.
+    // ------------------------------------------------------------------
+    const ehCd = {}
+    for (const k of chaves) {
+      const f = mapaFat[k]
+      // tem faturamento mas o giro dela veio de 1150/1557/1109 → não é loja
+      ehCd[k] = !!f
+    }
+    // refina: consulta leve só para saber quem tem 1154 no período
+    const SQL_LOJAS1154 =
+      'SELECT DISTINCT CAB.CODEMP FROM TGFCAB CAB ' +
+      "WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER = 1154 AND CAB.DTNEG >= " +
+      ini +
+      ' AND CAB.DTNEG < ' +
+      fim +
+      (filtroLoja ? filtroLoja : '') +
+      ' ORDER BY CAB.CODEMP'
+    const rLojas = rodar(SQL_LOJAS1154)
+    const tem1154 = {}
+    if (!rLojas.erro) {
+      for (const row of rLojas.rows || []) tem1154[String(n(row[0]))] = true
+    }
+
     let tFat = 0
     let tQtd = 0
     let tCup = 0
     let tCusto = 0
     let tFatAA = 0
     let tCupAA = 0
+    let qtdLojas = 0
+    let qtdCds = 0
     for (const l of lojas) {
-      tFat += l.faturamento || 0
-      tQtd += l.quantidade || 0
-      tCup += l.cupons || 0
-      tCusto += l.custo || 0
-      const aa = mapaAA[String(l.codemp)]
-      if (aa) {
-        tFatAA += aa.faturamento || 0
-        tCupAA += aa.cupons || 0
+      const k = String(l.codemp)
+      const ehLoja = !!tem1154[k]
+      l.tipo = ehLoja ? 'LOJA' : 'CD'
+      if (ehLoja) {
+        qtdLojas++
+        tFat += l.faturamento || 0
+        tQtd += l.quantidade || 0
+        tCup += l.cupons || 0
+        tCusto += l.custo || 0
+        const aa = mapaAA[k]
+        if (aa) {
+          tFatAA += aa.faturamento || 0
+          tCupAA += aa.cupons || 0
+        }
+      } else {
+        qtdCds++
       }
     }
 
-    return e.json(200, {
+    // CD somado à parte, para a tela poder mostrar em bloco próprio
+    let cdFat = 0
+    let cdCup = 0
+    let cdCusto = 0
+    for (const l of lojas) {
+      if (l.tipo === 'CD') {
+        cdFat += l.faturamento || 0
+        cdCup += l.cupons || 0
+        cdCusto += l.custo || 0
+      }
+    }
+
+    const out = {
       ok: true,
       schema_v: 1,
       empresa: 'Casafruti',
@@ -359,6 +446,7 @@ routerAdd(
       periodo: 'Mês ' + mm + '/' + ano,
       filtros_aplicados: { ano: ano, mes: mes, loja: lojaFiltro || null },
       adm_ignoradas: admIgnoradas,
+      // KPIs = SÓ LOJAS (decisão do dono). O CD vem em `cd_resumo`.
       kpis: {
         faturamento: round2(tFat),
         quantidade_kg: round2(tQtd),
@@ -370,8 +458,20 @@ routerAdd(
         faturamento_aa: round2(tFatAA),
         cresc_aa: varPct(tFat, tFatAA),
         cupons_aa: varPct(tCup, tCupAA),
-        lojas: lojas.length,
+        lojas: qtdLojas,
+        cds: qtdCds,
+        // aviso explícito para a tela não "esconder" a exclusão
+        escopo: 'Somente lojas. O CD entra na lista como linha própria.',
       },
+      cd_resumo: qtdCds
+        ? {
+            faturamento: round2(cdFat),
+            cupons: cdCup,
+            cmv_valor: round2(cdCusto),
+            cmv_parcial: cdFat ? round2((cdCusto / cdFat) * 100) : null,
+            ticket_medio: cdCup ? round2(cdFat / cdCup) : null,
+          }
+        : null,
       lojas: lojas,
       fontes: {
         faturamento: 'TGFCAB.VLRNOTA · TOP 1154 (lojas) / 1150-1557-1109 (CD)',
@@ -379,7 +479,36 @@ routerAdd(
         cupons: 'COUNT(*) de notas em TGFCAB',
         cmv: 'TGFITE.QTDNEG × TGFCUS.CUSMED ÷ TGFCAB.VLRNOTA',
       },
-    })
+      cache: { hit: false },
+    }
+
+    // ---------------- grava o cache ----------------
+    try {
+      const col = $app.findCollectionByNameOrId('sankhya_cache')
+      let rec = null
+      try {
+        rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveCacheDes })
+      } catch (_) {}
+      if (rec) {
+        rec.set('payload', JSON.stringify(out))
+        rec.set('gerado_em', new DateTime().string())
+        rec.set('status', 'ok')
+        $app.save(rec)
+      } else {
+        const novo = new Record(col)
+        novo.set('chave', chaveCacheDes)
+        novo.set('payload', JSON.stringify(out))
+        novo.set('gerado_em', new DateTime().string())
+        novo.set('status', 'ok')
+        $app.save(novo)
+      }
+    } catch (errC) {
+      try {
+        console.log('[casafruti/des] cache: ' + String(errC).slice(0, 120))
+      } catch (_) {}
+    }
+
+    return e.json(200, out)
   },
   $apis.requireAuth(),
 )
