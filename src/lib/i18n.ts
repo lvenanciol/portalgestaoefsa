@@ -30,7 +30,13 @@ const PT: Dict = {
   // navegação/módulos
   dashboard: 'Dashboard Executivo',
   financeiro: 'Financeiro & Contábil',
-  desempenho: 'Desempenho por Unidade',
+  // 28/11/2026 — ALINHADO À ÁRVORE DE MENUS.
+  // Era 'Desempenho por Unidade', nome que o dono não usa mais. A rota
+  // /desempenho é a tela da Extrafruti na árvore, com o título
+  // "Extrafruti Gestão". Enquanto este dicionário dizia outra coisa, ele
+  // sobrescrevia o nome vindo do banco no sidebar.
+  desempenho: 'Extrafruti Gestão',
+  'gestao-casafruti': 'Casafruti Gestão',
   indicadores: 'Indicadores',
   documentos: 'Documentos',
   tarefas: 'Tarefas',

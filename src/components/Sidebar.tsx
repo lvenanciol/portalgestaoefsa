@@ -732,7 +732,25 @@ export function SidebarContent({ onItemClick }: { onItemClick?: () => void }) {
                       item.rota === '/'
                         ? location.pathname === '/'
                         : location.pathname.startsWith(item.rota)
-                    // i18n: rótulo do dicionário pela rota (fallback = label do banco/estático)
+                    // ==================================================
+                    // ORDEM DE PRECEDÊNCIA DO RÓTULO (corrigido 28/11/2026)
+                    //
+                    // O dono: "Sidebar deve exibir exatamente os nomes de
+                    // telas e seções da árvore de menus."
+                    //
+                    // ANTES: o dicionário i18n vinha SEMPRE na frente do
+                    // nome do banco. Por isso "Extrafruti Gestão" (árvore)
+                    // aparecia como "Desempenho por Unidade" (dicionário) —
+                    // trocar o nome na Árvore de Menus não mudava nada.
+                    //
+                    // AGORA: quando o item veio da ÁRVORE, o título dela é a
+                    // verdade e o dicionário serve só de fallback. O
+                    // dicionário continua valendo para os itens estáticos e
+                    // para a troca de idioma de telas sem árvore.
+                    // ==================================================
+                    const vemDaArvore = (menusDb || []).some(
+                      (m: any) => m.rota === item.rota && m.titulo === item.label,
+                    )
                     const CHAVES_I18N: Record<string, string> = {
                       '/': 'dashboard',
                       '/financeiro': 'financeiro',
@@ -752,7 +770,9 @@ export function SidebarContent({ onItemClick }: { onItemClick?: () => void }) {
                       '/configuracoes': 'configuracoes',
                     }
                     const chave = CHAVES_I18N[item.rota]
-                    const rotulo = chave ? traduzir(idiomaSalvo(), chave) : item.label
+                    // árvore manda: só traduz quando o item NÃO veio dela
+                    const rotulo =
+                      !vemDaArvore && chave ? traduzir(idiomaSalvo(), chave) : item.label
 
                     return (
                       <button
