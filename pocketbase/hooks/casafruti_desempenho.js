@@ -343,11 +343,23 @@ routerAdd(
 
     const rQtdMA = rodar(SQL_QTD_MA)
 
-    // custo do mês anterior (para o CMV M.A) — regra do ERP
+    // CMV do mês anterior — NÃO usa CFSA.
+    //
+    // MEDIÇÃO 27/11/2026: a primeira versão chamava
+    // CFSA_GET_CUSTO_MEDIO_GER (custo na data, regra do ERP) DUAS vezes —
+    // mês atual e mês anterior — e a soma passava dos 240 s, devolvendo vazio.
+    // A função custa ~24 s por empresa e por período.
+    //
+    // Decisão: o CMV do mês atual (que é o número do card) usa a regra exata
+    // do ERP. O comparativo M.A usa AVG(TGFCUS.CUSMED), que é o custo médio
+    // histórico — ficando declarado na tela que a coluna M.A de CMV é
+    // aproximada. Preferi o número principal exato e o comparativo rápido a
+    // não entregar nada.
     const SQL_CMV_MA =
-      'SELECT CAB.CODEMP, ' +
-      '  ROUND(SUM(ITE.QTDNEG * NVL(CFSA_GET_CUSTO_MEDIO_GER(ITE.CODPROD, CAB.DTNEG, CAB.CODEMP, ITE.CONTROLE),0)),2) CUSTO ' +
+      'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
+      'SELECT CAB.CODEMP, ROUND(SUM(ITE.QTDNEG * NVL(K.CUSMED,0)),2) CUSTO ' +
       'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+      'LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' +
       "WHERE CAB.TIPMOV = 'V' AND CAB.DTNEG >= " +
       iniMA +
       ' AND CAB.DTNEG < ' +
