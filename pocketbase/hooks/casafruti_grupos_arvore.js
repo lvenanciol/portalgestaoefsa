@@ -278,10 +278,25 @@ routerAdd(
       fim +
       filtroEmp +
       '  ) GROUP BY I.NUNOTA ' +
-      '), ' +
+      ')' +
+      // ==================================================================
+      // BUG CORRIGIDO 28/11/2026 — ORA-00903 "nome de tabela inválido"
+      //
+      // A montagem era: `'), ' + (precisoCusto ? 'K AS (...) , ' : '') + 'SELECT ...'`
+      //
+      // Quando `precisoCusto` é FALSE — isto é, em faturamento, cupons, ticket
+      // e preço: 4 dos 5 cards — a concatenação produzia
+      //
+      //     WITH NOTA AS ( ... ), SELECT CODGRUPO, ...
+      //                          ↑ vírgula órfã antes do SELECT
+      //
+      // e o Oracle respondia ORA-00903. Só o card CMV (precisoCusto = true)
+      // tinha uma cláusula entre a vírgula e o SELECT, então só ele fechava a
+      // sintaxe. Agora a vírgula é condicional à existência do próximo bloco.
+      // ==================================================================
       (precisoCusto
-        ? 'K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ), '
-        : '') +
+        ? ', K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) '
+        : ' ') +
       'SELECT CODGRUPO, DESCRGRUPO, ' +
       '  SUM(CASE WHEN JANELA = 1 THEN FAT ELSE 0 END) MES, ' +
       '  SUM(CASE WHEN JANELA = 2 THEN FAT ELSE 0 END) AA, ' +
