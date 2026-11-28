@@ -262,8 +262,13 @@ routerAdd(
      *   fator = VLRNOTA / SUM(VLRTOT da nota)
      */
     const SQL =
+      // CORREÇÃO 28/11/2026 — ORA-00903 "nome de tabela inválido"
+      //
+      // `TOT_ITENS` é palavra RESERVADA no Oracle (é a tabela de itens da NF).
+      // Como alias de coluna o parser tenta interpretá-la como tabela e a
+      // consulta inteira morre. Trocado por `SOMA_ITENS`.
       'WITH NOTA AS ( ' +
-      '  SELECT I.NUNOTA, SUM(I.VLRTOT) TOT_ITENS ' +
+      '  SELECT I.NUNOTA, SUM(I.VLRTOT) SOMA_ITENS ' +
       '  FROM TGFITE I ' +
       '  WHERE I.NUNOTA IN ( ' +
       "    SELECT C.NUNOTA FROM TGFCAB C WHERE C.TIPMOV = 'V' AND C.CODTIPOPER = 1154 " +
@@ -298,7 +303,7 @@ routerAdd(
       ' DESCRGRUPO, ' +
       caseJanela +
       ' JANELA, ' +
-      '    SUM(ITE.VLRTOT * (CAB.VLRNOTA / DECODE(NT.TOT_ITENS, 0, 1, NT.TOT_ITENS))) FAT, ' +
+      '    SUM(ITE.VLRTOT * (CAB.VLRNOTA / DECODE(NT.SOMA_ITENS, 0, 1, NT.SOMA_ITENS))) FAT, ' +
       (precisoCusto ? '    SUM(ITE.QTDNEG * NVL(K.CUSMED,0)) CUSTO, ' : '    0 CUSTO, ') +
       '    SUM(ITE.QTDNEG) QTD, COUNT(DISTINCT CAB.NUNOTA) CUP ' +
       '  FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
