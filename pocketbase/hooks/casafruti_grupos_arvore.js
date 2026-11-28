@@ -41,9 +41,19 @@
 //    (medi 10,8× numa rodada anterior).
 // ============================================================================
 
+/**
+ * ROTA MOVIDA 28/11/2026 — este hook e o `casafruti_arvore_v2` registravam
+ * `/backend/v1/casafruti/grupos-arvore` ao mesmo tempo. Enquanto ninguém
+ * mexia, o PocketBase aceitava; ao editar, o build passou a recusar com
+ * "Route conflict ... would crash the backend on boot".
+ *
+ * Quem responde em `/grupos-arvore` é o `casafruti_arvore_v2` (é o que está
+ * no ar e o que o front consome). Este arquivo fica com um caminho próprio,
+ * `-legacy`, para não perder o histórico do cálculo e não colidir.
+ */
 routerAdd(
   'GET',
-  '/backend/v1/casafruti/grupos-arvore',
+  '/backend/v1/casafruti/grupos-arvore-legacy',
   (e) => {
     const auth = e.auth
     if (!auth) return e.unauthorizedError('Autenticação obrigatória.')
