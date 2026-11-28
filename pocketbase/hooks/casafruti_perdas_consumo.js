@@ -71,7 +71,10 @@ routerAdd(
     // Regra que fica: mudou o FORMATO do payload → sobe a chave na MESMA
     // entrega. Já foi causa de defeito silencioso duas vezes neste projeto.
     const chaveCachePC =
-      'casafruti_pc3_' +
+      // pc4 (28/11/2026): o cache pc3 guardava a resposta COM os 5.000 itens
+      // (1 MB), que derrubava a conexão. Subir a chave descarta só o formato
+      // antigo — os produtos agora vêm sob demanda por subgrupo.
+      'casafruti_pc4_' +
       ano +
       '_' +
       mes +
