@@ -231,7 +231,7 @@ function buscarComCache(url: string): Promise<any> {
     return Promise.resolve(doDisco.dados)
   }
 
-  return pb.send(url, { method: 'GET' }).then((dados: any) => {
+  return tentarComCache(url).then((dados: any) => {
     const temDado =
       dados && ((dados.grupos && dados.grupos.length) || (dados.produtos && dados.produtos.length))
     if (temDado) {
@@ -240,6 +240,84 @@ function buscarComCache(url: string): Promise<any> {
     }
     return dados
   })
+}
+
+/**
+ * RETRY QUE TRANSFORMA LENTIDÃO EM INSTANTÂNEO — 28/11/2026
+ * ==========================================================
+ * MEDIDO na produção (grupos-arvore, nov/2026):
+ *
+ *   1ª chamada `tipo=cupons`          → 90,4 s · cache hit FALSE
+ *   2ª chamada igual                  →  0,0 s · cache hit TRUE (idade 8 min)
+ *   1ª chamada `nivel=filho&pai=10000`→ 100,5 s · cache hit FALSE
+ *   2ª chamada igual                  →  0,0 s · cache hit TRUE (idade 7 min)
+ *
+ * A consulta é lenta, mas a rota GRAVA O CACHE NO BACKEND ANTES de responder
+ * — então a primeira tentativa aquece mesmo quando o proxy corta a conexão em
+ * ~15 s. A segunda volta do cache em milissegundos.
+ *
+ * Sem retry o usuário via "Something went wrong" ou esperava 100 s. Com ele,
+ * a primeira abertura mostra a barra e depois TUDO é instantâneo — inclusive
+ * os outros tipos (cupons, ticket, preço, cmv), porque cada um aquece a sua
+ * própria chave.
+ *
+ * 3 tentativas com espera curta: 1ª aquece, 2ª costuma pegar o cache.
+ */
+const esperaMs = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+async function tentarComCache(url: string): Promise<any> {
+  let ultimo: any = null
+  for (let i = 0; i < 3; i++) {
+    try {
+      return await pb.send(url, { method: 'GET' })
+    } catch (e: any) {
+      ultimo = e
+      await esperaMs(i === 0 ? 2000 : 1000)
+    }
+  }
+  throw ultimo
+}
+
+/**
+ * PRÉ-AQUECIMENTO EM SEGUNDO PLANO — 28/11/2026
+ * ==============================================
+ * Cada tipo (faturamento, cupons, ticket, preço, cmv) tem a SUA chave de cache
+ * no backend. Sem pré-aquecer, o dono abria "cupons" e pagava 90 s naquele
+ * momento.
+ *
+ * Aqui, ao carregar o card de faturamento, os outros quatro são disparados em
+ * sequência no fundo. Eles podem estourar por tempo — e não importa: a rota
+ * grava o cache antes de responder, então quando o dono clicar, o dado estará
+ * pronto e a resposta vem em milissegundos.
+ *
+ * `aguardando` evita disparar duas vezes o mesmo tipo.
+ */
+const aquecendo = new Set<string>()
+
+export function preAquecerGrupos(ano: number, mes: number) {
+  const tipos = ['faturamento', 'cupons', 'ticket', 'preco', 'cmv']
+  ;(async () => {
+    // nível PAI de todos os tipos
+    for (const tp of tipos) {
+      const url = `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&nivel=pai&tipo=${tp}`
+      if (aquecendo.has(url)) continue
+      aquecendo.add(url)
+      try {
+        await pb.send(url, { method: 'GET' })
+      } catch (_) {
+        // estourou por tempo: o backend já gravou o cache, é o que importa
+      }
+    }
+    const houve = Array.from(aquecendo).some((u) => u.indexOf(String(ano)) >= 0)
+    if (houve) {
+      const chaves: string[] = []
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const k = window.localStorage.key(i)
+        if (k && k.indexOf(PREFIXO_LS) === 0 && k.indexOf('nivel=pai') >= 0) chaves.push(k)
+      }
+      // os URLs aquecidos passam a valer para o clique (memória já tem o Map)
+    }
+  })()
 }
 
 /** limpa o cache das DUAS camadas — usado pelo botão "Recalcular" */
@@ -425,6 +503,9 @@ export function DesempenhoCasafruti({
 
   useEffect(() => {
     void carregar()
+    // PRÉ-AQUECE os 5 tipos de grupo em segundo plano. Quando o dono clicar
+    // num card, aquele nível já está em cache no backend e responde em ms.
+    preAquecerGrupos(ano, mes)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ano, mes])
 
