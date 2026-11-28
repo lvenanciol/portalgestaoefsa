@@ -417,7 +417,12 @@ function DetalheInventario({
                 <span className="text-gray-300">|</span>
                 <span className="tabular-nums">
                   {sel
-                    ? `${num((itens || []).filter((i) => (i.divergencia || 0) !== 0).length, 0)} com divergência`
+                    ? `${num(
+                        (itens || []).filter(
+                          (i) => (i.div_qtd || 0) !== 0 || (i.div_valor || 0) !== 0,
+                        ).length,
+                        0,
+                      )} com divergência`
                     : `${num(consolidado?.total_divergencias, 0)} com divergência`}
                 </span>
               </span>
