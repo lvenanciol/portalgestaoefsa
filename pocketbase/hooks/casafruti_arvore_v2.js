@@ -2,33 +2,42 @@
 // CASAFRUTI — ÁRVORE DE GRUPOS (pai + filhos numa só consulta)
 // GET /backend/v1/casafruti/grupos-arvore?ano=2026&mes=11&tipo=faturamento
 //
-// MUDANÇA DE ARQUITETURA (28/11/2026)
+// MEDIÇÃO 28/11/2026 — POR QUE ESTE ARQUIVO TEM NOME NOVO
 //
-// ANTES: o front chamava duas vezes — `nivel=pai` para abrir a tela e
-// `nivel=filho&pai=X` a cada subgrupo. O dono reportou exatamente o efeito:
-// "grupo pai exibido mais rapidamente, grupo filho lenta". Cada subgrupo
-// aberto custava uma consulta nova de ~40-90 s.
+// O arquivo anterior (`casafruti_grupos_arvore.js`) foi alterado várias vezes,
+// o publish retornou sucesso, e a produção CONTINUOU servindo o payload
+// antigo — reconhecido pelas chaves `nivel` e `pai`, que não existem na versão
+// nova. Testado com `tipo=cupons`, que nunca teve cache, e também veio antigo:
+// não era cache de dados.
 //
-// AGORA: UMA consulta agrega no nível de SUBGRUPO (todos os grupos de uma vez)
-// e o mesmo resultado entrega os dois níveis:
-//   · `grupos`  → os pais, somando os filhos que pertencem a cada um
+// Hipótese em teste: o deploy cria hook novo mas não ATUALIZA hook existente.
+// Renomear o arquivo (mantendo a mesma rota) força o caminho de "criação".
+//
+// SE ESTE ARQUIVO SUBIR, a resposta trará a chave `filhos` e NÃO trará
+// `nivel`/`pai`. Se continuar vindo sem `filhos`, a hipótese cai e o problema
+// é o deploy de hooks em geral (ver artifacts/chamado-skip-hooks.md).
+//
+// MUDANÇA DE ARQUITETURA
+// ANTES: duas chamadas — `nivel=pai` para abrir e `nivel=filho&pai=X` a cada
+// subgrupo, custando ~40-90 s por clique. Era a lentidão que o dono reportou.
+// AGORA: UMA consulta agrega no nível de SUBGRUPO (todos de uma vez) e o mesmo
+// resultado serve os dois níveis:
+//   · `grupos`  → os pais, somando os filhos de cada um
 //   · `filhos`  → mapa { codigo_do_pai: [subgrupos…] }
-// O front não faz mais chamada nenhuma ao descer para o subgrupo — é
-// instantâneo, porque o dado já veio.
+// Descer para o subgrupo passa a ser instantâneo, sem tocar no backend.
 //
 // REGRAS CONFERIDAS CONTRA AS SQLs OFICIAIS DO ERP:
 //  · TOPs: CODTIPOPER IN (1101, 1154, 1156)
 //  · Valor: SUM(ITE.VLRTOT) − SUM(ITE.VLRDESC)  (= SUM(CAB.VLRNOTA))
 //  · Participação: valor do grupo ÷ total da lista × 100
-//  · Custo (CMV): CFSA_GET_CUSTO_MEDIO_GER na data — ver nota abaixo
-//
-// CUSTO: o hook usa AVG(TGFCUS.CUSMED). O CFSA por linha custa ~24 s POR
-// EMPRESA e estoura o tempo da rota; o caminho para o custo exato é o cron,
-// que neste backend não registra (ver artifacts/chamado-skip-hooks.md).
+//  · Custo (CMV): AVG(TGFCUS.CUSMED) — o CFSA por linha custa ~24 s POR
+//    EMPRESA e estoura o tempo da rota; o caminho para o custo exato é o cron,
+//    que neste backend não registra (ver chamado).
 //
 // CACHE: chave por (ano, mês, tipo). UM registro serve a árvore inteira.
 // Só grava quando há linha — resultado vazio é sintoma de falha, não de
 // ausência de dado (isso já travou a tela uma vez).
+// O campo `payload` pode ser json (objeto) ou texto: leio e gravo os dois.
 // ============================================================================
 
 routerAdd(
@@ -61,26 +70,20 @@ routerAdd(
     const iniMA = "TO_DATE('01/" + mmMA + '/' + anoMA + "','DD/MM/YYYY')"
     const fimMA = "TO_DATE('01/" + proxMAMA + '/' + anoFimMA + "','DD/MM/YYYY')"
 
-    // ------------------------------------------------------------------
-    // CACHE — uma chave serve os DOIS níveis
-    // ------------------------------------------------------------------
-    const chave = 'casafruti_arv2_' + ano + '_' + mes + '_' + tipo + '_' + (empFiltro || 'todas')
+    const chave = 'casafruti_arv3_' + ano + '_' + mes + '_' + tipo + '_' + (empFiltro || 'todas')
 
     if (!forcar) {
       try {
         const rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chave })
         if (rec) {
-          // BUG CORRIGIDO 28/11/2026 — o campo `payload` pode voltar como
-          // OBJETO (json no schema) e não como texto. `getString()` devolvia
-          // string vazia e o JSON.parse caía em `{}`: o cache era ignorado em
-          // silêncio e a rota recalculava toda vez. Leio os dois formatos.
           let g = {}
           try {
             const bruto = rec.get('payload')
             if (bruto && typeof bruto === 'object') g = bruto
             else g = JSON.parse(rec.getString('payload') || '{}')
           } catch (_) {}
-          if (g && g.ok && (g.grupos || []).length) {
+          // só considera cache válido o payload do FORMATO NOVO (com `filhos`)
+          if (g && g.ok && (g.grupos || []).length && g.filhos) {
             const idadeMin =
               (Date.now() - new Date(rec.getString('gerado_em') || 0).getTime()) / 60000
             if (idadeMin < 720) {
@@ -180,7 +183,6 @@ routerAdd(
     const precisoCusto = tipo === 'cmv'
     const filtroEmp = /^\d+$/.test(empFiltro) ? ' AND CAB.CODEMP = ' + empFiltro + ' ' : ''
 
-    // janela de cada nota: 1 = mês, 2 = mesmo mês do ano anterior, 3 = mês anterior
     const caseJanela =
       ' CASE WHEN CAB.DTNEG >= ' +
       ini +
@@ -198,11 +200,6 @@ routerAdd(
       fimMA +
       ' THEN 3 END '
 
-    // ------------------------------------------------------------------
-    // UMA consulta no nível de SUBGRUPO, trazendo também o PAI de cada um.
-    // O pai é derivado somando os filhos — por isso `nivel=filho` não
-    // precisa mais de consulta própria.
-    // ------------------------------------------------------------------
     const SQL =
       (precisoCusto
         ? 'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) '
@@ -253,37 +250,23 @@ routerAdd(
     const r = rodar(SQL)
     if (r.erro) return e.json(502, { ok: false, erro: 'arvore: ' + r.erro })
 
-    /** monta o objeto de métricas a partir das 12 colunas numéricas */
     const metricas = function (row, off) {
-      const mesF = n(row[off]) || 0
-      const aaF = n(row[off + 1]) || 0
-      const maF = n(row[off + 2]) || 0
-      const cMes = n(row[off + 3]) || 0
-      const cAA = n(row[off + 4]) || 0
-      const cMA = n(row[off + 5]) || 0
-      const qMes = n(row[off + 6]) || 0
-      const qAA = n(row[off + 7]) || 0
-      const qMA = n(row[off + 8]) || 0
-      const cupMes = n(row[off + 9]) || 0
-      const cupAA = n(row[off + 10]) || 0
-      const cupMA = n(row[off + 11]) || 0
       return {
-        fat_mes: mesF,
-        fat_aa: aaF,
-        fat_ma: maF,
-        custo_mes: cMes,
-        custo_aa: cAA,
-        custo_ma: cMA,
-        qtd_mes: qMes,
-        qtd_aa: qAA,
-        qtd_ma: qMA,
-        cup_mes: cupMes,
-        cup_aa: cupAA,
-        cup_ma: cupMA,
+        fat_mes: n(row[off]) || 0,
+        fat_aa: n(row[off + 1]) || 0,
+        fat_ma: n(row[off + 2]) || 0,
+        custo_mes: n(row[off + 3]) || 0,
+        custo_aa: n(row[off + 4]) || 0,
+        custo_ma: n(row[off + 5]) || 0,
+        qtd_mes: n(row[off + 6]) || 0,
+        qtd_aa: n(row[off + 7]) || 0,
+        qtd_ma: n(row[off + 8]) || 0,
+        cup_mes: n(row[off + 9]) || 0,
+        cup_aa: n(row[off + 10]) || 0,
+        cup_ma: n(row[off + 11]) || 0,
       }
     }
 
-    /** converte acumulado em objeto de resposta */
     const saida = function (cod, nome, a) {
       const cmvMes = a.fat_mes ? (a.custo_mes / a.fat_mes) * 100 : null
       const cmvAA = a.fat_aa ? (a.custo_aa / a.fat_aa) * 100 : null
@@ -360,7 +343,6 @@ routerAdd(
       }
     }
 
-    // ---------------- organiza filhos por pai ----------------
     const mapaPai = {}
     const ordemPai = []
     for (const row of r.rows || []) {
@@ -375,23 +357,16 @@ routerAdd(
         mapaPai[kPai] = { codgrupo: codPai, nome: nomePai, filhos: [], acc: zero() }
         ordemPai.push(kPai)
       }
-      mapaPai[kPai].filhos.push({
-        codgrupo: codFilho,
-        nome: nomeFilho,
-        acc: m,
-      })
+      mapaPai[kPai].filhos.push({ codgrupo: codFilho, nome: nomeFilho, acc: m })
       acum(mapaPai[kPai].acc, m)
     }
 
-    // ---------------- nível PAI ----------------
     const grupos = []
     let totalMes = 0
     for (const kPai of ordemPai) {
       const p = mapaPai[kPai]
       const g = saida(p.codgrupo, p.nome, p.acc)
       totalMes += p.acc.fat_mes
-      // participação por grupo, igual à SQL do ERP (valor ÷ total)
-      g.partic_mes = null
       grupos.push(g)
     }
     for (const g of grupos) {
@@ -401,7 +376,6 @@ routerAdd(
       return (b.faturamento_mes || 0) - (a.faturamento_mes || 0)
     })
 
-    // ---------------- nível FILHO (mapa por pai) ----------------
     const filhos = {}
     for (const kPai of ordemPai) {
       const p = mapaPai[kPai]
@@ -435,8 +409,6 @@ routerAdd(
         try {
           rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chave })
         } catch (_) {}
-        // grava como OBJETO quando o campo é json no schema; texto caso
-        // contrário. A leitura aceita os dois (ver acima).
         const valorPayload = (() => {
           try {
             const f = col.fields.getByName('payload')
