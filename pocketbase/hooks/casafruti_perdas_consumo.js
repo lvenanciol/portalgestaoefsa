@@ -37,6 +37,23 @@ routerAdd(
     const ano = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
     const mes = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
     const tipo = String(q.tipo || '').toLowerCase() // 'perda' | 'consumo' | vazio = resumo
+
+    /**
+     * PRODUTOS SOB DEMANDA — declaração no TOPO por causa da chave de cache.
+     *
+     * MEDIDO 28/11/2026: a resposta com os 5.000 itens dava 1.002.177 bytes
+     * (1 MB) e 15,6 s. O backend devolvia 200, mas o cliente cortava a conexão
+     * (`broken pipe`) e o front pintava "Something went wrong".
+     *
+     * Agora o front pede `&grupo=<nome>&empresa=<cod>` e recebe só os produtos
+     * daquele subgrupo. A árvore de 3 níveis continua vindo inteira (684 linhas).
+     *
+     * TEM de ser declarado ANTES da chave de cache, porque a chave inclui o
+     * grupo — declarado depois, o JSVM lança ReferenceError (const em TDZ).
+     */
+    const grupoFiltro = String(q.grupo || '').trim()
+    const empGrupo = String(q.empresa || '').trim()
+    const soProdutos = !!grupoFiltro
     const empFiltro = String(q.empresa || '').trim()
 
     // ------------------------------------------------------------------
@@ -53,7 +70,14 @@ routerAdd(
     // abrir com "0 lojas" e cair em "Something went wrong".
     // Regra que fica: mudou o FORMATO do payload → sobe a chave na MESMA
     // entrega. Já foi causa de defeito silencioso duas vezes neste projeto.
-    const chaveCachePC = 'casafruti_pc2_' + ano + '_' + mes + '_' + (tipo || 'resumo')
+    const chaveCachePC =
+      'casafruti_pc3_' +
+      ano +
+      '_' +
+      mes +
+      '_' +
+      (tipo || 'resumo') +
+      (grupoFiltro ? '_g_' + grupoFiltro + '_' + empGrupo : '')
     try {
       const recCache = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
         c: chaveCachePC,
@@ -352,6 +376,11 @@ routerAdd(
       fim +
       filtroEmp +
       'GROUP BY CAB.CODEMP, ITE.CODPROD, PRO.DESCRPROD, GRU.DESCRGRUPOPROD ' +
+      // filtro do subgrupo: quando o front pede um grupo, o SQL já corta aqui.
+      // Sem isso, voltam todos os 5.000 itens e o payload passa de 1 MB.
+      (soProdutos
+        ? "HAVING NVL(GRU.DESCRGRUPOPROD,'') = '" + grupoFiltro.replace(/'/g, "''") + "' "
+        : '') +
       'ORDER BY VALOR DESC'
 
     const rDet = rodar(SQL_DET)
@@ -400,6 +429,25 @@ routerAdd(
     // AVG(CUSMED) por CODPROD+CODEMP antes do join (mesma armadilha já
     // documentada no cabeçalho deste arquivo).
     // ==================================================================
+    // COM um grupo específico pedido, a árvore não é necessária: o front já
+    // tem os 3 níveis da carga principal. Pular a consulta economiza ~10 s
+    // numa chamada que só quer 40 linhas de produto.
+    if (soProdutos) {
+      const respSoProd = {
+        ok: true,
+        empresa: 'Casafruti',
+        tipo: tipo,
+        titulo: tipo === 'perda' ? 'Perdas' : 'Consumo',
+        top: topDet,
+        descricao_top: tipo === 'perda' ? 'NF PERDA/DESCARTE' : 'NF CONSUMO',
+        periodo: 'Mês ' + mm + '/' + ano,
+        grupo: grupoFiltro,
+        empresa_filtro: empGrupo,
+        itens: itens,
+      }
+      return e.json(200, respSoProd)
+    }
+
     const SQL_ARVORE =
       'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
       'SELECT CAB.CODEMP, ' +

@@ -400,19 +400,57 @@ function DetalhePC({
   const paisDaLoja = loja === null ? [] : pais.filter((p) => p.codemp === loja)
   const filhosDoPai = !pai ? [] : pai.filhos || []
 
+  /**
+   * PRODUTOS DO SUBGRUPO — BUSCA SOB DEMANDA (28/11/2026)
+   *
+   * ANTES: filtrados da lista `itens` da carga principal — 5.000 linhas, 1 MB.
+   * O navegador cortava a conexão antes de receber tudo (`broken pipe` no log,
+   * "Something went wrong" na tela).
+   *
+   * AGORA: ao abrir um subgrupo o front pede só aquele recorte
+   * (`&grupo=<nome>&empresa=<cod>`) — dezenas de linhas, resposta rápida.
+   */
+  const [produtosGrupo, setProdutosGrupo] = useState<ItemPC[]>([])
+  const [carregandoProd, setCarregandoProd] = useState(false)
+  const [erroProd, setErroProd] = useState('')
+
+  useEffect(() => {
+    if (!filho) {
+      setProdutosGrupo([])
+      setErroProd('')
+      return
+    }
+    let vivo = true
+    setCarregandoProd(true)
+    setErroProd('')
+    ;(async () => {
+      try {
+        const u =
+          `/backend/v1/casafruti/perdas-consumo?ano=${ano}&mes=${mes}&tipo=${tipo}` +
+          `&grupo=${encodeURIComponent(String(filho.grupo || ''))}&empresa=${filho.codemp}`
+        const r = (await pb.send(u, { method: 'GET' })) as any
+        if (vivo) setProdutosGrupo(r?.itens || [])
+      } catch (e: any) {
+        if (vivo) setErroProd(e?.message || String(e))
+      } finally {
+        if (vivo) setCarregandoProd(false)
+      }
+    })()
+    return () => {
+      vivo = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filho, ano, mes, tipo])
+
   const produtosDoFilho = (() => {
     if (!filho) return []
-    return itensTodos
-      .filter(
-        (i) => i.codemp === filho.codemp && String(i.grupo || '') === String(filho.grupo || ''),
-      )
-      .filter((i) =>
-        busca
-          ? String(i.descrprod || '')
-              .toLowerCase()
-              .includes(busca.toLowerCase())
-          : true,
-      )
+    return produtosGrupo.filter((i) =>
+      busca
+        ? String(i.descrprod || '')
+            .toLowerCase()
+            .includes(busca.toLowerCase())
+        : true,
+    )
   })()
 
   const nivel = filho ? 4 : pai ? 3 : loja !== null ? 2 : 1
@@ -860,6 +898,17 @@ function DetalhePC({
                 </div>
 
                 <div className="flex-1 overflow-auto px-3 pb-3">
+                  {carregandoProd && (
+                    <div className="flex items-center gap-2 py-10 justify-center text-[12px] text-gray-500">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Carregando produtos de {filho.grupo}…
+                    </div>
+                  )}
+                  {erroProd && (
+                    <div className="p-2 mb-2 rounded bg-red-50 border border-red-200 text-[11px] text-red-700">
+                      {erroProd}
+                    </div>
+                  )}
                   <GridConfiguravel
                     generico={null as unknown as any}
                     id={'pc-prod-' + tipo + '-' + filho.codgrupo}
