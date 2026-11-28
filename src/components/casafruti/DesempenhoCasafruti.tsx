@@ -452,7 +452,9 @@ export function DesempenhoCasafruti({
               ma={num(k.cupons_ma)}
               varMA={k.cupons_var_ma}
               aa={num(k.cupons_aa)}
-              varAA={k.cupons_aa}
+              // BUG CORRIGIDO: aqui ia `k.cupons_aa` (o VALOR) no lugar da
+              // variação, e o card exibia "+271.566%" em vez de -X%.
+              varAA={k.cupons_var_aa}
               icon={Receipt}
               cor="#1d4ed8"
               onClick={() => setDetalhe('cupons')}
