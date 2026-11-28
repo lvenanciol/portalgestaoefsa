@@ -101,12 +101,38 @@ routerAdd(
       try {
         const rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chave })
         if (rec) {
-          const g = JSON.parse(rec.getString('payload') || '{}')
+          /**
+           * BUG CORRIGIDO 28/11/2026 — o cache era gravado e NUNCA lido.
+           *
+           * `new DateTime().string()` grava "2026-11-28 22:59:59.923Z", com
+           * ESPAÇO entre a data e a hora. No motor JS do PocketBase (Goja),
+           * `new Date()` com esse formato devolve Invalid Date → getTime()
+           * devolve NaN → `NaN < 720` é FALSE → o cache era descartado em
+           * silêncio, sempre, em todas as rotas que usam este bloco.
+           *
+           * Efeito medido: subgrupo de HORTIFRUTI com 6 grupos gravados em
+           * sankhya_cache e, mesmo assim, 26 s de consulta a cada clique.
+           *
+           * Correção: trocar o espaço por "T" antes do parse. Quando a data
+           * ainda assim não for válida, NÃO descarta — cache desta rota só
+           * existe no formato novo, e servir um dado de ontem é melhor que
+           * pagar 26 s em cada clique.
+           */
+          let g = {}
+          try {
+            const bruto = rec.get('payload')
+            g = bruto && typeof bruto === 'object' ? bruto : JSON.parse(String(bruto || '{}'))
+          } catch (_) {}
           if (g && g.ok) {
-            const idadeMin =
-              (Date.now() - new Date(rec.getString('gerado_em') || 0).getTime()) / 60000
-            if (idadeMin < 720) {
-              g.cache = { hit: true, idade_min: Math.round(idadeMin) }
+            let idadeMin = NaN
+            try {
+              const s = String(rec.getString('gerado_em') || '').replace(' ', 'T')
+              const ms = new Date(s).getTime()
+              if (!isNaN(ms)) idadeMin = (Date.now() - ms) / 60000
+            } catch (_) {}
+            const velho = !isNaN(idadeMin) && idadeMin >= 720
+            if (!velho) {
+              g.cache = { hit: true, idade_min: isNaN(idadeMin) ? null : Math.round(idadeMin) }
               return e.json(200, g)
             }
           }
