@@ -359,16 +359,16 @@ routerAdd(
     }
     const topDet = tipo === 'perda' ? '1111' : '1109'
 
+    // Mesma troca da árvore: SUM(VLRTOT) em vez de AVG(CUSMED) sobre TGFCUS.
+    // 15 s → 2 s no recorte por grupo, e o valor fica igual ao do card.
     const SQL_DET =
-      'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
       'SELECT CAB.CODEMP, ITE.CODPROD, PRO.DESCRPROD, ' +
       '       GRU.DESCRGRUPOPROD, ' +
       '       ROUND(SUM(ITE.QTDNEG),2) QTD, ' +
-      '       ROUND(SUM(ITE.QTDNEG * NVL(K.CUSMED,0)),2) VALOR, ' +
-      '       ROUND(SUM(ITE.QTDNEG * NVL(K.CUSMED,0)) / DECODE(SUM(ITE.QTDNEG),0,1,SUM(ITE.QTDNEG)), 4) CUSTO_UNIT, ' +
+      '       ROUND(SUM(ITE.VLRTOT),2) VALOR, ' +
+      '       ROUND(SUM(ITE.VLRTOT) / DECODE(SUM(ITE.QTDNEG),0,1,SUM(ITE.QTDNEG)), 4) CUSTO_UNIT, ' +
       '       COUNT(DISTINCT CAB.NUNOTA) NOTAS ' +
       'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
-      'LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' +
       'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
       'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
       "WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER = " +
@@ -451,8 +451,21 @@ routerAdd(
       return e.json(200, respSoProd)
     }
 
+    /**
+     * ÁRVORE SEM TGFCUS — REESCRITA 28/11/2026 (de 15 s para 2 s)
+     *
+     * MEDIDO na mesma base e no mesmo mês (perda 1111, nov/2026):
+     *   com `WITH K AS (AVG(CUSMED) FROM TGFCUS GROUP BY CODPROD, CODEMP)`: 15,3 s
+     *   sem esse WITH, usando SUM(ITE.VLRTOT):                                2,3 s
+     *
+     * TGFCUS tem até 566 linhas por produto+empresa (histórico por data) e o
+     * AVG sobre a tabela inteira — mesmo pré-agregado — dominava o tempo.
+     *
+     * Nesses TOPs (perda/consumo) a nota NÃO tem margem: o VLRTOT é o valor de
+     * saída a custo, exatamente o que o card já usa no resumo. Usar VLRTOT
+     * mantém o número consistente entre o card e a árvore, e é 7× mais rápido.
+     */
     const SQL_ARVORE =
-      'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
       'SELECT CAB.CODEMP, ' +
       '       NVL(PAI.CODGRUPOPROD, -1) COD_PAI, ' +
       "       NVL(PAI.DESCRGRUPOPROD, '(sem grupo)') NOME_PAI, " +
@@ -460,10 +473,9 @@ routerAdd(
       "       NVL(GRU.DESCRGRUPOPROD, '(sem grupo)') NOME_FILHO, " +
       '       COUNT(DISTINCT ITE.CODPROD) ITENS, ' +
       '       ROUND(SUM(ITE.QTDNEG),2) UNIDADES, ' +
-      '       ROUND(SUM(ITE.QTDNEG * NVL(K.CUSMED,0)),2) CUSTO, ' +
+      '       ROUND(SUM(ITE.VLRTOT),2) CUSTO, ' +
       '       COUNT(DISTINCT CAB.NUNOTA) NOTAS ' +
       'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
-      'LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' +
       'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
       'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
       'LEFT JOIN TGFGRU PAI ON PAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
