@@ -16,19 +16,12 @@ import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfi
 import { cn } from '@/lib/utils'
 
 /**
- * CARD + DETALHE DE INVENTÁRIO — CASAFRUTI (27/11/2026)
- *
- * Pedido do dono:
- *  1) O CARD mostra só o consolidado: total de lojas, total de inventários,
- *     ajuste líquido (sobras − faltas), R$ Faltas e R$ Sobras. A lista fica
- *     no detalhe.
- *  2) No CABEÇALHO do detalhe, uma linha com R$ Ajuste a mais (sobras) e
- *     R$ Ajuste a menos (faltas).
+ * CARD + DETALHE DE INVENTÁRIO — CASAFRUTI
  *
  * Regras de negócio (definidas pelo dono):
  *  · No banco Casafruti cada EMPRESA (CODEMP) é uma loja.
- *  · Cada loja tem a SUA data de último inventário — e o app mostra sempre
- *    esse último, mesmo que esteja fora do mês filtrado.
+ *  · Cada loja tem a SUA data de último inventário — o app mostra sempre esse
+ *    último, mesmo que esteja fora do mês filtrado.
  *  · ADM's ficam fora; CD's participam.
  */
 
@@ -79,17 +72,8 @@ const brl = (v?: number | null) =>
 
 /**
  * Formato compacto para os cards do topo.
- *
- * ITEM 0 DO DONO: "corrigindo qualquer corte de exibição dos dados".
- * R$ -8.169.042,69 não cabe num card de 1/5 de tela sem estourar a linha;
- * o compacto cabe e a tela de detalhe mostra o valor por extenso.
- */
-/**
- * Formato compacto para os cards do topo.
- *
- * O sinal fica ANTES do "R$" e o número sai em módulo — é a convenção
- * contábil brasileira (-R$ 8,2 Mi), e evita o texto quebrar em duas linhas
- * dentro de um card de 1/5 de tela.
+ * O sinal fica ANTES do "R$" e o número sai em módulo — convenção contábil
+ * brasileira (-R$ 8,2 Mi), que evita o texto quebrar dentro de 1/5 de tela.
  */
 const brlMil = (v?: number | null) => {
   if (v === null || v === undefined) return '—'
@@ -198,11 +182,6 @@ export function CardInventarioCasafruti({ ano, mes }: { ano: number; mes: number
         </div>
 
         {cons && (
-          /* CORREÇÃO 27/11/2026 — o card cortava Faltas/Sobras/Líquido.
-             O bloco de valores não tinha altura reservada e, com o card
-             esticado pela grade (items-stretch), o texto era comprimido.
-             Agora: espaço fixo por bloco, texto com `whitespace-nowrap` e
-             fonte legível, e o rodapé não empurra mais nada. */
           <div className="mt-2 grid grid-cols-3 gap-1 shrink-0">
             <div className="rounded px-1.5 py-1.5 min-w-0" style={{ background: '#fef2f2' }}>
               <div className="text-[8px] font-semibold uppercase tracking-wide text-red-700 leading-none whitespace-nowrap">
@@ -295,7 +274,7 @@ function DetalheInventario({
   //
   // O hook do inventário já devolve `qtd_sistema`, `qtd_inventario` e
   // `custo_unit`, mas NÃO devolve os dois valores em reais. O hook novo está
-  // pronto e bloqueado no deploy, então derivo aqui:
+  // pronto e bloqueado no deploy, então derivamos aqui:
   //   antes  = qtd_sistema    × custo_unit
   //   depois = qtd_inventario × custo_unit
   // Quando o backend passar a mandar `custo_antes`/`custo_depois`, estes têm
@@ -324,20 +303,19 @@ function DetalheInventario({
         : true,
     )
 
-  // ==========================================================================
-  // ITENS 7b, 7c e 0 (28/11/2026)
-  //
-  // 7b) "Inserir coluna com R$ estoque antes e coluna com R$ Depois do
-  //      inventário" → `custo_antes` e `custo_depois`, derivados acima de
-  //      quantidade × custo unitário (o hook que traria pronto está bloqueado).
-  // 7c) "As colunas da tela detalhe devem ser reorganizáveis, redimensionáveis,
-  //      ordenáveis e podem ser exibidas/ocultadas/renomeadas por botão no
-  //      canto superior direito" → GridConfiguravel faz as quatro coisas.
-  // 0)  Rodapé de TOTAL com somatório por coluna.
-  //
-  // A lista fica AQUI (e não no módulo) porque o rodapé depende de `filtrados`,
-  // que é estado do componente — buscar/filtrar recalcula o total na hora.
-  // ==========================================================================
+  /**
+   * ITENS 7b, 7c e 0
+   *
+   * 7b) "Inserir coluna com R$ estoque antes e coluna com R$ Depois do
+   *      inventário".
+   * 7c) "As colunas da tela detalhe devem ser reorganizáveis, redimensionáveis,
+   *      ordenáveis e podem ser exibidas/ocultadas/renomeadas por botão no
+   *      canto superior direito" → GridConfiguravel faz as quatro coisas.
+   * 0)  Rodapé de TOTAL com somatório por coluna.
+   *
+   * As colunas ficam dentro do componente porque o rodapé depende de
+   * `filtrados`: buscar recalcula o total na hora.
+   */
   const COLUNAS_INV: ColunaGrid<ItemInv>[] = [
     {
       key: 'codprod',
@@ -447,8 +425,15 @@ function DetalheInventario({
     },
   ]
 
-  const somarInv = (campo: 'qtd_sistema' | 'qtd_inventario' | 'div_qtd' | 'custo_antes' | 'custo_depois' | 'div_valor') =>
-    filtrados.reduce((a, i) => a + ((i[campo] as number) || 0), 0)
+  const somarInv = (
+    campo:
+      | 'qtd_sistema'
+      | 'qtd_inventario'
+      | 'div_qtd'
+      | 'custo_antes'
+      | 'custo_depois'
+      | 'div_valor',
+  ) => filtrados.reduce((a, i) => a + ((i[campo] as number) || 0), 0)
 
   const rodapeInv = (lista: ItemInv[]) => (
     <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
@@ -456,7 +441,9 @@ function DetalheInventario({
         TOTAL ({lista.length} itens)
       </td>
       <td className="px-2 py-2" />
-      <td className="px-2 py-2 text-right tabular-nums text-gray-600">{num(somarInv('qtd_sistema'), 0)}</td>
+      <td className="px-2 py-2 text-right tabular-nums text-gray-600">
+        {num(somarInv('qtd_sistema'), 0)}
+      </td>
       <td className="px-2 py-2 text-right tabular-nums text-gray-600">
         {num(somarInv('qtd_inventario'), 0)}
       </td>
@@ -488,7 +475,6 @@ function DetalheInventario({
         )}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* -------- CABEÇALHO -------- */}
         <div className="px-4 py-3 border-b shrink-0" style={{ borderColor: '#e5e7eb' }}>
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
@@ -523,13 +509,13 @@ function DetalheInventario({
           </div>
 
           {/*
-            ITENS 7a e 7d (28/11/2026) — O RESUMO SEGUE A LINHA CLICADA
+            ITENS 7a e 7d — O RESUMO SEGUE A LINHA CLICADA
             "os dados no resumo do cabeçalho devem se referir ao filtro/loja/
              linha clicada"
             ANTES: o cabeçalho sempre mostrava o CONSOLIDADO das 11 lojas, mesmo
             com uma loja aberta — o dono lia o total da rede achando que era a
-            loja. Agora, quando há loja selecionada, o resumo passa a ser dela e
-            o título diz de quem é; sem seleção, volta ao consolidado.
+            loja. Agora, com loja selecionada, o resumo é dela e o selo diz de
+            quem é; sem seleção, volta ao consolidado.
           */}
           {(sel || consolidado) && (
             <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[11.5px]">
@@ -613,7 +599,6 @@ function DetalheInventario({
           )}
         </div>
 
-        {/* -------- CORPO -------- */}
         <div className="flex-1 overflow-auto">
           {!sel && (
             <table className="w-full text-[11.5px]" style={{ tableLayout: 'fixed' }}>
@@ -766,92 +751,6 @@ function DetalheInventario({
                   rodape={rodapeInv(filtrados)}
                   colunas={COLUNAS_INV}
                 />
-                  {/* tabela antiga abaixo, removida do fluxo */}
-                  <table className="hidden w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
-                    <thead className="sticky top-0 bg-gray-50">
-                      <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
-                        <th
-                          className="text-left px-2 py-1.5 font-semibold text-gray-600"
-                          style={{ width: '6%' }}
-                        >
-                          Cód
-                        </th>
-                        <th
-                          className="text-left px-2 py-1.5 font-semibold text-gray-600"
-                          style={{ width: '38%' }}
-                        >
-                          Produto
-                        </th>
-                        <th
-                          className="text-right px-1 py-1.5 font-semibold text-gray-600"
-                          style={{ width: '9%' }}
-                        >
-                          Sist.
-                        </th>
-                        <th
-                          className="text-right px-1 py-1.5 font-semibold text-gray-600"
-                          style={{ width: '9%' }}
-                        >
-                          Invent.
-                        </th>
-                        <th
-                          className="text-right px-1 py-1.5 font-semibold text-gray-600"
-                          style={{ width: '9%' }}
-                        >
-                          Div. qtd
-                        </th>
-                        <th
-                          className="text-right px-1 py-1.5 font-semibold text-gray-600"
-                          style={{ width: '9%' }}
-                        >
-                          Custo un.
-                        </th>
-                        <th
-                          className="text-right px-2 py-1.5 font-semibold text-gray-600"
-                          style={{ width: '10%' }}
-                        >
-                          Div. valor
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filtrados.slice(0, 500).map((i) => (
-                        <tr key={i.codprod} style={{ borderBottom: '1px solid #f9fafb' }}>
-                          <td className="px-2 py-1 text-gray-500 tabular-nums">{i.codprod}</td>
-                          <td className="px-2 py-1 text-gray-900 truncate" title={i.descrprod}>
-                            {i.descrprod}
-                          </td>
-                          <td className="px-1 py-1 text-right tabular-nums text-gray-600">
-                            {num(i.qtd_sistema)}
-                          </td>
-                          <td className="px-1 py-1 text-right tabular-nums text-gray-600">
-                            {num(i.qtd_inventario)}
-                          </td>
-                          <td
-                            className="px-1 py-1 text-right tabular-nums font-semibold"
-                            style={{ color: (i.div_qtd || 0) < 0 ? '#b91c1c' : '#047857' }}
-                          >
-                            {num(i.div_qtd)}
-                          </td>
-                          <td className="px-1 py-1 text-right tabular-nums text-gray-600">
-                            {brl(i.custo_unit)}
-                          </td>
-                          <td
-                            className="px-2 py-1 text-right tabular-nums font-semibold"
-                            style={{ color: (i.div_valor || 0) < 0 ? '#b91c1c' : '#047857' }}
-                          >
-                            {brl(i.div_valor)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  {filtrados.length > 500 && (
-                    <div className="text-[10px] text-gray-400 py-2 text-center">
-                      Mostrando 500 de {num(filtrados.length, 0)} itens — use a busca para refinar.
-                    </div>
-                  )}
-                </div>
               )}
             </div>
           )}
