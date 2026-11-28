@@ -12,6 +12,7 @@ import {
   CalendarDays,
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
+import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
 import { cn } from '@/lib/utils'
 
 /**
@@ -323,6 +324,158 @@ function DetalheInventario({
         : true,
     )
 
+  // ==========================================================================
+  // ITENS 7b, 7c e 0 (28/11/2026)
+  //
+  // 7b) "Inserir coluna com R$ estoque antes e coluna com R$ Depois do
+  //      inventário" → `custo_antes` e `custo_depois`, derivados acima de
+  //      quantidade × custo unitário (o hook que traria pronto está bloqueado).
+  // 7c) "As colunas da tela detalhe devem ser reorganizáveis, redimensionáveis,
+  //      ordenáveis e podem ser exibidas/ocultadas/renomeadas por botão no
+  //      canto superior direito" → GridConfiguravel faz as quatro coisas.
+  // 0)  Rodapé de TOTAL com somatório por coluna.
+  //
+  // A lista fica AQUI (e não no módulo) porque o rodapé depende de `filtrados`,
+  // que é estado do componente — buscar/filtrar recalcula o total na hora.
+  // ==========================================================================
+  const COLUNAS_INV: ColunaGrid<ItemInv>[] = [
+    {
+      key: 'codprod',
+      titulo: 'Cód',
+      largura: 90,
+      min: 70,
+      fixa: true,
+      render: (i) => <span className="tabular-nums text-gray-500">{i.codprod}</span>,
+      valorOrdenacao: (i) => i.codprod,
+    },
+    {
+      key: 'produto',
+      titulo: 'Produto',
+      largura: 300,
+      min: 160,
+      render: (i) => (
+        <span className="text-gray-900 truncate block" title={i.descrprod}>
+          {i.descrprod}
+        </span>
+      ),
+      valorOrdenacao: (i) => i.descrprod,
+    },
+    {
+      key: 'qtd_sistema',
+      titulo: 'Sist.',
+      largura: 88,
+      min: 65,
+      alinhamento: 'right',
+      render: (i) => <span className="tabular-nums text-gray-600">{num(i.qtd_sistema)}</span>,
+      valorOrdenacao: (i) => i.qtd_sistema,
+    },
+    {
+      key: 'qtd_inventario',
+      titulo: 'Invent.',
+      largura: 92,
+      min: 68,
+      alinhamento: 'right',
+      render: (i) => <span className="tabular-nums text-gray-600">{num(i.qtd_inventario)}</span>,
+      valorOrdenacao: (i) => i.qtd_inventario,
+    },
+    {
+      key: 'div_qtd',
+      titulo: 'Div. qtd',
+      largura: 88,
+      min: 65,
+      alinhamento: 'right',
+      render: (i) => (
+        <span
+          className="tabular-nums font-semibold"
+          style={{ color: (i.div_qtd || 0) < 0 ? '#b91c1c' : '#047857' }}
+        >
+          {num(i.div_qtd)}
+        </span>
+      ),
+      valorOrdenacao: (i) => i.div_qtd,
+    },
+    {
+      key: 'custo_antes',
+      titulo: 'R$ Estoque antes',
+      largura: 138,
+      min: 100,
+      alinhamento: 'right',
+      render: (i) => (
+        <span className="tabular-nums text-gray-700">
+          {i.custo_antes === null || i.custo_antes === undefined ? '—' : brl(i.custo_antes)}
+        </span>
+      ),
+      valorOrdenacao: (i) => i.custo_antes,
+    },
+    {
+      key: 'custo_depois',
+      titulo: 'R$ Estoque depois',
+      largura: 144,
+      min: 105,
+      alinhamento: 'right',
+      render: (i) => (
+        <span className="tabular-nums text-gray-700">
+          {i.custo_depois === null || i.custo_depois === undefined ? '—' : brl(i.custo_depois)}
+        </span>
+      ),
+      valorOrdenacao: (i) => i.custo_depois,
+    },
+    {
+      key: 'custo_unit',
+      titulo: 'Custo un.',
+      largura: 105,
+      min: 80,
+      alinhamento: 'right',
+      render: (i) => <span className="tabular-nums text-gray-600">{brl(i.custo_unit)}</span>,
+      valorOrdenacao: (i) => i.custo_unit,
+    },
+    {
+      key: 'div_valor',
+      titulo: 'Div. valor',
+      largura: 118,
+      min: 90,
+      alinhamento: 'right',
+      render: (i) => (
+        <span
+          className="tabular-nums font-semibold"
+          style={{ color: (i.div_valor || 0) < 0 ? '#b91c1c' : '#047857' }}
+        >
+          {brl(i.div_valor)}
+        </span>
+      ),
+      valorOrdenacao: (i) => i.div_valor,
+    },
+  ]
+
+  const somarInv = (campo: 'qtd_sistema' | 'qtd_inventario' | 'div_qtd' | 'custo_antes' | 'custo_depois' | 'div_valor') =>
+    filtrados.reduce((a, i) => a + ((i[campo] as number) || 0), 0)
+
+  const rodapeInv = (lista: ItemInv[]) => (
+    <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
+      <td className="px-2 py-2 text-[10.5px] font-bold text-gray-700">
+        TOTAL ({lista.length} itens)
+      </td>
+      <td className="px-2 py-2" />
+      <td className="px-2 py-2 text-right tabular-nums text-gray-600">{num(somarInv('qtd_sistema'), 0)}</td>
+      <td className="px-2 py-2 text-right tabular-nums text-gray-600">
+        {num(somarInv('qtd_inventario'), 0)}
+      </td>
+      <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-700">
+        {num(somarInv('div_qtd'), 0)}
+      </td>
+      <td className="px-2 py-2 text-right tabular-nums font-bold text-gray-900">
+        {brl(somarInv('custo_antes'))}
+      </td>
+      <td className="px-2 py-2 text-right tabular-nums font-bold text-gray-900">
+        {brl(somarInv('custo_depois'))}
+      </td>
+      <td className="px-2 py-2" />
+      <td className="px-2 py-2 text-right tabular-nums font-bold" style={{ color: '#b91c1c' }}>
+        {brl(somarInv('div_valor'))}
+      </td>
+    </tr>
+  )
+
   return (
     <div
       className="fixed inset-0 z-[70] bg-black/40 flex items-center justify-center p-4"
@@ -603,17 +756,16 @@ function DetalheInventario({
               )}
 
               {!carregandoItens && itens && (
-                <div className="overflow-auto">
-                  <GridConfiguravel
-                    generico={null as unknown as ItemInv}
-                    id={'casafruti-inventario-' + sel.codemp}
-                    linhas={filtrados}
-                    alturaMax={520}
-                    chaveLinha={(i) => String(i.codprod)}
-                    vazio="Nenhum item no inventário desta loja."
-                    rodape={RODAPE_INV(filtrados)}
-                    colunas={COLUNAS_INV}
-                  />
+                <GridConfiguravel
+                  generico={null as unknown as ItemInv}
+                  id={'casafruti-inventario-' + sel.codemp}
+                  linhas={filtrados}
+                  alturaMax={520}
+                  chaveLinha={(i) => String(i.codprod)}
+                  vazio="Nenhum item no inventário desta loja."
+                  rodape={rodapeInv(filtrados)}
+                  colunas={COLUNAS_INV}
+                />
                   {/* tabela antiga abaixo, removida do fluxo */}
                   <table className="hidden w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
                     <thead className="sticky top-0 bg-gray-50">
