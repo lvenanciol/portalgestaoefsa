@@ -1,0 +1,448 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ArrowDown, ArrowUp, ChevronDown, Columns3, GripVertical, RotateCcw } from 'lucide-react'
+import { cn } from '@/lib/utils'
+
+/**
+ * GRADE CONFIGURÁVEL — componente reutilizável (27/11/2026)
+ *
+ * ITEM 5 DO DONO, quatro comportamentos:
+ *   1) reorganizar colunas por clique e arrasto
+ *   2) redimensionar largura por arrasto
+ *   3) ordenar por clique no cabeçalho
+ *   4) seletor para exibir / ocultar / renomear coluna
+ *
+ * TUDO PERSISTIDO POR USUÁRIO em localStorage, com prefixo `grid:<id>`.
+ * A chave `id` separa a configuração de cada grade — a das lojas não interfere
+ * na dos grupos de produto.
+ *
+ * DECISÕES DE IMPLEMENTAÇÃO
+ *  · `table-layout: fixed` com `<colgroup>`: a largura de cada coluna é um
+ *    número em px que vive no estado, então o arrasto mexe direto no
+ *    <col>. Foi o único jeito de o cabeçalho e o corpo ficarem alinhados
+ *    (com flex eles desalinham — já corrigi esse bug antes).
+ *  · Arrastar coluna usa o drag nativo do HTML, sem biblioteca.
+ *  · O arrasto de largura escuta mousemove no document durante o gesto e
+ *    solta ao soltar o botão — sem isso o redimensionamento "gruda".
+ *  · Renomear é por duplo clique no título, com input inline. Enter confirma,
+ *    Esc cancela.
+ *  · Ordenação acontece sobre `valorOrdenacao` (número ou texto); coluna sem
+ *    esse campo não ordena — evita ordenar por "R$ 1.234,56" como texto.
+ */
+
+export interface ColunaGrid<T> {
+  /** identificador único e estável — é a chave da configuração salva */
+  key: string
+  /** rótulo exibido (pode ser renomeado pelo usuário) */
+  titulo: string
+  /** largura inicial em px */
+  largura: number
+  /** largura mínima ao arrastar */
+  min?: number
+  alinhamento?: 'left' | 'right' | 'center'
+  /** célula da linha */
+  render: (row: T, index: number) => ReactNode
+  /** valor usado para ordenar; ausente = coluna não ordenável */
+  valorOrdenacao?: (row: T) => number | string | null
+  /** não pode ser ocultada (ex.: nome da loja) */
+  fixa?: boolean
+  className?: string
+}
+
+interface ConfigSalva {
+  ordem: string[]
+  larguras: Record<string, number>
+  ocultas: string[]
+  rotulos: Record<string, string>
+  ordemAtiva: { key: string; dir: 'asc' | 'desc' } | null
+}
+
+const PREFIXO = 'grid:'
+
+function carregar(id: string): Partial<ConfigSalva> {
+  try {
+    const raw = localStorage.getItem(PREFIXO + id)
+    return raw ? JSON.parse(raw) : {}
+  } catch (_) {
+    return {}
+  }
+}
+
+function salvar(id: string, cfg: ConfigSalva) {
+  try {
+    localStorage.setItem(PREFIXO + id, JSON.stringify(cfg))
+  } catch (_) {
+    /* localStorage indisponível — segue sem persistir */
+  }
+}
+
+export function GridConfiguravel<T>({
+  id,
+  colunas,
+  linhas,
+  chaveLinha,
+  rodape,
+  alturaMax,
+  vazio = 'Nenhum registro.',
+  onDoubleClickLinha,
+}: {
+  id: string
+  colunas: ColunaGrid<T>[]
+  linhas: T[]
+  chaveLinha: (row: T, i: number) => string
+  /** conteúdo do <tfoot> — normalmente a linha de total */
+  rodape?: ReactNode
+  alturaMax?: number
+  vazio?: string
+  /** duplo clique na linha (usado para descer de nível na árvore de grupos) */
+  onDoubleClickLinha?: (row: T, i: number) => void
+}) {
+  const [ordem, setOrdem] = useState<string[]>(() => {
+    const c = carregar(id)
+    const existentes = colunas.map((x) => x.key)
+    const salva = (c.ordem || []).filter((k) => existentes.indexOf(k) >= 0)
+    // colunas novas (criadas depois da configuração salva) entram no fim
+    const faltando = existentes.filter((k) => salva.indexOf(k) < 0)
+    return salva.concat(faltando)
+  })
+  const [larguras, setLarguras] = useState<Record<string, number>>(() => {
+    const base: Record<string, number> = {}
+    for (const c of colunas) base[c.key] = c.largura
+    return Object.assign(base, carregar(id).larguras || {})
+  })
+  const [ocultas, setOcultas] = useState<string[]>(() => carregar(id).ocultas || [])
+  const [rotulos, setRotulos] = useState<Record<string, string>>(() => carregar(id).rotulos || {})
+  const [ordemAtiva, setOrdemAtiva] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(
+    () => carregar(id).ordemAtiva || null,
+  )
+
+  const [menuAberto, setMenuAberto] = useState(false)
+  const [arrastando, setArrastando] = useState<string | null>(null)
+  const [sobreAlvo, setSobreAlvo] = useState<string | null>(null)
+  const [editandoRotulo, setEditandoRotulo] = useState<string | null>(null)
+  const [textoRotulo, setTextoRotulo] = useState('')
+
+  const redimensionando = useRef<{ key: string; inicioX: number; larguraInicial: number } | null>(
+    null,
+  )
+
+  // persiste sempre que qualquer peça muda
+  useEffect(() => {
+    salvar(id, { ordem, larguras, ocultas, rotulos, ordemAtiva })
+  }, [id, ordem, larguras, ocultas, rotulos, ordemAtiva])
+
+  // redimensionar: escuta no document durante o gesto
+  useEffect(() => {
+    const mover = (ev: MouseEvent) => {
+      const r = redimensionando.current
+      if (!r) return
+      const delta = ev.clientX - r.inicioX
+      const col = colunas.filter((c) => c.key === r.key)[0]
+      const min = (col && col.min) || 60
+      const novo = Math.max(min, r.larguraInicial + delta)
+      setLarguras((prev) => Object.assign({}, prev, { [r.key]: novo }))
+    }
+    const soltar = () => {
+      redimensionando.current = null
+      document.body.style.cursor = ''
+      document.body.style.userSelect = ''
+    }
+    document.addEventListener('mousemove', mover)
+    document.addEventListener('mouseup', soltar)
+    return () => {
+      document.removeEventListener('mousemove', mover)
+      document.removeEventListener('mouseup', soltar)
+    }
+  }, [colunas])
+
+  const iniciarRedimensao = (ev: React.MouseEvent, key: string) => {
+    ev.preventDefault()
+    ev.stopPropagation()
+    redimensionando.current = {
+      key: key,
+      inicioX: ev.clientX,
+      larguraInicial: larguras[key] || 120,
+    }
+    document.body.style.cursor = 'col-resize'
+    document.body.style.userSelect = 'none'
+  }
+
+  const clicarTitulo = (col: ColunaGrid<T>) => {
+    if (!col.valorOrdenacao) return
+    setOrdemAtiva((prev) => {
+      if (!prev || prev.key !== col.key) return { key: col.key, dir: 'desc' }
+      return { key: col.key, dir: prev.dir === 'desc' ? 'asc' : 'desc' }
+    })
+  }
+
+  const colunasVisiveis = useMemo(() => {
+    return ordem
+      .map((k) => colunas.filter((c) => c.key === k)[0])
+      .filter((c) => !!c && ocultas.indexOf(c.key) < 0)
+  }, [ordem, colunas, ocultas])
+
+  const linhasOrdenadas = useMemo(() => {
+    if (!ordemAtiva) return linhas
+    const col = colunas.filter((c) => c.key === ordemAtiva.key)[0]
+    if (!col || !col.valorOrdenacao) return linhas
+    const f = col.valorOrdenacao
+    const copia = linhas.slice()
+    copia.sort((a, b) => {
+      const va = f(a)
+      const vb = f(b)
+      if (va === null || va === undefined) return 1
+      if (vb === null || vb === undefined) return -1
+      if (typeof va === 'number' && typeof vb === 'number') {
+        return ordemAtiva.dir === 'asc' ? va - vb : vb - va
+      }
+      const sa = String(va)
+      const sb = String(vb)
+      return ordemAtiva.dir === 'asc'
+        ? sa.localeCompare(sb, 'pt-BR')
+        : sb.localeCompare(sa, 'pt-BR')
+    })
+    return copia
+  }, [linhas, ordemAtiva, colunas])
+
+  const moverColuna = (de: string, para: string) => {
+    if (de === para) return
+    setOrdem((prev) => {
+      const copia = prev.slice()
+      const iDe = copia.indexOf(de)
+      const iPara = copia.indexOf(para)
+      if (iDe < 0 || iPara < 0) return prev
+      copia.splice(iDe, 1)
+      copia.splice(iPara, 0, de)
+      return copia
+    })
+  }
+
+  const resetar = () => {
+    const base: Record<string, number> = {}
+    for (const c of colunas) base[c.key] = c.largura
+    setOrdem(colunas.map((c) => c.key))
+    setLarguras(base)
+    setOcultas([])
+    setRotulos({})
+    setOrdemAtiva(null)
+  }
+
+  const tituloDe = (c: ColunaGrid<T>) => rotulos[c.key] || c.titulo
+  const alinh = (c: ColunaGrid<T>) =>
+    c.alinhamento === 'right'
+      ? 'text-right'
+      : c.alinhamento === 'center'
+        ? 'text-center'
+        : 'text-left'
+
+  return (
+    <div className="bg-white rounded-xl border overflow-hidden" style={{ borderColor: '#e5e7eb' }}>
+      {/* ---- barra do seletor de colunas ---- */}
+      <div
+        className="px-3 py-1.5 border-b flex items-center justify-end gap-2 relative"
+        style={{ borderColor: '#e5e7eb' }}
+      >
+        <button
+          type="button"
+          onClick={() => setMenuAberto((v) => !v)}
+          className="h-6 px-2 rounded border text-[10.5px] text-gray-600 hover:bg-gray-50 inline-flex items-center gap-1"
+          style={{ borderColor: '#d1d5db' }}
+        >
+          <Columns3 className="h-3 w-3" />
+          Colunas
+          <ChevronDown className="h-3 w-3" />
+        </button>
+
+        {menuAberto && (
+          <>
+            <div className="fixed inset-0 z-[60]" onClick={() => setMenuAberto(false)} />
+            <div
+              className="absolute right-2 top-8 z-[61] w-[300px] bg-white rounded-lg border shadow-xl p-2 max-h-[340px] overflow-auto"
+              style={{ borderColor: '#e5e7eb' }}
+            >
+              <div
+                className="flex items-center justify-between px-1 pb-1.5 mb-1 border-b"
+                style={{ borderColor: '#f3f4f6' }}
+              >
+                <span className="text-[10.5px] font-semibold text-gray-600 uppercase tracking-wide">
+                  Exibir / ocultar / renomear
+                </span>
+                <button
+                  type="button"
+                  onClick={resetar}
+                  className="text-[10px] text-gray-500 hover:text-gray-800 inline-flex items-center gap-1"
+                  title="Restaurar padrão"
+                >
+                  <RotateCcw className="h-2.5 w-2.5" />
+                  padrão
+                </button>
+              </div>
+
+              {ordem.map((k) => {
+                const col = colunas.filter((c) => c.key === k)[0]
+                if (!col) return null
+                const visivel = ocultas.indexOf(k) < 0
+                return (
+                  <div
+                    key={k}
+                    className="flex items-center gap-1.5 px-1 py-1 hover:bg-gray-50 rounded"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={visivel}
+                      disabled={col.fixa}
+                      onChange={(e) => {
+                        setOcultas((prev) =>
+                          e.target.checked ? prev.filter((x) => x !== k) : prev.concat([k]),
+                        )
+                      }}
+                      className="h-3 w-3 shrink-0"
+                      title={col.fixa ? 'Coluna obrigatória' : visivel ? 'Ocultar' : 'Exibir'}
+                    />
+                    {editandoRotulo === k ? (
+                      <input
+                        autoFocus
+                        value={textoRotulo}
+                        onChange={(e) => setTextoRotulo(e.target.value)}
+                        onBlur={() => {
+                          setRotulos((prev) =>
+                            Object.assign({}, prev, { [k]: textoRotulo.trim() || col.titulo }),
+                          )
+                          setEditandoRotulo(null)
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            setRotulos((prev) =>
+                              Object.assign({}, prev, { [k]: textoRotulo.trim() || col.titulo }),
+                            )
+                            setEditandoRotulo(null)
+                          }
+                          if (e.key === 'Escape') setEditandoRotulo(null)
+                        }}
+                        className="flex-1 h-6 px-1.5 rounded border text-[11px]"
+                        style={{ borderColor: '#d1d5db' }}
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditandoRotulo(k)
+                          setTextoRotulo(tituloDe(col))
+                        }}
+                        className="flex-1 text-left text-[11px] text-gray-700 truncate hover:text-blue-700"
+                        title="Clique para renomear"
+                      >
+                        {tituloDe(col)}
+                        {rotulos[k] && <span className="text-gray-400"> (era {col.titulo})</span>}
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* ---- tabela ---- */}
+      <div style={alturaMax ? { maxHeight: alturaMax, overflow: 'auto' } : undefined}>
+        <table className="w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
+          <colgroup>
+            {colunasVisiveis.map((c) => (
+              <col key={c.key} style={{ width: (larguras[c.key] || c.largura) + 'px' }} />
+            ))}
+          </colgroup>
+          <thead className="bg-gray-50 sticky top-0 z-10">
+            <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
+              {colunasVisiveis.map((c) => {
+                const ativa = ordemAtiva && ordemAtiva.key === c.key
+                return (
+                  <th
+                    key={c.key}
+                    draggable
+                    onDragStart={() => setArrastando(c.key)}
+                    onDragOver={(e) => {
+                      e.preventDefault()
+                      setSobreAlvo(c.key)
+                    }}
+                    onDragLeave={() => setSobreAlvo((v) => (v === c.key ? null : v))}
+                    onDrop={() => {
+                      if (arrastando) moverColuna(arrastando, c.key)
+                      setArrastando(null)
+                      setSobreAlvo(null)
+                    }}
+                    onDragEnd={() => {
+                      setArrastando(null)
+                      setSobreAlvo(null)
+                    }}
+                    className={cn(
+                      'relative px-2 py-2 font-semibold text-gray-600 select-none group',
+                      alinh(c),
+                      c.valorOrdenacao && 'cursor-pointer',
+                      sobreAlvo === c.key && arrastando && arrastando !== c.key && 'bg-blue-100',
+                      arrastando === c.key && 'opacity-40',
+                    )}
+                    title={
+                      c.valorOrdenacao
+                        ? 'Clique para ordenar · arraste para mover'
+                        : 'Arraste para mover'
+                    }
+                    onClick={() => clicarTitulo(c)}
+                  >
+                    <span className="inline-flex items-center gap-1 max-w-full">
+                      <GripVertical className="h-2.5 w-2.5 text-gray-300 shrink-0 opacity-0 group-hover:opacity-100" />
+                      <span className="truncate">{tituloDe(c)}</span>
+                      {ativa &&
+                        (ordemAtiva.dir === 'asc' ? (
+                          <ArrowUp className="h-2.5 w-2.5 shrink-0" />
+                        ) : (
+                          <ArrowDown className="h-2.5 w-2.5 shrink-0" />
+                        ))}
+                    </span>
+
+                    {/* alça de redimensionamento */}
+                    <span
+                      onMouseDown={(e) => iniciarRedimensao(e, c.key)}
+                      onClick={(e) => e.stopPropagation()}
+                      className="absolute top-0 right-0 h-full w-1.5 cursor-col-resize hover:bg-blue-400/60"
+                      title="Arraste para redimensionar"
+                    />
+                  </th>
+                )
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {linhasOrdenadas.map((row, i) => (
+              <tr
+                key={chaveLinha(row, i)}
+                style={{ borderBottom: '1px solid #f3f4f6' }}
+                onDoubleClick={onDoubleClickLinha ? () => onDoubleClickLinha(row, i) : undefined}
+                className={onDoubleClickLinha ? 'cursor-pointer hover:bg-blue-50/60' : undefined}
+              >
+                {colunasVisiveis.map((c) => (
+                  <td
+                    key={c.key}
+                    className={cn('px-2 py-1.5 overflow-hidden', alinh(c), c.className)}
+                  >
+                    {c.render(row, i)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+            {linhas.length === 0 && (
+              <tr>
+                <td
+                  colSpan={colunasVisiveis.length}
+                  className="px-3 py-6 text-center text-gray-400"
+                >
+                  {vazio}
+                </td>
+              </tr>
+            )}
+          </tbody>
+          {rodape && <tfoot>{rodape}</tfoot>}
+        </table>
+      </div>
+    </div>
+  )
+}

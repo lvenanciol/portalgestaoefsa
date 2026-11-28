@@ -15,21 +15,23 @@ import {
   Minimize2,
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
+import { GridConfiguravel } from '@/components/common/GridConfiguravel'
 import { cn } from '@/lib/utils'
 
 /**
- * DESEMPENHO CASAFRUTI — CARDS + DETALHE POR GRUPO (27/11/2026)
+ * DESEMPENHO CASAFRUTI — CARDS + DETALHE EM 2 NÍVEIS (27/11/2026)
  *
- * Origem: TGFCAB + TGFITE + TGFCUS (Sankhya nativo, nenhuma tabela AD_*).
+ * Origem: TGFCAB + TGFITE (Sankhya nativo, nenhuma tabela AD_*).
  *
- * Regras do dono (27/11/2026):
- *  · Consolidado = SÓ LOJAS. O CD sai da grade e da composição dos cards
- *    (ele transfere, não vende a consumidor: distorcia ticket e CMV).
- *  · Cada card abre um detalhe POR GRUPO DE PRODUTOS com as colunas
- *    Mês · A.A · % var a.a · M.A · % var m.a.
- *  · A grade das lojas ganha a coluna M.A e uma linha de TOTAL no rodapé.
+ * REGRAS CONFERIDAS CONTRA AS SQLs OFICIAIS DO ERP:
+ *  · TOPs de venda: 1101, 1154, 1156
+ *  · Valor: SUM(VLRTOT) − SUM(VLRDESC), idêntico a VLRNOTA
+ *  · Cupom = COUNT(NUNOTA); Ticket = valor ÷ cupons
+ *  · Participação: valor do grupo ÷ total da lista × 100
+ *  · Consolidado e grade = SÓ LOJAS; o CD fica em faixa própria
+ *
+ * Detalhe em 3 níveis: grupo PAI → subgrupos → produtos (duplo clique).
  */
-
 interface Kpis {
   faturamento: number
   faturamento_aa: number
@@ -76,6 +78,7 @@ interface LojaDes {
 interface GrupoDes {
   codgrupo: number
   grupo: string
+  partic_mes?: number | null
   faturamento_mes: number
   faturamento_aa: number
   faturamento_ma: number
@@ -86,14 +89,6 @@ interface GrupoDes {
   cmv_ma: number | null
   cmv_var_aa: number | null
   cmv_var_ma: number | null
-  preco_mes: number | null
-  preco_aa: number | null
-  preco_ma: number | null
-  preco_var_aa: number | null
-  preco_var_ma: number | null
-  qtd_mes: number
-  qtd_aa: number
-  qtd_ma: number
   cupons_mes: number
   cupons_aa: number
   cupons_ma: number
@@ -104,6 +99,14 @@ interface GrupoDes {
   ticket_ma: number | null
   ticket_var_aa: number | null
   ticket_var_ma: number | null
+  preco_mes: number | null
+  preco_aa: number | null
+  preco_ma: number | null
+  preco_var_aa: number | null
+  preco_var_ma: number | null
+  qtd_mes: number
+  qtd_aa: number
+  qtd_ma: number
 }
 
 interface CdResumo {
@@ -140,14 +143,7 @@ const varTxt = (v?: number | null) =>
     ? '—'
     : (v >= 0 ? '+' : '') + v.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%'
 
-/**
- * CARD — altura uniforme e sem corte.
- *
- * ITEM 0 DO DONO: "com exibição em 5 colunas com tamanhos iguais e
- * proporcionais, corrigindo qualquer corte de exibição dos dados".
- * Por isso: `h-full` + `flex flex-col` + valor com `break-words` e corpo
- * mínimo, para o texto longo encolher em vez de vazar do card.
- */
+/** Card do topo: altura uniforme, sem corte. */
 function Card({
   titulo,
   valor,
@@ -188,14 +184,11 @@ function Card({
           <Icon className="h-3 w-3" />
         </span>
       </div>
-
-      {/* valor: cresce, quebra linha se necessário — nunca corta */}
       <div className="flex-1 flex items-center mt-1">
         <div className="text-[15px] font-bold text-gray-900 tabular-nums leading-tight break-words w-full">
           {valor}
         </div>
       </div>
-
       <div className="flex items-center gap-1 mt-1 text-[9.5px] min-h-[13px] flex-wrap">
         {variacao !== null && variacao !== undefined && (
           <span
@@ -224,14 +217,7 @@ export function DesempenhoCasafruti({
 }: {
   ano: number
   mes: number
-  /**
-   * Slot para os cards operacionais (Inventário, Estoques, Perdas, Consumo).
-   *
-   * ITEM 0 DO DONO: eles saíram do rodapé e passaram a ficar JUNTO dos cards
-   * de faturamento/CMV no topo. Em vez de cada um renderizar a própria grade
-   * (o que desalinharia as colunas), a página passa um único bloco e ele é
-   * injetado aqui — logo abaixo dos KPIs e acima da grade de lojas.
-   */
+  /** cards operacionais injetados pela página, na mesma faixa do topo */
   cardsExtra?: React.ReactNode
 }) {
   const [carregando, setCarregando] = useState(true)
@@ -265,7 +251,6 @@ export function DesempenhoCasafruti({
   const lojas: LojaDes[] = (dados?.lojas || []).filter((l: LojaDes) => l.tipo === 'LOJA')
   const cacheHit = dados?.cache?.hit
 
-  // totais da grade (item 6b: linha de consolidado no rodapé)
   const tot = lojas.reduce(
     (a, l) => {
       a.fat += l.faturamento || 0
@@ -284,7 +269,6 @@ export function DesempenhoCasafruti({
 
   return (
     <div className="space-y-3">
-      {/* ---- 5 CARDS EM UMA LINHA (item 0) ---- */}
       {carregando && !dados ? (
         <div className="bg-white rounded-xl border p-4" style={{ borderColor: '#e5e7eb' }}>
           <div className="flex items-center gap-2 text-gray-500 text-[12px]">
@@ -349,14 +333,12 @@ export function DesempenhoCasafruti({
         )
       )}
 
-      {/* CARDS OPERACIONAIS — injetados pela página, na mesma faixa do topo */}
       {cardsExtra && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-2.5 items-stretch">
           {cardsExtra}
         </div>
       )}
 
-      {/* faixa de escopo (CD informativo, NUNCA somado) */}
       <div className="flex flex-wrap items-center gap-2 text-[10.5px] text-gray-500">
         <span>
           {k?.lojas || 0} lojas no consolidado · CD fora dos totais
@@ -372,171 +354,171 @@ export function DesempenhoCasafruti({
         </button>
       </div>
 
-      {/* ---- GRADE: SÓ LOJAS, com M.A e TOTAL ---- */}
+      {/* ---- GRADE DE LOJAS: configurável (reordenar, redimensionar,
+              ordenar, exibir/ocultar/renomear) ---- */}
       {lojas.length > 0 && (
-        <div
-          className="bg-white rounded-xl border overflow-hidden"
-          style={{ borderColor: '#e5e7eb' }}
-        >
-          <table className="w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
-            <thead className="bg-gray-50">
-              <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
-                <th
-                  className="text-left px-2 py-2 font-semibold text-gray-600"
-                  style={{ width: '5%' }}
+        <GridConfiguravel<LojaDes>
+          id="casafruti-lojas"
+          linhas={lojas}
+          chaveLinha={(l) => String(l.codemp)}
+          vazio="Nenhuma loja com movimento no período."
+          rodape={
+            <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
+              <td className="px-2 py-2 text-[10.5px] font-bold text-gray-700">
+                TOTAL ({lojas.length} lojas)
+              </td>
+              <td className="px-1.5 py-2 text-right tabular-nums font-bold text-gray-900">
+                {brl(tot.fat)}
+              </td>
+              <td className="px-1.5 py-2 text-right tabular-nums font-semibold text-gray-600">
+                {brl(tot.fatMA)}
+              </td>
+              <td className="px-1.5 py-2 text-right tabular-nums font-bold text-gray-900">
+                {num(tot.cup)}
+              </td>
+              <td className="px-1.5 py-2 text-right tabular-nums font-semibold text-gray-600">
+                {num(tot.cupMA)}
+              </td>
+              <td className="px-1.5 py-2 text-right tabular-nums font-bold text-gray-900">
+                {brl(totTicket)}
+              </td>
+              <td className="px-1.5 py-2 text-right tabular-nums font-semibold text-gray-600">
+                {brl(totTicketMA)}
+              </td>
+              <td className="px-1.5 py-2 text-right tabular-nums font-bold text-gray-900">
+                {pctTxt(totCmv)}
+              </td>
+              <td className="px-1.5 py-2 text-right tabular-nums font-semibold text-gray-600">
+                {pctTxt(k?.cmv_ma)}
+              </td>
+              <td
+                className="px-2 py-2 text-right tabular-nums font-bold text-[10.5px]"
+                style={{ color: (totVarMA || 0) >= 0 ? '#047857' : '#b91c1c' }}
+              >
+                {varTxt(totVarMA)}
+              </td>
+            </tr>
+          }
+          colunas={[
+            {
+              key: 'loja',
+              titulo: 'Loja',
+              largura: 190,
+              min: 110,
+              fixa: true,
+              render: (l) => (
+                <span className="text-gray-900 font-medium truncate block" title={l.loja}>
+                  {l.codemp} · {l.loja}
+                </span>
+              ),
+              valorOrdenacao: (l) => l.loja,
+            },
+            {
+              key: 'faturamento',
+              titulo: 'Faturamento',
+              largura: 130,
+              min: 90,
+              alinhamento: 'right',
+              render: (l) => (
+                <span className="tabular-nums text-gray-800">{brl(l.faturamento)}</span>
+              ),
+              valorOrdenacao: (l) => l.faturamento,
+            },
+            {
+              key: 'faturamento_ma',
+              titulo: 'Fatur. M.A',
+              largura: 120,
+              min: 85,
+              alinhamento: 'right',
+              render: (l) => (
+                <span className="tabular-nums text-gray-500">{brl(l.faturamento_ma)}</span>
+              ),
+              valorOrdenacao: (l) => l.faturamento_ma,
+            },
+            {
+              key: 'cupons',
+              titulo: 'Cupons',
+              largura: 85,
+              min: 70,
+              alinhamento: 'right',
+              render: (l) => <span className="tabular-nums text-gray-600">{num(l.cupons)}</span>,
+              valorOrdenacao: (l) => l.cupons,
+            },
+            {
+              key: 'cupons_ma',
+              titulo: 'Cup. M.A',
+              largura: 85,
+              min: 70,
+              alinhamento: 'right',
+              render: (l) => <span className="tabular-nums text-gray-500">{num(l.cupons_ma)}</span>,
+              valorOrdenacao: (l) => l.cupons_ma,
+            },
+            {
+              key: 'ticket',
+              titulo: 'Ticket',
+              largura: 90,
+              min: 75,
+              alinhamento: 'right',
+              render: (l) => (
+                <span className="tabular-nums text-gray-600">{brl(l.ticket_medio)}</span>
+              ),
+              valorOrdenacao: (l) => l.ticket_medio,
+            },
+            {
+              key: 'ticket_ma',
+              titulo: 'Ticket M.A',
+              largura: 95,
+              min: 80,
+              alinhamento: 'right',
+              render: (l) => <span className="tabular-nums text-gray-500">{brl(l.ticket_ma)}</span>,
+              valorOrdenacao: (l) => l.ticket_ma,
+            },
+            {
+              key: 'cmv',
+              titulo: 'CMV',
+              largura: 75,
+              min: 65,
+              alinhamento: 'right',
+              render: (l) => (
+                <span className="tabular-nums text-gray-700">{pctTxt(l.cmv_parcial)}</span>
+              ),
+              valorOrdenacao: (l) => l.cmv_parcial,
+            },
+            {
+              key: 'cmv_ma',
+              titulo: 'CMV M.A',
+              largura: 80,
+              min: 70,
+              alinhamento: 'right',
+              render: (l) => <span className="tabular-nums text-gray-500">{pctTxt(l.cmv_ma)}</span>,
+              valorOrdenacao: (l) => l.cmv_ma,
+            },
+            {
+              key: 'cresc_aa',
+              titulo: 'A.A',
+              largura: 70,
+              min: 60,
+              alinhamento: 'right',
+              render: (l) => (
+                <span
+                  className="tabular-nums font-semibold text-[10.5px]"
+                  style={{
+                    color:
+                      l.cresc_aa === null ? '#9ca3af' : l.cresc_aa >= 0 ? '#047857' : '#b91c1c',
+                  }}
                 >
-                  Cód
-                </th>
-                <th
-                  className="text-left px-2 py-2 font-semibold text-gray-600"
-                  style={{ width: '21%' }}
-                >
-                  Loja
-                </th>
-                <th
-                  className="text-right px-1.5 py-2 font-semibold text-gray-600"
-                  style={{ width: '11%' }}
-                >
-                  Faturamento
-                </th>
-                <th
-                  className="text-right px-1.5 py-2 font-semibold text-gray-600"
-                  style={{ width: '11%' }}
-                >
-                  Fatur. M.A
-                </th>
-                <th
-                  className="text-right px-1.5 py-2 font-semibold text-gray-600"
-                  style={{ width: '8%' }}
-                >
-                  Cupons
-                </th>
-                <th
-                  className="text-right px-1.5 py-2 font-semibold text-gray-600"
-                  style={{ width: '8%' }}
-                >
-                  Cup. M.A
-                </th>
-                <th
-                  className="text-right px-1.5 py-2 font-semibold text-gray-600"
-                  style={{ width: '9%' }}
-                >
-                  Ticket
-                </th>
-                <th
-                  className="text-right px-1.5 py-2 font-semibold text-gray-600"
-                  style={{ width: '9%' }}
-                >
-                  Ticket M.A
-                </th>
-                <th
-                  className="text-right px-1.5 py-2 font-semibold text-gray-600"
-                  style={{ width: '7%' }}
-                >
-                  CMV
-                </th>
-                <th
-                  className="text-right px-1.5 py-2 font-semibold text-gray-600"
-                  style={{ width: '7%' }}
-                >
-                  CMV M.A
-                </th>
-                <th
-                  className="text-right px-2 py-2 font-semibold text-gray-600"
-                  style={{ width: '4%' }}
-                >
-                  A.A
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {lojas.map((l) => (
-                <tr key={l.codemp} style={{ borderBottom: '1px solid #f3f4f6' }}>
-                  <td className="px-2 py-1.5 text-gray-500 tabular-nums">{l.codemp}</td>
-                  <td className="px-2 py-1.5 text-gray-900 font-medium truncate" title={l.loja}>
-                    {l.loja}
-                  </td>
-                  <td className="px-1.5 py-1.5 text-right tabular-nums text-gray-800">
-                    {brl(l.faturamento)}
-                  </td>
-                  <td className="px-1.5 py-1.5 text-right tabular-nums text-gray-500">
-                    {brl(l.faturamento_ma)}
-                  </td>
-                  <td className="px-1.5 py-1.5 text-right tabular-nums text-gray-600">
-                    {num(l.cupons)}
-                  </td>
-                  <td className="px-1.5 py-1.5 text-right tabular-nums text-gray-500">
-                    {num(l.cupons_ma)}
-                  </td>
-                  <td className="px-1.5 py-1.5 text-right tabular-nums text-gray-600">
-                    {brl(l.ticket_medio)}
-                  </td>
-                  <td className="px-1.5 py-1.5 text-right tabular-nums text-gray-500">
-                    {brl(l.ticket_ma)}
-                  </td>
-                  <td className="px-1.5 py-1.5 text-right tabular-nums text-gray-700">
-                    {pctTxt(l.cmv_parcial)}
-                  </td>
-                  <td className="px-1.5 py-1.5 text-right tabular-nums text-gray-500">
-                    {pctTxt(l.cmv_ma)}
-                  </td>
-                  <td
-                    className="px-2 py-1.5 text-right tabular-nums font-semibold text-[10.5px]"
-                    style={{
-                      color:
-                        l.cresc_aa === null ? '#9ca3af' : l.cresc_aa >= 0 ? '#047857' : '#b91c1c',
-                    }}
-                  >
-                    {varTxt(l.cresc_aa)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-            {/* ITEM 6b: linha de TOTAL (consolidado das lojas) */}
-            <tfoot>
-              <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
-                <td className="px-2 py-2 text-[10.5px] font-bold text-gray-700" colSpan={2}>
-                  TOTAL ({lojas.length} lojas)
-                </td>
-                <td className="px-1.5 py-2 text-right tabular-nums font-bold text-gray-900">
-                  {brl(tot.fat)}
-                </td>
-                <td className="px-1.5 py-2 text-right tabular-nums font-semibold text-gray-600">
-                  {brl(tot.fatMA)}
-                </td>
-                <td className="px-1.5 py-2 text-right tabular-nums font-bold text-gray-900">
-                  {num(tot.cup)}
-                </td>
-                <td className="px-1.5 py-2 text-right tabular-nums font-semibold text-gray-600">
-                  {num(tot.cupMA)}
-                </td>
-                <td className="px-1.5 py-2 text-right tabular-nums font-bold text-gray-900">
-                  {brl(totTicket)}
-                </td>
-                <td className="px-1.5 py-2 text-right tabular-nums font-semibold text-gray-600">
-                  {brl(totTicketMA)}
-                </td>
-                <td className="px-1.5 py-2 text-right tabular-nums font-bold text-gray-900">
-                  {pctTxt(totCmv)}
-                </td>
-                <td className="px-1.5 py-2 text-right tabular-nums font-semibold text-gray-600">
-                  {pctTxt(k?.cmv_ma)}
-                </td>
-                <td
-                  className="px-2 py-2 text-right tabular-nums font-bold text-[10.5px]"
-                  style={{ color: (totVarMA || 0) >= 0 ? '#047857' : '#b91c1c' }}
-                >
-                  {varTxt(totVarMA)}
-                </td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
+                  {varTxt(l.cresc_aa)}
+                </span>
+              ),
+              valorOrdenacao: (l) => l.cresc_aa,
+            },
+          ]}
+        />
       )}
 
       <div className="text-[10px] text-gray-400">
-        Fonte: TGFCAB.VLRNOTA · TGFITE.QTDNEG · TGFCUS.CUSMED — sem tabelas AD_*. Grade e cards
-        somente lojas (TOP 1154); o CD fica fora dos totais.
+        Fonte: TGFCAB.VLRNOTA · TGFITE.QTDNEG · TOPs 1101/1154/1156 · sem tabelas AD_*. Grade e
+        cards somente lojas; o CD fica fora dos totais.
       </div>
 
       {detalhe && (
@@ -621,16 +603,25 @@ function DetalheGrupo({
   ano: number
   mes: number
 }) {
-  /**
-   * NÍVEL 1 = GRUPO PAI (item do dono 27/11/2026).
-   *
-   * O detalhe começa nos grupos PAI (HORTIFRUTI, PRÁTICOS, JARDIM…) buscados
-   * de /casafruti/grupos-arvore?nivel=pai. O duplo clique no pai carrega os
-   * FILHOS; o duplo clique no filho carrega os PRODUTOS (painel de baixo).
-   */
+  const [telaCheia, setTelaCheia] = useState(false)
+  const meta = META_DETALHE[tipo]
+
+  // NÍVEL 1 = grupo PAI, vindo de /grupos-arvore?nivel=pai
   const [nivel1, setNivel1] = useState<GrupoDes[] | null>(null)
   const [carregandoN1, setCarregandoN1] = useState(true)
   const [erroN1, setErroN1] = useState('')
+
+  // NÍVEL 2 = subgrupos do pai
+  const [paiAberto, setPaiAberto] = useState<GrupoDes | null>(null)
+  const [subgrupos, setSubgrupos] = useState<GrupoDes[] | null>(null)
+  const [carregandoSub, setCarregandoSub] = useState(false)
+  const [erroSub, setErroSub] = useState('')
+
+  // NÍVEL 3 = produtos do subgrupo
+  const [grupoAberto, setGrupoAberto] = useState<GrupoDes | null>(null)
+  const [produtos, setProdutos] = useState<any[] | null>(null)
+  const [carregandoProd, setCarregandoProd] = useState(false)
+  const [erroProd, setErroProd] = useState('')
 
   useEffect(() => {
     let vivo = true
@@ -653,33 +644,8 @@ function DetalheGrupo({
       vivo = false
     }
   }, [ano, mes, tipo])
-  const [telaCheia, setTelaCheia] = useState(false)
-  const meta = META_DETALHE[tipo]
-
-  // ITEM 3 DO DONO: duplo clique num grupo abre "produtos do grupo" com as
-  // MESMAS colunas (Mês · A.A · % var a.a · M.A · % var m.a).
-  const [grupoAberto, setGrupoAberto] = useState<GrupoDes | null>(null)
-  const [produtos, setProdutos] = useState<any[] | null>(null)
-  const [carregandoProd, setCarregandoProd] = useState(false)
-  const [erroProd, setErroProd] = useState('')
-
-  /**
-   * DOIS NÍVEIS (27/11/2026)
-   *
-   * O dono pediu: nível 1 = grupo PAI; duplo clique no pai abre os FILHOS com
-   * as mesmas colunas; duplo clique no filho abre os PRODUTOS.
-   *
-   * `subAberto` guarda o pai cujos filhos estão à vista. A tabela principal
-   * mostra os filhos quando há um pai aberto, e o painel de baixo mostra os
-   * produtos quando há um filho aberto.
-   */
-  const [paiAberto, setPaiAberto] = useState<GrupoDes | null>(null)
-  const [subgrupos, setSubgrupos] = useState<GrupoDes[] | null>(null)
-  const [carregandoSub, setCarregandoSub] = useState(false)
-  const [erroSub, setErroSub] = useState('')
 
   const abrirSubgrupos = async (g: GrupoDes) => {
-    // se já está aberto, fecha (volta ao nível 1)
     if (paiAberto && paiAberto.codgrupo === g.codgrupo) {
       setPaiAberto(null)
       setSubgrupos(null)
@@ -695,9 +661,7 @@ function DetalheGrupo({
     setCarregandoSub(true)
     try {
       const r = (await pb.send(
-        `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&nivel=filho&pai=${
-          g.codgrupo
-        }&tipo=${tipo}`,
+        `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&nivel=filho&pai=${g.codgrupo}&tipo=${tipo}`,
         { method: 'GET' },
       )) as any
       setSubgrupos(r?.grupos || [])
@@ -708,19 +672,14 @@ function DetalheGrupo({
     }
   }
 
-  const abrirGrupo = async (g: GrupoDes) => {
+  const abrirProdutos = async (g: GrupoDes) => {
     setGrupoAberto(g)
     setProdutos(null)
     setErroProd('')
     setCarregandoProd(true)
     try {
       const r = (await pb.send(
-        // Rota PRÓPRIA (27/11/2026): a consulta de produtos dentro do hook de
-        // desempenho rodava depois das 92 agregações (~111 s) e estourava os
-        // 120 s. Aqui ela faz só as 3 janelas de 1 mês.
-        `/backend/v1/casafruti/grupo-produtos?ano=${ano}&mes=${mes}&grupo=${
-          g.codgrupo
-        }&tipo=${tipo}`,
+        `/backend/v1/casafruti/grupo-produtos?ano=${ano}&mes=${mes}&grupo=${g.codgrupo}&tipo=${tipo}`,
         { method: 'GET' },
       )) as any
       setProdutos(r?.produtos || [])
@@ -731,84 +690,7 @@ function DetalheGrupo({
     }
   }
 
-  /**
-   * Cada métrica lê os campos certos do grupo.
-   *
-   * CUPONS ficou de fora do SQL por grupo de propósito: o cupom é da NOTA,
-   * não do produto — um mesmo cupom traz vários grupos. Somar cupom por grupo
-   * multiplicaria o número. Aqui os cupons vêm rateados pelo faturamento do
-   * grupo sobre o total (proporção de participação), e a tela avisa isso no
-   * rodapé. É a única leitura honesta para "cupons por grupo".
-   */
-  // lista ativa: os PAIS, ou os FILHOS quando um pai está aberto
   const listaAtiva: GrupoDes[] = paiAberto ? subgrupos || [] : nivel1 || []
-
-  const totalFatMes = listaAtiva.reduce((a, g) => a + (g.faturamento_mes || 0), 0)
-  const totalFatAA = listaAtiva.reduce((a, g) => a + (g.faturamento_aa || 0), 0)
-  const totalFatMA = listaAtiva.reduce((a, g) => a + (g.faturamento_ma || 0), 0)
-
-  /**
-   * % DE PARTICIPAÇÃO NAS VENDAS
-   *
-   * Sempre sobre FATURAMENTO (a venda), qualquer que seja o card aberto — a
-   * participação é uma medida de mix, não da métrica escolhida.
-   *
-   * No nível PAI: o grupo ÷ faturamento total das lojas no mês.
-   * No nível FILHO: o subgrupo ÷ faturamento do grupo PAI aberto. Comparar o
-   * filho com a rede inteira daria números de 0,1% que não ajudam a decidir
-   * nada; contra o pai, vê-se o peso real de cada família.
-   */
-  const pctPart = (g: GrupoDes) => {
-    const base = paiAberto
-      ? (subgrupos || []).reduce((a, x) => a + (x.faturamento_mes || 0), 0)
-      : (nivel1 || []).reduce((a, x) => a + (x.faturamento_mes || 0), 0)
-    if (!base) return '—'
-    const v = ((g.faturamento_mes || 0) / base) * 100
-    return v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%'
-  }
-
-  const linha = (g: GrupoDes) => {
-    if (tipo === 'faturamento') {
-      return {
-        mes: g.faturamento_mes,
-        aa: g.faturamento_aa,
-        ma: g.faturamento_ma,
-        vAA: g.var_aa,
-        vMA: g.var_ma,
-      }
-    }
-    if (tipo === 'cmv') {
-      return { mes: g.cmv_mes, aa: g.cmv_aa, ma: g.cmv_ma, vAA: g.cmv_var_aa, vMA: g.cmv_var_ma }
-    }
-    if (tipo === 'ticket') {
-      // Ticket do grupo = faturamento do grupo ÷ notas que contêm o grupo.
-      // Vem calculado do backend (campos ticket_*), não é estimativa.
-      return {
-        mes: g.ticket_mes,
-        aa: g.ticket_aa,
-        ma: g.ticket_ma,
-        vAA: g.ticket_var_aa,
-        vMA: g.ticket_var_ma,
-      }
-    }
-    if (tipo === 'preco') {
-      return {
-        mes: g.preco_mes,
-        aa: g.preco_aa,
-        ma: g.preco_ma,
-        vAA: g.preco_var_aa,
-        vMA: g.preco_var_ma,
-      }
-    }
-    // cupons: notas distintas que contêm o grupo (campo do backend)
-    return {
-      mes: g.cupons_mes,
-      aa: g.cupons_aa,
-      ma: g.cupons_ma,
-      vAA: g.cupons_var_aa,
-      vMA: g.cupons_var_ma,
-    }
-  }
 
   const fmt = (v: number | null | undefined) => {
     if (v === null || v === undefined) return '—'
@@ -816,6 +698,49 @@ function DetalheGrupo({
     if (meta.fmt === 'pct') return pctTxt(v)
     return num(v)
   }
+
+  const valorDe = (g: GrupoDes) => {
+    if (tipo === 'faturamento')
+      return {
+        mes: g.faturamento_mes,
+        aa: g.faturamento_aa,
+        ma: g.faturamento_ma,
+        vAA: g.var_aa,
+        vMA: g.var_ma,
+      }
+    if (tipo === 'cmv')
+      return { mes: g.cmv_mes, aa: g.cmv_aa, ma: g.cmv_ma, vAA: g.cmv_var_aa, vMA: g.cmv_var_ma }
+    if (tipo === 'cupons')
+      return {
+        mes: g.cupons_mes,
+        aa: g.cupons_aa,
+        ma: g.cupons_ma,
+        vAA: g.cupons_var_aa,
+        vMA: g.cupons_var_ma,
+      }
+    if (tipo === 'ticket')
+      return {
+        mes: g.ticket_mes,
+        aa: g.ticket_aa,
+        ma: g.ticket_ma,
+        vAA: g.ticket_var_aa,
+        vMA: g.ticket_var_ma,
+      }
+    return {
+      mes: g.preco_mes,
+      aa: g.preco_aa,
+      ma: g.preco_ma,
+      vAA: g.preco_var_aa,
+      vMA: g.preco_var_ma,
+    }
+  }
+
+  const totalFat = listaAtiva.reduce((a, g) => a + (g.faturamento_mes || 0), 0)
+
+  const pct = (v: number | null | undefined) =>
+    v === null || v === undefined
+      ? '—'
+      : v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%'
 
   return (
     <div
@@ -825,7 +750,7 @@ function DetalheGrupo({
       <div
         className={cn(
           'bg-white w-full flex flex-col shadow-2xl overflow-hidden',
-          telaCheia ? 'max-w-none h-screen rounded-none' : 'max-w-[1200px] max-h-[88vh] rounded-lg',
+          telaCheia ? 'max-w-none h-screen rounded-none' : 'max-w-[1240px] max-h-[90vh] rounded-lg',
         )}
         onClick={(e) => e.stopPropagation()}
       >
@@ -857,180 +782,187 @@ function DetalheGrupo({
               </button>
             </div>
           </div>
+
+          {paiAberto && (
+            <div className="flex items-center gap-2 mt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPaiAberto(null)
+                  setSubgrupos(null)
+                  setGrupoAberto(null)
+                  setProdutos(null)
+                }}
+                className="h-6 px-2 rounded border text-[10.5px] text-gray-600 hover:bg-gray-50"
+                style={{ borderColor: '#d1d5db' }}
+              >
+                ← Todos os grupos
+              </button>
+              <span className="text-[11px] text-gray-600">
+                Subgrupos de <strong className="text-gray-900">{paiAberto.grupo}</strong>
+              </span>
+              {carregandoSub && <Loader2 className="h-3 w-3 animate-spin text-gray-400" />}
+              {erroSub && <span className="text-[10.5px] text-red-700">{erroSub}</span>}
+            </div>
+          )}
         </div>
 
         <div className="flex-1 overflow-auto">
-          <table className="w-full text-[11.5px]" style={{ tableLayout: 'fixed' }}>
-            <thead className="sticky top-0 bg-gray-50">
-              <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
-                <th
-                  className="text-left px-3 py-2 font-semibold text-gray-600"
-                  style={{ width: '26%' }}
-                >
-                  {paiAberto ? 'Subgrupo' : 'Grupo pai de produtos'}
-                </th>
-                {/* PARTICIPAÇÃO (27/11/2026): quanto este grupo representa do
-                    faturamento das LOJAS no mês — igual em todos os cards,
-                    porque a base é sempre a venda. No nível filho, o % é
-                    sobre o total do grupo PAI aberto, não sobre a rede: é
-                    assim que se vê o peso de cada subgrupo dentro da família. */}
-                <th
-                  className="text-right px-2 py-2 font-semibold text-gray-600"
-                  style={{ width: '8%' }}
-                  title={
-                    paiAberto
-                      ? 'Participação do subgrupo no faturamento do grupo pai'
-                      : 'Participação do grupo no faturamento das lojas'
+          {carregandoN1 && (
+            <div className="flex items-center gap-2 py-12 justify-center text-[12px] text-gray-500">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Carregando os grupos…
+            </div>
+          )}
+
+          {erroN1 && (
+            <div className="m-3 p-2 rounded bg-red-50 border border-red-200 text-[11px] text-red-700">
+              {erroN1}
+            </div>
+          )}
+
+          {!carregandoN1 && !erroN1 && (
+            <GridConfiguravel<GrupoDes>
+              id={'casafruti-grupos-' + tipo}
+              linhas={listaAtiva}
+              alturaMax={560}
+              chaveLinha={(g) => String(g.codgrupo) + '-' + (paiAberto ? 'f' : 'p')}
+              vazio="Nenhum grupo com movimento no período."
+              rodape={
+                <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
+                  <td className="px-2 py-2 font-bold text-gray-700">
+                    TOTAL ({listaAtiva.length} {paiAberto ? 'subgrupos' : 'grupos'})
+                  </td>
+                  <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-600">
+                    100,00%
+                  </td>
+                  <td className="px-2 py-2 text-right tabular-nums font-bold text-gray-900">
+                    {tipo === 'faturamento' ? brl(totalFat) : '—'}
+                  </td>
+                  <td className="px-2 py-2" />
+                  <td className="px-2 py-2" />
+                  <td className="px-2 py-2" />
+                </tr>
+              }
+              colunas={[
+                {
+                  key: 'grupo',
+                  titulo: paiAberto ? 'Subgrupo' : 'Grupo pai de produtos',
+                  largura: 250,
+                  min: 140,
+                  fixa: true,
+                  render: (g) => (
+                    <div className="min-w-0">
+                      <div className="text-gray-900 truncate" title={g.grupo}>
+                        {g.grupo}
+                      </div>
+                      <div className="text-[9px] text-gray-400 leading-tight">
+                        {paiAberto ? 'duplo clique: produtos' : 'duplo clique: subgrupos'}
+                      </div>
+                    </div>
+                  ),
+                  valorOrdenacao: (g) => g.grupo,
+                },
+                {
+                  key: 'partic',
+                  titulo: '% Part.',
+                  largura: 85,
+                  min: 70,
+                  alinhamento: 'right',
+                  render: (g) => (
+                    <span className="tabular-nums text-gray-600">
+                      {pct(totalFat ? ((g.faturamento_mes || 0) / totalFat) * 100 : null)}
+                    </span>
+                  ),
+                  valorOrdenacao: (g) => g.faturamento_mes,
+                },
+                ...(['mes', 'aa', 'var_aa', 'ma', 'var_ma'] as const).map((campo) => {
+                  const rotulos: Record<string, string> = {
+                    mes: meta.cMes,
+                    aa: meta.cAA,
+                    var_aa: '% var a.a',
+                    ma: meta.cMA,
+                    var_ma: '% var m.a',
                   }
-                >
-                  % Part.
-                </th>
-                <th
-                  className="text-right px-2 py-2 font-semibold text-gray-600"
-                  style={{ width: '13%' }}
-                >
-                  {meta.cMes}
-                </th>
-                <th
-                  className="text-right px-2 py-2 font-semibold text-gray-600"
-                  style={{ width: '14%' }}
-                >
-                  {meta.cAA}
-                </th>
-                <th
-                  className="text-right px-2 py-2 font-semibold text-gray-600"
-                  style={{ width: '9%' }}
-                >
-                  % var a.a
-                </th>
-                <th
-                  className="text-right px-2 py-2 font-semibold text-gray-600"
-                  style={{ width: '14%' }}
-                >
-                  {meta.cMA}
-                </th>
-                <th
-                  className="text-right px-3 py-2 font-semibold text-gray-600"
-                  style={{ width: '9%' }}
-                >
-                  % var m.a
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {(paiAberto ? subgrupos || [] : nivel1 || []).map((g) => {
-                const r = linha(g)
-                return (
-                  <tr
-                    key={String(g.codgrupo)}
-                    style={{ borderBottom: '1px solid #f9fafb', cursor: 'pointer' }}
-                    className="hover:bg-blue-50"
-                    onDoubleClick={() => {
-                      // nível 1 (pai) → abre subgrupos; nível filho → produtos
-                      if (paiAberto) void abrirGrupo(g)
-                      else void abrirSubgrupos(g)
-                    }}
-                    title={
-                      paiAberto
-                        ? 'Duplo clique para ver os produtos do subgrupo'
-                        : 'Duplo clique para ver os subgrupos deste grupo'
-                    }
-                  >
-                    <td className="px-3 py-1.5 text-gray-900 truncate" title={g.grupo}>
-                      {g.grupo}
-                    </td>
-                    <td className="px-2 py-1.5 text-right tabular-nums text-gray-600">
-                      {pctPart(g)}
-                    </td>
-                    <td className="px-2 py-1.5 text-right tabular-nums font-semibold text-gray-900">
-                      {fmt(r.mes)}
-                    </td>
-                    <td className="px-2 py-1.5 text-right tabular-nums text-gray-600">
-                      {fmt(r.aa)}
-                    </td>
-                    <td
-                      className="px-2 py-1.5 text-right tabular-nums font-semibold"
-                      style={{ color: (r.vAA || 0) >= 0 ? '#047857' : '#b91c1c' }}
-                    >
-                      {varTxt(r.vAA)}
-                    </td>
-                    <td className="px-2 py-1.5 text-right tabular-nums text-gray-600">
-                      {fmt(r.ma)}
-                    </td>
-                    <td
-                      className="px-3 py-1.5 text-right tabular-nums font-semibold"
-                      style={{ color: (r.vMA || 0) >= 0 ? '#047857' : '#b91c1c' }}
-                    >
-                      {varTxt(r.vMA)}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-            <tfoot>
-              <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
-                <td className="px-3 py-2 font-bold text-gray-700">
-                  TOTAL ({(paiAberto ? subgrupos || [] : nivel1 || []).length}{' '}
-                  {paiAberto ? 'subgrupos' : 'grupos'})
-                </td>
-                <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-600">
-                  {paiAberto ? '100,00%' : '100,00%'}
-                </td>
-                <td className="px-2 py-2 text-right tabular-nums font-bold text-gray-900">
-                  {tipo === 'faturamento'
-                    ? brl(totalFatMes)
-                    : tipo === 'preco'
-                      ? brl(
-                          totalFatMes /
-                            Math.max(
-                              1,
-                              listaAtiva.reduce((a, g) => a + g.qtd_mes, 0),
-                            ),
+                  const ehVar = campo === 'var_aa' || campo === 'var_ma'
+                  return {
+                    key: campo,
+                    titulo: rotulos[campo],
+                    largura: ehVar ? 85 : 125,
+                    min: 70,
+                    alinhamento: 'right' as const,
+                    render: (g: GrupoDes) => {
+                      const r = valorDe(g)
+                      const v =
+                        campo === 'mes'
+                          ? r.mes
+                          : campo === 'aa'
+                            ? r.aa
+                            : campo === 'ma'
+                              ? r.ma
+                              : campo === 'var_aa'
+                                ? r.vAA
+                                : r.vMA
+                      if (ehVar) {
+                        return (
+                          <span
+                            className="tabular-nums font-semibold"
+                            style={{ color: (v || 0) >= 0 ? '#047857' : '#b91c1c' }}
+                          >
+                            {varTxt(v as number | null)}
+                          </span>
                         )
-                      : '—'}
-                </td>
-                <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-600">
-                  {tipo === 'faturamento'
-                    ? brl(totalFatAA)
-                    : tipo === 'preco'
-                      ? brl(
-                          totalFatAA /
-                            Math.max(
-                              1,
-                              listaAtiva.reduce((a, g) => a + g.qtd_aa, 0),
-                            ),
-                        )
-                      : '—'}
-                </td>
-                <td className="px-2 py-2" />
-                <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-600">
-                  {tipo === 'faturamento'
-                    ? brl(totalFatMA)
-                    : tipo === 'preco'
-                      ? brl(
-                          totalFatMA /
-                            Math.max(
-                              1,
-                              listaAtiva.reduce((a, g) => a + g.qtd_ma, 0),
-                            ),
-                        )
-                      : '—'}
-                </td>
-                <td className="px-3 py-2" />
-              </tr>
-            </tfoot>
-          </table>
+                      }
+                      return (
+                        <span
+                          className={cn(
+                            'tabular-nums',
+                            campo === 'mes' ? 'font-semibold text-gray-900' : 'text-gray-600',
+                          )}
+                        >
+                          {fmt(v as number | null)}
+                        </span>
+                      )
+                    },
+                    valorOrdenacao: (g: GrupoDes) => {
+                      const r = valorDe(g)
+                      return campo === 'mes'
+                        ? r.mes
+                        : campo === 'aa'
+                          ? r.aa
+                          : campo === 'ma'
+                            ? r.ma
+                            : campo === 'var_aa'
+                              ? r.vAA
+                              : r.vMA
+                    },
+                  }
+                }),
+              ]}
+              // duplo clique na linha
+              // (o componente repassa via onDoubleClickLinha abaixo)
+              {...({
+                onDoubleClickLinha: (g: GrupoDes) => {
+                  if (paiAberto) void abrirProdutos(g)
+                  else void abrirSubgrupos(g)
+                },
+              } as any)}
+            />
+          )}
         </div>
 
-        {/* ---- PRODUTOS DO GRUPO (duplo clique) ---- */}
+        {/* ---- PRODUTOS DO SUBGRUPO ---- */}
         {grupoAberto && (
           <div
-            className="border-t px-4 py-3 shrink-0 max-h-[46%] overflow-auto"
+            className="border-t px-4 py-3 shrink-0 max-h-[42%] overflow-auto"
             style={{ borderColor: '#e5e7eb', background: '#fbfcfd' }}
           >
             <div className="flex items-center justify-between gap-2 mb-1.5">
               <div className="text-[12px] font-bold text-gray-900">
-                Produtos do grupo · {grupoAberto.grupo}
+                Produtos · {grupoAberto.grupo}
+                {carregandoProd && (
+                  <Loader2 className="h-3 w-3 animate-spin inline ml-1.5 text-gray-400" />
+                )}
               </div>
               <div className="flex items-center gap-2">
                 {produtos && (
@@ -1051,13 +983,6 @@ function DetalheGrupo({
               </div>
             </div>
 
-            {carregandoProd && (
-              <div className="flex items-center gap-2 py-4 text-[11px] text-gray-500">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                Carregando produtos do grupo…
-              </div>
-            )}
-
             {erroProd && <div className="text-[11px] text-red-700 py-1">{erroProd}</div>}
 
             {!carregandoProd && produtos && (
@@ -1066,113 +991,125 @@ function DetalheGrupo({
                   <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
                     <th
                       className="text-left px-2 py-1.5 font-semibold text-gray-600"
-                      style={{ width: '30%' }}
+                      style={{ width: '28%' }}
                     >
                       Produto
                     </th>
                     <th
                       className="text-right px-2 py-1.5 font-semibold text-gray-600"
-                      style={{ width: '14%' }}
+                      style={{ width: '8%' }}
+                    >
+                      % Part.
+                    </th>
+                    <th
+                      className="text-right px-2 py-1.5 font-semibold text-gray-600"
+                      style={{ width: '16%' }}
                     >
                       {meta.cMes}
                     </th>
                     <th
                       className="text-right px-2 py-1.5 font-semibold text-gray-600"
-                      style={{ width: '14%' }}
+                      style={{ width: '16%' }}
                     >
                       {meta.cAA}
                     </th>
                     <th
                       className="text-right px-2 py-1.5 font-semibold text-gray-600"
-                      style={{ width: '9%' }}
+                      style={{ width: '10%' }}
                     >
                       % var a.a
                     </th>
                     <th
                       className="text-right px-2 py-1.5 font-semibold text-gray-600"
-                      style={{ width: '14%' }}
+                      style={{ width: '16%' }}
                     >
                       {meta.cMA}
                     </th>
                     <th
-                      className="text-right px-3 py-1.5 font-semibold text-gray-600"
-                      style={{ width: '9%' }}
+                      className="text-right px-2 py-1.5 font-semibold text-gray-600"
+                      style={{ width: '10%' }}
                     >
                       % var m.a
                     </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {produtos.map((p: any) => {
-                    const r =
-                      tipo === 'faturamento'
-                        ? {
-                            mes: p.faturamento_mes,
-                            aa: p.faturamento_aa,
-                            ma: p.faturamento_ma,
-                            vAA: p.var_aa,
-                            vMA: p.var_ma,
-                          }
-                        : tipo === 'cmv'
+                  {(() => {
+                    const totProd = produtos.reduce((a, p) => a + (p.faturamento_mes || 0), 0)
+                    return produtos.map((p: any) => {
+                      const r =
+                        tipo === 'faturamento'
                           ? {
-                              mes: p.cmv_mes,
-                              aa: p.cmv_aa,
-                              ma: p.cmv_ma,
-                              vAA: p.cmv_var_aa,
-                              vMA: p.cmv_var_ma,
+                              mes: p.faturamento_mes,
+                              aa: p.faturamento_aa,
+                              ma: p.faturamento_ma,
+                              vAA: p.var_aa,
+                              vMA: p.var_ma,
                             }
-                          : tipo === 'cupons'
+                          : tipo === 'cmv'
                             ? {
-                                mes: p.cupons_mes,
-                                aa: p.cupons_aa,
-                                ma: p.cupons_ma,
-                                vAA: p.cupons_var_aa,
-                                vMA: p.cupons_var_ma,
+                                mes: p.cmv_mes,
+                                aa: p.cmv_aa,
+                                ma: p.cmv_ma,
+                                vAA: p.cmv_var_aa,
+                                vMA: p.cmv_var_ma,
                               }
-                            : tipo === 'ticket'
+                            : tipo === 'cupons'
                               ? {
-                                  mes: p.ticket_mes,
-                                  aa: p.ticket_aa,
-                                  ma: p.ticket_ma,
-                                  vAA: p.ticket_var_aa,
-                                  vMA: p.ticket_var_ma,
+                                  mes: p.cupons_mes,
+                                  aa: p.cupons_aa,
+                                  ma: p.cupons_ma,
+                                  vAA: p.cupons_var_aa,
+                                  vMA: p.cupons_var_ma,
                                 }
-                              : {
-                                  mes: p.preco_mes,
-                                  aa: p.preco_aa,
-                                  ma: p.preco_ma,
-                                  vAA: p.preco_var_aa,
-                                  vMA: p.preco_var_ma,
-                                }
-                    return (
-                      <tr key={p.codprod} style={{ borderBottom: '1px solid #f3f4f6' }}>
-                        <td className="px-2 py-1 text-gray-900 truncate" title={p.produto}>
-                          {p.codprod} · {p.produto}
-                        </td>
-                        <td className="px-2 py-1 text-right tabular-nums font-semibold text-gray-900">
-                          {fmt(r.mes)}
-                        </td>
-                        <td className="px-2 py-1 text-right tabular-nums text-gray-600">
-                          {fmt(r.aa)}
-                        </td>
-                        <td
-                          className="px-2 py-1 text-right tabular-nums font-semibold"
-                          style={{ color: (r.vAA || 0) >= 0 ? '#047857' : '#b91c1c' }}
-                        >
-                          {varTxt(r.vAA)}
-                        </td>
-                        <td className="px-2 py-1 text-right tabular-nums text-gray-600">
-                          {fmt(r.ma)}
-                        </td>
-                        <td
-                          className="px-3 py-1 text-right tabular-nums font-semibold"
-                          style={{ color: (r.vMA || 0) >= 0 ? '#047857' : '#b91c1c' }}
-                        >
-                          {varTxt(r.vMA)}
-                        </td>
-                      </tr>
-                    )
-                  })}
+                              : tipo === 'ticket'
+                                ? {
+                                    mes: p.ticket_mes,
+                                    aa: p.ticket_aa,
+                                    ma: p.ticket_ma,
+                                    vAA: p.ticket_var_aa,
+                                    vMA: p.ticket_var_ma,
+                                  }
+                                : {
+                                    mes: p.preco_mes,
+                                    aa: p.preco_aa,
+                                    ma: p.preco_ma,
+                                    vAA: p.preco_var_aa,
+                                    vMA: p.preco_var_ma,
+                                  }
+                      return (
+                        <tr key={p.codprod} style={{ borderBottom: '1px solid #f3f4f6' }}>
+                          <td className="px-2 py-1 text-gray-900 truncate" title={p.produto}>
+                            {p.codprod} · {p.produto}
+                          </td>
+                          <td className="px-2 py-1 text-right tabular-nums text-gray-600">
+                            {pct(totProd ? ((p.faturamento_mes || 0) / totProd) * 100 : null)}
+                          </td>
+                          <td className="px-2 py-1 text-right tabular-nums font-semibold text-gray-900">
+                            {fmt(r.mes)}
+                          </td>
+                          <td className="px-2 py-1 text-right tabular-nums text-gray-600">
+                            {fmt(r.aa)}
+                          </td>
+                          <td
+                            className="px-2 py-1 text-right tabular-nums font-semibold"
+                            style={{ color: (r.vAA || 0) >= 0 ? '#047857' : '#b91c1c' }}
+                          >
+                            {varTxt(r.vAA)}
+                          </td>
+                          <td className="px-2 py-1 text-right tabular-nums text-gray-600">
+                            {fmt(r.ma)}
+                          </td>
+                          <td
+                            className="px-2 py-1 text-right tabular-nums font-semibold"
+                            style={{ color: (r.vMA || 0) >= 0 ? '#047857' : '#b91c1c' }}
+                          >
+                            {varTxt(r.vMA)}
+                          </td>
+                        </tr>
+                      )
+                    })
+                  })()}
                 </tbody>
               </table>
             )}
@@ -1183,21 +1120,8 @@ function DetalheGrupo({
           className="px-4 py-2 border-t text-[10px] text-gray-500 flex items-center justify-between gap-3 shrink-0"
           style={{ borderColor: '#e5e7eb' }}
         >
-          <span>
-            Fonte: TGFCAB + TGFITE + TGFCUS · TOP 1154 (lojas) · sem AD_* · duplo clique num grupo
-            mostra os produtos
-          </span>
-          {tipo === 'cupons' && (
-            <span className="text-amber-700">
-              Cupons: a nota consolida vários grupos — o valor é rateado pela participação no
-              faturamento.
-            </span>
-          )}
-          {tipo === 'ticket' && (
-            <span className="text-amber-700">
-              Ticket por grupo exibido pelo preço médio do grupo (não há cupom por grupo).
-            </span>
-          )}
+          <span>Fonte: TGFCAB + TGFITE · TOPs 1101/1154/1156 · valor = VLRTOT − VLRDESC</span>
+          <span>Duplo clique: grupo pai → subgrupos · subgrupo → produtos</span>
         </div>
       </div>
     </div>
