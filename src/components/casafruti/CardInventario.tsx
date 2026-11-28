@@ -604,7 +604,18 @@ function DetalheInventario({
 
               {!carregandoItens && itens && (
                 <div className="overflow-auto">
-                  <table className="w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
+                  <GridConfiguravel
+                    generico={null as unknown as ItemInv}
+                    id={'casafruti-inventario-' + sel.codemp}
+                    linhas={filtrados}
+                    alturaMax={520}
+                    chaveLinha={(i) => String(i.codprod)}
+                    vazio="Nenhum item no inventário desta loja."
+                    rodape={RODAPE_INV(filtrados)}
+                    colunas={COLUNAS_INV}
+                  />
+                  {/* tabela antiga abaixo, removida do fluxo */}
+                  <table className="hidden w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
                     <thead className="sticky top-0 bg-gray-50">
                       <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
                         <th
