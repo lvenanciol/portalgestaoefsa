@@ -100,6 +100,35 @@ function buscarPC(ano: number, mes: number): Promise<any> {
   return p
 }
 
+/**
+ * CACHE DO DETALHE (por tipo) — 28/11/2026
+ *
+ * Guarda a resposta completa de `tipo=perda` e `tipo=consumo`. O detalhe é
+ * pesado (~15-20 s no ERP) e o dono abre/fecha o card várias vezes para
+ * comparar — sem cache ele paga o tempo inteiro em cada abertura.
+ *
+ * Guarda a PROMISE, não o resultado: se os dois cards pedirem ao mesmo tempo,
+ * as duas chamadas compartilham a mesma requisição.
+ */
+const cacheDetalhePC = new Map<string, Promise<any>>()
+
+function buscarDetalhePC(ano: number, mes: number, tipo: string): Promise<any> {
+  const chave = `${ano}-${mes}-${tipo}`
+  const existente = cacheDetalhePC.get(chave)
+  if (existente) return existente
+  const p = pb
+    .send(`/backend/v1/casafruti/perdas-consumo?ano=${ano}&mes=${mes}&tipo=${tipo}`, {
+      method: 'GET',
+    })
+    .catch((e: any) => {
+      // falha não vira cache: a próxima abertura tenta de novo
+      cacheDetalhePC.delete(chave)
+      throw e
+    })
+  cacheDetalhePC.set(chave, p)
+  return p
+}
+
 function usePerdasConsumo(ano: number, mes: number) {
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
@@ -321,15 +350,24 @@ function DetalhePC({
   const cor = ehPerda ? '#b91c1c' : '#b45309'
   const titulo = ehPerda ? 'Perdas' : 'Consumo'
 
-  const url = `/backend/v1/casafruti/perdas-consumo?ano=${ano}&mes=${mes}&tipo=${tipo}`
-
   useEffect(() => {
     let vivo = true
     setCarregando(true)
     setErro('')
     ;(async () => {
       try {
-        const r = (await pb.send(url, { method: 'GET' })) as any
+        // CACHE DE DETALHE POR (ano, mês, tipo) — 28/11/2026
+        //
+        // Antes chamava pb.send direto: abrir Perdas → 15,5 s; fechar e abrir
+        // de novo → outros 15,5 s; abrir Consumo → mais 20 s. Medido no log do
+        // backend: a rota responde 200 em ~15 s e o erro que aparecia era
+        // `broken pipe` — o navegador desistia da conexão antes da resposta,
+        // e a tela pintava "Something went wrong".
+        //
+        // Com o cache, o segundo clique em qualquer card é instantâneo e a
+        // conexão só é aberta quando não há dado — o que reduz muito a chance
+        // de o navegador desistir no meio.
+        const r = (await buscarDetalhePC(ano, mes, tipo)) as any
         if (vivo) setDados(r)
       } catch (e: any) {
         if (vivo) setErro(e?.message || String(e))
