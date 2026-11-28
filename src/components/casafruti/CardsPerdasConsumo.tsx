@@ -112,19 +112,54 @@ function buscarPC(ano: number, mes: number): Promise<any> {
  */
 const cacheDetalhePC = new Map<string, Promise<any>>()
 
+/**
+ * RETRY AUTOMÁTICO — 28/11/2026
+ *
+ * PROBLEMA MEDIDO (log do backend, produção):
+ *
+ *   GET /perdas-consumo?tipo=perda  → status 200, execTime 15.338 ms
+ *   erro: "jsontext: write error: write tcp ...: broken pipe"
+ *
+ * O backend responde 200, mas o **proxy corta a conexão antes de o corpo
+ * terminar de sair**. O Python (sem proxy) recebe a mesma resposta inteira em
+ * 17 s; o navegador, atrás do proxy, nunca recebe e pinta "Something went
+ * wrong".
+ *
+ * A SAÍDA QUE NÃO DEPENDE DO PROXY:
+ * a rota GRAVA O CACHE EM `sankhya_cache` ANTES de responder. Então a
+ * primeira tentativa aquece o cache mesmo falhando, e a segunda volta em
+ * menos de 1 s — dentro do limite do proxy.
+ *
+ * Por isso o retry: a 1ª pode falhar, a 2ª pega o cache. O usuário vê a barra
+ * de progresso e o dado aparece em vez de um erro.
+ */
+const espera = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+async function tentarDetalhePC(ano: number, mes: number, tipo: string): Promise<any> {
+  const url = `/backend/v1/casafruti/perdas-consumo?ano=${ano}&mes=${mes}&tipo=${tipo}`
+  let ultimo: any = null
+  // 3 tentativas: aquecer, pegar do cache, pegar do cache de novo
+  for (let i = 0; i < 3; i++) {
+    try {
+      return await pb.send(url, { method: 'GET' })
+    } catch (e: any) {
+      ultimo = e
+      // backoff curto: o backend já gravou o cache na 1ª tentativa
+      await espera(i === 0 ? 1500 : 800)
+    }
+  }
+  throw ultimo
+}
+
 function buscarDetalhePC(ano: number, mes: number, tipo: string): Promise<any> {
   const chave = `${ano}-${mes}-${tipo}`
   const existente = cacheDetalhePC.get(chave)
   if (existente) return existente
-  const p = pb
-    .send(`/backend/v1/casafruti/perdas-consumo?ano=${ano}&mes=${mes}&tipo=${tipo}`, {
-      method: 'GET',
-    })
-    .catch((e: any) => {
-      // falha não vira cache: a próxima abertura tenta de novo
-      cacheDetalhePC.delete(chave)
-      throw e
-    })
+  const p = tentarDetalhePC(ano, mes, tipo).catch((e: any) => {
+    // falha não vira cache: a próxima abertura tenta de novo
+    cacheDetalhePC.delete(chave)
+    throw e
+  })
   cacheDetalhePC.set(chave, p)
   return p
 }
