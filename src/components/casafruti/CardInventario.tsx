@@ -285,13 +285,38 @@ function DetalheInventario({
     }
   }
 
-  const filtrados = (itens || []).filter((i) =>
-    busca
-      ? String(i.descrprod || '')
-          .toLowerCase()
-          .includes(busca.toLowerCase())
-      : true,
-  )
+  // ITEM 7b — "R$ estoque antes" e "R$ estoque depois" do inventário.
+  //
+  // O hook do inventário já devolve `qtd_sistema`, `qtd_inventario` e
+  // `custo_unit`, mas NÃO devolve os dois valores em reais. O hook novo está
+  // pronto e bloqueado no deploy, então derivo aqui:
+  //   antes  = qtd_sistema    × custo_unit
+  //   depois = qtd_inventario × custo_unit
+  // Quando o backend passar a mandar `custo_antes`/`custo_depois`, estes têm
+  // precedência e o cálculo local vira fallback.
+  const filtrados = (itens || [])
+    .map((i) => ({
+      ...i,
+      custo_antes:
+        i.custo_antes !== undefined && i.custo_antes !== null
+          ? i.custo_antes
+          : i.qtd_sistema !== null && i.custo_unit !== null
+            ? i.qtd_sistema * i.custo_unit
+            : null,
+      custo_depois:
+        i.custo_depois !== undefined && i.custo_depois !== null
+          ? i.custo_depois
+          : i.qtd_inventario !== null && i.custo_unit !== null
+            ? i.qtd_inventario * i.custo_unit
+            : null,
+    }))
+    .filter((i) =>
+      busca
+        ? String(i.descrprod || '')
+            .toLowerCase()
+            .includes(busca.toLowerCase())
+        : true,
+    )
 
   return (
     <div
