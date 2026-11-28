@@ -70,7 +70,16 @@ routerAdd(
       try {
         const rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chave })
         if (rec) {
-          const g = JSON.parse(rec.getString('payload') || '{}')
+          // BUG CORRIGIDO 28/11/2026 — o campo `payload` pode voltar como
+          // OBJETO (json no schema) e não como texto. `getString()` devolvia
+          // string vazia e o JSON.parse caía em `{}`: o cache era ignorado em
+          // silêncio e a rota recalculava toda vez. Leio os dois formatos.
+          let g = {}
+          try {
+            const bruto = rec.get('payload')
+            if (bruto && typeof bruto === 'object') g = bruto
+            else g = JSON.parse(rec.getString('payload') || '{}')
+          } catch (_) {}
           if (g && g.ok && (g.grupos || []).length) {
             const idadeMin =
               (Date.now() - new Date(rec.getString('gerado_em') || 0).getTime()) / 60000
@@ -426,15 +435,24 @@ routerAdd(
         try {
           rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chave })
         } catch (_) {}
+        // grava como OBJETO quando o campo é json no schema; texto caso
+        // contrário. A leitura aceita os dois (ver acima).
+        const valorPayload = (() => {
+          try {
+            const f = col.fields.getByName('payload')
+            if (f && f.type === 'json') return out
+          } catch (_) {}
+          return JSON.stringify(out)
+        })()
         if (rec) {
-          rec.set('payload', JSON.stringify(out))
+          rec.set('payload', valorPayload)
           rec.set('gerado_em', new DateTime().string())
           rec.set('status', 'ok')
           $app.save(rec)
         } else {
           const novo = new Record(col)
           novo.set('chave', chave)
-          novo.set('payload', JSON.stringify(out))
+          novo.set('payload', valorPayload)
           novo.set('gerado_em', new DateTime().string())
           novo.set('status', 'ok')
           $app.save(novo)
