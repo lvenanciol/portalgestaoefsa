@@ -64,6 +64,11 @@ interface ItemInv {
   custo_unit: number | null
   div_qtd: number | null
   div_valor: number | null
+  /** ITEM 7b — valor do estoque ANTES do inventário (qtd_sistema × custo).
+   *  Hoje é derivado no front; quando o hook novo subir, vem do backend. */
+  custo_antes?: number | null
+  /** ITEM 7b — valor do estoque DEPOIS do inventário (qtd_inventario × custo) */
+  custo_depois?: number | null
 }
 
 const brl = (v?: number | null) =>
