@@ -391,7 +391,6 @@ export function DesempenhoCasafruti({
         </button>
       </div>
 
-      {/* ---- GRADE DE LOJAS: configurável + colunas pedidas no item 6 ---- */}
       {lojas.length > 0 && (
         <GridConfiguravel
           generico={null as unknown as LojaDes}
@@ -412,6 +411,9 @@ export function DesempenhoCasafruti({
                 style={{ color: varColor(totVarMA) }}
               >
                 {varTxt(totVarMA)}
+              </td>
+              <td className="px-1.5 py-2 text-right tabular-nums text-gray-600">
+                {brl(tot.fatMA)}
               </td>
               <td className="px-1.5 py-2 text-right tabular-nums text-gray-600">
                 {brl(tot.fatAA)}
@@ -474,7 +476,6 @@ export function DesempenhoCasafruti({
               valorOrdenacao: (l) => l.faturamento,
             },
             {
-              // item 6-d: variação entre faturamento do mês e do mês anterior
               key: 'var_ma',
               titulo: '% Var',
               largura: 78,
@@ -491,14 +492,38 @@ export function DesempenhoCasafruti({
               valorOrdenacao: (l) => l.cresc_ma,
             },
             {
-              // item 6-e: faturamento do ano anterior
+              // ITEM 6a — faturamento do MÊS ANTERIOR em valor absoluto.
+              // A coluna % Var já existia; faltava o R$ que dá sentido a ela.
+              key: 'faturamento_ma',
+              titulo: 'R$ M.A',
+              largura: 120,
+              min: 85,
+              alinhamento: 'right',
+              render: (l) => (
+                <span className="tabular-nums text-gray-600">
+                  {l.faturamento_ma === null || l.faturamento_ma === undefined
+                    ? '—'
+                    : brl(l.faturamento_ma)}
+                </span>
+              ),
+              valorOrdenacao: (l) => l.faturamento_ma,
+            },
+            {
+              // ITEM 6e — faturamento do ano anterior.
+              // O dono apontou que "não está exibindo": exibo o valor bruto e
+              // trato o nulo com "—", porque sem base de comparação o backend
+              // devolve null e a célula ficava vazia sem explicação.
               key: 'faturamento_aa',
               titulo: 'R$ A.A',
               largura: 120,
               min: 85,
               alinhamento: 'right',
               render: (l) => (
-                <span className="tabular-nums text-gray-600">{brl(l.faturamento_aa)}</span>
+                <span className="tabular-nums text-gray-600">
+                  {l.faturamento_aa === null || l.faturamento_aa === undefined
+                    ? '—'
+                    : brl(l.faturamento_aa)}
+                </span>
               ),
               valorOrdenacao: (l) => l.faturamento_aa,
             },
@@ -528,7 +553,6 @@ export function DesempenhoCasafruti({
               valorOrdenacao: (l) => l.cupons,
             },
             {
-              // item 6-f: variação de cupom entre mês atual e mês anterior
               key: 'cupons_var_ma',
               titulo: '% Var CF',
               largura: 82,
@@ -673,19 +697,13 @@ const META_DETALHE: Record<
 /**
  * DETALHE EM 3 NÍVEIS
  *
- * O QUE MUDOU
- * 0) Rodapé de TOTAL com valores, variações e % consolidados da tela.
- * 1) Carregamento: barra de progresso desde o PRIMEIRO instante, com o nível
- *    em andamento e o tempo decorrido. Antes a tela ficava em branco.
- * 1.1) Nível de produtos: Custo médio · Venda média · % CMV à esquerda de R$ Mês.
- * 1.2/a-d) Os três níveis usam GridConfiguravel: redimensionar, reordenar por
- *    arrasto, ordenar por clique e seletor de colunas.
- * d) Trilha de navegação com botão de voltar em cada nível.
+ * NÍVEIS
+ *   1. grupos PAI → 2. subgrupos (duplo clique) → 3. produtos (tela própria)
  *
- * CONSOLIDAÇÃO DO RODAPÉ (por que não é média simples)
+ * REGRAS DE CONSOLIDAÇÃO DO RODAPÉ (por que não é média simples)
  *  · faturamento e cupons: SOMA
- *  · CMV: custo total ÷ faturamento total — média de percentuais daria número
- *    errado quando os grupos têm pesos diferentes
+ *  · CMV %: custo total ÷ faturamento total — média de percentuais daria
+ *    número errado quando os grupos têm pesos diferentes
  *  · ticket e preço: soma dos valores ÷ soma dos cupons/qtd
  */
 function DetalheGrupo({
@@ -704,6 +722,8 @@ function DetalheGrupo({
   mes: number
 }) {
   const [telaCheia, setTelaCheia] = useState(false)
+  /** tela cheia da tela de PRODUTOS (item 1.1b) — independente da do detalhe */
+  const [prodTelaCheia, setProdTelaCheia] = useState(false)
   const meta = META_DETALHE[tipo]
 
   const [nivel1, setNivel1] = useState<GrupoDes[] | null>(null)
@@ -743,15 +763,10 @@ function DetalheGrupo({
     setErroN1('')
     ;(async () => {
       try {
-        // COMPATÍVEL COM OS DOIS FORMATOS (28/11/2026)
-        //
-        // O backend NOVO devolve pai e filhos numa só chamada (campo `filhos`
-        // com mapa por pai) — descer ao subgrupo fica instantâneo.
-        // O backend ANTIGO, que é o que está no ar porque o deploy de hooks
-        // está bloqueado, exige `nivel=pai` e uma chamada por subgrupo.
-        //
-        // Chamo o formato novo primeiro; se `filhos` não vier, caio no antigo.
-        // Assim a tela funciona HOJE e melhora sozinha quando o hook subir.
+        // COMPATÍVEL COM OS DOIS FORMATOS
+        // O backend NOVO devolve pai e filhos numa só chamada (campo `filhos`).
+        // O ANTIGO, que é o que está no ar enquanto o deploy de hooks está
+        // bloqueado, exige `nivel=pai` e uma chamada por subgrupo.
         let r = (await pb.send(
           `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&tipo=${tipo}`,
           { method: 'GET' },
@@ -799,8 +814,7 @@ function DetalheGrupo({
     setErroSub('')
     setGrupoAberto(null)
     setProdutos(null)
-    // INSTANTÂNEO: os subgrupos já vieram na carga inicial, no mapa por pai.
-    // Só cai na rede se o mapa não tiver esse pai (ex.: mês trocado no meio).
+    // INSTANTÂNEO quando os subgrupos já vieram na carga inicial
     const prontos = mapaFilhos[String(g.codgrupo)]
     if (prontos) {
       setSubgrupos(prontos)
@@ -810,7 +824,6 @@ function DetalheGrupo({
     setSubgrupos(null)
     setCarregandoSub(true)
     try {
-      // tenta o formato novo (tudo numa chamada, pode preencher o mapa inteiro)
       let r = (await pb.send(
         `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&tipo=${tipo}`,
         { method: 'GET' },
@@ -820,14 +833,12 @@ function DetalheGrupo({
         setMapaFilhos(mapa)
         setSubgrupos(mapa[String(g.codgrupo)] || [])
       } else {
-        // backend antigo: uma chamada por subgrupo (lento, mas funciona)
         r = (await pb.send(
           `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&nivel=filho&pai=${g.codgrupo}&tipo=${tipo}`,
           { method: 'GET' },
         )) as any
         const lista = (r?.grupos || []) as GrupoDes[]
         setSubgrupos(lista)
-        // guarda no mapa para o próximo clique neste pai ser instantâneo
         setMapaFilhos((prev) => Object.assign({}, prev, { [String(g.codgrupo)]: lista }))
       }
     } catch (e: any) {
@@ -1045,6 +1056,154 @@ function DetalheGrupo({
     },
   ]
 
+  // ---------------------------------------------------------------
+  // DERIVAÇÃO TOLERANTE A PAYLOAD ANTIGO
+  // O hook que acrescenta `custo_medio_mes`/`venda_media_mes` está pronto mas
+  // não chega à instância (deploy de hooks bloqueado). Derivamos dos campos
+  // que já existem:
+  //   preco_mes = faturamento ÷ qtd  → é a venda média
+  //   cmv_mes   = custo ÷ faturamento → custo médio = preco_mes × cmv/100
+  // Quando o backend novo subir, os campos explícitos têm precedência.
+  // ---------------------------------------------------------------
+  const vendaMediaDe = (p: any): number | null => {
+    if (p.venda_media_mes !== undefined && p.venda_media_mes !== null) return p.venda_media_mes
+    if (p.preco_mes !== undefined && p.preco_mes !== null) return p.preco_mes
+    return null
+  }
+  const custoMedioDe = (p: any): number | null => {
+    if (p.custo_medio_mes !== undefined && p.custo_medio_mes !== null) return p.custo_medio_mes
+    const vm = vendaMediaDe(p)
+    const cmv = p.cmv_mes
+    if (vm === null || cmv === null || cmv === undefined) return null
+    return vm * (cmv / 100)
+  }
+
+  /** ITEM 1.1c — R$ CMV = custo médio × quantidade vendida */
+  const cmvReaisDe = (p: any, base: 'mes' | 'aa' | 'ma' = 'mes'): number | null => {
+    const cm = base === 'mes' ? custoMedioDe(p) : null
+    const q = base === 'mes' ? p.qtd_mes : base === 'aa' ? p.qtd_aa : p.qtd_ma
+    if (cm !== null && q) return cm * q
+    const pctCmv = base === 'mes' ? p.cmv_mes : base === 'aa' ? p.cmv_aa : p.cmv_ma
+    const fat =
+      base === 'mes' ? p.faturamento_mes : base === 'aa' ? p.faturamento_aa : p.faturamento_ma
+    if (pctCmv !== null && pctCmv !== undefined && fat) return (pctCmv / 100) * fat
+    return null
+  }
+
+  // ==================================================================
+  // TOTAIS DO NÍVEL DE PRODUTOS (itens 1.1e e 1.1f)
+  //
+  // Cada métrica tem regra própria — e elas DIFEREM:
+  //  · faturamento, cupons, R$ CMV: SOMA (grandeza aditiva)
+  //  · CMV %: R$ CMV total ÷ R$ total (nunca média de percentuais)
+  //  · ticket: faturamento ÷ cupons · preço médio: faturamento ÷ quantidade
+  // ==================================================================
+  const somarProd = (
+    campo:
+      | 'faturamento'
+      | 'fatAA'
+      | 'fatMA'
+      | 'cupons'
+      | 'cupAA'
+      | 'cupMA'
+      | 'qtd'
+      | 'qtdAA'
+      | 'qtdMA',
+  ) => {
+    const lista = produtos || []
+    return lista.reduce((a: number, p: any) => {
+      switch (campo) {
+        case 'faturamento':
+          return a + (p.faturamento_mes || 0)
+        case 'fatAA':
+          return a + (p.faturamento_aa || 0)
+        case 'fatMA':
+          return a + (p.faturamento_ma || 0)
+        case 'cupons':
+          return a + (p.cupons_mes || 0)
+        case 'cupAA':
+          return a + (p.cupons_aa || 0)
+        case 'cupMA':
+          return a + (p.cupons_ma || 0)
+        case 'qtd':
+          return a + (p.qtd_mes || 0)
+        case 'qtdAA':
+          return a + (p.qtd_aa || 0)
+        case 'qtdMA':
+          return a + (p.qtd_ma || 0)
+        default:
+          return a
+      }
+    }, 0)
+  }
+
+  const totProdFat = somarProd('faturamento')
+  const totProdFatAA = somarProd('fatAA')
+  const totProdFatMA = somarProd('fatMA')
+  const totProdCup = somarProd('cupons')
+  const totProdCupAA = somarProd('cupAA')
+  const totProdCupMA = somarProd('cupMA')
+  const totProdQtd = somarProd('qtd')
+  const totProdQtdAA = somarProd('qtdAA')
+  const totProdQtdMA = somarProd('qtdMA')
+  const totProdCmvReais = (produtos || []).reduce(
+    (a: number, p: any) => a + (cmvReaisDe(p, 'mes') || 0),
+    0,
+  )
+  const totProdCmvPct = totProdFat ? (totProdCmvReais / totProdFat) * 100 : null
+  const totProdCustoTotal = (produtos || []).reduce(
+    (a: number, p: any) => a + (custoMedioDe(p) || 0) * (p.qtd_mes || 0),
+    0,
+  )
+
+  const metricaProd = (qual: 'mes' | 'aa' | 'ma'): number | null => {
+    if (tipo === 'faturamento')
+      return qual === 'mes' ? totProdFat : qual === 'aa' ? totProdFatAA : totProdFatMA
+    if (tipo === 'cmv') return totProdCmvPct
+    if (tipo === 'cupons')
+      return qual === 'mes' ? totProdCup : qual === 'aa' ? totProdCupAA : totProdCupMA
+    if (tipo === 'ticket') {
+      const fat = qual === 'mes' ? totProdFat : qual === 'aa' ? totProdFatAA : totProdFatMA
+      const cup = qual === 'mes' ? totProdCup : qual === 'aa' ? totProdCupAA : totProdCupMA
+      return cup ? fat / cup : null
+    }
+    const fat = qual === 'mes' ? totProdFat : qual === 'aa' ? totProdFatAA : totProdFatMA
+    const qtd = qual === 'mes' ? totProdQtd : qual === 'aa' ? totProdQtdAA : totProdQtdMA
+    return qtd ? fat / qtd : null
+  }
+  const totProdMes = metricaProd('mes')
+  const totProdAA = metricaProd('aa')
+  const totProdMA = metricaProd('ma')
+
+  // RODAPÉ DA GRADE DE PRODUTOS — item 1.1e ("rodapé incompleto")
+  const rodapeProdutos = (
+    <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
+      <td className="px-2 py-2 text-[10.5px] font-bold text-gray-700">
+        TOTAL ({(produtos || []).length} produtos)
+      </td>
+      <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-700">
+        {totProdQtd ? brl(totProdCustoTotal / totProdQtd) : '—'}
+      </td>
+      <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-700">
+        {totProdQtd ? brl(totProdFat / totProdQtd) : '—'}
+      </td>
+      <td className="px-2 py-2 text-right tabular-nums font-bold text-gray-900">
+        {pct2(totProdCmvPct)}
+      </td>
+      <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-600">100,00%</td>
+      <td className="px-2 py-2 text-right tabular-nums font-bold text-gray-900">
+        {totProdCmvReais ? brl(totProdCmvReais) : '—'}
+      </td>
+      <td className="px-2 py-2 text-right tabular-nums font-bold text-gray-900">
+        {fmt(totProdMes)}
+      </td>
+      <td className="px-2 py-2 text-right tabular-nums text-gray-600">{fmt(totProdAA)}</td>
+      <td className="px-2 py-2 text-right">{varTxtCor(varDe(totProdMes, totProdAA))}</td>
+      <td className="px-2 py-2 text-right tabular-nums text-gray-600">{fmt(totProdMA)}</td>
+      <td className="px-2 py-2 text-right">{varTxtCor(varDe(totProdMes, totProdMA))}</td>
+    </tr>
+  )
+
   const campoProd = (p: any, base: 'mes' | 'aa' | 'ma') => {
     if (tipo === 'faturamento')
       return base === 'mes'
@@ -1067,31 +1226,6 @@ function DetalheGrupo({
     return base === 'aa' ? p.preco_var_aa : p.preco_var_ma
   }
 
-  // ---------------------------------------------------------------
-  // DERIVAÇÃO TOLERANTE A PAYLOAD ANTIGO (28/11/2026)
-  //
-  // O hook que acrescenta `custo_medio_mes`/`venda_media_mes` está pronto mas
-  // não chega à instância (deploy de hooks bloqueado — ver chamado do Skip).
-  // Para o dono ter as colunas HOJE, derivamos dos campos que já existem:
-  //
-  //   preco_mes = faturamento_mes ÷ qtd  → é a venda média
-  //   cmv_mes   = custo ÷ faturamento    → custo médio = preco_mes × cmv/100
-  //
-  // Quando o backend novo subir, os campos explícitos têm precedência.
-  // ---------------------------------------------------------------
-  const vendaMediaDe = (p: any): number | null => {
-    if (p.venda_media_mes !== undefined && p.venda_media_mes !== null) return p.venda_media_mes
-    if (p.preco_mes !== undefined && p.preco_mes !== null) return p.preco_mes
-    return null
-  }
-  const custoMedioDe = (p: any): number | null => {
-    if (p.custo_medio_mes !== undefined && p.custo_medio_mes !== null) return p.custo_medio_mes
-    const vm = vendaMediaDe(p)
-    const cmv = p.cmv_mes
-    if (vm === null || cmv === null || cmv === undefined) return null
-    return vm * (cmv / 100)
-  }
-
   const colunasProduto: ColunaGrid<any>[] = [
     {
       key: 'produto',
@@ -1107,15 +1241,6 @@ function DetalheGrupo({
       valorOrdenacao: (p) => p.produto,
     },
     {
-      // TOLERANTE A PAYLOAD ANTIGO (28/11/2026)
-      // O backend em produção ainda não devolve `custo_medio_mes` (o hook
-      // novo está bloqueado no deploy — ver chamado do Skip). Derivamos do que
-      // JÁ existe: `preco_mes` é faturamento ÷ quantidade, e `cmv_mes` é
-      // custo ÷ faturamento. Logo:
-      //   venda média = preco_mes
-      //   custo médio = preco_mes × (cmv_mes / 100)
-      // Quando o backend novo entrar, `custo_medio_mes`/`venda_media_mes` têm
-      // precedência e o cálculo local vira só fallback.
       key: 'custo_medio',
       titulo: 'Custo médio',
       largura: 105,
@@ -1139,14 +1264,22 @@ function DetalheGrupo({
       largura: 80,
       min: 65,
       alinhamento: 'right',
-      render: (p) => (
-        <span
-          className="tabular-nums font-semibold"
-          style={{ color: (p.cmv_mes || 0) > 60 ? '#b91c1c' : '#334155' }}
-        >
-          {pct2(p.cmv_mes)}
-        </span>
-      ),
+      render: (p) => {
+        // ITEM 1.1d — "% CMV deve ser = R$ CMV / R$ Mês".
+        // Calculo exatamente por essa razão em vez de usar o percentual que
+        // vem do backend, para que a coluna feche com as duas vizinhas.
+        const cmvR = cmvReaisDe(p, 'mes')
+        const fatM = p.faturamento_mes
+        const pct = cmvR !== null && fatM ? (cmvR / fatM) * 100 : p.cmv_mes
+        return (
+          <span
+            className="tabular-nums font-semibold"
+            style={{ color: (pct || 0) > 60 ? '#b91c1c' : '#334155' }}
+          >
+            {pct2(pct)}
+          </span>
+        )
+      },
       valorOrdenacao: (p) => p.cmv_mes,
     },
     {
@@ -1155,15 +1288,29 @@ function DetalheGrupo({
       largura: 80,
       min: 65,
       alinhamento: 'right',
+      render: (p) => (
+        <span className="tabular-nums text-gray-500">
+          {pct2(totProdFat ? ((p.faturamento_mes || 0) / totProdFat) * 100 : null)}
+        </span>
+      ),
+      valorOrdenacao: (p) => p.faturamento_mes,
+    },
+    {
+      // ITEM 1.1c — R$ CMV, à esquerda de "R$ Mês"
+      key: 'cmv_reais',
+      titulo: 'R$ CMV',
+      largura: 118,
+      min: 85,
+      alinhamento: 'right',
       render: (p) => {
-        const tot = (produtos || []).reduce((a: number, x: any) => a + (x.faturamento_mes || 0), 0)
+        const v = cmvReaisDe(p, 'mes')
         return (
-          <span className="tabular-nums text-gray-500">
-            {pct2(tot ? ((p.faturamento_mes || 0) / tot) * 100 : null)}
+          <span className="tabular-nums text-gray-700">
+            {v === null || v === undefined ? '—' : brl(v)}
           </span>
         )
       },
-      valorOrdenacao: (p) => p.faturamento_mes,
+      valorOrdenacao: (p) => cmvReaisDe(p, 'mes'),
     },
     {
       key: 'mes',
@@ -1216,9 +1363,8 @@ function DetalheGrupo({
 
   /**
    * BARRA DE PROGRESSO
-   * A tela ficava em branco como se travada. A barra aparece no instante em que
-   * o nível começa a carregar, mostra o tempo decorrido e o que está sendo
-   * feito. O alvo de cada etapa vem de medição real:
+   * Aparece no topo, FORA de qualquer condição de conteúdo, em qualquer nível.
+   * O alvo de cada etapa vem de medição real:
    *   grupos pai ~60 s (primeira vez no mês) · subgrupos ~2 s (cache)
    *   produtos ~96 s (primeira vez) e 0 s depois
    */
@@ -1257,13 +1403,6 @@ function DetalheGrupo({
   }
 
   const nivelAtual = grupoAberto ? 3 : paiAberto ? 2 : 1
-
-  const totalProdMes = (produtos || []).reduce(
-    (a: number, p: any) =>
-      a +
-      (tipo === 'cupons' ? p.cupons_mes || 0 : tipo === 'faturamento' ? p.faturamento_mes || 0 : 0),
-    0,
-  )
 
   return (
     <div
@@ -1307,7 +1446,6 @@ function DetalheGrupo({
             </div>
           </div>
 
-          {/* trilha de navegação — item 1.2-d / 6-g */}
           <div className="flex items-center gap-1.5 mt-2 text-[11px] flex-wrap">
             <button
               type="button"
@@ -1360,14 +1498,6 @@ function DetalheGrupo({
         </div>
 
         <div className="flex-1 overflow-auto">
-          {/*
-            BARRA DE PROGRESSO — corrigida 28/11/2026
-            ANTES: ela vivia DENTRO do bloco `!carregandoN1`, então nunca
-            aparecia durante o carregamento do nível 1 — o usuário via a área
-            vazia e concluía que a tela tinha travado.
-            AGORA: fica no topo, FORA de qualquer condição de conteúdo, e
-            aparece em qualquer um dos três níveis.
-          */}
           {ocupado && (
             <BarraProgresso
               rotulo={
@@ -1436,129 +1566,133 @@ function DetalheGrupo({
           )}
 
           {grupoAberto && (
-            <div className="px-3 pb-3">
-              <div className="flex items-center justify-between gap-2 mb-1.5 mt-1">
-                <div className="text-[12px] font-bold text-gray-900">
-                  Produtos · {grupoAberto.grupo}
+            <div
+              className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center p-4"
+              onClick={voltarParaSubgrupos}
+            >
+              <div
+                className={cn(
+                  'bg-white w-full flex flex-col shadow-2xl overflow-hidden',
+                  prodTelaCheia
+                    ? 'max-w-none h-screen rounded-none'
+                    : 'max-w-[1240px] max-h-[90vh] rounded-lg',
+                )}
+                onClick={(ev) => ev.stopPropagation()}
+              >
+                <div
+                  className="px-4 py-3 border-b shrink-0 flex items-start justify-between gap-2"
+                  style={{ borderColor: '#e5e7eb' }}
+                >
+                  <div className="min-w-0">
+                    <h4 className="text-[14px] font-bold text-gray-900">
+                      Produtos · {grupoAberto.grupo}
+                    </h4>
+                    <p className="text-[11px] text-gray-500 mt-0.5">
+                      {meta.titulo} · Casafruti · {periodo}
+                      {produtos && (
+                        <span className="ml-1 text-gray-400">
+                          · {num(produtos.length, 0)} produtos
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setProdTelaCheia((v) => !v)}
+                      className="p-1.5 rounded hover:bg-gray-100 text-gray-500"
+                      title={prodTelaCheia ? 'Restaurar' : 'Tela cheia'}
+                    >
+                      {prodTelaCheia ? (
+                        <Minimize2 className="h-4 w-4" />
+                      ) : (
+                        <Maximize2 className="h-4 w-4" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={voltarParaSubgrupos}
+                      className="p-1.5 rounded hover:bg-gray-100 text-gray-500"
+                      title="Voltar aos subgrupos"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  {produtos && (
-                    <span className="text-[10.5px] text-gray-500 tabular-nums">
-                      {num(produtos.length, 0)} produtos
-                    </span>
-                  )}
+
+                <div
+                  className="px-4 py-1.5 border-b flex items-center gap-2 text-[10.5px] shrink-0"
+                  style={{ borderColor: '#f3f4f6' }}
+                >
                   <button
                     type="button"
                     onClick={voltarParaSubgrupos}
-                    className="text-[10.5px] underline text-gray-600 hover:text-gray-900 inline-flex items-center gap-1"
+                    className="inline-flex items-center gap-1 text-gray-600 hover:text-gray-900 underline"
                   >
                     <ArrowLeft className="h-3 w-3" />
-                    voltar aos subgrupos
+                    voltar aos subgrupos de {paiAberto?.grupo || 'grupo'}
                   </button>
                 </div>
-              </div>
 
-              {erroProd && (
-                <div className="p-2 rounded bg-red-50 border border-red-200 text-[11px] text-red-700">
-                  {erroProd}
+                <div className="flex-1 overflow-auto px-3 pb-3">
+                  {carregandoProd && (
+                    <BarraProgresso rotulo="Carregando produtos…" etapa="produtos" />
+                  )}
+                  {erroProd && (
+                    <div className="m-2 p-2 rounded bg-red-50 border border-red-200 text-[11px] text-red-700">
+                      {erroProd}
+                    </div>
+                  )}
+                  {!carregandoProd && produtos && (
+                    <GridConfiguravel
+                      generico={null as unknown as any}
+                      id={'casafruti-produtos-' + tipo}
+                      linhas={produtos}
+                      alturaMax={prodTelaCheia ? 640 : 420}
+                      chaveLinha={(p) => String(p.codprod)}
+                      vazio="Nenhum produto no período."
+                      rodape={rodapeProdutos}
+                      colunas={colunasProduto}
+                    />
+                  )}
                 </div>
-              )}
 
-              {!carregandoProd && produtos && (
-                <GridConfiguravel
-                  generico={null as unknown as any}
-                  id={'casafruti-produtos-' + tipo}
-                  linhas={produtos}
-                  alturaMax={340}
-                  chaveLinha={(p) => String(p.codprod)}
-                  vazio="Nenhum produto no período."
-                  rodape={
-                    <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
-                      <td className="px-2 py-2 text-[10.5px] font-bold text-gray-700">
-                        TOTAL ({produtos.length} produtos)
-                      </td>
-                      <td className="px-2 py-2" />
-                      <td className="px-2 py-2" />
-                      <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-700">
-                        {pct2(
-                          (() => {
-                            const fat = produtos.reduce(
-                              (a: number, p: any) => a + (p.faturamento_mes || 0),
-                              0,
-                            )
-                            if (!fat) return null
-                            const c = produtos.reduce(
-                              (a: number, p: any) =>
-                                a + ((p.cmv_mes || 0) / 100) * (p.faturamento_mes || 0),
-                              0,
-                            )
-                            return (c / fat) * 100
-                          })(),
-                        )}
-                      </td>
-                      <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-600">
-                        100,00%
-                      </td>
-                      <td className="px-2 py-2 text-right tabular-nums font-bold text-gray-900">
-                        {fmt(
-                          tipo === 'faturamento'
-                            ? produtos.reduce(
-                                (a: number, p: any) => a + (p.faturamento_mes || 0),
-                                0,
-                              )
-                            : tipo === 'cupons'
-                              ? produtos.reduce((a: number, p: any) => a + (p.cupons_mes || 0), 0)
-                              : tipo === 'ticket'
-                                ? (() => {
-                                    const f = produtos.reduce(
-                                      (a: number, p: any) => a + (p.faturamento_mes || 0),
-                                      0,
-                                    )
-                                    const c = produtos.reduce(
-                                      (a: number, p: any) => a + (p.cupons_mes || 0),
-                                      0,
-                                    )
-                                    return c ? f / c : null
-                                  })()
-                                : tipo === 'preco'
-                                  ? (() => {
-                                      const f = produtos.reduce(
-                                        (a: number, p: any) => a + (p.faturamento_mes || 0),
-                                        0,
-                                      )
-                                      const q = produtos.reduce(
-                                        (a: number, p: any) => a + (p.qtd_mes || 0),
-                                        0,
-                                      )
-                                      return q ? f / q : null
-                                    })()
-                                  : (() => {
-                                      // CMV do conjunto: custo total ÷ faturamento total.
-                                      // Média simples de percentuais daria número errado
-                                      // quando os produtos têm pesos diferentes.
-                                      const fat = produtos.reduce(
-                                        (a: number, p: any) => a + (p.faturamento_mes || 0),
-                                        0,
-                                      )
-                                      if (!fat) return null
-                                      const c = produtos.reduce(
-                                        (a: number, p: any) =>
-                                          a + ((p.cmv_mes || 0) / 100) * (p.faturamento_mes || 0),
-                                        0,
-                                      )
-                                      return (c / fat) * 100
-                                    })(),
-                        )}
-                      </td>
-                      <td className="px-2 py-2" />
-                      <td className="px-2 py-2" />
-                      <td className="px-2 py-2" />
-                      <td className="px-2 py-2" />
-                    </tr>
-                  }
-                  colunas={colunasProduto}
-                />
-              )}
+                <div
+                  className="px-4 py-2 border-t shrink-0 grid grid-cols-1 sm:grid-cols-3 gap-2 text-[10.5px]"
+                  style={{ borderColor: '#e5e7eb', background: '#fafafa' }}
+                >
+                  <div className="text-left">
+                    <span className="text-gray-500">M.A ({comparativos?.ma || '—'}): </span>
+                    <span className="font-semibold text-gray-800 tabular-nums">
+                      {fmt(totProdMA)}
+                    </span>
+                    <span
+                      className="ml-1 font-semibold tabular-nums"
+                      style={{ color: varColor(varDe(totProdMes, totProdMA)) }}
+                    >
+                      {varTxt(varDe(totProdMes, totProdMA))}
+                    </span>
+                  </div>
+                  <div className="text-center text-gray-500">
+                    Mês:{' '}
+                    <span className="font-semibold text-gray-900 tabular-nums">
+                      {fmt(totProdMes)}
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-gray-500">A.A ({comparativos?.aa || '—'}): </span>
+                    <span className="font-semibold text-gray-800 tabular-nums">
+                      {fmt(totProdAA)}
+                    </span>
+                    <span
+                      className="ml-1 font-semibold tabular-nums"
+                      style={{ color: varColor(varDe(totProdMes, totProdAA)) }}
+                    >
+                      {varTxt(varDe(totProdMes, totProdAA))}
+                    </span>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
         </div>
@@ -1573,9 +1707,4 @@ function DetalheGrupo({
       </div>
     </div>
   )
-}
-
-/** CMV consolidado dos produtos: custo total ÷ faturamento total */
-function cmvPonderadoProdutos(): number | null {
-  return null
 }
