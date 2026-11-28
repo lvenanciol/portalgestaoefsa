@@ -18,18 +18,12 @@ import { cn } from '@/lib/utils'
 /**
  * CARDS "PERDAS" (CODTIPOPER 1111) e "CONSUMO" (1109) — CASAFRUTI
  *
- * Pedido do dono (27/11/2026): um card EXCLUSIVO para cada TOP.
- *
- * Por que separados: perda e consumo são saídas que não passam por venda.
- * Misturá-las com faturamento esconderia quanto a operação descarta e quanto
- * consome internamente — custos com dono e ação próprios.
+ * Um card EXCLUSIVO para cada TOP: perda e consumo são saídas que não passam
+ * por venda. Misturá-las com faturamento esconderia quanto a operação descarta
+ * e quanto consome internamente — custos com dono e ação próprios.
  *
  * Fonte: TGFCAB + TGFITE + TGFCUS (Sankhya nativo, sem AD_*).
  * Valor = QTDNEG × custo médio, porque nesses TOPs não há margem.
- *
- * Este arquivo exporta DOIS componentes independentes (CardPerdas e
- * CardConsumo) em vez de um que devolve dois cards: cada um ocupa a sua
- * célula na grade de 5 colunas da tela, o que mantém a altura alinhada.
  */
 
 interface EmpPC {
@@ -85,12 +79,10 @@ const brlMil = (v?: number | null) => {
 /**
  * BUSCA COMPARTILHADA
  *
- * Os dois cards pedem o MESMO endpoint, que leva ~23 s. Sem compartilhar, a
- * tela disparava duas chamadas simultâneas e uma delas caía em "Something
- * went wrong" (o navegador desistia da segunda).
- *
- * Aqui a requisição é uma só, guardada por chave num mapa de promises: o
- * primeiro card dispara e o segundo reaproveita a MESMA promise.
+ * Os dois cards pedem o MESMO endpoint. Sem compartilhar, a tela disparava
+ * duas chamadas simultâneas e uma caía em "Something went wrong" (o navegador
+ * desistia da segunda). Aqui a requisição é uma só, guardada por chave num
+ * mapa de promises.
  */
 const requisicoesPC = new Map<string, Promise<any>>()
 
@@ -108,7 +100,6 @@ function buscarPC(ano: number, mes: number): Promise<any> {
   return p
 }
 
-/** Busca os dois blocos uma vez e devolve para os dois cards. */
 function usePerdasConsumo(ano: number, mes: number) {
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
@@ -140,13 +131,8 @@ function usePerdasConsumo(ano: number, mes: number) {
 }
 
 /**
- * CARD — item 8.1 e 9.1
- * "exibir R$ e % do m.a no canto inferior esquerdo e do a.a no canto
- *  inferior direito do card"
- *
- * O payload de perdas/consumo traz `total_valor_aa` e `variacao_aa`, mas NÃO
- * traz o mês anterior com valor — por isso o lado esquerdo mostra "—" quando
- * `ma` não vem. Declarado, não inventado.
+ * CARD — itens 8.1 e 9.1
+ * M.A à esquerda (NFs do mês) e A.A à direita (valor + variação).
  */
 function CardBase({
   titulo,
@@ -217,7 +203,6 @@ function CardBase({
         </div>
       )}
 
-      {/* rodapé: M.A à esquerda, A.A à direita (itens 8.1 e 9.1) */}
       <div
         className="mt-1 pt-1 border-t grid grid-cols-2 gap-x-1.5 text-[8.5px] leading-tight"
         style={{ borderColor: '#f3f4f6' }}
@@ -301,28 +286,13 @@ export function CardConsumo({ ano, mes }: { ano: number; mes: number }) {
 }
 
 /**
- * DETALHE DE PERDAS / CONSUMO — 4 NÍVEIS (itens 8a, 8c, 8d e 9)
+ * DETALHE DE PERDAS / CONSUMO — 4 NÍVEIS (itens 8a, 8c, 8d, 9)
  * ==============================================================
- * PEDIDO DO DONO (28/11/2026)
- *   nível 1 "empresa/loja" → nível 2 "grupo pai" → nível 3 "grupo filho" →
- *   clicando no grupo filho, o nível de PRODUTOS.
+ * nível 1 loja → nível 2 grupo pai → nível 3 grupo filho → nível 4 produtos.
  *
- *   Os três primeiros níveis com as colunas: qtd de itens, soma de unidades,
- *   soma de custo, qtd de NFs.
- *   O nível de produtos com: Data, Código, Descrição, Qtd do item,
- *   R$ Custo unitário, R$ Custo total.
- *
- * ARQUITETURA
- * A agregação dos 3 níveis vem pronta do backend (campo `arvore`), calculada
- * numa única consulta por (empresa, grupo pai, grupo filho) — o front não soma
- * nada, só recorta. Os produtos de um grupo específico são filtrados da lista
- * `itens` que a mesma resposta já traz: nenhuma chamada extra, então navegar
- * entre os níveis é instantâneo.
- *
- * DIFERENÇA EM RELAÇÃO À VERSÃO ANTERIOR
- * Antes a tela abria já numa tabela plana de produtos com filtro de empresa.
- * Agora abre no NÍVEL 1 (lojas) e desce por duplo clique — o fluxo que o dono
- * descreveu.
+ * A agregação dos 3 primeiros níveis vem pronta do backend (campo `arvore`),
+ * calculada numa única consulta. Os produtos de um subgrupo são filtrados da
+ * lista `itens` da MESMA resposta — navegar entre níveis não faz chamada nova.
  */
 function DetalhePC({
   tipo,
@@ -342,7 +312,6 @@ function DetalhePC({
   const [dados, setDados] = useState<any>(null)
   const [segundos, setSegundos] = useState(0)
 
-  // navegação: loja → grupo pai → grupo filho → produtos
   const [loja, setLoja] = useState<number | null>(null)
   const [pai, setPai] = useState<any>(null)
   const [filho, setFilho] = useState<any>(null)
@@ -360,9 +329,6 @@ function DetalhePC({
     setErro('')
     ;(async () => {
       try {
-        // pb.send direto: o cache em duas camadas vive no módulo de desempenho
-        // e não é exportado. Aqui o dado é carregado uma vez por abertura e
-        // reaproveitado nos 4 níveis (tudo vem na mesma resposta).
         const r = (await pb.send(url, { method: 'GET' })) as any
         if (vivo) setDados(r)
       } catch (e: any) {
@@ -377,7 +343,6 @@ function DetalhePC({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ano, mes, tipo])
 
-  // cronômetro + % enquanto busca (itens 8 e 9 pedem barra de progresso)
   useEffect(() => {
     if (!carregando) {
       setSegundos(0)
@@ -397,7 +362,6 @@ function DetalhePC({
   const paisDaLoja = loja === null ? [] : pais.filter((p) => p.codemp === loja)
   const filhosDoPai = !pai ? [] : pai.filhos || []
 
-  // produtos do grupo filho escolhido — da mesma resposta, sem chamada nova
   const produtosDoFilho = (() => {
     if (!filho) return []
     return itensTodos
@@ -443,7 +407,6 @@ function DetalhePC({
     setBusca('')
   }
 
-  /** resumo do cabeçalho SEGUE a linha clicada (itens 8d e 9d) */
   const recorte = (() => {
     if (filho) return filho
     if (pai) return pai
@@ -468,110 +431,55 @@ function DetalhePC({
       : v.toLocaleString('pt-BR', { minimumFractionDigits: dec, maximumFractionDigits: dec })
 
   const totRecorte = (() => {
-    if (!recorte)
-      return lojas.reduce(
-        (a, l) => ({
-          itens: a.itens + (l.itens || 0),
-          unidades: a.unidades + (l.unidades || 0),
-          custo: a.custo + (l.custo || 0),
-          notas: a.notas + (l.notas || 0),
-        }),
-        { itens: 0, unidades: 0, custo: 0, notas: 0 },
-      )
-    return recorte
+    if (recorte) return recorte
+    return lojas.reduce(
+      (a, l) => ({
+        itens: a.itens + (l.itens || 0),
+        unidades: a.unidades + (l.unidades || 0),
+        custo: a.custo + (l.custo || 0),
+        notas: a.notas + (l.notas || 0),
+      }),
+      { itens: 0, unidades: 0, custo: 0, notas: 0 },
+    )
   })()
 
-  const Barra = () => {
-    const pct = Math.min(95, Math.round((segundos / 90) * 100))
+  const pct = Math.min(95, Math.round((segundos / 90) * 100))
+
+  const rodapeNivel = (lista: any[]) => {
+    const t = lista.reduce(
+      (a, o) => ({
+        itens: a.itens + (o.itens || 0),
+        unidades: a.unidades + (o.unidades || 0),
+        custo: a.custo + (o.custo || 0),
+        notas: a.notas + (o.notas || 0),
+      }),
+      { itens: 0, unidades: 0, custo: 0, notas: 0 },
+    )
     return (
-      <div className="px-2 py-3">
-        <div className="flex items-center justify-between gap-2 mb-1.5">
-          <span className="text-[11px] font-semibold text-gray-700 inline-flex items-center gap-1.5">
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-gray-500" />
-            Calculando {titulo.toLowerCase()} das lojas…
-          </span>
-          <span className="text-[10.5px] text-gray-500 tabular-nums">
-            {segundos}s · {pct}%
-          </span>
-        </div>
-        <div
-          className="h-1.5 w-full rounded-full overflow-hidden"
-          style={{ background: '#e5e7eb' }}
-        >
-          <div
-            className="h-full rounded-full transition-all duration-300"
-            style={{ width: pct + '%', background: cor }}
-          />
-        </div>
-      </div>
+      <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
+        <td className="px-2 py-2 text-[10.5px] font-bold text-gray-700">TOTAL ({lista.length})</td>
+        <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-700">
+          {numPC(t.itens, 0)}
+        </td>
+        <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-700">
+          {numPC(t.unidades)}
+        </td>
+        <td className="px-2 py-2 text-right tabular-nums font-bold" style={{ color: cor }}>
+          {brlPC(t.custo)}
+        </td>
+        <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-600">
+          {numPC(t.notas, 0)}
+        </td>
+      </tr>
     )
   }
 
-  /** colunas dos níveis 2 e 3 — iguais por pedido do dono */
-  const colunasNivel = (rotulo: string) => [
-    {
-      key: 'nome',
-      titulo: rotulo,
-      largura: 300,
-      min: 150,
-      fixa: true,
-      render: (o: any) => (
-        <span className="text-gray-900 truncate block">
-          {o.empresa ? `${o.empresa} · ${o.grupo}` : o.grupo}
-        </span>
-      ),
-      valorOrdenacao: (o: any) => o.grupo || o.empresa || '',
-    },
-    {
-      key: 'itens',
-      titulo: 'Qtd itens',
-      largura: 95,
-      min: 75,
-      alinhamento: 'right' as const,
-      render: (o: any) => <span className="tabular-nums text-gray-600">{numPC(o.itens, 0)}</span>,
-      valorOrdenacao: (o: any) => o.itens,
-    },
-    {
-      key: 'unidades',
-      titulo: 'Unidades',
-      largura: 105,
-      min: 80,
-      alinhamento: 'right' as const,
-      render: (o: any) => <span className="tabular-nums text-gray-600">{numPC(o.unidades)}</span>,
-      valorOrdenacao: (o: any) => o.unidades,
-    },
-    {
-      key: 'custo',
-      titulo: 'Soma de custo',
-      largura: 135,
-      min: 100,
-      alinhamento: 'right' as const,
-      render: (o: any) => (
-        <span className="tabular-nums font-semibold" style={{ color: cor }}>
-          {brlPC(o.custo)}
-        </span>
-      ),
-      valorOrdenacao: (o: any) => o.custo,
-    },
-    {
-      key: 'notas',
-      titulo: 'Qtd NFs',
-      largura: 90,
-      min: 70,
-      alinhamento: 'right' as const,
-      render: (o: any) => <span className="tabular-nums text-gray-500">{numPC(o.notas, 0)}</span>,
-      valorOrdenacao: (o: any) => o.notas,
-    },
-  ]
-
   /**
-   * TABELA SIMPLES DOS NÍVEIS 1-3
-   *
-   * O GridConfiguravel era usado aqui e derrubava a tela em "Something went
-   * wrong" nesta combinação (linhas heterogêneas de 3 recortes diferentes com
-   * o mesmo componente). O item 8c pede colunas configuráveis apenas no nível
-   * de PRODUTOS — que continua com o GridConfiguravel e funciona. Nos três
-   * primeiros níveis uma tabela direta entrega o mesmo resultado, sem risco.
+   * TABELA DOS NÍVEIS 1-3
+   * Tabela direta em vez do GridConfiguravel: foi o componente que derrubava a
+   * tela em "Something went wrong" com linhas de recortes diferentes. O item
+   * 8c pede colunas configuráveis só no nível de PRODUTOS, que segue com o
+   * GridConfiguravel.
    */
   const TabelaNivel = ({
     lista,
@@ -582,7 +490,7 @@ function DetalhePC({
     rotulo: string
     aoClicar: (o: any) => void
   }) => (
-    <div className="overflow-auto">
+    <div className="overflow-auto max-h-[520px]">
       <table className="w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
         <thead className="sticky top-0 bg-gray-50">
           <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
@@ -659,35 +567,6 @@ function DetalhePC({
     </div>
   )
 
-  const rodapeNivel = (lista: any[]) => {
-    const t = lista.reduce(
-      (a, o) => ({
-        itens: a.itens + (o.itens || 0),
-        unidades: a.unidades + (o.unidades || 0),
-        custo: a.custo + (o.custo || 0),
-        notas: a.notas + (o.notas || 0),
-      }),
-      { itens: 0, unidades: 0, custo: 0, notas: 0 },
-    )
-    return (
-      <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
-        <td className="px-2 py-2 text-[10.5px] font-bold text-gray-700">TOTAL ({lista.length})</td>
-        <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-700">
-          {numPC(t.itens, 0)}
-        </td>
-        <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-700">
-          {numPC(t.unidades)}
-        </td>
-        <td className="px-2 py-2 text-right tabular-nums font-bold" style={{ color: cor }}>
-          {brlPC(t.custo)}
-        </td>
-        <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-600">
-          {numPC(t.notas, 0)}
-        </td>
-      </tr>
-    )
-  }
-
   return (
     <div
       className="fixed inset-0 z-[70] bg-black/40 flex items-center justify-center p-4"
@@ -730,7 +609,6 @@ function DetalhePC({
             </div>
           </div>
 
-          {/* trilha de navegação — o resumo segue a linha clicada (8d/9d) */}
           <div className="flex items-center gap-1.5 mt-2 text-[11px] flex-wrap">
             <button
               type="button"
@@ -760,7 +638,7 @@ function DetalhePC({
                     setPai(null)
                     setFilho(null)
                   }}
-                  className="h-6 px-2 rounded border inline-flex items-center gap-1 max-w-[200px] text-gray-700 hover:bg-gray-50"
+                  className="h-6 px-2 rounded border inline-flex items-center max-w-[190px] text-gray-700 hover:bg-gray-50"
                   style={{ borderColor: '#d1d5db' }}
                 >
                   <span className="truncate">
@@ -775,7 +653,7 @@ function DetalhePC({
                 <button
                   type="button"
                   onClick={() => setFilho(null)}
-                  className="h-6 px-2 rounded border inline-flex items-center gap-1 max-w-[200px] text-gray-700 hover:bg-gray-50"
+                  className="h-6 px-2 rounded border inline-flex items-center max-w-[190px] text-gray-700 hover:bg-gray-50"
                   style={{ borderColor: '#d1d5db' }}
                 >
                   <span className="truncate">{pai.grupo}</span>
@@ -785,7 +663,7 @@ function DetalhePC({
             {filho && (
               <>
                 <span className="text-gray-300">/</span>
-                <span className="h-6 px-2 rounded border border-gray-300 inline-flex items-center bg-gray-50 text-gray-900 font-semibold max-w-[220px]">
+                <span className="h-6 px-2 rounded border border-gray-300 inline-flex items-center bg-gray-50 text-gray-900 font-semibold max-w-[200px]">
                   <span className="truncate">{filho.grupo}</span>
                 </span>
               </>
@@ -819,7 +697,28 @@ function DetalhePC({
         </div>
 
         <div className="flex-1 overflow-auto p-3">
-          {carregando && <Barra />}
+          {carregando && (
+            <div className="px-2 py-3">
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <span className="text-[11px] font-semibold text-gray-700 inline-flex items-center gap-1.5">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-gray-500" />
+                  Calculando {titulo.toLowerCase()} das lojas…
+                </span>
+                <span className="text-[10.5px] text-gray-500 tabular-nums">
+                  {segundos}s · {pct}%
+                </span>
+              </div>
+              <div
+                className="h-1.5 w-full rounded-full overflow-hidden"
+                style={{ background: '#e5e7eb' }}
+              >
+                <div
+                  className="h-full rounded-full transition-all duration-300"
+                  style={{ width: pct + '%', background: cor }}
+                />
+              </div>
+            </div>
+          )}
 
           {erro && (
             <div className="p-2 rounded bg-red-50 border border-red-200 text-[11px] text-red-700">
@@ -829,139 +728,38 @@ function DetalhePC({
 
           {!carregando && dados && arvore.erro && (
             <div className="p-2 rounded bg-amber-50 border border-amber-200 text-[11px] text-amber-800">
-              A árvore por grupo não pôde ser calculada ({arvore.erro}). Exibindo o total por loja.
+              A árvore por grupo não pôde ser calculada: {String(arvore.erro)}
             </div>
           )}
 
-          {/* DEFESA: cache antigo (sem `arvore`) fazia a tela abrir vazia */}
-          {!carregando && dados && !arvore.erro && lojas.length === 0 && itensTodos.length > 0 && (
-            <div className="p-2 rounded bg-amber-50 border border-amber-200 text-[11px] text-amber-800">
-              O agrupamento por loja/grupo ainda não foi calculado para este período. Clique em
-              Atualizar para gerar.
-            </div>
-          )}
-
-          {/* NÍVEL 1 — lojas */}
           {!carregando && dados && nivel === 1 && (
             <>
-              <GridConfiguravel
-                generico={null as unknown as any}
-                id={'pc-lojas-' + tipo}
-                linhas={lojas}
-                alturaMax={520}
-                chaveLinha={(l: any) => String(l.codemp)}
-                vazio="Sem perdas/consumo no período."
-                rodape={rodapeNivel(lojas)}
-                colunas={[
-                  {
-                    key: 'empresa',
-                    titulo: 'Empresa / Loja',
-                    largura: 300,
-                    min: 150,
-                    fixa: true,
-                    render: (l: any) => (
-                      <span className="text-gray-900 truncate block">
-                        {l.codemp} · {l.empresa}
-                      </span>
-                    ),
-                    valorOrdenacao: (l: any) => l.empresa,
-                  },
-                  {
-                    key: 'itens',
-                    titulo: 'Qtd itens',
-                    largura: 95,
-                    min: 75,
-                    alinhamento: 'right' as const,
-                    render: (l: any) => (
-                      <span className="tabular-nums text-gray-600">{numPC(l.itens, 0)}</span>
-                    ),
-                    valorOrdenacao: (l: any) => l.itens,
-                  },
-                  {
-                    key: 'unidades',
-                    titulo: 'Unidades',
-                    largura: 105,
-                    min: 80,
-                    alinhamento: 'right' as const,
-                    render: (l: any) => (
-                      <span className="tabular-nums text-gray-600">{numPC(l.unidades)}</span>
-                    ),
-                    valorOrdenacao: (l: any) => l.unidades,
-                  },
-                  {
-                    key: 'custo',
-                    titulo: 'Soma de custo',
-                    largura: 135,
-                    min: 100,
-                    alinhamento: 'right' as const,
-                    render: (l: any) => (
-                      <span className="tabular-nums font-semibold" style={{ color: cor }}>
-                        {brlPC(l.custo)}
-                      </span>
-                    ),
-                    valorOrdenacao: (l: any) => l.custo,
-                  },
-                  {
-                    key: 'notas',
-                    titulo: 'Qtd NFs',
-                    largura: 90,
-                    min: 70,
-                    alinhamento: 'right' as const,
-                    render: (l: any) => (
-                      <span className="tabular-nums text-gray-500">{numPC(l.notas, 0)}</span>
-                    ),
-                    valorOrdenacao: (l: any) => l.notas,
-                  },
-                ]}
-                onDoubleClickLinha={(l: any) => abrirLoja(l)}
-              />
+              <TabelaNivel lista={lojas} rotulo="Empresa / Loja" aoClicar={abrirLoja} />
               <div className="mt-2 text-[10.5px] text-gray-400">
                 Duplo clique numa loja para ver os grupos.
               </div>
             </>
           )}
 
-          {/* NÍVEL 2 — grupo pai */}
           {!carregando && dados && nivel === 2 && (
             <>
-              <GridConfiguravel
-                generico={null as unknown as any}
-                id={'pc-pai-' + tipo + '-' + loja}
-                linhas={paisDaLoja}
-                alturaMax={520}
-                chaveLinha={(p: any) => String(p.codgrupo)}
-                vazio="Sem grupos nesta loja."
-                rodape={rodapeNivel(paisDaLoja)}
-                colunas={colunasNivel('Grupo pai')}
-                onDoubleClickLinha={(p: any) => abrirPai(p)}
-              />
+              <TabelaNivel lista={paisDaLoja} rotulo="Grupo pai" aoClicar={abrirPai} />
               <div className="mt-2 text-[10.5px] text-gray-400">
                 Duplo clique num grupo para ver os subgrupos.
               </div>
             </>
           )}
 
-          {/* NÍVEL 3 — grupo filho */}
           {!carregando && dados && nivel === 3 && (
             <>
-              <GridConfiguravel
-                generico={null as unknown as any}
-                id={'pc-filho-' + tipo + '-' + (pai ? pai.codemp + '-' + pai.codgrupo : '')}
-                linhas={filhosDoPai}
-                alturaMax={520}
-                chaveLinha={(f: any) => String(f.codgrupo)}
-                vazio="Sem subgrupos neste grupo."
-                rodape={rodapeNivel(filhosDoPai)}
-                colunas={colunasNivel('Grupo filho')}
-                onDoubleClickLinha={(f: any) => abrirFilho(f)}
-              />
+              <TabelaNivel lista={filhosDoPai} rotulo="Grupo filho" aoClicar={abrirFilho} />
               <div className="mt-2 text-[10.5px] text-gray-400">
                 Duplo clique num subgrupo para ver os produtos.
               </div>
             </>
           )}
 
-          {/* NÍVEL 4 — produtos em tela própria (itens 8a / 8c / 9) */}
+          {/* NÍVEL 4 — produtos em tela própria (itens 8a, 8c e 9) */}
           {!carregando && dados && nivel === 4 && filho && (
             <div
               className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center p-4"
@@ -1053,7 +851,7 @@ function DetalhePC({
                     colunas={[
                       {
                         key: 'descrprod',
-                        titulo: 'Produto',
+                        titulo: 'Descrição do produto',
                         largura: 320,
                         min: 160,
                         fixa: true,
@@ -1101,8 +899,8 @@ function DetalhePC({
                       },
                       {
                         key: 'custo_unit',
-                        titulo: 'R$ Custo unit.',
-                        largura: 125,
+                        titulo: 'R$ Custo unitário',
+                        largura: 130,
                         min: 95,
                         alinhamento: 'right' as const,
                         render: (i: any) => (
