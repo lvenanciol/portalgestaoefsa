@@ -252,44 +252,65 @@ routerAdd(
     const rQtd = rodar(SQL_QTD)
     if (rQtd.erro) return e.json(502, { ok: false, erro: 'quantidade: ' + rQtd.erro })
 
-    // ---------------- 4. CMV ----------------
+    // ---------------- 4. CMV — CUSTO NA DATA, vindo do cache do cron ------
     //
-    // ⚠ DIVERGÊNCIA CONHECIDA E DECLARADA (27/11/2026)
+    // O ERP usa `CFSA_GET_CUSTO_MEDIO_GER(CODPROD, DTNEG, CODEMP, CONTROLE)`.
+    // A função custa ~24 s POR EMPRESA: rodá-la aqui estouraria o tempo da rota.
     //
-    // A SQL do ERP usa `CFSA_GET_CUSTO_MEDIO_GER(CODPROD, DTNEG, CODEMP,
-    // CONTROLE)` — custo NA DATA do movimento. Tentei aplicar e MEDI:
-    // a função custa ~24 s POR EMPRESA, então as 9 lojas passam dos 240 s e a
-    // rota devolve vazio (pior que aproximar).
+    // Solução: o cron `casafruti_cmv_cfsa` (a cada 30 min) calcula empresa por
+    // empresa e grava em `sankhya_cache` na chave
+    // `casafruti_cmv_<ano>_<mes>_<codemp>`. Aqui só LEMOS esse valor.
     //
-    // Decisão: o CMV usa AVG(TGFCUS.CUSMED) — custo médio por produto+empresa.
-    // O número de CMV desta tela é APROXIMADO em relação ao ERP; faturamento,
-    // cupons e ticket (que o dono pediu para conferir) são EXATOS.
-    //
-    // Caminho para fechar o CMV: rodar o CFSA por empresa em cron e guardar em
-    // `sankhya_cache`, como já é feito com os demais agregados pesados.
-    const SQL_CMV =
-      'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
-      'SELECT CAB.CODEMP, ROUND(SUM(ITE.QTDNEG * NVL(K.CUSMED,0)),2) CUSTO ' +
-      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
-      'LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' +
-      "WHERE CAB.TIPMOV = 'V' AND CAB.DTNEG >= " +
-      ini +
-      ' AND CAB.DTNEG < ' +
-      fim +
-      '  AND ( CAB.CODTIPOPER IN (1101, 1154, 1156) ' +
-      '        OR ( CAB.CODTIPOPER IN (1150, 1557, 1109) ' +
-      '             AND NOT EXISTS (SELECT 1 FROM TGFCAB X WHERE X.CODEMP = CAB.CODEMP ' +
-      "                               AND X.TIPMOV = 'V' AND X.CODTIPOPER IN (1101, 1154, 1156) " +
-      '                               AND X.DTNEG >= ' +
-      ini +
-      '                               AND X.DTNEG < ' +
-      fim +
-      ' ) ) ) ' +
-      filtroLoja +
-      'GROUP BY CAB.CODEMP ORDER BY CAB.CODEMP'
+    // Se ainda não houver cache para alguma empresa, ela cai no custo médio
+    // histórico (AVG TGFCUS.CUSMED) e o campo `cmv_fonte` do retorno avisa —
+    // a tela pode sinalizar que aquele número é aproximado.
+    const cmvCache = {}
+    let cmvFaltando = 0
+    const chavesEmp = Object.keys(nomeEmp)
+    for (const ce of chavesEmp) {
+      const ch = 'casafruti_cmv_' + ano + '_' + mes + '_' + ce
+      try {
+        const rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: ch })
+        if (rec) {
+          const g = JSON.parse(rec.getString('payload') || '{}')
+          if (g && g.ok && typeof g.custo === 'number') {
+            cmvCache[ce] = g.custo
+            continue
+          }
+        }
+      } catch (_) {}
+      cmvFaltando++
+    }
 
-    const rCmv = rodar(SQL_CMV)
-    if (rCmv.erro) return e.json(502, { ok: false, erro: 'cmv: ' + rCmv.erro })
+    // fallback apenas para as empresas sem cache
+    const mapaCmv = {}
+    if (cmvFaltando > 0) {
+      const SQL_CMV =
+        'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
+        'SELECT CAB.CODEMP, ROUND(SUM(ITE.QTDNEG * NVL(K.CUSMED,0)),2) CUSTO ' +
+        'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+        'LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' +
+        "WHERE CAB.TIPMOV = 'V' AND CAB.DTNEG >= " +
+        ini +
+        ' AND CAB.DTNEG < ' +
+        fim +
+        '  AND ( CAB.CODTIPOPER IN (1101, 1154, 1156) ' +
+        '        OR ( CAB.CODTIPOPER IN (1150, 1557, 1109) ' +
+        '             AND NOT EXISTS (SELECT 1 FROM TGFCAB X WHERE X.CODEMP = CAB.CODEMP ' +
+        "                               AND X.TIPMOV = 'V' AND X.CODTIPOPER IN (1101, 1154, 1156) " +
+        '                               AND X.DTNEG >= ' +
+        ini +
+        '                               AND X.DTNEG < ' +
+        fim +
+        ' ) ) ) ' +
+        filtroLoja +
+        'GROUP BY CAB.CODEMP ORDER BY CAB.CODEMP'
+      const rCmv = rodar(SQL_CMV)
+      if (rCmv.erro) return e.json(502, { ok: false, erro: 'cmv: ' + rCmv.erro })
+      for (const row of rCmv.rows || []) {
+        mapaCmv[String(n(row[0]))] = n(row[1]) || 0
+      }
+    }
 
     // ---------------- 5. ANO ANTERIOR ----------------
     const SQL_AA =
@@ -400,10 +421,6 @@ routerAdd(
     for (const row of rQtd.rows || []) {
       mapaQtd[String(n(row[0]))] = { qtd: n(row[1]) || 0, vlrItens: n(row[2]) || 0 }
     }
-    const mapaCmv = {}
-    for (const row of rCmv.rows || []) {
-      mapaCmv[String(n(row[0]))] = n(row[1]) || 0
-    }
     const mapaAA = {}
     if (!rAA.erro) {
       for (const row of rAA.rows || []) {
@@ -437,7 +454,9 @@ routerAdd(
       const fat = mapaFat[k]
       if (!fat || !fat.faturamento) continue
       const qd = mapaQtd[k] || { qtd: 0, vlrItens: 0 }
-      const custo = mapaCmv[k] || 0
+      // custo exato do cron quando existe; senão o médio do fallback
+      const temExato = typeof cmvCache[k] === 'number'
+      const custo = temExato ? cmvCache[k] : mapaCmv[k] || 0
       const aa = mapaAA[k] || { cupons: 0, faturamento: 0 }
       const cmvPct = fat.faturamento ? round2((custo / fat.faturamento) * 100) : null
       const cmvAA = aa.faturamento ? round2((custo / aa.faturamento) * 100) : null
@@ -462,6 +481,8 @@ routerAdd(
         preco_medio: qd.qtd ? round2(fat.faturamento / qd.qtd) : null,
         ticket_medio: fat.cupons ? round2(fat.faturamento / fat.cupons) : null,
         custo: round2(custo),
+        // avisa se o custo desta loja é o exato (CFSA) ou o aproximado
+        cmv_fonte: temExato ? 'cfsa' : 'medio',
         cmv_parcial: cmvPct,
         cmv_orcado: null,
         cmv_aa: cmvAA,
@@ -565,6 +586,10 @@ routerAdd(
         ticket_medio: tCup ? round2(tFat / tCup) : null,
         cmv_valor: round2(tCusto),
         cmv_parcial: tFat ? round2((tCusto / tFat) * 100) : null,
+        // quantas lojas já têm custo exato por CFSA (transparência na tela)
+        cmv_exato_lojas: lojas.filter(function (l) {
+          return l.tipo === 'LOJA' && l.cmv_fonte === 'cfsa'
+        }).length,
         faturamento_aa: round2(tFatAA),
         cresc_aa: varPct(tFat, tFatAA),
         cupons_aa: varPct(tCup, tCupAA),
