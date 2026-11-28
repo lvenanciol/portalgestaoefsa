@@ -816,22 +816,36 @@ function DetalheGrupo({
         // "Something went wrong" sem tentar o formato que funciona.
         // Agora cada tentativa tem seu próprio try: uma falha leva à próxima,
         // não ao erro.
+        // ORDEM INVERTIDA EM 28/11/2026 (incidente "File not found.")
+        //
+        // O backend NO AR é o formato ANTIGO: exige `nivel=pai` e devolve
+        // `{ grupos }`. A primeira tentativa sem `nivel` dá 404 porque a rota
+        // restaurada valida o parâmetro.
+        //
+        // Eu chamava o formato novo primeiro e, quando ele dava 404, o 404
+        // pintava na tela como "File not found." antes do fallback. Agora a
+        // ordem é: formato ANTIGO primeiro (é o que existe), e o NOVO só é
+        // tentado se o antigo vier vazio.
         let r: any = null
         try {
           r = await buscarComCache(
-            `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&tipo=${tipo}`,
+            `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&nivel=pai&tipo=${tipo}`,
           )
-        } catch (_) {
+        } catch (e2: any) {
           r = null
+          if (vivo) setErroN1(e2?.message || String(e2))
         }
-        if (!r || !r.grupos) {
+        if (!r || !r.grupos || !r.grupos.length) {
           try {
-            r = await buscarComCache(
-              `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&nivel=pai&tipo=${tipo}`,
+            const r2 = await buscarComCache(
+              `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&tipo=${tipo}`,
             )
-          } catch (e2: any) {
-            if (vivo) setErroN1(e2?.message || String(e2))
-            r = null
+            if (r2 && r2.grupos) {
+              r = r2
+              if (vivo) setErroN1('')
+            }
+          } catch (_) {
+            /* mantém o erro do formato antigo */
           }
         }
         if (vivo && r) {
@@ -880,27 +894,14 @@ function DetalheGrupo({
     setCarregandoSub(true)
     try {
       let r: any = null
-      try {
-        r = await buscarComCache(
-          `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&tipo=${tipo}`,
-        )
-      } catch (_) {
-        r = null
-      }
-      if (r && r.filhos) {
-        const mapa = r.filhos as Record<string, GrupoDes[]>
-        setMapaFilhos(mapa)
-        setSubgrupos(mapa[String(g.codgrupo)] || [])
-      } else {
-        // formato antigo: uma chamada por pai. O cache do front faz o segundo
-        // clique neste mesmo pai ser instantâneo.
-        r = await buscarComCache(
-          `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&nivel=filho&pai=${g.codgrupo}&tipo=${tipo}`,
-        )
-        const lista = (r?.grupos || []) as GrupoDes[]
-        setSubgrupos(lista)
-        setMapaFilhos((prev) => Object.assign({}, prev, { [String(g.codgrupo)]: lista }))
-      }
+      // Formato ANTIGO primeiro (é o que está no ar): uma chamada por pai.
+      // O cache do front faz o segundo clique neste mesmo pai ser instantâneo.
+      r = await buscarComCache(
+        `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&nivel=filho&pai=${g.codgrupo}&tipo=${tipo}`,
+      )
+      const lista = (r?.grupos || []) as GrupoDes[]
+      setSubgrupos(lista)
+      setMapaFilhos((prev) => Object.assign({}, prev, { [String(g.codgrupo)]: lista }))
     } catch (e: any) {
       setErroSub(e?.message || String(e))
     } finally {
