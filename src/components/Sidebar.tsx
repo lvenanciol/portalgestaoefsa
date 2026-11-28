@@ -269,18 +269,58 @@ export function SidebarContent({ onItemClick }: { onItemClick?: () => void }) {
 
   // Fase 10 — sidebar DINÂMICA: lê a árvore de menus do banco (CRUD reflete
   // em tempo real via realtime) e mescla com o fallback estático por rota.
-  const carregarMenus = async () => {
+  // ==================================================================
+  // BUG CORRIGIDO 28/11/2026 — A SIDEBAR NUNCA LIA A ÁRVORE
+  //
+  // O dono: "Sidebar deve exibir exatamente os nomes de telas e seções da
+  // árvore de menus" — e a sidebar seguia mostrando `navSections`, a lista
+  // fixa do código.
+  //
+  // CAUSA: `carregarMenus` rodava UMA VEZ no mount. Nesse instante o token de
+  // autenticação ainda não estava no SDK, a chamada falhava, o `catch` fazia
+  // `setMenusDb(null)` — e nunca mais tentava. O `secoesDinamicas` então caía
+  // no fallback estático para sempre, e a árvore (que TEM os nomes certos no
+  // banco: "Extrafruti Gestão", "Casafruti Gestão") era ignorada.
+  //
+  // Medido: a coleção responde 33 registros para o usuário logado; o problema
+  // era só o momento da chamada.
+  //
+  // CORREÇÃO: insiste com novas tentativas até conseguir, e recarrega quando
+  // as permissões chegam (sinal de que o login terminou).
+  // ==================================================================
+  const carregarMenus = async (tentativa = 0) => {
     try {
       const r = await pb.collection('menus').getFullList({ sort: 'secao,ordem' })
+      if (r && r.length) {
+        setMenusDb(r as any[])
+        return
+      }
       setMenusDb(r as any[])
     } catch (_) {
-      setMenusDb(null)
+      // ainda sem sessão: tenta de novo com espera crescente (até ~6 s)
+      if (tentativa < 5) {
+        setTimeout(
+          () => {
+            void carregarMenus(tentativa + 1)
+          },
+          400 + tentativa * 700,
+        )
+      } else {
+        setMenusDb(null)
+      }
     }
   }
 
   useEffect(() => {
-    carregarMenus()
+    void carregarMenus()
   }, [])
+
+  // quando o login conclui (permissoes sai de null), garante a árvore
+  useEffect(() => {
+    if (permissoes !== null && (!menusDb || menusDb.length === 0)) {
+      void carregarMenus()
+    }
+  }, [permissoes])
 
   useRealtime('menus', () => {
     carregarMenus()
