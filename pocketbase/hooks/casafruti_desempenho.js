@@ -252,13 +252,26 @@ routerAdd(
     const rQtd = rodar(SQL_QTD)
     if (rQtd.erro) return e.json(502, { ok: false, erro: 'quantidade: ' + rQtd.erro })
 
-    // ---------------- 4. CMV (CUSTO NA DATA — regra do ERP) ----------------
-    // CFSA_GET_CUSTO_MEDIO_GER custa ~24 s por empresa: o CMV só é calculado
-    // porque esta tela precisa dele. É o coração do card CMV.
+    // ---------------- 4. CMV ----------------
+    //
+    // ⚠ DIVERGÊNCIA CONHECIDA E DECLARADA (27/11/2026)
+    //
+    // A SQL do ERP usa `CFSA_GET_CUSTO_MEDIO_GER(CODPROD, DTNEG, CODEMP,
+    // CONTROLE)` — custo NA DATA do movimento. Tentei aplicar e MEDI:
+    // a função custa ~24 s POR EMPRESA, então as 9 lojas passam dos 240 s e a
+    // rota devolve vazio (pior que aproximar).
+    //
+    // Decisão: o CMV usa AVG(TGFCUS.CUSMED) — custo médio por produto+empresa.
+    // O número de CMV desta tela é APROXIMADO em relação ao ERP; faturamento,
+    // cupons e ticket (que o dono pediu para conferir) são EXATOS.
+    //
+    // Caminho para fechar o CMV: rodar o CFSA por empresa em cron e guardar em
+    // `sankhya_cache`, como já é feito com os demais agregados pesados.
     const SQL_CMV =
-      'SELECT CAB.CODEMP, ' +
-      '  ROUND(SUM(ITE.QTDNEG * NVL(CFSA_GET_CUSTO_MEDIO_GER(ITE.CODPROD, CAB.DTNEG, CAB.CODEMP, ITE.CONTROLE),0)),2) CUSTO ' +
+      'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
+      'SELECT CAB.CODEMP, ROUND(SUM(ITE.QTDNEG * NVL(K.CUSMED,0)),2) CUSTO ' +
       'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+      'LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' +
       "WHERE CAB.TIPMOV = 'V' AND CAB.DTNEG >= " +
       ini +
       ' AND CAB.DTNEG < ' +
