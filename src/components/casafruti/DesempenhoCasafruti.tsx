@@ -392,11 +392,11 @@ export function DesempenhoCasafruti({
       </div>
 
       {/* ---- GRADE DE LOJAS: configurável + colunas pedidas no item 6 ---- */}
+      // O plugin `vite-plugin-react-uid` injeta atributos na tag de abertura e
+      // QUEBRA componente genérico: `<GridConfiguravel<LojaDes>` virava
+      // `<GridConfiguravel data-uid="…"<LojaDes>`. Por isso o tipo vem pela
+      // prop `generico`, não pelo argumento explícito.
       {lojas.length > 0 && (
-        {/* O plugin `vite-plugin-react-uid` injeta atributos dentro da tag
-            de abertura e QUEBRA a sintaxe de componente genérico
-            (`<GridConfiguravel<LojaDes>` virava `<GridConfiguravel data-uid="…"<LojaDes>`).
-            Passamos o tipo pela prop `generico` em vez de argumento explícito. */}
         <GridConfiguravel
           generico={null as unknown as LojaDes}
           id="casafruti-lojas"
