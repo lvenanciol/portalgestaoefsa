@@ -47,13 +47,28 @@ routerAdd(
     // duas chamadas simultâneas ao mesmo trabalho — e a segunda estourava.
     // Com cache por (ano, mês, tipo), a primeira grava e as demais leem.
     // ------------------------------------------------------------------
-    const chaveCachePC = 'casafruti_pc_' + ano + '_' + mes + '_' + (tipo || 'resumo')
+    // CHAVE VERSIONADA — 28/11/2026
+    // A resposta de hoje ganhou o campo `arvore` (3 níveis). O cache gravado
+    // antes disso não tem esse campo, e servir o cache antigo fazia a tela
+    // abrir com "0 lojas" e cair em "Something went wrong".
+    // Regra que fica: mudou o FORMATO do payload → sobe a chave na MESMA
+    // entrega. Já foi causa de defeito silencioso duas vezes neste projeto.
+    const chaveCachePC = 'casafruti_pc2_' + ano + '_' + mes + '_' + (tipo || 'resumo')
     try {
       const recCache = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
         c: chaveCachePC,
       })
       if (recCache) {
-        const g = JSON.parse(recCache.getString('payload') || '{}')
+        let g = {}
+        try {
+          const bruto = recCache.get('payload')
+          g =
+            bruto && typeof bruto === 'object'
+              ? bruto
+              : JSON.parse(recCache.getString('payload') || '{}')
+        } catch (_) {}
+        // só aceita cache do FORMATO NOVO (chave `pc2` já garante isso,
+        // mas a checagem dupla protege contra gravação parcial)
         if (g && g.ok) {
           g.cache = { hit: true }
           return e.json(200, g)

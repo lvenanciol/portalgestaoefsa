@@ -738,6 +738,14 @@ function DetalhePC({
             </div>
           )}
 
+          {/* DEFESA: cache antigo (sem `arvore`) fazia a tela abrir vazia */}
+          {!carregando && dados && !arvore.erro && lojas.length === 0 && itensTodos.length > 0 && (
+            <div className="p-2 rounded bg-amber-50 border border-amber-200 text-[11px] text-amber-800">
+              O agrupamento por loja/grupo ainda não foi calculado para este período. Clique em
+              Atualizar para gerar.
+            </div>
+          )}
+
           {/* NÍVEL 1 — lojas */}
           {!carregando && dados && nivel === 1 && (
             <>
