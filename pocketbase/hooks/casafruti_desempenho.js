@@ -486,6 +486,16 @@ routerAdd(
         cmv_parcial: cmvPct,
         cmv_orcado: null,
         cmv_aa: cmvAA,
+        // ITEM 6e (28/11/2026) — O R$ DO ANO ANTERIOR POR LOJA
+        //
+        // O objeto da loja mandava `cresc_aa` (a variação) mas NUNCA mandava
+        // `faturamento_aa` (o valor absoluto). A coluna "R$ A.A" da grade lia
+        // um campo inexistente e exibia "—" em todas as lojas — enquanto a
+        // coluna "% Var A.A" ao lado mostrava +9,1%, +30%, +21%...
+        //
+        // É o par que faltava: a variação sempre esteve lá, o valor de
+        // comparação não. Agora os dois vêm.
+        faturamento_aa: round2(aa.faturamento),
         cresc_aa: varPct(fat.faturamento, aa.faturamento),
         cupons_aa: varPct(fat.cupons, aa.cupons),
         faturamento_ma: round2(ma.faturamento),
@@ -592,14 +602,26 @@ routerAdd(
         }).length,
         faturamento_aa: round2(tFatAA),
         cresc_aa: varPct(tFat, tFatAA),
-        cupons_aa: varPct(tCup, tCupAA),
+        // ITEM 3.1 (28/11/2026) — CORREÇÃO DE CAMPO
+        // `cupons_aa` era a VARIAÇÃO % contra o ano anterior, não o valor.
+        // O card precisa dos dois: o número de cupons do A.A (à direita) e a
+        // variação. Agora `cupons_aa` é o VALOR (como o nome diz) e a
+        // variação vai em `cupons_var_aa`.
+        cupons_aa: tCupAA,
+        cupons_var_aa: varPct(tCup, tCupAA),
         faturamento_ma: round2(tFatMA),
         cresc_ma: varPct(tFat, tFatMA),
         cupons_ma: tCupMA,
         cupons_var_ma: varPct(tCup, tCupMA),
         cmv_ma: tFatMA ? round2((tCustoMA / tFatMA) * 100) : null,
+        // ITEM 2.1 — CMV do ANO ANTERIOR (canto direito do card)
+        cmv_aa: tFatAA ? round2((tCustoAA / tFatAA) * 100) : null,
         ticket_ma: tCupMA ? round2(tFatMA / tCupMA) : null,
+        // ITEM 4.1 — ticket do ANO ANTERIOR
+        ticket_aa: tCupAA ? round2(tFatAA / tCupAA) : null,
         preco_ma: tQtdMA ? round2(tFatMA / tQtdMA) : null,
+        // ITEM 5.1 — preço médio do ANO ANTERIOR
+        preco_aa: tQtdAA ? round2(tFatAA / tQtdAA) : null,
         lojas: qtdLojas,
         cds: qtdCds,
         escopo: 'Somente lojas. O CD aparece em bloco próprio, fora da grade.',

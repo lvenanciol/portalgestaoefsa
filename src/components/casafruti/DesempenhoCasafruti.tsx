@@ -45,10 +45,16 @@ interface Kpis {
   cmv_valor: number
   cmv_parcial: number | null
   cmv_ma: number | null
+  /** ITEM 2.1 — CMV do ANO anterior (para o canto direito do card) */
+  cmv_aa: number | null
   cresc_aa: number | null
   cresc_ma: number | null
+  /** ITEM 3.1 — cupons do ANO anterior, em VALOR (antes só existia a variação) */
   cupons_aa: number | null
   cupons_var_ma: number | null
+  /** ITENS 4.1 e 5.1 — ticket e preço do ANO anterior */
+  ticket_aa: number | null
+  preco_aa: number | null
   lojas: number
   cds: number
   escopo?: string
@@ -191,6 +197,10 @@ function Card({
   valor,
   sub,
   variacao,
+  ma,
+  varMA,
+  aa,
+  varAA,
   icon: Icon,
   cor,
   onClick,
@@ -199,6 +209,14 @@ function Card({
   valor: string
   sub?: string
   variacao?: number | null
+  /** valor do MÊS ANTERIOR formatado — canto inferior esquerdo (itens 1.1..5.1) */
+  ma?: string | null
+  /** variação % contra o mês anterior */
+  varMA?: number | null
+  /** valor do ANO ANTERIOR formatado — canto inferior direito */
+  aa?: string | null
+  /** variação % contra o ano anterior */
+  varAA?: number | null
   icon: any
   cor: string
   onClick?: () => void
@@ -231,22 +249,56 @@ function Card({
           {valor}
         </div>
       </div>
-      <div className="flex items-center gap-1 mt-1 text-[9.5px] min-h-[13px] flex-wrap">
-        {variacao !== null && variacao !== undefined && (
-          <span
-            className="inline-flex items-center gap-0.5 font-semibold tabular-nums shrink-0"
-            style={{ color: positivo ? '#047857' : '#b91c1c' }}
-          >
-            {positivo ? (
-              <TrendingUp className="h-2.5 w-2.5" />
-            ) : (
-              <TrendingDown className="h-2.5 w-2.5" />
+      {/*
+        ITENS 1.1, 2.1, 3.1, 4.1 e 5.1 (28/11/2026) — RODAPÉ DO CARD
+        "deve exibir R$ e % do m.a no canto inferior esquerdo e do a.a no canto
+         inferior direito"
+
+        ANTES: uma linha só com a variação e um texto solto de M.A no meio.
+        AGORA: dois blocos ancorados nos cantos — M.A à esquerda, A.A à direita,
+        cada um com o VALOR e a % contra ele. O `sub` continua disponível para
+        quando o chamador quiser algo extra, mas não é mais o M.A.
+      */}
+      <div
+        className="mt-1 pt-1.5 border-t grid grid-cols-2 gap-1 text-[9px] leading-tight"
+        style={{ borderColor: '#f3f4f6' }}
+      >
+        <div className="text-left min-w-0">
+          <div className="text-gray-400 uppercase tracking-wide text-[7.5px] font-semibold leading-none">
+            M.A
+          </div>
+          <div className="flex items-center gap-0.5 mt-0.5 min-w-0">
+            <span className="tabular-nums font-semibold text-gray-700 truncate">{ma || '—'}</span>
+            {varMA === null || varMA === undefined ? null : (
+              <span
+                className="tabular-nums font-semibold shrink-0"
+                style={{ color: varMA >= 0 ? '#047857' : '#b91c1c' }}
+              >
+                {(varMA >= 0 ? '+' : '') +
+                  varMA.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) +
+                  '%'}
+              </span>
             )}
-            {positivo ? '+' : ''}
-            {variacao.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%
-          </span>
-        )}
-        {sub && <span className="text-gray-400 truncate min-w-0">{sub}</span>}
+          </div>
+        </div>
+        <div className="text-right min-w-0">
+          <div className="text-gray-400 uppercase tracking-wide text-[7.5px] font-semibold leading-none">
+            A.A
+          </div>
+          <div className="flex items-center gap-0.5 mt-0.5 justify-end min-w-0">
+            <span className="tabular-nums font-semibold text-gray-700 truncate">{aa || '—'}</span>
+            {varAA === null || varAA === undefined ? null : (
+              <span
+                className="tabular-nums font-semibold shrink-0"
+                style={{ color: varAA >= 0 ? '#047857' : '#b91c1c' }}
+              >
+                {(varAA >= 0 ? '+' : '') +
+                  varAA.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) +
+                  '%'}
+              </span>
+            )}
+          </div>
+        </div>
       </div>
     </Tag2>
   )
@@ -337,7 +389,9 @@ export function DesempenhoCasafruti({
               <Loader2 className="h-4 w-4 animate-spin" />
               Calculando o desempenho das lojas…
             </div>
-            <span className="text-[10.5px] text-gray-500 tabular-nums">{segundos}s</span>
+            <span className="text-[10.5px] text-gray-500 tabular-nums">
+              {segundos}s · {Math.min(95, Math.round((segundos / 75) * 100))}%
+            </span>
           </div>
           <div
             className="h-1.5 w-full rounded-full overflow-hidden"
@@ -369,8 +423,10 @@ export function DesempenhoCasafruti({
             <Card
               titulo="Faturamento"
               valor={brlMil(k.faturamento)}
-              variacao={k.cresc_aa}
-              sub={`M.A ${brlMil(k.faturamento_ma)}`}
+              ma={brlMil(k.faturamento_ma)}
+              varMA={k.cresc_ma}
+              aa={brlMil(k.faturamento_aa)}
+              varAA={k.cresc_aa}
               icon={DollarSign}
               cor="#14532d"
               onClick={() => setDetalhe('faturamento')}
@@ -378,7 +434,14 @@ export function DesempenhoCasafruti({
             <Card
               titulo="CMV"
               valor={pctTxt(k.cmv_parcial)}
-              sub={`M.A ${pctTxt(k.cmv_ma)}`}
+              ma={pctTxt(k.cmv_ma)}
+              varMA={
+                k.cmv_ma && k.cmv_parcial ? ((k.cmv_parcial - k.cmv_ma) / k.cmv_ma) * 100 : null
+              }
+              aa={pctTxt(k.cmv_aa)}
+              varAA={
+                k.cmv_aa && k.cmv_parcial ? ((k.cmv_parcial - k.cmv_aa) / k.cmv_aa) * 100 : null
+              }
               icon={Percent}
               cor="#b45309"
               onClick={() => setDetalhe('cmv')}
@@ -386,8 +449,10 @@ export function DesempenhoCasafruti({
             <Card
               titulo="Cupons"
               valor={num(k.cupons)}
-              variacao={k.cupons_aa}
-              sub={`M.A ${num(k.cupons_ma)}`}
+              ma={num(k.cupons_ma)}
+              varMA={k.cupons_var_ma}
+              aa={num(k.cupons_aa)}
+              varAA={k.cupons_aa}
               icon={Receipt}
               cor="#1d4ed8"
               onClick={() => setDetalhe('cupons')}
@@ -395,7 +460,18 @@ export function DesempenhoCasafruti({
             <Card
               titulo="Ticket médio"
               valor={brl(k.ticket_medio)}
-              sub={`M.A ${brl(k.ticket_ma)}`}
+              ma={brl(k.ticket_ma)}
+              varMA={
+                k.ticket_ma && k.ticket_medio
+                  ? ((k.ticket_medio - k.ticket_ma) / k.ticket_ma) * 100
+                  : null
+              }
+              aa={brl(k.ticket_aa)}
+              varAA={
+                k.ticket_aa && k.ticket_medio
+                  ? ((k.ticket_medio - k.ticket_aa) / k.ticket_aa) * 100
+                  : null
+              }
               icon={ShoppingCart}
               cor="#7c3aed"
               onClick={() => setDetalhe('ticket')}
@@ -403,7 +479,18 @@ export function DesempenhoCasafruti({
             <Card
               titulo="Preço médio"
               valor={brl(k.preco_medio)}
-              sub={`M.A ${brl(k.preco_ma)}`}
+              ma={brl(k.preco_ma)}
+              varMA={
+                k.preco_ma && k.preco_medio
+                  ? ((k.preco_medio - k.preco_ma) / k.preco_ma) * 100
+                  : null
+              }
+              aa={brl(k.preco_aa)}
+              varAA={
+                k.preco_aa && k.preco_medio
+                  ? ((k.preco_medio - k.preco_aa) / k.preco_aa) * 100
+                  : null
+              }
               icon={Tag}
               cor="#0f766e"
               onClick={() => setDetalhe('preco')}
@@ -1439,7 +1526,7 @@ function DetalheGrupo({
             {rotulo}
           </span>
           <span className="text-[10.5px] text-gray-500 tabular-nums">
-            {segundos}s{pct >= 95 ? ' · concluindo…' : ''}
+            {segundos}s · {pct}%{pct >= 95 ? ' · concluindo…' : ''}
           </span>
         </div>
         <div

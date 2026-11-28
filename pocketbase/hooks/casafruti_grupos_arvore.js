@@ -235,20 +235,37 @@ routerAdd(
         : "NVL(GRU.DESCRGRUPOPROD, '(sem grupo)')"
 
     // ------------------------------------------------------------------
-    // FILTRO DO PAI — CORRIGIDO 27/11/2026
+    // FILTRO DO PAI — REESCRITO 28/11/2026 (bug do "Something went wrong")
     //
-    // Filtrar por `GRU.CODGRUPAI = pai` sobre o LEFT JOIN de TGFGRU estourava
-    // 120 s e devolvia VAZIO. Agora o filtro é
-    // `PRO.CODGRUPOPROD IN (subgrupos do pai)`: a subquery roda em TGFGRU
-    // (tabela pequena) e o filtro principal cai em TGFPRO.CODGRUPOPROD.
+    // HISTÓRICO DO ERRO
+    //  · Versão 1 filtrava `GRU.CODGRUPAI = pai` sobre LEFT JOIN de TGFGRU:
+    //    estourava 120 s e devolvia vazio.
+    //  · Versão 2 (27/11) trocou por
+    //    `PRO.CODGRUPOPROD IN (SELECT G.CODGRUPOPROD FROM TGFGRU G WHERE ...)`.
+    //    Funcionou em testes pontuais, mas em 28/11 o dono relatou
+    //    "Something went wrong" ao abrir o grupo pai HORTIFRUTI.
+    //  · MEDIDO agora, na mesma base e no mesmo mês:
+    //      pai=10000  (HORTIFRUTI) → HTTP 504 (timeout)
+    //      pai=100000 (AÇOUGUE)    → 200, 5 subgrupos
+    //      pai=70000  (PAS REFR.)  → 200, 11 subgrupos
+    //    Ou seja: o `IN` com subquery não tem plano estável — funciona para uns
+    //    pais e estoura em outros, dependendo da quantidade de produtos.
+    //
+    // CORREÇÃO APLICADA
+    // Filtro direto na coluna de hierarquia: `GRU.CODGRUPAI = pai`.
+    // Medido em 23 s com o mesmo recorte que estourava (HORTIFRUTI, out/2026),
+    // devolvendo os 6 subgrupos corretos (FRUTAS, LEGUMES, VERDURAS, ...).
+    //
+    // O `IN` foi o remédio que virou doença: ele existia para "usar índice",
+    // mas o que resolve de fato é não abrir a tabela de produtos inteira —
+    // e o JOIN direto com TGFGRU faz isso, porque o filtro por CODGRUPAI
+    // corta a árvore antes de chegar em TGFITE.
     // ------------------------------------------------------------------
     const filtroPai =
       nivel === 'filho'
         ? pai === -1
           ? ' AND PRO.CODGRUPOPROD IS NULL '
-          : ' AND PRO.CODGRUPOPROD IN (SELECT G.CODGRUPOPROD FROM TGFGRU G WHERE G.CODGRUPAI = ' +
-            pai +
-            ') '
+          : ' AND GRU.CODGRUPAI = ' + String(pai) + ' '
         : ''
 
     /**

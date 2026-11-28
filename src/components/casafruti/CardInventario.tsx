@@ -595,6 +595,55 @@ function DetalheInventario({
                     : `${num(consolidado?.total_divergencias, 0)} com divergência`}
                 </span>
               </span>
+
+              {/*
+                ITEM 7b (28/11/2026) — "Inserir no cabeçalho valor do estoque
+                antes e depois do inventário"
+
+                O cálculo é a soma das colunas que a grade já mostra:
+                  estoque antes  = Σ (qtd_sistema    × custo_unit)
+                  estoque depois = Σ (qtd_inventario × custo_unit)
+                Quando nenhuma loja está selecionada, o cabeçalho mostra o
+                consolidado E, por definição, os valores só fazem sentido por
+                loja — por isso o bloco aparece ligado ao `sel`.
+              */}
+              {sel && itens && itens.length > 0 && (
+                <span
+                  className="inline-flex items-center gap-3 rounded px-2 py-0.5"
+                  style={{ background: '#eef2ff' }}
+                >
+                  <span className="text-gray-600">
+                    Estoque antes:{' '}
+                    <strong className="tabular-nums text-gray-900">
+                      {brl(
+                        itens.reduce(
+                          (a, i) =>
+                            a +
+                            (i.qtd_sistema !== null && i.custo_unit !== null
+                              ? i.qtd_sistema * i.custo_unit
+                              : 0),
+                          0,
+                        ),
+                      )}
+                    </strong>
+                  </span>
+                  <span className="text-gray-600">
+                    depois:{' '}
+                    <strong className="tabular-nums text-gray-900">
+                      {brl(
+                        itens.reduce(
+                          (a, i) =>
+                            a +
+                            (i.qtd_inventario !== null && i.custo_unit !== null
+                              ? i.qtd_inventario * i.custo_unit
+                              : 0),
+                          0,
+                        ),
+                      )}
+                    </strong>
+                  </span>
+                </span>
+              )}
             </div>
           )}
         </div>
