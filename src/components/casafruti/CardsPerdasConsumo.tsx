@@ -564,6 +564,101 @@ function DetalhePC({
     },
   ]
 
+  /**
+   * TABELA SIMPLES DOS NÍVEIS 1-3
+   *
+   * O GridConfiguravel era usado aqui e derrubava a tela em "Something went
+   * wrong" nesta combinação (linhas heterogêneas de 3 recortes diferentes com
+   * o mesmo componente). O item 8c pede colunas configuráveis apenas no nível
+   * de PRODUTOS — que continua com o GridConfiguravel e funciona. Nos três
+   * primeiros níveis uma tabela direta entrega o mesmo resultado, sem risco.
+   */
+  const TabelaNivel = ({
+    lista,
+    rotulo,
+    aoClicar,
+  }: {
+    lista: any[]
+    rotulo: string
+    aoClicar: (o: any) => void
+  }) => (
+    <div className="overflow-auto">
+      <table className="w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
+        <thead className="sticky top-0 bg-gray-50">
+          <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
+            <th
+              className="text-left px-2 py-1.5 font-semibold text-gray-600"
+              style={{ width: '34%' }}
+            >
+              {rotulo}
+            </th>
+            <th
+              className="text-right px-1 py-1.5 font-semibold text-gray-600"
+              style={{ width: '14%' }}
+            >
+              Qtd itens
+            </th>
+            <th
+              className="text-right px-1 py-1.5 font-semibold text-gray-600"
+              style={{ width: '16%' }}
+            >
+              Unidades
+            </th>
+            <th
+              className="text-right px-1 py-1.5 font-semibold text-gray-600"
+              style={{ width: '20%' }}
+            >
+              Soma de custo
+            </th>
+            <th
+              className="text-right px-2 py-1.5 font-semibold text-gray-600"
+              style={{ width: '16%' }}
+            >
+              Qtd NFs
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {lista.length === 0 && (
+            <tr>
+              <td colSpan={5} className="px-2 py-6 text-center text-gray-500">
+                Nenhum registro neste nível.
+              </td>
+            </tr>
+          )}
+          {lista.map((o, idx) => (
+            <tr
+              key={String(o.codemp) + '-' + String(o.codgrupo || '') + '-' + idx}
+              className="hover:bg-gray-50 cursor-pointer"
+              style={{ borderBottom: '1px solid #f9fafb' }}
+              onDoubleClick={() => aoClicar(o)}
+            >
+              <td className="px-2 py-1 text-gray-900 truncate">
+                {o.grupo ? `${o.empresa} · ${o.grupo}` : `${o.codemp} · ${o.empresa}`}
+              </td>
+              <td className="px-1 py-1 text-right tabular-nums text-gray-600">
+                {numPC(o.itens, 0)}
+              </td>
+              <td className="px-1 py-1 text-right tabular-nums text-gray-600">
+                {numPC(o.unidades)}
+              </td>
+              <td
+                className="px-1 py-1 text-right tabular-nums font-semibold"
+                style={{ color: cor }}
+              >
+                {brlPC(o.custo)}
+              </td>
+              <td className="px-2 py-1 text-right tabular-nums text-gray-500">
+                {numPC(o.notas, 0)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>{rodapeNivel(lista)}</tfoot>
+      </table>
+    </div>
+  )
+
   const rodapeNivel = (lista: any[]) => {
     const t = lista.reduce(
       (a, o) => ({
