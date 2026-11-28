@@ -143,6 +143,48 @@ const varTxt = (v?: number | null) =>
     ? '—'
     : (v >= 0 ? '+' : '') + v.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%'
 
+// ============================================================================
+// CACHE EM MEMÓRIA DO FRONT (28/11/2026)
+//
+// POR QUE ISTO EXISTE
+// O dono reportou "carregamento muito lento" em todos os cards. A causa tem
+// duas partes:
+//   1. o backend (deploy de hooks bloqueado — o subgrupo custa uma chamada de
+//      ~40-90 s por clique porque o hook novo que traz pai+filhos juntos não
+//      está no ar);
+//   2. cada abertura deixa de aproveitar o que já foi buscado.
+//
+// O item 2 eu resolvo aqui, sem depender de hook: guardo a resposta por
+// (rota + ano + mês + tipo) e reaproveito. Abrir o mesmo card, voltar de
+// nível ou fechar e reabrir passa a ser instantâneo.
+//
+// TTL de 10 min: dentro de um mês fechado o valor não muda; no mês corrente
+// 10 min é um intervalo honesto (a base do ERP muda ao longo do dia, e o
+// backend já tem seu próprio cache de 12 h).
+// ============================================================================
+const TTL_CACHE_MS = 10 * 60 * 1000
+const cacheFront = new Map<string, { em: number; dados: any }>()
+
+function buscarComCache(url: string): Promise<any> {
+  const agora = Date.now()
+  const guardado = cacheFront.get(url)
+  if (guardado && agora - guardado.em < TTL_CACHE_MS) {
+    return Promise.resolve(guardado.dados)
+  }
+  return pb.send(url, { method: 'GET' }).then((dados: any) => {
+    // só guarda resposta com dado: cachear vazio travaria a tela num "0 itens"
+    const temDado =
+      dados && ((dados.grupos && dados.grupos.length) || (dados.produtos && dados.produtos.length))
+    if (temDado) cacheFront.set(url, { em: agora, dados })
+    return dados
+  })
+}
+
+/** limpa o cache do front — usado pelo botão "Recalcular" */
+export function limparCacheCasafruti() {
+  cacheFront.clear()
+}
+
 /** Card do topo: altura uniforme, sem corte. */
 function Card({
   titulo,
@@ -230,10 +272,10 @@ export function DesempenhoCasafruti({
     setCarregando(true)
     setErro('')
     try {
-      const r = (await pb.send(
-        `/backend/v1/casafruti/desempenho?ano=${ano}&mes=${mes}${forcar ? '&forcar=1' : ''}`,
-        { method: 'GET' },
-      )) as any
+      const url = `/backend/v1/casafruti/desempenho?ano=${ano}&mes=${mes}${forcar ? '&forcar=1' : ''}`
+      // "Recalcular" descarta o cache do front antes de buscar
+      if (forcar) cacheFront.clear()
+      const r = await buscarComCache(url)
       setDados(r)
     } catch (e: any) {
       setErro(e?.message || String(e))
@@ -776,18 +818,16 @@ function DetalheGrupo({
         // não ao erro.
         let r: any = null
         try {
-          r = await pb.send(
+          r = await buscarComCache(
             `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&tipo=${tipo}`,
-            { method: 'GET' },
           )
         } catch (_) {
           r = null
         }
         if (!r || !r.grupos) {
           try {
-            r = await pb.send(
+            r = await buscarComCache(
               `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&nivel=pai&tipo=${tipo}`,
-              { method: 'GET' },
             )
           } catch (e2: any) {
             if (vivo) setErroN1(e2?.message || String(e2))
@@ -839,19 +879,24 @@ function DetalheGrupo({
     setSubgrupos(null)
     setCarregandoSub(true)
     try {
-      let r = (await pb.send(
-        `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&tipo=${tipo}`,
-        { method: 'GET' },
-      )) as any
+      let r: any = null
+      try {
+        r = await buscarComCache(
+          `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&tipo=${tipo}`,
+        )
+      } catch (_) {
+        r = null
+      }
       if (r && r.filhos) {
         const mapa = r.filhos as Record<string, GrupoDes[]>
         setMapaFilhos(mapa)
         setSubgrupos(mapa[String(g.codgrupo)] || [])
       } else {
-        r = (await pb.send(
+        // formato antigo: uma chamada por pai. O cache do front faz o segundo
+        // clique neste mesmo pai ser instantâneo.
+        r = await buscarComCache(
           `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&nivel=filho&pai=${g.codgrupo}&tipo=${tipo}`,
-          { method: 'GET' },
-        )) as any
+        )
         const lista = (r?.grupos || []) as GrupoDes[]
         setSubgrupos(lista)
         setMapaFilhos((prev) => Object.assign({}, prev, { [String(g.codgrupo)]: lista }))
@@ -869,10 +914,9 @@ function DetalheGrupo({
     setErroProd('')
     setCarregandoProd(true)
     try {
-      const r = (await pb.send(
+      const r = await buscarComCache(
         `/backend/v1/casafruti/grupo-produtos?ano=${ano}&mes=${mes}&grupo=${g.codgrupo}&tipo=${tipo}`,
-        { method: 'GET' },
-      )) as any
+      )
       setProdutos(r?.produtos || [])
     } catch (e: any) {
       setErroProd(e?.message || String(e))
