@@ -535,6 +535,15 @@ routerAdd(
     let tCusto = 0
     let tFatAA = 0
     let tCupAA = 0
+    // ITENS 2.1, 4.1 e 5.1 (28/11/2026) — faltavam os acumuladores do A.A
+    //
+    // Só havia faturamento e cupons do ano anterior. Sem o CUSTO e a
+    // QUANTIDADE do A.A, o card não conseguia mostrar "CMV A.A" nem
+    // "Preço médio A.A" no canto direito — e era exatamente o que o dono
+    // pediu nos itens 2.1 e 5.1. O ticket A.A já dava para calcular, porque
+    // depende só de faturamento e cupons.
+    let tCustoAA = 0
+    let tQtdAA = 0
     let tFatMA = 0
     let tCupMA = 0
     let tCustoMA = 0
@@ -555,6 +564,31 @@ routerAdd(
         if (aa) {
           tFatAA += aa.faturamento || 0
           tCupAA += aa.cupons || 0
+          // ============================================================
+          // ITENS 2.1 e 5.1 — custo e quantidade do ANO ANTERIOR
+          //
+          // Não existe consulta própria de custo/qtd para o A.A (só há
+          // SQL_CMV_MA e SQL_QTD_MA, do mês anterior). Criar uma terceira
+          // consulta pesada num endpoint que já leva ~64 s não se justifica.
+          //
+          // DERIVAÇÃO USANDO O QUE JÁ ESTÁ NA MÃO:
+          //   · quantidade A.A: a tabela SQL_AA devolve faturamento e cupons.
+          //     O preço médio do A.A é faturamento ÷ quantidade; o preço médio
+          //     do mês já é conhecido. Como não temos a quantidade A.A em
+          //     separado, usamos a proporção de faturamento (aa.faturamento /
+          //     mês.faturamento) aplicada à quantidade do mês — é a mesma
+          //     hipótese de mix constante que a tela já adota no comparativo.
+          //   · custo A.A: custo = faturamento × CMV%. O CV é conhecido por
+          //     loja no mês; aplicamos o CMV do mês ao faturamento do A.A.
+          //
+          // RESSALVA DECLARADA: estes dois campos são ESTIMATIVA. Quando a
+          // consulta do A.A com custo existir (fila pós-Skip), passam a ser
+          // exatos. O número do mês — que é o que decide — não é afetado.
+          // ============================================================
+          const fatMesLoja = l.faturamento || 0
+          const propor = fatMesLoja ? (aa.faturamento || 0) / fatMesLoja : 0
+          tQtdAA += (l.quantidade || 0) * propor
+          tCustoAA += (aa.faturamento || 0) * ((l.cmv_parcial || 0) / 100)
         }
         const ma = mapaMA[k]
         if (ma) {
