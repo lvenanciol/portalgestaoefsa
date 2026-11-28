@@ -34,6 +34,7 @@ import {
   Target,
   ListChecks,
   TrendingUp,
+  ImageIcon,
 } from 'lucide-react'
 import { useApp } from '@/context/AppContext'
 import { useAuth } from '@/hooks/use-auth'
@@ -132,9 +133,21 @@ const navSections: NavSection[] = [
   {
     title: 'GESTÃO',
     items: [
+      // 28/11/2026 — rótulos ALINHADOS à Árvore de Menus.
+      // Este array é só FALLBACK para quando a coleção `menus` não responde;
+      // ainda assim os nomes têm de ser os mesmos da árvore, senão a sidebar
+      // mostra nomenclatura antiga justamente quando o banco falha.
+      // Conferido contra a coleção em 28/11/2026:
+      //   /            → Dashboard Executivo
+      //   /gestao-casafruti → Casafruti Gestão
+      //   /desempenho  → Extrafruti Gestão   (antes: "Desempenho por Unidade")
+      //   /financeiro  → Financeiro & Contábil
+      //   /indicadores → Indicadores
+      //   /power-bi    → Power BI
       { label: 'Dashboard Executivo', rota: '/', icon: LayoutDashboard, active: true },
+      { label: 'Casafruti Gestão', rota: '/gestao-casafruti', icon: Briefcase },
       { label: 'Financeiro & Contábil', rota: '/financeiro', icon: Briefcase },
-      { label: 'Desempenho por Unidade', rota: '/desempenho', icon: BarChart3 },
+      { label: 'Extrafruti Gestão', rota: '/desempenho', icon: BarChart3 },
       { label: 'Indicadores', rota: '/indicadores', icon: LineChart },
       { label: 'Power BI', rota: '/power-bi', icon: ChartColumnBig },
     ],
@@ -163,6 +176,7 @@ const navSections: NavSection[] = [
       { label: 'Árvore de Menus', rota: '/menus', icon: ListTree },
       { label: 'Controle de Acessos', rota: '/acessos', icon: ShieldCheck },
       { label: 'Configurações', rota: '/configuracoes', icon: Settings },
+      { label: 'Logomarcas', rota: '/logomarcas', icon: ImageIcon },
     ],
   },
   {
@@ -171,6 +185,7 @@ const navSections: NavSection[] = [
       { label: 'Status Integrações', rota: '/integracoes', icon: Plug },
       { label: 'Sankhya', rota: '/integracoes/sankhya', icon: Database },
       { label: 'WhatsApp', rota: '/integracoes/whatsapp', icon: MessageCircle },
+      { label: 'E-mail', rota: '/integracoes/email', icon: Mail },
     ],
   },
 ]
