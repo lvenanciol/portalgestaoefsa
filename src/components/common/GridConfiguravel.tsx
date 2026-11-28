@@ -84,7 +84,17 @@ export function GridConfiguravel<T>({
   alturaMax,
   vazio = 'Nenhum registro.',
   onDoubleClickLinha,
+  generico,
 }: {
+  /**
+   * Só para FIXAR o tipo genérico sem usar `<Componente<Tipo>` na tag.
+   * O plugin `vite-plugin-react-uid` injeta `data-uid` logo após o nome do
+   * componente e quebra a sintaxe do argumento de tipo explícito:
+   *   `<GridConfiguravel<LojaDes>` → `<GridConfiguravel data-uid="…"<LojaDes>`
+   * Passar `generico={null as unknown as Tipo}` dá o mesmo tipo ao T sem
+   * tocar na tag. Não é usado em runtime.
+   */
+  generico?: T | null
   id: string
   colunas: ColunaGrid<T>[]
   linhas: T[]

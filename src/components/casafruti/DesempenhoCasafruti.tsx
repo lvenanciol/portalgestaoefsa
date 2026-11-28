@@ -393,7 +393,12 @@ export function DesempenhoCasafruti({
 
       {/* ---- GRADE DE LOJAS: configurável + colunas pedidas no item 6 ---- */}
       {lojas.length > 0 && (
-        <GridConfiguravel<LojaDes>
+        {/* O plugin `vite-plugin-react-uid` injeta atributos dentro da tag
+            de abertura e QUEBRA a sintaxe de componente genérico
+            (`<GridConfiguravel<LojaDes>` virava `<GridConfiguravel data-uid="…"<LojaDes>`).
+            Passamos o tipo pela prop `generico` em vez de argumento explícito. */}
+        <GridConfiguravel
+          generico={null as unknown as LojaDes}
           id="casafruti-lojas"
           linhas={lojas}
           chaveLinha={(l) => String(l.codemp)}
@@ -1394,7 +1399,8 @@ function DetalheGrupo({
                 </div>
               )}
               {!carregandoSub && (
-                <GridConfiguravel<GrupoDes>
+                <GridConfiguravel
+                  generico={null as unknown as GrupoDes}
                   id={
                     'casafruti-grupos-' + tipo + '-' + (paiAberto ? 'f' + paiAberto.codgrupo : 'p')
                   }
@@ -1463,7 +1469,8 @@ function DetalheGrupo({
               )}
 
               {!carregandoProd && produtos && (
-                <GridConfiguravel<any>
+                <GridConfiguravel
+                  generico={null as unknown as any}
                   id={'casafruti-produtos-' + tipo}
                   linhas={produtos}
                   alturaMax={340}
