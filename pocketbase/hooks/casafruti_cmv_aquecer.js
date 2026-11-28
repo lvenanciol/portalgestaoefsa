@@ -12,7 +12,7 @@
 // ============================================================================
 
 routerAdd(
-  'POST',
+  'GET',
   '/backend/v1/casafruti/cmv-aquecer',
   (e) => {
     const auth = e.auth
