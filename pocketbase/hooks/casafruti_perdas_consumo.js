@@ -369,6 +369,180 @@ routerAdd(
 
     const resumoBase = tipo === 'perda' ? montar(rPerda, rPerdaAA) : montar(rConsumo, rConsumoAA)
 
+    // ==================================================================
+    // ÁRVORE EM 3 NÍVEIS (itens 8a e 9a) — 28/11/2026
+    //
+    // Uma consulta agregada por (empresa, grupo PAI, grupo FILHO) devolve
+    // os três níveis de uma vez. O front não soma nada: só escolhe o recorte.
+    //
+    // Colunas pedidas: qtd de itens, soma de unidades, soma de custo, qtd de NFs.
+    //  · qtd de itens  = COUNT(DISTINCT CODPROD)
+    //  · soma unidades = SUM(QTDNEG)
+    //  · soma de custo = SUM(QTDNEG × CUSMED)
+    //  · qtd de NFs    = COUNT(DISTINCT NUNOTA)
+    //
+    // CUSTO: TGFCUS tem até 566 linhas por produto+empresa — agregamos
+    // AVG(CUSMED) por CODPROD+CODEMP antes do join (mesma armadilha já
+    // documentada no cabeçalho deste arquivo).
+    // ==================================================================
+    const SQL_ARVORE =
+      'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
+      'SELECT CAB.CODEMP, ' +
+      '       NVL(PAI.CODGRUPOPROD, -1) COD_PAI, ' +
+      "       NVL(PAI.DESCRGRUPOPROD, '(sem grupo)') NOME_PAI, " +
+      '       NVL(GRU.CODGRUPOPROD, -1) COD_FILHO, ' +
+      "       NVL(GRU.DESCRGRUPOPROD, '(sem grupo)') NOME_FILHO, " +
+      '       COUNT(DISTINCT ITE.CODPROD) ITENS, ' +
+      '       ROUND(SUM(ITE.QTDNEG),2) UNIDADES, ' +
+      '       ROUND(SUM(ITE.QTDNEG * NVL(K.CUSMED,0)),2) CUSTO, ' +
+      '       COUNT(DISTINCT CAB.NUNOTA) NOTAS ' +
+      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+      'LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' +
+      'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
+      'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
+      'LEFT JOIN TGFGRU PAI ON PAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
+      "WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER = " +
+      topDet +
+      '  AND CAB.DTNEG >= ' +
+      ini +
+      ' AND CAB.DTNEG < ' +
+      fim +
+      filtroEmp +
+      'GROUP BY CAB.CODEMP, NVL(PAI.CODGRUPOPROD,-1), ' +
+      "         NVL(PAI.DESCRGRUPOPROD,'(sem grupo)'), " +
+      '         NVL(GRU.CODGRUPOPROD,-1), ' +
+      "         NVL(GRU.DESCRGRUPOPROD,'(sem grupo)')"
+
+    const rArv = rodar(SQL_ARVORE)
+    const arvorePC = { lojas: [], grupos_pai: [], grupos_filho: [], erro: null }
+    if (rArv.erro) {
+      arvorePC.erro = rArv.erro
+    } else {
+      const porLoja = {}
+      const porPai = {}
+      const porFilho = {}
+      for (const row of rArv.rows || []) {
+        const ce = n(row[0])
+        if (ce === null) continue
+        const kEmp = String(ce)
+        if (!nomeEmp[kEmp]) continue // ADM ou empresa inexistente
+
+        const codPai = n(row[1])
+        const nomePai = row[2] ? String(row[2]) : '(sem grupo)'
+        const codFilho = n(row[3])
+        const nomeFilho = row[4] ? String(row[4]) : '(sem grupo)'
+        const itens = n(row[5]) || 0
+        const unid = n(row[6]) || 0
+        const custo = n(row[7]) || 0
+        const notas = n(row[8]) || 0
+
+        const somar = function (alvo, campo, rotulo) {
+          if (!alvo[campo]) {
+            alvo[campo] = { itens: 0, unidades: 0, custo: 0, notas: 0, rotulo: rotulo, filhos: {} }
+          }
+          alvo[campo].itens += itens
+          alvo[campo].unidades += unid
+          alvo[campo].custo += custo
+          alvo[campo].notas += notas
+        }
+
+        if (!porLoja[kEmp]) {
+          porLoja[kEmp] = {
+            codemp: ce,
+            empresa: nomeEmp[kEmp],
+            itens: 0,
+            unidades: 0,
+            custo: 0,
+            notas: 0,
+          }
+        }
+        porLoja[kEmp].itens += itens
+        porLoja[kEmp].unidades += unid
+        porLoja[kEmp].custo += custo
+        porLoja[kEmp].notas += notas
+
+        somar(porPai, kEmp + '|' + String(codPai), nomePai)
+        const chavePai = kEmp + '|' + String(codPai)
+        if (!porPai[chavePai].filhos[String(codFilho)]) {
+          porPai[chavePai].filhos[String(codFilho)] = {
+            codgrupo: codFilho,
+            grupo: nomeFilho,
+            itens: 0,
+            unidades: 0,
+            custo: 0,
+            notas: 0,
+          }
+        }
+        const f = porPai[chavePai].filhos[String(codFilho)]
+        f.itens += itens
+        f.unidades += unid
+        f.custo += custo
+        f.notas += notas
+
+        somar(porFilho, kEmp + '|' + String(codPai) + '|' + String(codFilho), nomeFilho)
+      }
+
+      const arred = function (o) {
+        o.unidades = round2(o.unidades)
+        o.custo = round2(o.custo)
+        return o
+      }
+
+      arvorePC.lojas = Object.keys(porLoja)
+        .map(function (k) {
+          return arred(porLoja[k])
+        })
+        .sort(function (a, b) {
+          return b.custo - a.custo
+        })
+
+      arvorePC.grupos_pai = Object.keys(porPai)
+        .map(function (k) {
+          const o = arred(porPai[k])
+          const partes = k.split('|')
+          return {
+            codemp: Number(partes[0]),
+            empresa: nomeEmp[partes[0]] || '',
+            codgrupo: Number(partes[1]),
+            grupo: o.rotulo,
+            itens: o.itens,
+            unidades: o.unidades,
+            custo: o.custo,
+            notas: o.notas,
+            filhos: Object.keys(o.filhos)
+              .map(function (kf) {
+                return arred(o.filhos[kf])
+              })
+              .sort(function (a, b) {
+                return b.custo - a.custo
+              }),
+          }
+        })
+        .sort(function (a, b) {
+          return b.custo - a.custo
+        })
+
+      arvorePC.grupos_filho = Object.keys(porFilho)
+        .map(function (k) {
+          const o = arred(porFilho[k])
+          const partes = k.split('|')
+          return {
+            codemp: Number(partes[0]),
+            empresa: nomeEmp[partes[0]] || '',
+            codpai: Number(partes[1]),
+            codgrupo: Number(partes[2]),
+            grupo: o.rotulo,
+            itens: o.itens,
+            unidades: o.unidades,
+            custo: o.custo,
+            notas: o.notas,
+          }
+        })
+        .sort(function (a, b) {
+          return b.custo - a.custo
+        })
+    }
+
     const respDetalhe = {
       ok: true,
       empresa: 'Casafruti',
@@ -387,6 +561,28 @@ routerAdd(
         variacao_aa: resumoBase.variacao_aa,
         por_empresa: resumoBase.empresas,
       },
+      /**
+       * ITENS 8 e 9 (28/11/2026) — AGRUPAMENTO EM 3 NÍVEIS
+       *
+       * PEDIDO DO DONO
+       * nível 1 "empresa/loja" → nível 2 "grupo pai" → nível 3 "grupo filho",
+       * todos com: qtd de itens, soma de unidades, soma de custo, qtd de NFs.
+       * Clicando no grupo filho, nível produto com Data, Código, Descrição,
+       * Qtd do item, R$ Custo unitário, R$ Custo total.
+       *
+       * POR QUE VEM CALCULADO AQUI
+       * A lista plana de `itens` já traz o grupo (DESCRGRUPOPROD) mas não traz
+       * o PAI nem distribui por loja. Calcular no front obrigaria a carregar
+       * tudo e somar em JS — e o detalhe já chega com milhares de linhas.
+       * Como o Octopus não bloqueou este arquivo (ele responde 200 e a
+       * alteração de KPIs de hoje entrou), agregamos aqui.
+       *
+       * HIERARQUIA REAL DO BANCO
+       * TGFGRU.DESCRGRUPOPROD é o SUBGRUPO (FRUTAS, LEGUMES…) e
+       * CODGRUPAI aponta para o PAI (HORTIFRUTI). O `itens` só carrega o
+       * subgrupo, então o pai é derivado no SQL abaixo, não aqui.
+       */
+      arvore: arvorePC,
       itens: itens,
     }
 
