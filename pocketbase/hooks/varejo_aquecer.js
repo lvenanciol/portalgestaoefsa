@@ -16,16 +16,29 @@
 // TUDO INLINE: a VM do PocketBase não enxerga declaração de topo.
 
 // ==========================================================================
-// 20/11/2026 — AQUECEDOR DE HORÁRIO COMERCIAL (item 1a do dono).
+// 28/11/2026 — DE 30 EM 30 MIN PARA 1x AO DIA ÀS 22h BRT (decisão do dono)
 //
-// O cron das 22 h prepara o dia seguinte, mas o MÊS CORRENTE muda a cada
-// venda: às 9 h o cache já está velho. Este roda de hora em hora no horário
-// comercial (11h–22h UTC = 8h–19h BRT) e renova só o mês corrente.
+// POR QUE MUDOU
+// Este cron rodava `*/30 * * * *` (48 vezes por dia) e chamava a rota
+// `/varejo/canais?forcar=1` com `timeout: 90`. Medido nos logs do backend:
 //
-// Motivo de existir: sem isso, o primeiro usuário de cada hora paga os ~21 s
-// do cálculo. Com o aquecimento, ninguém paga.
+//   canais cmv          → 108.248 ms  (broken pipe)
+//   canais faturamento  → 123.881 ms  (broken pipe)
+//
+// Ou seja: a consulta leva MAIS que os 90 s do timeout, o cron nunca recebe
+// a resposta, e na rodada seguinte dispara outro cálculo na instância que
+// ainda está trabalhando no anterior. Resultado medido: a instância fica
+// saturada e TODAS as telas ficam lentas — inclusive as que nada têm a ver
+// com varejo (o `/casafruti/desempenho` chegou a 89 s no mesmo período).
+//
+// O que o dono pediu: "Agendar para 1x ao dia às 22h".
+// 22:00 BRT = 01:00 UTC (o cron do PocketBase roda em UTC) — o mesmo horário
+// do `varejo_aquecer_22h`, que prepara o dia seguinte antes do movimento.
+//
+// Se o cache esfriar durante o dia, a própria rota calcula ao ser aberta;
+// ninguém fica sem dado, só paga o tempo do cálculo uma vez.
 // ==========================================================================
-cronAdd('varejo_aquecer_comercial', '*/30 * * * *', () => {
+cronAdd('varejo_aquecer_comercial', '0 1 * * *', () => {
   const baseI = String($secrets.get('PB_INSTANCE_URL') || '').replace(/\/$/, '')
   const tk = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
   if (!baseI || !tk) return
@@ -48,7 +61,10 @@ cronAdd('varejo_aquecer_comercial', '*/30 * * * *', () => {
           '&forcar=1',
         method: 'GET',
         headers: { Authorization: tk },
-        timeout: 90,
+        // 28/11/2026 — era 90 s e a consulta medida levava 108-124 s: o cron
+        // desistia sempre e disparava outro cálculo em cima do anterior.
+        // Como agora roda 1x ao dia, há folga para esperar de verdade.
+        timeout: 240,
       })
       feitos.push('canais ' + ms[i])
     } catch (e) {
@@ -60,7 +76,7 @@ cronAdd('varejo_aquecer_comercial', '*/30 * * * *', () => {
       url: baseI + '/backend/v1/varejo/quebra?ano=' + a + '&mes=' + m + '&forcar=1',
       method: 'GET',
       headers: { Authorization: tk },
-      timeout: 90,
+      timeout: 240,
     })
     feitos.push('quebra')
   } catch (e) {
