@@ -174,15 +174,16 @@ routerAdd(
     // uma consulta por janela: intervalo de UM mês (usa índice de data)
     const sqlJanela = function (iniJ, fimJ) {
       return (
-        (precisoCusto
-          ? 'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) '
-          : '') +
+        // O custo passa a ser calculado SEMPRE (não só no card CMV), porque a
+        // tela de produtos exibe "Custo médio" e "% CMV" em todos os cards —
+        // é o que o dono pediu em 28/11/2026 (itens 1.1 e 2.1).
+        'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
         'SELECT PRO.CODPROD, PRO.DESCRPROD, ' +
         '  ROUND(SUM(ITE.VLRTOT - NVL(ITE.VLRDESC,0)),2) FAT, ' +
-        (precisoCusto ? 'ROUND(SUM(ITE.QTDNEG * NVL(K.CUSMED,0)),2) CUSTO, ' : '0 CUSTO, ') +
+        '  ROUND(SUM(ITE.QTDNEG * NVL(K.CUSMED,0)),2) CUSTO, ' +
         'ROUND(SUM(ITE.QTDNEG),2) QTD, COUNT(DISTINCT CAB.NUNOTA) CUP ' +
         'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
-        (precisoCusto ? 'LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' : '') +
+        'LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' +
         'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
         "WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER IN (1101, 1154, 1156) " +
         '  AND CAB.DTNEG >= ' +
@@ -277,6 +278,19 @@ routerAdd(
         preco_ma: round2(prMA),
         preco_var_aa: varPct(prMes, prAA),
         preco_var_ma: varPct(prMes, prMA),
+        // ---- itens 1.1 / 2.1 do dono (28/11/2026) ----
+        // "Custo médio" = custo total ÷ quantidade (custo unitário médio)
+        // "Venda média" = faturamento ÷ quantidade (preço unitário médio)
+        // "% CMV"       = custo médio ÷ venda média  (== custo ÷ faturamento)
+        custo_medio_mes: p.qtd_mes ? round2(p.custo_mes / p.qtd_mes) : null,
+        venda_media_mes: p.qtd_mes ? round2(mesF / p.qtd_mes) : null,
+        custo_medio_aa: p.qtd_aa ? round2(p.custo_aa / p.qtd_aa) : null,
+        venda_media_aa: p.qtd_aa ? round2(aaF / p.qtd_aa) : null,
+        custo_medio_ma: p.qtd_ma ? round2(p.custo_ma / p.qtd_ma) : null,
+        venda_media_ma: p.qtd_ma ? round2(maF / p.qtd_ma) : null,
+        qtd_mes: p.qtd_mes,
+        qtd_aa: p.qtd_aa,
+        qtd_ma: p.qtd_ma,
       })
     }
     produtos.sort(function (a, b) {

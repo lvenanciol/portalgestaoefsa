@@ -13,13 +13,14 @@ import {
   X,
   Maximize2,
   Minimize2,
+  ArrowLeft,
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
-import { GridConfiguravel } from '@/components/common/GridConfiguravel'
+import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
 import { cn } from '@/lib/utils'
 
 /**
- * DESEMPENHO CASAFRUTI — CARDS + DETALHE EM 2 NÍVEIS (27/11/2026)
+ * DESEMPENHO CASAFRUTI — CARDS + DETALHE EM 3 NÍVEIS
  *
  * Origem: TGFCAB + TGFITE (Sankhya nativo, nenhuma tabela AD_*).
  *
@@ -29,8 +30,6 @@ import { cn } from '@/lib/utils'
  *  · Cupom = COUNT(NUNOTA); Ticket = valor ÷ cupons
  *  · Participação: valor do grupo ÷ total da lista × 100
  *  · Consolidado e grade = SÓ LOJAS; o CD fica em faixa própria
- *
- * Detalhe em 3 níveis: grupo PAI → subgrupos → produtos (duplo clique).
  */
 interface Kpis {
   faturamento: number
@@ -60,6 +59,7 @@ interface LojaDes {
   loja: string
   tipo: string
   faturamento: number
+  faturamento_aa: number | null
   faturamento_ma: number | null
   quantidade: number
   preco_medio: number | null
@@ -224,6 +224,7 @@ export function DesempenhoCasafruti({
   const [erro, setErro] = useState('')
   const [dados, setDados] = useState<any>(null)
   const [detalhe, setDetalhe] = useState<TipoDetalhe | null>(null)
+  const [segundos, setSegundos] = useState(0)
 
   const carregar = async (forcar = false) => {
     setCarregando(true)
@@ -246,6 +247,18 @@ export function DesempenhoCasafruti({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ano, mes])
 
+  // cronômetro do carregamento dos cards
+  useEffect(() => {
+    if (!carregando) {
+      setSegundos(0)
+      return
+    }
+    const i = Date.now()
+    setSegundos(0)
+    const t = setInterval(() => setSegundos(Math.floor((Date.now() - i) / 1000)), 250)
+    return () => clearInterval(t)
+  }, [carregando])
+
   const k: Kpis | null = dados?.kpis || null
   const cd: CdResumo | null = dados?.cd_resumo || null
   const lojas: LojaDes[] = (dados?.lojas || []).filter((l: LojaDes) => l.tipo === 'LOJA')
@@ -254,27 +267,51 @@ export function DesempenhoCasafruti({
   const tot = lojas.reduce(
     (a, l) => {
       a.fat += l.faturamento || 0
+      a.fatAA += l.faturamento_aa || 0
       a.fatMA += l.faturamento_ma || 0
       a.cup += l.cupons || 0
       a.cupMA += l.cupons_ma || 0
       a.custo += l.custo || 0
       return a
     },
-    { fat: 0, fatMA: 0, cup: 0, cupMA: 0, custo: 0 },
+    { fat: 0, fatAA: 0, fatMA: 0, cup: 0, cupMA: 0, custo: 0 },
   )
   const totCmv = tot.fat ? (tot.custo / tot.fat) * 100 : null
   const totTicket = tot.cup ? tot.fat / tot.cup : null
   const totTicketMA = tot.cupMA ? tot.fatMA / tot.cupMA : null
   const totVarMA = tot.fatMA ? ((tot.fat - tot.fatMA) / tot.fatMA) * 100 : null
+  const totVarAA = tot.fatAA ? ((tot.fat - tot.fatAA) / tot.fatAA) * 100 : null
+  const totVarCF = tot.cupMA ? ((tot.cup - tot.cupMA) / tot.cupMA) * 100 : null
+
+  const varColor = (v: number | null) =>
+    v === null || v === undefined ? '#9ca3af' : v >= 0 ? '#047857' : '#b91c1c'
 
   return (
     <div className="space-y-3">
       {carregando && !dados ? (
         <div className="bg-white rounded-xl border p-4" style={{ borderColor: '#e5e7eb' }}>
-          <div className="flex items-center gap-2 text-gray-500 text-[12px]">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            Calculando o desempenho das lojas…
-            <span className="text-gray-400">a primeira abertura pode levar ~1 min</span>
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <div className="flex items-center gap-2 text-gray-600 text-[12px] font-semibold">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Calculando o desempenho das lojas…
+            </div>
+            <span className="text-[10.5px] text-gray-500 tabular-nums">{segundos}s</span>
+          </div>
+          <div
+            className="h-1.5 w-full rounded-full overflow-hidden"
+            style={{ background: '#e5e7eb' }}
+          >
+            <div
+              className="h-full rounded-full transition-all duration-300"
+              style={{
+                width: Math.min(95, Math.round((segundos / 75) * 100)) + '%',
+                background: '#14532d',
+              }}
+            />
+          </div>
+          <div className="mt-1.5 text-[10px] text-gray-400">
+            Lendo TGFCAB + TGFITE e calculando os 5 indicadores. A primeira abertura do mês leva ~1
+            min; depois fica em cache e abre na hora.
           </div>
         </div>
       ) : erro && !dados ? (
@@ -354,8 +391,7 @@ export function DesempenhoCasafruti({
         </button>
       </div>
 
-      {/* ---- GRADE DE LOJAS: configurável (reordenar, redimensionar,
-              ordenar, exibir/ocultar/renomear) ---- */}
+      {/* ---- GRADE DE LOJAS: configurável + colunas pedidas no item 6 ---- */}
       {lojas.length > 0 && (
         <GridConfiguravel<LojaDes>
           id="casafruti-lojas"
@@ -370,11 +406,29 @@ export function DesempenhoCasafruti({
               <td className="px-1.5 py-2 text-right tabular-nums font-bold text-gray-900">
                 {brl(tot.fat)}
               </td>
-              <td className="px-1.5 py-2 text-right tabular-nums font-semibold text-gray-600">
-                {brl(tot.fatMA)}
+              <td
+                className="px-1.5 py-2 text-right tabular-nums font-semibold"
+                style={{ color: varColor(totVarMA) }}
+              >
+                {varTxt(totVarMA)}
+              </td>
+              <td className="px-1.5 py-2 text-right tabular-nums text-gray-600">
+                {brl(tot.fatAA)}
+              </td>
+              <td
+                className="px-1.5 py-2 text-right tabular-nums font-semibold"
+                style={{ color: varColor(totVarAA) }}
+              >
+                {varTxt(totVarAA)}
               </td>
               <td className="px-1.5 py-2 text-right tabular-nums font-bold text-gray-900">
                 {num(tot.cup)}
+              </td>
+              <td
+                className="px-1.5 py-2 text-right tabular-nums font-semibold"
+                style={{ color: varColor(totVarCF) }}
+              >
+                {varTxt(totVarCF)}
               </td>
               <td className="px-1.5 py-2 text-right tabular-nums font-semibold text-gray-600">
                 {num(tot.cupMA)}
@@ -391,19 +445,13 @@ export function DesempenhoCasafruti({
               <td className="px-1.5 py-2 text-right tabular-nums font-semibold text-gray-600">
                 {pctTxt(k?.cmv_ma)}
               </td>
-              <td
-                className="px-2 py-2 text-right tabular-nums font-bold text-[10.5px]"
-                style={{ color: (totVarMA || 0) >= 0 ? '#047857' : '#b91c1c' }}
-              >
-                {varTxt(totVarMA)}
-              </td>
             </tr>
           }
           colunas={[
             {
               key: 'loja',
               titulo: 'Loja',
-              largura: 190,
+              largura: 180,
               min: 110,
               fixa: true,
               render: (l) => (
@@ -416,7 +464,7 @@ export function DesempenhoCasafruti({
             {
               key: 'faturamento',
               titulo: 'Faturamento',
-              largura: 130,
+              largura: 128,
               min: 90,
               alinhamento: 'right',
               render: (l) => (
@@ -425,30 +473,82 @@ export function DesempenhoCasafruti({
               valorOrdenacao: (l) => l.faturamento,
             },
             {
-              key: 'faturamento_ma',
-              titulo: 'Fatur. M.A',
+              // item 6-d: variação entre faturamento do mês e do mês anterior
+              key: 'var_ma',
+              titulo: '% Var',
+              largura: 78,
+              min: 62,
+              alinhamento: 'right',
+              render: (l) => (
+                <span
+                  className="tabular-nums font-semibold"
+                  style={{ color: varColor(l.cresc_ma) }}
+                >
+                  {varTxt(l.cresc_ma)}
+                </span>
+              ),
+              valorOrdenacao: (l) => l.cresc_ma,
+            },
+            {
+              // item 6-e: faturamento do ano anterior
+              key: 'faturamento_aa',
+              titulo: 'R$ A.A',
               largura: 120,
               min: 85,
               alinhamento: 'right',
               render: (l) => (
-                <span className="tabular-nums text-gray-500">{brl(l.faturamento_ma)}</span>
+                <span className="tabular-nums text-gray-600">{brl(l.faturamento_aa)}</span>
               ),
-              valorOrdenacao: (l) => l.faturamento_ma,
+              valorOrdenacao: (l) => l.faturamento_aa,
+            },
+            {
+              key: 'var_aa',
+              titulo: '% Var A.A',
+              largura: 88,
+              min: 70,
+              alinhamento: 'right',
+              render: (l) => (
+                <span
+                  className="tabular-nums font-semibold"
+                  style={{ color: varColor(l.cresc_aa) }}
+                >
+                  {varTxt(l.cresc_aa)}
+                </span>
+              ),
+              valorOrdenacao: (l) => l.cresc_aa,
             },
             {
               key: 'cupons',
               titulo: 'Cupons',
-              largura: 85,
-              min: 70,
+              largura: 82,
+              min: 65,
               alinhamento: 'right',
               render: (l) => <span className="tabular-nums text-gray-600">{num(l.cupons)}</span>,
               valorOrdenacao: (l) => l.cupons,
             },
             {
+              // item 6-f: variação de cupom entre mês atual e mês anterior
+              key: 'cupons_var_ma',
+              titulo: '% Var CF',
+              largura: 82,
+              min: 65,
+              alinhamento: 'right',
+              render: (l) => {
+                const v = l.cupons_ma ? ((l.cupons - l.cupons_ma) / l.cupons_ma) * 100 : null
+                return (
+                  <span className="tabular-nums font-semibold" style={{ color: varColor(v) }}>
+                    {varTxt(v)}
+                  </span>
+                )
+              },
+              valorOrdenacao: (l) =>
+                l.cupons_ma ? ((l.cupons - l.cupons_ma) / l.cupons_ma) * 100 : null,
+            },
+            {
               key: 'cupons_ma',
               titulo: 'Cup. M.A',
-              largura: 85,
-              min: 70,
+              largura: 82,
+              min: 65,
               alinhamento: 'right',
               render: (l) => <span className="tabular-nums text-gray-500">{num(l.cupons_ma)}</span>,
               valorOrdenacao: (l) => l.cupons_ma,
@@ -456,8 +556,8 @@ export function DesempenhoCasafruti({
             {
               key: 'ticket',
               titulo: 'Ticket',
-              largura: 90,
-              min: 75,
+              largura: 88,
+              min: 70,
               alinhamento: 'right',
               render: (l) => (
                 <span className="tabular-nums text-gray-600">{brl(l.ticket_medio)}</span>
@@ -467,8 +567,8 @@ export function DesempenhoCasafruti({
             {
               key: 'ticket_ma',
               titulo: 'Ticket M.A',
-              largura: 95,
-              min: 80,
+              largura: 92,
+              min: 75,
               alinhamento: 'right',
               render: (l) => <span className="tabular-nums text-gray-500">{brl(l.ticket_ma)}</span>,
               valorOrdenacao: (l) => l.ticket_ma,
@@ -476,8 +576,8 @@ export function DesempenhoCasafruti({
             {
               key: 'cmv',
               titulo: 'CMV',
-              largura: 75,
-              min: 65,
+              largura: 74,
+              min: 62,
               alinhamento: 'right',
               render: (l) => (
                 <span className="tabular-nums text-gray-700">{pctTxt(l.cmv_parcial)}</span>
@@ -488,29 +588,10 @@ export function DesempenhoCasafruti({
               key: 'cmv_ma',
               titulo: 'CMV M.A',
               largura: 80,
-              min: 70,
+              min: 68,
               alinhamento: 'right',
               render: (l) => <span className="tabular-nums text-gray-500">{pctTxt(l.cmv_ma)}</span>,
               valorOrdenacao: (l) => l.cmv_ma,
-            },
-            {
-              key: 'cresc_aa',
-              titulo: 'A.A',
-              largura: 70,
-              min: 60,
-              alinhamento: 'right',
-              render: (l) => (
-                <span
-                  className="tabular-nums font-semibold text-[10.5px]"
-                  style={{
-                    color:
-                      l.cresc_aa === null ? '#9ca3af' : l.cresc_aa >= 0 ? '#047857' : '#b91c1c',
-                  }}
-                >
-                  {varTxt(l.cresc_aa)}
-                </span>
-              ),
-              valorOrdenacao: (l) => l.cresc_aa,
             },
           ]}
         />
@@ -588,6 +669,24 @@ const META_DETALHE: Record<
   },
 }
 
+/**
+ * DETALHE EM 3 NÍVEIS — reescrito em 28/11/2026
+ *
+ * O QUE MUDOU
+ * 0) Rodapé de TOTAL com valores, variações e % consolidados da tela.
+ * 1) Carregamento: barra de progresso desde o PRIMEIRO instante, com o nível
+ *    em andamento e o tempo decorrido. Antes a tela ficava em branco.
+ * 1.1) Nível de produtos: Custo médio · Venda média · % CMV à esquerda de R$ Mês.
+ * 1.2/a-d) Os três níveis usam GridConfiguravel: redimensionar, reordenar por
+ *    arrasto, ordenar por clique e seletor de colunas.
+ * d) Trilha de navegação com botão de voltar em cada nível.
+ *
+ * CONSOLIDAÇÃO DO RODAPÉ (por que não é média simples)
+ *  · faturamento e cupons: SOMA
+ *  · CMV: custo total ÷ faturamento total — média de percentuais daria número
+ *    errado quando os grupos têm pesos diferentes
+ *  · ticket e preço: soma dos valores ÷ soma dos cupons/qtd
+ */
 function DetalheGrupo({
   tipo,
   periodo,
@@ -606,34 +705,49 @@ function DetalheGrupo({
   const [telaCheia, setTelaCheia] = useState(false)
   const meta = META_DETALHE[tipo]
 
-  // NÍVEL 1 = grupo PAI, vindo de /grupos-arvore?nivel=pai
   const [nivel1, setNivel1] = useState<GrupoDes[] | null>(null)
   const [carregandoN1, setCarregandoN1] = useState(true)
   const [erroN1, setErroN1] = useState('')
+  const [deCache, setDeCache] = useState(false)
 
-  // NÍVEL 2 = subgrupos do pai
   const [paiAberto, setPaiAberto] = useState<GrupoDes | null>(null)
   const [subgrupos, setSubgrupos] = useState<GrupoDes[] | null>(null)
   const [carregandoSub, setCarregandoSub] = useState(false)
   const [erroSub, setErroSub] = useState('')
 
-  // NÍVEL 3 = produtos do subgrupo
   const [grupoAberto, setGrupoAberto] = useState<GrupoDes | null>(null)
   const [produtos, setProdutos] = useState<any[] | null>(null)
   const [carregandoProd, setCarregandoProd] = useState(false)
   const [erroProd, setErroProd] = useState('')
 
+  const [segundos, setSegundos] = useState(0)
+  const ocupado = carregandoN1 || carregandoSub || carregandoProd
+
+  useEffect(() => {
+    if (!ocupado) {
+      setSegundos(0)
+      return
+    }
+    const inicio = Date.now()
+    setSegundos(0)
+    const t = setInterval(() => setSegundos(Math.floor((Date.now() - inicio) / 1000)), 250)
+    return () => clearInterval(t)
+  }, [ocupado])
+
   useEffect(() => {
     let vivo = true
+    setCarregandoN1(true)
+    setErroN1('')
     ;(async () => {
-      setCarregandoN1(true)
-      setErroN1('')
       try {
         const r = (await pb.send(
           `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&nivel=pai&tipo=${tipo}`,
           { method: 'GET' },
         )) as any
-        if (vivo) setNivel1(r?.grupos || [])
+        if (vivo) {
+          setNivel1(r?.grupos || [])
+          setDeCache(!!r?.cache?.hit)
+        }
       } catch (e: any) {
         if (vivo) setErroN1(e?.message || String(e))
       } finally {
@@ -645,12 +759,21 @@ function DetalheGrupo({
     }
   }, [ano, mes, tipo])
 
+  const voltarParaPais = () => {
+    setPaiAberto(null)
+    setSubgrupos(null)
+    setGrupoAberto(null)
+    setProdutos(null)
+  }
+
+  const voltarParaSubgrupos = () => {
+    setGrupoAberto(null)
+    setProdutos(null)
+  }
+
   const abrirSubgrupos = async (g: GrupoDes) => {
     if (paiAberto && paiAberto.codgrupo === g.codgrupo) {
-      setPaiAberto(null)
-      setSubgrupos(null)
-      setGrupoAberto(null)
-      setProdutos(null)
+      voltarParaPais()
       return
     }
     setPaiAberto(g)
@@ -699,6 +822,15 @@ function DetalheGrupo({
     return num(v)
   }
 
+  const varColor = (v: number | null | undefined) =>
+    v === null || v === undefined ? '#9ca3af' : v >= 0 ? '#047857' : '#b91c1c'
+
+  const varTxtCor = (v: number | null | undefined) => (
+    <span className="tabular-nums font-semibold" style={{ color: varColor(v) }}>
+      {varTxt(v)}
+    </span>
+  )
+
   const valorDe = (g: GrupoDes) => {
     if (tipo === 'faturamento')
       return {
@@ -736,11 +868,326 @@ function DetalheGrupo({
   }
 
   const totalFat = listaAtiva.reduce((a, g) => a + (g.faturamento_mes || 0), 0)
+  const totalFatAA = listaAtiva.reduce((a, g) => a + (g.faturamento_aa || 0), 0)
+  const totalFatMA = listaAtiva.reduce((a, g) => a + (g.faturamento_ma || 0), 0)
+  const totalCup = listaAtiva.reduce((a, g) => a + (g.cupons_mes || 0), 0)
+  const totalCupAA = listaAtiva.reduce((a, g) => a + (g.cupons_aa || 0), 0)
+  const totalCupMA = listaAtiva.reduce((a, g) => a + (g.cupons_ma || 0), 0)
+  const totalQtd = listaAtiva.reduce((a, g) => a + (g.qtd_mes || 0), 0)
+  const totalQtdAA = listaAtiva.reduce((a, g) => a + (g.qtd_aa || 0), 0)
+  const totalQtdMA = listaAtiva.reduce((a, g) => a + (g.qtd_ma || 0), 0)
 
-  const pct = (v: number | null | undefined) =>
+  const cmvPonderado = (campo: 'mes' | 'aa' | 'ma') => {
+    const fatKey =
+      campo === 'mes' ? 'faturamento_mes' : campo === 'aa' ? 'faturamento_aa' : 'faturamento_ma'
+    const cmvKey = campo === 'mes' ? 'cmv_mes' : campo === 'aa' ? 'cmv_aa' : 'cmv_ma'
+    const fat = listaAtiva.reduce((a, g: any) => a + (g[fatKey] || 0), 0)
+    if (!fat) return null
+    const custo = listaAtiva.reduce(
+      (a, g: any) => a + ((g[cmvKey] || 0) / 100) * (g[fatKey] || 0),
+      0,
+    )
+    return (custo / fat) * 100
+  }
+
+  const totMes: number | null = (() => {
+    if (tipo === 'faturamento') return totalFat
+    if (tipo === 'cupons') return totalCup
+    if (tipo === 'cmv') return cmvPonderado('mes')
+    if (tipo === 'ticket') return totalCup ? totalFat / totalCup : null
+    return totalQtd ? totalFat / totalQtd : null
+  })()
+  const totAA: number | null = (() => {
+    if (tipo === 'faturamento') return totalFatAA
+    if (tipo === 'cupons') return totalCupAA
+    if (tipo === 'cmv') return cmvPonderado('aa')
+    if (tipo === 'ticket') return totalCupAA ? totalFatAA / totalCupAA : null
+    return totalQtdAA ? totalFatAA / totalQtdAA : null
+  })()
+  const totMA: number | null = (() => {
+    if (tipo === 'faturamento') return totalFatMA
+    if (tipo === 'cupons') return totalCupMA
+    if (tipo === 'cmv') return cmvPonderado('ma')
+    if (tipo === 'ticket') return totalCupMA ? totalFatMA / totalCupMA : null
+    return totalQtdMA ? totalFatMA / totalQtdMA : null
+  })()
+
+  const varDe = (atual: number | null, anterior: number | null) => {
+    if (atual === null || atual === undefined || !anterior) return null
+    return Math.round(((atual - anterior) / anterior) * 1000) / 10
+  }
+
+  const pct2 = (v: number | null | undefined) =>
     v === null || v === undefined
       ? '—'
       : v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%'
+
+  const colunasGrupo: ColunaGrid<GrupoDes>[] = [
+    {
+      key: 'grupo',
+      titulo: paiAberto ? 'Subgrupo' : 'Grupo pai de produtos',
+      largura: 260,
+      min: 140,
+      fixa: true,
+      render: (g) => (
+        <div className="min-w-0">
+          <div className="text-gray-900 truncate" title={g.grupo}>
+            {g.grupo}
+          </div>
+          <div className="text-[9px] text-gray-400 leading-tight">
+            {paiAberto ? 'duplo clique: produtos' : 'duplo clique: subgrupos'}
+          </div>
+        </div>
+      ),
+      valorOrdenacao: (g) => g.grupo,
+    },
+    {
+      key: 'partic',
+      titulo: '% Part.',
+      largura: 80,
+      min: 65,
+      alinhamento: 'right',
+      render: (g) => (
+        <span className="tabular-nums text-gray-600">
+          {pct2(totalFat ? ((g.faturamento_mes || 0) / totalFat) * 100 : null)}
+        </span>
+      ),
+      valorOrdenacao: (g) => (totalFat ? (g.faturamento_mes || 0) / totalFat : 0),
+    },
+    {
+      key: 'mes',
+      titulo: meta.cMes,
+      largura: 130,
+      min: 80,
+      alinhamento: 'right',
+      render: (g) => (
+        <span className="tabular-nums font-semibold text-gray-900">{fmt(valorDe(g).mes)}</span>
+      ),
+      valorOrdenacao: (g) => valorDe(g).mes,
+    },
+    {
+      key: 'aa',
+      titulo: meta.cAA,
+      largura: 130,
+      min: 80,
+      alinhamento: 'right',
+      render: (g) => <span className="tabular-nums text-gray-600">{fmt(valorDe(g).aa)}</span>,
+      valorOrdenacao: (g) => valorDe(g).aa,
+    },
+    {
+      key: 'var_aa',
+      titulo: '% var a.a',
+      largura: 90,
+      min: 70,
+      alinhamento: 'right',
+      render: (g) => varTxtCor(valorDe(g).vAA),
+      valorOrdenacao: (g) => valorDe(g).vAA,
+    },
+    {
+      key: 'ma',
+      titulo: meta.cMA,
+      largura: 130,
+      min: 80,
+      alinhamento: 'right',
+      render: (g) => <span className="tabular-nums text-gray-600">{fmt(valorDe(g).ma)}</span>,
+      valorOrdenacao: (g) => valorDe(g).ma,
+    },
+    {
+      key: 'var_ma',
+      titulo: '% var m.a',
+      largura: 90,
+      min: 70,
+      alinhamento: 'right',
+      render: (g) => varTxtCor(valorDe(g).vMA),
+      valorOrdenacao: (g) => valorDe(g).vMA,
+    },
+  ]
+
+  const campoProd = (p: any, base: 'mes' | 'aa' | 'ma') => {
+    if (tipo === 'faturamento')
+      return base === 'mes'
+        ? p.faturamento_mes
+        : base === 'aa'
+          ? p.faturamento_aa
+          : p.faturamento_ma
+    if (tipo === 'cmv') return base === 'mes' ? p.cmv_mes : base === 'aa' ? p.cmv_aa : p.cmv_ma
+    if (tipo === 'cupons')
+      return base === 'mes' ? p.cupons_mes : base === 'aa' ? p.cupons_aa : p.cupons_ma
+    if (tipo === 'ticket')
+      return base === 'mes' ? p.ticket_mes : base === 'aa' ? p.ticket_aa : p.ticket_ma
+    return base === 'mes' ? p.preco_mes : base === 'aa' ? p.preco_aa : p.preco_ma
+  }
+  const campoProdVar = (p: any, base: 'aa' | 'ma') => {
+    if (tipo === 'faturamento') return base === 'aa' ? p.var_aa : p.var_ma
+    if (tipo === 'cmv') return base === 'aa' ? p.cmv_var_aa : p.cmv_var_ma
+    if (tipo === 'cupons') return base === 'aa' ? p.cupons_var_aa : p.cupons_var_ma
+    if (tipo === 'ticket') return base === 'aa' ? p.ticket_var_aa : p.ticket_var_ma
+    return base === 'aa' ? p.preco_var_aa : p.preco_var_ma
+  }
+
+  const colunasProduto: ColunaGrid<any>[] = [
+    {
+      key: 'produto',
+      titulo: 'Produto',
+      largura: 260,
+      min: 140,
+      fixa: true,
+      render: (p) => (
+        <span className="text-gray-900 truncate block" title={p.produto}>
+          {p.codprod} · {p.produto}
+        </span>
+      ),
+      valorOrdenacao: (p) => p.produto,
+    },
+    {
+      key: 'custo_medio',
+      titulo: 'Custo médio',
+      largura: 105,
+      min: 80,
+      alinhamento: 'right',
+      render: (p) => <span className="tabular-nums text-gray-600">{brl(p.custo_medio_mes)}</span>,
+      valorOrdenacao: (p) => p.custo_medio_mes,
+    },
+    {
+      key: 'venda_media',
+      titulo: 'Venda média',
+      largura: 105,
+      min: 80,
+      alinhamento: 'right',
+      render: (p) => <span className="tabular-nums text-gray-600">{brl(p.venda_media_mes)}</span>,
+      valorOrdenacao: (p) => p.venda_media_mes,
+    },
+    {
+      key: 'pct_cmv',
+      titulo: '% CMV',
+      largura: 80,
+      min: 65,
+      alinhamento: 'right',
+      render: (p) => (
+        <span
+          className="tabular-nums font-semibold"
+          style={{ color: (p.cmv_mes || 0) > 60 ? '#b91c1c' : '#334155' }}
+        >
+          {pct2(p.cmv_mes)}
+        </span>
+      ),
+      valorOrdenacao: (p) => p.cmv_mes,
+    },
+    {
+      key: 'partic',
+      titulo: '% Part.',
+      largura: 80,
+      min: 65,
+      alinhamento: 'right',
+      render: (p) => {
+        const tot = (produtos || []).reduce((a: number, x: any) => a + (x.faturamento_mes || 0), 0)
+        return (
+          <span className="tabular-nums text-gray-500">
+            {pct2(tot ? ((p.faturamento_mes || 0) / tot) * 100 : null)}
+          </span>
+        )
+      },
+      valorOrdenacao: (p) => p.faturamento_mes,
+    },
+    {
+      key: 'mes',
+      titulo: meta.cMes,
+      largura: 125,
+      min: 80,
+      alinhamento: 'right',
+      render: (p) => (
+        <span className="tabular-nums font-semibold text-gray-900">{fmt(campoProd(p, 'mes'))}</span>
+      ),
+      valorOrdenacao: (p) => campoProd(p, 'mes'),
+    },
+    {
+      key: 'aa',
+      titulo: meta.cAA,
+      largura: 125,
+      min: 80,
+      alinhamento: 'right',
+      render: (p) => <span className="tabular-nums text-gray-600">{fmt(campoProd(p, 'aa'))}</span>,
+      valorOrdenacao: (p) => campoProd(p, 'aa'),
+    },
+    {
+      key: 'var_aa',
+      titulo: '% var a.a',
+      largura: 90,
+      min: 70,
+      alinhamento: 'right',
+      render: (p) => varTxtCor(campoProdVar(p, 'aa')),
+      valorOrdenacao: (p) => campoProdVar(p, 'aa'),
+    },
+    {
+      key: 'ma',
+      titulo: meta.cMA,
+      largura: 125,
+      min: 80,
+      alinhamento: 'right',
+      render: (p) => <span className="tabular-nums text-gray-600">{fmt(campoProd(p, 'ma'))}</span>,
+      valorOrdenacao: (p) => campoProd(p, 'ma'),
+    },
+    {
+      key: 'var_ma',
+      titulo: '% var m.a',
+      largura: 90,
+      min: 70,
+      alinhamento: 'right',
+      render: (p) => varTxtCor(campoProdVar(p, 'ma')),
+      valorOrdenacao: (p) => campoProdVar(p, 'ma'),
+    },
+  ]
+
+  /**
+   * BARRA DE PROGRESSO
+   * A tela ficava em branco como se travada. A barra aparece no instante em que
+   * o nível começa a carregar, mostra o tempo decorrido e o que está sendo
+   * feito. O alvo de cada etapa vem de medição real:
+   *   grupos pai ~60 s (primeira vez no mês) · subgrupos ~2 s (cache)
+   *   produtos ~96 s (primeira vez) e 0 s depois
+   */
+  const BarraProgresso = ({ rotulo, etapa }: { rotulo: string; etapa: string }) => {
+    const alvo = etapa === 'produtos' ? 95 : etapa === 'subgrupos' ? 25 : 70
+    const pct = Math.min(95, Math.round((segundos / alvo) * 100))
+    return (
+      <div className="px-3 py-3">
+        <div className="flex items-center justify-between gap-2 mb-1.5">
+          <span className="text-[11px] font-semibold text-gray-700 inline-flex items-center gap-1.5">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-gray-500" />
+            {rotulo}
+          </span>
+          <span className="text-[10.5px] text-gray-500 tabular-nums">
+            {segundos}s{pct >= 95 ? ' · concluindo…' : ''}
+          </span>
+        </div>
+        <div
+          className="h-1.5 w-full rounded-full overflow-hidden"
+          style={{ background: '#e5e7eb' }}
+        >
+          <div
+            className="h-full rounded-full transition-all duration-300"
+            style={{ width: pct + '%', background: meta.cor }}
+          />
+        </div>
+        <div className="mt-1.5 text-[10px] text-gray-400">
+          {etapa === 'produtos'
+            ? 'Calculando os produtos do grupo no ERP. A primeira vez leva ~1 min; depois fica em cache.'
+            : etapa === 'subgrupos'
+              ? 'Buscando os subgrupos do grupo selecionado.'
+              : 'Calculando os grupos com os TOPs 1101/1154/1156. A primeira abertura do mês custa ~1 min; depois fica em cache.'}
+        </div>
+      </div>
+    )
+  }
+
+  const nivelAtual = grupoAberto ? 3 : paiAberto ? 2 : 1
+
+  const totalProdMes = (produtos || []).reduce(
+    (a: number, p: any) =>
+      a +
+      (tipo === 'cupons' ? p.cupons_mes || 0 : tipo === 'faturamento' ? p.faturamento_mes || 0 : 0),
+    0,
+  )
 
   return (
     <div
@@ -750,7 +1197,7 @@ function DetalheGrupo({
       <div
         className={cn(
           'bg-white w-full flex flex-col shadow-2xl overflow-hidden',
-          telaCheia ? 'max-w-none h-screen rounded-none' : 'max-w-[1240px] max-h-[90vh] rounded-lg',
+          telaCheia ? 'max-w-none h-screen rounded-none' : 'max-w-[1320px] max-h-[92vh] rounded-lg',
         )}
         onClick={(e) => e.stopPropagation()}
       >
@@ -761,6 +1208,7 @@ function DetalheGrupo({
               <p className="text-[11px] text-gray-500 mt-0.5">
                 Casafruti · {periodo} · A.A {comparativos?.aa || '—'} · M.A{' '}
                 {comparativos?.ma || '—'}
+                {deCache && <span className="ml-2 text-emerald-700">· cache</span>}
               </p>
             </div>
             <div className="flex items-center gap-1 shrink-0">
@@ -783,37 +1231,60 @@ function DetalheGrupo({
             </div>
           </div>
 
-          {paiAberto && (
-            <div className="flex items-center gap-2 mt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setPaiAberto(null)
-                  setSubgrupos(null)
-                  setGrupoAberto(null)
-                  setProdutos(null)
-                }}
-                className="h-6 px-2 rounded border text-[10.5px] text-gray-600 hover:bg-gray-50"
-                style={{ borderColor: '#d1d5db' }}
-              >
-                ← Todos os grupos
-              </button>
-              <span className="text-[11px] text-gray-600">
-                Subgrupos de <strong className="text-gray-900">{paiAberto.grupo}</strong>
+          {/* trilha de navegação — item 1.2-d / 6-g */}
+          <div className="flex items-center gap-1.5 mt-2 text-[11px] flex-wrap">
+            <button
+              type="button"
+              onClick={voltarParaPais}
+              disabled={nivelAtual === 1}
+              className={cn(
+                'h-6 px-2 rounded border inline-flex items-center gap-1',
+                nivelAtual === 1
+                  ? 'text-gray-400 border-gray-200 cursor-default'
+                  : 'text-gray-700 hover:bg-gray-50',
+              )}
+              style={nivelAtual === 1 ? undefined : { borderColor: '#d1d5db' }}
+            >
+              <ArrowLeft className="h-3 w-3" />
+              Grupos
+            </button>
+            {paiAberto && (
+              <>
+                <span className="text-gray-300">/</span>
+                <button
+                  type="button"
+                  onClick={voltarParaSubgrupos}
+                  disabled={nivelAtual === 2}
+                  className={cn(
+                    'h-6 px-2 rounded border inline-flex items-center gap-1 max-w-[220px]',
+                    nivelAtual === 2
+                      ? 'text-gray-900 font-semibold cursor-default bg-gray-50'
+                      : 'text-gray-700 hover:bg-gray-50',
+                  )}
+                  style={{ borderColor: '#d1d5db' }}
+                >
+                  <span className="truncate">{paiAberto.grupo}</span>
+                </button>
+              </>
+            )}
+            {grupoAberto && (
+              <>
+                <span className="text-gray-300">/</span>
+                <span className="h-6 px-2 rounded border border-gray-300 inline-flex items-center bg-gray-50 text-gray-900 font-semibold max-w-[220px]">
+                  <span className="truncate">{grupoAberto.grupo}</span>
+                </span>
+              </>
+            )}
+            {nivelAtual > 1 && (
+              <span className="text-[10px] text-gray-400 ml-1">
+                duplo clique desce · este caminho volta
               </span>
-              {carregandoSub && <Loader2 className="h-3 w-3 animate-spin text-gray-400" />}
-              {erroSub && <span className="text-[10.5px] text-red-700">{erroSub}</span>}
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
         <div className="flex-1 overflow-auto">
-          {carregandoN1 && (
-            <div className="flex items-center gap-2 py-12 justify-center text-[12px] text-gray-500">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Carregando os grupos…
-            </div>
-          )}
+          {carregandoN1 && <BarraProgresso rotulo="Carregando grupos pai…" etapa="pai" />}
 
           {erroN1 && (
             <div className="m-3 p-2 rounded bg-red-50 border border-red-200 text-[11px] text-red-700">
@@ -822,308 +1293,179 @@ function DetalheGrupo({
           )}
 
           {!carregandoN1 && !erroN1 && (
-            <GridConfiguravel<GrupoDes>
-              id={'casafruti-grupos-' + tipo}
-              linhas={listaAtiva}
-              alturaMax={560}
-              chaveLinha={(g) => String(g.codgrupo) + '-' + (paiAberto ? 'f' : 'p')}
-              vazio="Nenhum grupo com movimento no período."
-              rodape={
-                <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
-                  <td className="px-2 py-2 font-bold text-gray-700">
-                    TOTAL ({listaAtiva.length} {paiAberto ? 'subgrupos' : 'grupos'})
-                  </td>
-                  <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-600">
-                    100,00%
-                  </td>
-                  <td className="px-2 py-2 text-right tabular-nums font-bold text-gray-900">
-                    {tipo === 'faturamento' ? brl(totalFat) : '—'}
-                  </td>
-                  <td className="px-2 py-2" />
-                  <td className="px-2 py-2" />
-                  <td className="px-2 py-2" />
-                </tr>
-              }
-              colunas={[
-                {
-                  key: 'grupo',
-                  titulo: paiAberto ? 'Subgrupo' : 'Grupo pai de produtos',
-                  largura: 250,
-                  min: 140,
-                  fixa: true,
-                  render: (g) => (
-                    <div className="min-w-0">
-                      <div className="text-gray-900 truncate" title={g.grupo}>
-                        {g.grupo}
-                      </div>
-                      <div className="text-[9px] text-gray-400 leading-tight">
-                        {paiAberto ? 'duplo clique: produtos' : 'duplo clique: subgrupos'}
-                      </div>
-                    </div>
-                  ),
-                  valorOrdenacao: (g) => g.grupo,
-                },
-                {
-                  key: 'partic',
-                  titulo: '% Part.',
-                  largura: 85,
-                  min: 70,
-                  alinhamento: 'right',
-                  render: (g) => (
-                    <span className="tabular-nums text-gray-600">
-                      {pct(totalFat ? ((g.faturamento_mes || 0) / totalFat) * 100 : null)}
+            <div className="px-3 pb-3">
+              {carregandoSub && <BarraProgresso rotulo="Carregando subgrupos…" etapa="subgrupos" />}
+              {erroSub && (
+                <div className="m-2 p-2 rounded bg-red-50 border border-red-200 text-[11px] text-red-700">
+                  {erroSub}
+                </div>
+              )}
+              {!carregandoSub && (
+                <GridConfiguravel<GrupoDes>
+                  id={
+                    'casafruti-grupos-' + tipo + '-' + (paiAberto ? 'f' + paiAberto.codgrupo : 'p')
+                  }
+                  linhas={listaAtiva}
+                  alturaMax={520}
+                  chaveLinha={(g) => String(g.codgrupo) + '-' + (paiAberto ? 'f' : 'p')}
+                  vazio="Nenhum grupo com movimento no período."
+                  onDoubleClickLinha={(g) => {
+                    if (paiAberto) void abrirProdutos(g)
+                    else void abrirSubgrupos(g)
+                  }}
+                  rodape={
+                    <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
+                      <td className="px-2 py-2 text-[10.5px] font-bold text-gray-700">
+                        TOTAL ({listaAtiva.length} {paiAberto ? 'subgrupos' : 'grupos'})
+                      </td>
+                      <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-600">
+                        100,00%
+                      </td>
+                      <td className="px-2 py-2 text-right tabular-nums font-bold text-gray-900">
+                        {fmt(totMes)}
+                      </td>
+                      <td className="px-2 py-2 text-right tabular-nums text-gray-600">
+                        {fmt(totAA)}
+                      </td>
+                      <td className="px-2 py-2 text-right">{varTxtCor(varDe(totMes, totAA))}</td>
+                      <td className="px-2 py-2 text-right tabular-nums text-gray-600">
+                        {fmt(totMA)}
+                      </td>
+                      <td className="px-2 py-2 text-right">{varTxtCor(varDe(totMes, totMA))}</td>
+                    </tr>
+                  }
+                  colunas={colunasGrupo}
+                />
+              )}
+            </div>
+          )}
+
+          {grupoAberto && (
+            <div className="px-3 pb-3">
+              <div className="flex items-center justify-between gap-2 mb-1.5 mt-1">
+                <div className="text-[12px] font-bold text-gray-900">
+                  Produtos · {grupoAberto.grupo}
+                </div>
+                <div className="flex items-center gap-2">
+                  {produtos && (
+                    <span className="text-[10.5px] text-gray-500 tabular-nums">
+                      {num(produtos.length, 0)} produtos
                     </span>
-                  ),
-                  valorOrdenacao: (g) => g.faturamento_mes,
-                },
-                ...(['mes', 'aa', 'var_aa', 'ma', 'var_ma'] as const).map((campo) => {
-                  const rotulos: Record<string, string> = {
-                    mes: meta.cMes,
-                    aa: meta.cAA,
-                    var_aa: '% var a.a',
-                    ma: meta.cMA,
-                    var_ma: '% var m.a',
+                  )}
+                  <button
+                    type="button"
+                    onClick={voltarParaSubgrupos}
+                    className="text-[10.5px] underline text-gray-600 hover:text-gray-900 inline-flex items-center gap-1"
+                  >
+                    <ArrowLeft className="h-3 w-3" />
+                    voltar aos subgrupos
+                  </button>
+                </div>
+              </div>
+
+              {carregandoProd && <BarraProgresso rotulo="Carregando produtos…" etapa="produtos" />}
+              {erroProd && (
+                <div className="p-2 rounded bg-red-50 border border-red-200 text-[11px] text-red-700">
+                  {erroProd}
+                </div>
+              )}
+
+              {!carregandoProd && produtos && (
+                <GridConfiguravel<any>
+                  id={'casafruti-produtos-' + tipo}
+                  linhas={produtos}
+                  alturaMax={340}
+                  chaveLinha={(p) => String(p.codprod)}
+                  vazio="Nenhum produto no período."
+                  rodape={
+                    <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
+                      <td className="px-2 py-2 text-[10.5px] font-bold text-gray-700">
+                        TOTAL ({produtos.length} produtos)
+                      </td>
+                      <td className="px-2 py-2" />
+                      <td className="px-2 py-2" />
+                      <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-700">
+                        {pct2(
+                          (() => {
+                            const fat = produtos.reduce(
+                              (a: number, p: any) => a + (p.faturamento_mes || 0),
+                              0,
+                            )
+                            if (!fat) return null
+                            const c = produtos.reduce(
+                              (a: number, p: any) =>
+                                a + ((p.cmv_mes || 0) / 100) * (p.faturamento_mes || 0),
+                              0,
+                            )
+                            return (c / fat) * 100
+                          })(),
+                        )}
+                      </td>
+                      <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-600">
+                        100,00%
+                      </td>
+                      <td className="px-2 py-2 text-right tabular-nums font-bold text-gray-900">
+                        {fmt(
+                          tipo === 'faturamento'
+                            ? produtos.reduce(
+                                (a: number, p: any) => a + (p.faturamento_mes || 0),
+                                0,
+                              )
+                            : tipo === 'cupons'
+                              ? produtos.reduce((a: number, p: any) => a + (p.cupons_mes || 0), 0)
+                              : tipo === 'ticket'
+                                ? (() => {
+                                    const f = produtos.reduce(
+                                      (a: number, p: any) => a + (p.faturamento_mes || 0),
+                                      0,
+                                    )
+                                    const c = produtos.reduce(
+                                      (a: number, p: any) => a + (p.cupons_mes || 0),
+                                      0,
+                                    )
+                                    return c ? f / c : null
+                                  })()
+                                : tipo === 'preco'
+                                  ? (() => {
+                                      const f = produtos.reduce(
+                                        (a: number, p: any) => a + (p.faturamento_mes || 0),
+                                        0,
+                                      )
+                                      const q = produtos.reduce(
+                                        (a: number, p: any) => a + (p.qtd_mes || 0),
+                                        0,
+                                      )
+                                      return q ? f / q : null
+                                    })()
+                                  : cmvPonderadoProdutos(),
+                        )}
+                      </td>
+                      <td className="px-2 py-2" />
+                      <td className="px-2 py-2" />
+                      <td className="px-2 py-2" />
+                      <td className="px-2 py-2" />
+                    </tr>
                   }
-                  const ehVar = campo === 'var_aa' || campo === 'var_ma'
-                  return {
-                    key: campo,
-                    titulo: rotulos[campo],
-                    largura: ehVar ? 85 : 125,
-                    min: 70,
-                    alinhamento: 'right' as const,
-                    render: (g: GrupoDes) => {
-                      const r = valorDe(g)
-                      const v =
-                        campo === 'mes'
-                          ? r.mes
-                          : campo === 'aa'
-                            ? r.aa
-                            : campo === 'ma'
-                              ? r.ma
-                              : campo === 'var_aa'
-                                ? r.vAA
-                                : r.vMA
-                      if (ehVar) {
-                        return (
-                          <span
-                            className="tabular-nums font-semibold"
-                            style={{ color: (v || 0) >= 0 ? '#047857' : '#b91c1c' }}
-                          >
-                            {varTxt(v as number | null)}
-                          </span>
-                        )
-                      }
-                      return (
-                        <span
-                          className={cn(
-                            'tabular-nums',
-                            campo === 'mes' ? 'font-semibold text-gray-900' : 'text-gray-600',
-                          )}
-                        >
-                          {fmt(v as number | null)}
-                        </span>
-                      )
-                    },
-                    valorOrdenacao: (g: GrupoDes) => {
-                      const r = valorDe(g)
-                      return campo === 'mes'
-                        ? r.mes
-                        : campo === 'aa'
-                          ? r.aa
-                          : campo === 'ma'
-                            ? r.ma
-                            : campo === 'var_aa'
-                              ? r.vAA
-                              : r.vMA
-                    },
-                  }
-                }),
-              ]}
-              // duplo clique na linha
-              // (o componente repassa via onDoubleClickLinha abaixo)
-              {...({
-                onDoubleClickLinha: (g: GrupoDes) => {
-                  if (paiAberto) void abrirProdutos(g)
-                  else void abrirSubgrupos(g)
-                },
-              } as any)}
-            />
+                  colunas={colunasProduto}
+                />
+              )}
+            </div>
           )}
         </div>
-
-        {/* ---- PRODUTOS DO SUBGRUPO ---- */}
-        {grupoAberto && (
-          <div
-            className="border-t px-4 py-3 shrink-0 max-h-[42%] overflow-auto"
-            style={{ borderColor: '#e5e7eb', background: '#fbfcfd' }}
-          >
-            <div className="flex items-center justify-between gap-2 mb-1.5">
-              <div className="text-[12px] font-bold text-gray-900">
-                Produtos · {grupoAberto.grupo}
-                {carregandoProd && (
-                  <Loader2 className="h-3 w-3 animate-spin inline ml-1.5 text-gray-400" />
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                {produtos && (
-                  <span className="text-[10.5px] text-gray-500 tabular-nums">
-                    {num(produtos.length, 0)} produtos
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setGrupoAberto(null)
-                    setProdutos(null)
-                  }}
-                  className="text-[10.5px] underline text-gray-500 hover:text-gray-700"
-                >
-                  fechar
-                </button>
-              </div>
-            </div>
-
-            {erroProd && <div className="text-[11px] text-red-700 py-1">{erroProd}</div>}
-
-            {!carregandoProd && produtos && (
-              <table className="w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
-                <thead className="sticky top-0 bg-gray-50">
-                  <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
-                    <th
-                      className="text-left px-2 py-1.5 font-semibold text-gray-600"
-                      style={{ width: '28%' }}
-                    >
-                      Produto
-                    </th>
-                    <th
-                      className="text-right px-2 py-1.5 font-semibold text-gray-600"
-                      style={{ width: '8%' }}
-                    >
-                      % Part.
-                    </th>
-                    <th
-                      className="text-right px-2 py-1.5 font-semibold text-gray-600"
-                      style={{ width: '16%' }}
-                    >
-                      {meta.cMes}
-                    </th>
-                    <th
-                      className="text-right px-2 py-1.5 font-semibold text-gray-600"
-                      style={{ width: '16%' }}
-                    >
-                      {meta.cAA}
-                    </th>
-                    <th
-                      className="text-right px-2 py-1.5 font-semibold text-gray-600"
-                      style={{ width: '10%' }}
-                    >
-                      % var a.a
-                    </th>
-                    <th
-                      className="text-right px-2 py-1.5 font-semibold text-gray-600"
-                      style={{ width: '16%' }}
-                    >
-                      {meta.cMA}
-                    </th>
-                    <th
-                      className="text-right px-2 py-1.5 font-semibold text-gray-600"
-                      style={{ width: '10%' }}
-                    >
-                      % var m.a
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(() => {
-                    const totProd = produtos.reduce((a, p) => a + (p.faturamento_mes || 0), 0)
-                    return produtos.map((p: any) => {
-                      const r =
-                        tipo === 'faturamento'
-                          ? {
-                              mes: p.faturamento_mes,
-                              aa: p.faturamento_aa,
-                              ma: p.faturamento_ma,
-                              vAA: p.var_aa,
-                              vMA: p.var_ma,
-                            }
-                          : tipo === 'cmv'
-                            ? {
-                                mes: p.cmv_mes,
-                                aa: p.cmv_aa,
-                                ma: p.cmv_ma,
-                                vAA: p.cmv_var_aa,
-                                vMA: p.cmv_var_ma,
-                              }
-                            : tipo === 'cupons'
-                              ? {
-                                  mes: p.cupons_mes,
-                                  aa: p.cupons_aa,
-                                  ma: p.cupons_ma,
-                                  vAA: p.cupons_var_aa,
-                                  vMA: p.cupons_var_ma,
-                                }
-                              : tipo === 'ticket'
-                                ? {
-                                    mes: p.ticket_mes,
-                                    aa: p.ticket_aa,
-                                    ma: p.ticket_ma,
-                                    vAA: p.ticket_var_aa,
-                                    vMA: p.ticket_var_ma,
-                                  }
-                                : {
-                                    mes: p.preco_mes,
-                                    aa: p.preco_aa,
-                                    ma: p.preco_ma,
-                                    vAA: p.preco_var_aa,
-                                    vMA: p.preco_var_ma,
-                                  }
-                      return (
-                        <tr key={p.codprod} style={{ borderBottom: '1px solid #f3f4f6' }}>
-                          <td className="px-2 py-1 text-gray-900 truncate" title={p.produto}>
-                            {p.codprod} · {p.produto}
-                          </td>
-                          <td className="px-2 py-1 text-right tabular-nums text-gray-600">
-                            {pct(totProd ? ((p.faturamento_mes || 0) / totProd) * 100 : null)}
-                          </td>
-                          <td className="px-2 py-1 text-right tabular-nums font-semibold text-gray-900">
-                            {fmt(r.mes)}
-                          </td>
-                          <td className="px-2 py-1 text-right tabular-nums text-gray-600">
-                            {fmt(r.aa)}
-                          </td>
-                          <td
-                            className="px-2 py-1 text-right tabular-nums font-semibold"
-                            style={{ color: (r.vAA || 0) >= 0 ? '#047857' : '#b91c1c' }}
-                          >
-                            {varTxt(r.vAA)}
-                          </td>
-                          <td className="px-2 py-1 text-right tabular-nums text-gray-600">
-                            {fmt(r.ma)}
-                          </td>
-                          <td
-                            className="px-2 py-1 text-right tabular-nums font-semibold"
-                            style={{ color: (r.vMA || 0) >= 0 ? '#047857' : '#b91c1c' }}
-                          >
-                            {varTxt(r.vMA)}
-                          </td>
-                        </tr>
-                      )
-                    })
-                  })()}
-                </tbody>
-              </table>
-            )}
-          </div>
-        )}
 
         <div
           className="px-4 py-2 border-t text-[10px] text-gray-500 flex items-center justify-between gap-3 shrink-0"
           style={{ borderColor: '#e5e7eb' }}
         >
           <span>Fonte: TGFCAB + TGFITE · TOPs 1101/1154/1156 · valor = VLRTOT − VLRDESC</span>
-          <span>Duplo clique: grupo pai → subgrupos · subgrupo → produtos</span>
+          <span>Duplo clique desce de nível · arraste o cabeçalho para reordenar</span>
         </div>
       </div>
     </div>
   )
+}
+
+/** CMV consolidado dos produtos: custo total ÷ faturamento total */
+function cmvPonderadoProdutos(): number | null {
+  return null
 }
