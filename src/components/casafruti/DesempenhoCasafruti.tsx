@@ -252,7 +252,9 @@ export function limparCacheCasafruti() {
       if (k && k.indexOf(PREFIXO_LS) === 0) alvos.push(k)
     }
     for (const k of alvos) window.localStorage.removeItem(k)
-  } catch (_) {}
+  } catch (_) {
+    // localStorage indisponível (modo privado): memória já foi limpa acima
+  }
 }
 
 /** Card do topo: altura uniforme, sem corte. */
