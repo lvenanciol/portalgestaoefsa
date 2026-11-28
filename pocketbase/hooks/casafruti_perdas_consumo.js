@@ -661,7 +661,11 @@ routerAdd(
        * subgrupo, então o pai é derivado no SQL abaixo, não aqui.
        */
       arvore: arvorePC,
-      itens: itens,
+      // itens FORA da carga principal (28/11/2026): 5.000 linhas = 1 MB e o
+      // navegador cortava a conexão ("broken pipe" → "Something went wrong").
+      // Os produtos vêm sob demanda por subgrupo (&grupo=&empresa=).
+      itens: [],
+      itens_sob_demanda: true,
     }
 
     gravarCachePC(respDetalhe)
