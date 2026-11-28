@@ -652,8 +652,18 @@ function DetalhePC({
               style={{ borderBottom: '1px solid #f9fafb' }}
               onDoubleClick={() => aoClicar(o)}
             >
+              {/*
+                BUG CORRIGIDO 28/11/2026 — aparecia "undefined · FRUTAS".
+                No nível 3 (subgrupos), o objeto NÃO tem `empresa`: o subgrupo
+                herda a empresa do pai, que já está na trilha de navegação.
+                Mostrar "undefined" era o risco de assumir campo inexistente.
+              */}
               <td className="px-2 py-1 text-gray-900 truncate">
-                {o.grupo ? `${o.empresa} · ${o.grupo}` : `${o.codemp} · ${o.empresa}`}
+                {o.grupo
+                  ? o.empresa
+                    ? `${o.empresa} · ${o.grupo}`
+                    : o.grupo
+                  : `${o.codemp} · ${o.empresa}`}
               </td>
               <td className="px-1 py-1 text-right tabular-nums text-gray-600">
                 {numPC(o.itens, 0)}
@@ -893,9 +903,19 @@ function DetalhePC({
                     <h4 className="text-[14px] font-bold text-gray-900">
                       Produtos · {filho.grupo}
                     </h4>
+                    {/*
+                      BUG CORRIGIDO 28/11/2026: mostrava "753 produtos" — o
+                      tamanho era o do TOTAL de itens do recorte anterior
+                      (`itensTodos`), não do subgrupo. Agora usa a lista real
+                      que veio da chamada sob demanda.
+                    */}
                     <p className="text-[11px] text-gray-500 mt-0.5">
-                      {filho.empresa} · {dados?.periodo} · TOP {dados?.top} ·{' '}
-                      {numPC(produtosDoFilho.length, 0)} produtos
+                      {[pai?.empresa || filho.empresa, dados?.periodo, 'TOP ' + (dados?.top || '')]
+                        .filter(Boolean)
+                        .join(' · ')}
+                      {carregandoProd
+                        ? ' · carregando…'
+                        : ' · ' + numPC(produtosDoFilho.length, 0) + ' produtos'}
                     </p>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">

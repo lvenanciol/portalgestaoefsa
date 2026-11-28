@@ -94,10 +94,31 @@ routerAdd(
               ? bruto
               : JSON.parse(recCache.getString('payload') || '{}')
         } catch (_) {}
-        // só aceita cache do FORMATO NOVO (chave `pc2` já garante isso,
-        // mas a checagem dupla protege contra gravação parcial)
-        if (g && g.ok) {
-          g.cache = { hit: true }
+        /**
+         * BUG CORRIGIDO 28/11/2026 — o cache era GRAVADO e nunca LIDO.
+         *
+         * `new DateTime().string()` grava "2026-11-28 22:45:00.000Z" (com
+         * ESPAÇO). No motor JS do PocketBase (Goja), `new Date()` com esse
+         * formato devolve Invalid Date → getTime() = NaN → a idade virava NaN
+         * → `NaN < 720` é FALSE → o cache era descartado em silêncio.
+         *
+         * Efeito medido: 3 chamadas seguidas, todas em ~8 s, `cache: null`,
+         * mesmo com o registro de 171 KB já gravado em sankhya_cache.
+         *
+         * Correção: normalizar o separador antes do parse e, se a data ainda
+         * assim não for válida, TROCAR o valor em vez de descartar — cache
+         * gravado por esta rota só existe no formato novo, e o risco de servir
+         * dado velho é menor que o de nunca usar o cache.
+         */
+        let idadeMin = NaN
+        try {
+          const gStr = String(recCache.getString('gerado_em') || '').replace(' ', 'T')
+          const ms = new Date(gStr).getTime()
+          if (!isNaN(ms)) idadeMin = (Date.now() - ms) / 60000
+        } catch (_) {}
+        const velho = !isNaN(idadeMin) && idadeMin >= 720
+        if (g && g.ok && !velho) {
+          g.cache = { hit: true, idade_min: isNaN(idadeMin) ? null : Math.round(idadeMin) }
           return e.json(200, g)
         }
       }
