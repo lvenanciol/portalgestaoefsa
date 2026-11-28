@@ -170,27 +170,89 @@ const varTxt = (v?: number | null) =>
 // 10 min é um intervalo honesto (a base do ERP muda ao longo do dia, e o
 // backend já tem seu próprio cache de 12 h).
 // ============================================================================
-const TTL_CACHE_MS = 10 * 60 * 1000
+/**
+ * CACHE EM DUAS CAMADAS — 28/11/2026
+ * ==================================
+ * PEDIDO DO DONO: "redefinir estratégia de carregamento e cache" nos 5 cards.
+ *
+ * O gargalo é o ERP: cada recorte custa 40-170 s. Sem o hook bloqueado não há
+ * como acelerar a consulta. O que dá para fazer é NUNCA pagar duas vezes pelo
+ * mesmo recorte:
+ *
+ *  1. MEMÓRIA (Map) — instantâneo dentro da mesma sessão da tela.
+ *  2. localStorage — sobrevive a F5 e a fechar/abrir a aba. Antes, recarregar
+ *     a página jogava tudo fora e o usuário pagava os 109 s outra vez.
+ *
+ * TTL de 6 h: o dado é de mês fechado e o backend já cacheia 12 h — se ele
+ * considera válido, o front não tem motivo para descartar antes.
+ * "Recalcular" limpa OS DOIS níveis e força o backend.
+ *
+ * Só grava resposta COM DADO: cachear vazio travaria a tela em "0 itens".
+ */
+const TTL_CACHE_MS = 6 * 60 * 60 * 1000
+const PREFIXO_LS = 'casafruti_cache_v1:'
 const cacheFront = new Map<string, { em: number; dados: any }>()
+
+function lerLocal(url: string): { em: number; dados: any } | null {
+  try {
+    const bruto = window.localStorage.getItem(PREFIXO_LS + url)
+    if (!bruto) return null
+    const obj = JSON.parse(bruto)
+    if (!obj || typeof obj.em !== 'number' || !obj.dados) return null
+    if (Date.now() - obj.em > TTL_CACHE_MS) {
+      window.localStorage.removeItem(PREFIXO_LS + url)
+      return null
+    }
+    return obj
+  } catch (_) {
+    return null
+  }
+}
+
+function gravarLocal(url: string, em: number, dados: any) {
+  try {
+    window.localStorage.setItem(PREFIXO_LS + url, JSON.stringify({ em, dados }))
+  } catch (_) {
+    // quota cheia ou modo privado: o cache de memória continua valendo
+  }
+}
 
 function buscarComCache(url: string): Promise<any> {
   const agora = Date.now()
-  const guardado = cacheFront.get(url)
-  if (guardado && agora - guardado.em < TTL_CACHE_MS) {
-    return Promise.resolve(guardado.dados)
+
+  const emMemoria = cacheFront.get(url)
+  if (emMemoria && agora - emMemoria.em < TTL_CACHE_MS) {
+    return Promise.resolve(emMemoria.dados)
   }
+
+  const doDisco = lerLocal(url)
+  if (doDisco) {
+    cacheFront.set(url, doDisco)
+    return Promise.resolve(doDisco.dados)
+  }
+
   return pb.send(url, { method: 'GET' }).then((dados: any) => {
-    // só guarda resposta com dado: cachear vazio travaria a tela num "0 itens"
     const temDado =
       dados && ((dados.grupos && dados.grupos.length) || (dados.produtos && dados.produtos.length))
-    if (temDado) cacheFront.set(url, { em: agora, dados })
+    if (temDado) {
+      cacheFront.set(url, { em: agora, dados })
+      gravarLocal(url, agora, dados)
+    }
     return dados
   })
 }
 
-/** limpa o cache do front — usado pelo botão "Recalcular" */
+/** limpa o cache das DUAS camadas — usado pelo botão "Recalcular" */
 export function limparCacheCasafruti() {
   cacheFront.clear()
+  try {
+    const alvos: string[] = []
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i)
+      if (k && k.indexOf(PREFIXO_LS) === 0) alvos.push(k)
+    }
+    for (const k of alvos) window.localStorage.removeItem(k)
+  } catch (_) {}
 }
 
 /** Card do topo: altura uniforme, sem corte. */
@@ -269,36 +331,57 @@ function Card({
           <div className="text-gray-400 uppercase tracking-wide text-[7.5px] font-semibold leading-none">
             M.A
           </div>
-          <div className="flex items-center gap-0.5 mt-0.5 min-w-0">
-            <span className="tabular-nums font-semibold text-gray-700 truncate">{ma || '—'}</span>
-            {varMA === null || varMA === undefined ? null : (
-              <span
-                className="tabular-nums font-semibold shrink-0"
-                style={{ color: varMA >= 0 ? '#047857' : '#b91c1c' }}
-              >
-                {(varMA >= 0 ? '+' : '') +
-                  varMA.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) +
-                  '%'}
-              </span>
-            )}
+          <div className="tabular-nums font-semibold text-gray-700 truncate mt-0.5">
+            {ma || '—'}
+          </div>
+          <div
+            className="tabular-nums font-semibold text-[8.5px] leading-none mt-0.5 whitespace-nowrap"
+            style={{
+              color:
+                varMA === null || varMA === undefined
+                  ? '#9ca3af'
+                  : varMA >= 0
+                    ? '#047857'
+                    : '#b91c1c',
+            }}
+          >
+            {varMA === null || varMA === undefined
+              ? ''
+              : (varMA >= 0 ? '+' : '') +
+                varMA.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) +
+                '%'}
           </div>
         </div>
         <div className="text-right min-w-0">
           <div className="text-gray-400 uppercase tracking-wide text-[7.5px] font-semibold leading-none">
             A.A
           </div>
-          <div className="flex items-center gap-0.5 mt-0.5 justify-end min-w-0">
-            <span className="tabular-nums font-semibold text-gray-700 truncate">{aa || '—'}</span>
-            {varAA === null || varAA === undefined ? null : (
-              <span
-                className="tabular-nums font-semibold shrink-0"
-                style={{ color: varAA >= 0 ? '#047857' : '#b91c1c' }}
-              >
-                {(varAA >= 0 ? '+' : '') +
-                  varAA.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) +
-                  '%'}
-              </span>
-            )}
+          {/*
+            BUG CORRIGIDO 28/11/2026 — "card sem os valores/% do a.a"
+            Os dados sempre vieram no payload; o que faltava era ESPAÇO.
+            O card tem ~1/5 da largura e o valor + % na mesma linha empurrava
+            a % para fora do card, escondendo o A.A. Agora empilha:
+            rótulo → valor → %.
+          */}
+          <div className="tabular-nums font-semibold text-gray-700 truncate mt-0.5">
+            {aa || '—'}
+          </div>
+          <div
+            className="tabular-nums font-semibold text-[8.5px] leading-none mt-0.5 whitespace-nowrap"
+            style={{
+              color:
+                varAA === null || varAA === undefined
+                  ? '#9ca3af'
+                  : varAA >= 0
+                    ? '#047857'
+                    : '#b91c1c',
+            }}
+          >
+            {varAA === null || varAA === undefined
+              ? ''
+              : (varAA >= 0 ? '+' : '') +
+                varAA.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) +
+                '%'}
           </div>
         </div>
       </div>
@@ -327,8 +410,8 @@ export function DesempenhoCasafruti({
     setErro('')
     try {
       const url = `/backend/v1/casafruti/desempenho?ano=${ano}&mes=${mes}${forcar ? '&forcar=1' : ''}`
-      // "Recalcular" descarta o cache do front antes de buscar
-      if (forcar) cacheFront.clear()
+      // "Recalcular" descarta as DUAS camadas (memória e disco)
+      if (forcar) limparCacheCasafruti()
       const r = await buscarComCache(url)
       setDados(r)
     } catch (e: any) {
