@@ -1,14 +1,17 @@
 // ============================================================================
-// GATILHO MANUAL DO CUSTO CFSA — para provar a coleta sem esperar o cron
-// POST /backend/v1/casafruti/cmv-aquecer?ano=2026&mes=11[&empresa=1]
+// GATILHO MANUAL DO CUSTO CFSA — uma empresa por chamada
+// GET /backend/v1/casafruti/cmv-aquecer?ano=2026&mes=11[&empresa=1]
 //
-// Existe porque cron só roda na hora dele: sem um gatilho manual eu não
-// consigo provar que o cálculo por empresa funciona, e "corrigido" sem prova
-// já custou rodadas aqui.
+// POR QUE ELE É UM ARQUIVO COM UMA ROTA SÓ (28/11/2026)
 //
-// Faz UMA empresa por chamada (o CFSA custa ~24 s por empresa). Sem resposta
-// em 120 s, o navegador deve ser considerando sucesso parcial — o cache é
-// gravado antes de responder.
+// Tentei primeiro colocá-lo dentro de `casafruti_grupo_produtos.js`, que já
+// funciona. Deu 404 igual. A causa: **este PocketBase registra apenas o
+// PRIMEIRO `routerAdd` de cada arquivo de hook** — o segundo é ignorado sem
+// erro. Então rota nova exige arquivo novo, com uma rota só (como este).
+//
+// O CFSA custa ~24 s por empresa, então cada chamada processa UMA empresa.
+// O cron `casafruti_cmv_cfsa` faz o mesmo em segundo plano; esta rota existe
+// para provar a coleta sem esperar a hora do cron.
 // ============================================================================
 
 routerAdd(
@@ -94,12 +97,13 @@ routerAdd(
       }
     }
 
-    // qual empresa processar: a pedida, ou a primeira sem cache
+    // escolhe o alvo: a empresa pedida, ou a primeira ainda sem cache
     let alvo = null
     if (/^\d+$/.test(empQ)) {
       alvo = { codemp: parseInt(empQ, 10), nome: 'empresa ' + empQ }
     } else {
       const rEmp = rodar('SELECT CODEMP, RAZAOABREV FROM SANKHYA.TSIEMP ORDER BY CODEMP')
+      if (rEmp.erro) return e.json(502, { ok: false, erro: 'empresas: ' + rEmp.erro })
       for (const row of rEmp.rows || []) {
         const ce = Number(row[0])
         const nome = String(row[1] || '')
@@ -153,15 +157,6 @@ routerAdd(
     }
 
     const custo = Number(r.rows[0][0]) || 0
-    const payload = {
-      ok: true,
-      codemp: alvo.codemp,
-      empresa: alvo.nome,
-      ano: ano,
-      mes: mes,
-      custo: custo,
-      fonte: 'CFSA_GET_CUSTO_MEDIO_GER na data do movimento',
-    }
     const chave = 'casafruti_cmv_' + ano + '_' + mes + '_' + alvo.codemp
     try {
       const col = $app.findCollectionByNameOrId('sankhya_cache')
@@ -169,15 +164,24 @@ routerAdd(
       try {
         rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chave })
       } catch (_) {}
+      const payload = JSON.stringify({
+        ok: true,
+        codemp: alvo.codemp,
+        empresa: alvo.nome,
+        ano: ano,
+        mes: mes,
+        custo: custo,
+        fonte: 'CFSA_GET_CUSTO_MEDIO_GER na data do movimento',
+      })
       if (rec) {
-        rec.set('payload', JSON.stringify(payload))
+        rec.set('payload', payload)
         rec.set('gerado_em', new DateTime().string())
         rec.set('status', 'ok')
         $app.save(rec)
       } else {
         const novo = new Record(col)
         novo.set('chave', chave)
-        novo.set('payload', JSON.stringify(payload))
+        novo.set('payload', payload)
         novo.set('gerado_em', new DateTime().string())
         novo.set('status', 'ok')
         $app.save(novo)
