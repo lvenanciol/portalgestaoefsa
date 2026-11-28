@@ -625,6 +625,18 @@ routerAdd(
         por_empresa: resumoBase.empresas,
       },
       /**
+       * `itens` FORA DA CARGA PRINCIPAL (28/11/2026)
+       *
+       * MEDIDO: com os 5.000 itens a resposta dava 1.002.177 bytes e o
+       * navegador cortava a conexão (`broken pipe`), pintando "Something went
+       * wrong". Os produtos passam a vir sob demanda por subgrupo
+       * (`&grupo=...&empresa=...`), em respostas de dezenas de linhas.
+       *
+       * A carga principal leva só a ÁRVORE: 10 lojas + 107 pais + 567 filhos.
+       */
+      itens: [],
+      itens_sob_demanda: true,
+      /**
        * ITENS 8 e 9 (28/11/2026) — AGRUPAMENTO EM 3 NÍVEIS
        *
        * PEDIDO DO DONO
