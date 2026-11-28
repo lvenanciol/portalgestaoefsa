@@ -339,34 +339,86 @@ function DetalheInventario({
             </div>
           </div>
 
-          {/* ITEM 2 DO DONO: linha com ajuste a mais/a menos no cabeçalho */}
-          {consolidado && (
+          {/*
+            ITENS 7a e 7d (28/11/2026) — O RESUMO SEGUE A LINHA CLICADA
+            "os dados no resumo do cabeçalho devem se referir ao filtro/loja/
+             linha clicada"
+            ANTES: o cabeçalho sempre mostrava o CONSOLIDADO das 11 lojas, mesmo
+            com uma loja aberta — o dono lia o total da rede achando que era a
+            loja. Agora, quando há loja selecionada, o resumo passa a ser dela e
+            o título diz de quem é; sem seleção, volta ao consolidado.
+          */}
+          {(sel || consolidado) && (
             <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[11.5px]">
+              <span
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5"
+                style={{
+                  background: sel ? '#fef3c7' : '#f3f4f6',
+                  color: sel ? '#92400e' : '#4b5563',
+                }}
+              >
+                {sel
+                  ? `Loja selecionada: ${sel.codemp} · ${sel.empresa}`
+                  : `Consolidado · ${lojas.length} lojas`}
+              </span>
               <span className="inline-flex items-center gap-1.5">
                 <ArrowDownRight className="h-3.5 w-3.5 text-red-600" />
                 <span className="text-gray-600">Ajuste a menos (faltas):</span>
-                <strong className="tabular-nums text-red-700">{brl(consolidado.faltas)}</strong>
+                <strong className="tabular-nums text-red-700">
+                  {sel
+                    ? sel.faltas === null || sel.faltas === undefined
+                      ? '—'
+                      : brl(sel.faltas)
+                    : consolidado
+                      ? brl(consolidado.faltas)
+                      : '—'}
+                </strong>
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <ArrowUpRight className="h-3.5 w-3.5 text-emerald-600" />
                 <span className="text-gray-600">Ajuste a mais (sobras):</span>
-                <strong className="tabular-nums text-emerald-700">{brl(consolidado.sobras)}</strong>
+                <strong className="tabular-nums text-emerald-700">
+                  {sel
+                    ? sel.sobras === null || sel.sobras === undefined
+                      ? '—'
+                      : brl(sel.sobras)
+                    : consolidado
+                      ? brl(consolidado.sobras)
+                      : '—'}
+                </strong>
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="text-gray-600">Líquido:</span>
                 <strong
                   className="tabular-nums"
-                  style={{ color: consolidado.ajuste_liquido < 0 ? '#b91c1c' : '#047857' }}
+                  style={{
+                    color:
+                      (sel ? sel.ajuste_liquido : consolidado?.ajuste_liquido) == null
+                        ? '#9ca3af'
+                        : ((sel ? sel.ajuste_liquido : consolidado?.ajuste_liquido) as number) < 0
+                          ? '#b91c1c'
+                          : '#047857',
+                  }}
                 >
-                  {brl(consolidado.ajuste_liquido)}
+                  {sel
+                    ? sel.ajuste_liquido === null || sel.ajuste_liquido === undefined
+                      ? '—'
+                      : brl(sel.ajuste_liquido)
+                    : consolidado
+                      ? brl(consolidado.ajuste_liquido)
+                      : '—'}
                 </strong>
               </span>
               <span className="inline-flex items-center gap-1.5 text-gray-500">
                 <Package className="h-3.5 w-3.5" />
-                <span className="tabular-nums">{num(consolidado.total_itens, 0)} itens</span>
+                <span className="tabular-nums">
+                  {sel ? num(sel.itens, 0) : num(consolidado?.total_itens, 0)} itens
+                </span>
                 <span className="text-gray-300">|</span>
                 <span className="tabular-nums">
-                  {num(consolidado.total_divergencias, 0)} com divergência
+                  {sel
+                    ? `${num((itens || []).filter((i) => (i.divergencia || 0) !== 0).length, 0)} com divergência`
+                    : `${num(consolidado?.total_divergencias, 0)} com divergência`}
                 </span>
               </span>
             </div>
