@@ -763,27 +763,42 @@ function DetalheGrupo({
     setErroN1('')
     ;(async () => {
       try {
-        // COMPATÍVEL COM OS DOIS FORMATOS
+        // COMPATÍVEL COM OS DOIS FORMATOS — CORRIGIDO 28/11/2026
+        //
         // O backend NOVO devolve pai e filhos numa só chamada (campo `filhos`).
         // O ANTIGO, que é o que está no ar enquanto o deploy de hooks está
-        // bloqueado, exige `nivel=pai` e uma chamada por subgrupo.
-        let r = (await pb.send(
-          `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&tipo=${tipo}`,
-          { method: 'GET' },
-        )) as any
-        if (!r || !r.grupos) {
-          r = (await pb.send(
-            `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&nivel=pai&tipo=${tipo}`,
+        // bloqueado, exige `nivel=pai`.
+        //
+        // BUG: eu chamava o formato novo e, se ele LANÇASSE, caía no `catch`
+        // externo — nunca no fallback. Resultado: a tela mostrava
+        // "Something went wrong" sem tentar o formato que funciona.
+        // Agora cada tentativa tem seu próprio try: uma falha leva à próxima,
+        // não ao erro.
+        let r: any = null
+        try {
+          r = await pb.send(
+            `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&tipo=${tipo}`,
             { method: 'GET' },
-          )) as any
+          )
+        } catch (_) {
+          r = null
         }
-        if (vivo) {
+        if (!r || !r.grupos) {
+          try {
+            r = await pb.send(
+              `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&nivel=pai&tipo=${tipo}`,
+              { method: 'GET' },
+            )
+          } catch (e2: any) {
+            if (vivo) setErroN1(e2?.message || String(e2))
+            r = null
+          }
+        }
+        if (vivo && r) {
           setNivel1(r?.grupos || [])
           setMapaFilhos((r?.filhos || {}) as Record<string, GrupoDes[]>)
           setDeCache(!!r?.cache?.hit)
         }
-      } catch (e: any) {
-        if (vivo) setErroN1(e?.message || String(e))
       } finally {
         if (vivo) setCarregandoN1(false)
       }
