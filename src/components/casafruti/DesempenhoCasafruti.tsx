@@ -51,6 +51,8 @@ interface Kpis {
   cresc_ma: number | null
   /** ITEM 3.1 — cupons do ANO anterior, em VALOR (antes só existia a variação) */
   cupons_aa: number | null
+  /** variação % dos cupons contra o ano anterior */
+  cupons_var_aa: number | null
   cupons_var_ma: number | null
   /** ITENS 4.1 e 5.1 — ticket e preço do ANO anterior */
   ticket_aa: number | null
