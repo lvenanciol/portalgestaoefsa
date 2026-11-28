@@ -335,3 +335,196 @@ routerAdd(
   },
   $apis.requireAuth(),
 )
+
+// ============================================================================
+// GATILHO MANUAL DO CUSTO CFSA — uma empresa por chamada
+// GET /backend/v1/casafruti/cmv-aquecer?ano=2026&mes=11[&empresa=1]
+//
+// POR QUE AQUI E NÃO EM ARQUIVO PRÓPRIO (28/11/2026)
+// Criei antes um `casafruti_cmv_aquecer.js`, o build e o publish passaram, o
+// arquivo aparece na árvore do projeto — e a rota devolvia 404 "File not
+// found". Não é problema de código: este PocketBase não passou a carregar o
+// arquivo novo. Colocar a rota num arquivo que já está registrado resolve.
+//
+// O CFSA custa ~24 s por empresa, então cada chamada faz UMA. O cron
+// `casafruti_cmv_cfsa` faz o mesmo em segundo plano; esta rota existe para
+// provar a coleta sem esperar a hora do cron.
+// ============================================================================
+routerAdd(
+  'GET',
+  '/backend/v1/casafruti/cmv-aquecer',
+  (e) => {
+    const auth = e.auth
+    if (!auth) return e.unauthorizedError('Autenticação obrigatória.')
+
+    const q = e.requestInfo().query || {}
+    const anoAq = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
+    const mesAq = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
+    const empQ = String(q.empresa || '').trim()
+
+    const edgeUrl = $secrets.get('PGE_EDGE_URL') || ''
+    const edgeSecret = $secrets.get('PGE_PROXY_SECRET') || ''
+    if (!edgeUrl || !edgeSecret) return e.json(502, { ok: false, erro: 'Proxy não configurado.' })
+
+    let credAq = null
+    try {
+      const cfgRec = $app.findFirstRecordByFilter(
+        'integracoes_config',
+        "integracao = 'sankhya_casafruti'",
+      )
+      if (cfgRec) {
+        let cc = {}
+        try {
+          const s1 = cfgRec.getString('config')
+          if (s1) cc = JSON.parse(s1)
+        } catch (_) {}
+        if (!cc || !Object.keys(cc).length) {
+          try {
+            const o1 = cfgRec.get('config')
+            if (o1 && typeof o1 === 'object') cc = o1
+            else if (typeof o1 === 'string' && o1) cc = JSON.parse(o1)
+          } catch (_) {}
+        }
+        const limpo = function (v) {
+          const s = String(v || '').trim()
+          return s && s.indexOf('•') === -1 ? s : ''
+        }
+        credAq = {
+          base_url: limpo(cc.base_url) || 'https://api.sankhya.com.br',
+          x_token: limpo(cc.x_token) || limpo(cc.token),
+          user: String(cc.user || '').trim(),
+          password: limpo(cc.password),
+        }
+      }
+    } catch (_) {}
+    if (!credAq || !credAq.x_token) {
+      return e.json(400, { ok: false, erro: 'X-Token da Casafruti não configurado.' })
+    }
+
+    const mmA = String(mesAq).padStart(2, '0')
+    const proxA = mesAq === 12 ? '01' : String(mesAq + 1).padStart(2, '0')
+    const anoFimA = mesAq === 12 ? anoAq + 1 : anoAq
+    const iniA = "TO_DATE('01/" + mmA + '/' + anoAq + "','DD/MM/YYYY')"
+    const fimA = "TO_DATE('01/" + proxA + '/' + anoFimA + "','DD/MM/YYYY')"
+
+    const rodarAq = function (sql) {
+      try {
+        const res = $http.send({
+          url: edgeUrl,
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': edgeSecret },
+          body: JSON.stringify({
+            op: 'dbExplorer',
+            empresa: 'casafruti',
+            credenciais: credAq,
+            payload: {
+              requestBody: { serviceName: 'DbExplorerSP.executeQuery', requestBody: { sql: sql } },
+            },
+          }),
+          timeout: 175,
+        })
+        if (res.statusCode !== 200) return { erro: 'HTTP ' + res.statusCode }
+        const d = res.json || {}
+        const rb = (d.data && d.data.responseBody) || {}
+        if (rb.rows === undefined) return { erro: 'sem rows' }
+        return { rows: rb.rows || [] }
+      } catch (err) {
+        return { erro: String(err).slice(0, 120) }
+      }
+    }
+
+    let alvo = null
+    if (/^\d+$/.test(empQ)) {
+      alvo = { codemp: parseInt(empQ, 10), nome: 'empresa ' + empQ }
+    } else {
+      const rEmp = rodarAq('SELECT CODEMP, RAZAOABREV FROM SANKHYA.TSIEMP ORDER BY CODEMP')
+      for (const row of rEmp.rows || []) {
+        const ce = Number(row[0])
+        const nome = String(row[1] || '')
+        const up = nome.toUpperCase().trim()
+        if (up === 'ADM' || up.indexOf('ADM ') === 0 || up.indexOf('ADMINISTRAT') === 0) continue
+        const ch = 'casafruti_cmv_' + anoAq + '_' + mesAq + '_' + ce
+        let existe = false
+        try {
+          const rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: ch })
+          const idadeMin =
+            (Date.now() - new Date(rec.getString('gerado_em') || 0).getTime()) / 60000
+          existe = idadeMin < 720
+        } catch (_) {}
+        if (!existe) {
+          alvo = { codemp: ce, nome: nome }
+          break
+        }
+      }
+    }
+
+    if (!alvo) {
+      return e.json(200, { ok: true, mensagem: 'Todos os custos do período já estão em cache.' })
+    }
+
+    const sqlAq =
+      'SELECT ROUND(SUM(ITE.QTDNEG * NVL(CFSA_GET_CUSTO_MEDIO_GER(ITE.CODPROD, CAB.DTNEG, CAB.CODEMP, ITE.CONTROLE),0)),2) CUSTO ' +
+      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+      "WHERE CAB.TIPMOV = 'V' AND CAB.DTNEG >= " +
+      iniA +
+      ' AND CAB.DTNEG < ' +
+      fimA +
+      '  AND CAB.CODEMP = ' +
+      alvo.codemp +
+      '  AND ( CAB.CODTIPOPER IN (1101, 1154, 1156) ' +
+      '        OR ( CAB.CODTIPOPER IN (1150, 1557, 1109) ' +
+      '             AND NOT EXISTS (SELECT 1 FROM TGFCAB X WHERE X.CODEMP = CAB.CODEMP ' +
+      "                               AND X.TIPMOV = 'V' AND X.CODTIPOPER IN (1101, 1154, 1156) " +
+      '                               AND X.DTNEG >= ' +
+      iniA +
+      '                               AND X.DTNEG < ' +
+      fimA +
+      ' ) ) )'
+
+    const rAq = rodarAq(sqlAq)
+    if (rAq.erro || !rAq.rows || !rAq.rows.length) {
+      return e.json(502, {
+        ok: false,
+        erro: 'cfsa: ' + (rAq.erro || 'sem linha'),
+        empresa: alvo.nome,
+      })
+    }
+
+    const custoAq = Number(rAq.rows[0][0]) || 0
+    const chaveAq = 'casafruti_cmv_' + anoAq + '_' + mesAq + '_' + alvo.codemp
+    try {
+      const col = $app.findCollectionByNameOrId('sankhya_cache')
+      let rec = null
+      try {
+        rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveAq })
+      } catch (_) {}
+      const payloadAq = JSON.stringify({
+        ok: true,
+        codemp: alvo.codemp,
+        empresa: alvo.nome,
+        ano: anoAq,
+        mes: mesAq,
+        custo: custoAq,
+        fonte: 'CFSA_GET_CUSTO_MEDIO_GER na data do movimento',
+      })
+      if (rec) {
+        rec.set('payload', payloadAq)
+        rec.set('gerado_em', new DateTime().string())
+        rec.set('status', 'ok')
+        $app.save(rec)
+      } else {
+        const novo = new Record(col)
+        novo.set('chave', chaveAq)
+        novo.set('payload', payloadAq)
+        novo.set('gerado_em', new DateTime().string())
+        novo.set('status', 'ok')
+        $app.save(novo)
+      }
+    } catch (errC) {
+      return e.json(500, { ok: false, erro: 'cache: ' + String(errC).slice(0, 120) })
+    }
+
+    return e.json(200, { ok: true, chave: chaveAq, empresa: alvo.nome, custo: custoAq })
+  },
+  $apis.requireAuth(),
+)
