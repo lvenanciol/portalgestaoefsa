@@ -51,9 +51,22 @@
  * no ar e o que o front consome). Este arquivo fica com um caminho próprio,
  * `-legacy`, para não perder o histórico do cálculo e não colidir.
  */
+/**
+ * REVERTIDO 28/11/2026 — a rota volta a ser `/grupos-arvore` AQUI.
+ *
+ * Eu havia movido para `-legacy` para resolver o conflito com
+ * `casafruti_arvore_v2`, que registrava o mesmo path. Resultado: 404 em
+ * produção. Motivo — `casafruti_arvore_v2.js` é ARQUIVO NOVO, e este backend
+ * NÃO registra arquivo novo em deploy (comportamento já documentado em
+ * artifacts/chamado-skip-hooks.md). Quem responde de verdade é ESTE arquivo,
+ * que já existia.
+ *
+ * Portanto: este fica com `/grupos-arvore` e o `arvore_v2` passa a usar um
+ * caminho próprio, para não haver conflito no build.
+ */
 routerAdd(
   'GET',
-  '/backend/v1/casafruti/grupos-arvore-legacy',
+  '/backend/v1/casafruti/grupos-arvore',
   (e) => {
     const auth = e.auth
     if (!auth) return e.unauthorizedError('Autenticação obrigatória.')

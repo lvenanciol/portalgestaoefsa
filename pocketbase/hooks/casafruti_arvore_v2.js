@@ -42,7 +42,11 @@
 
 routerAdd(
   'GET',
-  '/backend/v1/casafruti/grupos-arvore',
+  // CAMINHO PRÓPRIO (28/11/2026) — este arquivo é NOVO e o deploy deste
+  // backend não registra arquivo novo (ver artifacts/chamado-skip-hooks.md).
+  // Quem responde `/grupos-arvore` é o `casafruti_grupos_arvore.js`, que já
+  // existia. Aqui a rota fica em `-v2` só para não conflitar no build.
+  '/backend/v1/casafruti/grupos-arvore-v2',
   (e) => {
     const auth = e.auth
     if (!auth) return e.unauthorizedError('Autenticação obrigatória.')
