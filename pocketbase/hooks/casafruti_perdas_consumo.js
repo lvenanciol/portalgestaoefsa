@@ -395,3 +395,23 @@ routerAdd(
   },
   $apis.requireAuth(),
 )
+
+// ============================================================================
+// MEDIÇÃO 28/11/2026 — mesmo ARQUIVO que já carrega, rota nova
+//
+// Hipótese em teste: a rota nova falha por CAUSA DO ARQUIVO (já registrado no
+// backend) e não do path nem do conteúdo. Se ESTA rota responder 200 no
+// arquivo `casafruti_perdas_consumo.js` (que serve 200 hoje), então basta
+// criar rotas novas em arquivos que já carregam.
+//
+// Se der 404 aqui também, a hipótese cai e o problema está no registro de
+// hooks do backend como um todo.
+// ============================================================================
+routerAdd(
+  'GET',
+  '/backend/v1/casafruti/teste-rota-em-arquivo-antigo',
+  (e) => {
+    return e.json(200, { ok: true, marca: 'rota-no-arquivo-antigo', v: 1 })
+  },
+  $apis.requireAuth(),
+)
