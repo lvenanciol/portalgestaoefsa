@@ -670,7 +670,7 @@ const META_DETALHE: Record<
 }
 
 /**
- * DETALHE EM 3 NÍVEIS — reescrito em 28/11/2026
+ * DETALHE EM 3 NÍVEIS
  *
  * O QUE MUDOU
  * 0) Rodapé de TOTAL com valores, variações e % consolidados da tela.
@@ -1437,7 +1437,22 @@ function DetalheGrupo({
                                       )
                                       return q ? f / q : null
                                     })()
-                                  : cmvPonderadoProdutos(),
+                                  : (() => {
+                                      // CMV do conjunto: custo total ÷ faturamento total.
+                                      // Média simples de percentuais daria número errado
+                                      // quando os produtos têm pesos diferentes.
+                                      const fat = produtos.reduce(
+                                        (a: number, p: any) => a + (p.faturamento_mes || 0),
+                                        0,
+                                      )
+                                      if (!fat) return null
+                                      const c = produtos.reduce(
+                                        (a: number, p: any) =>
+                                          a + ((p.cmv_mes || 0) / 100) * (p.faturamento_mes || 0),
+                                        0,
+                                      )
+                                      return (c / fat) * 100
+                                    })(),
                         )}
                       </td>
                       <td className="px-2 py-2" />
