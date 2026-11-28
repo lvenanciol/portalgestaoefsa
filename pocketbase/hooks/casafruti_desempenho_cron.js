@@ -14,7 +14,10 @@
 // Sankhya, que é quando as notas do dia anterior já estão consolidadas.
 // ============================================================================
 
-cronAdd('casafruti_desempenho_aquecer', '10 5 * * *', () => {
+// Horário: a cada 30 min. O aquecimento do desempenho em si já é barato com
+// cache; o que precisa de repetição é o custo CFSA, que roda por empresa e
+// precisa de várias rodadas para cobrir as 9 lojas dentro do orçamento de 5 min.
+cronAdd('casafruti_desempenho_aquecer', '*/30 * * * *', () => {
   const edgeUrl = $secrets.get('PGE_EDGE_URL') || ''
   if (!edgeUrl) {
     console.log('[casafruti_des] sem PGE_EDGE_URL — nada a aquecer')
@@ -68,4 +71,234 @@ cronAdd('casafruti_desempenho_aquecer', '10 5 * * *', () => {
   }
 
   console.log('[casafruti_des] rodada: ok=' + ok + ' falhas=' + falhas)
+
+  // ==========================================================================
+  // CUSTO DE CMV PELO CFSA — a regra oficial do ERP (28/11/2026)
+  //
+  // POR QUE DENTRO DESTE CRON
+  // A SQL do ERP calcula o custo com
+  //   CFSA_GET_CUSTO_MEDIO_GER(CODPROD, DTNEG, CODEMP, CONTROLE)
+  // — custo NA DATA do movimento, diferente de AVG(TGFCUS.CUSMED), que é o
+  // custo médio histórico e por isso dava CMV diferente do ERP.
+  //
+  // Medido: a função custa ~24 s POR EMPRESA. Com 9 lojas passa dos 240 s e
+  // a rota devolve vazio. Por isso o cálculo não pode viver numa requisição.
+  //
+  // Tentei antes criar uma rota própria (`cmv-aquecer`) e um arquivo de cron
+  // novo: **este backend não registra rota nova em deploy** (ver
+  // artifacts/chamado-skip-hooks.md). O único caminho que funciona é usar um
+  // cron que JÁ está carregado — este.
+  //
+  // COMO PROTEGE O TEMPO
+  // Cada empresa é gravada assim que fica pronta. Se o orçamento estourar, o
+  // que já foi salvo fica salvo e a rodada seguinte continua de onde parou.
+  //
+  // CHAVE: casafruti_cmv_<ano>_<mes>_<codemp> — é a que o hook de desempenho
+  // já lê (campo `cmv_fonte` = 'cfsa' quando encontra).
+  // ==========================================================================
+  const cfEdge = $secrets.get('PGE_EDGE_URL') || ''
+  const cfSecret = $secrets.get('PGE_PROXY_SECRET') || ''
+  if (!cfEdge || !cfSecret) {
+    console.log('[cmv-cfsa] sem proxy configurado — pulando')
+    return
+  }
+
+  let cfCred = null
+  try {
+    const cfgRec = $app.findFirstRecordByFilter(
+      'integracoes_config',
+      "integracao = 'sankhya_casafruti'",
+    )
+    if (cfgRec) {
+      let cc = {}
+      try {
+        const s1 = cfgRec.getString('config')
+        if (s1) cc = JSON.parse(s1)
+      } catch (_) {}
+      if (!cc || !Object.keys(cc).length) {
+        try {
+          const o1 = cfgRec.get('config')
+          if (o1 && typeof o1 === 'object') cc = o1
+          else if (typeof o1 === 'string' && o1) cc = JSON.parse(o1)
+        } catch (_) {}
+      }
+      const limpo = function (v) {
+        const s = String(v || '').trim()
+        return s && s.indexOf('•') === -1 ? s : ''
+      }
+      cfCred = {
+        base_url: limpo(cc.base_url) || 'https://api.sankhya.com.br',
+        x_token: limpo(cc.x_token) || limpo(cc.token),
+        user: String(cc.user || '').trim(),
+        password: limpo(cc.password),
+      }
+    }
+  } catch (_) {}
+
+  if (!cfCred || !cfCred.x_token) {
+    console.log('[cmv-cfsa] X-Token da Casafruti ausente — pulando')
+    return
+  }
+
+  const cfRodar = function (sql) {
+    try {
+      const res = $http.send({
+        url: cfEdge,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': cfSecret },
+        body: JSON.stringify({
+          op: 'dbExplorer',
+          empresa: 'casafruti',
+          credenciais: cfCred,
+          payload: {
+            requestBody: { serviceName: 'DbExplorerSP.executeQuery', requestBody: { sql: sql } },
+          },
+        }),
+        timeout: 150,
+      })
+      if (res.statusCode !== 200) return { erro: 'HTTP ' + res.statusCode }
+      const d = res.json || {}
+      const rb = (d.data && d.data.responseBody) || {}
+      if (rb.rows === undefined) return { erro: 'sem rows' }
+      return { rows: rb.rows || [] }
+    } catch (err) {
+      return { erro: String(err).slice(0, 110) }
+    }
+  }
+
+  // empresas elegíveis (fora os ADM)
+  let cfEmpresas = []
+  try {
+    const rE = cfRodar('SELECT CODEMP, RAZAOABREV FROM SANKHYA.TSIEMP ORDER BY CODEMP')
+    for (const row of rE.rows || []) {
+      const ce = Number(row[0])
+      const nome = String(row[1] || '')
+      const up = nome.toUpperCase().trim()
+      if (up === 'ADM' || up.indexOf('ADM ') === 0 || up.indexOf('ADMINISTRAT') === 0) continue
+      cfEmpresas.push({ codemp: ce, nome: nome })
+    }
+  } catch (_) {}
+
+  if (!cfEmpresas.length) {
+    console.log('[cmv-cfsa] nenhuma empresa elegível')
+    return
+  }
+
+  const cfInicio = Date.now()
+  const CF_ORCAMENTO_MS = 300000 // 5 min: cabe ~9 empresas de ~24 s
+  let cfFeitos = 0
+  let cfPulados = 0
+  let cfFalhas = 0
+
+  for (const alvo of alvos) {
+    const cfMM = String(alvo.mes).padStart(2, '0')
+    const cfProx = alvo.mes === 12 ? '01' : String(alvo.mes + 1).padStart(2, '0')
+    const cfAnoFim = alvo.mes === 12 ? alvo.ano + 1 : alvo.ano
+    const cfIni = "TO_DATE('01/" + cfMM + '/' + alvo.ano + "','DD/MM/YYYY')"
+    const cfFim = "TO_DATE('01/" + cfProx + '/' + cfAnoFim + "','DD/MM/YYYY')"
+
+    for (const emp of cfEmpresas) {
+      if (Date.now() - cfInicio > CF_ORCAMENTO_MS) {
+        console.log('[cmv-cfsa] orçamento esgotado — continua na próxima rodada')
+        console.log(
+          '[cmv-cfsa] feitos=' + cfFeitos + ' pulados=' + cfPulados + ' falhas=' + cfFalhas,
+        )
+        return
+      }
+
+      const cfChave = 'casafruti_cmv_' + alvo.ano + '_' + alvo.mes + '_' + emp.codemp
+
+      // mês fechado: uma vez gravado, não recalcula nas próximas 20 h.
+      // mês corrente: recalcula sempre, porque recebe nota nova o dia todo.
+      const ehMesCorrente = alvo.ano === ano && alvo.mes === mes
+      if (!ehMesCorrente) {
+        let jaTem = false
+        try {
+          const rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: cfChave })
+          const idadeMin =
+            (Date.now() - new Date(rec.getString('gerado_em') || 0).getTime()) / 60000
+          jaTem = idadeMin < 1200
+        } catch (_) {}
+        if (jaTem) {
+          cfPulados++
+          continue
+        }
+      }
+
+      const sqlCf =
+        'SELECT ROUND(SUM(ITE.QTDNEG * NVL(CFSA_GET_CUSTO_MEDIO_GER(ITE.CODPROD, CAB.DTNEG, CAB.CODEMP, ITE.CONTROLE),0)),2) CUSTO ' +
+        'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+        "WHERE CAB.TIPMOV = 'V' AND CAB.DTNEG >= " +
+        cfIni +
+        ' AND CAB.DTNEG < ' +
+        cfFim +
+        '  AND CAB.CODEMP = ' +
+        emp.codemp +
+        '  AND ( CAB.CODTIPOPER IN (1101, 1154, 1156) ' +
+        '        OR ( CAB.CODTIPOPER IN (1150, 1557, 1109) ' +
+        '             AND NOT EXISTS (SELECT 1 FROM TGFCAB X WHERE X.CODEMP = CAB.CODEMP ' +
+        "                               AND X.TIPMOV = 'V' AND X.CODTIPOPER IN (1101, 1154, 1156) " +
+        '                               AND X.DTNEG >= ' +
+        cfIni +
+        '                               AND X.DTNEG < ' +
+        cfFim +
+        ' ) ) )'
+
+      const rCf = cfRodar(sqlCf)
+      if (rCf.erro || !rCf.rows || !rCf.rows.length) {
+        cfFalhas++
+        console.log(
+          '[cmv-cfsa] falha ' +
+            emp.nome +
+            ' ' +
+            alvo.mes +
+            '/' +
+            alvo.ano +
+            ': ' +
+            (rCf.erro || 'sem linha'),
+        )
+        continue
+      }
+
+      const cfCusto = Number(rCf.rows[0][0]) || 0
+      const cfPayload = JSON.stringify({
+        ok: true,
+        codemp: emp.codemp,
+        empresa: emp.nome,
+        ano: alvo.ano,
+        mes: alvo.mes,
+        custo: cfCusto,
+        fonte: 'CFSA_GET_CUSTO_MEDIO_GER na data do movimento (cron)',
+      })
+
+      try {
+        const colCf = $app.findCollectionByNameOrId('sankhya_cache')
+        let recCf = null
+        try {
+          recCf = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: cfChave })
+        } catch (_) {}
+        if (recCf) {
+          recCf.set('payload', cfPayload)
+          recCf.set('gerado_em', new DateTime().string())
+          recCf.set('status', 'ok')
+          $app.save(recCf)
+        } else {
+          const novoCf = new Record(colCf)
+          novoCf.set('chave', cfChave)
+          novoCf.set('payload', cfPayload)
+          novoCf.set('gerado_em', new DateTime().string())
+          novoCf.set('status', 'ok')
+          $app.save(novoCf)
+        }
+        cfFeitos++
+      } catch (errCf) {
+        cfFalhas++
+        console.log('[cmv-cfsa] save falhou ' + cfChave + ': ' + String(errCf).slice(0, 90))
+      }
+    }
+  }
+
+  console.log(
+    '[cmv-cfsa] rodada: feitos=' + cfFeitos + ' pulados=' + cfPulados + ' falhas=' + cfFalhas,
+  )
 })
