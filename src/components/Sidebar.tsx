@@ -90,9 +90,10 @@ interface NavSection {
 // tentaram renomear "Tarefas & Agenda" registraram como applied sem mudar o
 // dado. Aqui a tela aplica o nome oficial por rota: o menu mostra sempre o
 // texto correto, sem depender do que está gravado.
-const ROTULOS_POR_ROTA: Record<string, string> = {
-  '/tarefas': 'Tarefas',
-}
+// REMOVIDO 28/11/2026 — `ROTULOS_POR_ROTA` sobrescrevia o nome que o dono
+// define na Árvore de Menus. A sidebar agora usa `m.titulo` direto do banco.
+// (A migração que tentava renomear não pegava porque `menus.updateRule = null`;
+// a solução definitiva é a árvore mandar no rótulo, que é o que passou a valer.)
 
 // ============================================================================
 // ITENS FIXOS DO TOPO — 26/11/2026
@@ -353,24 +354,51 @@ export function SidebarContent({ onItemClick }: { onItemClick?: () => void }) {
           // updateRule = null). Em vez de depender do dado gravado, a tela
           // aplica a nomenclatura oficial por ROTA. Assim o menu sempre
           // mostra o nome correto, sem depender de migração ou do CRUD.
-          label: ROTULOS_POR_ROTA[m.rota || ''] || m.titulo,
+          // O nome vem EXCLUSIVAMENTE da árvore. Antes havia
+          // `ROTULOS_POR_ROTA[...] || m.titulo`, que sobrescrevia o nome
+          // definido pelo dono no CRUD (ex.: "Extrafruti Gestão" virava
+          // "Desempenho por Unidade"). Removido em 28/11/2026.
+          label: m.titulo || '(sem nome)',
           rota: m.rota || '',
           icon: ICONES[m.icone] || FolderKanban,
         }))
         .filter((i) => i.rota)
 
-      const estatica = navSections.find((s) => s.title === sec)?.items || []
+      // ------------------------------------------------------------------
+      // ÁRVORE DE MENUS É A FONTE ÚNICA (correção 28/11/2026)
+      //
+      // PEDIDO DO DONO: "Sidebar deve exibir EXATAMENTE os nomes de telas e
+      // seções da árvore de menus."
+      //
+      // ANTES: `navSections` (a lista fixa do código) era mesclada à árvore,
+      // e tudo que existia só no código entrava na sidebar. Isso produzia dois
+      // defeitos visíveis:
+      //   · itens INEXISTENTES na árvore apareciam ("Logomarcas", "E-mail"
+      //     na seção INTEGRAÇÕES) — o print do dono mostra exatamente isso;
+      //   · um item da árvore com nome próprio era sobrescrito pelo rótulo do
+      //     código na mesma rota ("Extrafruti Gestão" virava "Desempenho por
+      //     Unidade").
+      //
+      // AGORA: se a coleção `menus` tem registros, ela manda sozinha — nome,
+      // ordem, seção e visibilidade (`ativo`). O código serve apenas para
+      // resolver o ÍCONE (que não é dado de negócio) e como fallback quando a
+      // coleção está vazia ou indisponível.
+      //
+      // Consequência aceita: uma tela nova no código só aparece depois de
+      // criada na Árvore de Menus. É o comportamento que o dono pediu.
+      // ------------------------------------------------------------------
+      const sinais = navSections.find((s) => s.title === sec)?.items || []
+      const porRota = new Map(sinais.map((i) => [i.rota, i]))
 
       if (!doBanco.length) {
-        // seção ausente no banco: usa a definição do código
-        if (estatica.length) out.push({ title: sec, items: estatica })
+        // Seção existe na árvore mas sem itens ativos: NÃO inventa nada.
+        // Só cai no estático quando a seção inteira está ausente do banco.
+        const temNoBanco = (menusDb || []).some((m) => m.secao === sec)
+        if (!temNoBanco && sinais.length) out.push({ title: sec, items: sinais })
         continue
       }
 
-      // completa com as rotas do código que o banco não trouxe
-      const rotasBanco = new Set(doBanco.map((i) => i.rota))
-      const faltantes = estatica.filter((i) => !rotasBanco.has(i.rota))
-      out.push({ title: sec, items: [...doBanco, ...faltantes] })
+      out.push({ title: sec, items: doBanco })
     }
 
     // ------------------------------------------------------------------
@@ -391,7 +419,7 @@ export function SidebarContent({ onItemClick }: { onItemClick?: () => void }) {
         .filter((m) => m.secao === sec && m.ativo)
         .sort((a, b) => (a.ordem || 99) - (b.ordem || 99))
         .map((m) => ({
-          label: ROTULOS_POR_ROTA[m.rota || ''] || m.titulo,
+          label: m.titulo || '(sem nome)',
           rota: m.rota || '',
           icon: ICONES[m.icone] || FolderKanban,
         }))

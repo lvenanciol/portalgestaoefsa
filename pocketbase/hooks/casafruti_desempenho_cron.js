@@ -14,10 +14,13 @@
 // Sankhya, que é quando as notas do dia anterior já estão consolidadas.
 // ============================================================================
 
-// Horário: a cada 30 min. O aquecimento do desempenho em si já é barato com
-// cache; o que precisa de repetição é o custo CFSA, que roda por empresa e
-// precisa de várias rodadas para cobrir as 9 lojas dentro do orçamento de 5 min.
-cronAdd('casafruti_desempenho_aquecer', '*/30 * * * *', () => {
+// Horário: 05:10 UTC = 02:10 em Brasília (GMT-3), antes do movimento
+// comercial e depois da virada do dia no Sankhya.
+//
+// MEDIÇÃO 28/11/2026: este cron NUNCA executou — não aparece em
+// skip_cloud_list_logs(source=crons) em nenhuma janela de 30 min. Mesmo
+// padrão das rotas: agendamento criado depois de um ponto não é registrado.
+cronAdd('casafruti_desempenho_aquecer', '10 5 * * *', () => {
   const edgeUrl = $secrets.get('PGE_EDGE_URL') || ''
   if (!edgeUrl) {
     console.log('[casafruti_des] sem PGE_EDGE_URL — nada a aquecer')
