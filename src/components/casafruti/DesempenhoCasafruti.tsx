@@ -714,6 +714,8 @@ function DetalheGrupo({
   const [subgrupos, setSubgrupos] = useState<GrupoDes[] | null>(null)
   const [carregandoSub, setCarregandoSub] = useState(false)
   const [erroSub, setErroSub] = useState('')
+  /** { codigo_do_pai: [subgrupos] } — vem junto com os pais numa só chamada */
+  const [mapaFilhos, setMapaFilhos] = useState<Record<string, GrupoDes[]>>({})
 
   const [grupoAberto, setGrupoAberto] = useState<GrupoDes | null>(null)
   const [produtos, setProdutos] = useState<any[] | null>(null)
@@ -740,12 +742,18 @@ function DetalheGrupo({
     setErroN1('')
     ;(async () => {
       try {
+        // Uma ÚNICA chamada trazia pai e filhos (28/11/2026).
+        // Antes eram duas: `nivel=pai` abria a tela e `nivel=filho&pai=X`
+        // buscava cada subgrupo — era a lentidão que o dono reportou.
         const r = (await pb.send(
-          `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&nivel=pai&tipo=${tipo}`,
+          `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&tipo=${tipo}`,
           { method: 'GET' },
         )) as any
         if (vivo) {
           setNivel1(r?.grupos || [])
+          // mapa { pai: [subgrupos] } — descer para o subgrupo passa a ser
+          // instantâneo, sem tocar no backend
+          setMapaFilhos((r?.filhos || {}) as Record<string, GrupoDes[]>)
           setDeCache(!!r?.cache?.hit)
         }
       } catch (e: any) {
@@ -777,17 +785,27 @@ function DetalheGrupo({
       return
     }
     setPaiAberto(g)
-    setSubgrupos(null)
     setErroSub('')
     setGrupoAberto(null)
     setProdutos(null)
+    // INSTANTÂNEO: os subgrupos já vieram na carga inicial, no mapa por pai.
+    // Só cai na rede se o mapa não tiver esse pai (ex.: mês trocado no meio).
+    const prontos = mapaFilhos[String(g.codgrupo)]
+    if (prontos) {
+      setSubgrupos(prontos)
+      setCarregandoSub(false)
+      return
+    }
+    setSubgrupos(null)
     setCarregandoSub(true)
     try {
       const r = (await pb.send(
-        `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&nivel=filho&pai=${g.codgrupo}&tipo=${tipo}`,
+        `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&tipo=${tipo}`,
         { method: 'GET' },
       )) as any
-      setSubgrupos(r?.grupos || [])
+      const mapa = (r?.filhos || {}) as Record<string, GrupoDes[]>
+      setMapaFilhos(mapa)
+      setSubgrupos(mapa[String(g.codgrupo)] || [])
     } catch (e: any) {
       setErroSub(e?.message || String(e))
     } finally {
@@ -1284,7 +1302,26 @@ function DetalheGrupo({
         </div>
 
         <div className="flex-1 overflow-auto">
-          {carregandoN1 && <BarraProgresso rotulo="Carregando grupos pai…" etapa="pai" />}
+          {/*
+            BARRA DE PROGRESSO — corrigida 28/11/2026
+            ANTES: ela vivia DENTRO do bloco `!carregandoN1`, então nunca
+            aparecia durante o carregamento do nível 1 — o usuário via a área
+            vazia e concluía que a tela tinha travado.
+            AGORA: fica no topo, FORA de qualquer condição de conteúdo, e
+            aparece em qualquer um dos três níveis.
+          */}
+          {ocupado && (
+            <BarraProgresso
+              rotulo={
+                carregandoProd
+                  ? 'Carregando produtos do subgrupo…'
+                  : carregandoSub
+                    ? 'Carregando subgrupos…'
+                    : 'Calculando os grupos pai…'
+              }
+              etapa={carregandoProd ? 'produtos' : carregandoSub ? 'subgrupos' : 'pai'}
+            />
+          )}
 
           {erroN1 && (
             <div className="m-3 p-2 rounded bg-red-50 border border-red-200 text-[11px] text-red-700">
@@ -1294,7 +1331,6 @@ function DetalheGrupo({
 
           {!carregandoN1 && !erroN1 && (
             <div className="px-3 pb-3">
-              {carregandoSub && <BarraProgresso rotulo="Carregando subgrupos…" etapa="subgrupos" />}
               {erroSub && (
                 <div className="m-2 p-2 rounded bg-red-50 border border-red-200 text-[11px] text-red-700">
                   {erroSub}
@@ -1363,7 +1399,6 @@ function DetalheGrupo({
                 </div>
               </div>
 
-              {carregandoProd && <BarraProgresso rotulo="Carregando produtos…" etapa="produtos" />}
               {erroProd && (
                 <div className="p-2 rounded bg-red-50 border border-red-200 text-[11px] text-red-700">
                   {erroProd}

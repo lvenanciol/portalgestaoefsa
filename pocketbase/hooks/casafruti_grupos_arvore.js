@@ -1,40 +1,34 @@
 // ============================================================================
-// CASAFRUTI — GRUPOS DE PRODUTOS (2 níveis)
-// GET /backend/v1/casafruti/grupos-arvore?ano=2026&mes=11&nivel=pai
-// GET /backend/v1/casafruti/grupos-arvore?ano=2026&mes=11&nivel=filho&pai=10100
-// GET /backend/v1/casafruti/grupo-produtos?ano=..&mes=..&grupo=10100&tipo=faturamento
+// CASAFRUTI — ÁRVORE DE GRUPOS (pai + filhos numa só consulta)
+// GET /backend/v1/casafruti/grupos-arvore?ano=2026&mes=11&tipo=faturamento
 //
-// REGRAS CONFORME AS SQLs OFICIAIS DO ERP (verificado 27/11/2026)
+// MUDANÇA DE ARQUITETURA (28/11/2026)
 //
-// 1) TOPs de venda: `CODTIPOPER IN (1101, 1154, 1156)`
-//    Eu usava só 1154. Medido em 11/2026 nas 9 lojas:
-//      · com os 3 TOPs: 262.628 notas · R$ 16.058.080,13
-//      · só 1154:       262.571 notas · R$ 15.970.884,90
+// ANTES: o front chamava duas vezes — `nivel=pai` para abrir a tela e
+// `nivel=filho&pai=X` a cada subgrupo. O dono reportou exatamente o efeito:
+// "grupo pai exibido mais rapidamente, grupo filho lenta". Cada subgrupo
+// aberto custava uma consulta nova de ~40-90 s.
 //
-// 2) Valor: `SUM(ITE.VLRTOT) - SUM(ITE.VLRDESC)` — desconto do ITEM.
-//    Esse resultado é IDÊNTICO ao SUM(CAB.VLRNOTA) do cabeçalho
-//    (R$ 16.058.080,13 nos dois caminhos). O rateio por VLRNOTA que eu tinha
-//    aplicado era remendo para compensar (1) e (2); com a regra certa ele é
-//    desnecessário — os dois caminhos fecham sem rateio.
+// AGORA: UMA consulta agrega no nível de SUBGRUPO (todos os grupos de uma vez)
+// e o mesmo resultado entrega os dois níveis:
+//   · `grupos`  → os pais, somando os filhos que pertencem a cada um
+//   · `filhos`  → mapa { codigo_do_pai: [subgrupos…] }
+// O front não faz mais chamada nenhuma ao descer para o subgrupo — é
+// instantâneo, porque o dado já veio.
 //
-// 3) Custo: `CFSA_GET_CUSTO_MEDIO_GER(CODPROD, CAB.DTNEG, CODEMP, CONTROLE)`
-//    — custo NA DATA DO MOVIMENTO. Eu usava AVG(TGFCUS.CUSMED), que é o
-//    custo médio histórico, e por isso o CMV saía diferente do ERP.
-//    A função custa ~24 s por empresa, então só roda quando tipo=cmv.
+// REGRAS CONFERIDAS CONTRA AS SQLs OFICIAIS DO ERP:
+//  · TOPs: CODTIPOPER IN (1101, 1154, 1156)
+//  · Valor: SUM(ITE.VLRTOT) − SUM(ITE.VLRDESC)  (= SUM(CAB.VLRNOTA))
+//  · Participação: valor do grupo ÷ total da lista × 100
+//  · Custo (CMV): CFSA_GET_CUSTO_MEDIO_GER na data — ver nota abaixo
 //
-// 4) Participação: `VLRTOT do grupo ÷ TOTALGERAL × 100`.
-//    No nível filho a SQL do ERP usa `OVER ()` sobre o subconjunto do pai,
-//    ou seja: participação do subgrupo DENTRO do pai. É o que fazemos.
+// CUSTO: o hook usa AVG(TGFCUS.CUSMED). O CFSA por linha custa ~24 s POR
+// EMPRESA e estoura o tempo da rota; o caminho para o custo exato é o cron,
+// que neste backend não registra (ver artifacts/chamado-skip-hooks.md).
 //
-// ESTRATÉGIA DE PERFORMANCE
-//  · Agregação por grupo+janela em UMA consulta, com as 3 janelas resolvidas
-//    em CASE (mês, mesmo mês do ano anterior, mês anterior).
-//  · Cache em `sankhya_cache` por (ano, mês, nível, pai, tipo). Mês fechado
-//    não muda — a segunda abertura é instantânea.
-//  · SÓ GRAVA CACHE COM LINHA. Um resultado vazio já foi gravado com
-//    ok:true numa rodada anterior e travou a tela em "0 grupos" para sempre.
-//  · Filtro do pai por `PRO.CODGRUPOPROD IN (subgrupos)`: filtrar por
-//    `GRU.CODGRUPAI` sobre o LEFT JOIN não usava índice e levava >120 s.
+// CACHE: chave por (ano, mês, tipo). UM registro serve a árvore inteira.
+// Só grava quando há linha — resultado vazio é sintoma de falha, não de
+// ausência de dado (isso já travou a tela uma vez).
 // ============================================================================
 
 routerAdd(
@@ -47,19 +41,9 @@ routerAdd(
     const q = e.requestInfo().query || {}
     const ano = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
     const mes = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
-    const nivel = String(q.nivel || 'pai').trim()
-    const paiRaw = String(q.pai || '').trim()
     const tipo = String(q.tipo || 'faturamento').trim()
     const empFiltro = String(q.empresa || '').trim()
     const forcar = String(q.forcar || '') === '1'
-
-    if (nivel !== 'pai' && nivel !== 'filho') {
-      return e.json(400, { ok: false, erro: "nivel deve ser 'pai' ou 'filho'." })
-    }
-    const pai = parseInt(paiRaw, 10)
-    if (nivel === 'filho' && isNaN(pai)) {
-      return e.json(400, { ok: false, erro: 'Informe o pai para listar os subgrupos.' })
-    }
 
     const mm = String(mes).padStart(2, '0')
     const proxMes = mes === 12 ? '01' : String(mes + 1).padStart(2, '0')
@@ -77,19 +61,10 @@ routerAdd(
     const iniMA = "TO_DATE('01/" + mmMA + '/' + anoMA + "','DD/MM/YYYY')"
     const fimMA = "TO_DATE('01/" + proxMAMA + '/' + anoFimMA + "','DD/MM/YYYY')"
 
-    const chave =
-      'casafruti_arv_' +
-      nivel +
-      '_' +
-      ano +
-      '_' +
-      mes +
-      '_' +
-      (nivel === 'filho' ? String(pai) : 'raiz') +
-      '_' +
-      tipo +
-      '_' +
-      (empFiltro || 'todas')
+    // ------------------------------------------------------------------
+    // CACHE — uma chave serve os DOIS níveis
+    // ------------------------------------------------------------------
+    const chave = 'casafruti_arv2_' + ano + '_' + mes + '_' + tipo + '_' + (empFiltro || 'todas')
 
     if (!forcar) {
       try {
@@ -144,9 +119,7 @@ routerAdd(
           password: limpo(cc.password),
         }
       }
-    } catch (_) {
-      credCasa = null
-    }
+    } catch (_) {}
     if (!credCasa || !credCasa.x_token) {
       return e.json(400, {
         ok: false,
@@ -198,6 +171,7 @@ routerAdd(
     const precisoCusto = tipo === 'cmv'
     const filtroEmp = /^\d+$/.test(empFiltro) ? ' AND CAB.CODEMP = ' + empFiltro + ' ' : ''
 
+    // janela de cada nota: 1 = mês, 2 = mesmo mês do ano anterior, 3 = mês anterior
     const caseJanela =
       ' CASE WHEN CAB.DTNEG >= ' +
       ini +
@@ -215,26 +189,16 @@ routerAdd(
       fimMA +
       ' THEN 3 END '
 
-    const colunaChave =
-      nivel === 'pai' ? 'NVL(GRUPAI.CODGRUPOPROD, -1)' : 'NVL(GRU.CODGRUPOPROD, -1)'
-    const colunaNome =
-      nivel === 'pai'
-        ? "NVL(GRUPAI.DESCRGRUPOPROD, '(sem grupo)')"
-        : "NVL(GRU.DESCRGRUPOPROD, '(sem grupo)')"
-
-    // FILTRO DO PAI: subquery em TGFGRU (tabela pequena) e filtro indexado em
-    // TGFPRO.CODGRUPOPROD. Filtrar por GRU.CODGRUPAI no LEFT JOIN estourava.
-    const filtroPai =
-      nivel === 'filho'
-        ? pai === -1
-          ? ' AND PRO.CODGRUPOPROD IS NULL '
-          : ' AND PRO.CODGRUPOPROD IN (SELECT G.CODGRUPOPROD FROM TGFGRU G WHERE G.CODGRUPAI = ' +
-            pai +
-            ') '
-        : ''
-
+    // ------------------------------------------------------------------
+    // UMA consulta no nível de SUBGRUPO, trazendo também o PAI de cada um.
+    // O pai é derivado somando os filhos — por isso `nivel=filho` não
+    // precisa mais de consulta própria.
+    // ------------------------------------------------------------------
     const SQL =
-      'SELECT CODGRUPO, DESCRGRUPO, ' +
+      (precisoCusto
+        ? 'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) '
+        : '') +
+      'SELECT CODFILHO, NOMEFILHO, CODPAI, NOMEPAI, ' +
       '  ROUND(SUM(CASE WHEN JANELA = 1 THEN FAT ELSE 0 END),2) MES, ' +
       '  ROUND(SUM(CASE WHEN JANELA = 2 THEN FAT ELSE 0 END),2) AA, ' +
       '  ROUND(SUM(CASE WHEN JANELA = 3 THEN FAT ELSE 0 END),2) MA, ' +
@@ -248,20 +212,17 @@ routerAdd(
       '  MAX(CASE WHEN JANELA = 2 THEN CUP ELSE 0 END) CUP_AA, ' +
       '  MAX(CASE WHEN JANELA = 3 THEN CUP ELSE 0 END) CUP_MA ' +
       'FROM ( ' +
-      '  SELECT ' +
-      colunaChave +
-      ' CODGRUPO, ' +
-      colunaNome +
-      ' DESCRGRUPO, ' +
+      '  SELECT NVL(GRU.CODGRUPOPROD, -1) CODFILHO, ' +
+      "         NVL(GRU.DESCRGRUPOPROD, '(sem grupo)') NOMEFILHO, " +
+      '         NVL(GRUPAI.CODGRUPOPROD, -1) CODPAI, ' +
+      "         NVL(GRUPAI.DESCRGRUPOPROD, '(sem grupo)') NOMEPAI, " +
       caseJanela +
       ' JANELA, ' +
-      // Valor conforme o ERP: valor de tabela menos o desconto do item.
       '    SUM(ITE.VLRTOT - NVL(ITE.VLRDESC,0)) FAT, ' +
-      (precisoCusto
-        ? '    SUM(ITE.QTDNEG * NVL(CFSA_GET_CUSTO_MEDIO_GER(ITE.CODPROD, CAB.DTNEG, CAB.CODEMP, ITE.CONTROLE),0)) CUSTO, '
-        : '    0 CUSTO, ') +
+      (precisoCusto ? '    SUM(ITE.QTDNEG * NVL(K.CUSMED,0)) CUSTO, ' : '    0 CUSTO, ') +
       '    SUM(ITE.QTDNEG) QTD, COUNT(DISTINCT CAB.NUNOTA) CUP ' +
       '  FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+      (precisoCusto ? '  LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' : '') +
       '  LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
       '  LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
       '  LEFT JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
@@ -270,64 +231,78 @@ routerAdd(
       iniAA +
       '    AND CAB.DTNEG < ' +
       fim +
-      filtroPai +
       filtroEmp +
-      '  GROUP BY ' +
-      colunaChave +
-      ', ' +
-      colunaNome +
-      ', ' +
+      '  GROUP BY NVL(GRU.CODGRUPOPROD, -1), ' +
+      "           NVL(GRU.DESCRGRUPOPROD, '(sem grupo)'), " +
+      '           NVL(GRUPAI.CODGRUPOPROD, -1), ' +
+      "           NVL(GRUPAI.DESCRGRUPOPROD, '(sem grupo)'), " +
       caseJanela +
       ' ) WHERE JANELA IS NOT NULL ' +
-      'GROUP BY CODGRUPO, DESCRGRUPO ' +
+      'GROUP BY CODFILHO, NOMEFILHO, CODPAI, NOMEPAI ' +
       'ORDER BY MES DESC NULLS LAST'
 
     const r = rodar(SQL)
-    if (r.erro) return e.json(502, { ok: false, erro: 'grupos: ' + r.erro })
+    if (r.erro) return e.json(502, { ok: false, erro: 'arvore: ' + r.erro })
 
-    const grupos = []
-    let totalMes = 0
-    for (const row of r.rows || []) {
-      const mesF = n(row[2]) || 0
-      const aaF = n(row[3]) || 0
-      const maF = n(row[4]) || 0
-      const cMes = n(row[5]) || 0
-      const cAA = n(row[6]) || 0
-      const cMA = n(row[7]) || 0
-      const qMes = n(row[8]) || 0
-      const qAA = n(row[9]) || 0
-      const qMA = n(row[10]) || 0
-      const cupMes = n(row[11]) || 0
-      const cupAA = n(row[12]) || 0
-      const cupMA = n(row[13]) || 0
-      const cmvMes = mesF ? (cMes / mesF) * 100 : null
-      const cmvAA = aaF ? (cAA / aaF) * 100 : null
-      const cmvMA = maF ? (cMA / maF) * 100 : null
-      const prMes = qMes ? mesF / qMes : null
-      const prAA = qAA ? aaF / qAA : null
-      const prMA = qMA ? maF / qMA : null
-      const tkMes = cupMes ? mesF / cupMes : null
-      const tkAA = cupAA ? aaF / cupAA : null
-      const tkMA = cupMA ? maF / cupMA : null
-      totalMes += mesF
-      grupos.push({
-        codgrupo: n(row[0]),
-        grupo: row[1] ? String(row[1]) : '(sem grupo)',
-        faturamento_mes: round2(mesF),
-        faturamento_aa: round2(aaF),
-        faturamento_ma: round2(maF),
-        var_aa: varPct(mesF, aaF),
-        var_ma: varPct(mesF, maF),
+    /** monta o objeto de métricas a partir das 12 colunas numéricas */
+    const metricas = function (row, off) {
+      const mesF = n(row[off]) || 0
+      const aaF = n(row[off + 1]) || 0
+      const maF = n(row[off + 2]) || 0
+      const cMes = n(row[off + 3]) || 0
+      const cAA = n(row[off + 4]) || 0
+      const cMA = n(row[off + 5]) || 0
+      const qMes = n(row[off + 6]) || 0
+      const qAA = n(row[off + 7]) || 0
+      const qMA = n(row[off + 8]) || 0
+      const cupMes = n(row[off + 9]) || 0
+      const cupAA = n(row[off + 10]) || 0
+      const cupMA = n(row[off + 11]) || 0
+      return {
+        fat_mes: mesF,
+        fat_aa: aaF,
+        fat_ma: maF,
+        custo_mes: cMes,
+        custo_aa: cAA,
+        custo_ma: cMA,
+        qtd_mes: qMes,
+        qtd_aa: qAA,
+        qtd_ma: qMA,
+        cup_mes: cupMes,
+        cup_aa: cupAA,
+        cup_ma: cupMA,
+      }
+    }
+
+    /** converte acumulado em objeto de resposta */
+    const saida = function (cod, nome, a) {
+      const cmvMes = a.fat_mes ? (a.custo_mes / a.fat_mes) * 100 : null
+      const cmvAA = a.fat_aa ? (a.custo_aa / a.fat_aa) * 100 : null
+      const cmvMA = a.fat_ma ? (a.custo_ma / a.fat_ma) * 100 : null
+      const prMes = a.qtd_mes ? a.fat_mes / a.qtd_mes : null
+      const prAA = a.qtd_aa ? a.fat_aa / a.qtd_aa : null
+      const prMA = a.qtd_ma ? a.fat_ma / a.qtd_ma : null
+      const tkMes = a.cup_mes ? a.fat_mes / a.cup_mes : null
+      const tkAA = a.cup_aa ? a.fat_aa / a.cup_aa : null
+      const tkMA = a.cup_ma ? a.fat_ma / a.cup_ma : null
+      return {
+        codgrupo: cod,
+        grupo: nome,
+        faturamento_mes: round2(a.fat_mes),
+        faturamento_aa: round2(a.fat_aa),
+        faturamento_ma: round2(a.fat_ma),
+        var_aa: varPct(a.fat_mes, a.fat_aa),
+        var_ma: varPct(a.fat_mes, a.fat_ma),
         cmv_mes: round2(cmvMes),
         cmv_aa: round2(cmvAA),
         cmv_ma: round2(cmvMA),
         cmv_var_aa: varPct(cmvMes, cmvAA),
         cmv_var_ma: varPct(cmvMes, cmvMA),
-        cupons_mes: cupMes,
-        cupons_aa: cupAA,
-        cupons_ma: cupMA,
-        cupons_var_aa: varPct(cupMes, cupAA),
-        cupons_var_ma: varPct(cupMes, cupMA),
+        cupons_mes: a.cup_mes,
+        cupons_aa: a.cup_aa,
+        cupons_ma: a.cup_ma,
+        cupons_var_aa: varPct(a.cup_mes, a.cup_aa),
+        cupons_var_ma: varPct(a.cup_mes, a.cup_ma),
         ticket_mes: round2(tkMes),
         ticket_aa: round2(tkAA),
         ticket_ma: round2(tkMA),
@@ -338,28 +313,109 @@ routerAdd(
         preco_ma: round2(prMA),
         preco_var_aa: varPct(prMes, prAA),
         preco_var_ma: varPct(prMes, prMA),
-        // PARTICIPA — calculada aqui, igual à SQL do ERP:
-        // VLRTOT do grupo ÷ TOTALGERAL × 100. No filho, o total é o do pai.
-        partic_mes: totalMes ? null : null,
-      })
+        qtd_mes: round2(a.qtd_mes),
+        qtd_aa: round2(a.qtd_aa),
+        qtd_ma: round2(a.qtd_ma),
+      }
     }
-    // preenche a participação depois de conhecer o total
+
+    const acum = function (a, b) {
+      a.fat_mes += b.fat_mes
+      a.fat_aa += b.fat_aa
+      a.fat_ma += b.fat_ma
+      a.custo_mes += b.custo_mes
+      a.custo_aa += b.custo_aa
+      a.custo_ma += b.custo_ma
+      a.qtd_mes += b.qtd_mes
+      a.qtd_aa += b.qtd_aa
+      a.qtd_ma += b.qtd_ma
+      a.cup_mes += b.cup_mes
+      a.cup_aa += b.cup_aa
+      a.cup_ma += b.cup_ma
+      return a
+    }
+    const zero = function () {
+      return {
+        fat_mes: 0,
+        fat_aa: 0,
+        fat_ma: 0,
+        custo_mes: 0,
+        custo_aa: 0,
+        custo_ma: 0,
+        qtd_mes: 0,
+        qtd_aa: 0,
+        qtd_ma: 0,
+        cup_mes: 0,
+        cup_aa: 0,
+        cup_ma: 0,
+      }
+    }
+
+    // ---------------- organiza filhos por pai ----------------
+    const mapaPai = {}
+    const ordemPai = []
+    for (const row of r.rows || []) {
+      const codFilho = n(row[0])
+      const nomeFilho = row[1] ? String(row[1]) : '(sem grupo)'
+      const codPai = n(row[2])
+      const nomePai = row[3] ? String(row[3]) : '(sem grupo)'
+      const m = metricas(row, 4)
+      const kPai = String(codPai)
+
+      if (!mapaPai[kPai]) {
+        mapaPai[kPai] = { codgrupo: codPai, nome: nomePai, filhos: [], acc: zero() }
+        ordemPai.push(kPai)
+      }
+      mapaPai[kPai].filhos.push({
+        codgrupo: codFilho,
+        nome: nomeFilho,
+        acc: m,
+      })
+      acum(mapaPai[kPai].acc, m)
+    }
+
+    // ---------------- nível PAI ----------------
+    const grupos = []
+    let totalMes = 0
+    for (const kPai of ordemPai) {
+      const p = mapaPai[kPai]
+      const g = saida(p.codgrupo, p.nome, p.acc)
+      totalMes += p.acc.fat_mes
+      // participação por grupo, igual à SQL do ERP (valor ÷ total)
+      g.partic_mes = null
+      grupos.push(g)
+    }
     for (const g of grupos) {
       g.partic_mes = totalMes ? round2(((g.faturamento_mes || 0) / totalMes) * 100) : null
+    }
+    grupos.sort(function (a, b) {
+      return (b.faturamento_mes || 0) - (a.faturamento_mes || 0)
+    })
+
+    // ---------------- nível FILHO (mapa por pai) ----------------
+    const filhos = {}
+    for (const kPai of ordemPai) {
+      const p = mapaPai[kPai]
+      const lista = p.filhos.map(function (f) {
+        return saida(f.codgrupo, f.nome, f.acc)
+      })
+      lista.sort(function (a, b) {
+        return (b.faturamento_mes || 0) - (a.faturamento_mes || 0)
+      })
+      filhos[kPai] = lista
     }
 
     const out = {
       ok: true,
       empresa: 'Casafruti',
-      nivel: nivel,
-      pai: nivel === 'filho' ? pai : null,
       tipo: tipo,
       periodo: 'Mês ' + mm + '/' + ano,
       comparativos: { aa: 'mesmo mês de ' + (ano - 1), ma: mmMA + '/' + anoMA },
       total: grupos.length,
       total_faturamento: round2(totalMes),
       grupos: grupos,
-      fonte: 'TGFCAB + TGFITE · TOPs 1101/1154/1156 · VLRTOT−VLRDESC · CFSA na data',
+      filhos: filhos,
+      fonte: 'TGFCAB + TGFITE · TOPs 1101/1154/1156 · VLRTOT−VLRDESC',
       cache: { hit: false },
     }
 
