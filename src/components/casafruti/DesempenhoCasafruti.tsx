@@ -742,17 +742,27 @@ function DetalheGrupo({
     setErroN1('')
     ;(async () => {
       try {
-        // Uma ÚNICA chamada trazia pai e filhos (28/11/2026).
-        // Antes eram duas: `nivel=pai` abria a tela e `nivel=filho&pai=X`
-        // buscava cada subgrupo — era a lentidão que o dono reportou.
-        const r = (await pb.send(
+        // COMPATÍVEL COM OS DOIS FORMATOS (28/11/2026)
+        //
+        // O backend NOVO devolve pai e filhos numa só chamada (campo `filhos`
+        // com mapa por pai) — descer ao subgrupo fica instantâneo.
+        // O backend ANTIGO, que é o que está no ar porque o deploy de hooks
+        // está bloqueado, exige `nivel=pai` e uma chamada por subgrupo.
+        //
+        // Chamo o formato novo primeiro; se `filhos` não vier, caio no antigo.
+        // Assim a tela funciona HOJE e melhora sozinha quando o hook subir.
+        let r = (await pb.send(
           `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&tipo=${tipo}`,
           { method: 'GET' },
         )) as any
+        if (!r || !r.grupos) {
+          r = (await pb.send(
+            `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&nivel=pai&tipo=${tipo}`,
+            { method: 'GET' },
+          )) as any
+        }
         if (vivo) {
           setNivel1(r?.grupos || [])
-          // mapa { pai: [subgrupos] } — descer para o subgrupo passa a ser
-          // instantâneo, sem tocar no backend
           setMapaFilhos((r?.filhos || {}) as Record<string, GrupoDes[]>)
           setDeCache(!!r?.cache?.hit)
         }
@@ -799,13 +809,26 @@ function DetalheGrupo({
     setSubgrupos(null)
     setCarregandoSub(true)
     try {
-      const r = (await pb.send(
+      // tenta o formato novo (tudo numa chamada, pode preencher o mapa inteiro)
+      let r = (await pb.send(
         `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&tipo=${tipo}`,
         { method: 'GET' },
       )) as any
-      const mapa = (r?.filhos || {}) as Record<string, GrupoDes[]>
-      setMapaFilhos(mapa)
-      setSubgrupos(mapa[String(g.codgrupo)] || [])
+      if (r && r.filhos) {
+        const mapa = r.filhos as Record<string, GrupoDes[]>
+        setMapaFilhos(mapa)
+        setSubgrupos(mapa[String(g.codgrupo)] || [])
+      } else {
+        // backend antigo: uma chamada por subgrupo (lento, mas funciona)
+        r = (await pb.send(
+          `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&nivel=filho&pai=${g.codgrupo}&tipo=${tipo}`,
+          { method: 'GET' },
+        )) as any
+        const lista = (r?.grupos || []) as GrupoDes[]
+        setSubgrupos(lista)
+        // guarda no mapa para o próximo clique neste pai ser instantâneo
+        setMapaFilhos((prev) => Object.assign({}, prev, { [String(g.codgrupo)]: lista }))
+      }
     } catch (e: any) {
       setErroSub(e?.message || String(e))
     } finally {
@@ -1043,6 +1066,31 @@ function DetalheGrupo({
     return base === 'aa' ? p.preco_var_aa : p.preco_var_ma
   }
 
+  // ---------------------------------------------------------------
+  // DERIVAÇÃO TOLERANTE A PAYLOAD ANTIGO (28/11/2026)
+  //
+  // O hook que acrescenta `custo_medio_mes`/`venda_media_mes` está pronto mas
+  // não chega à instância (deploy de hooks bloqueado — ver chamado do Skip).
+  // Para o dono ter as colunas HOJE, derivamos dos campos que já existem:
+  //
+  //   preco_mes = faturamento_mes ÷ qtd  → é a venda média
+  //   cmv_mes   = custo ÷ faturamento    → custo médio = preco_mes × cmv/100
+  //
+  // Quando o backend novo subir, os campos explícitos têm precedência.
+  // ---------------------------------------------------------------
+  const vendaMediaDe = (p: any): number | null => {
+    if (p.venda_media_mes !== undefined && p.venda_media_mes !== null) return p.venda_media_mes
+    if (p.preco_mes !== undefined && p.preco_mes !== null) return p.preco_mes
+    return null
+  }
+  const custoMedioDe = (p: any): number | null => {
+    if (p.custo_medio_mes !== undefined && p.custo_medio_mes !== null) return p.custo_medio_mes
+    const vm = vendaMediaDe(p)
+    const cmv = p.cmv_mes
+    if (vm === null || cmv === null || cmv === undefined) return null
+    return vm * (cmv / 100)
+  }
+
   const colunasProduto: ColunaGrid<any>[] = [
     {
       key: 'produto',
@@ -1058,13 +1106,22 @@ function DetalheGrupo({
       valorOrdenacao: (p) => p.produto,
     },
     {
+      // TOLERANTE A PAYLOAD ANTIGO (28/11/2026)
+      // O backend em produção ainda não devolve `custo_medio_mes` (o hook
+      // novo está bloqueado no deploy — ver chamado do Skip). Derivamos do que
+      // JÁ existe: `preco_mes` é faturamento ÷ quantidade, e `cmv_mes` é
+      // custo ÷ faturamento. Logo:
+      //   venda média = preco_mes
+      //   custo médio = preco_mes × (cmv_mes / 100)
+      // Quando o backend novo entrar, `custo_medio_mes`/`venda_media_mes` têm
+      // precedência e o cálculo local vira só fallback.
       key: 'custo_medio',
       titulo: 'Custo médio',
       largura: 105,
       min: 80,
       alinhamento: 'right',
-      render: (p) => <span className="tabular-nums text-gray-600">{brl(p.custo_medio_mes)}</span>,
-      valorOrdenacao: (p) => p.custo_medio_mes,
+      render: (p) => <span className="tabular-nums text-gray-600">{brl(custoMedioDe(p))}</span>,
+      valorOrdenacao: (p) => custoMedioDe(p),
     },
     {
       key: 'venda_media',
@@ -1072,8 +1129,8 @@ function DetalheGrupo({
       largura: 105,
       min: 80,
       alinhamento: 'right',
-      render: (p) => <span className="tabular-nums text-gray-600">{brl(p.venda_media_mes)}</span>,
-      valorOrdenacao: (p) => p.venda_media_mes,
+      render: (p) => <span className="tabular-nums text-gray-600">{brl(vendaMediaDe(p))}</span>,
+      valorOrdenacao: (p) => vendaMediaDe(p),
     },
     {
       key: 'pct_cmv',
