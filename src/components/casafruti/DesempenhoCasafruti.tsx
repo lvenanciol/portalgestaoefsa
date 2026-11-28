@@ -392,10 +392,6 @@ export function DesempenhoCasafruti({
       </div>
 
       {/* ---- GRADE DE LOJAS: configurável + colunas pedidas no item 6 ---- */}
-      // O plugin `vite-plugin-react-uid` injeta atributos na tag de abertura e
-      // QUEBRA componente genérico: `<GridConfiguravel<LojaDes>` virava
-      // `<GridConfiguravel data-uid="…"<LojaDes>`. Por isso o tipo vem pela
-      // prop `generico`, não pelo argumento explícito.
       {lojas.length > 0 && (
         <GridConfiguravel
           generico={null as unknown as LojaDes}
