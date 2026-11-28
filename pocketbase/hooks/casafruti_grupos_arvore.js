@@ -261,11 +261,32 @@ routerAdd(
     // e o JOIN direto com TGFGRU faz isso, porque o filtro por CODGRUPAI
     // corta a árvore antes de chegar em TGFITE.
     // ------------------------------------------------------------------
+    // ------------------------------------------------------------------
+    // FILTRO DO PAI — REESCRITO 28/11/2026 (a versão anterior dava 502)
+    //
+    // MEDIDO na produção, cupons do pai HORTIFRUTI (10000), nov/2026:
+    //   `AND GRU.CODGRUPAI = 10000` sobre o JOIN → **502 em 45 s** (estourou)
+    //   `AND PRO.CODPROD IN (SELECT ... do pai)` → **200 em 26 s**
+    //
+    // Filtrar pela coluna de hierarquia dentro do JOIN com TGFITE obriga o
+    // Oracle a montar o conjunto inteiro antes de cortar. Com a subquery de
+    // produtos, o corte acontece em TGFPRO — tabela pequena — e o fato só é
+    // lido para os produtos que interessam.
+    //
+    // É a mesma inversão que já tinha sido usada em 27/11; a troca para
+    // `GRU.CODGRUPAI` de hoje serviu para o caso sem cupom mas NÃO se sustenta
+    // quando a métrica exige COUNT(DISTINCT NUNOTA). Fica a forma com subquery,
+    // que é a única que devolve 200 nos dois casos.
+    // ------------------------------------------------------------------
     const filtroPai =
       nivel === 'filho'
         ? pai === -1
           ? ' AND PRO.CODGRUPOPROD IS NULL '
-          : ' AND GRU.CODGRUPAI = ' + String(pai) + ' '
+          : ' AND PRO.CODPROD IN ( SELECT P2.CODPROD FROM TGFPRO P2 ' +
+            'JOIN TGFGRU G2 ON G2.CODGRUPOPROD = P2.CODGRUPOPROD ' +
+            'WHERE G2.CODGRUPAI = ' +
+            String(pai) +
+            ' ) '
         : ''
 
     /**
