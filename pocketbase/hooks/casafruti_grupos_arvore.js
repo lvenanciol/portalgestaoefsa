@@ -277,34 +277,29 @@ routerAdd(
       const mapaC = {}
       try {
         /**
-         * CUSTO MAIS RECENTE ATÉ A DATA — em SQLite.
+         * CUSTO MAIS RECENTE ATÉ A DATA — via findRecordsByFilter.
          *
-         * A versão anterior usava subquery correlacionada com MAX(data_ref).
-         * MEDIDO: devolvia 0 linhas para uma empresa com 71.850 registros —
-         * o SQLite do PocketBase não resolveu bem o correlacionado com o
-         * índice composto. Sem `catch` barulhento, o mapa ficava vazio e o
-         * resultado saía com "1556 produtos sem custo".
+         * HISTÓRICO DO BUG (29/11/2026)
+         *  · `$app.db().newQuery(...).bind({e: numero})` → GoError "Invalid
+         *    variable type: must be a pointer". O bind do PocketBase não
+         *    aceita número JS.
+         *  · Trocar por string + CAST ainda manteve o erro.
+         *  · `findRecordsByFilter` NÃO usa bind — o filtro é expressão do
+         *    PocketBase e funciona com string direta. É o caminho que já
+         *    funciona nas outras rotas deste projeto.
          *
-         * Agora: filtra por empresa e data e ORDENA por data decrescente.
-         * O primeiro registro de cada produto é o mais recente — o mesmo
-         * critério de `KEEP (DENSE_RANK LAST ORDER BY DTATUAL)`.
+         * Ordena por data decrescente: o primeiro registro de cada produto é
+         * o mais recente até a data — mesmo critério do
+         * `KEEP (DENSE_RANK LAST ORDER BY DTATUAL)` da função CFSA.
          */
-        const rowsC = $app
-          .db()
-          .newQuery(
-            'SELECT codprod, cussemicm FROM casafruti_custo ' +
-              'WHERE codemp = CAST({:e} AS INTEGER) AND data_ref <= {:d} ' +
-              'ORDER BY codprod, data_ref DESC',
-          )
-          /**
-           * BIND: O PocketBase recusa número como valor de parâmetro —
-           * "Invalid variable type: must be a pointer" (log de produção,
-           * 29/11/2026). `empCmv` vinha de parseInt e derrubava a consulta
-           * inteira, deixando o mapa vazio e o CMV em zero.
-           * Passamos strings e convertemos no próprio SQL com CAST.
-           */
-          .bind({ e: String(empCmv), d: String(dataRefC) })
-          .all()
+        const filtroC = 'codemp = ' + empCmv + " && data_ref <= '" + dataRefC + "'"
+        const rowsC = $app.findRecordsByFilter(
+          'casafruti_custo',
+          filtroC,
+          'codprod, -data_ref',
+          200000,
+          0,
+        )
         for (const r of rowsC) {
           const k = String(r.getInt('codprod'))
           if (mapaC[k] === undefined) mapaC[k] = Number(r.getFloat('cussemicm')) || 0
