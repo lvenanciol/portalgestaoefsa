@@ -229,27 +229,84 @@ routerAdd(
         'GROUP BY ITE.CODPROD, ' +
         caseC
 
-      const rQtd = rodar2(sqlQtd)
-      if (rQtd.erro) return e.json(502, { ok: false, erro: 'qtd: ' + rQtd.erro })
+      /**
+       * O DbExplorer corta em 5.000 linhas, e a consulta de QTD por PRODUTO
+       * passa disso (a empresa 4 tem 3.874 produtos, mas × 3 janelas = até
+       * 11.622). Por isso vem em BLOCOS por CODPROD, com `ROWNUM` e o
+       * deslocamento pelo último produto lido — assim nenhum produto fica
+       * pela metade.
+       */
+      const blocosQtd = []
+      let ultProd = -1
+      let tentativas = 0
+      while (tentativas < 6) {
+        tentativas++
+        const sqlB =
+          'SELECT CODPROD, J, QTD FROM ( ' +
+          '  SELECT ITE.CODPROD, ' +
+          caseC +
+          ' J, ROUND(SUM(ITE.QTDNEG),4) QTD ' +
+          '  FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+          "  WHERE CAB.TIPMOV='V' AND CAB.CODTIPOPER IN (1101,1154,1156) " +
+          '  AND CAB.CODEMP=' +
+          empCmv +
+          ' AND CAB.DTNEG>=' +
+          iniAAc +
+          ' AND CAB.DTNEG<' +
+          fimC +
+          (ultProd >= 0 ? ' AND ITE.CODPROD > ' + ultProd + ' ' : ' ') +
+          '  GROUP BY ITE.CODPROD, ' +
+          caseC +
+          '  ORDER BY ITE.CODPROD ) WHERE ROWNUM <= 4500'
+
+        const rb2 = rodar2(sqlB)
+        if (rb2.erro) {
+          if (!blocosQtd.length) return e.json(502, { ok: false, erro: 'qtd: ' + rb2.erro })
+          break
+        }
+        const got = rb2.rows || []
+        if (!got.length) break
+        for (const g of got) blocosQtd.push(g)
+        ultProd = Number(got[got.length - 1][0])
+        if (got.length < 4500) break
+      }
+      const rQtd = { rows: blocosQtd }
 
       // ---- mapa de custo por produto (da tabela local, na data de referência)
       const dataRefC = String(anoCmv) + '-' + String(mesCmv).padStart(2, '0') + '-' + '01'
       const mapaC = {}
       try {
+        /**
+         * CUSTO MAIS RECENTE ATÉ A DATA — em SQLite.
+         *
+         * A versão anterior usava subquery correlacionada com MAX(data_ref).
+         * MEDIDO: devolvia 0 linhas para uma empresa com 71.850 registros —
+         * o SQLite do PocketBase não resolveu bem o correlacionado com o
+         * índice composto. Sem `catch` barulhento, o mapa ficava vazio e o
+         * resultado saía com "1556 produtos sem custo".
+         *
+         * Agora: filtra por empresa e data e ORDENA por data decrescente.
+         * O primeiro registro de cada produto é o mais recente — o mesmo
+         * critério de `KEEP (DENSE_RANK LAST ORDER BY DTATUAL)`.
+         */
         const rowsC = $app
           .db()
           .newQuery(
-            'SELECT codprod, cussemicm FROM casafruti_custo c1 ' +
-              'WHERE c1.codemp = {:e} AND data_ref <= {:d} AND data_ref = ( ' +
-              '  SELECT MAX(data_ref) FROM casafruti_custo c2 ' +
-              '  WHERE c2.codprod = c1.codprod AND c2.codemp = c1.codemp AND c2.data_ref <= {:d} )',
+            'SELECT codprod, cussemicm FROM casafruti_custo ' +
+              'WHERE codemp = {:e} AND data_ref <= {:d} ' +
+              'ORDER BY codprod, data_ref DESC',
           )
           .bind({ e: empCmv, d: dataRefC })
           .all()
         for (const r of rowsC) {
-          mapaC[String(r.getInt('codprod'))] = Number(r.getFloat('cussemicm')) || 0
+          const k = String(r.getInt('codprod'))
+          if (mapaC[k] === undefined) mapaC[k] = Number(r.getFloat('cussemicm')) || 0
         }
-      } catch (_) {}
+      } catch (eC) {
+        try {
+          console.log('[cmv] mapa custo falhou: ' + String(eC).slice(0, 140))
+        } catch (_) {}
+      }
 
       // ---- mapa produto -> grupo pai e filho (do ERP, tabela pequena)
       const rGrp = rodar2(
