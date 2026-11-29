@@ -108,6 +108,248 @@ routerAdd(
     // produto x janela por empresa. O DbExplorer corta em 5.000 linhas e a
     // rota estouraria. Somado por grupo, o resultado tem ~100 linhas.
     // ======================================================================
+    // ======================================================================
+    // MÉTRICAS POR GRUPO — 29/11/2026
+    //
+    // `?metricas=carga&empresa=4&ano=2026&mes=11`
+    //
+    // Preenche `casafruti_grupo_metricas` para os cards Faturamento, Cupons,
+    // Ticket Médio e Preço Médio.
+    //
+    // AS TRÊS JANELAS VÃO EM CONSULTAS SEPARADAS, nunca num `CASE`:
+    //   uma janela por grupo                 →  3,2 s (usa índice de DTNEG)
+    //   três janelas na mesma query com CASE → 27,7 s (varredura)
+    //   UNION ALL dos três ramos             → 45,0 s (502)
+    //
+    // Grava os dois níveis de uma vez (pai e filho), porque a consulta de
+    // grupo já traz os dois no mesmo resultado.
+    // ======================================================================
+    if (String(q.metricas || '') === 'carga') {
+      const empM = parseInt(String(q.empresa || ''), 10)
+      const anoM = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
+      const mesM = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
+      if (!/^\d+$/.test(String(empM))) {
+        return e.json(400, { ok: false, erro: 'Informe empresa=<codemp>.' })
+      }
+
+      const mM = String(mesM).padStart(2, '0')
+      const pmM = mesM === 12 ? '01' : String(mesM + 1).padStart(2, '0')
+      const afM = mesM === 12 ? anoM + 1 : anoM
+      const iniM1 = "TO_DATE('01/" + mM + '/' + anoM + "','DD/MM/YYYY')"
+      const fimM1 = "TO_DATE('01/" + pmM + '/' + afM + "','DD/MM/YYYY')"
+      const iniM2 = "TO_DATE('01/" + mM + '/' + (anoM - 1) + "','DD/MM/YYYY')"
+      const fimM2 = "TO_DATE('01/" + pmM + '/' + (anoM - 1) + "','DD/MM/YYYY')"
+      const anoMAm = mesM === 1 ? anoM - 1 : anoM
+      const mesMAm = mesM === 1 ? 12 : mesM - 1
+      const mmMAm = String(mesMAm).padStart(2, '0')
+      const pmMAm = mesMAm === 12 ? '01' : String(mesMAm + 1).padStart(2, '0')
+      const afMAm = mesMAm === 12 ? anoMAm + 1 : anoMAm
+      const iniM3 = "TO_DATE('01/" + mmMAm + '/' + anoMAm + "','DD/MM/YYYY')"
+      const fimM3 = "TO_DATE('01/" + pmMAm + '/' + afMAm + "','DD/MM/YYYY')"
+
+      let colM = null
+      try {
+        colM = $app.findCollectionByNameOrId('casafruti_grupo_metricas')
+      } catch (_) {}
+      if (!colM) {
+        return e.json(500, { ok: false, erro: 'Coleção casafruti_grupo_metricas não existe.' })
+      }
+
+      const contaProxy = $secrets.get('PGE_EDGE_URL') || ''
+      const contaSec = $secrets.get('PGE_PROXY_SECRET') || ''
+      if (!contaProxy || !contaSec) {
+        return e.json(502, { ok: false, erro: 'Proxy não configurado.' })
+      }
+      let credM = null
+      try {
+        const cfgM = $app.findFirstRecordByFilter(
+          'integracoes_config',
+          "integracao = 'sankhya_casafruti'",
+        )
+        if (cfgM) {
+          let ccM = {}
+          try {
+            const sM = cfgM.getString('config')
+            if (sM) ccM = JSON.parse(sM)
+          } catch (_) {}
+          const limpoM = function (v) {
+            const s = String(v || '').trim()
+            return s && s.indexOf('•') === -1 ? s : ''
+          }
+          credM = {
+            base_url: limpoM(ccM.base_url) || 'https://api.sankhya.com.br',
+            x_token: limpoM(ccM.x_token) || limpoM(ccM.token),
+            user: String(ccM.user || '').trim(),
+            password: limpoM(ccM.password),
+          }
+        }
+      } catch (_) {}
+      if (!credM || !credM.x_token) {
+        return e.json(400, { ok: false, erro: 'X-Token ausente.' })
+      }
+
+      const rodarM = function (sql) {
+        try {
+          const res = $http.send({
+            url: contaProxy,
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': contaSec },
+            body: JSON.stringify({
+              op: 'dbExplorer',
+              empresa: 'casafruti',
+              credenciais: credM,
+              payload: {
+                requestBody: {
+                  serviceName: 'DbExplorerSP.executeQuery',
+                  requestBody: { sql: sql },
+                },
+              },
+            }),
+            timeout: 170,
+          })
+          if (res.statusCode !== 200) return { erro: 'HTTP ' + res.statusCode }
+          const dd = res.json || {}
+          const rb = (dd.data && dd.data.responseBody) || {}
+          if (rb.rows === undefined) return { erro: 'sem rows' }
+          return { rows: rb.rows || [] }
+        } catch (errM) {
+          return { erro: String(errM).slice(0, 120) }
+        }
+      }
+
+      // uma consulta por janela — cada uma com WHERE de data simples
+      const sqlJanelaM = function (iniJ, fimJ) {
+        return (
+          'SELECT NVL(PAI.CODGRUPOPROD,-1) GP, ' +
+          "NVL(PAI.DESCRGRUPOPROD,'(sem grupo)') NP, " +
+          'NVL(GRU.CODGRUPOPROD,-1) GF, ' +
+          "NVL(GRU.DESCRGRUPOPROD,'(sem grupo)') NF, " +
+          'ROUND(SUM(ITE.VLRTOT * (CAB.VLRNOTA / DECODE(NT.SOMA_ITENS,0,1,NT.SOMA_ITENS))),2) FAT, ' +
+          'ROUND(SUM(ITE.QTDNEG),3) QTD, COUNT(DISTINCT CAB.NUNOTA) CUP ' +
+          'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+          'JOIN ( SELECT I.NUNOTA, SUM(I.VLRTOT) SOMA_ITENS FROM TGFITE I ' +
+          '       WHERE I.NUNOTA IN ( SELECT C.NUNOTA FROM TGFCAB C ' +
+          "         WHERE C.TIPMOV='V' AND C.CODTIPOPER=1154 AND C.CODEMP=" +
+          empM +
+          ' ' +
+          '         AND C.DTNEG>=' +
+          iniJ +
+          ' AND C.DTNEG<' +
+          fimJ +
+          ' ) ' +
+          '       GROUP BY I.NUNOTA ) NT ON NT.NUNOTA = CAB.NUNOTA ' +
+          'JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
+          'JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
+          'LEFT JOIN TGFGRU PAI ON PAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
+          "WHERE CAB.TIPMOV='V' AND CAB.CODTIPOPER=1154 AND CAB.CODEMP=" +
+          empM +
+          ' ' +
+          'AND CAB.DTNEG>=' +
+          iniJ +
+          ' AND CAB.DTNEG<' +
+          fimJ +
+          ' ' +
+          'GROUP BY NVL(PAI.CODGRUPOPROD,-1), NVL(PAI.DESCRGRUPOPROD,' +
+          "'(sem grupo)'), NVL(GRU.CODGRUPOPROD,-1), NVL(GRU.DESCRGRUPOPROD,'(sem grupo)')"
+        )
+      }
+
+      const jan = [
+        { n: 1, ini: iniM1, fim: fimM1 },
+        { n: 2, ini: iniM2, fim: fimM2 },
+        { n: 3, ini: iniM3, fim: fimM3 },
+      ]
+
+      // acumula: pai -> {fat,qtd,cup} por janela; filho idem
+      const accM = {}
+      const detalhe = []
+      for (let i = 0; i < jan.length; i++) {
+        const j = jan[i]
+        const r = rodarM(sqlJanelaM(j.ini, j.fim))
+        if (r.erro) {
+          detalhe.push({ janela: j.n, erro: r.erro })
+          continue
+        }
+        detalhe.push({ janela: j.n, linhas: (r.rows || []).length })
+        for (const row of r.rows || []) {
+          const gp = Number(row[0])
+          const np = String(row[1] || '')
+          const gf = Number(row[2])
+          const nf = String(row[3] || '')
+          const fat = Number(row[4]) || 0
+          const qtd = Number(row[5]) || 0
+          const cup = Number(row[6]) || 0
+
+          const kp = 'pai_' + gp
+          if (!accM[kp])
+            accM[kp] = { nivel: 'pai', cod: gp, nome: np, f: [0, 0, 0], q: [0, 0, 0], c: [0, 0, 0] }
+          accM[kp].f[i] += fat
+          accM[kp].q[i] += qtd
+          accM[kp].c[i] += cup
+
+          const kf = 'filho_' + gf
+          if (!accM[kf])
+            accM[kf] = {
+              nivel: 'filho',
+              cod: gf,
+              nome: nf,
+              f: [0, 0, 0],
+              q: [0, 0, 0],
+              c: [0, 0, 0],
+            }
+          accM[kf].f[i] += fat
+          accM[kf].q[i] += qtd
+          accM[kf].c[i] += cup
+        }
+      }
+
+      const periodoM = String(anoM) + String(mesM).padStart(2, '0')
+      let gravadosM = 0
+      for (const k in accM) {
+        const a = accM[k]
+        try {
+          const filtroM =
+            "periodo = '" +
+            periodoM +
+            "' && codemp = " +
+            empM +
+            " && nivel = '" +
+            a.nivel +
+            "' && codgrupo = " +
+            a.cod
+          let recM = null
+          try {
+            recM = $app.findFirstRecordByFilter('casafruti_grupo_metricas', filtroM)
+          } catch (_) {}
+          const alvoM = recM || new Record(colM)
+          alvoM.set('periodo', periodoM)
+          alvoM.set('codemp', empM)
+          alvoM.set('nivel', a.nivel)
+          alvoM.set('codgrupo', a.cod)
+          alvoM.set('grupo', a.nome || '(sem grupo)')
+          alvoM.set('fat_mes', Math.round(a.f[0] * 100) / 100)
+          alvoM.set('fat_aa', Math.round(a.f[1] * 100) / 100)
+          alvoM.set('fat_ma', Math.round(a.f[2] * 100) / 100)
+          alvoM.set('qtd_mes', Math.round(a.q[0] * 1000) / 1000)
+          alvoM.set('qtd_aa', Math.round(a.q[1] * 1000) / 1000)
+          alvoM.set('qtd_ma', Math.round(a.q[2] * 1000) / 1000)
+          alvoM.set('cup_mes', a.c[0])
+          alvoM.set('cup_aa', a.c[1])
+          alvoM.set('cup_ma', a.c[2])
+          $app.save(alvoM)
+          gravadosM++
+        } catch (_) {}
+      }
+
+      return e.json(200, {
+        ok: true,
+        empresa: empM,
+        periodo: periodoM,
+        grupos_gravados: gravadosM,
+        janelas: detalhe,
+      })
+    }
+
     if (String(q.cmv || '') === 'carga') {
       const empCmv = parseInt(String(q.empresa || ''), 10)
       const anoCmv = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
@@ -874,6 +1116,119 @@ routerAdd(
 
     const precisoCusto = tipo === 'cmv'
     const filtroEmp = /^\d+$/.test(empFiltro) ? ' AND CAB.CODEMP = ' + empFiltro + ' ' : ''
+
+    /**
+     * CAMINHO RÁPIDO DAS MÉTRICAS — lê `casafruti_grupo_metricas` (29/11/2026)
+     * ======================================================================
+     * Faturamento, Cupons, Ticket e Preço. A carga calcula as 3 janelas em
+     * consultas SEPARADAS (3,2 s cada) e grava somado por grupo; aqui só se lê.
+     *
+     * Antes: uma consulta com `CASE` de 3 janelas = 27,7 s por empresa, e a
+     * tela multiplicava por 10 empresas.
+     */
+    if (!precisoCusto && String(q.forcar || '') !== '1') {
+      try {
+        const periodoM2 = String(ano) + String(mes).padStart(2, '0')
+        let filtroM2 = "periodo = '" + periodoM2 + "' && nivel = '" + nivel + "'"
+        if (/^\d+$/.test(empFiltro)) filtroM2 += ' && codemp = ' + empFiltro
+        const lidosM = $app.findRecordsByFilter(
+          'casafruti_grupo_metricas',
+          filtroM2,
+          'codgrupo',
+          2000,
+          0,
+        )
+        if (lidosM && lidosM.length) {
+          const accM2 = {}
+          for (const r of lidosM) {
+            const cod = r.getInt('codgrupo')
+            if (!accM2[cod]) {
+              accM2[cod] = {
+                codgrupo: cod,
+                grupo: String(r.getString('grupo') || '(sem grupo)'),
+                f: [0, 0, 0],
+                qd: [0, 0, 0],
+                cu: [0, 0, 0],
+              }
+            }
+            accM2[cod].f[0] += Number(r.getFloat('fat_mes')) || 0
+            accM2[cod].f[1] += Number(r.getFloat('fat_aa')) || 0
+            accM2[cod].f[2] += Number(r.getFloat('fat_ma')) || 0
+            accM2[cod].qd[0] += Number(r.getFloat('qtd_mes')) || 0
+            accM2[cod].qd[1] += Number(r.getFloat('qtd_aa')) || 0
+            accM2[cod].qd[2] += Number(r.getFloat('qtd_ma')) || 0
+            accM2[cod].cu[0] += Number(r.getInt('cup_mes')) || 0
+            accM2[cod].cu[1] += Number(r.getInt('cup_aa')) || 0
+            accM2[cod].cu[2] += Number(r.getInt('cup_ma')) || 0
+          }
+          const listaM2 = Object.keys(accM2).map((k2) => accM2[k2])
+          listaM2.sort((a2, b2) => (b2.f[0] || 0) - (a2.f[0] || 0))
+          const somaFat = listaM2.reduce((s, x) => s + x.f[0], 0)
+          const gruposM2 = []
+          for (const a2 of listaM2) {
+            const mesF2 = a2.f[0]
+            const aaF2 = a2.f[1]
+            const maF2 = a2.f[2]
+            const tkMes2 = a2.cu[0] ? mesF2 / a2.cu[0] : null
+            const tkAA2 = a2.cu[1] ? aaF2 / a2.cu[1] : null
+            const tkMA2 = a2.cu[2] ? maF2 / a2.cu[2] : null
+            const prMes2 = a2.qd[0] ? mesF2 / a2.qd[0] : null
+            const prAA2 = a2.qd[1] ? aaF2 / a2.qd[1] : null
+            const prMA2 = a2.qd[2] ? maF2 / a2.qd[2] : null
+            gruposM2.push({
+              codgrupo: a2.codgrupo,
+              grupo: a2.grupo,
+              partic_mes: somaFat ? Math.round((mesF2 / somaFat) * 10000) / 100 : null,
+              faturamento_mes: round2(mesF2),
+              faturamento_aa: round2(aaF2),
+              faturamento_ma: round2(maF2),
+              var_aa: varPct(mesF2, aaF2),
+              var_ma: varPct(mesF2, maF2),
+              cmv_mes: null,
+              cmv_aa: null,
+              cmv_ma: null,
+              cmv_var_aa: null,
+              cmv_var_ma: null,
+              cupons_mes: a2.cu[0],
+              cupons_aa: a2.cu[1],
+              cupons_ma: a2.cu[2],
+              cupons_var_aa: varPct(a2.cu[0], a2.cu[1]),
+              cupons_var_ma: varPct(a2.cu[0], a2.cu[2]),
+              ticket_mes: round2(tkMes2),
+              ticket_aa: round2(tkAA2),
+              ticket_ma: round2(tkMA2),
+              ticket_var_aa: varPct(tkMes2, tkAA2),
+              ticket_var_ma: varPct(tkMes2, tkMA2),
+              preco_mes: round2(prMes2),
+              preco_aa: round2(prAA2),
+              preco_ma: round2(prMA2),
+              preco_var_aa: varPct(prMes2, prAA2),
+              preco_var_ma: varPct(prMes2, prMA2),
+              qtd_mes: round2(a2.qd[0]),
+              qtd_aa: round2(a2.qd[1]),
+              qtd_ma: round2(a2.qd[2]),
+            })
+          }
+          return e.json(200, {
+            ok: true,
+            empresa: 'Casafruti',
+            nivel: nivel,
+            pai: nivel === 'filho' ? pai : null,
+            tipo: tipo,
+            periodo: 'Mês ' + mm + '/' + ano,
+            comparativos: { aa: 'mesmo mês de ' + (ano - 1), ma: mmMA + '/' + anoMA },
+            total: gruposM2.length,
+            grupos: gruposM2,
+            metricas_local: true,
+            cache: { hit: false, fonte: 'casafruti_grupo_metricas' },
+          })
+        }
+      } catch (eM2) {
+        try {
+          console.log('[metricas] leitura local falhou: ' + String(eM2).slice(0, 140))
+        } catch (_) {}
+      }
+    }
 
     /**
      * CAMINHO RÁPIDO DO CMV — lê `casafruti_cmv_grupo` (29/11/2026)
