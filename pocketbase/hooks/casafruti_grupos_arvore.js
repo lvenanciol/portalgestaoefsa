@@ -293,10 +293,17 @@ routerAdd(
           .db()
           .newQuery(
             'SELECT codprod, cussemicm FROM casafruti_custo ' +
-              'WHERE codemp = {:e} AND data_ref <= {:d} ' +
+              'WHERE codemp = CAST({:e} AS INTEGER) AND data_ref <= {:d} ' +
               'ORDER BY codprod, data_ref DESC',
           )
-          .bind({ e: empCmv, d: dataRefC })
+          /**
+           * BIND: O PocketBase recusa número como valor de parâmetro —
+           * "Invalid variable type: must be a pointer" (log de produção,
+           * 29/11/2026). `empCmv` vinha de parseInt e derrubava a consulta
+           * inteira, deixando o mapa vazio e o CMV em zero.
+           * Passamos strings e convertemos no próprio SQL com CAST.
+           */
+          .bind({ e: String(empCmv), d: String(dataRefC) })
           .all()
         for (const r of rowsC) {
           const k = String(r.getInt('codprod'))
