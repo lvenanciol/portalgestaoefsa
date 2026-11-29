@@ -1782,18 +1782,34 @@ function DetalheGrupo({
      * Sem ela, o R$ CMV aparecia sem o faturamento ao lado e o % CMV não
      * tinha como ser conferido na linha.
      */
+    // só nos 4 cards que NÃO são faturamento: ali a coluna `mes` já mostra o
+    // faturamento e esta repetiria o valor
+    ...(tipo === 'faturamento'
+      ? []
+      : [
+          {
+            key: 'fat_mes_col',
+            titulo: 'R$ Mês',
+            largura: 122,
+            min: 85,
+            alinhamento: 'right' as const,
+            render: (p: any) => (
+              <span className="tabular-nums font-semibold text-gray-900">
+                {brl(p.faturamento_mes)}
+              </span>
+            ),
+            valorOrdenacao: (p: any) => p.faturamento_mes || 0,
+          },
+        ]),
     {
-      key: 'fat_mes_col',
-      titulo: 'R$ Mês',
-      largura: 122,
-      min: 85,
-      alinhamento: 'right',
-      render: (p) => (
-        <span className="tabular-nums font-semibold text-gray-900">{brl(p.faturamento_mes)}</span>
-      ),
-      valorOrdenacao: (p) => p.faturamento_mes || 0,
-    },
-    {
+      /**
+       * Na visão de FATURAMENTO esta coluna já é o "R$ Mês" — e a coluna
+       * `fat_mes_col` criada acima repetiria o mesmo número.
+       *
+       * Solução: ela some quando o tipo é faturamento (a `fat_mes_col` cobre),
+       * e permanece nos outros 4 cards, onde `campoProd` devolve a métrica
+       * própria (CMV %, cupons, ticket, preço) e NÃO o faturamento.
+       */
       key: 'mes',
       titulo: meta.cMes,
       largura: 125,
