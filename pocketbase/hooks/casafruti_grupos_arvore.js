@@ -160,6 +160,16 @@ routerAdd(
             }
           }
         }
+      } catch (errCache) {
+        // O `catch` mudo escondia a causa. Loga para o diagnóstico.
+        try {
+          console.log('[arv-cache] ERRO chave=' + chave + ' :: ' + String(errCache).slice(0, 180))
+        } catch (_) {}
+      }
+      try {
+        console.log(
+          '[arv-cache] miss chave=' + chave + ' len=' + String(chave).length + ' forcar=' + forcar,
+        )
       } catch (_) {}
     }
 
