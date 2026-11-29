@@ -147,6 +147,302 @@ routerAdd(
     // 9x mais no Oracle (medido em 29/11: 3,2 s contra 27,7 s). Aqui são três
     // consultas curtas em vez de uma varredura.
     // ======================================================================
+    // ======================================================================
+    // FLUXO DE CAIXA — 29/11/2026 (item 13)
+    //
+    // `?fluxo=card`  → totais do card
+    // `?fluxo=dia`   → movimento por dia (VENC_DATE)
+    //
+    // REPRODUZ O SQL DO ERP SANKHYA CASAFRUTI enviado pelo dono.
+    // As sete colunas de saída do ERP são preservadas com o mesmo nome, para
+    // quem conferir lado a lado achar linha por linha:
+    //
+    //   RECEITA_GERAL_*  → RECDESP = 1  (receber)
+    //   MERC_*           → RECDESP = -1 e CODNAT de mercadoria
+    //   EFVCASA_*        → MERC com CODPARC da rede (358, 359, 3239)
+    //   DESP_*           → RECDESP = -1 sem as naturezas de mercadoria
+    //   GERAL_*          → MERC + DESP
+    //   *_PD             → TOT − (PG + AJUSTES) = "a pagar/receber"
+    //
+    // NATUREZAS DE MERCADORIA (literal do SQL do ERP):
+    //   1020401, 1020402, 1051604, 2010101, 3010101, 3010104
+    //
+    // FILTROS DO ERP, aplicados integralmente:
+    //   RECDESP IN (-1,1) · VLRDESDOB > 0 · PROVISAO != 'S'
+    //
+    // DATA: o ERP usa TRUNC(F.DTVENC) — vencimento, como no Despesas.
+    // ======================================================================
+    if (String(q.fluxo || '')) {
+      const modoF = String(q.fluxo).trim()
+      const anoF = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
+      const mesF = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
+      const empF = String(q.empresa || '').trim()
+
+      const edgeF = $secrets.get('PGE_EDGE_URL') || ''
+      const secF = $secrets.get('PGE_PROXY_SECRET') || ''
+      if (!edgeF || !secF) return e.json(502, { ok: false, erro: 'Proxy não configurado.' })
+
+      let credF = null
+      try {
+        const cfgF = $app.findFirstRecordByFilter(
+          'integracoes_config',
+          "integracao = 'sankhya_casafruti'",
+        )
+        if (cfgF) {
+          let ccF = {}
+          try {
+            const sF = cfgF.getString('config')
+            if (sF) ccF = JSON.parse(sF)
+          } catch (_) {}
+          const limpoF = function (v) {
+            const s = String(v || '').trim()
+            return s && s.indexOf('•') === -1 ? s : ''
+          }
+          credF = {
+            base_url: limpoF(ccF.base_url) || 'https://api.sankhya.com.br',
+            x_token: limpoF(ccF.x_token) || limpoF(ccF.token),
+            user: String(ccF.user || '').trim(),
+            password: limpoF(ccF.password),
+          }
+        }
+      } catch (_) {}
+      if (!credF || !credF.x_token) return e.json(400, { ok: false, erro: 'X-Token ausente.' })
+
+      const rodarF = function (sql) {
+        try {
+          const res = $http.send({
+            url: edgeF,
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': secF },
+            body: JSON.stringify({
+              op: 'dbExplorer',
+              empresa: 'casafruti',
+              credenciais: credF,
+              payload: {
+                requestBody: {
+                  serviceName: 'DbExplorerSP.executeQuery',
+                  requestBody: { sql: sql },
+                },
+              },
+            }),
+            timeout: 170,
+          })
+          if (res.statusCode !== 200) return { erro: 'HTTP ' + res.statusCode }
+          const dd = res.json || {}
+          const rb = (dd.data && dd.data.responseBody) || {}
+          if (rb.rows === undefined) return { erro: 'sem rows' }
+          return { rows: rb.rows || [] }
+        } catch (errF) {
+          return { erro: String(errF).slice(0, 120) }
+        }
+      }
+
+      const todF = function (s) {
+        return "TO_DATE('" + s + "','DD/MM/YYYY')"
+      }
+      const mF = String(mesF).padStart(2, '0')
+      const pdF = mesF === 12 ? '01' : String(mesF + 1).padStart(2, '0')
+      const afF = mesF === 12 ? anoF + 1 : anoF
+      const f1 = ['01/' + mF + '/' + anoF, '01/' + pdF + '/' + afF]
+      const f2 = ['01/' + mF + '/' + (anoF - 1), '01/' + pdF + '/' + (anoF - 1)]
+      const anoFAm = mesF === 1 ? anoF - 1 : anoF
+      const mesFAm = mesF === 1 ? 12 : mesF - 1
+      const mmFAm = String(mesFAm).padStart(2, '0')
+      const pmFAm = mesFAm === 12 ? '01' : String(mesFAm + 1).padStart(2, '0')
+      const afFAm = mesFAm === 12 ? anoFAm + 1 : anoFAm
+      const f3 = ['01/' + mmFAm + '/' + anoFAm, '01/' + pmFAm + '/' + afFAm]
+
+      const fltEmpF = /^\d+$/.test(empF) ? ' AND F.CODEMP = ' + empF + ' ' : ' '
+      const NAT_MERC = '1020401,1020402,1051604,2010101,3010101,3010104'
+      const PARC_REDE = '358,359,3239'
+
+      /**
+       * Consulta por janela. `agrupar` = 'dia' devolve uma linha por dia;
+       * 'total' devolve uma única linha com os totais do período.
+       */
+      const sqlFluxo = function (iniJ, fimJ, porDia) {
+        const chave = porDia ? 'TRUNC(F.DTVENC)' : 'NULL'
+        const selDia = porDia
+          ? "TO_CHAR(TRUNC(F.DTVENC),'YYYY-MM-DD') DTA, TO_CHAR(F.DTVENC,'DD') DIA, " +
+            "TO_CHAR(F.DTVENC,'DY','NLS_DATE_LANGUAGE=''PORTUGUESE''') SEM, "
+          : ''
+        const grp = porDia ? 'GROUP BY TRUNC(F.DTVENC) ORDER BY TRUNC(F.DTVENC)' : ''
+        return (
+          'SELECT ' +
+          selDia +
+          ' ROUND(SUM(CASE WHEN F.RECDESP = 1 THEN F.VLRDESDOB ELSE 0 END),2) RECEITA_GERAL_TOT, ' +
+          ' ROUND(SUM(CASE WHEN F.RECDESP = 1 THEN NVL(F.VLRBAIXA,0) ELSE 0 END),2) RECEITA_GERAL_PG, ' +
+          ' ROUND(SUM(CASE WHEN F.RECDESP = 1 THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) RECEITA_GERAL_AJUSTES, ' +
+          ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT IN (' +
+          NAT_MERC +
+          ') THEN F.VLRDESDOB ELSE 0 END),2) MERC_TOT, ' +
+          ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT IN (' +
+          NAT_MERC +
+          ') THEN NVL(F.VLRBAIXA,0) ELSE 0 END),2) MERC_PG, ' +
+          ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT IN (' +
+          NAT_MERC +
+          ') THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) MERC_AJUSTES, ' +
+          ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT IN (' +
+          NAT_MERC +
+          ') AND F.CODPARC IN (' +
+          PARC_REDE +
+          ') THEN F.VLRDESDOB ELSE 0 END),2) EFVCASA_TOT, ' +
+          ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT IN (' +
+          NAT_MERC +
+          ') AND F.CODPARC IN (' +
+          PARC_REDE +
+          ') THEN NVL(F.VLRBAIXA,0) ELSE 0 END),2) EFVCASA_PG, ' +
+          ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT IN (' +
+          NAT_MERC +
+          ') AND F.CODPARC IN (' +
+          PARC_REDE +
+          ') THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) EFVCASA_AJUSTES, ' +
+          ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT NOT IN (' +
+          NAT_MERC +
+          ') THEN F.VLRDESDOB ELSE 0 END),2) DESP_TOT, ' +
+          ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT NOT IN (' +
+          NAT_MERC +
+          ') THEN NVL(F.VLRBAIXA,0) ELSE 0 END),2) DESP_PG, ' +
+          ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT NOT IN (' +
+          NAT_MERC +
+          ') THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) DESP_AJUSTES ' +
+          'FROM TGFFIN F ' +
+          'WHERE F.DTVENC >= ' +
+          todF(iniJ) +
+          ' AND F.DTVENC < ' +
+          todF(fimJ) +
+          ' AND F.RECDESP IN (-1,1) ' +
+          ' AND F.VLRDESDOB > 0 ' +
+          " AND (F.PROVISAO IS NULL OR F.PROVISAO != 'S') " +
+          fltEmpF +
+          grp
+        )
+      }
+
+      const num = function (v) {
+        return v === null || v === undefined ? 0 : Number(v) || 0
+      }
+      const rr = function (v) {
+        return Math.round(v * 100) / 100
+      }
+
+      // ---- movimento por dia do mês pedido ----
+      let dias = []
+      if (modoF === 'dia' || modoF === 'card') {
+        const rDias = rodarF(sqlFluxo(f1[0], f1[1], true))
+        if (rDias.erro) return e.json(502, { ok: false, erro: 'dias: ' + rDias.erro })
+        for (const row of rDias.rows || []) {
+          const mercT = num(row[7])
+          const despT = num(row[13])
+          const gerT = mercT + despT
+          const gerP = num(row[8]) + num(row[14])
+          const gerA = num(row[9]) + num(row[15])
+          const recT = num(row[3])
+          const recP = num(row[4])
+          const recA = num(row[5])
+          dias.push({
+            data: String(row[0] || ''),
+            dia: String(row[1] || ''),
+            semana: String(row[2] || '').trim(),
+            receita_tot: rr(recT),
+            receita_pg: rr(recP),
+            receita_ajustes: rr(recA),
+            receita_pd: rr(recT - (recP + recA)),
+            merc_tot: rr(mercT),
+            merc_pg: rr(num(row[8])),
+            merc_ajustes: rr(num(row[9])),
+            merc_pd: rr(mercT - (num(row[8]) + num(row[9]))),
+            efvcasa_tot: rr(num(row[10])),
+            efvcasa_pg: rr(num(row[11])),
+            efvcasa_ajustes: rr(num(row[12])),
+            efvcasa_pd: rr(num(row[10]) - (num(row[11]) + num(row[12]))),
+            desp_tot: rr(despT),
+            desp_pg: rr(num(row[14])),
+            desp_ajustes: rr(num(row[15])),
+            desp_pd: rr(despT - (num(row[14]) + num(row[15]))),
+            geral_tot: rr(gerT),
+            geral_pg: rr(gerP),
+            geral_ajustes: rr(gerA),
+            geral_pd: rr(gerT - (gerP + gerA)),
+            // saldo do dia: recebido − pago
+            saldo: rr(recP - gerP),
+          })
+        }
+      }
+
+      // ---- totais e comparativos (uma consulta por janela, sem agrupar) ----
+      const lerTotal = function (iniJ, fimJ) {
+        const r = rodarF(sqlFluxo(iniJ, fimJ, false))
+        if (r.erro || !r.rows || !r.rows.length) return null
+        const row = r.rows[0]
+        return {
+          receita_tot: rr(num(row[0])),
+          receita_pg: rr(num(row[1])),
+          receita_ajustes: rr(num(row[2])),
+          merc_tot: rr(num(row[3])),
+          merc_pg: rr(num(row[4])),
+          merc_ajustes: rr(num(row[5])),
+          efvcasa_tot: rr(num(row[6])),
+          efvcasa_pg: rr(num(row[7])),
+          efvcasa_ajustes: rr(num(row[8])),
+          desp_tot: rr(num(row[9])),
+          desp_pg: rr(num(row[10])),
+          desp_ajustes: rr(num(row[11])),
+        }
+      }
+
+      const tMes = lerTotal(f1[0], f1[1])
+      const tAA = lerTotal(f2[0], f2[1])
+      const tMA = lerTotal(f3[0], f3[1])
+
+      const montarCard = function (t) {
+        if (!t) return null
+        const geralTot = t.merc_tot + t.desp_tot
+        const geralPg = t.merc_pg + t.desp_pg
+        const geralAj = t.merc_ajustes + t.desp_ajustes
+        return {
+          receita_tot: t.receita_tot,
+          receita_pg: t.receita_pg,
+          receita_pd: rr(t.receita_tot - (t.receita_pg + t.receita_ajustes)),
+          merc_tot: t.merc_tot,
+          efvcasa_tot: t.efvcasa_tot,
+          desp_tot: t.desp_tot,
+          geral_tot: rr(geralTot),
+          geral_pg: rr(geralPg),
+          geral_pd: rr(geralTot - (geralPg + geralAj)),
+          saldo: rr(t.receita_pg - geralPg),
+        }
+      }
+
+      const cardMes = montarCard(tMes)
+      const cardAA = montarCard(tAA)
+      const cardMA = montarCard(tMA)
+
+      const vp2 = function (a, b) {
+        if (!b) return null
+        return Math.round(((a - b) / b) * 1000) / 10
+      }
+
+      return e.json(200, {
+        ok: true,
+        modulo: modoF,
+        periodo: 'Mês ' + mF + '/' + anoF,
+        comparativos: { aa: 'mesmo mês de ' + (anoF - 1), ma: mmFAm + '/' + anoFAm },
+        card: cardMes
+          ? {
+              mes: cardMes,
+              ma: cardMA,
+              aa: cardAA,
+              // variações do SALDO (é o número do card)
+              var_ma: vp2(cardMes.saldo, cardMA ? cardMA.saldo : 0),
+              var_aa: vp2(cardMes.saldo, cardAA ? cardAA.saldo : 0),
+            }
+          : null,
+        dias: dias,
+        total_dias: dias.length,
+      })
+    }
+
     if (String(q.despesas || '')) {
       const modo = String(q.despesas).trim()
       const anoD = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()

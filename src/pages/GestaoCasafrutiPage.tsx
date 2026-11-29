@@ -4,6 +4,7 @@ import { CardInventarioCasafruti } from '@/components/casafruti/CardInventario'
 import { CardEstoqueCasafruti } from '@/components/casafruti/CardEstoque'
 import { CardPerdas, CardConsumo } from '@/components/casafruti/CardsPerdasConsumo'
 import { CardDespesas } from '@/components/casafruti/CardDespesas'
+import { CardFluxoCaixa } from '@/components/casafruti/CardFluxoCaixa'
 
 /**
  * GESTÃO CASAFRUTI — 26-27/11/2026
@@ -59,6 +60,9 @@ export default function GestaoCasafrutiPage() {
             {/* ITEM 12 (29/11/2026) — card Despesas à direita do Consumo.
                 Fonte TGFFIN por natureza; orçado de TGFMET (vazio hoje). */}
             <CardDespesas ano={ano} mes={mes} />
+            {/* ITEM 13 (29/11/2026) — Fluxo de Caixa à direita de Despesas.
+                Reproduz o SQL do ERP: receita x mercadoria x despesa por dia. */}
+            <CardFluxoCaixa ano={ano} mes={mes} />
           </>
         }
       />
