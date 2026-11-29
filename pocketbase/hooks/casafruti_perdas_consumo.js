@@ -532,6 +532,16 @@ routerAdd(
               "' " +
               'ORDER BY codprod, codemp, data_ref DESC'
             const rowsLocal = $app.db().newQuery(sqlLocal).all()
+            try {
+              console.log(
+                '[pc] local: ids=' +
+                  listaProd.length +
+                  ' dataRef=' +
+                  dataRef +
+                  ' linhas=' +
+                  (rowsLocal ? rowsLocal.length : -1),
+              )
+            } catch (_) {}
             for (const r of rowsLocal) {
               const k = String(r.getInt('codprod')) + '_' + String(r.getInt('codemp'))
               // o primeiro de cada (produto, empresa) é o mais recente
@@ -539,6 +549,9 @@ routerAdd(
                 mapaCustoPC[k] = Number(r.getFloat('cussemicm')) || 0
               }
             }
+            try {
+              console.log('[pc] mapa=' + Object.keys(mapaCustoPC).length)
+            } catch (_) {}
           }
         }
       }
