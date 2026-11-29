@@ -50,8 +50,18 @@ interface ItemPC {
   descrprod: string
   grupo: string
   qtd: number | null
+  /** custo total = QTD × CUSSEMICM (era o VLRTOT da nota antes de 29/11) */
   valor: number | null
   custo_unit: number | null
+  /** custo total, explícito — mesmo valor de `valor`, nome sem ambiguidade */
+  custo_total?: number | null
+  /** % CMV = custo ÷ R$ NF */
+  cmv_pct?: number | null
+  /** R$ da NOTA FISCAL (VLRTOT) — pode diferir do custo médio */
+  nf_valor?: number | null
+  nf_unit?: number | null
+  /** true quando o produto não tem CUSSEMICM na base de custo */
+  sem_custo?: boolean
   notas: number
 }
 
@@ -976,17 +986,46 @@ function DetalhePC({
                         <td className="px-2 py-2 text-[10.5px] font-bold text-gray-700">
                           TOTAL ({produtosDoFilho.length})
                         </td>
-                        <td className="px-2 py-2" />
+                        {/*
+                          COLUNAS (6): descrprod · codprod · qtd · custo_unit ·
+                          valor(custo total) · nf_unit · nf_valor · cmv_pct
+                          O rodapé tem de casar com elas, na mesma ordem —
+                          desalinhar aqui já foi defeito cobrado em 13/11.
+                        */}
                         <td className="px-2 py-2" />
                         <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-700">
                           {numPC(produtosDoFilho.reduce((a, i) => a + (i.qtd || 0), 0))}
                         </td>
-                        <td className="px-2 py-2" />
                         <td
                           className="px-2 py-2 text-right tabular-nums font-bold"
                           style={{ color: cor }}
                         >
                           {brlPC(produtosDoFilho.reduce((a, i) => a + (i.valor || 0), 0))}
+                        </td>
+                        {/* R$ NF unitário: média ponderada = NF total ÷ qtd total */}
+                        <td className="px-2 py-2 text-right tabular-nums text-gray-600">
+                          {(() => {
+                            const q = produtosDoFilho.reduce((a, i) => a + (i.qtd || 0), 0)
+                            const nf = produtosDoFilho.reduce((a, i) => a + (i.nf_valor || 0), 0)
+                            return q ? brlPC(nf / q) : '—'
+                          })()}
+                        </td>
+                        <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-700">
+                          {brlPC(produtosDoFilho.reduce((a, i) => a + (i.nf_valor || 0), 0))}
+                        </td>
+                        {/* % CMV do conjunto = custo total ÷ NF total */}
+                        <td className="px-2 py-2 text-right tabular-nums font-bold">
+                          {(() => {
+                            const custo = produtosDoFilho.reduce((a, i) => a + (i.valor || 0), 0)
+                            const nf = produtosDoFilho.reduce((a, i) => a + (i.nf_valor || 0), 0)
+                            if (!nf) return <span className="text-gray-300">—</span>
+                            const p = (custo / nf) * 100
+                            return (
+                              <span style={{ color: p > 100 ? '#b91c1c' : '#047857' }}>
+                                {p.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%
+                              </span>
+                            )
+                          })()}
                         </td>
                       </tr>
                     }
@@ -1015,19 +1054,15 @@ function DetalhePC({
                         ),
                         valorOrdenacao: (i: any) => i.codprod,
                       },
-                      {
-                        key: 'data',
-                        titulo: 'Data',
-                        largura: 100,
-                        min: 80,
-                        alinhamento: 'center' as const,
-                        render: () => (
-                          <span className="tabular-nums text-gray-500">
-                            {dados?.periodo || '—'}
-                          </span>
-                        ),
-                        valorOrdenacao: () => '',
-                      },
+                      /*
+                        COLUNA "Data" REMOVIDA — 29/11/2026.
+                        Era uma coluna que repetia o período em TODAS as linhas
+                        ("Mês 11/2026"), sem informar nada por produto — o
+                        agrupamento é mensal, então não há data individual. O
+                        período já aparece no cabeçalho da tela. A "Data da NF"
+                        pedida pelo dono existe no nível de DOCUMENTOS, que é
+                        onde faz sentido.
+                      */
                       {
                         key: 'qtd',
                         titulo: 'Qtd do item',
@@ -1062,6 +1097,58 @@ function DetalhePC({
                           </span>
                         ),
                         valorOrdenacao: (i: any) => i.valor,
+                      },
+                      /*
+                        TRÊS COLUNAS NOVAS — 29/11/2026 (item "c" do dono)
+                        ====================================================
+                        R$ Custo total já existia, mas calculado do VLRTOT da
+                        nota. Agora vem de `QTD × CUSSEMICM` (regra Casafruti).
+
+                        R$ NF é o preço DA NOTA FISCAL. Comparar as duas mostra
+                        onde o ERP lançou valor diferente do custo médio — nos
+                        TOPs 1111/1109 eles costumam bater, mas quando divergem
+                        é sinal de preço de transferência.
+                      */
+                      {
+                        key: 'nf_unit',
+                        titulo: 'R$ NF unitário',
+                        largura: 125,
+                        min: 95,
+                        alinhamento: 'right' as const,
+                        render: (i: any) => (
+                          <span className="tabular-nums text-gray-500">{brlPC(i.nf_unit)}</span>
+                        ),
+                        valorOrdenacao: (i: any) => i.nf_unit || 0,
+                      },
+                      {
+                        key: 'nf_valor',
+                        titulo: 'R$ NF',
+                        largura: 130,
+                        min: 100,
+                        alinhamento: 'right' as const,
+                        render: (i: any) => (
+                          <span className="tabular-nums text-gray-700">{brlPC(i.nf_valor)}</span>
+                        ),
+                        valorOrdenacao: (i: any) => i.nf_valor || 0,
+                      },
+                      {
+                        key: 'cmv_pct',
+                        titulo: '% CMV',
+                        largura: 95,
+                        min: 75,
+                        alinhamento: 'right' as const,
+                        render: (i: any) =>
+                          i.cmv_pct === null || i.cmv_pct === undefined ? (
+                            <span className="text-gray-300">—</span>
+                          ) : (
+                            <span
+                              className="tabular-nums font-semibold"
+                              style={{ color: i.cmv_pct > 100 ? '#b91c1c' : '#047857' }}
+                            >
+                              {i.cmv_pct.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%
+                            </span>
+                          ),
+                        valorOrdenacao: (i: any) => i.cmv_pct || 0,
                       },
                     ]}
                   />
