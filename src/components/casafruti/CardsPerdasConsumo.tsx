@@ -558,15 +558,30 @@ function DetalhePC({
 
   const totRecorte = (() => {
     if (recorte) return recorte
-    return lojas.reduce(
+    /**
+     * CONSOLIDADO — soma as lojas e recalcula o % Perda.
+     *
+     * Percentual NÃO soma: é `soma(custo) ÷ soma(cmv_base)`. Cada loja traz o
+     * próprio `cmv_base` do backend, então a base do consolidado é a soma
+     * delas — a mesma régua usada em cada nível.
+     */
+    const t = lojas.reduce(
       (a, l) => ({
         itens: a.itens + (l.itens || 0),
         unidades: a.unidades + (l.unidades || 0),
         custo: a.custo + (l.custo || 0),
         notas: a.notas + (l.notas || 0),
+        cmvBase: a.cmvBase + (l.cmv_base || 0),
       }),
-      { itens: 0, unidades: 0, custo: 0, notas: 0 },
+      { itens: 0, unidades: 0, custo: 0, notas: 0, cmvBase: 0 },
     )
+    return {
+      itens: t.itens,
+      unidades: t.unidades,
+      custo: t.custo,
+      notas: t.notas,
+      perc_perda: t.cmvBase ? Math.round((t.custo / t.cmvBase) * 10000) / 100 : null,
+    }
   })()
 
   const pct = Math.min(95, Math.round((segundos / 90) * 100))
@@ -899,6 +914,28 @@ function DetalhePC({
             </span>
             <span className="text-gray-600">
               NFs: <strong className="tabular-nums">{numPC(totRecorte.notas, 0)}</strong>
+            </span>
+            {/*
+              ITEM 9c (29/11/2026): "os dados no resumo do cabeçalho sempre
+              devem se referir ao filtro/loja/linha clicada".
+
+              Itens, Unidades, Custo e NFs já seguiam (`recorte`). Faltava o
+              % Perda — que é justamente o número que se olha.
+              `totRecorte.perc_perda` vem calculado do backend por nível
+              (custo ÷ CMV da loja), e para o consolidado é recalculado aqui
+              com os mesmos valores do recorte.
+            */}
+            <span
+              className="inline-flex items-center rounded px-1.5 py-0.5 font-semibold tabular-nums"
+              style={{ background: '#ecfdf5', color: '#047857' }}
+              title="% Perda = Soma do custo ÷ CMV da loja filtrada"
+            >
+              % Perda:{' '}
+              {totRecorte.perc_perda === null || totRecorte.perc_perda === undefined
+                ? '—'
+                : `${Number(totRecorte.perc_perda).toLocaleString('pt-BR', {
+                    maximumFractionDigits: 2,
+                  })}%`}
             </span>
           </div>
         </div>
