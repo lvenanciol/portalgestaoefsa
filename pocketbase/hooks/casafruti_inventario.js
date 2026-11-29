@@ -386,6 +386,10 @@ routerAdd(
             acc[k] = {
               cod: Number(cod),
               nome: String(nome || '(sem grupo)'),
+              // guarda o PAI de cada subgrupo (usado no nível 3 do front)
+              codpai:
+                it.codgrupai === null || it.codgrupai === undefined ? null : Number(it.codgrupai),
+              nomePai: String(it.descrgrupai || ''),
               itens: 0,
               qtd_faltas: 0,
               qtd_sobras: 0,
@@ -414,6 +418,11 @@ routerAdd(
           out.push({
             cod: a.cod,
             nome: a.nome,
+            // vínculo com o grupo PAI: o front precisa dele para filtrar os
+            // subgrupos de um pai escolhido (nível 3). Sem isso a lista do
+            // nível 3 ficava vazia.
+            codpai: a.codpai || null,
+            nomPai: a.nomePai || '',
             itens: a.itens,
             qtd_faltas: Math.round(a.qtd_faltas * 100) / 100,
             qtd_sobras: Math.round(a.qtd_sobras * 100) / 100,
@@ -553,15 +562,29 @@ routerAdd(
         ') ' +
         '  GROUP BY C.CODEMP, C.CODPROD, C.DTCONTAGEM ' +
         '), V AS ( ' +
-        '  SELECT CODEMP, (QINV - QSD) DQ, ' +
+        // QSD, CODPROD e DTCONTAGEM têm de sair daqui: o SELECT de fora usa os
+        // três para calcular o ESTOQUE ANTES da loja (base do % de quebra).
+        // Sem eles o Oracle responde ORA-00904.
+        '  SELECT CODEMP, CODPROD, DTCONTAGEM, QSD, (QINV - QSD) DQ, ' +
         '         (QINV - QSD) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(CODPROD, DTCONTAGEM, CODEMP, NULL), 0) DV ' +
         '  FROM B ' +
         ') ' +
+        /**
+         * ESTOQUE ANTES POR LOJA — 29/11/2026
+         *
+         * O `% de quebra` da grade de lojas mostrava "—" porque a rota não
+         * devolvia o valor do estoque de cada loja (só o consolidado).
+         * Aqui o próprio Oracle soma: `QSD (qtd sistema) × custo sem ICMS`.
+         *
+         * É a MESMA base do `% de quebra` dos níveis de grupo — percentual
+         * sobre o estoque da loja, não sobre o do grupo.
+         */
         'SELECT CODEMP, COUNT(*) ITENS, ' +
         '       ROUND(SUM(CASE WHEN DV < 0 THEN DV ELSE 0 END), 2) FALTAS, ' +
         '       ROUND(SUM(CASE WHEN DV > 0 THEN DV ELSE 0 END), 2) SOBRAS, ' +
         '       ROUND(SUM(DV), 2) LIQUIDO, ' +
-        '       SUM(CASE WHEN ABS(DQ) > 0.0001 THEN 1 ELSE 0 END) COM_DIV ' +
+        '       SUM(CASE WHEN ABS(DQ) > 0.0001 THEN 1 ELSE 0 END) COM_DIV, ' +
+        '       ROUND(SUM(QSD * NVL(CFSA_GET_CUS_MED_SEM_ICMS(CODPROD, DTCONTAGEM, CODEMP, NULL), 0)), 2) ESTOQUE ' +
         'FROM V GROUP BY CODEMP ORDER BY CODEMP'
 
       const rAgg = rodar(SQL_AGG)
@@ -579,7 +602,15 @@ routerAdd(
           const so = n(row[3]) || 0
           const li = n(row[4]) || 0
           const cd = n(row[5]) || 0
-          porEmpAgg[String(ce)] = { itens: it, faltas: fa, sobras: so, liquido: li, com_div: cd }
+          const es = n(row[6]) || 0
+          porEmpAgg[String(ce)] = {
+            itens: it,
+            faltas: fa,
+            sobras: so,
+            liquido: li,
+            com_div: cd,
+            estoque: es,
+          }
           tf += fa
           ts += so
           tl += li
@@ -632,6 +663,9 @@ routerAdd(
         sobras: agg ? agg.sobras : null,
         ajuste_liquido: agg ? agg.liquido : null,
         com_divergencia: agg ? agg.com_div : null,
+        // base do `% de quebra` na GRADE de lojas (29/11/2026).
+        // Sem este campo a coluna mostrava "—" em todas as linhas.
+        valor_estoque: agg ? agg.estoque : null,
       }
     })
     lista.sort(function (a, b) {

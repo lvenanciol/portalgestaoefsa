@@ -258,6 +258,7 @@ function DetalheInventario({
    * Aqui guardo os dois e controlo qual está aberto.
    */
   const [gruposPai, setGruposPai] = useState<any[] | null>(null)
+  const [gruposFilho, setGruposFilho] = useState<any[] | null>(null)
   const [grupoPaiSel, setGrupoPaiSel] = useState<any | null>(null)
 
   const abrirLoja = async (l: LojaInv) => {
@@ -281,6 +282,7 @@ function DetalheInventario({
       setItens(r?.itens || [])
       // nível 2 (grupo pai) e 3 (grupo filho) vêm na mesma resposta
       setGruposPai(r?.grupos_pai || [])
+      setGruposFilho(r?.grupos_filho || [])
     } catch (e: any) {
       setErroItens(e?.message || String(e))
     } finally {
@@ -875,6 +877,209 @@ function DetalheInventario({
                 <div className="p-2 rounded bg-red-50 border border-red-200 text-[11px] text-red-700">
                   {erroItens}
                 </div>
+              )}
+
+              {/*
+                NÍVEL 2 — GRUPO PAI (item 10a, 29/11/2026)
+                Mostrado antes dos itens, como o dono pediu:
+                loja → grupo pai → grupo filho → itens.
+                Duplo clique no grupo desce para os filhos.
+              */}
+              {!carregandoItens && !grupoPaiSel && gruposPai && gruposPai.length > 0 && (
+                <GridConfiguravel
+                  generico={null as unknown as any}
+                  id={'casafruti-inv-pai-' + sel.codemp}
+                  linhas={gruposPai}
+                  alturaMax={420}
+                  chaveLinha={(g: any) => String(g.cod)}
+                  vazio="Sem grupos neste inventário."
+                  onDoubleClickLinha={(g: any) => setGrupoPaiSel(g)}
+                  colunas={[
+                    {
+                      key: 'nome',
+                      titulo: 'Grupo de produtos',
+                      largura: 250,
+                      min: 130,
+                      fixa: true,
+                      render: (g: any) => (
+                        <span className="text-gray-900 truncate block">{g.nome}</span>
+                      ),
+                      valorOrdenacao: (g: any) => g.nome || '',
+                    },
+                    {
+                      key: 'itens',
+                      titulo: 'Qtd itens',
+                      largura: 95,
+                      min: 75,
+                      alinhamento: 'right' as const,
+                      render: (g: any) => (
+                        <span className="tabular-nums text-gray-600">{num(g.itens, 0)}</span>
+                      ),
+                      valorOrdenacao: (g: any) => g.itens || 0,
+                    },
+                    {
+                      key: 'faltas',
+                      titulo: 'Faltas',
+                      largura: 132,
+                      min: 95,
+                      alinhamento: 'right' as const,
+                      render: (g: any) => (
+                        <span className="tabular-nums text-red-700">{brl(g.faltas)}</span>
+                      ),
+                      valorOrdenacao: (g: any) => g.faltas || 0,
+                    },
+                    {
+                      key: 'sobras',
+                      titulo: 'Sobras',
+                      largura: 132,
+                      min: 95,
+                      alinhamento: 'right' as const,
+                      render: (g: any) => (
+                        <span className="tabular-nums text-emerald-700">{brl(g.sobras)}</span>
+                      ),
+                      valorOrdenacao: (g: any) => g.sobras || 0,
+                    },
+                    {
+                      key: 'quebra',
+                      titulo: '% de quebra',
+                      largura: 110,
+                      min: 85,
+                      alinhamento: 'right' as const,
+                      render: (g: any) =>
+                        g.perc_quebra === null || g.perc_quebra === undefined ? (
+                          <span className="text-gray-300">—</span>
+                        ) : (
+                          <span className="tabular-nums font-semibold text-gray-700">
+                            {g.perc_quebra.toLocaleString('pt-BR', {
+                              maximumFractionDigits: 2,
+                            })}
+                            %
+                          </span>
+                        ),
+                      valorOrdenacao: (g: any) => g.perc_quebra || 0,
+                    },
+                    {
+                      key: 'liquido',
+                      titulo: 'Ajuste líquido',
+                      largura: 140,
+                      min: 100,
+                      alinhamento: 'right' as const,
+                      render: (g: any) => (
+                        <span
+                          className="tabular-nums font-semibold"
+                          style={{ color: (g.liquido || 0) < 0 ? '#b91c1c' : '#047857' }}
+                        >
+                          {brl(g.liquido)}
+                        </span>
+                      ),
+                      valorOrdenacao: (g: any) => g.liquido || 0,
+                    },
+                  ]}
+                />
+              )}
+
+              {/* NÍVEL 3 — GRUPO FILHO do pai escolhido */}
+              {!carregandoItens && grupoPaiSel && (
+                <>
+                  <div className="flex items-center gap-2 mb-2 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setGrupoPaiSel(null)}
+                      className="h-6 px-2 rounded border text-gray-600 hover:bg-gray-50"
+                      style={{ borderColor: '#d1d5db' }}
+                    >
+                      ← Grupos
+                    </button>
+                    <span className="text-gray-500">
+                      Subgrupos de <b className="text-gray-800">{grupoPaiSel.nome}</b>
+                    </span>
+                  </div>
+                  <GridConfiguravel
+                    generico={null as unknown as any}
+                    id={'casafruti-inv-filho-' + sel.codemp + '-' + grupoPaiSel.cod}
+                    /*
+                      Os subgrupos vêm em `grupos_filho` (agregado próprio do
+                      backend). Filtro pelo grupo pai escolhido — o backend
+                      devolve os dois níveis prontos, sem nova consulta.
+                    */
+                    /*
+                      Filtro pelo `codpai` que o backend passou a devolver em
+                      `grupos_filho`. Antes eu tentava casar por NOME, o que é
+                      frágil (nomes repetem entre lojas e grupos).
+                    */
+                    linhas={(gruposFilho || []).filter(
+                      (f: any) => String(f.codpai) === String(grupoPaiSel.cod),
+                    )}
+                    alturaMax={380}
+                    chaveLinha={(g: any, i: number) => String(g.cod) + '-' + i}
+                    vazio="Sem subgrupos neste grupo."
+                    colunas={[
+                      {
+                        key: 'nome',
+                        titulo: 'Subgrupo',
+                        largura: 250,
+                        min: 130,
+                        fixa: true,
+                        render: (g: any) => (
+                          <span className="text-gray-900 truncate block">{g.nome}</span>
+                        ),
+                        valorOrdenacao: (g: any) => g.nome || '',
+                      },
+                      {
+                        key: 'itens',
+                        titulo: 'Qtd itens',
+                        largura: 95,
+                        min: 75,
+                        alinhamento: 'right' as const,
+                        render: (g: any) => (
+                          <span className="tabular-nums text-gray-600">{num(g.itens, 0)}</span>
+                        ),
+                        valorOrdenacao: (g: any) => g.itens || 0,
+                      },
+                      {
+                        key: 'faltas',
+                        titulo: 'Faltas',
+                        largura: 132,
+                        min: 95,
+                        alinhamento: 'right' as const,
+                        render: (g: any) => (
+                          <span className="tabular-nums text-red-700">{brl(g.faltas)}</span>
+                        ),
+                        valorOrdenacao: (g: any) => g.faltas || 0,
+                      },
+                      {
+                        key: 'sobras',
+                        titulo: 'Sobras',
+                        largura: 132,
+                        min: 95,
+                        alinhamento: 'right' as const,
+                        render: (g: any) => (
+                          <span className="tabular-nums text-emerald-700">{brl(g.sobras)}</span>
+                        ),
+                        valorOrdenacao: (g: any) => g.sobras || 0,
+                      },
+                      {
+                        key: 'quebra',
+                        titulo: '% de quebra',
+                        largura: 110,
+                        min: 85,
+                        alinhamento: 'right' as const,
+                        render: (g: any) =>
+                          g.perc_quebra === null || g.perc_quebra === undefined ? (
+                            <span className="text-gray-300">—</span>
+                          ) : (
+                            <span className="tabular-nums font-semibold text-gray-700">
+                              {g.perc_quebra.toLocaleString('pt-BR', {
+                                maximumFractionDigits: 2,
+                              })}
+                              %
+                            </span>
+                          ),
+                        valorOrdenacao: (g: any) => g.perc_quebra || 0,
+                      },
+                    ]}
+                  />
+                </>
               )}
 
               {!carregandoItens && itens && (
