@@ -106,13 +106,31 @@ const cacheDesp = new Map<string, Promise<any>>()
 function buscarDesp(url: string): Promise<any> {
   const g = cacheDesp.get(url)
   if (g) return g
+  /**
+   * `pb.send` NÃO aceita timeout longo como o `fetch` — o SDK embrulha a
+   * requisição e devolve "Something went wrong" quando passa do limite dele,
+   * mesmo com o backend respondendo 200.
+   *
+   * MEDIDO (log de produção 29/11/2026 17:22:53):
+   *   GET despesas=card  →  status 200, execTime 20.277 ms
+   *   e a tela ainda mostrava erro → o cliente desistiu, não o servidor.
+   *
+   * Aqui uso `fetch` direto com o token do PocketBase: controle total do
+   * tempo e da mensagem de erro.
+   */
+  const base = (pb as any).baseURL || ''
+  const token = pb.authStore?.token || ''
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), 150000)
-  const p = pb
-    .send(url, { method: 'GET', signal: ctrl.signal })
-    .then((r: any) => {
+  const p = fetch(base + url, {
+    method: 'GET',
+    signal: ctrl.signal,
+    headers: token ? { Authorization: token } : undefined,
+  })
+    .then((res) => {
       clearTimeout(timer)
-      return r
+      if (!res.ok) throw new Error('HTTP ' + res.status)
+      return res.json()
     })
     .catch((e: any) => {
       clearTimeout(timer)
