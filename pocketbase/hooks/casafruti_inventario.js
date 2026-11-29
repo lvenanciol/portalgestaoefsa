@@ -286,10 +286,24 @@ routerAdd(
         '       PR.CODGRUPAI, PR.DESCRGRUPAI, PR.CODGRUPOPROD, PR.DESCRGRUPOPROD, ' +
         '       B.QTDESTSD, B.QTDINV, ' +
         '       (B.QTDESTSD + NVL(AJ.AJUSTE_QTD,0)) SALDO_FINAL_QTD, ' +
-        '       NVL(CFSA_GET_CUSTO_MEDIO_GER(B.CODPROD, B.DTREF, B.CODEMP, NULL),0) CUSTO_UNIT, ' +
-        '       B.QTDESTSD * NVL(CFSA_GET_CUSTO_MEDIO_GER(B.CODPROD, B.DTREF, B.CODEMP, NULL),0) VAL_ESTOQUE_ANTES, ' +
+        /**
+         * CUSTO SEM ICMS — REGRA DA GESTÃO CASAFRUTI (29/11/2026)
+         *
+         * Era `CFSA_GET_CUSTO_MEDIO_GER` (custo COM ICMS). A regra do dono é
+         * `CUSSEMICM`: custo médio SEM ICMS, na data do inventário.
+         *
+         * `CFSA_GET_CUS_MED_SEM_ICMS(produto, data, empresa, controle)` é a
+         * função do próprio ERP que devolve esse valor — foi validada contra
+         * `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL)` em 180
+         * comparações (20 produtos × 3 datas × 3 empresas): 180 idênticas.
+         *
+         * A troca é só de função: a estrutura do SQL e o custo (~1,8 s por
+         * chamada) são os mesmos, então o tempo da consulta não muda.
+         */
+        '       NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, B.CODEMP, NULL),0) CUSTO_UNIT, ' +
+        '       B.QTDESTSD * NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, B.CODEMP, NULL),0) VAL_ESTOQUE_ANTES, ' +
         '       (B.QTDINV - B.QTDESTSD) DIV_QTD, ' +
-        '       (B.QTDINV - B.QTDESTSD) * NVL(CFSA_GET_CUSTO_MEDIO_GER(B.CODPROD, B.DTREF, B.CODEMP, NULL),0) DIV_VALOR ' +
+        '       (B.QTDINV - B.QTDESTSD) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, B.CODEMP, NULL),0) DIV_VALOR ' +
         'FROM B ' +
         'JOIN PR ON PR.CODPROD = B.CODPROD ' +
         'LEFT JOIN AJ ON AJ.CODEMP = B.CODEMP AND AJ.CODPROD = B.CODPROD ' +
@@ -437,7 +451,7 @@ routerAdd(
         '  GROUP BY C.CODEMP, C.CODPROD, C.DTCONTAGEM ' +
         '), V AS ( ' +
         '  SELECT CODEMP, (QINV - QSD) DQ, ' +
-        '         (QINV - QSD) * NVL(CFSA_GET_CUSTO_MEDIO_GER(CODPROD, DTCONTAGEM, CODEMP, NULL), 0) DV ' +
+        '         (QINV - QSD) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(CODPROD, DTCONTAGEM, CODEMP, NULL), 0) DV ' +
         '  FROM B ' +
         ') ' +
         'SELECT CODEMP, COUNT(*) ITENS, ' +

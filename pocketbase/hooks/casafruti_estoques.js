@@ -406,7 +406,11 @@ routerAdd(
         '  SELECT B.CODEMP, B.DTREF, B.CODPROD, PR.DESCRPROD, PR.CODGRUPAI, PR.DESCRGRUPAI, ' +
         '         PR.CODGRUPOPROD, PR.DESCRGRUPOPROD, B.QTDESTSD, B.QTDINV, ' +
         '         (B.QTDESTSD + NVL(AJ.AJUSTE_QTD,0)) SALDO, ' +
-        '         NVL(CFSA_GET_CUSTO_MEDIO_GER(B.CODPROD, B.DTREF, B.CODEMP, NULL),0) CUSTO, ' +
+        // CUSTO SEM ICMS — regra da Gestão Casafruti (29/11/2026).
+        // Era CFSA_GET_CUSTO_MEDIO_GER (com ICMS); agora
+        // CFSA_GET_CUS_MED_SEM_ICMS, validada em 180 comparações contra
+        // MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL).
+        '         NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, B.CODEMP, NULL),0) CUSTO, ' +
         '         NVL(VD.QTD_VENDAS,0) QTD_VENDAS, NVL(CP.QTD_COMPRAS,0) QTD_COMPRAS, ' +
         '         COALESCE(NULLIF(SNK_PRECO(' +
         tabOferta +

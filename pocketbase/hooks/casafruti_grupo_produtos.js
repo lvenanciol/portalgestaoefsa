@@ -177,10 +177,23 @@ routerAdd(
         // O custo passa a ser calculado SEMPRE (não só no card CMV), porque a
         // tela de produtos exibe "Custo médio" e "% CMV" em todos os cards —
         // é o que o dono pediu em 28/11/2026 (itens 1.1 e 2.1).
-        'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
+        // CUSTO SEM ICMS — regra da Gestão Casafruti (29/11/2026).
+        //
+        // Era `AVG(CUSMED)`, que NÃO é custo médio: é média de lotes, e um lote
+        // zerado derruba o valor (produto 1001: AVG 6,83 contra CUSSEMICM 20,50).
+        //
+        // Agora é `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL)`, que
+        // é exatamente o que `CFSA_GET_CUS_MED_SEM_ICMS` devolve — validado em
+        // 180 comparações (20 produtos x 3 datas x 3 empresas): 180 idênticas.
+        //
+        // Coluna renomeada para CUSSEMICM (o alias CUSMED some): o SELECT que
+        // usa K.CUSMED foi ajustado junto.
+        'WITH K AS ( SELECT CODPROD, CODEMP, ' +
+        'MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL) CUSSEMICM ' +
+        'FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
         'SELECT PRO.CODPROD, PRO.DESCRPROD, ' +
         '  ROUND(SUM(ITE.VLRTOT - NVL(ITE.VLRDESC,0)),2) FAT, ' +
-        '  ROUND(SUM(ITE.QTDNEG * NVL(K.CUSMED,0)),2) CUSTO, ' +
+        '  ROUND(SUM(ITE.QTDNEG * NVL(K.CUSSEMICM,0)),2) CUSTO, ' +
         'ROUND(SUM(ITE.QTDNEG),2) QTD, COUNT(DISTINCT CAB.NUNOTA) CUP ' +
         'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
         'LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' +

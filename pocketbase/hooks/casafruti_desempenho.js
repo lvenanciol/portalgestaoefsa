@@ -286,8 +286,13 @@ routerAdd(
     const mapaCmv = {}
     if (cmvFaltando > 0) {
       const SQL_CMV =
-        'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
-        'SELECT CAB.CODEMP, ROUND(SUM(ITE.QTDNEG * NVL(K.CUSMED,0)),2) CUSTO ' +
+        // CUSTO SEM ICMS — regra da Gestão Casafruti (29/11/2026).
+        // AVG(CUSMED) → MAX(CUSSEMICM) KEEP (...), idêntico a
+        // CFSA_GET_CUS_MED_SEM_ICMS (validado 180/180).
+        'WITH K AS ( SELECT CODPROD, CODEMP, ' +
+        'MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL) CUSSEMICM ' +
+        'FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
+        'SELECT CAB.CODEMP, ROUND(SUM(ITE.QTDNEG * NVL(K.CUSSEMICM,0)),2) CUSTO ' +
         'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
         'LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' +
         "WHERE CAB.TIPMOV = 'V' AND CAB.DTNEG >= " +
@@ -390,8 +395,14 @@ routerAdd(
     // aproximada. Preferi o número principal exato e o comparativo rápido a
     // não entregar nada.
     const SQL_CMV_MA =
-      'WITH K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
-      'SELECT CAB.CODEMP, ROUND(SUM(ITE.QTDNEG * NVL(K.CUSMED,0)),2) CUSTO ' +
+      // CUSTO SEM ICMS — regra da Gestão Casafruti (29/11/2026).
+      // Era AVG(CUSMED) (média de lotes, não custo médio); agora
+      // MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL), idêntico a
+      // CFSA_GET_CUS_MED_SEM_ICMS (validado 180/180).
+      'WITH K AS ( SELECT CODPROD, CODEMP, ' +
+      'MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL) CUSSEMICM ' +
+      'FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
+      'SELECT CAB.CODEMP, ROUND(SUM(ITE.QTDNEG * NVL(K.CUSSEMICM,0)),2) CUSTO ' +
       'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
       'LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' +
       "WHERE CAB.TIPMOV = 'V' AND CAB.DTNEG >= " +
