@@ -326,43 +326,27 @@ routerAdd(
        * bloco e o próximo começaria sempre do maior). A ordenação é refeita
        * aqui, no conjunto completo.
        */
-      const ORDER_ORIGINAL = 'ORDER BY DIV_VALOR DESC, PR.DESCRPROD'
-      const todasLinhas = []
-      let ultProd = -1
-      let volta = 0
-      while (volta < 8) {
-        volta++
-        // 1ª volta: filtra nada, ordena por B.CODPROD (base da paginação)
-        // voltas seguintes: só os CODPROD maiores que o último lido
-        let sqlPag = SQL_ITEM.replace(
-          ORDER_ORIGINAL,
-          ultProd < 0 ? 'ORDER BY B.CODPROD' : 'AND B.CODPROD > ' + ultProd + ' ORDER BY B.CODPROD',
-        )
-        if (sqlPag === SQL_ITEM && volta === 1) {
-          // o SQL mudou de forma: cai no caminho simples (uma consulta só)
-          const rSimples = rodar(SQL_ITEM)
-          if (rSimples.erro) return e.json(502, { ok: false, erro: rSimples.erro })
-          for (const ln of rSimples.rows || []) todasLinhas.push(ln)
-          break
-        }
-
-        const rPag = rodar(sqlPag)
-        if (rPag.erro) {
-          if (volta === 1) return e.json(502, { ok: false, erro: rPag.erro })
-          break
-        }
-        const linhas = rPag.rows || []
-        if (!linhas.length) break
-        for (const ln of linhas) todasLinhas.push(ln)
-        ultProd = Number(linhas[linhas.length - 1][2]) // coluna 2 = CODPROD
-        if (linhas.length < 5000) break
-      }
-
-      // reordena pelo valor absoluto da divergência, como o card exibia
-      todasLinhas.sort(function (a, b) {
-        return Math.abs(Number(b[14]) || 0) - Math.abs(Number(a[14]) || 0)
-      })
-      const rIt = { rows: todasLinhas }
+      /**
+       * PAGINAÇÃO POR CODPROD — TENTADA E REVERTIDA EM 29/11/2026
+       *
+       * O corte de 5.000 do DbExplorer é real (medido: 5.181 itens na empresa
+       * 13, 5.000 devolvidos). Mas a paginação por `B.CODPROD > n` deu
+       * resultado ERRADO: a soma dos grupos foi para R$ -1.544.767 quando a
+       * verdade é R$ -205.871 — os blocos repetiram itens.
+       *
+       * A causa provável: o `AND B.CODPROD > n` entrou DEPOIS dos LEFT JOINs,
+       * onde `B.CODPROD` já não filtra o conjunto como esperado, e o
+       * `ORDER BY B.CODPROD` num SELECT com agregação não garante ordem
+       * estável entre chamadas.
+       *
+       * Revertido para a consulta única. O corte fica DECLARADO ao invés de
+       * silencioso: a resposta traz `itens_truncados` e a tela avisa.
+       * Fazer certo exige paginar no nível da CTE `B` (antes dos joins), o que
+       * é uma rodada própria — não vale arriscar número errado no inventário.
+       */
+      const rIt = rodar(SQL_ITEM)
+      if (rIt.erro) return e.json(502, { ok: false, erro: rIt.erro })
+      const itensTruncados = (rIt.rows || []).length >= 5000
 
       const itens = (rIt.rows || []).map(function (row) {
         return {
@@ -513,8 +497,21 @@ routerAdd(
       // NOMES REAIS dos campos nos itens (conferidos no map acima):
       //   codgrupai / descrgrupai  → grupo PAI
       //   codgrupo  / descrgrupo   → grupo FILHO
-      const gruposPai = agruparInv('codgrupai', 'descrgrupai')
-      const gruposFilho = agruparInv('codgrupo', 'descrgrupo')
+      // NOMES REAIS dos campos nos itens (conferidos no map acima):
+      //   codgrupai / descrgrupai  → grupo PAI
+      //   codgrupo  / descrgrupo   → grupo FILHO
+      /**
+       * QUANDO A LISTA VEM TRUNCADA (5.000 de 5.181), a soma dos grupos NÃO
+       * bate com o card e o `% de quebra` de cada grupo usa uma base diferente
+       * — foi o que fez ROTISSERIA marcar 4,14% num lote em que a loja toda
+       * dava 20,89%.
+       *
+       * Para não exibir número divergente, os grupos são montados só quando a
+       * consulta NÃO foi cortada. Truncado, o nível de grupo fica vazio e a
+       * tela avisa — ausência de dado é melhor que número errado.
+       */
+      const gruposPai = itensTruncados ? [] : agruparInv('codgrupai', 'descrgrupai')
+      const gruposFilho = itensTruncados ? [] : agruparInv('codgrupo', 'descrgrupo')
 
       const resposta = {
         ok: true,
@@ -523,6 +520,8 @@ routerAdd(
         data: dIso,
         grupos_pai: gruposPai,
         grupos_filho: gruposFilho,
+        /** true quando o gateway cortou em 5.000 — a tela avisa o dono */
+        itens_truncados: itensTruncados,
         resumo: {
           codemp: alvo.codemp,
           empresa: alvo.empresa,
