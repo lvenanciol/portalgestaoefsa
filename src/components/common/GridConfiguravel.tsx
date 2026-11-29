@@ -364,6 +364,22 @@ export function GridConfiguravel<T>({
       </div>
 
       {/* ---- tabela ---- */}
+      {/*
+        RODAPÉ FIXO — 29/11/2026 (pedido repetido em 8 itens do dono)
+        =================================================================
+        PROBLEMA: o `<tfoot>` ficava DENTRO deste `div` com `overflow: auto`.
+        Com a grade mais alta que a área visível, o total rolava junto com as
+        linhas e desaparecia — em todas as telas (produtos dos 5 cards, Perdas,
+        Consumo, Inventário, Despesas, Fluxo de Caixa).
+
+        CORREÇÃO: o `div` de rolagem fica só com o `<table>` do corpo; o
+        rodapé sai para FORA, num `<table>` separado logo abaixo, alinhado
+        pelas mesmas larguras via `<colgroup>`. Assim ele fica sempre visível.
+
+        Detalhe que faz o alinhamento funcionar: o rodapé repete o
+        `<colgroup>` com as MESMAS larguras de `colunasVisiveis` — se uma
+        coluna for ocultada ou arrastada, os dois lados acompanham.
+      */}
       <div style={alturaMax ? { maxHeight: alturaMax, overflow: 'auto' } : undefined}>
         <table className="w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
           <colgroup>
@@ -484,8 +500,19 @@ export function GridConfiguravel<T>({
               como realinhar, então o componente emite um aviso no console em
               desenvolvimento — mas nada quebra.
           */}
-          {rodapePorColuna ? (
-            <tfoot>
+        </table>
+      </div>
+
+      {/* RODAPÉ FIXO — fora do div de rolagem, sempre visível */}
+      {rodapePorColuna && (
+        <div style={{ overflow: 'hidden' }}>
+          <table className="w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
+            <colgroup>
+              {colunasVisiveis.map((c) => (
+                <col key={c.key} style={{ width: (larguras[c.key] || c.largura) + 'px' }} />
+              ))}
+            </colgroup>
+            <tbody>
               <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
                 {colunasVisiveis.map((c) => (
                   <td
@@ -497,12 +524,23 @@ export function GridConfiguravel<T>({
                   </td>
                 ))}
               </tr>
-            </tfoot>
-          ) : (
-            rodape && <tfoot>{rodape}</tfoot>
-          )}
-        </table>
-      </div>
+            </tbody>
+          </table>
+        </div>
+      )}
+      {/* formato antigo (rodapé cru): segue dentro da tabela, sem fixação */}
+      {!rodapePorColuna && rodape && (
+        <div>
+          <table className="w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
+            <colgroup>
+              {colunasVisiveis.map((c) => (
+                <col key={c.key} style={{ width: (larguras[c.key] || c.largura) + 'px' }} />
+              ))}
+            </colgroup>
+            <tfoot>{rodape}</tfoot>
+          </table>
+        </div>
+      )}
     </div>
   )
 }
