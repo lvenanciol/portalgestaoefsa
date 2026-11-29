@@ -529,8 +529,13 @@ routerAdd(
     for (const emp of empresas) {
       if (emp.ult_data && (!maiorData || emp.ult_data > maiorData)) maiorData = emp.ult_data
     }
+    // v2 (29/11/2026): `por_empresa` ganhou `estoque` (base do % de quebra na
+    // grade de lojas). O cache v1 não tem o campo e servia valor_estoque = 0.
     const chaveConsolidado =
-      'casafruti_inv_cons_' + codemps.join('_') + '_' + String(maiorData || 'sem').replace(/-/g, '')
+      'casafruti_inv_cons_v2_' +
+      codemps.join('_') +
+      '_' +
+      String(maiorData || 'sem').replace(/-/g, '')
 
     let consolidado = null
     let cacheCons = null
@@ -545,6 +550,14 @@ routerAdd(
       }
     } catch (_) {}
 
+    /**
+     * O CONSOLIDADO VEM DO CACHE — e o cache esconde campo novo.
+     *
+     * MEDIDO 29/11/2026: a consulta de ESTOQUE por loja devolve
+     * R$ 985.569,41 isolada, mas a rota devolvia `valor_estoque: 0`.
+     * Causa: `consolidado` é gravado em `sankhya_cache` e a versão guardada
+     * não tinha o campo `estoque` em `por_empresa`.
+     */
     if (!consolidado && codemps.length) {
       const listaIds = codemps.join(',')
       const SQL_AGG =
