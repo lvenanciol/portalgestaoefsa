@@ -437,7 +437,10 @@ routerAdd(
       (soProdutos
         ? "HAVING NVL(GRU.DESCRGRUPOPROD,'') = '" + grupoFiltro.replace(/'/g, "''") + "' "
         : '') +
-      'ORDER BY VALOR DESC'
+      // o alias mudou de VALOR para NF (29/11/2026): o valor da nota virou a
+      // coluna "R$ NF" e o custo passou a ser calculado no JS. Manter
+      // `ORDER BY VALOR` dava ORA-00904 "VALOR: identificador inválido".
+      'ORDER BY NF DESC'
 
     const rDet = rodar(SQL_DET)
     if (rDet.erro) return e.json(502, { ok: false, erro: 'detalhe: ' + rDet.erro })
