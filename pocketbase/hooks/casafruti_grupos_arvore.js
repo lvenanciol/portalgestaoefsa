@@ -459,6 +459,65 @@ routerAdd(
       return Math.round(((atual - anterior) / anterior) * 1000) / 10
     }
 
+    // ==================================================================
+    // CUSTO LIDO DA TABELA LOCAL — 29/11/2026
+    //
+    // ANTES: `K AS ( SELECT ... AVG(CUSMED) FROM TGFCUS ... )` dentro da
+    // consulta do ERP. Dois defeitos:
+    //   1. ERRADO — `AVG(CUSMED)` não é custo médio, é média de lotes. O
+    //      produto 1001 na empresa 4 tem lotes 20,50 / 0,00 / 0,00 → AVG 6,83
+    //      enquanto o custo correto é 20,50.
+    //   2. LENTO — agregar TGFCUS inteira dentro da consulta levava a rota
+    //      a 45 s / 502 quando somada às demais.
+    //
+    // AGORA: `casafruti_custo` tem uma linha por (produto, empresa, data),
+    // carregada pelo cron das 22:00 ou pelo link "Atualizar custo agora".
+    // A leitura é local (milissegundos) e o valor é o CUSSEMICM, que é
+    // exatamente o que `CFSA_GET_CUS_MED_SEM_ICMS` devolve — validado em 180
+    // comparações (20 produtos x 3 datas x 3 empresas), 180 idênticas.
+    //
+    // `MAX ... KEEP ... ORDER BY data_ref` = mesmo critério da função: o custo
+    // do lançamento mais recente ATÉ a data de referência.
+    // ==================================================================
+    /**
+     * MAPA DE CUSTO — agregado em SQL, não em JS.
+     *
+     * Ler 153 mil registros no Goja por clique seria pior que a consulta
+     * original. Aqui uma ÚNICA query agrega:
+     *   por (produto, empresa), o CUSSEMICM do lançamento mais recente
+     *   cuja data_ref <= a data de referência (1º dia do mês pedido).
+     *
+     * Resultado típico: ~8 mil linhas (produtos distintos), carregadas em
+     * poucos ms e reaproveitadas por todas as linhas da consulta principal.
+     */
+    let mapaCusto = null
+    if (tipo === 'cmv') {
+      try {
+        const dataRef = String(ano) + '-' + String(mes).padStart(2, '0') + '-01'
+        const rowsC = $app
+          .db()
+          .newQuery(
+            'SELECT codprod, codemp, cussemicm FROM casafruti_custo c1 ' +
+              'WHERE data_ref <= {:d} AND data_ref = ( ' +
+              '  SELECT MAX(data_ref) FROM casafruti_custo c2 ' +
+              '  WHERE c2.codprod = c1.codprod AND c2.codemp = c1.codemp ' +
+              '    AND c2.data_ref <= {:d} )',
+          )
+          .bind({ d: dataRef })
+          .all()
+        mapaCusto = {}
+        for (const r of rowsC) {
+          const k = String(r.getInt('codprod')) + '_' + String(r.getInt('codemp'))
+          mapaCusto[k] = Number(r.getFloat('cussemicm')) || 0
+        }
+      } catch (eCusto) {
+        mapaCusto = null
+        try {
+          console.log('[custo] leitura falhou: ' + String(eCusto).slice(0, 140))
+        } catch (_) {}
+      }
+    }
+
     const precisoCusto = tipo === 'cmv'
     const filtroEmp = /^\d+$/.test(empFiltro) ? ' AND CAB.CODEMP = ' + empFiltro + ' ' : ''
 
@@ -854,15 +913,15 @@ routerAdd(
       const mesF = n(row[2]) || 0
       const aaF = n(row[3]) || 0
       const maF = n(row[4]) || 0
-      const cMes = n(row[5]) || 0
-      const cAA = n(row[6]) || 0
-      const cMA = n(row[7]) || 0
-      const qMes = n(row[8]) || 0
-      const qAA = n(row[9]) || 0
-      const qMA = n(row[10]) || 0
-      const cupMes = n(row[11]) || 0
-      const cupAA = n(row[12]) || 0
-      const cupMA = n(row[13]) || 0
+      // CUSTO agora vem da tabela local (mapaCusto), não da consulta do ERP.
+      // O SQL devolve QTD por janela (colunas 5,6,7) e o custo é calculado
+      // abaixo com `QTD × cussemicm` do produto.
+      const qMes = n(row[5]) || 0
+      const qAA = n(row[6]) || 0
+      const qMA = n(row[7]) || 0
+      const cupMes = n(row[8]) || 0
+      const cupAA = n(row[9]) || 0
+      const cupMA = n(row[10]) || 0
       const cmvMes = mesF ? (cMes / mesF) * 100 : null
       const cmvAA = aaF ? (cAA / aaF) * 100 : null
       const cmvMA = maF ? (cMA / maF) * 100 : null

@@ -790,8 +790,32 @@ export function DesempenhoCasafruti({
           <Database className="h-3 w-3" />
           {custoRodando ? `Atualizando custo… ${custoPct}%` : 'Atualizar custo agora'}
         </button>
-        {custoMsg && <span className="text-[10px] text-gray-400">{custoMsg}</span>}
+        {!custoRodando && custoMsg && <span className="text-[10px] text-gray-400">{custoMsg}</span>}
       </div>
+
+      {/*
+        BARRA DE PROGRESSO DA ATUALIZAÇÃO DE CUSTO — 29/11/2026
+        Aparece só enquanto carrega. A % fica DENTRO da barra, como pedido;
+        ao terminar, some e o resultado fica na linha de mensagem acima.
+      */}
+      {custoRodando && (
+        <div className="mt-1.5">
+          <div
+            className="relative h-4 w-full rounded-full overflow-hidden"
+            style={{ background: '#e5e7eb' }}
+          >
+            <div
+              className="h-full rounded-full transition-all duration-300 flex items-center justify-center"
+              style={{
+                width: Math.max(8, custoPct) + '%',
+                background: '#1f6f78',
+              }}
+            >
+              <span className="text-[9.5px] font-bold text-white tabular-nums">{custoPct}%</span>
+            </div>
+          </div>
+        </div>
+      )}
 
       {lojas.length > 0 && (
         <GridConfiguravel

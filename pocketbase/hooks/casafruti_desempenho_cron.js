@@ -20,7 +20,10 @@
 // MEDIÇÃO 28/11/2026: este cron NUNCA executou — não aparece em
 // skip_cloud_list_logs(source=crons) em nenhuma janela de 30 min. Mesmo
 // padrão das rotas: agendamento criado depois de um ponto não é registrado.
-cronAdd('casafruti_desempenho_aquecer', '10 5 * * *', () => {
+// HORÁRIO: 22:00 em Brasília (29/11/2026 — pedido do dono).
+// O agendador usa UTC: 22:00 BRT (GMT-3) = 01:00 UTC do dia seguinte.
+// Antes era '10 5 * * *' = 05:10 UTC = 02:10 BRT.
+cronAdd('casafruti_desempenho_aquecer', '0 1 * * *', () => {
   const edgeUrl = $secrets.get('PGE_EDGE_URL') || ''
   if (!edgeUrl) {
     console.log('[casafruti_des] sem PGE_EDGE_URL — nada a aquecer')
