@@ -906,6 +906,8 @@ routerAdd(
         a.custo[jan - 1] += qtd * (cus === undefined ? 0 : cus)
       }
 
+      /** grava/atualiza TODOS, para regravar custo que ficou 0 na carga
+       *  anterior (v0.0.1390/1391 usaram mapa incompleto). */
       let gravadosP = 0
       for (const k in accP) {
         const a = accP[k]
