@@ -228,7 +228,10 @@ routerAdd(
 
       const dIso = alvo.ult_data
       const dBr = dIso.slice(8, 10) + '/' + dIso.slice(5, 7) + '/' + dIso.slice(0, 4)
-      const chaveCache = 'casafruti_inv_' + empUnica + '_' + dIso.replace(/-/g, '')
+      // v2 (29/11/2026): o detalhe passou a paginar por CODPROD e os grupos
+      // saíram do truncamento. O cache v1 guardava a lista cortada em 5.000 e
+      // a soma errada — subir a chave descarta esse formato.
+      const chaveCache = 'casafruti_inv_v2_' + empUnica + '_' + dIso.replace(/-/g, '')
 
       let rec = null
       try {
@@ -245,69 +248,94 @@ routerAdd(
 
       // SQL do ERP para UMA empresa. O where de data amarra a DTCONTAGEM ao
       // último inventário dela (não ao mês filtrado).
-      const SQL_ITEM =
-        'WITH B AS ( ' +
-        '  SELECT CTE.CODEMP, CTE.DTCONTAGEM DTREF, CTE.CODPROD, ' +
-        '         SUM(CASE WHEN CTE.SEQUENCIA = 1 THEN CTE.QTDEST ELSE 0 END) QTDESTSD, ' +
-        '         SUM(CASE WHEN CTE.SEQUENCIA = 2 THEN CTE.QTDEST ELSE 0 END) QTDINV ' +
-        '  FROM TGFCTE CTE ' +
-        '  WHERE CTE.CODEMP = ' +
-        empUnica +
-        '    AND CTE.SEQUENCIA IN (1,2) ' +
-        "    AND CTE.DTCONTAGEM = TO_DATE('" +
-        dBr +
-        "','DD/MM/YYYY') " +
-        '  GROUP BY CTE.CODEMP, CTE.DTCONTAGEM, CTE.CODPROD ' +
-        '), ' +
-        'AJ AS ( ' +
-        '  SELECT CAB.CODEMP, ITE.CODPROD, ' +
-        "         SUM(CASE CAB.TIPMOV WHEN 'C' THEN ITE.QTDNEG WHEN 'V' THEN ITE.QTDNEG * -1 ELSE 0 END) AJUSTE_QTD " +
-        '  FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
-        '  WHERE CAB.CODEMP = ' +
-        empUnica +
-        '    AND CAB.DTNEG = ' +
-        "        TO_DATE('" +
-        dBr +
-        "','DD/MM/YYYY') " +
-        '    AND CAB.CODTIPOPER IN (1500,1502) ' +
-        "    AND CAB.TIPMOV IN ('C','V') " +
-        '    AND ITE.CODPROD NOT IN (2002479) ' +
-        '  GROUP BY CAB.CODEMP, ITE.CODPROD ' +
-        '), ' +
-        'PR AS ( ' +
-        '  SELECT PRO.CODPROD, PRO.DESCRPROD, GRU.CODGRUPOPROD, GRU.DESCRGRUPOPROD, ' +
-        '         GRUPAI.CODGRUPOPROD CODGRUPAI, GRUPAI.DESCRGRUPOPROD DESCRGRUPAI ' +
-        '  FROM TGFPRO PRO ' +
-        '  JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
-        '  JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
-        '  WHERE GRU.CODGRUPOPROD NOT IN (130300, 150800) ' +
-        ') ' +
-        'SELECT B.CODEMP, B.DTREF, B.CODPROD, PR.DESCRPROD, ' +
-        '       PR.CODGRUPAI, PR.DESCRGRUPAI, PR.CODGRUPOPROD, PR.DESCRGRUPOPROD, ' +
-        '       B.QTDESTSD, B.QTDINV, ' +
-        '       (B.QTDESTSD + NVL(AJ.AJUSTE_QTD,0)) SALDO_FINAL_QTD, ' +
-        /**
-         * CUSTO SEM ICMS — REGRA DA GESTÃO CASAFRUTI (29/11/2026)
-         *
-         * Era `CFSA_GET_CUSTO_MEDIO_GER` (custo COM ICMS). A regra do dono é
-         * `CUSSEMICM`: custo médio SEM ICMS, na data do inventário.
-         *
-         * `CFSA_GET_CUS_MED_SEM_ICMS(produto, data, empresa, controle)` é a
-         * função do próprio ERP que devolve esse valor — foi validada contra
-         * `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL)` em 180
-         * comparações (20 produtos × 3 datas × 3 empresas): 180 idênticas.
-         *
-         * A troca é só de função: a estrutura do SQL e o custo (~1,8 s por
-         * chamada) são os mesmos, então o tempo da consulta não muda.
-         */
-        '       NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, B.CODEMP, NULL),0) CUSTO_UNIT, ' +
-        '       B.QTDESTSD * NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, B.CODEMP, NULL),0) VAL_ESTOQUE_ANTES, ' +
-        '       (B.QTDINV - B.QTDESTSD) DIV_QTD, ' +
-        '       (B.QTDINV - B.QTDESTSD) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, B.CODEMP, NULL),0) DIV_VALOR ' +
-        'FROM B ' +
-        'JOIN PR ON PR.CODPROD = B.CODPROD ' +
-        'LEFT JOIN AJ ON AJ.CODEMP = B.CODEMP AND AJ.CODPROD = B.CODPROD ' +
-        'ORDER BY DIV_VALOR DESC, PR.DESCRPROD'
+      /**
+       * PAGINAÇÃO NO LUGAR CERTO — dentro da CTE `B` (29/11/2026)
+       * =========================================================
+       * O gateway do Sankhya corta a resposta em 5.000 linhas. A empresa 13
+       * tem 5.181 produtos, então R$ 234 mil de divergência sumiam do detalhe
+       * e a soma dos grupos não batia com o card.
+       *
+       * A 1ª tentativa falhou porque o filtro `AND B.CODPROD > n` foi colocado
+       * DEPOIS dos JOINs, onde não restringe o conjunto, e o `ORDER BY
+       * B.CODPROD` num SELECT com agregação não garante ordem estável — os
+       * blocos repetiram itens e a soma foi para R$ -1,5 Mi (verdade: -205 mil).
+       *
+       * AGORA o filtro entra na ORIGEM: no WHERE da CTE `B`, antes do
+       * GROUP BY, sobre `CTE.CODPROD` (a tabela de verdade). Assim cada bloco
+       * é um recorte real e disjunto de produtos.
+       */
+      const montarSqlItem = function (minProd) {
+        return (
+          'WITH B AS ( ' +
+          '  SELECT CTE.CODEMP, CTE.DTCONTAGEM DTREF, CTE.CODPROD, ' +
+          '         SUM(CASE WHEN CTE.SEQUENCIA = 1 THEN CTE.QTDEST ELSE 0 END) QTDESTSD, ' +
+          '         SUM(CASE WHEN CTE.SEQUENCIA = 2 THEN CTE.QTDEST ELSE 0 END) QTDINV ' +
+          '  FROM TGFCTE CTE ' +
+          '  WHERE CTE.CODEMP = ' +
+          empUnica +
+          '    AND CTE.SEQUENCIA IN (1,2) ' +
+          "    AND CTE.DTCONTAGEM = TO_DATE('" +
+          dBr +
+          "','DD/MM/YYYY') " +
+          // filtro de paginação: só produtos acima do último lido
+          (minProd >= 0 ? '    AND CTE.CODPROD > ' + minProd + ' ' : '') +
+          '  GROUP BY CTE.CODEMP, CTE.DTCONTAGEM, CTE.CODPROD ' +
+          '), ' +
+          'AJ AS ( ' +
+          '  SELECT CAB.CODEMP, ITE.CODPROD, ' +
+          "         SUM(CASE CAB.TIPMOV WHEN 'C' THEN ITE.QTDNEG WHEN 'V' THEN ITE.QTDNEG * -1 ELSE 0 END) AJUSTE_QTD " +
+          '  FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+          '  WHERE CAB.CODEMP = ' +
+          empUnica +
+          '    AND CAB.DTNEG = ' +
+          "        TO_DATE('" +
+          dBr +
+          "','DD/MM/YYYY') " +
+          '    AND CAB.CODTIPOPER IN (1500,1502) ' +
+          "    AND CAB.TIPMOV IN ('C','V') " +
+          '    AND ITE.CODPROD NOT IN (2002479) ' +
+          '  GROUP BY CAB.CODEMP, ITE.CODPROD ' +
+          '), ' +
+          'PR AS ( ' +
+          '  SELECT PRO.CODPROD, PRO.DESCRPROD, GRU.CODGRUPOPROD, GRU.DESCRGRUPOPROD, ' +
+          '         GRUPAI.CODGRUPOPROD CODGRUPAI, GRUPAI.DESCRGRUPOPROD DESCRGRUPAI ' +
+          '  FROM TGFPRO PRO ' +
+          '  JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
+          '  JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
+          '  WHERE GRU.CODGRUPOPROD NOT IN (130300, 150800) ' +
+          ') ' +
+          'SELECT B.CODEMP, B.DTREF, B.CODPROD, PR.DESCRPROD, ' +
+          '       PR.CODGRUPAI, PR.DESCRGRUPAI, PR.CODGRUPOPROD, PR.DESCRGRUPOPROD, ' +
+          '       B.QTDESTSD, B.QTDINV, ' +
+          '       (B.QTDESTSD + NVL(AJ.AJUSTE_QTD,0)) SALDO_FINAL_QTD, ' +
+          /**
+           * CUSTO SEM ICMS — REGRA DA GESTÃO CASAFRUTI (29/11/2026)
+           *
+           * Era `CFSA_GET_CUSTO_MEDIO_GER` (custo COM ICMS). A regra do dono é
+           * `CUSSEMICM`: custo médio SEM ICMS, na data do inventário.
+           *
+           * `CFSA_GET_CUS_MED_SEM_ICMS(produto, data, empresa, controle)` é a
+           * função do próprio ERP que devolve esse valor — foi validada contra
+           * `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL)` em 180
+           * comparações (20 produtos × 3 datas × 3 empresas): 180 idênticas.
+           *
+           * A troca é só de função: a estrutura do SQL e o custo (~1,8 s por
+           * chamada) são os mesmos, então o tempo da consulta não muda.
+           */
+          '       NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, B.CODEMP, NULL),0) CUSTO_UNIT, ' +
+          '       B.QTDESTSD * NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, B.CODEMP, NULL),0) VAL_ESTOQUE_ANTES, ' +
+          '       (B.QTDINV - B.QTDESTSD) DIV_QTD, ' +
+          '       (B.QTDINV - B.QTDESTSD) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, B.CODEMP, NULL),0) DIV_VALOR ' +
+          'FROM B ' +
+          'JOIN PR ON PR.CODPROD = B.CODPROD ' +
+          'LEFT JOIN AJ ON AJ.CODEMP = B.CODEMP AND AJ.CODPROD = B.CODPROD ' +
+          // ORDEM POR CÓDIGO, não por valor: a paginação precisa de ordem
+          // ESTÁVEL entre chamadas. `DIV_VALOR DESC` reordenaria cada bloco e o
+          // próximo começaria sempre do maior. A ordenação por valor é refeita
+          // no JS depois, no conjunto completo.
+          'ORDER BY B.CODPROD'
+        )
+      }
 
       /**
        * O DbExplorer CORTA EM 5.000 LINHAS — e o inventário passa disso.
@@ -344,9 +372,36 @@ routerAdd(
        * Fazer certo exige paginar no nível da CTE `B` (antes dos joins), o que
        * é uma rodada própria — não vale arriscar número errado no inventário.
        */
-      const rIt = rodar(SQL_ITEM)
-      if (rIt.erro) return e.json(502, { ok: false, erro: rIt.erro })
-      const itensTruncados = (rIt.rows || []).length >= 5000
+      // laço de páginas: cada volta traz até 5.000 produtos distintos
+      const linhasTodas = []
+      let minProd = -1
+      let pagina = 0
+      let truncado = false
+      while (pagina < 8) {
+        pagina++
+        const rPag = rodar(montarSqlItem(minProd))
+        if (rPag.erro) {
+          if (pagina === 1) return e.json(502, { ok: false, erro: rPag.erro })
+          truncado = true
+          break
+        }
+        const linhas = rPag.rows || []
+        if (!linhas.length) break
+        for (const ln of linhas) linhasTodas.push(ln)
+        // coluna 2 do SELECT é B.CODPROD
+        minProd = Number(linhas[linhas.length - 1][2])
+        if (linhas.length < 5000) break
+        // se veio cheio, pode haver mais: continua; o limite de 8 páginas
+        // cobre 40.000 produtos, muito acima do maior inventário (~9 mil)
+        if (pagina === 8) truncado = true
+      }
+
+      // reordena pelo valor absoluto da divergência, como o card exibia
+      linhasTodas.sort(function (a, b) {
+        return Math.abs(Number(b[14]) || 0) - Math.abs(Number(a[14]) || 0)
+      })
+      const rIt = { rows: linhasTodas }
+      const itensTruncados = truncado
 
       const itens = (rIt.rows || []).map(function (row) {
         return {
@@ -512,6 +567,18 @@ routerAdd(
        */
       const gruposPai = itensTruncados ? [] : agruparInv('codgrupai', 'descrgrupai')
       const gruposFilho = itensTruncados ? [] : agruparInv('codgrupo', 'descrgrupo')
+      try {
+        console.log(
+          '[inv] emp=' +
+            empUnica +
+            ' itens=' +
+            itens.length +
+            ' paginas=' +
+            pagina +
+            ' truncado=' +
+            itensTruncados,
+        )
+      } catch (_) {}
 
       const resposta = {
         ok: true,
