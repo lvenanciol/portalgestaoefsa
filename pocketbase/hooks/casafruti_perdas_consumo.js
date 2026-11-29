@@ -393,12 +393,33 @@ routerAdd(
 
     // Mesma troca da árvore: SUM(VLRTOT) em vez de AVG(CUSMED) sobre TGFCUS.
     // 15 s → 2 s no recorte por grupo, e o valor fica igual ao do card.
+    /**
+     * TRÊS VALORES DE CUSTO, DISTINTOS DE PROPÓSITO (29/11/2026)
+     * =========================================================
+     * O dono pediu as três colunas juntas porque elas NÃO são a mesma coisa:
+     *
+     *   R$ NF          = `ITE.VLRTOT` — o preço que está na NOTA FISCAL.
+     *                    É o que o ERP lançou naquele documento.
+     *   R$ Custo       = `QTD × CUSSEMICM` — custo médio sem ICMS do produto,
+     *                    pela regra da Gestão Casafruti. Substitui o
+     *                    `AVG(CUSMED)` (média de lotes, que afundava o valor
+     *                    quando havia lote zerado).
+     *   % CMV          = custo ÷ R$ NF.
+     *
+     * O `VLRTOT` não é custo: é valor de saída na nota. Nos TOPs 1111/1109 ele
+     * costuma SER igual ao custo (a nota não tem margem), mas pode divergir
+     * quando o ERP usa preço de transferência — é justamente o que a coluna
+     * "R$ NF" permite ver.
+     *
+     * O CUSSEMICM é resolvido em JS (não no Oracle): a tabela `casafruti_custo`
+     * é do PocketBase e não existe dentro do ERP.
+     */
     const SQL_DET =
       'SELECT CAB.CODEMP, ITE.CODPROD, PRO.DESCRPROD, ' +
       '       GRU.DESCRGRUPOPROD, ' +
       '       ROUND(SUM(ITE.QTDNEG),2) QTD, ' +
-      '       ROUND(SUM(ITE.VLRTOT),2) VALOR, ' +
-      '       ROUND(SUM(ITE.VLRTOT) / DECODE(SUM(ITE.QTDNEG),0,1,SUM(ITE.QTDNEG)), 4) CUSTO_UNIT, ' +
+      '       ROUND(SUM(ITE.VLRTOT),2) NF, ' +
+      '       ROUND(SUM(ITE.VLRTOT) / DECODE(SUM(ITE.QTDNEG),0,1,SUM(ITE.QTDNEG)), 4) NF_UNIT, ' +
       '       COUNT(DISTINCT CAB.NUNOTA) NOTAS ' +
       'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
       'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
@@ -421,23 +442,86 @@ routerAdd(
     const rDet = rodar(SQL_DET)
     if (rDet.erro) return e.json(502, { ok: false, erro: 'detalhe: ' + rDet.erro })
 
+    /**
+     * Mapa de CUSTO SEM ICMS por produto (29/11/2026).
+     *
+     * Regra da Gestão Casafruti: custo = `TGFCUS.CUSSEMICM`. Lido da tabela
+     * local `casafruti_custo` (uma linha por produto/empresa/data), pegando a
+     * data mais recente ATÉ o fim do período — o mesmo critério de
+     * `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL)`.
+     *
+     * Precisa ser lido aqui e não no Oracle: `casafruti_custo` é do PocketBase.
+     */
+    const mapaCustoPC = {}
+    try {
+      const refCustoPC =
+        (fim || '').indexOf("'") > 0
+          ? String(fim).split("'")[1] // '01/12/2026'
+          : ''
+      // data_ref no formato AAAA-MM-DD
+      let dataRefPC = ''
+      if (refCustoPC) {
+        const pp = refCustoPC.split('/')
+        if (pp.length === 3) dataRefPC = pp[2] + '-' + pp[1] + '-' + pp[0]
+      }
+      if (dataRefPC) {
+        const rowsCusto = $app.findRecordsByFilter(
+          'casafruti_custo',
+          "data_ref <= '" + dataRefPC + "'",
+          'codprod, -data_ref',
+          200000,
+          0,
+        )
+        for (const r of rowsCusto) {
+          const k = String(r.getInt('codprod')) + '_' + String(r.getInt('codemp'))
+          if (mapaCustoPC[k] === undefined) {
+            mapaCustoPC[k] = Number(r.getFloat('cussemicm')) || 0
+          }
+        }
+      }
+    } catch (eCustoPC) {
+      try {
+        console.log('[pc] mapa custo falhou: ' + String(eCustoPC).slice(0, 140))
+      } catch (_) {}
+    }
+
     const itens = []
     for (const row of rDet.rows || []) {
       const ce = n(row[0])
       if (ce === null) continue
       if (!nomeEmp[String(ce)]) continue
+      const codp = n(row[1])
+      const qtdIt = n(row[4]) || 0
+      const nfIt = n(row[5]) || 0
+      const nfUnit = n(row[6]) || 0
+      // custo = QTD × CUSSEMICM (regra Casafruti)
+      const custoUnit = mapaCustoPC[String(codp) + '_' + String(ce)]
+      const temCusto = custoUnit !== undefined
+      const custoTotal = temCusto ? qtdIt * custoUnit : null
+      // % CMV = custo ÷ R$ NF
+      const cmvPct = temCusto && nfIt ? (custoTotal / nfIt) * 100 : null
       itens.push({
         codemp: ce,
         empresa: nomeEmp[String(ce)],
-        codprod: n(row[1]),
+        codprod: codp,
         descrprod: row[2] ? String(row[2]) : '',
         grupo: row[3] ? String(row[3]) : '',
         qtd: n(row[4]),
-        valor: n(row[5]),
-        custo_unit: n(row[6]),
+        // `valor` mantém o nome antigo por compatibilidade com a tela atual:
+        // agora é o CUSTO (QTD × CUSSEMICM), não mais o VLRTOT da nota.
+        valor: custoTotal === null ? null : Math.round(custoTotal * 100) / 100,
+        custo_unit: temCusto ? Math.round(custoUnit * 10000) / 10000 : null,
+        custo_total: custoTotal === null ? null : Math.round(custoTotal * 100) / 100,
+        cmv_pct: cmvPct === null ? null : Math.round(cmvPct * 100) / 100,
+        // R$ NF = preço da NOTA FISCAL, que pode diferir do cussemicm
+        nf_valor: nfIt,
+        nf_unit: nfUnit,
+        sem_custo: !temCusto,
         notas: n(row[7]) || 0,
       })
     }
+    // (colunas do SQL_DET: 0 codemp, 1 codprod, 2 descr, 3 grupo, 4 qtd,
+    //  5 NF, 6 NF_UNIT, 7 NOTAS — conferido antes de buildar)
 
     let sQtd = 0
     let sValor = 0
