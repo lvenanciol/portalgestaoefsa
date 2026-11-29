@@ -818,19 +818,49 @@ routerAdd(
       const rQtdP = { rows: linhasP, cortou: cortouP }
 
       // mapa de custo CUSSEMICM da tabela local (por produto, empresa)
+      /**
+       * MAPA DE CUSTO — paginado de propósito.
+       *
+       * `findRecordsByFilter` CORT AR em 5.000 itens (limite do PocketBase),
+       * e uma empresa tem 36.000-72.000 linhas de custo. Na 1ª tentativa o
+       * mapa veio incompleto e 1.018 produtos ficaram "sem custo", gravando
+       * custo = 0.
+       *
+       * Aqui leio página a página, em ordem de `codprod` (estável) e guardo só
+       * a PRIMEIRA ocorrência de cada produto — como a ordem é `-data_ref`
+       * dentro do produto, a primeira é o custo mais recente, o mesmo critério
+       * de `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL)`.
+       */
       const mapaCP = {}
       try {
-        const linhas = $app.findRecordsByFilter(
-          'casafruti_custo',
-          'codemp = ' + empP,
-          'codprod, -data_ref',
-          200000,
-          0,
-        )
-        for (const r of linhas) {
-          const k = String(r.getInt('codprod'))
-          if (mapaCP[k] === undefined) mapaCP[k] = Number(r.getFloat('cussemicm')) || 0
+        let pgC = 0
+        let lidosC = 0
+        while (pgC < 40) {
+          const linhas = $app.findRecordsByFilter(
+            'casafruti_custo',
+            'codemp = ' + empP,
+            'codprod, -data_ref',
+            5000,
+            pgC * 5000,
+          )
+          if (!linhas || !linhas.length) break
+          for (const r of linhas) {
+            const k = String(r.getInt('codprod'))
+            if (mapaCP[k] === undefined) mapaCP[k] = Number(r.getFloat('cussemicm')) || 0
+          }
+          lidosC += linhas.length
+          pgC++
+          if (linhas.length < 5000) break
         }
+        try {
+          console.log(
+            '[prodmetricas] custo: ' +
+              lidosC +
+              ' linhas, ' +
+              Object.keys(mapaCP).length +
+              ' produtos',
+          )
+        } catch (_) {}
       } catch (eMP) {
         try {
           console.log('[prodmetricas] custo falhou: ' + String(eMP).slice(0, 120))
