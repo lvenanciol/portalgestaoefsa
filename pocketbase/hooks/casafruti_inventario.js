@@ -354,11 +354,92 @@ routerAdd(
         if (Math.abs(it.div_qtd || 0) > 0.0001) comDiv++
       }
 
+      /**
+       * NÍVEIS 2 E 3 DO INVENTÁRIO — grupo pai e grupo filho (item 10)
+       * ==============================================================
+       * O dono pediu:
+       *   nível 1 loja → 2 grupo pai → 3 grupo filho → 4 itens
+       *   colunas por nível: Cód, Nome, Qtd itens, Faltas, Sobras, % de quebra
+       *
+       * O SQL de itens JÁ traz `CODGRUPAI`/`DESCRGRUPAI` e
+       * `CODGRUPOPROD`/`DESCRGRUPOPROD` em cada linha, então a agregação é
+       * feita aqui — sem consulta extra ao ERP.
+       *
+       * `% de quebra` = |faltas + sobras| ÷ valor do estoque antes × 100.
+       * É a mesma régua do card: a divergência sobre o que deveria existir.
+       */
+      const agruparInv = function (campoCod, campoNome) {
+        const acc = {}
+        for (let i = 0; i < itens.length; i++) {
+          const it = itens[i]
+          const cod = it[campoCod]
+          const nome = it[campoNome]
+          if (cod === null || cod === undefined) continue
+          const k = String(cod)
+          if (!acc[k]) {
+            acc[k] = {
+              cod: Number(cod),
+              nome: String(nome || '(sem grupo)'),
+              itens: 0,
+              qtd_faltas: 0,
+              qtd_sobras: 0,
+              faltas: 0,
+              sobras: 0,
+              estoque_antes: 0,
+            }
+          }
+          const a = acc[k]
+          a.itens++
+          const dv = Number(it.div_valor) || 0
+          const dq = Number(it.div_qtd) || 0
+          if (dv < 0) {
+            a.faltas += dv
+            a.qtd_faltas += dq
+          } else if (dv > 0) {
+            a.sobras += dv
+            a.qtd_sobras += dq
+          }
+          a.estoque_antes += Number(it.val_estoque_antes) || 0
+        }
+        const out = []
+        for (const k in acc) {
+          const a = acc[k]
+          const liq = a.faltas + a.sobras
+          out.push({
+            cod: a.cod,
+            nome: a.nome,
+            itens: a.itens,
+            qtd_faltas: Math.round(a.qtd_faltas * 100) / 100,
+            qtd_sobras: Math.round(a.qtd_sobras * 100) / 100,
+            faltas: Math.round(a.faltas * 100) / 100,
+            sobras: Math.round(a.sobras * 100) / 100,
+            liquido: Math.round(liq * 100) / 100,
+            estoque_antes: Math.round(a.estoque_antes * 100) / 100,
+            perc_quebra: a.estoque_antes
+              ? Math.round((Math.abs(liq) / a.estoque_antes) * 10000) / 100
+              : null,
+          })
+        }
+        // maior divergência absoluta primeiro
+        out.sort(function (x, y) {
+          return Math.abs(y.liquido) - Math.abs(x.liquido)
+        })
+        return out
+      }
+
+      // NOMES REAIS dos campos nos itens (conferidos no map acima):
+      //   codgrupai / descrgrupai  → grupo PAI
+      //   codgrupo  / descrgrupo   → grupo FILHO
+      const gruposPai = agruparInv('codgrupai', 'descrgrupai')
+      const gruposFilho = agruparInv('codgrupo', 'descrgrupo')
+
       const resposta = {
         ok: true,
         empresa: alvo.empresa,
         codemp: alvo.codemp,
         data: dIso,
+        grupos_pai: gruposPai,
+        grupos_filho: gruposFilho,
         resumo: {
           codemp: alvo.codemp,
           empresa: alvo.empresa,

@@ -796,6 +796,49 @@ routerAdd(
         return o
       }
 
+      /**
+       * % PERDA — itens 8a e 9a (29/11/2026)
+       * =====================================
+       * O dono pediu, em todos os níveis:
+       *   "% Perda = Soma Custo ÷ CMV total"
+       *
+       * O CMV de cada loja é obtido de `casafruti_cmv_grupo` — soma de
+       * `custo_mes` de todos os grupos daquela empresa no período. É o mesmo
+       * número que a tela de CMV mostra, então os dois batem.
+       *
+       * Se a carga de CMV não tiver a empresa, `perc_perda` fica null em vez
+       * de zero: ausência de dado não é 0%.
+       */
+      const cmvPorEmpresa = {}
+      try {
+        const periodoPC = String(ano) + String(mes).padStart(2, '0')
+        const rowsCmv = $app.findRecordsByFilter(
+          'casafruti_cmv_grupo',
+          "periodo = '" + periodoPC + "'",
+          'codemp',
+          5000,
+          0,
+        )
+        for (const r of rowsCmv) {
+          const ce = String(r.getInt('codemp'))
+          cmvPorEmpresa[ce] = (cmvPorEmpresa[ce] || 0) + (Number(r.getFloat('custo_mes')) || 0)
+        }
+      } catch (_) {}
+
+      const percPerda = function (custo, codemp) {
+        const base = cmvPorEmpresa[String(codemp)]
+        if (!base) return null
+        return Math.round((custo / base) * 10000) / 100
+      }
+
+      // aplica em cada nível
+      const aplicarPerc = function (lista) {
+        for (let i = 0; i < lista.length; i++) {
+          lista[i].perc_perda = percPerda(lista[i].custo || 0, lista[i].codemp)
+        }
+        return lista
+      }
+
       arvorePC.lojas = Object.keys(porLoja)
         .map(function (k) {
           return arred(porLoja[k])
@@ -829,6 +872,17 @@ routerAdd(
         .sort(function (a, b) {
           return b.custo - a.custo
         })
+
+      // % Perda nos níveis (itens 8a/9a) — usa o CMV da loja como base
+      aplicarPerc(arvorePC.lojas)
+      aplicarPerc(arvorePC.grupos_pai)
+      aplicarPerc(arvorePC.grupos_filho)
+      for (let i = 0; i < arvorePC.grupos_pai.length; i++) {
+        const gp = arvorePC.grupos_pai[i]
+        for (let j = 0; j < (gp.filhos || []).length; j++) {
+          gp.filhos[j].perc_perda = percPerda(gp.filhos[j].custo || 0, gp.codemp)
+        }
+      }
 
       arvorePC.grupos_filho = Object.keys(porFilho)
         .map(function (k) {
