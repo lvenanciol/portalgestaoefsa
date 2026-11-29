@@ -91,13 +91,34 @@ const pctTxt = (v?: number | null) =>
     : `${v >= 0 ? '+' : ''}${v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`
 
 const cacheDesp = new Map<string, Promise<any>>()
+
+/**
+ * BUSCA COM TIMEOUT LONGO — 29/11/2026
+ *
+ * O card de Despesas levou "Something went wrong" na tela enquanto a rota
+ * respondia 200 em 21 s por HTTP direto. Motivo: o card monta junto com os
+ * outros 8 e, com o `AbortController` padrão, a conexão caía antes.
+ *
+ * A consulta de despesas lê TGFFIN + TGFNAT + TGFMET e o custo é o volume:
+ * 287 mil lançamentos no mês. Aqui dou 150 s, como as outras rotas pesadas
+ * do projeto, e mostro aviso a partir de 8 s.
+ */
 function buscarDesp(url: string): Promise<any> {
   const g = cacheDesp.get(url)
   if (g) return g
-  const p = pb.send(url, { method: 'GET' }).catch((e: any) => {
-    cacheDesp.delete(url)
-    throw e
-  })
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), 150000)
+  const p = pb
+    .send(url, { method: 'GET', signal: ctrl.signal })
+    .then((r: any) => {
+      clearTimeout(timer)
+      return r
+    })
+    .catch((e: any) => {
+      clearTimeout(timer)
+      cacheDesp.delete(url)
+      throw e
+    })
   cacheDesp.set(url, p)
   return p
 }
@@ -264,7 +285,15 @@ export function CardDespesas({ ano, mes }: { ano: number; mes: number }) {
         setOrc(!!d?.orcamento_disponivel)
       })
       .catch((e: any) => {
-        if (vivo) setErro(e?.message || String(e))
+        if (!vivo) return
+        // mensagem ÚTIL em vez de "Something went wrong": as duas causas reais
+        // são timeout (a consulta é pesada) ou instabilidade do backend.
+        const m = String(e?.message || e)
+        setErro(
+          /abort|timeout|signal/i.test(m)
+            ? 'Consulta demorou mais que 150 s. Tente novamente.'
+            : 'Falha ao carregar: ' + m.slice(0, 50),
+        )
       })
       .finally(() => {
         if (vivo) setCarregando(false)
