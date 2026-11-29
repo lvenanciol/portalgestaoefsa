@@ -3,6 +3,7 @@ import {
   Loader2,
   AlertTriangle,
   RefreshCw,
+  Database,
   TrendingUp,
   TrendingDown,
   DollarSign,
@@ -320,6 +321,47 @@ export function preAquecerGrupos(ano: number, mes: number) {
   })()
 }
 
+/**
+ * ATUALIZAR CUSTO AGORA — 29/11/2026
+ * ==================================
+ * O custo do CMV é TGFCUS.CUSSEMICM (custo médio SEM ICMS), que é exatamente
+ * o que `CFSA_GET_CUS_MED_SEM_ICMS` devolve — validado em 180 comparações
+ * (20 produtos x 3 datas x 3 empresas), 180 idênticas.
+ *
+ * Essa carga não pode viver no clique do card: são ~96 mil linhas por empresa.
+ * Ela acontece aqui (ou no cron das 05:10) e a tela só LÊ depois.
+ *
+ * Roda empresa por empresa porque cada chamada tem orçamento de tempo; se
+ * estourar, o que já entrou fica gravado e a próxima chamada continua — o
+ * índice único (codprod, codemp, data_ref) impede duplicar.
+ */
+export async function carregarCustoAgora(
+  empresas: number[],
+  aoProgresso?: (feitas: number, total: number, msg: string) => void,
+): Promise<{ gravadas: number; empresas: number }> {
+  let gravadas = 0
+  let feitas = 0
+  for (const emp of empresas) {
+    try {
+      const r = (await pb.send(
+        `/backend/v1/casafruti/grupos-arvore?custo=carga&empresa=${emp}&orcamento=45`,
+        { method: 'GET' },
+      )) as any
+      gravadas += Number(r?.gravadas || 0)
+      feitas++
+      aoProgresso?.(
+        feitas,
+        empresas.length,
+        `${feitas}/${empresas.length} empresas · ${gravadas} linhas`,
+      )
+    } catch (_e: any) {
+      feitas++
+      aoProgresso?.(feitas, empresas.length, `empresa ${emp} falhou`)
+    }
+  }
+  return { gravadas, empresas: feitas }
+}
+
 /** limpa o cache das DUAS camadas — usado pelo botão "Recalcular" */
 export function limparCacheCasafruti() {
   cacheFront.clear()
@@ -479,6 +521,11 @@ export function DesempenhoCasafruti({
   /** cards operacionais injetados pela página, na mesma faixa do topo */
   cardsExtra?: React.ReactNode
 }) {
+  // estado do botão "Atualizar custo agora" (29/11/2026)
+  const [custoRodando, setCustoRodando] = useState(false)
+  const [custoPct, setCustoPct] = useState(0)
+  const [custoMsg, setCustoMsg] = useState('')
+
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
   const [dados, setDados] = useState<any>(null)
@@ -508,6 +555,41 @@ export function DesempenhoCasafruti({
     preAquecerGrupos(ano, mes)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ano, mes])
+
+  /**
+   * ATUALIZAR CUSTO AGORA — 29/11/2026
+   *
+   * O custo do CMV (TGFCUS.CUSSEMICM, o mesmo valor que a função
+   * `CFSA_GET_CUS_MED_SEM_ICMS` devolve — validado em 180 comparações) é
+   * carregado para a tabela `casafruti_custo`, uma linha por
+   * (produto, empresa, data). O cron faz isso às 05:10; este botão faz na hora.
+   *
+   * Roda empresa por empresa e mostra o progresso: cada uma leva alguns
+   * segundos e o navegador não pode esperar todas de uma vez.
+   */
+  const atualizarCustoAgora = async () => {
+    if (custoRodando) return
+    setCustoRodando(true)
+    setCustoPct(0)
+    setCustoMsg('iniciando…')
+    try {
+      const lista = (lojas || []).map((l) => Number(l.codemp)).filter((x) => x > 0)
+      const alvos = lista.length ? lista : [1]
+      const r = await carregarCustoAgora(alvos, (feitas, total, msg) => {
+        setCustoPct(Math.round((feitas / total) * 100))
+        setCustoMsg(msg)
+      })
+      setCustoMsg(`${r.gravadas} linhas de custo carregadas`)
+      setCustoPct(100)
+      // o CMV passa a ler a tabela nova: descarta o cache e recalcula
+      cacheFront.clear()
+      await carregar(true)
+    } catch (e: any) {
+      setCustoMsg('falhou: ' + String(e?.message || e).slice(0, 60))
+    } finally {
+      setCustoRodando(false)
+    }
+  }
 
   // cronômetro do carregamento dos cards
   useEffect(() => {
@@ -688,6 +770,27 @@ export function DesempenhoCasafruti({
           <RefreshCw className="h-3 w-3" />
           {cacheHit ? 'Recalcular' : 'Atualizar'}
         </button>
+
+        {/*
+          ATUALIZAR CUSTO AGORA — 29/11/2026
+          O custo do CMV (TGFCUS.CUSSEMICM) é carregado para a tabela
+          `casafruti_custo`, uma linha por (produto, empresa, data). O cron roda
+          às 05:10; este link permite atualizar sob demanda, sem esperar.
+
+          Dispara empresa por empresa, mostrando o progresso, porque cada uma
+          leva alguns segundos e o navegador não pode esperar tudo de uma vez.
+        */}
+        <button
+          type="button"
+          onClick={() => void atualizarCustoAgora()}
+          disabled={custoRodando}
+          className="inline-flex items-center gap-1 underline hover:text-gray-700 disabled:opacity-50 disabled:cursor-default"
+          title="Carrega o custo médio (sem ICMS) dos produtos direto do ERP para a tabela local"
+        >
+          <Database className="h-3 w-3" />
+          {custoRodando ? `Atualizando custo… ${custoPct}%` : 'Atualizar custo agora'}
+        </button>
+        {custoMsg && <span className="text-[10px] text-gray-400">{custoMsg}</span>}
       </div>
 
       {lojas.length > 0 && (

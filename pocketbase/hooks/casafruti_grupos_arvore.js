@@ -80,6 +80,179 @@ routerAdd(
     const empFiltro = String(q.empresa || '').trim()
     const forcar = String(q.forcar || '') === '1'
 
+    // ======================================================================
+    // CARGA DO CUSTO SOB DEMANDA — 29/11/2026
+    //
+    // A tela deixa de calcular custo no clique: `casafruti_custo` guarda uma
+    // linha por (produto, empresa, data) e o CMV lê de lá, em milissegundos.
+    //
+    // Esta rota popula a tabela. Ela vive AQUI porque este backend não
+    // registra rota NOVA em deploy (ver artifacts/chamado-skip-hooks.md) — só
+    // aceita novas rotas em arquivo que já existe. O cron das 05:10 também
+    // chama a mesma carga.
+    //
+    // POR QUE `&custo=carga` E NÃO UMA ROTA `/custo-carga`:
+    // é uma alteração dentro do handler existente, o único formato que o
+    // deploy aplica.
+    // ======================================================================
+    if (String(q.custo || '') === 'carga') {
+      const empAlvo = parseInt(String(q.empresa || ''), 10)
+      const dias = parseInt(String(q.dias || '400'), 10) || 400
+      const limiteBloco = parseInt(String(q.limite || '4500'), 10) || 4500
+      const orcamento = parseInt(String(q.orcamento || '60'), 10) || 60
+
+      if (!/^\d+$/.test(String(empAlvo))) {
+        return e.json(400, { ok: false, erro: 'Informe empresa=<codemp>.' })
+      }
+
+      // credenciais e proxy
+      const cfEdge = $secrets.get('PGE_EDGE_URL') || ''
+      const cfSecret = $secrets.get('PGE_PROXY_SECRET') || ''
+      if (!cfEdge || !cfSecret) {
+        return e.json(502, { ok: false, erro: 'Proxy Sankhya não configurado.' })
+      }
+      let credC = null
+      try {
+        const cfgRec = $app.findFirstRecordByFilter(
+          'integracoes_config',
+          "integracao = 'sankhya_casafruti'",
+        )
+        if (cfgRec) {
+          let cc = {}
+          try {
+            const s1 = cfgRec.getString('config')
+            if (s1) cc = JSON.parse(s1)
+          } catch (_) {}
+          if (!cc || !Object.keys(cc).length) {
+            try {
+              const o1 = cfgRec.get('config')
+              if (o1 && typeof o1 === 'object') cc = o1
+              else if (typeof o1 === 'string' && o1) cc = JSON.parse(o1)
+            } catch (_) {}
+          }
+          const limpo = function (v) {
+            const s = String(v || '').trim()
+            return s && s.indexOf('•') === -1 ? s : ''
+          }
+          credC = {
+            base_url: limpo(cc.base_url) || 'https://api.sankhya.com.br',
+            x_token: limpo(cc.x_token) || limpo(cc.token),
+            user: String(cc.user || '').trim(),
+            password: limpo(cc.password),
+          }
+        }
+      } catch (_) {}
+      if (!credC || !credC.x_token) {
+        return e.json(400, { ok: false, erro: 'X-Token da Casafruti ausente.' })
+      }
+
+      let colC = null
+      try {
+        colC = $app.findCollectionByNameOrId('casafruti_custo')
+      } catch (_) {}
+      if (!colC) {
+        return e.json(500, { ok: false, erro: 'Coleção casafruti_custo não existe.' })
+      }
+
+      const iniciou = Date.now()
+      let gravadas = 0
+      let lidas = 0
+      let blocos = 0
+      let offsetData = ''
+      let terminou = false
+
+      while (!terminou && Date.now() - iniciou < orcamento * 1000) {
+        blocos++
+        const sqlC =
+          "SELECT CODPROD, CODEMP, TO_CHAR(DTATUAL,'YYYY-MM-DD') D, CUSSEMICM, CUSMED, QTDNEG " +
+          'FROM ( SELECT CODPROD, CODEMP, DTATUAL, CUSSEMICM, CUSMED, QTDNEG FROM TGFCUS ' +
+          'WHERE CODEMP = ' +
+          empAlvo +
+          ' AND DTATUAL >= ADD_MONTHS(TRUNC(SYSDATE), -' +
+          Math.ceil(dias / 30) +
+          ') ' +
+          (offsetData ? "AND DTATUAL < TO_DATE('" + offsetData + "','YYYY-MM-DD') " : '') +
+          'ORDER BY DTATUAL DESC, CODPROD DESC ) WHERE ROWNUM <= ' +
+          limiteBloco
+
+        let rC = null
+        try {
+          const res = $http.send({
+            url: cfEdge,
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': cfSecret },
+            body: JSON.stringify({
+              op: 'dbExplorer',
+              empresa: 'casafruti',
+              credenciais: credC,
+              payload: {
+                requestBody: {
+                  serviceName: 'DbExplorerSP.executeQuery',
+                  requestBody: { sql: sqlC },
+                },
+              },
+            }),
+            timeout: 120,
+          })
+          if (res.statusCode !== 200) {
+            return e.json(502, { ok: false, erro: 'ERP HTTP ' + res.statusCode })
+          }
+          const dd = res.json || {}
+          const rb = (dd.data && dd.data.responseBody) || {}
+          rC = rb.rows || []
+        } catch (errC1) {
+          return e.json(502, { ok: false, erro: 'ERP: ' + String(errC1).slice(0, 120) })
+        }
+
+        if (!rC.length) {
+          terminou = true
+          break
+        }
+        lidas += rC.length
+        let ultima = ''
+        for (const row of rC) {
+          const cp = Number(row[0])
+          const ce = Number(row[1])
+          const dr = String(row[2] || '')
+          if (!cp || !ce || !dr) continue
+          ultima = dr
+          try {
+            let achou = null
+            try {
+              achou = $app.findFirstRecordByFilter(
+                'casafruti_custo',
+                'codprod = ' + cp + ' && codemp = ' + ce + " && data_ref = '" + dr + "'",
+              )
+            } catch (_) {
+              achou = null
+            }
+            if (achou) continue
+            const novo = new Record(colC)
+            novo.set('codprod', cp)
+            novo.set('codemp', ce)
+            novo.set('data_ref', dr)
+            novo.set('cussemicm', row[3] === null ? 0 : Number(row[3]))
+            novo.set('cusmed', row[4] === null ? 0 : Number(row[4]))
+            novo.set('qtdneg', row[5] === null ? 0 : Number(row[5]))
+            $app.save(novo)
+            gravadas++
+          } catch (_) {}
+        }
+        if (ultima) offsetData = ultima
+        if (rC.length < limiteBloco || !ultima) terminou = true
+      }
+
+      return e.json(200, {
+        ok: true,
+        empresa: empAlvo,
+        blocos: blocos,
+        lidas: lidas,
+        gravadas: gravadas,
+        terminou: terminou,
+        segundos: Math.round((Date.now() - iniciou) / 100) / 10,
+      })
+    }
+
     if (nivel !== 'pai' && nivel !== 'filho') {
       return e.json(400, { ok: false, erro: "nivel deve ser 'pai' ou 'filho'." })
     }
