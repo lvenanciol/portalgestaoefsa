@@ -368,6 +368,12 @@ routerAdd(
        * `% de quebra` = |faltas + sobras| ÷ valor do estoque antes × 100.
        * É a mesma régua do card: a divergência sobre o que deveria existir.
        */
+      // estoque ANTES da loja inteira — base do % de quebra de todos os níveis
+      let estoqueLoja = 0
+      for (let i = 0; i < itens.length; i++) {
+        estoqueLoja += Number(itens[i].val_estoque_antes) || 0
+      }
+
       const agruparInv = function (campoCod, campoNome) {
         const acc = {}
         for (let i = 0; i < itens.length; i++) {
@@ -415,8 +421,24 @@ routerAdd(
             sobras: Math.round(a.sobras * 100) / 100,
             liquido: Math.round(liq * 100) / 100,
             estoque_antes: Math.round(a.estoque_antes * 100) / 100,
-            perc_quebra: a.estoque_antes
-              ? Math.round((Math.abs(liq) / a.estoque_antes) * 10000) / 100
+            /**
+             * `% de quebra` — corrigido em 29/11/2026.
+             *
+             * Primeira versão usava `estoque_antes` do grupo como base. Só que
+             * essa soma inclui itens cujo estoque antes é ZERO (produto que
+             * entrou e saiu no dia do inventário) e/ou com saldo negativo —
+             * a base encolhia e o percentual saía absurdo: ROTISSERIA deu
+             * **−153%**, PADARIA 99,6%.
+             *
+             * A base correta é a mesma do card consolidado: a divergência
+             * sobre o que DEVERIA existir naquela loja, isto é, o estoque
+             * antes TOTAL da loja. Linguiça que faltou 3% é 3% do estoque da
+             * loja, não 3% do estoque do grupo.
+             *
+             * Fica `null` quando a base é zero — ausência de dado não é 0%.
+             */
+            perc_quebra: estoqueLoja
+              ? Math.round((Math.abs(liq) / estoqueLoja) * 10000) / 100
               : null,
           })
         }
