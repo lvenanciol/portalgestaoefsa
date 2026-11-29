@@ -95,6 +95,296 @@ routerAdd(
     // é uma alteração dentro do handler existente, o único formato que o
     // deploy aplica.
     // ======================================================================
+    // ======================================================================
+    // CMV AGREGADO POR GRUPO — 29/11/2026
+    //
+    // `?cmv=carga&empresa=4&ano=2026&mes=11`
+    //
+    // Cruza a QUANTIDADE vendida por produto (ERP) com o CUSTO do produto
+    // (`casafruti_custo`, já validado contra a função CFSA) e grava o
+    // resultado somado por grupo em `casafruti_cmv_grupo`.
+    //
+    // POR QUE NA CARGA E NÃO NO CLIQUE: são 17.448 combinações
+    // produto x janela por empresa. O DbExplorer corta em 5.000 linhas e a
+    // rota estouraria. Somado por grupo, o resultado tem ~100 linhas.
+    // ======================================================================
+    if (String(q.cmv || '') === 'carga') {
+      const empCmv = parseInt(String(q.empresa || ''), 10)
+      const anoCmv = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
+      const mesCmv = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
+      if (!/^\d+$/.test(String(empCmv))) {
+        return e.json(400, { ok: false, erro: 'Informe empresa=<codemp>.' })
+      }
+
+      const cfEdge2 = $secrets.get('PGE_EDGE_URL') || ''
+      const cfSec2 = $secrets.get('PGE_PROXY_SECRET') || ''
+      if (!cfEdge2 || !cfSec2) return e.json(502, { ok: false, erro: 'Proxy não configurado.' })
+
+      let credC2 = null
+      try {
+        const cfg2 = $app.findFirstRecordByFilter(
+          'integracoes_config',
+          "integracao = 'sankhya_casafruti'",
+        )
+        if (cfg2) {
+          let cc2 = {}
+          try {
+            const s2c = cfg2.getString('config')
+            if (s2c) cc2 = JSON.parse(s2c)
+          } catch (_) {}
+          const limpo2 = function (v) {
+            const s = String(v || '').trim()
+            return s && s.indexOf('•') === -1 ? s : ''
+          }
+          credC2 = {
+            base_url: limpo2(cc2.base_url) || 'https://api.sankhya.com.br',
+            x_token: limpo2(cc2.x_token) || limpo2(cc2.token),
+            user: String(cc2.user || '').trim(),
+            password: limpo2(cc2.password),
+          }
+        }
+      } catch (_) {}
+      if (!credC2 || !credC2.x_token) {
+        return e.json(400, { ok: false, erro: 'X-Token ausente.' })
+      }
+
+      const rodar2 = function (sql) {
+        try {
+          const res = $http.send({
+            url: cfEdge2,
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': cfSec2 },
+            body: JSON.stringify({
+              op: 'dbExplorer',
+              empresa: 'casafruti',
+              credenciais: credC2,
+              payload: {
+                requestBody: {
+                  serviceName: 'DbExplorerSP.executeQuery',
+                  requestBody: { sql: sql },
+                },
+              },
+            }),
+            timeout: 170,
+          })
+          if (res.statusCode !== 200) return { erro: 'HTTP ' + res.statusCode }
+          const dd = res.json || {}
+          const rb = (dd.data && dd.data.responseBody) || {}
+          if (rb.rows === undefined) return { erro: 'sem rows' }
+          return { rows: rb.rows || [] }
+        } catch (err2) {
+          return { erro: String(err2).slice(0, 120) }
+        }
+      }
+
+      // ---- janelas ----
+      const mmc = String(mesCmv).padStart(2, '0')
+      const pmc = mesCmv === 12 ? '01' : String(mesCmv + 1).padStart(2, '0')
+      const afc = mesCmv === 12 ? anoCmv + 1 : anoCmv
+      const iniC = "TO_DATE('01/" + mmc + '/' + anoCmv + "','DD/MM/YYYY')"
+      const fimC = "TO_DATE('01/" + pmc + '/' + afc + "','DD/MM/YYYY')"
+      const iniAAc = "TO_DATE('01/" + mmc + '/' + (anoCmv - 1) + "','DD/MM/YYYY')"
+      const fimAAc = "TO_DATE('01/" + pmc + '/' + (anoCmv - 1) + "','DD/MM/YYYY')"
+      const anoMAc = mesCmv === 1 ? anoCmv - 1 : anoCmv
+      const mesMAc = mesCmv === 1 ? 12 : mesCmv - 1
+      const mmMAc = String(mesMAc).padStart(2, '0')
+      const pmMAc = mesMAc === 12 ? '01' : String(mesMAc + 1).padStart(2, '0')
+      const afMAc = mesMAc === 12 ? anoMAc + 1 : anoMAc
+      const iniMAc = "TO_DATE('01/" + mmMAc + '/' + anoMAc + "','DD/MM/YYYY')"
+      const fimMAc = "TO_DATE('01/" + pmMAc + '/' + afMAc + "','DD/MM/YYYY')"
+
+      const caseC =
+        'CASE WHEN CAB.DTNEG>=' +
+        iniC +
+        ' AND CAB.DTNEG<' +
+        fimC +
+        ' THEN 1 ' +
+        'WHEN CAB.DTNEG>=' +
+        iniAAc +
+        ' AND CAB.DTNEG<' +
+        fimAAc +
+        ' THEN 2 ' +
+        'WHEN CAB.DTNEG>=' +
+        iniMAc +
+        ' AND CAB.DTNEG<' +
+        fimMAc +
+        ' THEN 3 END'
+
+      // uma consulta traz QTD por PRODUTO e janela (sem agrupar por grupo,
+      // para o corte de 5.000 linhas do DbExplorer não cortar grupo pela metade)
+      const sqlQtd =
+        'SELECT ITE.CODPROD, ' +
+        caseC +
+        ' J, ROUND(SUM(ITE.QTDNEG),4) QTD ' +
+        'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+        "WHERE CAB.TIPMOV='V' AND CAB.CODTIPOPER IN (1101,1154,1156) " +
+        'AND CAB.CODEMP=' +
+        empCmv +
+        ' ' +
+        'AND CAB.DTNEG>=' +
+        iniAAc +
+        ' AND CAB.DTNEG<' +
+        fimC +
+        ' ' +
+        'GROUP BY ITE.CODPROD, ' +
+        caseC
+
+      const rQtd = rodar2(sqlQtd)
+      if (rQtd.erro) return e.json(502, { ok: false, erro: 'qtd: ' + rQtd.erro })
+
+      // ---- mapa de custo por produto (da tabela local, na data de referência)
+      const dataRefC = String(anoCmv) + '-' + String(mesCmv).padStart(2, '0') + '-' + '01'
+      const mapaC = {}
+      try {
+        const rowsC = $app
+          .db()
+          .newQuery(
+            'SELECT codprod, cussemicm FROM casafruti_custo c1 ' +
+              'WHERE c1.codemp = {:e} AND data_ref <= {:d} AND data_ref = ( ' +
+              '  SELECT MAX(data_ref) FROM casafruti_custo c2 ' +
+              '  WHERE c2.codprod = c1.codprod AND c2.codemp = c1.codemp AND c2.data_ref <= {:d} )',
+          )
+          .bind({ e: empCmv, d: dataRefC })
+          .all()
+        for (const r of rowsC) {
+          mapaC[String(r.getInt('codprod'))] = Number(r.getFloat('cussemicm')) || 0
+        }
+      } catch (_) {}
+
+      // ---- mapa produto -> grupo pai e filho (do ERP, tabela pequena)
+      const rGrp = rodar2(
+        "SELECT P.CODPROD, NVL(G.CODGRUPOPROD,-1) GF, NVL(G.DESCRGRUPOPROD,'(sem grupo)') NF, " +
+          'NVL(P2.CODGRUPOPROD,-1) GP, NVL(P2.DESCRGRUPOPROD,' +
+          "'(sem grupo)') NP " +
+          'FROM TGFPRO P JOIN TGFGRU G ON G.CODGRUPOPROD = P.CODGRUPOPROD ' +
+          'LEFT JOIN TGFGRU P2 ON P2.CODGRUPOPROD = G.CODGRUPAI',
+      )
+      if (rGrp.erro) return e.json(502, { ok: false, erro: 'grupos: ' + rGrp.erro })
+
+      const infoProd = {}
+      for (const g of rGrp.rows || []) {
+        infoProd[String(Number(g[0]))] = {
+          gf: Number(g[1]),
+          nf: String(g[2] || ''),
+          gp: Number(g[3]),
+          np: String(g[4] || ''),
+        }
+      }
+
+      // ---- cruza e soma por grupo
+      const acum = {}
+      let semCusto = 0
+      let comCusto = 0
+      for (const row of rQtd.rows || []) {
+        const cod = String(Number(row[0]))
+        const jan = Number(row[1])
+        const qtd = Number(row[2]) || 0
+        if (!jan) continue
+        const info = infoProd[cod]
+        if (!info) continue
+        const custo = mapaC[cod]
+        if (custo === undefined) {
+          semCusto++
+          continue
+        }
+        comCusto++
+        const valor = qtd * custo
+        // grupo pai
+        const kp = 'pai_' + info.gp
+        if (!acum[kp])
+          acum[kp] = {
+            nivel: 'pai',
+            cod: info.gp,
+            nome: info.np,
+            c1: 0,
+            c2: 0,
+            c3: 0,
+            q1: 0,
+            q2: 0,
+            q3: 0,
+            prods: {},
+          }
+        acum[kp]['c' + jan] += valor
+        acum[kp]['q' + jan] += qtd
+        acum[kp].prods[cod] = 1
+        // grupo filho
+        const kf = 'filho_' + info.gf
+        if (!acum[kf])
+          acum[kf] = {
+            nivel: 'filho',
+            cod: info.gf,
+            nome: info.nf,
+            c1: 0,
+            c2: 0,
+            c3: 0,
+            q1: 0,
+            q2: 0,
+            q3: 0,
+            prods: {},
+          }
+        acum[kf]['c' + jan] += valor
+        acum[kf]['q' + jan] += qtd
+        acum[kf].prods[cod] = 1
+      }
+
+      // ---- grava
+      let colG2 = null
+      try {
+        colG2 = $app.findCollectionByNameOrId('casafruti_cmv_grupo')
+      } catch (_) {}
+      if (!colG2) {
+        return e.json(500, { ok: false, erro: 'Coleção casafruti_cmv_grupo não existe.' })
+      }
+
+      const periodo = String(anoCmv) + String(mesCmv).padStart(2, '0')
+      let gravados = 0
+      for (const k in acum) {
+        const a = acum[k]
+        try {
+          const filtro =
+            "periodo = '" +
+            periodo +
+            "' && codemp = " +
+            empCmv +
+            " && nivel = '" +
+            a.nivel +
+            "' && codgrupo = " +
+            a.cod
+          let rec = null
+          try {
+            rec = $app.findFirstRecordByFilter('casafruti_cmv_grupo', filtro)
+          } catch (_) {}
+          const alvo = rec || new Record(colG2)
+          alvo.set('periodo', periodo)
+          alvo.set('codemp', empCmv)
+          alvo.set('nivel', a.nivel)
+          alvo.set('codgrupo', a.cod)
+          alvo.set('grupo', a.nome || '(sem grupo)')
+          alvo.set('custo_mes', Math.round(a.c1 * 100) / 100)
+          alvo.set('custo_aa', Math.round(a.c2 * 100) / 100)
+          alvo.set('custo_ma', Math.round(a.c3 * 100) / 100)
+          alvo.set('qtd_mes', Math.round(a.q1 * 1000) / 1000)
+          alvo.set('qtd_aa', Math.round(a.q2 * 1000) / 1000)
+          alvo.set('qtd_ma', Math.round(a.q3 * 1000) / 1000)
+          alvo.set('produtos', Object.keys(a.prods).length)
+          alvo.set('sem_custo', semCusto)
+          alvo.set('fonte', 'CUSSEMICM (casafruti_custo)')
+          $app.save(alvo)
+          gravados++
+        } catch (_) {}
+      }
+
+      return e.json(200, {
+        ok: true,
+        empresa: empCmv,
+        periodo: periodo,
+        grupos_gravados: gravados,
+        linhas_qtd: (rQtd.rows || []).length,
+        produtos_com_custo: comCusto,
+        produtos_sem_custo: semCusto,
+      })
+    }
+
     if (String(q.custo || '') === 'carga') {
       const empAlvo = parseInt(String(q.empresa || ''), 10)
       const dias = parseInt(String(q.dias || '400'), 10) || 400
