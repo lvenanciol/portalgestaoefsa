@@ -681,6 +681,17 @@ function DetalhePC({
         valorOrdenacao: (o: any) => nomeDoNivel(o),
       },
       {
+        // itens 8b/8c/8d: "Qtd NFs" vem ANTES de "Qtd itens", na ordem que o
+        // dono especificou para os níveis 2 e 3.
+        key: 'notas',
+        titulo: 'Qtd NFs',
+        largura: 92,
+        min: 70,
+        alinhamento: 'right',
+        render: (o: any) => <span className="tabular-nums text-gray-500">{numPC(o.notas, 0)}</span>,
+        valorOrdenacao: (o: any) => o.notas || 0,
+      },
+      {
         key: 'itens',
         titulo: 'Qtd itens',
         largura: 92,
@@ -710,15 +721,6 @@ function DetalhePC({
           </span>
         ),
         valorOrdenacao: (o: any) => o.custo || 0,
-      },
-      {
-        key: 'notas',
-        titulo: 'Qtd NFs',
-        largura: 90,
-        min: 70,
-        alinhamento: 'right',
-        render: (o: any) => <span className="tabular-nums text-gray-500">{numPC(o.notas, 0)}</span>,
-        valorOrdenacao: (o: any) => o.notas || 0,
       },
       {
         key: 'perc_perda',
