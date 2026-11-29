@@ -1,0 +1,610 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Loader2, AlertTriangle, Wallet, X, ArrowLeft, Maximize2, Minimize2 } from 'lucide-react'
+import pb from '@/lib/pocketbase/client'
+import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
+import { cn } from '@/lib/utils'
+
+/**
+ * CARD DESPESAS — 4 NÍVEIS (29/11/2026)
+ * =====================================
+ *
+ * PEDIDO DO DONO (item 12)
+ *   Card "Despesas" à direita do "Consumo", com R$ e % do M.A abaixo à
+ *   esquerda e do A.A abaixo à direita. Ao clicar, 4 níveis:
+ *     1 loja → 2 grupo de naturezas → 3 natureza → 4 documentos (TGFFIN)
+ *
+ * FONTES NO ERP CASAFRUTI
+ *   · Despesa: TGFFIN.VLRDESDOB por CODNAT, em DTNEG
+ *   · Orçado:  TGFMET.PREVDESP por CODNAT + CODEMP + DTREF
+ *   · Árvore:  TGFNAT.CODNATPAI (graus 1..4)
+ *   · Receita Líquida = RECEITA BRUTA (1010000) − DEDUÇÕES DE VENDA (1020000)
+ *
+ * ORÇAMENTO VAZIO HOJE: TGFMET não tem uma linha no ERP. As colunas
+ * R$ Orçado / % Var Orçado existem e aparecem como "—"; quando o orçamento
+ * for cadastrado o card passa a exibi-lo sem mudança de código.
+ *
+ * O QUE CONTA COMO DESPESA (medido em 29/11/2026 em TGFFIN nov/26):
+ *   INVESTIMENTO EM ESTOQUE  18.355.249,32  ← compra de mercadoria (não)
+ *   RECEITA BRUTA            17.226.147,41  ← entrada (não)
+ *   DESPESAS OPERACIONAIS     3.337.102,16  ← despesa (sim)
+ *   DESPESAS COM PESSOAL      1.772.910,96  ← despesa (sim)
+ *   DEDUCOES DE VENDA (-)     1.080.240,39  ← compõe receita líquida (não)
+ * O backend aplica esse filtro: despesa do mês = R$ 5,1 Mi e 27,9% da RL.
+ */
+
+interface LinhaDespesa {
+  codemp?: number
+  loja?: string
+  codgruponat?: number
+  grupo?: string
+  codnat?: number
+  natureza?: string
+  orcado: number | null
+  mes: number | null
+  var_orcado: number | null
+  ma: number | null
+  var_ma: number | null
+  aa: number | null
+  var_aa: number | null
+  receita_liquida?: number | null
+  perc_receita: number | null
+}
+
+interface DocDespesa {
+  data: string
+  codparc: number | null
+  parcc: string
+  numnota: number | null
+  valor: number | null
+  natureza: string
+}
+
+interface CardDesp {
+  mes: number
+  ma: number
+  aa: number
+  var_ma: number | null
+  var_aa: number | null
+  receita_liquida: number
+  perc_receita: number | null
+}
+
+const brl = (v?: number | null) =>
+  v === null || v === undefined
+    ? '—'
+    : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+
+const brlMil = (v?: number | null) => {
+  if (v === null || v === undefined) return '—'
+  const abs = Math.abs(v)
+  const neg = v < 0 ? '-' : ''
+  if (abs >= 1_000_000)
+    return `${neg}R$ ${(abs / 1_000_000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} Mi`
+  if (abs >= 1_000)
+    return `${neg}R$ ${(abs / 1_000).toLocaleString('pt-BR', { maximumFractionDigits: 0 })} mil`
+  return brl(v)
+}
+
+const pctTxt = (v?: number | null) =>
+  v === null || v === undefined
+    ? '—'
+    : `${v >= 0 ? '+' : ''}${v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`
+
+const cacheDesp = new Map<string, Promise<any>>()
+function buscarDesp(url: string): Promise<any> {
+  const g = cacheDesp.get(url)
+  if (g) return g
+  const p = pb.send(url, { method: 'GET' }).catch((e: any) => {
+    cacheDesp.delete(url)
+    throw e
+  })
+  cacheDesp.set(url, p)
+  return p
+}
+
+const BASE = '/backend/v1/casafruti/grupos-arvore'
+
+// ============================================================================
+// COLUNAS DOS NÍVEIS 1..3 — as 9 pedidas pelo dono, na mesma ordem
+// ============================================================================
+function colunasNivel(
+  primeiraTitulo: string,
+  primeiraValor: (l: LinhaDespesa) => string,
+): ColunaGrid<LinhaDespesa>[] {
+  return [
+    {
+      key: 'nome',
+      titulo: primeiraTitulo,
+      largura: 210,
+      fixa: true,
+      render: (l) => <span className="text-[10.5px]">{primeiraValor(l)}</span>,
+      valorOrdenacao: (l) => primeiraValor(l),
+    },
+    {
+      key: 'orcado',
+      titulo: 'R$ Orçado',
+      largura: 118,
+      alinhamento: 'right',
+      render: (l) => (
+        <span className="tabular-nums text-[10.5px]">{l.orcado ? brl(l.orcado) : '—'}</span>
+      ),
+      valorOrdenacao: (l) => l.orcado || 0,
+    },
+    {
+      key: 'mes',
+      titulo: 'R$ Mês',
+      largura: 118,
+      alinhamento: 'right',
+      render: (l) => <span className="tabular-nums text-[10.5px]">{brl(l.mes)}</span>,
+      valorOrdenacao: (l) => l.mes || 0,
+    },
+    {
+      key: 'var_orcado',
+      titulo: '% Var Orçado',
+      largura: 108,
+      alinhamento: 'right',
+      render: (l) => <span className="tabular-nums text-[10.5px]">{pctTxt(l.var_orcado)}</span>,
+      valorOrdenacao: (l) => l.var_orcado || 0,
+    },
+    {
+      key: 'ma',
+      titulo: 'R$ M.A',
+      largura: 112,
+      alinhamento: 'right',
+      render: (l) => <span className="tabular-nums text-[10.5px]">{brl(l.ma)}</span>,
+      valorOrdenacao: (l) => l.ma || 0,
+    },
+    {
+      key: 'var_ma',
+      titulo: '% Var M.A',
+      largura: 100,
+      alinhamento: 'right',
+      render: (l) => <span className="tabular-nums text-[10.5px]">{pctTxt(l.var_ma)}</span>,
+      valorOrdenacao: (l) => l.var_ma || 0,
+    },
+    {
+      key: 'aa',
+      titulo: 'R$ A.A',
+      largura: 112,
+      alinhamento: 'right',
+      render: (l) => <span className="tabular-nums text-[10.5px]">{brl(l.aa)}</span>,
+      valorOrdenacao: (l) => l.aa || 0,
+    },
+    {
+      key: 'var_aa',
+      titulo: '% Var A.A',
+      largura: 100,
+      alinhamento: 'right',
+      render: (l) => <span className="tabular-nums text-[10.5px]">{pctTxt(l.var_aa)}</span>,
+      valorOrdenacao: (l) => l.var_aa || 0,
+    },
+    {
+      key: 'perc_receita',
+      titulo: '% Receita Líquida',
+      largura: 128,
+      alinhamento: 'right',
+      render: (l) => (
+        <span className="tabular-nums text-[10.5px]">
+          {l.perc_receita === null || l.perc_receita === undefined
+            ? '—'
+            : `${l.perc_receita.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`}
+        </span>
+      ),
+      valorOrdenacao: (l) => l.perc_receita || 0,
+    },
+  ]
+}
+
+const COLUNAS_DOC: ColunaGrid<DocDespesa>[] = [
+  {
+    key: 'data',
+    titulo: 'Data do documento',
+    largura: 118,
+    render: (d) => <span className="tabular-nums text-[10.5px]">{d.data}</span>,
+    valorOrdenacao: (d) => d.data,
+  },
+  {
+    key: 'codparc',
+    titulo: 'Cód parceiro',
+    largura: 100,
+    alinhamento: 'right',
+    render: (d) => <span className="tabular-nums text-[10.5px]">{d.codparc ?? '—'}</span>,
+    valorOrdenacao: (d) => d.codparc || 0,
+  },
+  {
+    key: 'parcc',
+    titulo: 'Nome do parceiro',
+    largura: 230,
+    render: (d) => <span className="text-[10.5px]">{d.parcc}</span>,
+    valorOrdenacao: (d) => d.parcc,
+  },
+  {
+    key: 'natureza',
+    titulo: 'Descrição da Natureza',
+    largura: 200,
+    render: (d) => <span className="text-[10.5px] text-gray-600">{d.natureza}</span>,
+    valorOrdenacao: (d) => d.natureza,
+  },
+  {
+    key: 'numnota',
+    titulo: 'Nº NF/Documento',
+    largura: 130,
+    alinhamento: 'right',
+    render: (d) => <span className="tabular-nums text-[10.5px]">{d.numnota ?? '—'}</span>,
+    valorOrdenacao: (d) => d.numnota || 0,
+  },
+  {
+    key: 'valor',
+    titulo: 'R$ da NF/Documento',
+    largura: 140,
+    alinhamento: 'right',
+    render: (d) => <span className="tabular-nums font-semibold text-[10.5px]">{brl(d.valor)}</span>,
+    valorOrdenacao: (d) => d.valor || 0,
+  },
+]
+
+// ============================================================================
+// CARD
+// ============================================================================
+export function CardDespesas({ ano, mes }: { ano: number; mes: number }) {
+  const [card, setCard] = useState<CardDesp | null>(null)
+  const [orc, setOrc] = useState<boolean | null>(null)
+  const [carregando, setCarregando] = useState(true)
+  const [erro, setErro] = useState('')
+  const [aberto, setAberto] = useState(false)
+
+  useEffect(() => {
+    let vivo = true
+    setCarregando(true)
+    setErro('')
+    buscarDesp(`${BASE}?despesas=card&ano=${ano}&mes=${mes}`)
+      .then((d: any) => {
+        if (!vivo) return
+        setCard(d?.card || null)
+        setOrc(!!d?.orcamento_disponivel)
+      })
+      .catch((e: any) => {
+        if (vivo) setErro(e?.message || String(e))
+      })
+      .finally(() => {
+        if (vivo) setCarregando(false)
+      })
+    return () => {
+      vivo = false
+    }
+  }, [ano, mes])
+
+  const cor = '#0f766e'
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setAberto(true)}
+        disabled={carregando}
+        className="w-full text-left bg-white rounded-xl border p-2.5 h-full min-h-[104px] flex flex-col hover:shadow-md transition-shadow disabled:opacity-60"
+        style={{ borderColor: '#e5e7eb' }}
+      >
+        <div className="flex items-start gap-1.5 min-w-0">
+          <span
+            className="inline-flex items-center justify-center h-6 w-6 rounded-md shrink-0"
+            style={{ background: cor + '18', color: cor }}
+          >
+            <Wallet className="h-3 w-3" />
+          </span>
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold text-gray-900 leading-tight">Despesas</div>
+            <div className="text-[8.5px] text-gray-500 leading-tight">
+              TGFFIN · por natureza{orc === false ? ' · sem orçamento' : ''}
+            </div>
+          </div>
+        </div>
+
+        {carregando ? (
+          <div className="flex-1 flex items-center mt-1">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-gray-400" />
+          </div>
+        ) : erro ? (
+          <div className="flex-1 flex items-center mt-1">
+            <div className="text-[9px] text-red-600 leading-tight">{erro.slice(0, 60)}</div>
+          </div>
+        ) : (
+          <div className="flex-1 flex items-center mt-1">
+            <div
+              className="text-[13px] font-bold tabular-nums leading-tight"
+              style={{ color: cor }}
+            >
+              {brlMil(card?.mes)}
+            </div>
+          </div>
+        )}
+
+        <div
+          className="mt-1 pt-1 border-t grid grid-cols-2 gap-x-1.5 text-[8.5px] leading-tight"
+          style={{ borderColor: '#f3f4f6' }}
+        >
+          <div className="text-left min-w-0">
+            <div className="text-gray-400 uppercase tracking-wide text-[7px] font-semibold leading-none">
+              M.A
+            </div>
+            <div className="tabular-nums font-semibold text-gray-700 truncate mt-0.5">
+              {brlMil(card?.ma)}
+            </div>
+            <div
+              className="tabular-nums font-semibold whitespace-nowrap leading-none"
+              style={{ color: (card?.var_ma ?? 0) >= 0 ? '#b91c1c' : '#047857' }}
+            >
+              {pctTxt(card?.var_ma)}
+            </div>
+          </div>
+          <div className="text-right min-w-0">
+            <div className="text-gray-400 uppercase tracking-wide text-[7px] font-semibold leading-none">
+              A.A
+            </div>
+            <div className="tabular-nums font-semibold text-gray-700 truncate mt-0.5">
+              {brlMil(card?.aa)}
+            </div>
+            <div
+              className="tabular-nums font-semibold whitespace-nowrap leading-none"
+              style={{ color: (card?.var_aa ?? 0) >= 0 ? '#b91c1c' : '#047857' }}
+            >
+              {pctTxt(card?.var_aa)}
+            </div>
+          </div>
+        </div>
+      </button>
+
+      {aberto && <DetalheDespesas ano={ano} mes={mes} onFechar={() => setAberto(false)} />}
+    </>
+  )
+}
+
+// ============================================================================
+// DETALHE — 4 NÍVEIS
+// ============================================================================
+function DetalheDespesas({
+  ano,
+  mes,
+  onFechar,
+}: {
+  ano: number
+  mes: number
+  onFechar: () => void
+}) {
+  const [nivel, setNivel] = useState<1 | 2 | 3 | 4>(1)
+  const [emp, setEmp] = useState<number | null>(null)
+  const [empNome, setEmpNome] = useState('')
+  const [grupo, setGrupo] = useState<number | null>(null)
+  const [grupoNome, setGrupoNome] = useState('')
+  const [nat, setNat] = useState<number | null>(null)
+  const [natNome, setNatNome] = useState('')
+
+  const [linhas, setLinhas] = useState<LinhaDespesa[]>([])
+  const [docs, setDocs] = useState<DocDespesa[]>([])
+  const [carregando, setCarregando] = useState(false)
+  const [erro, setErro] = useState('')
+  const [maximizado, setMaximizado] = useState(false)
+  const [orcamento, setOrcamento] = useState<boolean | null>(null)
+
+  const url = useMemo(() => {
+    if (nivel === 1) return `${BASE}?despesas=n1&ano=${ano}&mes=${mes}`
+    if (nivel === 2) return `${BASE}?despesas=n2&ano=${ano}&mes=${mes}&empresa=${emp}`
+    if (nivel === 3)
+      return `${BASE}?despesas=n3&ano=${ano}&mes=${mes}&empresa=${emp}&grupo=${grupo}`
+    return `${BASE}?despesas=n4&ano=${ano}&mes=${mes}&empresa=${emp}&nat=${nat}`
+  }, [nivel, ano, mes, emp, grupo, nat])
+
+  useEffect(() => {
+    let vivo = true
+    setCarregando(true)
+    setErro('')
+    buscarDesp(url)
+      .then((d: any) => {
+        if (!vivo) return
+        setOrcamento(!!d?.orcamento_disponivel)
+        if (nivel === 4) {
+          setDocs(d?.n4 || [])
+          setLinhas([])
+        } else {
+          setLinhas(d?.[`n${nivel}`] || [])
+          setDocs([])
+        }
+      })
+      .catch((e: any) => {
+        if (vivo) setErro(e?.message || String(e))
+      })
+      .finally(() => {
+        if (vivo) setCarregando(false)
+      })
+    return () => {
+      vivo = false
+    }
+  }, [url, nivel])
+
+  const total = linhas.reduce((s, l) => s + (l.mes || 0), 0)
+  const totalOrc = linhas.reduce((s, l) => s + (l.orcado || 0), 0)
+  const totalMa = linhas.reduce((s, l) => s + (l.ma || 0), 0)
+  const totalAa = linhas.reduce((s, l) => s + (l.aa || 0), 0)
+  const totalRL = linhas.reduce((s, l) => s + (l.receita_liquida || 0), 0)
+  const totalDocs = docs.reduce((s, d) => s + (d.valor || 0), 0)
+
+  const colunas = useMemo(() => {
+    if (nivel === 1) return colunasNivel('Loja / Empresa', (l) => String(l.loja || ''))
+    if (nivel === 2) return colunasNivel('Grupo de Naturezas', (l) => String(l.grupo || ''))
+    return colunasNivel('Descrição da Natureza', (l) => String(l.natureza || ''))
+  }, [nivel])
+
+  const tituloNivel =
+    nivel === 1
+      ? 'Nível 1 · Loja / Empresa'
+      : nivel === 2
+        ? `Nível 2 · Grupo de Naturezas · ${empNome}`
+        : nivel === 3
+          ? `Nível 3 · Natureza · ${empNome} › ${grupoNome}`
+          : `Nível 4 · Documentos · ${empNome} › ${grupoNome} › ${natNome}`
+
+  const voltar = () => {
+    if (nivel === 4) setNivel(3)
+    else if (nivel === 3) setNivel(2)
+    else if (nivel === 2) setNivel(1)
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-2">
+      <div
+        className={cn(
+          'bg-white rounded-xl shadow-2xl flex flex-col overflow-hidden',
+          maximizado ? 'w-[98vw] h-[95vh]' : 'w-[1164px] max-w-[97vw] h-[84vh]',
+        )}
+      >
+        <div
+          className="flex items-center gap-2 px-3 py-2 border-b shrink-0"
+          style={{ borderColor: '#e5e7eb' }}
+        >
+          <Wallet className="h-4 w-4" style={{ color: '#0f766e' }} />
+          <div className="min-w-0 flex-1">
+            <div className="text-[12.5px] font-bold text-gray-900 leading-tight">Despesas</div>
+            <div className="text-[9.5px] text-gray-500 leading-tight truncate">{tituloNivel}</div>
+          </div>
+          {nivel > 1 && (
+            <button
+              type="button"
+              onClick={voltar}
+              className="inline-flex items-center gap-1 text-[10.5px] text-gray-600 hover:text-gray-900 px-2 py-1 rounded border"
+              style={{ borderColor: '#e5e7eb' }}
+            >
+              <ArrowLeft className="h-3 w-3" />
+              Voltar
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setMaximizado((v) => !v)}
+            className="p-1.5 rounded hover:bg-gray-100 text-gray-500"
+            title={maximizado ? 'Restaurar' : 'Maximizar'}
+          >
+            {maximizado ? (
+              <Minimize2 className="h-3.5 w-3.5" />
+            ) : (
+              <Maximize2 className="h-3.5 w-3.5" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={onFechar}
+            className="p-1.5 rounded hover:bg-gray-100 text-gray-500"
+            title="Fechar"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {orcamento === false && (
+          <div
+            className="px-3 py-1.5 text-[10px] leading-tight shrink-0"
+            style={{ background: '#fffbeb', color: '#92400e' }}
+          >
+            <AlertTriangle className="h-3 w-3 inline mr-1" />
+            Orçamento não cadastrado no ERP (TGFMET vazia): R$ Orçado e % Var Orçado ficam vazios
+            até o cadastro. Despesa, M.A, A.A e % Receita Líquida estão completos.
+          </div>
+        )}
+
+        <div className="flex-1 overflow-auto p-2">
+          {carregando ? (
+            <div className="flex items-center gap-2 p-4 text-[11px] text-gray-500">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Carregando…
+            </div>
+          ) : erro ? (
+            <div className="p-4 text-[11px] text-red-600">{erro}</div>
+          ) : nivel === 4 ? (
+            <GridConfiguravel
+              generico={null as unknown as DocDespesa}
+              id="casafruti-despesas-doc"
+              colunas={COLUNAS_DOC}
+              linhas={docs}
+              chaveLinha={(d, i) => `${d.data}-${d.numnota}-${d.codparc}-${i}`}
+              vazio="Nenhum documento no período."
+              rodape={
+                <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
+                  <td className="px-2 py-2 text-[10.5px] font-bold text-gray-700" colSpan={5}>
+                    TOTAL ({docs.length} documentos)
+                  </td>
+                  <td className="px-1.5 py-2 text-right tabular-nums font-bold text-gray-900">
+                    {brl(totalDocs)}
+                  </td>
+                </tr>
+              }
+            />
+          ) : (
+            <GridConfiguravel
+              generico={null as unknown as LinhaDespesa}
+              id={`casafruti-despesas-n${nivel}`}
+              colunas={colunas}
+              linhas={linhas}
+              chaveLinha={(l, i) => String(l.codemp ?? l.codgruponat ?? l.codnat ?? i) + '-' + i}
+              vazio="Nenhuma despesa no período."
+              onDoubleClickLinha={(l) => {
+                if (nivel === 1) {
+                  setEmp(l.codemp || null)
+                  setEmpNome(l.loja || '')
+                  setNivel(2)
+                } else if (nivel === 2) {
+                  setGrupo(l.codgruponat || null)
+                  setGrupoNome(l.grupo || '')
+                  setNivel(3)
+                } else {
+                  setNat(l.codnat || null)
+                  setNatNome(l.natureza || '')
+                  setNivel(4)
+                }
+              }}
+              rodape={
+                <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
+                  <td className="px-2 py-2 text-[10.5px] font-bold text-gray-700">
+                    TOTAL ({linhas.length})
+                  </td>
+                  <td className="px-1.5 py-2 text-right tabular-nums font-bold text-gray-900">
+                    {totalOrc ? brl(totalOrc) : '—'}
+                  </td>
+                  <td className="px-1.5 py-2 text-right tabular-nums font-bold text-gray-900">
+                    {brl(total)}
+                  </td>
+                  <td className="px-1.5 py-2 text-right tabular-nums text-gray-500">
+                    {totalOrc ? pctTxt(((total - totalOrc) / totalOrc) * 100) : '—'}
+                  </td>
+                  <td className="px-1.5 py-2 text-right tabular-nums font-bold text-gray-900">
+                    {brl(totalMa)}
+                  </td>
+                  <td className="px-1.5 py-2 text-right tabular-nums text-gray-500">
+                    {totalMa ? pctTxt(((total - totalMa) / totalMa) * 100) : '—'}
+                  </td>
+                  <td className="px-1.5 py-2 text-right tabular-nums font-bold text-gray-900">
+                    {brl(totalAa)}
+                  </td>
+                  <td className="px-1.5 py-2 text-right tabular-nums text-gray-500">
+                    {totalAa ? pctTxt(((total - totalAa) / totalAa) * 100) : '—'}
+                  </td>
+                  <td className="px-1.5 py-2 text-right tabular-nums font-bold text-gray-900">
+                    {totalRL
+                      ? `${((total / totalRL) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`
+                      : '—'}
+                  </td>
+                </tr>
+              }
+            />
+          )}
+        </div>
+
+        <div
+          className="px-3 py-1.5 border-t text-[9px] text-gray-400 shrink-0"
+          style={{ borderColor: '#e5e7eb' }}
+        >
+          Fonte: TGFFIN (despesa) · TGFMET (orçado) · TGFNAT (hierarquia) · duplo clique desce de
+          nível
+        </div>
+      </div>
+    </div>
+  )
+}
