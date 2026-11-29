@@ -875,6 +875,124 @@ routerAdd(
     const precisoCusto = tipo === 'cmv'
     const filtroEmp = /^\d+$/.test(empFiltro) ? ' AND CAB.CODEMP = ' + empFiltro + ' ' : ''
 
+    /**
+     * CAMINHO RÁPIDO DO CMV — lê `casafruti_cmv_grupo` (29/11/2026)
+     * =============================================================
+     * Quando `tipo=cmv`, o custo já foi calculado e somado por grupo na carga
+     * (cron 22:00 ou link "Atualizar custo agora"). Aqui só se LÊ.
+     *
+     * POR QUE ISSO RESOLVE A LENTIDÃO
+     * A consulta antiga agregava TGFCUS inteira dentro do SQL do ERP (45 s e
+     * 502 quando somada às 3 janelas) e usava `AVG(CUSMED)`, que é média de
+     * lotes e não custo médio (produto 1001: 6,83 em vez de 20,50).
+     *
+     * Aqui a leitura é no banco local: ~100 linhas por empresa/período.
+     *
+     * Se a tabela não tiver o período (carga ainda não rodou), cai no caminho
+     * antigo — nunca devolve tela vazia por falta de carga.
+     */
+    if (precisoCusto) {
+      try {
+        const periodoLer = String(ano) + String(mes).padStart(2, '0')
+        let filtroLer = "periodo = '" + periodoLer + "' && nivel = '" + nivel + "'"
+        if (/^\d+$/.test(empFiltro)) filtroLer += ' && codemp = ' + empFiltro
+        const lidos = $app.findRecordsByFilter(
+          'casafruti_cmv_grupo',
+          filtroLer,
+          'codgrupo',
+          2000,
+          0,
+        )
+        if (lidos && lidos.length) {
+          // soma por grupo (há uma linha por empresa; o nível pai repete)
+          const acc = {}
+          for (const r of lidos) {
+            const cod = r.getInt('codgrupo')
+            if (!acc[cod]) {
+              acc[cod] = {
+                codgrupo: cod,
+                grupo: String(r.getString('grupo') || '(sem grupo)'),
+                c1: 0,
+                c2: 0,
+                c3: 0,
+                q1: 0,
+                q2: 0,
+                q3: 0,
+              }
+            }
+            acc[cod].c1 += Number(r.getFloat('custo_mes')) || 0
+            acc[cod].c2 += Number(r.getFloat('custo_aa')) || 0
+            acc[cod].c3 += Number(r.getFloat('custo_ma')) || 0
+            acc[cod].q1 += Number(r.getFloat('qtd_mes')) || 0
+            acc[cod].q2 += Number(r.getFloat('qtd_aa')) || 0
+            acc[cod].q3 += Number(r.getFloat('qtd_ma')) || 0
+          }
+          const listaCmv = Object.keys(acc).map((k) => acc[k])
+          // devolve no MESMO formato das outras rotas, com os campos do CMV
+          const gruposCmv = []
+          for (const a of listaCmv) {
+            const cmvMes = a.q1 ? a.c1 / a.q1 : null // custo unitário médio
+            gruposCmv.push({
+              codgrupo: a.codgrupo,
+              grupo: a.grupo,
+              faturamento_mes: 0,
+              faturamento_aa: 0,
+              faturamento_ma: 0,
+              var_aa: null,
+              var_ma: null,
+              // cmv_mes aqui é o % (custo ÷ faturamento) e o front recalcula
+              cmv_mes: null,
+              cmv_aa: null,
+              cmv_ma: null,
+              cmv_var_aa: null,
+              cmv_var_ma: null,
+              custo_mes: round2(a.c1),
+              custo_aa: round2(a.c2),
+              custo_ma: round2(a.c3),
+              qtd_custo_mes: round2(a.q1),
+              qtd_custo_aa: round2(a.q2),
+              qtd_custo_ma: round2(a.q3),
+              custo_unit_mes: round2(cmvMes),
+              cupons_mes: 0,
+              cupons_aa: 0,
+              cupons_ma: 0,
+              cupons_var_aa: null,
+              cupons_var_ma: null,
+              ticket_mes: null,
+              ticket_aa: null,
+              ticket_ma: null,
+              ticket_var_aa: null,
+              ticket_var_ma: null,
+              preco_mes: null,
+              preco_aa: null,
+              preco_ma: null,
+              preco_var_aa: null,
+              preco_var_ma: null,
+            })
+          }
+          return e.json(200, {
+            ok: true,
+            empresa: 'Casafruti',
+            nivel: nivel,
+            pai: nivel === 'filho' ? pai : null,
+            tipo: tipo,
+            periodo: 'Mês ' + mm + '/' + ano,
+            comparativos: { aa: 'mesmo mês de ' + (ano - 1), ma: mmMA + '/' + anoMA },
+            total: gruposCmv.length,
+            grupos: gruposCmv,
+            // CMV por grupo não tem a base de faturamento aqui; o percentual
+            // é calculado no cliente contra o faturamento do mesmo grupo.
+            custo_local: true,
+            cache: { hit: false, fonte: 'casafruti_cmv_grupo' },
+          })
+        }
+      } catch (eLer) {
+        try {
+          console.log('[cmv] leitura local falhou: ' + String(eLer).slice(0, 140))
+        } catch (_) {}
+      }
+    }
+
     // ------------------------------------------------------------------
     // Montagem da SQL
     //
@@ -1267,15 +1385,27 @@ routerAdd(
       const mesF = n(row[2]) || 0
       const aaF = n(row[3]) || 0
       const maF = n(row[4]) || 0
-      // CUSTO agora vem da tabela local (mapaCusto), não da consulta do ERP.
-      // O SQL devolve QTD por janela (colunas 5,6,7) e o custo é calculado
-      // abaixo com `QTD × cussemicm` do produto.
-      const qMes = n(row[5]) || 0
-      const qAA = n(row[6]) || 0
-      const qMA = n(row[7]) || 0
-      const cupMes = n(row[8]) || 0
-      const cupAA = n(row[9]) || 0
-      const cupMA = n(row[10]) || 0
+      /**
+       * ORDEM DAS COLUNAS DO SQL (14) — conferida 29/11/2026:
+       *   0 codgrupo   1 descrgrupo
+       *   2 MES  3 AA  4 MA                     (faturamento)
+       *   5 CUSTO_MES  6 CUSTO_AA  7 CUSTO_MA
+       *   8 QTD_MES  9 QTD_AA  10 QTD_MA
+       *   11 CUP_MES  12 CUP_AA  13 CUP_MA
+       *
+       * Um patch anterior tinha trocado estes índices assumindo que CUSTO
+       * sairia da consulta — não sai. O custo continua vindo do SQL (via CTE
+       * K); a tabela `casafruti_cmv_grupo` é consumida pela rota de carga.
+       */
+      const cMes = n(row[5]) || 0
+      const cAA = n(row[6]) || 0
+      const cMA = n(row[7]) || 0
+      const qMes = n(row[8]) || 0
+      const qAA = n(row[9]) || 0
+      const qMA = n(row[10]) || 0
+      const cupMes = n(row[11]) || 0
+      const cupAA = n(row[12]) || 0
+      const cupMA = n(row[13]) || 0
       const cmvMes = mesF ? (cMes / mesF) * 100 : null
       const cmvAA = aaF ? (cAA / aaF) * 100 : null
       const cmvMA = maF ? (cMA / maF) * 100 : null
