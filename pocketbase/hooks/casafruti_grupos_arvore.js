@@ -167,8 +167,41 @@ routerAdd(
         } catch (_) {}
       }
       try {
+        // Diagnóstico: preciso saber se o registro foi ACHADO e, se foi, por que
+        // o payload foi rejeitado. `tipo` do payload e as flags `ok`/`grupos`.
+        let achou = 0
+        let tipoP = 'n/a'
+        let temOk = 'n/a'
+        let qtdGrupos = -1
+        try {
+          const r2 = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chave })
+          achou = r2 ? 1 : 0
+          if (r2) {
+            const b2 = r2.get('payload')
+            tipoP = b2 === null ? 'null' : typeof b2
+            let g2 = {}
+            try {
+              g2 = b2 && typeof b2 === 'object' ? b2 : JSON.parse(String(b2 || '{}'))
+            } catch (e2) {
+              tipoP = tipoP + '/parse-falhou'
+            }
+            temOk = String(g2 && g2.ok)
+            qtdGrupos = g2 && g2.grupos ? g2.grupos.length : -1
+          }
+        } catch (e3) {
+          tipoP = 'busca-erro:' + String(e3).slice(0, 80)
+        }
         console.log(
-          '[arv-cache] miss chave=' + chave + ' len=' + String(chave).length + ' forcar=' + forcar,
+          '[arv-cache] miss chave=' +
+            chave +
+            ' achou=' +
+            achou +
+            ' tipoPayload=' +
+            tipoP +
+            ' ok=' +
+            temOk +
+            ' grupos=' +
+            qtdGrupos,
         )
       } catch (_) {}
     }
