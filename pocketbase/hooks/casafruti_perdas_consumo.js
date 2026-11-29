@@ -532,8 +532,22 @@ routerAdd(
              * `findRecordsByFilter` não usa o argumento posicional do driver:
              * recebe uma expressão de filtro do PocketBase e funciona.
              */
-            const filtroLocal =
-              'codprod ~ "' + ids.replace(/,/g, '|') + '" && data_ref <= "' + dataRef + '"'
+            /**
+             * O operador `~` NÃO funciona em campo numérico no PocketBase.
+             *
+             * MEDIDO (log de produção, 29/11/2026):
+             *   `codprod ~ "56|57|..."` → `linhas=0`
+             *   (ids=95, dataRef=2026-12-01, e os dados existem em
+             *   casafruti_custo — o produto 56/empresa 6 tem 121 registros)
+             *
+             * `~` é "contains" para TEXTO. Para número, o correto é comparar
+             * com `=` e juntar com `||` (OR do PocketBase).
+             */
+            const orIds = ids
+              .split(',')
+              .map((x) => 'codprod=' + x)
+              .join(' || ')
+            const filtroLocal = '(' + orIds + ') && data_ref <= "' + dataRef + '"'
             const rowsLocal = $app.findRecordsByFilter(
               'casafruti_custo',
               filtroLocal,
