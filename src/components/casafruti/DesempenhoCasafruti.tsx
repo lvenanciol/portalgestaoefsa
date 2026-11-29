@@ -686,8 +686,6 @@ export function DesempenhoCasafruti({
         </div>
       ) : (
         k && (
-          {/* ITEM 13 (29/11/2026): 5 → 6 colunas para caber o card Fluxo de
-              Caixa à direita de Despesas, como o dono pediu. */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2.5 items-stretch">
             <Card
               titulo="Faturamento"
