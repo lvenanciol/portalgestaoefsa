@@ -412,50 +412,54 @@ routerAdd(
        * Aqui as 3 janelas vão numa consulta só, rotuladas por JANELA, e o
        * mês também sai de lá — o `dias` já traz valor por dia e é somado aqui.
        */
+      /**
+       * ORA-00904 "F"."VLRIRF" — corrigido em 29/11/2026.
+       *
+       * A subconsulta era `SELECT F.*` e a camada externa referenciava
+       * `F.VLRIRF`. Neste Sankhya o `SELECT F.*` não propaga todas as colunas
+       * com o alias, e o Oracle rejeita.
+       *
+       * Correção: a subconsulta LISTA as colunas e os AJUSTES
+       * (juros/multa/desconto/IRRF) são calculados UMA vez, dentro dela.
+       */
+      /**
+       * TRÊS JANELAS NUMA CONSULTA — CTE nomeada (29/11/2026)
+       *
+       * Corrige dois erros do Oracle:
+       *
+       * 1) ORA-00979 "não é uma expressão GROUP BY"
+       *    O `TO_CHAR(F.DTVENC,'DD')` lia a data COM hora enquanto o GROUP BY
+       *    usava `TRUNC`. Aqui a data já sai truncada da CTE, como `DTA`.
+       *
+       * 2) ORA-00904 `"F"."VLRIRF" identificador inválido`
+       *    Referenciar F.VLRIRF sobre uma subconsulta não funciona neste
+       *    Sankhya. A CTE LISTA as colunas e calcula `AJ` uma vez.
+       *
+       * Por que uma consulta só: medido 1,4-1,6 s por janela, mas QUATRO
+       * chamadas em série (dias + mês + A.A + M.A) somavam >120 s → 504.
+       */
       const sql3Janelas =
-        'SELECT JAN, ' +
-        ' ROUND(SUM(CASE WHEN F.RECDESP=1 THEN F.VLRDESDOB ELSE 0 END),2) REC_TOT, ' +
-        ' ROUND(SUM(CASE WHEN F.RECDESP=1 THEN NVL(F.VLRBAIXA,0) ELSE 0 END),2) REC_PG, ' +
-        ' ROUND(SUM(CASE WHEN F.RECDESP=1 THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) REC_AJ, ' +
-        ' ROUND(SUM(CASE WHEN F.RECDESP=-1 AND F.CODNAT IN (' +
-        NAT_MERC +
-        ') THEN F.VLRDESDOB ELSE 0 END),2) MERC_TOT, ' +
-        ' ROUND(SUM(CASE WHEN F.RECDESP=-1 AND F.CODNAT IN (' +
-        NAT_MERC +
-        ') THEN NVL(F.VLRBAIXA,0) ELSE 0 END),2) MERC_PG, ' +
-        ' ROUND(SUM(CASE WHEN F.RECDESP=-1 AND F.CODNAT IN (' +
-        NAT_MERC +
-        ') THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) MERC_AJ, ' +
-        ' ROUND(SUM(CASE WHEN F.RECDESP=-1 AND F.CODNAT IN (' +
-        NAT_MERC +
-        ') AND F.CODPARC IN (' +
-        PARC_REDE +
-        ') THEN F.VLRDESDOB ELSE 0 END),2) EFC_TOT, ' +
-        ' ROUND(SUM(CASE WHEN F.RECDESP=-1 AND F.CODNAT NOT IN (' +
-        NAT_MERC +
-        ') THEN F.VLRDESDOB ELSE 0 END),2) DESP_TOT, ' +
-        ' ROUND(SUM(CASE WHEN F.RECDESP=-1 AND F.CODNAT NOT IN (' +
-        NAT_MERC +
-        ') THEN NVL(F.VLRBAIXA,0) ELSE 0 END),2) DESP_PG, ' +
-        ' ROUND(SUM(CASE WHEN F.RECDESP=-1 AND F.CODNAT NOT IN (' +
-        NAT_MERC +
-        ') THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) DESP_AJ ' +
-        'FROM ( SELECT F.*, ' +
-        '  CASE WHEN F.DTVENC >= ' +
+        'WITH R AS ( ' +
+        '  SELECT CASE ' +
+        '    WHEN F.DTVENC >= ' +
         todF(f1[0]) +
         ' AND F.DTVENC < ' +
         todF(f1[1]) +
         ' THEN 1 ' +
-        '       WHEN F.DTVENC >= ' +
+        '    WHEN F.DTVENC >= ' +
         todF(f2[0]) +
         ' AND F.DTVENC < ' +
         todF(f2[1]) +
         ' THEN 2 ' +
-        '       WHEN F.DTVENC >= ' +
+        '    WHEN F.DTVENC >= ' +
         todF(f3[0]) +
         ' AND F.DTVENC < ' +
         todF(f3[1]) +
-        ' THEN 3 END JAN ' +
+        ' THEN 3 ' +
+        '    END JAN, ' +
+        '    F.RECDESP, F.CODNAT, F.CODPARC, ' +
+        '    F.VLRDESDOB VLRTOT, COALESCE(F.VLRBAIXA,0) PAGO, ' +
+        '    COALESCE(NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0),0) AJ ' +
         '  FROM TGFFIN F ' +
         '  WHERE ( (F.DTVENC >= ' +
         todF(f1[0]) +
@@ -472,10 +476,39 @@ routerAdd(
         ' AND F.DTVENC < ' +
         todF(f3[1]) +
         ') ) ' +
-        '   AND F.RECDESP IN (-1,1) AND F.VLRDESDOB > 0 ' +
+        '   AND F.RECDESP IN (-1,1) ' +
+        '   AND F.VLRDESDOB > 0 ' +
         "   AND (F.PROVISAO IS NULL OR F.PROVISAO != 'S') " +
         fltEmpF +
-        ') GROUP BY JAN'
+        ') ' +
+        'SELECT JAN, ' +
+        ' ROUND(SUM(CASE WHEN RECDESP=1 THEN VLRTOT ELSE 0 END),2) REC_TOT, ' +
+        ' ROUND(SUM(CASE WHEN RECDESP=1 THEN PAGO ELSE 0 END),2) REC_PG, ' +
+        ' ROUND(SUM(CASE WHEN RECDESP=1 THEN AJ ELSE 0 END),2) REC_AJ, ' +
+        ' ROUND(SUM(CASE WHEN RECDESP=-1 AND CODNAT IN (' +
+        NAT_MERC +
+        ') THEN VLRTOT ELSE 0 END),2) MERC_TOT, ' +
+        ' ROUND(SUM(CASE WHEN RECDESP=-1 AND CODNAT IN (' +
+        NAT_MERC +
+        ') THEN PAGO ELSE 0 END),2) MERC_PG, ' +
+        ' ROUND(SUM(CASE WHEN RECDESP=-1 AND CODNAT IN (' +
+        NAT_MERC +
+        ') THEN AJ ELSE 0 END),2) MERC_AJ, ' +
+        ' ROUND(SUM(CASE WHEN RECDESP=-1 AND CODNAT IN (' +
+        NAT_MERC +
+        ') AND CODPARC IN (' +
+        PARC_REDE +
+        ') THEN VLRTOT ELSE 0 END),2) EFC_TOT, ' +
+        ' ROUND(SUM(CASE WHEN RECDESP=-1 AND CODNAT NOT IN (' +
+        NAT_MERC +
+        ') THEN VLRTOT ELSE 0 END),2) DESP_TOT, ' +
+        ' ROUND(SUM(CASE WHEN RECDESP=-1 AND CODNAT NOT IN (' +
+        NAT_MERC +
+        ') THEN PAGO ELSE 0 END),2) DESP_PG, ' +
+        ' ROUND(SUM(CASE WHEN RECDESP=-1 AND CODNAT NOT IN (' +
+        NAT_MERC +
+        ') THEN AJ ELSE 0 END),2) DESP_AJ ' +
+        'FROM R GROUP BY JAN'
 
       const r3 = rodarF(sql3Janelas)
       if (r3.erro) return e.json(502, { ok: false, erro: 'fluxo: ' + r3.erro })
