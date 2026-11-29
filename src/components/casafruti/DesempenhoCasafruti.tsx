@@ -579,7 +579,24 @@ export function DesempenhoCasafruti({
         setCustoPct(Math.round((feitas / total) * 100))
         setCustoMsg(msg)
       })
-      setCustoMsg(`${r.gravadas} linhas de custo carregadas`)
+      // Segundo passo: cruza a QTD vendida (ERP) com o custo acabado de
+      // carregar e grava o CMV somado por grupo em `casafruti_cmv_grupo`.
+      // Sem isso o card CMV continuaria no AVG(CUSMED) antigo.
+      setCustoMsg(`custo ok (${r.gravadas} linhas) · calculando CMV…`)
+      for (let i = 0; i < alvos.length; i++) {
+        try {
+          await pb.send(
+            `/backend/v1/casafruti/grupos-arvore?cmv=carga&empresa=${alvos[i]}&ano=${ano}&mes=${mes}`,
+            { method: 'GET' },
+          )
+        } catch (_e) {
+          /* uma empresa que falhe não impede as outras */
+        }
+        const pct = Math.round(((i + 1) / alvos.length) * 100)
+        setCustoPct(pct)
+        setCustoMsg(`CMV calculado · ${i + 1}/${alvos.length} empresas`)
+      }
+      setCustoMsg(`${r.gravadas} linhas de custo · CMV por grupo atualizado`)
       setCustoPct(100)
       // o CMV passa a ler a tabela nova: descarta o cache e recalcula
       cacheFront.clear()
