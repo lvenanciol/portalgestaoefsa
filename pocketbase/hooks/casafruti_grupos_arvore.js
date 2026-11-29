@@ -261,10 +261,21 @@ routerAdd(
        * 'total' devolve uma única linha com os totais do período.
        */
       const sqlFluxo = function (iniJ, fimJ, porDia) {
-        const chave = porDia ? 'TRUNC(F.DTVENC)' : 'NULL'
+        /**
+         * ORA-00979 — CORRIGIDO EM 29/11/2026
+         *
+         * O SELECT trazia `TO_CHAR(F.DTVENC,'DD')` e `TO_CHAR(F.DTVENC,'DY'...)`
+         * — que usam DTVENC com HORA — mas o `GROUP BY` cobria só
+         * `TRUNC(F.DTVENC)`. O Oracle rejeita: "não é uma expressão GROUP BY".
+         * Era isso que fazia a rota devolver "sem rows" mesmo com SQL válido.
+         *
+         * Correção: todas as expressões de data passam a usar `TRUNC(F.DTVENC)`,
+         * a mesma do GROUP BY. `'DD'` e `'DY'` sobre a data truncada dão o
+         * mesmo resultado, sem hora.
+         */
         const selDia = porDia
-          ? "TO_CHAR(TRUNC(F.DTVENC),'YYYY-MM-DD') DTA, TO_CHAR(F.DTVENC,'DD') DIA, " +
-            "TO_CHAR(F.DTVENC,'DY','NLS_DATE_LANGUAGE=''PORTUGUESE''') SEM, "
+          ? "TO_CHAR(TRUNC(F.DTVENC),'YYYY-MM-DD') DTA, TO_CHAR(TRUNC(F.DTVENC),'DD') DIA, " +
+            "TO_CHAR(TRUNC(F.DTVENC),'DY','NLS_DATE_LANGUAGE=''PORTUGUESE''') SEM, "
           : ''
         const grp = porDia ? 'GROUP BY TRUNC(F.DTVENC) ORDER BY TRUNC(F.DTVENC)' : ''
         return (
