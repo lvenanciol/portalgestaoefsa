@@ -82,7 +82,10 @@ routerAdd(
       // pc6 (29/11/2026): as linhas ganharam `cmv_base` — sem ele o rodapé não
       // consegue recalcular o % do conjunto (item 8b) e mostra "—". Mudou o
       // formato → sobe a chave na mesma entrega.
-      'casafruti_pc6_' +
+      // pc7 (29/11/2026): `total_valor` deixou de ser 0 (somava `itens`, que
+      // agora vêm sob demanda). Sem subir a chave, o cache serve o resumo
+      // antigo e a coluna "% Perda" segue vazia na tela.
+      'casafruti_pc7_' +
       ano +
       '_' +
       mes +
@@ -173,6 +176,15 @@ routerAdd(
     const fim = "TO_DATE('01/" + proxMes + '/' + anoFim + "','DD/MM/YYYY')"
     const iniAA = "TO_DATE('01/" + mm + '/' + (ano - 1) + "','DD/MM/YYYY')"
     const fimAA = "TO_DATE('01/" + proxMes + '/' + (ano - 1) + "','DD/MM/YYYY')"
+
+    // janela do MÊS ANTERIOR (itens 8.1 e 9.1) — antes só existia A.A
+    const anoMA = mes === 1 ? ano - 1 : ano
+    const mesMA = mes === 1 ? 12 : mes - 1
+    const mmMA = String(mesMA).padStart(2, '0')
+    const proxMesMA = mesMA === 12 ? '01' : String(mesMA + 1).padStart(2, '0')
+    const anoFimMA = mesMA === 12 ? anoMA + 1 : anoMA
+    const iniMA = "TO_DATE('01/" + mmMA + '/' + anoMA + "','DD/MM/YYYY')"
+    const fimMA = "TO_DATE('01/" + proxMesMA + '/' + anoFimMA + "','DD/MM/YYYY')"
 
     const ehAdm = function (razao) {
       const t = String(razao || '')
@@ -304,11 +316,22 @@ routerAdd(
       )
     }
 
-    // ---- totais dos dois TOPs no mês (e no ano anterior) ----
+    /**
+     * TOTAIS DOS DOIS TOPs — MÊS, A.A E M.A (29/11/2026)
+     *
+     * Os itens 8.1 e 9.1 pedem "R$ M.A (mês anterior) e % Var M.A no canto
+     * inferior esquerdo do card". O cálculo existia só para A.A — o card
+     * mostrava "—" no lado esquerdo.
+     *
+     * A consulta é a MESMA (`sqlPorEmpresa`), só muda a janela. Custa uma
+     * chamada extra por TOP, e o resultado entra em cache.
+     */
     const rPerda = rodar(sqlPorEmpresa('1111', ini, fim))
     const rConsumo = rodar(sqlPorEmpresa('1109', ini, fim))
     const rPerdaAA = rodar(sqlPorEmpresa('1111', iniAA, fimAA))
     const rConsumoAA = rodar(sqlPorEmpresa('1109', iniAA, fimAA))
+    const rPerdaMA = rodar(sqlPorEmpresa('1111', iniMA, fimMA))
+    const rConsumoMA = rodar(sqlPorEmpresa('1109', iniMA, fimMA))
 
     // nomes das empresas
     const rEmp = rodar('SELECT CODEMP, RAZAOABREV FROM SANKHYA.TSIEMP ORDER BY CODEMP')
@@ -325,7 +348,7 @@ routerAdd(
       nomeEmp[String(ce)] = nome
     }
 
-    const montar = function (r, rAA) {
+    const montar = function (r, rAA, rMA) {
       const porEmp = {}
       let tQtd = 0
       let tValor = 0
@@ -362,6 +385,16 @@ routerAdd(
         .sort(function (a, b) {
           return b.valor - a.valor
         })
+      // M.A (itens 8.1/9.1): mesma agregação, janela do mês anterior
+      let tValorMA = 0
+      let tQtdMA = 0
+      for (const row of rMA.rows || []) {
+        const ce = n(row[0])
+        if (ce === null) continue
+        if (!nomeEmp[String(ce)]) continue
+        tValorMA += n(row[3]) || 0
+        tQtdMA += n(row[2]) || 0
+      }
       return {
         empresas: lista,
         total_qtd: round2(tQtd),
@@ -370,6 +403,9 @@ routerAdd(
         total_valor_aa: round2(tValorAA),
         total_qtd_aa: round2(tQtdAA),
         variacao_aa: varPct(tValor, tValorAA),
+        total_valor_ma: round2(tValorMA),
+        total_qtd_ma: round2(tQtdMA),
+        variacao_ma: varPct(tValor, tValorMA),
       }
     }
 
@@ -381,8 +417,8 @@ routerAdd(
         periodo: 'Mês ' + mm + '/' + ano,
         fonte: 'TGFCAB + TGFITE + TGFCUS (sem AD_*)',
         adm_ignoradas: admIgnoradas,
-        perdas: montar(rPerda, rPerdaAA),
-        consumo: montar(rConsumo, rConsumoAA),
+        perdas: montar(rPerda, rPerdaAA, rPerdaMA),
+        consumo: montar(rConsumo, rConsumoAA, rConsumoMA),
         topos: {
           perda: '1111 · NF PERDA/DESCARTE',
           consumo: '1109 · NF CONSUMO',
@@ -659,7 +695,10 @@ routerAdd(
      * CORREÇÃO: o total do período vem de `montar(...)`, que já agrega direto
      * do ERP (é a mesma fonte do `total_valor_aa`, que sempre funcionou).
      */
-    const resumoBase = tipo === 'perda' ? montar(rPerda, rPerdaAA) : montar(rConsumo, rConsumoAA)
+    const resumoBase =
+      tipo === 'perda'
+        ? montar(rPerda, rPerdaAA, rPerdaMA)
+        : montar(rConsumo, rConsumoAA, rConsumoMA)
     const sQtd = resumoBase.total_qtd || 0
     const sValor = resumoBase.total_valor || 0
 
@@ -953,6 +992,8 @@ routerAdd(
         total_notas: resumoBase.total_notas,
         total_valor_aa: resumoBase.total_valor_aa,
         variacao_aa: resumoBase.variacao_aa,
+        total_valor_ma: resumoBase.total_valor_ma,
+        variacao_ma: resumoBase.variacao_ma,
         por_empresa: resumoBase.empresas,
       },
       /**
