@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Loader2, AlertTriangle, Wallet, X, ArrowLeft, Maximize2, Minimize2 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
+import { BarraProgresso } from '@/components/common/BarraProgresso'
 import { cn } from '@/lib/utils'
 
 /**
@@ -476,7 +477,30 @@ function DetalheDespesas({
   const totalDocs = docs.reduce((s, d) => s + (d.valor || 0), 0)
 
   const colunas = useMemo(() => {
-    if (nivel === 1) return colunasNivel('Loja / Empresa', (l) => String(l.loja || ''))
+    if (nivel === 1) {
+      /**
+       * ITEM 12c (29/11/2026): "o agrupamento por loja/empresa no nível 1 não
+       * está exibindo colunas: Cód loja, Nome da loja".
+       *
+       * Antes havia UMA coluna "Loja / Empresa". Agora são duas, como o dono
+       * pediu — o código separado do nome, cada uma ordenável.
+       */
+      const base = colunasNivel('Nome da loja', (l) => String(l.loja || ''))
+      return [
+        {
+          key: 'codemp',
+          titulo: 'Cód loja',
+          largura: 90,
+          min: 70,
+          fixa: true,
+          render: (l) => (
+            <span className="tabular-nums text-[10.5px] text-gray-600">{l.codemp ?? '—'}</span>
+          ),
+          valorOrdenacao: (l) => l.codemp || 0,
+        },
+        ...base,
+      ]
+    }
     if (nivel === 2) return colunasNivel('Grupo de Naturezas', (l) => String(l.grupo || ''))
     return colunasNivel('Descrição da Natureza', (l) => String(l.natureza || ''))
   }, [nivel])
@@ -559,9 +583,22 @@ function DetalheDespesas({
 
         <div className="flex-1 overflow-auto p-2">
           {carregando ? (
-            <div className="flex items-center gap-2 p-4 text-[11px] text-gray-500">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Carregando…
+            <div className="p-4">
+              <BarraProgresso
+                ativo={carregando}
+                rotulo={
+                  nivel === 1
+                    ? 'Carregando lojas'
+                    : nivel === 2
+                      ? 'Carregando grupos de natureza'
+                      : nivel === 3
+                        ? 'Carregando naturezas'
+                        : 'Carregando documentos'
+                }
+                estimativaMs={30000}
+                etapasConcluidas={nivel - 1}
+                etapasTotal={4}
+              />
             </div>
           ) : erro ? (
             <div className="p-4 text-[11px] text-red-600">{erro}</div>
@@ -607,39 +644,26 @@ function DetalheDespesas({
                   setNivel(4)
                 }
               }}
-              rodape={
-                <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
-                  <td className="px-2 py-2 text-[10.5px] font-bold text-gray-700">
-                    TOTAL ({linhas.length})
-                  </td>
-                  <td className="px-1.5 py-2 text-right tabular-nums font-bold text-gray-900">
-                    {totalOrc ? brl(totalOrc) : '—'}
-                  </td>
-                  <td className="px-1.5 py-2 text-right tabular-nums font-bold text-gray-900">
-                    {brl(total)}
-                  </td>
-                  <td className="px-1.5 py-2 text-right tabular-nums text-gray-500">
-                    {totalOrc ? pctTxt(((total - totalOrc) / totalOrc) * 100) : '—'}
-                  </td>
-                  <td className="px-1.5 py-2 text-right tabular-nums font-bold text-gray-900">
-                    {brl(totalMa)}
-                  </td>
-                  <td className="px-1.5 py-2 text-right tabular-nums text-gray-500">
-                    {totalMa ? pctTxt(((total - totalMa) / totalMa) * 100) : '—'}
-                  </td>
-                  <td className="px-1.5 py-2 text-right tabular-nums font-bold text-gray-900">
-                    {brl(totalAa)}
-                  </td>
-                  <td className="px-1.5 py-2 text-right tabular-nums text-gray-500">
-                    {totalAa ? pctTxt(((total - totalAa) / totalAa) * 100) : '—'}
-                  </td>
-                  <td className="px-1.5 py-2 text-right tabular-nums font-bold text-gray-900">
-                    {totalRL
-                      ? `${((total / totalRL) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`
-                      : '—'}
-                  </td>
-                </tr>
-              }
+              /**
+               * ITEM 12d + 12c: rodapé por coluna. Além de ficar FIXO (fora da
+               * rolagem, correção do GridConfiguravel), ele precisa da célula
+               * "Cód loja" — sem ela, todas as seguintes escorregariam uma
+               * posição no nível 1 depois da coluna nova.
+               */
+              rodapePorColuna={{
+                codemp: nivel === 1 ? `TOTAL (${linhas.length})` : undefined,
+                nome: nivel === 1 ? undefined : `TOTAL (${linhas.length})`,
+                orcado: totalOrc ? brl(totalOrc) : '—',
+                mes: brl(total),
+                var_orcado: totalOrc ? pctTxt(((total - totalOrc) / totalOrc) * 100) : '—',
+                ma: brl(totalMa),
+                var_ma: totalMa ? pctTxt(((total - totalMa) / totalMa) * 100) : '—',
+                aa: brl(totalAa),
+                var_aa: totalAa ? pctTxt(((total - totalAa) / totalAa) * 100) : '—',
+                perc_receita: totalRL
+                  ? `${((total / totalRL) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`
+                  : '—',
+              }}
             />
           )}
         </div>
