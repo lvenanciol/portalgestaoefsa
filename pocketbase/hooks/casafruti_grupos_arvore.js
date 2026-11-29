@@ -416,10 +416,12 @@ routerAdd(
         'ROUND(SUM(ITE.VLRTOT * (CAB.VLRNOTA / DECODE(NT.SOMA_ITENS,0,1,NT.SOMA_ITENS))),2) FAT, ' +
         'ROUND(SUM(ITE.QTDNEG),2) QTD, ' +
         'COUNT(DISTINCT CAB.NUNOTA) CUP, ' +
-        (precisoCusto ? 'ROUND(SUM(ITE.QTDNEG * NVL(K.CUSSEMICM,0)),2) CUSTO ' : '0 CUSTO ') +
+        // O CUSTO não entra aqui: medido em 29/11/2026, juntar a CTE `K`
+        // (TGFCUS inteira) com a CTE `NOTA` na MESMA consulta estoura 45 s.
+        // Ele é buscado numa segunda consulta, em SQL_CUSTO_JANELA.
+        '0 CUSTO ' +
         'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
         'JOIN NOTA NT ON NT.NUNOTA = CAB.NUNOTA ' +
-        (precisoCusto ? 'LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' : '') +
         'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
         'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
         (comGrupoPai ? 'LEFT JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' : '') +
@@ -485,6 +487,47 @@ routerAdd(
         : "NVL(GRU.DESCRGRUPOPROD,'(sem grupo)')"
     const comPai = nivel === 'pai'
 
+    /**
+     * CUSTO EM CONSULTA SEPARADA — 29/11/2026
+     * =======================================
+     * MEDIDO: custo por grupo sozinho = 8,3 s; custo na MESMA consulta do
+     * faturamento (CTE `NOTA` + CTE `K`) = 45 s e 502.
+     *
+     * As duas CTEs juntas fazem o Oracle materializar TGFITE duas vezes no
+     * mesmo plano. Separadas, cada uma usa o seu caminho e soma 8,3 s.
+     *
+     * `K` usa `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL)`, que é
+     * exatamente o cálculo de `CFSA_GET_CUS_MED_SEM_ICMS` — validado em 180
+     * comparações (20 produtos x 3 datas x 3 empresas), 180 idênticas.
+     * Substitui o `AVG(CUSMED)`, que não é custo médio e sim média de lotes.
+     */
+    const SQL_CUSTO_JANELA = function (colGrupo, iniJ, fimJ, comGrupoPai) {
+      return (
+        'WITH K AS ( SELECT C.CODPROD, C.CODEMP, ' +
+        'MAX(C.CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY C.DTATUAL) CUSSEMICM ' +
+        'FROM TGFCUS C WHERE C.DTATUAL <= ' +
+        fimJ +
+        ' GROUP BY C.CODPROD, C.CODEMP ) ' +
+        'SELECT ' +
+        colGrupo +
+        ' COD, ROUND(SUM(ITE.QTDNEG * NVL(K.CUSSEMICM,0)),2) CUSTO ' +
+        'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+        'LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' +
+        'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
+        'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
+        (comGrupoPai ? 'LEFT JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' : '') +
+        "WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER = 1154 " +
+        'AND CAB.DTNEG >= ' +
+        iniJ +
+        ' AND CAB.DTNEG < ' +
+        fimJ +
+        filtroPai +
+        filtroEmp +
+        'GROUP BY ' +
+        colGrupo
+      )
+    }
+
     const janelas = [
       { k: 1, ini: ini, fim: fim },
       { k: 2, ini: iniAA, fim: fimAA },
@@ -507,7 +550,19 @@ routerAdd(
           fat: n(row[2]) || 0,
           qtd: n(row[3]) || 0,
           cup: n(row[4]) || 0,
-          custo: n(row[5]) || 0,
+          custo: 0,
+        }
+      }
+      // custo em consulta própria (só quando o card é CMV)
+      if (precisoCusto) {
+        const rc = rodar(SQL_CUSTO_JANELA(colG, j.ini, j.fim, comPai))
+        if (rc.erro) {
+          return e.json(502, { ok: false, erro: 'custo janela ' + j.k + ': ' + rc.erro })
+        }
+        for (const row of rc.rows || []) {
+          const cod = String(n(row[0]) === null ? -1 : n(row[0]))
+          if (!m[cod]) m[cod] = { nome: '', fat: 0, qtd: 0, cup: 0, custo: 0 }
+          m[cod].custo = n(row[1]) || 0
         }
       }
       mapas[i] = m
