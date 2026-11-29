@@ -474,45 +474,79 @@ routerAdd(
      * GROUP BY varre TGFCUS inteira (medido 8,3 s); com o `IN` de produtos do
      * período cai para ~2-4 s e devolve poucas linhas.
      */
+    /**
+     * CUSTO SEM ICMS — lido de `casafruti_custo`, SÓ PARA OS PRODUTOS DA LISTA
+     *
+     * POR QUE AS TENTATIVAS ANTERIORES FALHARAM (medido 29/11/2026)
+     *  1. `findRecordsByFilter('casafruti_custo', 'data_ref <= ...')` sem mais
+     *     filtro → tentava materializar 153 mil registros no Goja → **504 em
+     *     120 s**.
+     *  2. `CUSSEMICM ... WHERE CODPROD IN (SELECT ... do período)` no Oracle →
+     *     **502 em 29 s**; e até contar os produtos distintos deu 504.
+     *
+     * A SAÍDA É A MESMA QUE FUNCIONOU NAS OUTRAS TELAS: ler da tabela local.
+     * Só que com o recorte certo — os produtos que a consulta de detalhe JÁ
+     * devolveu (algumas centenas, não os 5.000 do universo).
+     *
+     * Isso mantém a regra do dono: custo = `CUSSEMICM`. E é rápido porque a
+     * consulta é um `IN` pequeno no banco local, não uma varredura.
+     */
     const mapaCustoPC = {}
-    if (!soProdutos) {
-      try {
-        const sqlCusto =
-          'SELECT K.CODPROD, K.CODEMP, K.CUSSEMICM FROM ( ' +
-          '  SELECT C.CODPROD, C.CODEMP, ' +
-          '         MAX(C.CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY C.DTATUAL) CUSSEMICM ' +
-          '  FROM TGFCUS C ' +
-          '  WHERE C.DTATUAL <= ' +
-          fim +
-          '    AND C.CODPROD IN ( ' +
-          '      SELECT ITE2.CODPROD FROM TGFCAB CAB2 JOIN TGFITE ITE2 ON ITE2.NUNOTA = CAB2.NUNOTA ' +
-          "      WHERE CAB2.TIPMOV = 'V' AND CAB2.CODTIPOPER = " +
-          topDet +
-          '        AND CAB2.DTNEG >= ' +
-          ini +
-          '        AND CAB2.DTNEG < ' +
-          fim +
-          '    ) ' +
-          '  GROUP BY C.CODPROD, C.CODEMP ' +
-          ') K'
-        const rCusto = rodar(sqlCusto)
-        if (rCusto.erro) {
-          try {
-            console.log('[pc] custo CUSSEMICM falhou: ' + String(rCusto.erro).slice(0, 140))
-          } catch (_) {}
-        } else {
-          for (const row of rCusto.rows || []) {
-            const k = String(n(row[0])) + '_' + String(n(row[1]))
-            mapaCustoPC[k] = n(row[2]) || 0
+    try {
+      // 1) quais (produto, empresa) interessam — já temos no detalhe
+      const chaves = {}
+      for (const row of rDet.rows || []) {
+        const cp = n(row[1])
+        const ce = n(row[0])
+        if (cp === null || ce === null) continue
+        chaves[String(cp)] = true
+      }
+      const listaProd = Object.keys(chaves)
+      if (listaProd.length) {
+        /**
+         * 2) uma consulta local com `IN (lista)`.
+         *
+         * SEM `bind`: o PocketBase rejeita parâmetro numérico
+         * ("Invalid variable type: must be a pointer"). Os IDs vêm do ERP,
+         * são inteiros — concatenar é seguro aqui (não é entrada livre), mas
+         * saneio com Number() para não passar nada inesperado.
+         */
+        const ids = listaProd
+          .map((x) => Number(x))
+          .filter((x) => !isNaN(x) && x > 0)
+          .join(',')
+        if (ids) {
+          const dataRef = (function () {
+            const s = String(fim || '')
+            const m = s.match(/(\d{2})\/(\d{2})\/(\d{4})/)
+            return m ? m[3] + '-' + m[2] + '-' + m[1] : ''
+          })()
+          if (dataRef) {
+            const sqlLocal =
+              'SELECT codprod, codemp, cussemicm FROM casafruti_custo ' +
+              'WHERE codprod IN (' +
+              ids +
+              ') ' +
+              "AND data_ref <= '" +
+              dataRef +
+              "' " +
+              'ORDER BY codprod, codemp, data_ref DESC'
+            const rowsLocal = $app.db().newQuery(sqlLocal).all()
+            for (const r of rowsLocal) {
+              const k = String(r.getInt('codprod')) + '_' + String(r.getInt('codemp'))
+              // o primeiro de cada (produto, empresa) é o mais recente
+              if (mapaCustoPC[k] === undefined) {
+                mapaCustoPC[k] = Number(r.getFloat('cussemicm')) || 0
+              }
+            }
           }
         }
-      } catch (eCustoPC) {
-        try {
-          console.log('[pc] custo erro: ' + String(eCustoPC).slice(0, 140))
-        } catch (_) {}
       }
+    } catch (eCustoPC) {
+      try {
+        console.log('[pc] custo erro: ' + String(eCustoPC).slice(0, 160))
+      } catch (_) {}
     }
-
     const itens = []
     for (const row of rDet.rows || []) {
       const ce = n(row[0])
