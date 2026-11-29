@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
+import { BarraProgresso } from '@/components/common/BarraProgresso'
 import { cn } from '@/lib/utils'
 
 /**
@@ -890,9 +891,13 @@ function DetalheInventario({
               </div>
 
               {carregandoItens && (
-                <div className="flex items-center gap-2 py-10 justify-center text-[12px] text-gray-500">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Carregando os itens do inventário…
+                <div className="py-4">
+                  {/* item 10.1 / 8e: barra de progresso ao abrir um nível */}
+                  <BarraProgresso
+                    ativo={carregandoItens}
+                    rotulo="Carregando os itens do inventário"
+                    estimativaMs={30000}
+                  />
                 </div>
               )}
 

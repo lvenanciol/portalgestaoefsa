@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Loader2, Wallet, X, ArrowUpRight, ArrowDownRight } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
+import { BarraProgresso } from '@/components/common/BarraProgresso'
 import { cn } from '@/lib/utils'
 
 /**
@@ -410,9 +411,13 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
 
         <div className="flex-1 overflow-auto p-2">
           {carregando ? (
-            <div className="flex items-center gap-2 p-4 text-[11px] text-gray-500">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Carregando o movimento do dia a dia…
+            <div className="p-4">
+              {/* ITEM 13b (29/11/2026): barra de progresso ao carregar a tela */}
+              <BarraProgresso
+                ativo={carregando}
+                rotulo="Carregando o movimento do dia a dia"
+                estimativaMs={40000}
+              />
             </div>
           ) : erro ? (
             <div className="p-4 text-[11px] text-red-600">{erro}</div>
