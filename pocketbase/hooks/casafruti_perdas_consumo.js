@@ -522,16 +522,25 @@ routerAdd(
             return m ? m[3] + '-' + m[2] + '-' + m[1] : ''
           })()
           if (dataRef) {
-            const sqlLocal =
-              'SELECT codprod, codemp, cussemicm FROM casafruti_custo ' +
-              'WHERE codprod IN (' +
-              ids +
-              ') ' +
-              "AND data_ref <= '" +
-              dataRef +
-              "' " +
-              'ORDER BY codprod, codemp, data_ref DESC'
-            const rowsLocal = $app.db().newQuery(sqlLocal).all()
+            /**
+             * `$app.db().newQuery(...).all()` LANÇA neste PocketBase:
+             *   GoError: Invalid variable type: must be a pointer
+             * — mesmo SEM `.bind()`. Medido em produção 29/11/2026 (log
+             * `[pc] custo erro: GoError: Invalid variable type`). É o mesmo
+             * problema que derrubou o mapa de custo do CMV antes.
+             *
+             * `findRecordsByFilter` não usa o argumento posicional do driver:
+             * recebe uma expressão de filtro do PocketBase e funciona.
+             */
+            const filtroLocal =
+              'codprod ~ "' + ids.replace(/,/g, '|') + '" && data_ref <= "' + dataRef + '"'
+            const rowsLocal = $app.findRecordsByFilter(
+              'casafruti_custo',
+              filtroLocal,
+              'codprod, codemp, -data_ref',
+              50000,
+              0,
+            )
             try {
               console.log(
                 '[pc] local: ids=' +
@@ -544,7 +553,7 @@ routerAdd(
             } catch (_) {}
             for (const r of rowsLocal) {
               const k = String(r.getInt('codprod')) + '_' + String(r.getInt('codemp'))
-              // o primeiro de cada (produto, empresa) é o mais recente
+              // ordenado por data desc: o primeiro de cada par é o mais recente
               if (mapaCustoPC[k] === undefined) {
                 mapaCustoPC[k] = Number(r.getFloat('cussemicm')) || 0
               }
