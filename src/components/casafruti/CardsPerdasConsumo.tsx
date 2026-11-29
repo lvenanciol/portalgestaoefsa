@@ -592,8 +592,23 @@ function DetalhePC({
         <td className="px-2 py-2 text-right tabular-nums font-bold" style={{ color: cor }}>
           {brlPC(t.custo)}
         </td>
-        <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-600">
+        <td className="px-1 py-2 text-right tabular-nums font-semibold text-gray-600">
           {numPC(t.notas, 0)}
+        </td>
+        {/* % Perda do conjunto = custo total ÷ CMV total da(s) loja(s) */}
+        <td className="px-2 py-2 text-right tabular-nums font-bold text-gray-800">
+          {(() => {
+            const cmv = lista.reduce((a, o) => a + (o.cmv_base || 0), 0)
+            if (!cmv) return <span className="text-gray-300">—</span>
+            return (
+              <>
+                {((t.custo / cmv) * 100).toLocaleString('pt-BR', {
+                  maximumFractionDigits: 2,
+                })}
+                %
+              </>
+            )
+          })()}
         </td>
       </tr>
     )
@@ -644,17 +659,26 @@ function DetalhePC({
               Soma de custo
             </th>
             <th
-              className="text-right px-2 py-1.5 font-semibold text-gray-600"
-              style={{ width: '16%' }}
+              className="text-right px-1 py-1.5 font-semibold text-gray-600"
+              style={{ width: '12%' }}
             >
               Qtd NFs
+            </th>
+            {/* ITENS 8a e 9a (29/11/2026): "% Perda = Soma Custo ÷ CMV total
+                da loja filtrada". O backend calcula contra o CMV da loja em
+                casafruti_cmv_grupo; aqui só se exibe. */}
+            <th
+              className="text-right px-2 py-1.5 font-semibold text-gray-600"
+              style={{ width: '14%' }}
+            >
+              % Perda
             </th>
           </tr>
         </thead>
         <tbody>
           {lista.length === 0 && (
             <tr>
-              <td colSpan={5} className="px-2 py-6 text-center text-gray-500">
+              <td colSpan={6} className="px-2 py-6 text-center text-gray-500">
                 Nenhum registro neste nível.
               </td>
             </tr>
@@ -691,8 +715,17 @@ function DetalhePC({
               >
                 {brlPC(o.custo)}
               </td>
-              <td className="px-2 py-1 text-right tabular-nums text-gray-500">
+              <td className="px-1 py-1 text-right tabular-nums text-gray-500">
                 {numPC(o.notas, 0)}
+              </td>
+              <td className="px-2 py-1 text-right tabular-nums font-semibold">
+                {o.perc_perda === null || o.perc_perda === undefined ? (
+                  <span className="text-gray-300">—</span>
+                ) : (
+                  <span style={{ color: o.perc_perda > 10 ? '#b91c1c' : '#374151' }}>
+                    {o.perc_perda.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%
+                  </span>
+                )}
               </td>
             </tr>
           ))}
@@ -986,26 +1019,43 @@ function DetalhePC({
                     chaveLinha={(i: any) => String(i.codprod)}
                     vazio="Sem produtos neste subgrupo."
                     rodape={
+                      /*
+                        ITEM 8b/9b — RODAPÉ (29/11/2026)
+                        "Linha total no rodapé deve exibir como custo =
+                         (Soma R$ custo total ÷ soma qtd do item)"
+
+                        Ou seja: o rodapé da coluna "R$ Custo unitário" NÃO é a
+                        soma dos unitários (isso não significaria nada) — é o
+                        custo médio ponderado do conjunto. Era o pedido e é o
+                        único número que fecha.
+
+                        Ordem das colunas agora (8):
+                          data · descrprod · codprod · qtd · custo_unit ·
+                          valor(custo total) · nf_unit · nf_valor · cmv_pct
+                      */
                       <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
+                        <td className="px-2 py-2" />
                         <td className="px-2 py-2 text-[10.5px] font-bold text-gray-700">
                           TOTAL ({produtosDoFilho.length})
                         </td>
-                        {/*
-                          COLUNAS (6): descrprod · codprod · qtd · custo_unit ·
-                          valor(custo total) · nf_unit · nf_valor · cmv_pct
-                          O rodapé tem de casar com elas, na mesma ordem —
-                          desalinhar aqui já foi defeito cobrado em 13/11.
-                        */}
                         <td className="px-2 py-2" />
                         <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-700">
                           {numPC(produtosDoFilho.reduce((a, i) => a + (i.qtd || 0), 0))}
+                        </td>
+                        {/* custo unitário médio = custo total ÷ qtd total */}
+                        <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-600">
+                          {(() => {
+                            const q = produtosDoFilho.reduce((a, i) => a + (i.qtd || 0), 0)
+                            const c = produtosDoFilho.reduce((a, i) => a + (i.valor || 0), 0)
+                            return q ? brlPC(c / q) : '—'
+                          })()}
                         </td>
                         <td
                           className="px-2 py-2 text-right tabular-nums font-bold"
                           style={{ color: cor }}
                         >
                           {brlPC(produtosDoFilho.reduce((a, i) => a + (i.valor || 0), 0))}
-                        </td>
+                        </td>{' '}
                         {/* R$ NF unitário: média ponderada = NF total ÷ qtd total */}
                         <td className="px-2 py-2 text-right tabular-nums text-gray-600">
                           {(() => {

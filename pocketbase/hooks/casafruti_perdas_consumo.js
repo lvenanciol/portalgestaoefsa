@@ -836,10 +836,25 @@ routerAdd(
         return Math.round((custo / base) * 10000) / 100
       }
 
-      // aplica em cada nível
+      /**
+       * `cmv_base` acompanha cada linha para o RODAPÉ poder recalcular o
+       * percentual do conjunto (item 8b).
+       *
+       * Somar `perc_perda` das linhas daria número errado — percentual não
+       * soma. O rodapé precisa de `soma(custo) ÷ soma(cmv_base)`, então a base
+       * tem de viajar junto com o custo.
+       *
+       * Como vários grupos repetem a mesma empresa, o rodapé divide por
+       * empresa distinta para não contar o CMV várias vezes.
+       */
       const aplicarPerc = function (lista) {
+        const vistos = {}
         for (let i = 0; i < lista.length; i++) {
-          lista[i].perc_perda = percPerda(lista[i].custo || 0, lista[i].codemp)
+          const l = lista[i]
+          l.perc_perda = percPerda(l.custo || 0, l.codemp)
+          const ce = String(l.codemp)
+          l.cmv_base = vistos[ce] ? 0 : cmvPorEmpresa[ce] || 0
+          vistos[ce] = true
         }
         return lista
       }
