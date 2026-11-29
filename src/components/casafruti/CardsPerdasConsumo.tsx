@@ -12,7 +12,7 @@ import {
   ArrowLeft,
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
-import { GridConfiguravel } from '@/components/common/GridConfiguravel'
+import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
 import { cn } from '@/lib/utils'
 
 /**
@@ -570,6 +570,19 @@ function DetalhePC({
 
   const pct = Math.min(95, Math.round((segundos / 90) * 100))
 
+  /**
+   * NOME DA LINHA EM CADA NÍVEL — com o fix do "undefined · FRUTAS" (28/11).
+   *
+   * nível 1 (loja): objeto tem `empresa`, não tem `grupo` → "13 · FREGUESIA"
+   * nível 2 (pai):  tem `empresa` e `grupo`          → "FREGUESIA · HORTIFRUTI"
+   * nível 3 (filho): tem `grupo`, NÃO tem `empresa`  → "FRUTAS"
+   *                  (herda a loja do pai, que já está na trilha)
+   */
+  const nomeDoNivel = (o: any) => {
+    if (o.grupo) return o.empresa ? `${o.empresa} · ${o.grupo}` : String(o.grupo)
+    return `${o.codemp} · ${o.empresa}`
+  }
+
   const rodapeNivel = (lista: any[]) => {
     const t = lista.reduce(
       (a, o) => ({
@@ -615,125 +628,148 @@ function DetalhePC({
   }
 
   /**
-   * TABELA DOS NÍVEIS 1-3
-   * Tabela direta em vez do GridConfiguravel: foi o componente que derrubava a
-   * tela em "Something went wrong" com linhas de recortes diferentes. O item
-   * 8c pede colunas configuráveis só no nível de PRODUTOS, que segue com o
-   * GridConfiguravel.
+   * TABELA DOS NÍVEIS 1-3 — AGORA COM GridConfiguravel (itens 8c/9c, 29/11/2026)
+   * =========================================================================
+   * Era uma `<table>` direta. O dono pediu, em TODOS os níveis:
+   *   "colunas reorganizáveis, redimensionáveis por clique e arrasto,
+   *    ordenáveis por clique, exibir/ocultar/renomear por botão no canto
+   *    superior direito"
+   *
+   * O `GridConfiguravel` já fazia tudo isso no nível de produtos; aqui passou
+   * a valer também para loja, grupo pai e grupo filho. O rodapé usa
+   * `rodapePorColuna`, que sobrevive a ocultar/arrastar (correção do item 11).
+   *
+   * A chave do grid muda por nível + tipo (perda/consumo) para cada tela
+   * guardar a sua própria configuração de colunas.
    */
   const TabelaNivel = ({
     lista,
     rotulo,
+    rotuloChave,
     aoClicar,
   }: {
     lista: any[]
     rotulo: string
+    /** sufixo da chave do grid — separa a configuração de cada nível */
+    rotuloChave: string
     aoClicar: (o: any) => void
-  }) => (
-    <div className="overflow-auto max-h-[520px]">
-      <table className="w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
-        <thead className="sticky top-0 bg-gray-50">
-          <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
-            <th
-              className="text-left px-2 py-1.5 font-semibold text-gray-600"
-              style={{ width: '34%' }}
+  }) => {
+    const t = lista.reduce(
+      (a, o) => ({
+        itens: a.itens + (o.itens || 0),
+        unidades: a.unidades + (o.unidades || 0),
+        custo: a.custo + (o.custo || 0),
+        notas: a.notas + (o.notas || 0),
+        cmvBase: a.cmvBase + (o.cmv_base || 0),
+      }),
+      { itens: 0, unidades: 0, custo: 0, notas: 0, cmvBase: 0 },
+    )
+
+    const colunas: ColunaGrid<any>[] = [
+      {
+        key: 'nome',
+        titulo: rotulo,
+        largura: 300,
+        min: 140,
+        fixa: true,
+        render: (o: any) => (
+          <span className="text-gray-900 truncate block" title={nomeDoNivel(o)}>
+            {nomeDoNivel(o)}
+          </span>
+        ),
+        valorOrdenacao: (o: any) => nomeDoNivel(o),
+      },
+      {
+        key: 'itens',
+        titulo: 'Qtd itens',
+        largura: 92,
+        min: 70,
+        alinhamento: 'right',
+        render: (o: any) => <span className="tabular-nums text-gray-600">{numPC(o.itens, 0)}</span>,
+        valorOrdenacao: (o: any) => o.itens || 0,
+      },
+      {
+        key: 'unidades',
+        titulo: 'Soma de unidades',
+        largura: 130,
+        min: 90,
+        alinhamento: 'right',
+        render: (o: any) => <span className="tabular-nums text-gray-600">{numPC(o.unidades)}</span>,
+        valorOrdenacao: (o: any) => o.unidades || 0,
+      },
+      {
+        key: 'custo',
+        titulo: 'Soma de custo',
+        largura: 128,
+        min: 95,
+        alinhamento: 'right',
+        render: (o: any) => (
+          <span className="tabular-nums font-semibold" style={{ color: cor }}>
+            {brlPC(o.custo)}
+          </span>
+        ),
+        valorOrdenacao: (o: any) => o.custo || 0,
+      },
+      {
+        key: 'notas',
+        titulo: 'Qtd NFs',
+        largura: 90,
+        min: 70,
+        alinhamento: 'right',
+        render: (o: any) => <span className="tabular-nums text-gray-500">{numPC(o.notas, 0)}</span>,
+        valorOrdenacao: (o: any) => o.notas || 0,
+      },
+      {
+        key: 'perc_perda',
+        titulo: '% Perda',
+        largura: 95,
+        min: 75,
+        alinhamento: 'right',
+        render: (o: any) =>
+          o.perc_perda === null || o.perc_perda === undefined ? (
+            <span className="text-gray-300">—</span>
+          ) : (
+            <span
+              className="tabular-nums font-semibold"
+              style={{ color: o.perc_perda > 10 ? '#b91c1c' : '#374151' }}
             >
-              {rotulo}
-            </th>
-            <th
-              className="text-right px-1 py-1.5 font-semibold text-gray-600"
-              style={{ width: '14%' }}
-            >
-              Qtd itens
-            </th>
-            <th
-              className="text-right px-1 py-1.5 font-semibold text-gray-600"
-              style={{ width: '16%' }}
-            >
-              Unidades
-            </th>
-            <th
-              className="text-right px-1 py-1.5 font-semibold text-gray-600"
-              style={{ width: '20%' }}
-            >
-              Soma de custo
-            </th>
-            <th
-              className="text-right px-1 py-1.5 font-semibold text-gray-600"
-              style={{ width: '12%' }}
-            >
-              Qtd NFs
-            </th>
-            {/* ITENS 8a e 9a (29/11/2026): "% Perda = Soma Custo ÷ CMV total
-                da loja filtrada". O backend calcula contra o CMV da loja em
-                casafruti_cmv_grupo; aqui só se exibe. */}
-            <th
-              className="text-right px-2 py-1.5 font-semibold text-gray-600"
-              style={{ width: '14%' }}
-            >
-              % Perda
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {lista.length === 0 && (
-            <tr>
-              <td colSpan={6} className="px-2 py-6 text-center text-gray-500">
-                Nenhum registro neste nível.
-              </td>
-            </tr>
-          )}
-          {lista.map((o, idx) => (
-            <tr
-              key={String(o.codemp) + '-' + String(o.codgrupo || '') + '-' + idx}
-              className="hover:bg-gray-50 cursor-pointer"
-              style={{ borderBottom: '1px solid #f9fafb' }}
-              onDoubleClick={() => aoClicar(o)}
-            >
-              {/*
-                BUG CORRIGIDO 28/11/2026 — aparecia "undefined · FRUTAS".
-                No nível 3 (subgrupos), o objeto NÃO tem `empresa`: o subgrupo
-                herda a empresa do pai, que já está na trilha de navegação.
-                Mostrar "undefined" era o risco de assumir campo inexistente.
-              */}
-              <td className="px-2 py-1 text-gray-900 truncate">
-                {o.grupo
-                  ? o.empresa
-                    ? `${o.empresa} · ${o.grupo}`
-                    : o.grupo
-                  : `${o.codemp} · ${o.empresa}`}
-              </td>
-              <td className="px-1 py-1 text-right tabular-nums text-gray-600">
-                {numPC(o.itens, 0)}
-              </td>
-              <td className="px-1 py-1 text-right tabular-nums text-gray-600">
-                {numPC(o.unidades)}
-              </td>
-              <td
-                className="px-1 py-1 text-right tabular-nums font-semibold"
-                style={{ color: cor }}
-              >
-                {brlPC(o.custo)}
-              </td>
-              <td className="px-1 py-1 text-right tabular-nums text-gray-500">
-                {numPC(o.notas, 0)}
-              </td>
-              <td className="px-2 py-1 text-right tabular-nums font-semibold">
-                {o.perc_perda === null || o.perc_perda === undefined ? (
-                  <span className="text-gray-300">—</span>
-                ) : (
-                  <span style={{ color: o.perc_perda > 10 ? '#b91c1c' : '#374151' }}>
-                    {o.perc_perda.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%
-                  </span>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-        <tfoot>{rodapeNivel(lista)}</tfoot>
-      </table>
-    </div>
-  )
+              {o.perc_perda.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%
+            </span>
+          ),
+        valorOrdenacao: (o: any) => o.perc_perda || 0,
+      },
+    ]
+
+    return (
+      <GridConfiguravel
+        generico={null as unknown as any}
+        id={'pc-nivel-' + tipo + '-' + rotuloChave}
+        linhas={lista}
+        alturaMax={520}
+        chaveLinha={(o: any, i: number) =>
+          String(o.codemp ?? '') + '-' + String(o.codgrupo ?? '') + '-' + i
+        }
+        vazio="Nenhum registro neste nível."
+        onDoubleClickLinha={aoClicar}
+        colunas={colunas}
+        rodapePorColuna={{
+          nome: `TOTAL (${lista.length})`,
+          itens: numPC(t.itens, 0),
+          unidades: numPC(t.unidades),
+          custo: brlPC(t.custo),
+          notas: numPC(t.notas, 0),
+          // % do conjunto = custo ÷ CMV — percentual não soma
+          perc_perda: t.cmvBase ? (
+            `${((t.custo / t.cmvBase) * 100).toLocaleString('pt-BR', {
+              maximumFractionDigits: 2,
+            })}%`
+          ) : (
+            <span className="text-gray-300">—</span>
+          ),
+        }}
+      />
+    )
+  }
 
   return (
     <div
@@ -902,7 +938,12 @@ function DetalhePC({
 
           {!carregando && dados && nivel === 1 && (
             <>
-              <TabelaNivel lista={lojas} rotulo="Empresa / Loja" aoClicar={abrirLoja} />
+              <TabelaNivel
+                lista={lojas}
+                rotulo="Empresa / Loja"
+                rotuloChave="loja"
+                aoClicar={abrirLoja}
+              />
               <div className="mt-2 text-[10.5px] text-gray-400">
                 Duplo clique numa loja para ver os grupos.
               </div>
@@ -911,7 +952,12 @@ function DetalhePC({
 
           {!carregando && dados && nivel === 2 && (
             <>
-              <TabelaNivel lista={paisDaLoja} rotulo="Grupo pai" aoClicar={abrirPai} />
+              <TabelaNivel
+                lista={paisDaLoja}
+                rotulo="Grupo pai"
+                rotuloChave="pai"
+                aoClicar={abrirPai}
+              />
               <div className="mt-2 text-[10.5px] text-gray-400">
                 Duplo clique num grupo para ver os subgrupos.
               </div>
@@ -920,7 +966,12 @@ function DetalhePC({
 
           {!carregando && dados && nivel === 3 && (
             <>
-              <TabelaNivel lista={filhosDoPai} rotulo="Grupo filho" aoClicar={abrirFilho} />
+              <TabelaNivel
+                lista={filhosDoPai}
+                rotulo="Grupo filho"
+                rotuloChave="filho"
+                aoClicar={abrirFilho}
+              />
               <div className="mt-2 text-[10.5px] text-gray-400">
                 Duplo clique num subgrupo para ver os produtos.
               </div>

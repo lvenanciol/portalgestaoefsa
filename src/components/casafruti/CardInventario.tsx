@@ -248,14 +248,30 @@ function DetalheInventario({
   const [erroItens, setErroItens] = useState('')
   const [busca, setBusca] = useState('')
 
+  /**
+   * NÍVEIS 2 E 3 DO INVENTÁRIO (item 10, 29/11/2026)
+   * ===============================================
+   * O dono pediu: loja → grupo PAI → grupo FILHO → itens.
+   *
+   * O backend já devolve `grupos_pai` e `grupos_filho` agregados com
+   * Faltas/Sobras/% quebra (calculado sobre o estoque da LOJA).
+   * Aqui guardo os dois e controlo qual está aberto.
+   */
+  const [gruposPai, setGruposPai] = useState<any[] | null>(null)
+  const [grupoPaiSel, setGrupoPaiSel] = useState<any | null>(null)
+
   const abrirLoja = async (l: LojaInv) => {
     if (sel?.codemp === l.codemp) {
       setSel(null)
       setItens(null)
+      setGruposPai(null)
+      setGrupoPaiSel(null)
       return
     }
     setSel(l)
     setItens(null)
+    setGruposPai(null)
+    setGrupoPaiSel(null)
     setErroItens('')
     setCarregandoItens(true)
     try {
@@ -263,6 +279,8 @@ function DetalheInventario({
         method: 'GET',
       })) as any
       setItens(r?.itens || [])
+      // nível 2 (grupo pai) e 3 (grupo filho) vêm na mesma resposta
+      setGruposPai(r?.grupos_pai || [])
     } catch (e: any) {
       setErroItens(e?.message || String(e))
     } finally {
@@ -649,98 +667,168 @@ function DetalheInventario({
         </div>
 
         <div className="flex-1 overflow-auto">
+          {/*
+            ITEM 10c — GRADE DE LOJAS COM GridConfiguravel (29/11/2026)
+            Era `<table>` direta. O dono pediu colunas reorganizáveis,
+            redimensionáveis, ordenáveis e exibir/ocultar/renomear "em todas as
+            telas em todos os níveis". O nível de itens já usava; a grade de
+            lojas não. Agora usa as duas.
+          */}
           {!sel && (
-            <table className="w-full text-[11.5px]" style={{ tableLayout: 'fixed' }}>
-              <thead className="sticky top-0 bg-gray-50">
-                <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
-                  <th
-                    className="text-left px-3 py-2 font-semibold text-gray-600"
-                    style={{ width: '6%' }}
-                  >
-                    Cód
-                  </th>
-                  <th
-                    className="text-left px-2 py-2 font-semibold text-gray-600"
-                    style={{ width: '30%' }}
-                  >
-                    Loja
-                  </th>
-                  <th
-                    className="text-center px-2 py-2 font-semibold text-gray-600"
-                    style={{ width: '13%' }}
-                  >
-                    Último inventário
-                  </th>
-                  <th
-                    className="text-right px-2 py-2 font-semibold text-gray-600"
-                    style={{ width: '9%' }}
-                  >
-                    Itens
-                  </th>
-                  <th
-                    className="text-right px-2 py-2 font-semibold text-gray-600"
-                    style={{ width: '13%' }}
-                  >
-                    Faltas
-                  </th>
-                  <th
-                    className="text-right px-2 py-2 font-semibold text-gray-600"
-                    style={{ width: '13%' }}
-                  >
-                    Sobras
-                  </th>
-                  <th
-                    className="text-right px-3 py-2 font-semibold text-gray-600"
-                    style={{ width: '16%' }}
-                  >
-                    Ajuste líquido
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {lojas.map((l) => (
-                  <tr
-                    key={l.codemp}
-                    className="hover:bg-gray-50 cursor-pointer"
-                    style={{ borderBottom: '1px solid #f3f4f6' }}
-                    onClick={() => void abrirLoja(l)}
-                  >
-                    <td className="px-3 py-1.5 text-gray-500 tabular-nums">{l.codemp}</td>
-                    <td className="px-2 py-1.5 text-gray-900 font-medium truncate">{l.empresa}</td>
-                    <td className="px-2 py-1.5 text-center text-gray-600 tabular-nums">
-                      <span className="inline-flex items-center gap-1">
+            <div className="p-2">
+              <GridConfiguravel
+                generico={null as unknown as any}
+                id="casafruti-inv-lojas"
+                linhas={lojas}
+                alturaMax={520}
+                chaveLinha={(l: any) => String(l.codemp)}
+                vazio="Nenhuma loja com inventário."
+                onDoubleClickLinha={(l: any) => void abrirLoja(l)}
+                colunas={[
+                  {
+                    key: 'codemp',
+                    titulo: 'Cód loja',
+                    largura: 90,
+                    min: 70,
+                    fixa: true,
+                    render: (l: any) => (
+                      <span className="tabular-nums text-gray-500">{l.codemp}</span>
+                    ),
+                    valorOrdenacao: (l: any) => l.codemp,
+                  },
+                  {
+                    key: 'empresa',
+                    titulo: 'Nome da loja',
+                    largura: 230,
+                    min: 120,
+                    render: (l: any) => (
+                      <span className="text-gray-900 font-medium truncate block">{l.empresa}</span>
+                    ),
+                    valorOrdenacao: (l: any) => l.empresa || '',
+                  },
+                  {
+                    key: 'data',
+                    titulo: 'Último inventário',
+                    largura: 130,
+                    min: 100,
+                    alinhamento: 'center' as const,
+                    render: (l: any) => (
+                      <span className="inline-flex items-center gap-1 tabular-nums text-gray-600">
                         <CalendarDays className="h-3 w-3 text-gray-400" />
                         {dtBr(l.data)}
                       </span>
-                    </td>
-                    <td className="px-2 py-1.5 text-right tabular-nums text-gray-700">
-                      {num(l.itens, 0)}
-                    </td>
-                    <td className="px-2 py-1.5 text-right tabular-nums text-red-700">
-                      {l.faltas === null || l.faltas === undefined ? '—' : brl(l.faltas)}
-                    </td>
-                    <td className="px-2 py-1.5 text-right tabular-nums text-emerald-700">
-                      {l.sobras === null || l.sobras === undefined ? '—' : brl(l.sobras)}
-                    </td>
-                    <td
-                      className="px-3 py-1.5 text-right tabular-nums font-semibold"
-                      style={{
-                        color:
-                          l.ajuste_liquido === null || l.ajuste_liquido === undefined
-                            ? '#9ca3af'
-                            : l.ajuste_liquido < 0
-                              ? '#b91c1c'
-                              : '#047857',
-                      }}
-                    >
-                      {l.ajuste_liquido === null || l.ajuste_liquido === undefined
-                        ? '—'
-                        : brl(l.ajuste_liquido)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    ),
+                    valorOrdenacao: (l: any) => l.data || '',
+                  },
+                  {
+                    key: 'itens',
+                    titulo: 'Qtd itens',
+                    largura: 95,
+                    min: 75,
+                    alinhamento: 'right' as const,
+                    render: (l: any) => (
+                      <span className="tabular-nums text-gray-700">{num(l.itens, 0)}</span>
+                    ),
+                    valorOrdenacao: (l: any) => l.itens || 0,
+                  },
+                  {
+                    key: 'faltas',
+                    titulo: 'Faltas',
+                    largura: 130,
+                    min: 95,
+                    alinhamento: 'right' as const,
+                    render: (l: any) => (
+                      <span className="tabular-nums text-red-700">
+                        {l.faltas === null || l.faltas === undefined ? '—' : brl(l.faltas)}
+                      </span>
+                    ),
+                    valorOrdenacao: (l: any) => l.faltas || 0,
+                  },
+                  {
+                    key: 'sobras',
+                    titulo: 'Sobras',
+                    largura: 130,
+                    min: 95,
+                    alinhamento: 'right' as const,
+                    render: (l: any) => (
+                      <span className="tabular-nums text-emerald-700">
+                        {l.sobras === null || l.sobras === undefined ? '—' : brl(l.sobras)}
+                      </span>
+                    ),
+                    valorOrdenacao: (l: any) => l.sobras || 0,
+                  },
+                  {
+                    key: 'quebra',
+                    titulo: '% de quebra',
+                    largura: 110,
+                    min: 85,
+                    alinhamento: 'right' as const,
+                    render: (l: any) => {
+                      const base = l.valor_estoque || 0
+                      const liq = l.ajuste_liquido || 0
+                      if (!base) return <span className="text-gray-300">—</span>
+                      const p = (Math.abs(liq) / base) * 100
+                      return (
+                        <span className="tabular-nums font-semibold text-gray-700">
+                          {p.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%
+                        </span>
+                      )
+                    },
+                    valorOrdenacao: (l: any) =>
+                      l.valor_estoque
+                        ? (Math.abs(l.ajuste_liquido || 0) / l.valor_estoque) * 100
+                        : 0,
+                  },
+                  {
+                    key: 'ajuste_liquido',
+                    titulo: 'Ajuste líquido',
+                    largura: 140,
+                    min: 100,
+                    alinhamento: 'right' as const,
+                    render: (l: any) => (
+                      <span
+                        className="tabular-nums font-semibold"
+                        style={{
+                          color:
+                            l.ajuste_liquido === null || l.ajuste_liquido === undefined
+                              ? '#9ca3af'
+                              : l.ajuste_liquido < 0
+                                ? '#b91c1c'
+                                : '#047857',
+                        }}
+                      >
+                        {l.ajuste_liquido === null || l.ajuste_liquido === undefined
+                          ? '—'
+                          : brl(l.ajuste_liquido)}
+                      </span>
+                    ),
+                    valorOrdenacao: (l: any) => l.ajuste_liquido || 0,
+                  },
+                ]}
+                rodapePorColuna={{
+                  codemp: `TOTAL (${lojas.length})`,
+                  empresa: '',
+                  data: '',
+                  itens: num(
+                    lojas.reduce((a: number, l: any) => a + (l.itens || 0), 0),
+                    0,
+                  ),
+                  faltas: brl(lojas.reduce((a: number, l: any) => a + (l.faltas || 0), 0)),
+                  sobras: brl(lojas.reduce((a: number, l: any) => a + (l.sobras || 0), 0)),
+                  quebra: (() => {
+                    const base = lojas.reduce((a: number, l: any) => a + (l.valor_estoque || 0), 0)
+                    const liq = lojas.reduce((a: number, l: any) => a + (l.ajuste_liquido || 0), 0)
+                    if (!base) return '—'
+                    return `${((Math.abs(liq) / base) * 100).toLocaleString('pt-BR', {
+                      maximumFractionDigits: 2,
+                    })}%`
+                  })(),
+                  ajuste_liquido: brl(
+                    lojas.reduce((a: number, l: any) => a + (l.ajuste_liquido || 0), 0),
+                  ),
+                }}
+              />
+            </div>
           )}
 
           {sel && (
