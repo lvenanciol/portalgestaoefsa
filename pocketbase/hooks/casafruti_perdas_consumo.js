@@ -86,13 +86,24 @@ routerAdd(
         c: chaveCachePC,
       })
       if (recCache) {
+        /**
+         * CAUSA RAIZ — `rec.get('payload')` NÃO devolve objeto JS.
+         *
+         * MEDIDO: `typeof` dizia "object" mas as chaves vinham undefined, porque
+         * o campo json do PocketBase sai como wrapper do Go (bytes). O código
+         * aceitava o wrapper (`typeof === 'object'`) e `g.ok` era undefined
+         * para sempre → cache gravado e nunca servido.
+         *
+         * Ordem correta: TEXTO primeiro (getString), que é o JSON de verdade.
+         */
         let g = {}
         try {
-          const bruto = recCache.get('payload')
-          g =
-            bruto && typeof bruto === 'object'
-              ? bruto
-              : JSON.parse(recCache.getString('payload') || '{}')
+          const txt = recCache.getString('payload')
+          if (txt) g = JSON.parse(String(txt))
+          else {
+            const bruto = recCache.get('payload')
+            g = bruto && typeof bruto === 'object' ? JSON.parse(JSON.stringify(bruto)) : {}
+          }
         } catch (_) {}
         /**
          * BUG CORRIGIDO 28/11/2026 — o cache era GRAVADO e nunca LIDO.
