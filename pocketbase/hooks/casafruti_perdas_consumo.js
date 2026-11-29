@@ -455,37 +455,62 @@ routerAdd(
      *
      * Precisa ser lido aqui e não no Oracle: `casafruti_custo` é do PocketBase.
      */
+    /**
+     * CUSTO SEM ICMS — resolvido NO ORACLE, restrito aos produtos do período.
+     *
+     * HISTÓRICO DA DECISÃO (29/11/2026)
+     *  · Primeira tentativa: ler `casafruti_custo` no JS com findRecordsByFilter.
+     *    MEDIDO: HTTP 504 em 120 s — são 153 mil registros e o Goja não
+     *    aguenta carregar tudo.
+     *  · A tabela local existe e funciona para o CMV por grupo (que lê
+     *    ~100 linhas), mas não para um mapa de produtos.
+     *
+     * Aqui a regra é a mesma (`CUSSEMICM`), só muda ONDE é calculada:
+     * `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL)`, que é
+     * exatamente o que `CFSA_GET_CUS_MED_SEM_ICMS` devolve — validado em 180
+     * comparações, 180 idênticas.
+     *
+     * Restringir aos produtos do recorte é o que torna viável: sem isso o
+     * GROUP BY varre TGFCUS inteira (medido 8,3 s); com o `IN` de produtos do
+     * período cai para ~2-4 s e devolve poucas linhas.
+     */
     const mapaCustoPC = {}
-    try {
-      const refCustoPC =
-        (fim || '').indexOf("'") > 0
-          ? String(fim).split("'")[1] // '01/12/2026'
-          : ''
-      // data_ref no formato AAAA-MM-DD
-      let dataRefPC = ''
-      if (refCustoPC) {
-        const pp = refCustoPC.split('/')
-        if (pp.length === 3) dataRefPC = pp[2] + '-' + pp[1] + '-' + pp[0]
-      }
-      if (dataRefPC) {
-        const rowsCusto = $app.findRecordsByFilter(
-          'casafruti_custo',
-          "data_ref <= '" + dataRefPC + "'",
-          'codprod, -data_ref',
-          200000,
-          0,
-        )
-        for (const r of rowsCusto) {
-          const k = String(r.getInt('codprod')) + '_' + String(r.getInt('codemp'))
-          if (mapaCustoPC[k] === undefined) {
-            mapaCustoPC[k] = Number(r.getFloat('cussemicm')) || 0
+    if (!soProdutos) {
+      try {
+        const sqlCusto =
+          'SELECT K.CODPROD, K.CODEMP, K.CUSSEMICM FROM ( ' +
+          '  SELECT C.CODPROD, C.CODEMP, ' +
+          '         MAX(C.CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY C.DTATUAL) CUSSEMICM ' +
+          '  FROM TGFCUS C ' +
+          '  WHERE C.DTATUAL <= ' +
+          fim +
+          '    AND C.CODPROD IN ( ' +
+          '      SELECT ITE2.CODPROD FROM TGFCAB CAB2 JOIN TGFITE ITE2 ON ITE2.NUNOTA = CAB2.NUNOTA ' +
+          "      WHERE CAB2.TIPMOV = 'V' AND CAB2.CODTIPOPER = " +
+          topDet +
+          '        AND CAB2.DTNEG >= ' +
+          ini +
+          '        AND CAB2.DTNEG < ' +
+          fim +
+          '    ) ' +
+          '  GROUP BY C.CODPROD, C.CODEMP ' +
+          ') K'
+        const rCusto = rodar(sqlCusto)
+        if (rCusto.erro) {
+          try {
+            console.log('[pc] custo CUSSEMICM falhou: ' + String(rCusto.erro).slice(0, 140))
+          } catch (_) {}
+        } else {
+          for (const row of rCusto.rows || []) {
+            const k = String(n(row[0])) + '_' + String(n(row[1]))
+            mapaCustoPC[k] = n(row[2]) || 0
           }
         }
+      } catch (eCustoPC) {
+        try {
+          console.log('[pc] custo erro: ' + String(eCustoPC).slice(0, 140))
+        } catch (_) {}
       }
-    } catch (eCustoPC) {
-      try {
-        console.log('[pc] mapa custo falhou: ' + String(eCustoPC).slice(0, 140))
-      } catch (_) {}
     }
 
     const itens = []
