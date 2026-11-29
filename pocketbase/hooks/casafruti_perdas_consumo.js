@@ -79,7 +79,10 @@ routerAdd(
       // descarta o formato antigo — sem isso o front lê cache sem os campos
       // e mostra "—" em tudo. Regra que já custou rodada: mudou o FORMATO,
       // sobe a chave na MESMA entrega.
-      'casafruti_pc5_' +
+      // pc6 (29/11/2026): as linhas ganharam `cmv_base` — sem ele o rodapé não
+      // consegue recalcular o % do conjunto (item 8b) e mostra "—". Mudou o
+      // formato → sobe a chave na mesma entrega.
+      'casafruti_pc6_' +
       ano +
       '_' +
       mes +
