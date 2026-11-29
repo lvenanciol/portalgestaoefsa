@@ -391,9 +391,104 @@ routerAdd(
         }
       }
 
-      const tMes = lerTotal(f1[0], f1[1])
-      const tAA = lerTotal(f2[0], f2[1])
-      const tMA = lerTotal(f3[0], f3[1])
+      /**
+       * UMA CONSULTA PARA AS 3 JANELAS — 29/11/2026
+       *
+       * MEDIDO: cada janela leva 1,4-1,6 s isolada, mas 4 chamadas em série
+       * (dias + mês + A.A + M.A) somavam >120 s e o gateway devolvia 504.
+       * O custo não era a consulta: era o acúmulo sequencial.
+       *
+       * Aqui as 3 janelas vão numa consulta só, rotuladas por JANELA, e o
+       * mês também sai de lá — o `dias` já traz valor por dia e é somado aqui.
+       */
+      const sql3Janelas =
+        'SELECT JAN, ' +
+        ' ROUND(SUM(CASE WHEN F.RECDESP=1 THEN F.VLRDESDOB ELSE 0 END),2) REC_TOT, ' +
+        ' ROUND(SUM(CASE WHEN F.RECDESP=1 THEN NVL(F.VLRBAIXA,0) ELSE 0 END),2) REC_PG, ' +
+        ' ROUND(SUM(CASE WHEN F.RECDESP=1 THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) REC_AJ, ' +
+        ' ROUND(SUM(CASE WHEN F.RECDESP=-1 AND F.CODNAT IN (' +
+        NAT_MERC +
+        ') THEN F.VLRDESDOB ELSE 0 END),2) MERC_TOT, ' +
+        ' ROUND(SUM(CASE WHEN F.RECDESP=-1 AND F.CODNAT IN (' +
+        NAT_MERC +
+        ') THEN NVL(F.VLRBAIXA,0) ELSE 0 END),2) MERC_PG, ' +
+        ' ROUND(SUM(CASE WHEN F.RECDESP=-1 AND F.CODNAT IN (' +
+        NAT_MERC +
+        ') THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) MERC_AJ, ' +
+        ' ROUND(SUM(CASE WHEN F.RECDESP=-1 AND F.CODNAT IN (' +
+        NAT_MERC +
+        ') AND F.CODPARC IN (' +
+        PARC_REDE +
+        ') THEN F.VLRDESDOB ELSE 0 END),2) EFC_TOT, ' +
+        ' ROUND(SUM(CASE WHEN F.RECDESP=-1 AND F.CODNAT NOT IN (' +
+        NAT_MERC +
+        ') THEN F.VLRDESDOB ELSE 0 END),2) DESP_TOT, ' +
+        ' ROUND(SUM(CASE WHEN F.RECDESP=-1 AND F.CODNAT NOT IN (' +
+        NAT_MERC +
+        ') THEN NVL(F.VLRBAIXA,0) ELSE 0 END),2) DESP_PG, ' +
+        ' ROUND(SUM(CASE WHEN F.RECDESP=-1 AND F.CODNAT NOT IN (' +
+        NAT_MERC +
+        ') THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) DESP_AJ ' +
+        'FROM ( SELECT F.*, ' +
+        '  CASE WHEN F.DTVENC >= ' +
+        todF(f1[0]) +
+        ' AND F.DTVENC < ' +
+        todF(f1[1]) +
+        ' THEN 1 ' +
+        '       WHEN F.DTVENC >= ' +
+        todF(f2[0]) +
+        ' AND F.DTVENC < ' +
+        todF(f2[1]) +
+        ' THEN 2 ' +
+        '       WHEN F.DTVENC >= ' +
+        todF(f3[0]) +
+        ' AND F.DTVENC < ' +
+        todF(f3[1]) +
+        ' THEN 3 END JAN ' +
+        '  FROM TGFFIN F ' +
+        '  WHERE ( (F.DTVENC >= ' +
+        todF(f1[0]) +
+        ' AND F.DTVENC < ' +
+        todF(f1[1]) +
+        ') ' +
+        '       OR (F.DTVENC >= ' +
+        todF(f2[0]) +
+        ' AND F.DTVENC < ' +
+        todF(f2[1]) +
+        ') ' +
+        '       OR (F.DTVENC >= ' +
+        todF(f3[0]) +
+        ' AND F.DTVENC < ' +
+        todF(f3[1]) +
+        ') ) ' +
+        '   AND F.RECDESP IN (-1,1) AND F.VLRDESDOB > 0 ' +
+        "   AND (F.PROVISAO IS NULL OR F.PROVISAO != 'S') " +
+        fltEmpF +
+        ') GROUP BY JAN'
+
+      const r3 = rodarF(sql3Janelas)
+      if (r3.erro) return e.json(502, { ok: false, erro: 'fluxo: ' + r3.erro })
+
+      const janelas = {}
+      for (const row of r3.rows || []) {
+        const j = Number(row[0])
+        if (!j) continue
+        janelas[j] = {
+          receita_tot: rr(num(row[1])),
+          receita_pg: rr(num(row[2])),
+          receita_ajustes: rr(num(row[3])),
+          merc_tot: rr(num(row[4])),
+          merc_pg: rr(num(row[5])),
+          merc_ajustes: rr(num(row[6])),
+          efvcasa_tot: rr(num(row[7])),
+          desp_tot: rr(num(row[8])),
+          desp_pg: rr(num(row[9])),
+          desp_ajustes: rr(num(row[10])),
+        }
+      }
+      const tMes = janelas[1] || null
+      const tAA = janelas[2] || null
+      const tMA = janelas[3] || null
 
       const montarCard = function (t) {
         if (!t) return null
