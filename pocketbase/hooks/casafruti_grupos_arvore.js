@@ -307,6 +307,11 @@ routerAdd(
           console.log('[cmv] mapa custo falhou: ' + String(eC).slice(0, 140))
         } catch (_) {}
       }
+      try {
+        console.log(
+          '[cmv] mapaC=' + Object.keys(mapaC).length + ' dataRef=' + dataRefC + ' emp=' + empCmv,
+        )
+      } catch (_) {}
 
       // ---- mapa produto -> grupo pai e filho (do ERP, tabela pequena)
       const rGrp = rodar2(
