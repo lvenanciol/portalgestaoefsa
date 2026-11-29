@@ -776,8 +776,46 @@ routerAdd(
         fim3 +
         ' THEN 3 END'
 
-      const rQtdP = rodarP(sqlQtdP)
-      if (rQtdP.erro) return e.json(502, { ok: false, erro: 'qtd: ' + rQtdP.erro })
+      /**
+       * O gateway corta em 5.000 linhas (medido: `linhas_erp: 5000` na
+       * empresa 13, que tem mais combinações produto×janela).
+       *
+       * Aqui a paginação é SEGURA porque o filtro entra no WHERE da consulta,
+       * sobre `ITE.CODPROD` — a tabela de origem, antes de qualquer join de
+       * agregação. É o mesmo erro que cometi no Inventário e não repito:
+       * filtrar depois do GROUP BY não funciona.
+       */
+      const linhasP = []
+      let ultP = -1
+      let pgP = 0
+      let cortouP = false
+      while (pgP < 10) {
+        pgP++
+        const sqlPg =
+          ultP < 0
+            ? sqlQtdP
+            : sqlQtdP.replace('WHERE CAB.TIPMOV', 'WHERE ITE.CODPROD > ' + ultP + ' AND CAB.TIPMOV')
+        const rPg = rodarP(sqlPg)
+        if (rPg.erro) {
+          if (pgP === 1) return e.json(502, { ok: false, erro: 'qtd: ' + rPg.erro })
+          cortouP = true
+          break
+        }
+        const l = rPg.rows || []
+        if (!l.length) break
+        for (const x of l) linhasP.push(x)
+        // acha o maior CODPROD do bloco (não assumo que veio ordenado)
+        let maior = ultP
+        for (const x of l) {
+          const c = Number(x[0])
+          if (c > maior) maior = c
+        }
+        if (maior === ultP) break // não avançou: para para não repetir
+        ultP = maior
+        if (l.length < 5000) break
+        if (pgP === 10) cortouP = true
+      }
+      const rQtdP = { rows: linhasP, cortou: cortouP }
 
       // mapa de custo CUSSEMICM da tabela local (por produto, empresa)
       const mapaCP = {}
