@@ -309,8 +309,60 @@ routerAdd(
         'LEFT JOIN AJ ON AJ.CODEMP = B.CODEMP AND AJ.CODPROD = B.CODPROD ' +
         'ORDER BY DIV_VALOR DESC, PR.DESCRPROD'
 
-      const rIt = rodar(SQL_ITEM)
-      if (rIt.erro) return e.json(502, { ok: false, erro: rIt.erro })
+      /**
+       * O DbExplorer CORTA EM 5.000 LINHAS — e o inventário passa disso.
+       *
+       * MEDIDO em 29/11/2026, empresa 13 (FREGUESIA):
+       *   itens reais .......... 5.181
+       *   itens devolvidos ..... 5.000  ← corte silencioso
+       *   divergência real ..... R$ -205.871,55  (card)
+       *   soma dos grupos ...... R$  +28.616,88  ← R$ 234 mil evaporando
+       *
+       * O `ROWNUM` não vem no SQL_ITEM; o corte é do gateway do Sankhya, que
+       * trunca a resposta sem erro. A correção é paginar por CODPROD, como já
+       * fiz na consulta de QTD de Perdas/Consumo.
+       *
+       * O `ORDER BY DIV_VALOR DESC` sai da consulta paginada (ele ordena só o
+       * bloco e o próximo começaria sempre do maior). A ordenação é refeita
+       * aqui, no conjunto completo.
+       */
+      const ORDER_ORIGINAL = 'ORDER BY DIV_VALOR DESC, PR.DESCRPROD'
+      const todasLinhas = []
+      let ultProd = -1
+      let volta = 0
+      while (volta < 8) {
+        volta++
+        // 1ª volta: filtra nada, ordena por B.CODPROD (base da paginação)
+        // voltas seguintes: só os CODPROD maiores que o último lido
+        let sqlPag = SQL_ITEM.replace(
+          ORDER_ORIGINAL,
+          ultProd < 0 ? 'ORDER BY B.CODPROD' : 'AND B.CODPROD > ' + ultProd + ' ORDER BY B.CODPROD',
+        )
+        if (sqlPag === SQL_ITEM && volta === 1) {
+          // o SQL mudou de forma: cai no caminho simples (uma consulta só)
+          const rSimples = rodar(SQL_ITEM)
+          if (rSimples.erro) return e.json(502, { ok: false, erro: rSimples.erro })
+          for (const ln of rSimples.rows || []) todasLinhas.push(ln)
+          break
+        }
+
+        const rPag = rodar(sqlPag)
+        if (rPag.erro) {
+          if (volta === 1) return e.json(502, { ok: false, erro: rPag.erro })
+          break
+        }
+        const linhas = rPag.rows || []
+        if (!linhas.length) break
+        for (const ln of linhas) todasLinhas.push(ln)
+        ultProd = Number(linhas[linhas.length - 1][2]) // coluna 2 = CODPROD
+        if (linhas.length < 5000) break
+      }
+
+      // reordena pelo valor absoluto da divergência, como o card exibia
+      todasLinhas.sort(function (a, b) {
+        return Math.abs(Number(b[14]) || 0) - Math.abs(Number(a[14]) || 0)
+      })
+      const rIt = { rows: todasLinhas }
 
       const itens = (rIt.rows || []).map(function (row) {
         return {
