@@ -260,6 +260,20 @@ function DetalheInventario({
   const [gruposPai, setGruposPai] = useState<any[] | null>(null)
   const [gruposFilho, setGruposFilho] = useState<any[] | null>(null)
   const [grupoPaiSel, setGrupoPaiSel] = useState<any | null>(null)
+  /**
+   * BUG DO ITEM 10 — CORRIGIDO EM 29/11/2026
+   *
+   * O dono relatou: "ao clicar na linha do grupo filho não está respondendo
+   * nem exibindo itens do grupo filho — exibe tela abaixo com produtos
+   * DIFERENTES do grupo filho/subgrupo que foi clicado".
+   *
+   * CAUSA: `filtrados` (a lista de itens) NUNCA era filtrada pelo grupo
+   * escolhido. Mostrava sempre os 5.000 itens da loja inteira, em qualquer
+   * nível — o número aparecia grande e errado.
+   *
+   * CORREÇÃO: guardo o grupo filho selecionado e filtro os itens por ele.
+   */
+  const [grupoFilhoSel, setGrupoFilhoSel] = useState<any | null>(null)
 
   const abrirLoja = async (l: LojaInv) => {
     if (sel?.codemp === l.codemp) {
@@ -267,12 +281,14 @@ function DetalheInventario({
       setItens(null)
       setGruposPai(null)
       setGrupoPaiSel(null)
+      setGrupoFilhoSel(null)
       return
     }
     setSel(l)
     setItens(null)
     setGruposPai(null)
     setGrupoPaiSel(null)
+    setGrupoFilhoSel(null)
     setErroItens('')
     setCarregandoItens(true)
     try {
@@ -300,6 +316,13 @@ function DetalheInventario({
   // Quando o backend passar a mandar `custo_antes`/`custo_depois`, estes têm
   // precedência e o cálculo local vira fallback.
   const filtrados = (itens || [])
+    .filter((i: any) => {
+      // filtro por grupo pai escolhido (nível 2)
+      if (grupoPaiSel && String(i.codgrupai) !== String(grupoPaiSel.cod)) return false
+      // filtro por grupo filho escolhido (nível 3)
+      if (grupoFilhoSel && String(i.codgrupo) !== String(grupoFilhoSel.cod)) return false
+      return true
+    })
     .map((i) => ({
       ...i,
       custo_antes:
@@ -984,7 +1007,10 @@ function DetalheInventario({
                   <div className="flex items-center gap-2 mb-2 text-[11px]">
                     <button
                       type="button"
-                      onClick={() => setGrupoPaiSel(null)}
+                      onClick={() => {
+                        setGrupoPaiSel(null)
+                        setGrupoFilhoSel(null)
+                      }}
                       className="h-6 px-2 rounded border text-gray-600 hover:bg-gray-50"
                       style={{ borderColor: '#d1d5db' }}
                     >
@@ -1013,6 +1039,13 @@ function DetalheInventario({
                     alturaMax={380}
                     chaveLinha={(g: any, i: number) => String(g.cod) + '-' + i}
                     vazio="Sem subgrupos neste grupo."
+                    /**
+                     * ITEM 10 (29/11/2026): "ao clicar na linha do grupo filho
+                     * deve exibir nível produtos do subgrupo em nova tela".
+                     * Antes o duplo clique NÃO fazia nada — a lista de itens
+                     * abaixo continuava com a loja inteira.
+                     */
+                    onDoubleClickLinha={(g: any) => setGrupoFilhoSel(g)}
                     colunas={[
                       {
                         key: 'nome',
@@ -1082,6 +1115,25 @@ function DetalheInventario({
                 </>
               )}
 
+              {/* trilha do nível + voltar (item 10: o usuário precisa saber
+                  em qual grupo está e poder subir) */}
+              {!carregandoItens && grupoFilhoSel && (
+                <div className="flex items-center gap-2 mb-2 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setGrupoFilhoSel(null)}
+                    className="h-6 px-2 rounded border text-gray-600 hover:bg-gray-50"
+                    style={{ borderColor: '#d1d5db' }}
+                  >
+                    ← Subgrupos
+                  </button>
+                  <span className="text-gray-500">
+                    Produtos de <b className="text-gray-800">{grupoFilhoSel.nome}</b>
+                    {grupoPaiSel ? ` (${grupoPaiSel.nome})` : ''} · {filtrados.length} itens
+                  </span>
+                </div>
+              )}
+
               {!carregandoItens && itens && (
                 <GridConfiguravel
                   generico={null as unknown as ItemInv}
@@ -1089,7 +1141,7 @@ function DetalheInventario({
                   linhas={filtrados}
                   alturaMax={520}
                   chaveLinha={(i) => String(i.codprod)}
-                  vazio="Nenhum item no inventário desta loja."
+                  vazio="Nenhum item neste grupo."
                   rodape={rodapeInv(filtrados)}
                   colunas={COLUNAS_INV}
                 />
