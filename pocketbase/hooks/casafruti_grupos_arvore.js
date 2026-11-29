@@ -141,10 +141,34 @@ routerAdd(
            * existe no formato novo, e servir um dado de ontem é melhor que
            * pagar 26 s em cada clique.
            */
+          /**
+           * CAUSA RAIZ DOS "CACHE GRAVADO E NÃO LIDO" — 28/11/2026
+           *
+           * DIAGNÓSTICO MEDIDO (log de produção):
+           *   [arv-cache] miss chave=casafruti_arv_filho_2026_11_10000_...
+           *               achou=1  tipoPayload=object  ok=undefined  grupos=-1
+           *
+           * O registro ERA encontrado e `typeof` dizia "object" — mas as
+           * chaves vinham `undefined`. Motivo: `rec.get('payload')` num campo
+           * json do PocketBase devolve um wrapper do Go (bytes), NÃO um objeto
+           * JS. Passar `typeof x === 'object'` nele é verdadeiro, o código
+           * aceitava o wrapper e `g.ok` virava undefined para sempre.
+           *
+           * É a MESMA causa em todas as rotas que copiaram esse bloco. Foi por
+           * isso que o cache nunca era servido mesmo com o registro completo
+           * em sankhya_cache.
+           *
+           * Agora o caminho principal é o TEXTO (getString), que devolve o
+           * JSON de verdade para o JSON.parse.
+           */
           let g = {}
           try {
-            const bruto = rec.get('payload')
-            g = bruto && typeof bruto === 'object' ? bruto : JSON.parse(String(bruto || '{}'))
+            const txt = rec.getString('payload')
+            if (txt) g = JSON.parse(String(txt))
+            else {
+              const bruto = rec.get('payload')
+              g = bruto && typeof bruto === 'object' ? JSON.parse(JSON.stringify(bruto)) : {}
+            }
           } catch (_) {}
           if (g && g.ok) {
             let idadeMin = NaN
