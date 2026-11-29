@@ -1126,7 +1126,18 @@ routerAdd(
      * Antes: uma consulta com `CASE` de 3 janelas = 27,7 s por empresa, e a
      * tela multiplicava por 10 empresas.
      */
-    if (!precisoCusto && String(q.forcar || '') !== '1') {
+    /**
+     * `forcar=1` NÃO pula mais o caminho local (correção 29/11/2026).
+     *
+     * O botão "Recalcular" da tela envia `forcar=1` para descartar cache. Só
+     * que a tabela de métricas é populada pela CARGA, não por esta rota —
+     * recalcular aqui é o que custa 100 s. Então `forcar=1` agora apenas
+     * ignora o cache de resposta; a leitura local continua valendo.
+     *
+     * Quem refresca o dado é o link "Atualizar custo agora" (que roda a carga)
+     * ou o cron das 22:00.
+     */
+    if (!precisoCusto) {
       try {
         const periodoM2 = String(ano) + String(mes).padStart(2, '0')
         let filtroM2 = "periodo = '" + periodoM2 + "' && nivel = '" + nivel + "'"
