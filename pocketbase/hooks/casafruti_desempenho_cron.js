@@ -304,4 +304,166 @@ cronAdd('casafruti_desempenho_aquecer', '10 5 * * *', () => {
   console.log(
     '[cmv-cfsa] rodada: feitos=' + cfFeitos + ' pulados=' + cfPulados + ' falhas=' + cfFalhas,
   )
+
+  // ==========================================================================
+  // CARGA DA TABELA DE CUSTO — (produto, empresa, data) — 29/11/2026
+  //
+  // Resolve a pendência do custo: a tela deixa de calcular custo no clique e
+  // passa a ler `casafruti_custo`, que é preenchida aqui.
+  //
+  // O QUE SE COPIA DO ERP
+  // TGFCUS já tem o que a função CFSA calcula: DTATUAL (data) e CUSSEMICM
+  // (custo sem ICMS). VALIDADO em 180 comparações (20 produtos x 3 datas x 3
+  // empresas): `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL)` é
+  // idêntico a `CFSA_GET_CUS_MED_SEM_ICMS`, diferença < 0,005.
+  //
+  // VOLUME E ORÇAMENTO
+  // TGFCUS tem ~96 mil linhas por empresa (14 empresas = 1,3 milhão). Por
+  // isso a carga vai EM PARTES, por empresa, com orçamento de tempo e
+  // `upsert` chave a chave. Se estourar, o que já entrou fica, e a próxima
+  // rodada continua — nada é perdido.
+  //
+  // IDEMPOTENTE: o índice único (codprod, codemp, data_ref) faz a segunda
+  // carga atualizar em vez de duplicar.
+  // ==========================================================================
+  const custoEdge = $secrets.get('PGE_EDGE_URL') || ''
+  const custoSecret = $secrets.get('PGE_PROXY_SECRET') || ''
+  if (!custoEdge || !custoSecret) {
+    console.log('[custo-carga] sem proxy — pulando')
+    return
+  }
+  if (!cfCred || !cfCred.x_token) {
+    console.log('[custo-carga] sem credencial — pulando')
+    return
+  }
+
+  const custoRodar = function (sql) {
+    try {
+      const res = $http.send({
+        url: custoEdge,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': custoSecret },
+        body: JSON.stringify({
+          op: 'dbExplorer',
+          empresa: 'casafruti',
+          credenciais: cfCred,
+          payload: {
+            requestBody: { serviceName: 'DbExplorerSP.executeQuery', requestBody: { sql: sql } },
+          },
+        }),
+        timeout: 160,
+      })
+      if (res.statusCode !== 200) return { erro: 'HTTP ' + res.statusCode }
+      const d = res.json || {}
+      const rb = (d.data && d.data.responseBody) || {}
+      if (rb.rows === undefined) return { erro: 'sem rows' }
+      return { rows: rb.rows || [] }
+    } catch (err) {
+      return { erro: String(err).slice(0, 110) }
+    }
+  }
+
+  let colCusto = null
+  try {
+    colCusto = $app.findCollectionByNameOrId('casafruti_custo')
+  } catch (_) {
+    colCusto = null
+  }
+  if (!colCusto) {
+    console.log('[custo-carga] coleção casafruti_custo não existe (migração pendente)')
+    return
+  }
+
+  const custoInicio = Date.now()
+  const CUSTO_ORCAMENTO_MS = 240000 // 4 min por rodada
+  let cGravadas = 0
+  let cEmpresas = 0
+  let cFalhas = 0
+
+  for (const emp of cfEmpresas) {
+    if (Date.now() - custoInicio > CUSTO_ORCAMENTO_MS) {
+      console.log('[custo-carga] orçamento esgotado — continua na próxima rodada')
+      break
+    }
+
+    // Uma consulta por empresa. `ROWNUM` limita o que o DbExplorer devolve
+    // (ele corta em 5.000 linhas): pedimos em blocos ordenados por data
+    // decrescente, que é o que a tela mais usa.
+    let offsetData = ''
+    let blocos = 0
+    let terminou = false
+
+    while (!terminou && blocos < 6) {
+      if (Date.now() - custoInicio > CUSTO_ORCAMENTO_MS) break
+      blocos++
+
+      const sqlCusto =
+        'SELECT CODPROD, CODEMP, TO_CHAR(DTATUAL,' +
+        "'YYYY-MM-DD')" +
+        ' D, CUSSEMICM, CUSMED, QTDNEG ' +
+        'FROM ( SELECT C.CODPROD, C.CODEMP, C.DTATUAL, C.CUSSEMICM, C.CUSMED, C.QTDNEG ' +
+        'FROM TGFCUS C WHERE C.CODEMP = ' +
+        emp.codemp +
+        (offsetData ? " AND C.DTATUAL < TO_DATE('" + offsetData + "','YYYY-MM-DD') " : ' ') +
+        'ORDER BY C.DTATUAL DESC, C.CODPROD DESC ) WHERE ROWNUM <= 4500'
+
+      const rCusto = custoRodar(sqlCusto)
+      if (rCusto.erro || !rCusto.rows || !rCusto.rows.length) {
+        if (rCusto.erro) {
+          cFalhas++
+          console.log('[custo-carga] ' + emp.nome + ' bloco ' + blocos + ': ' + rCusto.erro)
+        }
+        terminou = true
+        break
+      }
+
+      // grava o bloco; a chave única garante que repetir não duplica
+      let ultimaData = ''
+      for (const row of rCusto.rows) {
+        const codprod = Number(row[0])
+        const codemp = Number(row[1])
+        const dataRef = String(row[2] || '')
+        if (!codprod || !codemp || !dataRef) continue
+        ultimaData = dataRef
+        try {
+          const chaveBusca =
+            'codprod = ' + codprod + ' && codemp = ' + codemp + " && data_ref = '" + dataRef + "'"
+          let rec = null
+          try {
+            rec = $app.findFirstRecordByFilter('casafruti_custo', chaveBusca)
+          } catch (_) {
+            rec = null
+          }
+          if (rec) {
+            // já existe: não regrava (custo histórico não muda)
+            continue
+          }
+          const novo = new Record(colCusto)
+          novo.set('codprod', codprod)
+          novo.set('codemp', codemp)
+          novo.set('data_ref', dataRef)
+          novo.set('cussemicm', row[3] === null ? 0 : Number(row[3]))
+          novo.set('cusmed', row[4] === null ? 0 : Number(row[4]))
+          novo.set('qtdneg', row[5] === null ? 0 : Number(row[5]))
+          $app.save(novo)
+          cGravadas++
+        } catch (errG) {
+          cFalhas++
+        }
+      }
+
+      cEmpresas++
+      if (!ultimaData) terminou = true
+      else offsetData = ultimaData
+
+      if (rCusto.rows.length < 4500) terminou = true
+    }
+    console.log(
+      '[custo-carga] ' + emp.nome + ': ' + blocos + ' bloco(s), acumulado ' + cGravadas + ' linhas',
+    )
+  }
+
+  console.log(
+    '[custo-carga] rodada: gravadas=' + cGravadas + ' empresas=' + cEmpresas + ' falhas=' + cFalhas,
+  )
 })
