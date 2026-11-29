@@ -171,6 +171,11 @@ routerAdd(
           ' AND DTATUAL >= ADD_MONTHS(TRUNC(SYSDATE), -' +
           Math.ceil(dias / 30) +
           ') ' +
+          // DADO SUJO DO ERP: TGFCUS tem DTATUAL até 2205 (medido: máximo
+          // 22/05/2205 na empresa 4) e também 01/01/1900. São registros de
+          // lixo do Sankhya. Corte em hoje: custo futuro não existe, e essas
+          // linhas poluiriam o "último custo" do produto.
+          ' AND DTATUAL <= TRUNC(SYSDATE) ' +
           (offsetData ? "AND DTATUAL < TO_DATE('" + offsetData + "','YYYY-MM-DD') " : '') +
           'ORDER BY DTATUAL DESC, CODPROD DESC ) WHERE ROWNUM <= ' +
           limiteBloco
