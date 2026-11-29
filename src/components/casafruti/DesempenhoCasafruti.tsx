@@ -1607,34 +1607,38 @@ function DetalheGrupo({
   const totProdAA = metricaProd('aa')
   const totProdMA = metricaProd('ma')
 
-  // RODAPÉ DA GRADE DE PRODUTOS — item 1.1e ("rodapé incompleto")
-  const rodapeProdutos = (
-    <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
-      <td className="px-2 py-2 text-[10.5px] font-bold text-gray-700">
-        TOTAL ({(produtos || []).length} produtos)
-      </td>
-      <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-700">
-        {totProdQtd ? brl(totProdCustoTotal / totProdQtd) : '—'}
-      </td>
-      <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-700">
-        {totProdQtd ? brl(totProdFat / totProdQtd) : '—'}
-      </td>
-      <td className="px-2 py-2 text-right tabular-nums font-bold text-gray-900">
-        {pct2(totProdCmvPct)}
-      </td>
-      <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-600">100,00%</td>
-      <td className="px-2 py-2 text-right tabular-nums font-bold text-gray-900">
-        {totProdCmvReais ? brl(totProdCmvReais) : '—'}
-      </td>
-      <td className="px-2 py-2 text-right tabular-nums font-bold text-gray-900">
-        {fmt(totProdMes)}
-      </td>
-      <td className="px-2 py-2 text-right tabular-nums text-gray-600">{fmt(totProdAA)}</td>
-      <td className="px-2 py-2 text-right">{varTxtCor(varDe(totProdMes, totProdAA))}</td>
-      <td className="px-2 py-2 text-right tabular-nums text-gray-600">{fmt(totProdMA)}</td>
-      <td className="px-2 py-2 text-right">{varTxtCor(varDe(totProdMes, totProdMA))}</td>
-    </tr>
-  )
+  /**
+   * RODAPÉ DA GRADE DE PRODUTOS — item 1.1b (29/11/2026)
+   * ====================================================
+   * O dono pediu, no rodapé:
+   *   · "Custo médio"  = custo médio PONDERADO dos itens na tela
+   *   · "Venda média"  = venda média PONDERADA dos itens na tela
+   *   · "% CMV"        = R$ CMV ÷ R$ Mês
+   *   · "R$ Mês"       = somatório de R$ Mês de cada item
+   *   · "% Part."      = soma do % Part. de cada item (= 100%)
+   *
+   * Passou a ser `rodapePorColuna`: com as colunas `Qtd` e `R$ Mês` novas, o
+   * `<tr>` fixo escorregaria — e o dono acabou de cobrar exatamente esse
+   * defeito no item 11.
+   *
+   * PONDERADO, não média simples: soma(custo)/soma(qtd). Dividir o total pelo
+   * número de itens daria número sem significado.
+   */
+  const rodapeProdutos: Record<string, any> = {
+    produto: `TOTAL (${(produtos || []).length} produtos)`,
+    qtd: totProdQtd ? totProdQtd.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) : '—',
+    custo_medio: totProdQtd ? brl(totProdCustoTotal / totProdQtd) : '—',
+    venda_media: totProdQtd ? brl(totProdFat / totProdQtd) : '—',
+    pct_cmv: pct2(totProdCmvPct),
+    partic: '100,00%',
+    cmv_reais: totProdCmvReais ? brl(totProdCmvReais) : '—',
+    fat_mes_col: brl(totProdFat),
+    mes: fmt(totProdMes),
+    aa: fmt(totProdAA),
+    var_aa: varTxtCor(varDe(totProdMes, totProdAA)),
+    ma: fmt(totProdMA),
+    var_ma: varTxtCor(varDe(totProdMes, totProdMA)),
+  }
 
   const campoProd = (p: any, base: 'mes' | 'aa' | 'ma') => {
     if (tipo === 'faturamento')
@@ -1671,6 +1675,31 @@ function DetalheGrupo({
         </span>
       ),
       valorOrdenacao: (p) => p.produto,
+    },
+    /**
+     * QTD — itens 1.1a / 2.1a / 3.1a / 4.1a / 5.1a (29/11/2026)
+     *
+     * O dono pediu a mesma coluna nos 5 cards, "à esquerda da coluna Custo
+     * médio": a quantidade vendida do item no mês. Sem ela o custo médio
+     * aparecia solto, sem base de comparação.
+     *
+     * O backend já entregava `qtd_mes` desde a migração para
+     * `casafruti_produto_metricas` — faltava exibir.
+     */
+    {
+      key: 'qtd',
+      titulo: 'Qtd',
+      largura: 105,
+      min: 80,
+      alinhamento: 'right',
+      render: (p) => (
+        <span className="tabular-nums text-gray-600">
+          {p.qtd_mes === null || p.qtd_mes === undefined
+            ? '—'
+            : p.qtd_mes.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}
+        </span>
+      ),
+      valorOrdenacao: (p) => p.qtd_mes || 0,
     },
     {
       key: 'custo_medio',
@@ -1743,6 +1772,26 @@ function DetalheGrupo({
         )
       },
       valorOrdenacao: (p) => cmvReaisDe(p, 'mes'),
+    },
+    /**
+     * R$ MÊS — itens 2.1a / 3.1a / 4.1a / 5.1a (29/11/2026)
+     *
+     * "inserir coluna R$ Mês à direita de R$ CMV para exibir os valores
+     *  vendidos por item".
+     *
+     * Sem ela, o R$ CMV aparecia sem o faturamento ao lado e o % CMV não
+     * tinha como ser conferido na linha.
+     */
+    {
+      key: 'fat_mes_col',
+      titulo: 'R$ Mês',
+      largura: 122,
+      min: 85,
+      alinhamento: 'right',
+      render: (p) => (
+        <span className="tabular-nums font-semibold text-gray-900">{brl(p.faturamento_mes)}</span>
+      ),
+      valorOrdenacao: (p) => p.faturamento_mes || 0,
     },
     {
       key: 'mes',
@@ -2083,7 +2132,7 @@ function DetalheGrupo({
                       alturaMax={prodTelaCheia ? 640 : 420}
                       chaveLinha={(p) => String(p.codprod)}
                       vazio="Nenhum produto no período."
-                      rodape={rodapeProdutos}
+                      rodapePorColuna={rodapeProdutos}
                       colunas={colunasProduto}
                     />
                   )}
