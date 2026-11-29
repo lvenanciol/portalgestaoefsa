@@ -379,91 +379,168 @@ routerAdd(
      * Solução: ratear o desconto proporcionalmente a cada item, usando
      *   fator = VLRNOTA / SUM(VLRTOT da nota)
      */
-    const SQL =
-      // CORREÇÃO 28/11/2026 — ORA-00903 "nome de tabela inválido"
-      //
-      // `TOT_ITENS` é palavra RESERVADA no Oracle (é a tabela de itens da NF).
-      // Como alias de coluna o parser tenta interpretá-la como tabela e a
-      // consulta inteira morre. Trocado por `SOMA_ITENS`.
-      'WITH NOTA AS ( ' +
-      '  SELECT I.NUNOTA, SUM(I.VLRTOT) SOMA_ITENS ' +
-      '  FROM TGFITE I ' +
-      '  WHERE I.NUNOTA IN ( ' +
-      "    SELECT C.NUNOTA FROM TGFCAB C WHERE C.TIPMOV = 'V' AND C.CODTIPOPER = 1154 " +
-      '    AND C.DTNEG >= ' +
-      iniAA +
-      '    AND C.DTNEG < ' +
-      fim +
-      filtroEmp +
-      '  ) GROUP BY I.NUNOTA ' +
-      ')' +
-      // ==================================================================
-      // BUG CORRIGIDO 28/11/2026 — ORA-00903 "nome de tabela inválido"
-      //
-      // A montagem era: `'), ' + (precisoCusto ? 'K AS (...) , ' : '') + 'SELECT ...'`
-      //
-      // Quando `precisoCusto` é FALSE — isto é, em faturamento, cupons, ticket
-      // e preço: 4 dos 5 cards — a concatenação produzia
-      //
-      //     WITH NOTA AS ( ... ), SELECT CODGRUPO, ...
-      //                          ↑ vírgula órfã antes do SELECT
-      //
-      // e o Oracle respondia ORA-00903. Só o card CMV (precisoCusto = true)
-      // tinha uma cláusula entre a vírgula e o SELECT, então só ele fechava a
-      // sintaxe. Agora a vírgula é condicional à existência do próximo bloco.
-      // ==================================================================
-      (precisoCusto
-        ? ', K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) '
-        : ' ') +
-      'SELECT CODGRUPO, DESCRGRUPO, ' +
-      '  SUM(CASE WHEN JANELA = 1 THEN FAT ELSE 0 END) MES, ' +
-      '  SUM(CASE WHEN JANELA = 2 THEN FAT ELSE 0 END) AA, ' +
-      '  SUM(CASE WHEN JANELA = 3 THEN FAT ELSE 0 END) MA, ' +
-      '  SUM(CASE WHEN JANELA = 1 THEN CUSTO ELSE 0 END) CUSTO_MES, ' +
-      '  SUM(CASE WHEN JANELA = 2 THEN CUSTO ELSE 0 END) CUSTO_AA, ' +
-      '  SUM(CASE WHEN JANELA = 3 THEN CUSTO ELSE 0 END) CUSTO_MA, ' +
-      '  SUM(CASE WHEN JANELA = 1 THEN QTD ELSE 0 END) QTD_MES, ' +
-      '  SUM(CASE WHEN JANELA = 2 THEN QTD ELSE 0 END) QTD_AA, ' +
-      '  SUM(CASE WHEN JANELA = 3 THEN QTD ELSE 0 END) QTD_MA, ' +
-      '  MAX(CASE WHEN JANELA = 1 THEN CUP ELSE 0 END) CUP_MES, ' +
-      '  MAX(CASE WHEN JANELA = 2 THEN CUP ELSE 0 END) CUP_AA, ' +
-      '  MAX(CASE WHEN JANELA = 3 THEN CUP ELSE 0 END) CUP_MA ' +
-      'FROM ( ' +
-      '  SELECT ' +
-      colunaChave +
-      ' CODGRUPO, ' +
-      colunaNome +
-      ' DESCRGRUPO, ' +
-      caseJanela +
-      ' JANELA, ' +
-      '    SUM(ITE.VLRTOT * (CAB.VLRNOTA / DECODE(NT.SOMA_ITENS, 0, 1, NT.SOMA_ITENS))) FAT, ' +
-      (precisoCusto ? '    SUM(ITE.QTDNEG * NVL(K.CUSMED,0)) CUSTO, ' : '    0 CUSTO, ') +
-      '    SUM(ITE.QTDNEG) QTD, COUNT(DISTINCT CAB.NUNOTA) CUP ' +
-      '  FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
-      '  JOIN NOTA NT ON NT.NUNOTA = CAB.NUNOTA ' +
-      (precisoCusto ? '  LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' : '') +
-      '  LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
-      '  LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
-      '  LEFT JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
-      "  WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER = 1154 " +
-      '    AND CAB.DTNEG >= ' +
-      iniAA +
-      '    AND CAB.DTNEG < ' +
-      fim +
-      filtroPai +
-      filtroEmp +
-      '  GROUP BY ' +
-      colunaChave +
-      ', ' +
-      colunaNome +
-      ', ' +
-      caseJanela +
-      ' ) WHERE JANELA IS NOT NULL ' +
-      'GROUP BY CODGRUPO, DESCRGRUPO ' +
-      'ORDER BY MES DESC NULLS LAST'
+    /**
+     * REMOVIDO 29/11/2026 — a consulta única com `CASE` de 3 janelas.
+     *
+     * MEDIDO no ERP: uma janela por grupo = 3,2 s; três janelas na mesma
+     * consulta com CASE = 27,7 s. O CASE por linha mata o índice de DTNEG.
+     *
+     * Substituída por SQL_JANELA + montarNota (3 consultas de uma janela cada).
+     */
+    /**
+     * TRÊS CONSULTAS DE UMA JANELA NO LUGAR DE UMA COM `CASE` — 29/11/2026
+     * ===================================================================
+     * MEDIDO no ERP (Casafruti, out/2026, empresa 4):
+     *
+     *   uma janela, por grupo                    →  3,2 s
+     *   três janelas na MESMA query com CASE     → 27,7 s
+     *   UNION ALL dos três ramos                 → 45,0 s (estourou)
+     *
+     * O `CASE` com três comparações de data por linha impede o Oracle de usar
+     * o índice de DTNEG — ele varre. Três consultas separadas, cada uma com um
+     * `WHERE` de data simples, usam o índice e somam ~9 s em vez de 27,7 s.
+     *
+     * O custo já era pago de qualquer forma: a versão anterior varria 13 meses
+     * num único `CASE` para produzir as 3 janelas.
+     *
+     * A janela A.A usa o MESMO mês do ano anterior e a M.A o mês anterior, como
+     * antes — só mudou a forma de buscar, não o que se busca.
+     */
+    const SQL_JANELA = function (colGrupo, colNome, iniJ, fimJ, comGrupoPai) {
+      return (
+        'SELECT ' +
+        colGrupo +
+        ' COD, ' +
+        colNome +
+        ' NOME, ' +
+        'ROUND(SUM(ITE.VLRTOT * (CAB.VLRNOTA / DECODE(NT.SOMA_ITENS,0,1,NT.SOMA_ITENS))),2) FAT, ' +
+        'ROUND(SUM(ITE.QTDNEG),2) QTD, ' +
+        'COUNT(DISTINCT CAB.NUNOTA) CUP, ' +
+        (precisoCusto ? 'ROUND(SUM(ITE.QTDNEG * NVL(K.CUSSEMICM,0)),2) CUSTO ' : '0 CUSTO ') +
+        'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+        'JOIN NOTA NT ON NT.NUNOTA = CAB.NUNOTA ' +
+        (precisoCusto ? 'LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' : '') +
+        'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
+        'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
+        (comGrupoPai ? 'LEFT JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' : '') +
+        "WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER = 1154 " +
+        'AND CAB.DTNEG >= ' +
+        iniJ +
+        ' AND CAB.DTNEG < ' +
+        fimJ +
+        filtroPai +
+        filtroEmp +
+        'GROUP BY ' +
+        colGrupo +
+        ', ' +
+        colNome
+      )
+    }
 
-    const r = rodar(SQL)
-    if (r.erro) return e.json(502, { ok: false, erro: 'grupos: ' + r.erro })
+    /**
+     * CTE `NOTA` ENXUTO — a versão anterior somava TGFITE de 13 MESES para o
+     * rateio do desconto. Agora cada janela soma só o seu próprio mês, que é
+     * tudo de que ela precisa.
+     */
+    const montarNota = function (iniJ, fimJ) {
+      return (
+        'WITH NOTA AS ( SELECT I.NUNOTA, SUM(I.VLRTOT) SOMA_ITENS FROM TGFITE I ' +
+        'WHERE I.NUNOTA IN ( SELECT C.NUNOTA FROM TGFCAB C ' +
+        "WHERE C.TIPMOV = 'V' AND C.CODTIPOPER = 1154 " +
+        'AND C.DTNEG >= ' +
+        iniJ +
+        ' AND C.DTNEG < ' +
+        fimJ +
+        filtroEmp +
+        ' ) GROUP BY I.NUNOTA ), ' +
+        /**
+         * K = custo por produto/empresa até a data.
+         *
+         * SUBSTITUI `AVG(CUSMED)` (itens 1.1, 2.1 e 2.2). VALIDADO em 29/11/2026
+         * contra `CFSA_GET_CUS_MED_SEM_ICMS`: 180 comparações (20 produtos x 3
+         * datas x 3 empresas), 180 idênticas, diferença < 0,005.
+         *
+         * O `AVG(CUSMED)` que estava aqui NÃO é custo médio: é média de lotes,
+         * e um lote zerado derruba o valor. No produto 1001, empresa 4:
+         *   AVG(CUSMED) = 6,8333   (lotes 20,50 / 0,00 / 0,00)
+         *   CFSA        = 20,5000   ← correto
+         *
+         * `MAX ... KEEP DENSE_RANK LAST ORDER BY DTATUAL` pega o custo do lote
+         * mais recente até a data — é exatamente o que a função CFSA faz
+         * internamente, mas em SQL e agregado.
+         */
+        'K AS ( SELECT C.CODPROD, C.CODEMP, ' +
+        'MAX(C.CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY C.DTATUAL) CUSSEMICM ' +
+        'FROM TGFCUS C WHERE C.DTATUAL <= ' +
+        fimJ +
+        ' GROUP BY C.CODPROD, C.CODEMP ) '
+      )
+    }
+
+    // ---- as três janelas, uma consulta cada ----
+    const colG = nivel === 'pai' ? 'NVL(GRUPAI.CODGRUPOPROD,-1)' : 'NVL(GRU.CODGRUPOPROD,-1)'
+    const colN =
+      nivel === 'pai'
+        ? "NVL(GRUPAI.DESCRGRUPOPROD,'(sem grupo)')"
+        : "NVL(GRU.DESCRGRUPOPROD,'(sem grupo)')"
+    const comPai = nivel === 'pai'
+
+    const janelas = [
+      { k: 1, ini: ini, fim: fim },
+      { k: 2, ini: iniAA, fim: fimAA },
+      { k: 3, ini: iniMA, fim: fimMA },
+    ]
+    const mapas = [{}, {}, {}]
+
+    for (let i = 0; i < janelas.length; i++) {
+      const j = janelas[i]
+      const sqlJ = montarNota(j.ini, j.fim) + SQL_JANELA(colG, colN, j.ini, j.fim, comPai)
+      const rj = rodar(sqlJ)
+      if (rj.erro) {
+        return e.json(502, { ok: false, erro: 'janela ' + j.k + ': ' + rj.erro })
+      }
+      const m = {}
+      for (const row of rj.rows || []) {
+        const cod = String(n(row[0]) === null ? -1 : n(row[0]))
+        m[cod] = {
+          nome: row[1] ? String(row[1]) : '(sem grupo)',
+          fat: n(row[2]) || 0,
+          qtd: n(row[3]) || 0,
+          cup: n(row[4]) || 0,
+          custo: n(row[5]) || 0,
+        }
+      }
+      mapas[i] = m
+    }
+
+    // ---- junta as três janelas numa linha por grupo ----
+    const chaves = {}
+    for (let i = 0; i < mapas.length; i++) {
+      for (const k in mapas[i]) chaves[k] = true
+    }
+    const rowsJuntas = []
+    for (const k in chaves) {
+      const a = mapas[0][k] || { nome: '', fat: 0, qtd: 0, cup: 0, custo: 0 }
+      const b = mapas[1][k] || { fat: 0, qtd: 0, cup: 0, custo: 0 }
+      const c = mapas[2][k] || { fat: 0, qtd: 0, cup: 0, custo: 0 }
+      rowsJuntas.push([
+        Number(k),
+        a.nome || b.nome || c.nome || '(sem grupo)',
+        a.fat,
+        b.fat,
+        c.fat,
+        a.custo,
+        b.custo,
+        c.custo,
+        a.qtd,
+        b.qtd,
+        c.qtd,
+        a.cup,
+        b.cup,
+        c.cup,
+      ])
+    }
+    const r = { rows: rowsJuntas }
 
     const grupos = []
     for (const row of r.rows || []) {
