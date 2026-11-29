@@ -630,6 +630,258 @@ routerAdd(
       })
     }
 
+    // ======================================================================
+    // CARGA DE MÉTRICAS POR PRODUTO — 29/11/2026
+    //
+    // `?prodmetricas=carga&empresa=4&ano=2026&mes=11`
+    //
+    // POR QUE ISSO RESOLVE A LENTIDÃO DOS 5 CARDS
+    // O nível de PRODUTOS montava `WITH K ... FROM TGFCUS` em CADA uma das 3
+    // janelas. Medido hoje: faturamento 120 s (504), cmv 96 s, cupons 502.
+    //
+    // Aqui a quantidade vem do ERP (rápido, usa índice de DTNEG) e o CUSTO
+    // vem de `casafruti_custo` (local, milissegundos) — nenhuma varredura de
+    // TGFCUS. Uma consulta por empresa/período, gravada por produto.
+    // ======================================================================
+    if (String(q.prodmetricas || '') === 'carga') {
+      const empP = parseInt(String(q.empresa || ''), 10)
+      const anoP = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
+      const mesP = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
+      if (!/^\d+$/.test(String(empP))) {
+        return e.json(400, { ok: false, erro: 'Informe empresa=<codemp>.' })
+      }
+
+      const edgeP = $secrets.get('PGE_EDGE_URL') || ''
+      const secP = $secrets.get('PGE_PROXY_SECRET') || ''
+      if (!edgeP || !secP) return e.json(502, { ok: false, erro: 'Proxy não configurado.' })
+
+      let credP = null
+      try {
+        const cfgP = $app.findFirstRecordByFilter(
+          'integracoes_config',
+          "integracao = 'sankhya_casafruti'",
+        )
+        if (cfgP) {
+          let ccP = {}
+          try {
+            const sP = cfgP.getString('config')
+            if (sP) ccP = JSON.parse(sP)
+          } catch (_) {}
+          const limpoP = function (v) {
+            const s = String(v || '').trim()
+            return s && s.indexOf('•') === -1 ? s : ''
+          }
+          credP = {
+            base_url: limpoP(ccP.base_url) || 'https://api.sankhya.com.br',
+            x_token: limpoP(ccP.x_token) || limpoP(ccP.token),
+            user: String(ccP.user || '').trim(),
+            password: limpoP(ccP.password),
+          }
+        }
+      } catch (_) {}
+      if (!credP || !credP.x_token) return e.json(400, { ok: false, erro: 'X-Token ausente.' })
+
+      const rodarP = function (sql) {
+        try {
+          const res = $http.send({
+            url: edgeP,
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': secP },
+            body: JSON.stringify({
+              op: 'dbExplorer',
+              empresa: 'casafruti',
+              credenciais: credP,
+              payload: {
+                requestBody: {
+                  serviceName: 'DbExplorerSP.executeQuery',
+                  requestBody: { sql: sql },
+                },
+              },
+            }),
+            timeout: 170,
+          })
+          if (res.statusCode !== 200) return { erro: 'HTTP ' + res.statusCode }
+          const dd = res.json || {}
+          const rb = (dd.data && dd.data.responseBody) || {}
+          if (rb.rows === undefined) return { erro: 'sem rows' }
+          return { rows: rb.rows || [] }
+        } catch (errP) {
+          return { erro: String(errP).slice(0, 120) }
+        }
+      }
+
+      // janelas
+      const mmP = String(mesP).padStart(2, '0')
+      const pmP = mesP === 12 ? '01' : String(mesP + 1).padStart(2, '0')
+      const afP = mesP === 12 ? anoP + 1 : anoP
+      const ini1 = "TO_DATE('01/" + mmP + '/' + anoP + "','DD/MM/YYYY')"
+      const fim1 = "TO_DATE('01/" + pmP + '/' + afP + "','DD/MM/YYYY')"
+      const ini2 = "TO_DATE('01/" + mmP + '/' + (anoP - 1) + "','DD/MM/YYYY')"
+      const fim2 = "TO_DATE('01/" + pmP + '/' + (anoP - 1) + "','DD/MM/YYYY')"
+      const anoPAm = mesP === 1 ? anoP - 1 : anoP
+      const mesPAm = mesP === 1 ? 12 : mesP - 1
+      const mmPAm = String(mesPAm).padStart(2, '0')
+      const pmPAm = mesPAm === 12 ? '01' : String(mesPAm + 1).padStart(2, '0')
+      const afPAm = mesPAm === 12 ? anoPAm + 1 : anoPAm
+      const ini3 = "TO_DATE('01/" + mmPAm + '/' + anoPAm + "','DD/MM/YYYY')"
+      const fim3 = "TO_DATE('01/" + pmPAm + '/' + afPAm + "','DD/MM/YYYY')"
+
+      // quantidade + faturamento + cupons por produto e janela (sem TGFCUS!)
+      const sqlQtdP =
+        'SELECT ITE.CODPROD, PRO.DESCRPROD, PRO.CODGRUPOPROD, GRU.CODGRUPAI, ' +
+        '  ROUND(SUM(ITE.VLRTOT - NVL(ITE.VLRDESC,0)),2) FAT, ' +
+        '  ROUND(SUM(ITE.QTDNEG),3) QTD, ' +
+        '  COUNT(DISTINCT CAB.NUNOTA) CUP, ' +
+        '  CASE WHEN CAB.DTNEG >= ' +
+        ini1 +
+        ' AND CAB.DTNEG < ' +
+        fim1 +
+        ' THEN 1 ' +
+        '       WHEN CAB.DTNEG >= ' +
+        ini2 +
+        ' AND CAB.DTNEG < ' +
+        fim2 +
+        ' THEN 2 ' +
+        '       WHEN CAB.DTNEG >= ' +
+        ini3 +
+        ' AND CAB.DTNEG < ' +
+        fim3 +
+        ' THEN 3 END JAN ' +
+        'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+        'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
+        'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
+        "WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER IN (1101,1154,1156) " +
+        '  AND CAB.CODEMP = ' +
+        empP +
+        ' ' +
+        '  AND CAB.DTNEG >= ' +
+        ini2 +
+        ' AND CAB.DTNEG < ' +
+        fim1 +
+        ' ' +
+        'GROUP BY ITE.CODPROD, PRO.DESCRPROD, PRO.CODGRUPOPROD, GRU.CODGRUPAI, ' +
+        '  CASE WHEN CAB.DTNEG >= ' +
+        ini1 +
+        ' AND CAB.DTNEG < ' +
+        fim1 +
+        ' THEN 1 ' +
+        '       WHEN CAB.DTNEG >= ' +
+        ini2 +
+        ' AND CAB.DTNEG < ' +
+        fim2 +
+        ' THEN 2 ' +
+        '       WHEN CAB.DTNEG >= ' +
+        ini3 +
+        ' AND CAB.DTNEG < ' +
+        fim3 +
+        ' THEN 3 END'
+
+      const rQtdP = rodarP(sqlQtdP)
+      if (rQtdP.erro) return e.json(502, { ok: false, erro: 'qtd: ' + rQtdP.erro })
+
+      // mapa de custo CUSSEMICM da tabela local (por produto, empresa)
+      const mapaCP = {}
+      try {
+        const linhas = $app.findRecordsByFilter(
+          'casafruti_custo',
+          'codemp = ' + empP,
+          'codprod, -data_ref',
+          200000,
+          0,
+        )
+        for (const r of linhas) {
+          const k = String(r.getInt('codprod'))
+          if (mapaCP[k] === undefined) mapaCP[k] = Number(r.getFloat('cussemicm')) || 0
+        }
+      } catch (eMP) {
+        try {
+          console.log('[prodmetricas] custo falhou: ' + String(eMP).slice(0, 120))
+        } catch (_) {}
+      }
+
+      let colP = null
+      try {
+        colP = $app.findCollectionByNameOrId('casafruti_produto_metricas')
+      } catch (_) {}
+      if (!colP) {
+        return e.json(500, { ok: false, erro: 'Coleção casafruti_produto_metricas não existe.' })
+      }
+
+      const periodoP = String(anoP) + String(mesP).padStart(2, '0')
+      const accP = {}
+      let semCusto = 0
+      for (const row of rQtdP.rows || []) {
+        const cod = String(Number(row[0]))
+        const jan = Number(row[6])
+        if (!jan) continue
+        if (!accP[cod]) {
+          accP[cod] = {
+            codprod: Number(row[0]),
+            produto: String(row[1] || ''),
+            codgrupo: row[2] === null ? null : Number(row[2]),
+            codgrupai: row[3] === null ? null : Number(row[3]),
+            fat: [0, 0, 0],
+            custo: [0, 0, 0],
+            qtd: [0, 0, 0],
+            cup: [0, 0, 0],
+          }
+        }
+        const a = accP[cod]
+        const fat = Number(row[4]) || 0
+        const qtd = Number(row[5]) || 0
+        const cup = Number(row[7]) || 0
+        const cus = mapaCP[cod]
+        if (cus === undefined) semCusto++
+        a.fat[jan - 1] += fat
+        a.qtd[jan - 1] += qtd
+        a.cup[jan - 1] += cup
+        a.custo[jan - 1] += qtd * (cus === undefined ? 0 : cus)
+      }
+
+      let gravadosP = 0
+      for (const k in accP) {
+        const a = accP[k]
+        try {
+          const filtroP =
+            "periodo = '" + periodoP + "' && codemp = " + empP + ' && codprod = ' + a.codprod
+          let recP = null
+          try {
+            recP = $app.findFirstRecordByFilter('casafruti_produto_metricas', filtroP)
+          } catch (_) {}
+          const alvoP = recP || new Record(colP)
+          alvoP.set('periodo', periodoP)
+          alvoP.set('codemp', empP)
+          alvoP.set('codprod', a.codprod)
+          alvoP.set('produto', a.produto)
+          alvoP.set('codgrupo', a.codgrupo)
+          alvoP.set('codgrupai', a.codgrupai)
+          alvoP.set('fat', Math.round(a.fat[0] * 100) / 100)
+          alvoP.set('custo', Math.round(a.custo[0] * 100) / 100)
+          alvoP.set('qtd', Math.round(a.qtd[0] * 1000) / 1000)
+          alvoP.set('cup', a.cup[0])
+          alvoP.set('fat_aa', Math.round(a.fat[1] * 100) / 100)
+          alvoP.set('custo_aa', Math.round(a.custo[1] * 100) / 100)
+          alvoP.set('qtd_aa', Math.round(a.qtd[1] * 1000) / 1000)
+          alvoP.set('cup_aa', a.cup[1])
+          alvoP.set('fat_ma', Math.round(a.fat[2] * 100) / 100)
+          alvoP.set('custo_ma', Math.round(a.custo[2] * 100) / 100)
+          alvoP.set('qtd_ma', Math.round(a.qtd[2] * 1000) / 1000)
+          alvoP.set('cup_ma', a.cup[2])
+          $app.save(alvoP)
+          gravadosP++
+        } catch (_) {}
+      }
+
+      return e.json(200, {
+        ok: true,
+        empresa: empP,
+        periodo: periodoP,
+        produtos_gravados: gravadosP,
+        linhas_erp: (rQtdP.rows || []).length,
+        produtos_sem_custo: semCusto,
+      })
+    }
+
     if (String(q.metricas || '') === 'carga') {
       const empM = parseInt(String(q.empresa || ''), 10)
       const anoM = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
