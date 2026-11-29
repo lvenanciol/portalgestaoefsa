@@ -74,7 +74,12 @@ routerAdd(
       // pc4 (28/11/2026): o cache pc3 guardava a resposta COM os 5.000 itens
       // (1 MB), que derrubava a conexão. Subir a chave descarta só o formato
       // antigo — os produtos agora vêm sob demanda por subgrupo.
-      'casafruti_pc4_' +
+      // pc5 (29/11/2026): a resposta ganhou `perc_perda` em todos os níveis
+      // (itens 8a/9a) e `data_ini`/`data_fim` por produto. Subir a chave
+      // descarta o formato antigo — sem isso o front lê cache sem os campos
+      // e mostra "—" em tudo. Regra que já custou rodada: mudou o FORMATO,
+      // sobe a chave na MESMA entrega.
+      'casafruti_pc5_' +
       ano +
       '_' +
       mes +
