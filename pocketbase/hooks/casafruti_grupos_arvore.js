@@ -528,20 +528,21 @@ routerAdd(
       )
     }
 
-    const janelas = [
-      { k: 1, ini: ini, fim: fim },
-      { k: 2, ini: iniAA, fim: fimAA },
-      { k: 3, ini: iniMA, fim: fimMA },
-    ]
+    /**
+     * REMOVIDO 29/11/2026 — o laço das 3 janelas.
+     *
+     * Ele foi a causa do 504 em 120 s: rodava 3 consultas de janela (e mais 3
+     * de custo quando tipo=cmv) e depois ainda executava o SQL final. Somadas
+     * no mesmo handler, estouravam o tempo de UMA requisição, mesmo com cada
+     * peça medida em 2-8 s isolada.
+     */
+    const SQL_DESATIVADO_JANELAS = 0
     const mapas = [{}, {}, {}]
 
-    for (let i = 0; i < janelas.length; i++) {
-      const j = janelas[i]
-      const sqlJ = montarNota(j.ini, j.fim) + SQL_JANELA(colG, colN, j.ini, j.fim, comPai)
-      const rj = rodar(sqlJ)
-      if (rj.erro) {
-        return e.json(502, { ok: false, erro: 'janela ' + j.k + ': ' + rj.erro })
-      }
+    if (SQL_DESATIVADO_JANELAS) {
+      const j = { k: 0, ini: ini, fim: fim }
+      const sqlJ = ''
+      const rj = { rows: [] }
       const m = {}
       for (const row of rj.rows || []) {
         const cod = String(n(row[0]) === null ? -1 : n(row[0]))
@@ -595,7 +596,80 @@ routerAdd(
         c.cup,
       ])
     }
-    const r = { rows: rowsJuntas }
+    /**
+     * REVERTIDO 29/11/2026 — volta a consulta única com CASE de 3 janelas.
+     *
+     * A reescrita (3 consultas de 1 janela + custo em consulta separada) dava
+     * 504 em 120 s no faturamento, onde esta versão respondia 0-3 s. O
+     * diagnóstico medido continua válido, mas a implementação não fechou
+     * dentro do tempo de UMA requisição. Separação fica para rodada dedicada,
+     * com o custo em CRON, não no caminho da requisição.
+     */
+    const SQL =
+      'WITH NOTA AS ( ' +
+      '  SELECT I.NUNOTA, SUM(I.VLRTOT) SOMA_ITENS ' +
+      '  FROM TGFITE I ' +
+      '  WHERE I.NUNOTA IN ( ' +
+      "    SELECT C.NUNOTA FROM TGFCAB C WHERE C.TIPMOV = 'V' AND C.CODTIPOPER = 1154 " +
+      '    AND C.DTNEG >= ' +
+      iniAA +
+      '    AND C.DTNEG < ' +
+      fim +
+      filtroEmp +
+      '  ) GROUP BY I.NUNOTA ' +
+      ')' +
+      (precisoCusto
+        ? ', K AS ( SELECT CODPROD, CODEMP, AVG(CUSMED) CUSMED FROM TGFCUS GROUP BY CODPROD, CODEMP ) '
+        : ' ') +
+      'SELECT CODGRUPO, DESCRGRUPO, ' +
+      '  SUM(CASE WHEN JANELA = 1 THEN FAT ELSE 0 END) MES, ' +
+      '  SUM(CASE WHEN JANELA = 2 THEN FAT ELSE 0 END) AA, ' +
+      '  SUM(CASE WHEN JANELA = 3 THEN FAT ELSE 0 END) MA, ' +
+      '  SUM(CASE WHEN JANELA = 1 THEN CUSTO ELSE 0 END) CUSTO_MES, ' +
+      '  SUM(CASE WHEN JANELA = 2 THEN CUSTO ELSE 0 END) CUSTO_AA, ' +
+      '  SUM(CASE WHEN JANELA = 3 THEN CUSTO ELSE 0 END) CUSTO_MA, ' +
+      '  SUM(CASE WHEN JANELA = 1 THEN QTD ELSE 0 END) QTD_MES, ' +
+      '  SUM(CASE WHEN JANELA = 2 THEN QTD ELSE 0 END) QTD_AA, ' +
+      '  SUM(CASE WHEN JANELA = 3 THEN QTD ELSE 0 END) QTD_MA, ' +
+      '  MAX(CASE WHEN JANELA = 1 THEN CUP ELSE 0 END) CUP_MES, ' +
+      '  MAX(CASE WHEN JANELA = 2 THEN CUP ELSE 0 END) CUP_AA, ' +
+      '  MAX(CASE WHEN JANELA = 3 THEN CUP ELSE 0 END) CUP_MA ' +
+      'FROM ( ' +
+      '  SELECT ' +
+      colunaChave +
+      ' CODGRUPO, ' +
+      colunaNome +
+      ' DESCRGRUPO, ' +
+      caseJanela +
+      ' JANELA, ' +
+      '    SUM(ITE.VLRTOT * (CAB.VLRNOTA / DECODE(NT.SOMA_ITENS, 0, 1, NT.SOMA_ITENS))) FAT, ' +
+      (precisoCusto ? '    SUM(ITE.QTDNEG * NVL(K.CUSMED,0)) CUSTO, ' : '    0 CUSTO, ') +
+      '    SUM(ITE.QTDNEG) QTD, COUNT(DISTINCT CAB.NUNOTA) CUP ' +
+      '  FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+      '  JOIN NOTA NT ON NT.NUNOTA = CAB.NUNOTA ' +
+      (precisoCusto ? '  LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' : '') +
+      '  LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
+      '  LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
+      '  LEFT JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
+      "  WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER = 1154 " +
+      '    AND CAB.DTNEG >= ' +
+      iniAA +
+      '    AND CAB.DTNEG < ' +
+      fim +
+      filtroPai +
+      filtroEmp +
+      '  GROUP BY ' +
+      colunaChave +
+      ', ' +
+      colunaNome +
+      ', ' +
+      caseJanela +
+      ' ) WHERE JANELA IS NOT NULL ' +
+      'GROUP BY CODGRUPO, DESCRGRUPO ' +
+      'ORDER BY MES DESC NULLS LAST'
+
+    const r = rodar(SQL)
+    if (r.erro) return e.json(502, { ok: false, erro: 'grupos: ' + r.erro })
 
     const grupos = []
     for (const row of r.rows || []) {
