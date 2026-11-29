@@ -325,7 +325,30 @@ routerAdd(
         return Math.round(((a - b) / b) * 1000) / 10
       }
 
-      // natureza de dedução/receita para achar a Receita Líquida
+      /**
+       * O QUE É "DESPESA" — descoberto medindo TGFFIN em 29/11/2026
+       *
+       * Somar TODO o TGFFIN dá R$ 42,6 M, mas isso NÃO é despesa: inclui a
+       * própria receita e a compra de estoque. Medido por grupo de natureza
+       * (grau 2), nov/2026:
+       *
+       *   INVESTIMENTO EM ESTOQUE     18.355.249,32   ← compra, não despesa
+       *   RECEITA BRUTA               17.226.147,41   ← entrada
+       *   DESPESAS OPERACIONAIS        3.337.102,16   ← despesa
+       *   DESPESAS COM PESSOAL         1.772.910,96   ← despesa
+       *   DEDUCOES DE VENDA (-)        1.080.240,39   ← dedução
+       *   ... e outros menores
+       *
+       * Por isso o card separa três conceitos:
+       *   DESPESA  = árvore de DESPESAS (1040000 + 1050000 + ...)
+       *   DEDUÇÃO  = 1020000
+       *   RECEITA  = 1010000
+       *
+       * Receita Líquida = RECEITA BRUTA − DEDUÇÕES (definição do dono).
+       *
+       * O grupo INVESTIMENTO EM ESTOQUE (3010000) fica FORA da despesa: é
+       * compra de mercadoria, entra no ativo, não no resultado do mês.
+       */
       const RBT = 1010000
       const DED = 1020000
       const ehSob = function (cod, alvo) {
@@ -337,6 +360,35 @@ routerAdd(
           g++
         }
         return false
+      }
+      // grupos de natureza que NÃO são despesa
+      const NAO_DESPESA = [
+        1010000, // RECEITA BRUTA (entrada)
+        1020000, // DEDUCOES DE VENDA (compõe a receita líquida)
+        1030000, // RECEITAS NAO OPERACIONAIS (entrada)
+        3010000, // INVESTIMENTO EM ESTOQUE (compra, é ativo)
+        3020000, // INVESTIMENTOS EM PERMANENTES (ativo)
+        2010000, // DIREITOS COM TERCEIROS (ativo)
+        2020000, // OBRIGACOES COM TERCEIROS (passivo)
+        6010000, // CAPITAL SOCIAL
+        5010000, // CONTAS TRANSITORIAS
+        4000000, // RATEIO E OUTRAS SAIDAS (transferência, não despesa nova)
+        2000000, // DIREITOS E OBRIGACOES (raiz de ativo/passivo)
+        3000000, // INVESTIMENTOS (raiz)
+        5000000, // CONTAS TRANSITORIAS (raiz)
+        6000000, // CAPITAL SOCIAL (raiz)
+      ]
+      const ehDespesa = function (cod) {
+        let cur = nat[String(cod)]
+        let g = 0
+        while (cur && g < 12) {
+          for (let i = 0; i < NAO_DESPESA.length; i++) {
+            if (cur.cod === NAO_DESPESA[i]) return false
+          }
+          cur = cur.pai === null ? null : nat[String(cur.pai)]
+          g++
+        }
+        return true
       }
 
       // ---- receita líquida por empresa em cada janela ----
@@ -365,9 +417,13 @@ routerAdd(
         const vm = mapasD[0][ce] || {}
         const vaa = mapasD[1][ce] || {}
         const vma = mapasD[2][ce] || {}
+        // soma SÓ as naturezas que são despesa (exclui receita, estoque, ativo)
         const soma = function (o) {
           let s = 0
-          for (const k in o) s += o[k]
+          for (const k in o) {
+            if (!ehDespesa(Number(k))) continue
+            s += o[k]
+          }
           return s
         }
         const mes = soma(vm)
@@ -414,6 +470,8 @@ routerAdd(
           }
         }
         for (const g in alvo) {
+          // grupo que não é despesa não aparece no card
+          if (!ehDespesa(Number(g))) continue
           let mes = 0
           let aa = 0
           let ma = 0
@@ -422,6 +480,7 @@ routerAdd(
           for (const company in mapasD[0]) {
             if (ce && company !== ce) continue
             for (const cn in mapasD[0][company]) {
+              if (!ehDespesa(Number(cn))) continue
               const anc = ancestrais(Number(cn))
               let gg = null
               for (const a of anc) {
@@ -463,6 +522,7 @@ routerAdd(
           if (empD && company !== empD) continue
           for (const cn in mapasD[0][company]) {
             if (!ehSob(Number(cn), Number(grupoD))) continue
+            if (!ehDespesa(Number(cn))) continue
             const existe = n3.filter((x) => String(x.codnat) === String(cn))[0]
             const mes = mapasD[0][company][cn] || 0
             const aa = (mapasD[1][company] || {})[cn] || 0
