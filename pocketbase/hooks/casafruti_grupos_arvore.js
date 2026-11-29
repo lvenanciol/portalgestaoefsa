@@ -259,6 +259,30 @@ routerAdd(
         return out
       }
 
+      /**
+       * COMPOSIÇÃO DE DESPESA CONFORME O ERP — 29/11/2026
+       * ================================================
+       * O dono mandou o SQL do Sankhya e pediu para conferir se o card usa a
+       * MESMA composição. Não usava. Comparação:
+       *
+       *   critério do ERP              antes (eu)            agora
+       *   ─────────────────────────    ───────────────────   ─────────────────
+       *   RECDESP IN (-1,1)            não filtrava          RECDESP = -1
+       *   PROVISAO != 'S'              não excluía           exclui provisionado
+       *   VLRDESDOB > 0                não filtrava          filtra
+       *   DTVENC (vencimento)          DTNEG                 DTVENC
+       *   despesa = RECDESP -1         deduzia pela árvore    campo próprio
+       *
+       * POR QUE `RECDESP = -1` E NÃO A ÁRVORE DE NATUREZAS
+       * O ERP separa RECEBER (RECDESP = 1) de PAGAR (-1) pelo próprio campo.
+       * Eu tentava deduzir olhando a hierarquia do TGFNAT, e o resultado era
+       * outro número: R$ 5,1 Mi contra um valor que não segue a régua do ERP.
+       * A árvore continua servindo para AGRUPAR (níveis 2 e 3), mas não para
+       * decidir o que é despesa.
+       *
+       * `AJUSTES` (juros/multa/desconto/IRRF) NÃO entram no total: o ERP usa
+       * para achar o "pago × a pagar". Aqui somamos VLRDESDOB puro.
+       */
       // ---- uma consulta por janela: despesa por empresa+natureza ----
       const jan = [d1, d2, d3]
       const mapasD = [{}, {}, {}]
@@ -266,11 +290,14 @@ routerAdd(
         const sqlD =
           'SELECT F.CODEMP, F.CODNAT, ROUND(SUM(F.VLRDESDOB),2) V ' +
           'FROM TGFFIN F ' +
-          'WHERE F.DTNEG >= ' +
+          'WHERE F.DTVENC >= ' +
           tod(jan[i][0]) +
-          ' AND F.DTNEG < ' +
+          ' AND F.DTVENC < ' +
           tod(jan[i][1]) +
           ' AND F.CODNAT IS NOT NULL ' +
+          ' AND F.RECDESP = -1 ' +
+          " AND (F.PROVISAO IS NULL OR F.PROVISAO != 'S') " +
+          ' AND F.VLRDESDOB > 0 ' +
           fltE +
           'GROUP BY F.CODEMP, F.CODNAT'
         const rDj = rodarD(sqlD)
@@ -392,17 +419,35 @@ routerAdd(
       }
 
       // ---- receita líquida por empresa em cada janela ----
+      /**
+       * RECEITA LÍQUIDA — buscada com o MESMO critério do ERP (29/11/2026)
+       *
+       * Antes eu tentava derivar de `mapasD` (que agora só tem RECDESP=-1, ou
+       * seja, só pagar). Receita não está lá.
+       *
+       * Definição do dono: Receita Líquida = Receita Bruta − Deduções (impostos).
+       * No ERP isso é `RECDESP = 1` somado, descontando as naturezas de
+       * dedução (1020000). Busco em consulta própria, por empresa e janela.
+       */
       const rlD = [{}, {}, {}]
       for (let i = 0; i < 3; i++) {
-        for (const ce in mapasD[i]) {
-          let rb2 = 0
-          let dd2 = 0
-          for (const cn in mapasD[i][ce]) {
-            const v = mapasD[i][ce][cn]
-            if (ehSob(Number(cn), RBT)) rb2 += v
-            else if (ehSob(Number(cn), DED)) dd2 += v
+        const sqlRL =
+          'SELECT F.CODEMP, ROUND(SUM(F.VLRDESDOB),2) V ' +
+          'FROM TGFFIN F ' +
+          'WHERE F.DTVENC >= ' +
+          tod(jan[i][0]) +
+          ' AND F.DTVENC < ' +
+          tod(jan[i][1]) +
+          ' AND F.RECDESP = 1 ' +
+          " AND (F.PROVISAO IS NULL OR F.PROVISAO != 'S') " +
+          ' AND F.VLRDESDOB > 0 ' +
+          (/^\d+$/.test(empD) ? ' AND F.CODEMP = ' + empD + ' ' : ' ') +
+          'GROUP BY F.CODEMP'
+        const rRL = rodarD(sqlRL)
+        if (!rRL.erro) {
+          for (const row of rRL.rows || []) {
+            rlD[i][String(Number(row[0]))] = Number(row[1]) || 0
           }
-          rlD[i][ce] = rb2 + dd2 // deduções entram negativas
         }
       }
 
@@ -417,11 +462,19 @@ routerAdd(
         const vm = mapasD[0][ce] || {}
         const vaa = mapasD[1][ce] || {}
         const vma = mapasD[2][ce] || {}
-        // soma SÓ as naturezas que são despesa (exclui receita, estoque, ativo)
+        /**
+         * SOMA SIMPLES — sem filtro por árvore de naturezas (29/11/2026).
+         *
+         * Quando o critério passou a ser `RECDESP = -1` (o campo do próprio
+         * ERP), a triagem por `NAO_DESPESA` virou redundante E PREJUDICIAL:
+         * ela excluía naturezas que o ERP classifica como despesa (ticket,
+         * frete, etc.), deixando o total menor que o do ERP.
+         *
+         * O que exclui receita/investimento agora é o `RECDESP`, na consulta.
+         */
         const soma = function (o) {
           let s = 0
           for (const k in o) {
-            if (!ehDespesa(Number(k))) continue
             s += o[k]
           }
           return s
@@ -471,7 +524,7 @@ routerAdd(
         }
         for (const g in alvo) {
           // grupo que não é despesa não aparece no card
-          if (!ehDespesa(Number(g))) continue
+          // sem filtro por árvore: o RECDESP=-1 já garantiu que é despesa
           let mes = 0
           let aa = 0
           let ma = 0
@@ -480,7 +533,6 @@ routerAdd(
           for (const company in mapasD[0]) {
             if (ce && company !== ce) continue
             for (const cn in mapasD[0][company]) {
-              if (!ehDespesa(Number(cn))) continue
               const anc = ancestrais(Number(cn))
               let gg = null
               for (const a of anc) {
@@ -522,7 +574,6 @@ routerAdd(
           if (empD && company !== empD) continue
           for (const cn in mapasD[0][company]) {
             if (!ehSob(Number(cn), Number(grupoD))) continue
-            if (!ehDespesa(Number(cn))) continue
             const existe = n3.filter((x) => String(x.codnat) === String(cn))[0]
             const mes = mapasD[0][company][cn] || 0
             const aa = (mapasD[1][company] || {})[cn] || 0
@@ -574,12 +625,15 @@ routerAdd(
           'FROM TGFFIN F ' +
           'LEFT JOIN TGFPAR P ON P.CODPARC = F.CODPARC ' +
           'LEFT JOIN TGFNAT N ON N.CODNAT = F.CODNAT ' +
-          'WHERE F.DTNEG >= ' +
+          'WHERE F.DTVENC >= ' +
           tod(d1[0]) +
-          ' AND F.DTNEG < ' +
+          ' AND F.DTVENC < ' +
           tod(d1[1]) +
           ' AND F.CODNAT = ' +
           Number(natD) +
+          ' AND F.RECDESP = -1 ' +
+          " AND (F.PROVISAO IS NULL OR F.PROVISAO != 'S') " +
+          ' AND F.VLRDESDOB > 0 ' +
           (empD ? ' AND F.CODEMP = ' + empD + ' ' : ' ') +
           'ORDER BY F.VLRDESDOB DESC'
         const r4 = rodarD(sql4)
