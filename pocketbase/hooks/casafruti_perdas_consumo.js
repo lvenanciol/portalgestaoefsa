@@ -645,14 +645,23 @@ routerAdd(
     // (colunas do SQL_DET: 0 codemp, 1 codprod, 2 descr, 3 grupo, 4 qtd,
     //  5 NF, 6 NF_UNIT, 7 NOTAS, 8 DT_INI, 9 DT_FIM — conferido antes de buildar)
 
-    let sQtd = 0
-    let sValor = 0
-    for (const it of itens) {
-      sQtd += it.qtd || 0
-      sValor += it.valor || 0
-    }
-
+    /**
+     * O RESUMO VEM DA AGREGAÇÃO DO ERP, NÃO DOS ITENS — 29/11/2026
+     *
+     * BUG DO ITEM 8a: `total_valor` saía 0 e a coluna "% Perda" ficava vazia
+     * na tela, embora `perc_perda` estivesse correto por loja (5,86% em
+     * FREGUESIA) e `total_valor_aa` trouxesse R$ 523.805,75.
+     *
+     * CAUSA: `sValor` era somado de `itens`, mas desde 28/11 os itens saem
+     * SOB DEMANDA (`itens_sob_demanda: true`) — a carga principal traz a
+     * árvore e `itens` vem vazio. Somar lista vazia dá 0.
+     *
+     * CORREÇÃO: o total do período vem de `montar(...)`, que já agrega direto
+     * do ERP (é a mesma fonte do `total_valor_aa`, que sempre funcionou).
+     */
     const resumoBase = tipo === 'perda' ? montar(rPerda, rPerdaAA) : montar(rConsumo, rConsumoAA)
+    const sQtd = resumoBase.total_qtd || 0
+    const sValor = resumoBase.total_valor || 0
 
     // ==================================================================
     // ÁRVORE EM 3 NÍVEIS (itens 8a e 9a) — 28/11/2026
