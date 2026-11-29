@@ -124,6 +124,452 @@ routerAdd(
     // Grava os dois níveis de uma vez (pai e filho), porque a consulta de
     // grupo já traz os dois no mesmo resultado.
     // ======================================================================
+    // ======================================================================
+    // DESPESAS — 4 NÍVEIS + CARD (29/11/2026)
+    //
+    // `?despesas=card`                          → totais para o card
+    // `?despesas=n1`                            → nível 1 loja
+    // `?despesas=n2&emp=4`                      → nível 2 grupo de naturezas
+    // `?despesas=n3&emp=4&grupo=1040000`        → nível 3 natureza
+    // `?despesas=n4&emp=4&nat=1040100`          → detalhe (documentos)
+    //
+    // FONTES
+    //  · Despesa: TGFFIN (VLRDESDOB) por CODNAT, na data DTNEG
+    //  · Orçamento: TGFMET.PREVDESP por CODNAT + CODEMP + DTREF
+    //    ATENÇÃO: no ERP da Casafruti TGFMET está VAZIA hoje (0 linhas).
+    //    As colunas R$ Orçado / % Var Orçado existem e ficam em 0/— até o
+    //    orçamento ser cadastrado. Quando entrar, nada aqui precisa mudar.
+    //  · Hierarquia: TGFNAT.CODNATPAI (grau 1..4)
+    //  · Receita Líquida = RECEITA BRUTA (1010000) − DEDUÇÕES (1020000),
+    //    ambas naturezas da árvore, medida pelo mesmo TGFFIN.
+    //
+    // POR QUE UMA JANELA POR CONSULTA: o CASE de 3 janelas numa passada custa
+    // 9x mais no Oracle (medido em 29/11: 3,2 s contra 27,7 s). Aqui são três
+    // consultas curtas em vez de uma varredura.
+    // ======================================================================
+    if (String(q.despesas || '')) {
+      const modo = String(q.despesas).trim()
+      const anoD = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
+      const mesD = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
+      const empD = String(q.empresa || '').trim()
+      const grupoD = String(q.grupo || '').trim()
+      const natD = String(q.nat || '').trim()
+
+      const edgeD = $secrets.get('PGE_EDGE_URL') || ''
+      const secD = $secrets.get('PGE_PROXY_SECRET') || ''
+      if (!edgeD || !secD) return e.json(502, { ok: false, erro: 'Proxy não configurado.' })
+
+      let credD = null
+      try {
+        const cfgD = $app.findFirstRecordByFilter(
+          'integracoes_config',
+          "integracao = 'sankhya_casafruti'",
+        )
+        if (cfgD) {
+          let ccD = {}
+          try {
+            const sD = cfgD.getString('config')
+            if (sD) ccD = JSON.parse(sD)
+          } catch (_) {}
+          const limpoD = function (v) {
+            const s = String(v || '').trim()
+            return s && s.indexOf('•') === -1 ? s : ''
+          }
+          credD = {
+            base_url: limpoD(ccD.base_url) || 'https://api.sankhya.com.br',
+            x_token: limpoD(ccD.x_token) || limpoD(ccD.token),
+            user: String(ccD.user || '').trim(),
+            password: limpoD(ccD.password),
+          }
+        }
+      } catch (_) {}
+      if (!credD || !credD.x_token) return e.json(400, { ok: false, erro: 'X-Token ausente.' })
+
+      const rodarD = function (sql) {
+        try {
+          const res = $http.send({
+            url: edgeD,
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': secD },
+            body: JSON.stringify({
+              op: 'dbExplorer',
+              empresa: 'casafruti',
+              credenciais: credD,
+              payload: {
+                requestBody: {
+                  serviceName: 'DbExplorerSP.executeQuery',
+                  requestBody: { sql: sql },
+                },
+              },
+            }),
+            timeout: 170,
+          })
+          if (res.statusCode !== 200) return { erro: 'HTTP ' + res.statusCode }
+          const dd = res.json || {}
+          const rb = (dd.data && dd.data.responseBody) || {}
+          if (rb.rows === undefined) return { erro: 'sem rows' }
+          return { rows: rb.rows || [] }
+        } catch (errD) {
+          return { erro: String(errD).slice(0, 120) }
+        }
+      }
+
+      // ---- janelas: mês, A.A, M.A ----
+      const mD = String(mesD).padStart(2, '0')
+      const pd = mesD === 12 ? '01' : String(mesD + 1).padStart(2, '0')
+      const afd = mesD === 12 ? anoD + 1 : anoD
+      const d1 = ['01/' + mD + '/' + anoD, '01/' + pd + '/' + afd]
+      const d2 = ['01/' + mD + '/' + (anoD - 1), '01/' + pd + '/' + (anoD - 1)]
+      const anoMAd = mesD === 1 ? anoD - 1 : anoD
+      const mesMAd = mesD === 1 ? 12 : mesD - 1
+      const mmMAd = String(mesMAd).padStart(2, '0')
+      const pmMAd = mesMAd === 12 ? '01' : String(mesMAd + 1).padStart(2, '0')
+      const afMAd = mesMAd === 12 ? anoMAd + 1 : anoMAd
+      const d3 = ['01/' + mmMAd + '/' + anoMAd, '01/' + pmMAd + '/' + afMAd]
+
+      const tod = function (s) {
+        return "TO_DATE('" + s + "','DD/MM/YYYY')"
+      }
+      const fltE = /^\d+$/.test(empD) ? ' AND F.CODEMP = ' + empD + ' ' : ''
+
+      // ---- árvore de naturezas (tabela pequena, uma vez) ----
+      const rNat = rodarD('SELECT CODNAT, CODNATPAI, DESCRNAT, GRAU, ANALITICA FROM TGFNAT')
+      if (rNat.erro) return e.json(502, { ok: false, erro: 'naturezas: ' + rNat.erro })
+      const nat = {}
+      for (const r of rNat.rows || []) {
+        nat[String(Number(r[0]))] = {
+          cod: Number(r[0]),
+          pai: r[1] === null ? null : Number(r[1]),
+          nome: String(r[2] || ''),
+          grau: r[3] === null ? null : Number(r[3]),
+          analitica: String(r[4] || ''),
+        }
+      }
+      // sobe a cadeia até a raiz devolvendo os ancestrais
+      const ancestrais = function (cod) {
+        const out = []
+        let cur = nat[String(cod)]
+        let guard = 0
+        while (cur && guard < 10) {
+          if (cur.pai === null || cur.pai === undefined) break
+          out.push(cur.pai)
+          cur = nat[String(cur.pai)]
+          guard++
+        }
+        return out
+      }
+
+      // ---- uma consulta por janela: despesa por empresa+natureza ----
+      const jan = [d1, d2, d3]
+      const mapasD = [{}, {}, {}]
+      for (let i = 0; i < jan.length; i++) {
+        const sqlD =
+          'SELECT F.CODEMP, F.CODNAT, ROUND(SUM(F.VLRDESDOB),2) V ' +
+          'FROM TGFFIN F ' +
+          'WHERE F.DTNEG >= ' +
+          tod(jan[i][0]) +
+          ' AND F.DTNEG < ' +
+          tod(jan[i][1]) +
+          ' AND F.CODNAT IS NOT NULL ' +
+          fltE +
+          'GROUP BY F.CODEMP, F.CODNAT'
+        const rDj = rodarD(sqlD)
+        if (rDj.erro) return e.json(502, { ok: false, erro: 'janela ' + (i + 1) + ': ' + rDj.erro })
+        const md = mapasD[i]
+        for (const row of rDj.rows || []) {
+          const ce = String(Number(row[0]))
+          const cn = String(Number(row[1]))
+          if (!md[ce]) md[ce] = {}
+          md[ce][cn] = Number(row[2]) || 0
+        }
+      }
+
+      // ---- orçamento (TGFMET) — pode vir vazio, é o esperado hoje ----
+      const orc = {}
+      try {
+        const rOrc = rodarD(
+          'SELECT M.CODEMP, M.CODNAT, ROUND(SUM(M.PREVDESP),2) V ' +
+            'FROM TGFMET M WHERE M.DTREF >= ' +
+            tod(d1[0]) +
+            ' AND M.DTREF < ' +
+            tod(d1[1]) +
+            ' AND M.CODNAT IS NOT NULL ' +
+            (/^\d+$/.test(empD) ? ' AND M.CODEMP = ' + empD + ' ' : '') +
+            'GROUP BY M.CODEMP, M.CODNAT',
+        )
+        if (!rOrc.erro) {
+          for (const row of rOrc.rows || []) {
+            const ce = String(Number(row[0]))
+            const cn = String(Number(row[1]))
+            if (!orc[ce]) orc[ce] = {}
+            orc[ce][cn] = Number(row[2]) || 0
+          }
+        }
+      } catch (_) {}
+
+      // nome da empresa
+      const nomeEmpD = {}
+      try {
+        const rE = $app.findRecordsByFilter('empresas', '', 'nome', 200, 0)
+        for (const r of rE) {
+          const c = r.getInt('codigo') || r.getInt('codemp')
+          if (c) nomeEmpD[String(c)] = r.getString('nome') || r.getString('razao')
+        }
+      } catch (_) {}
+
+      const r2 = function (v) {
+        return v === null || v === undefined ? null : Math.round(v * 100) / 100
+      }
+      const vp = function (a, b) {
+        if (!b) return null
+        return Math.round(((a - b) / b) * 1000) / 10
+      }
+
+      // natureza de dedução/receita para achar a Receita Líquida
+      const RBT = 1010000
+      const DED = 1020000
+      const ehSob = function (cod, alvo) {
+        let cur = nat[String(cod)]
+        let g = 0
+        while (cur && g < 10) {
+          if (cur.cod === alvo) return true
+          cur = cur.pai === null ? null : nat[String(cur.pai)]
+          g++
+        }
+        return false
+      }
+
+      // ---- receita líquida por empresa em cada janela ----
+      const rlD = [{}, {}, {}]
+      for (let i = 0; i < 3; i++) {
+        for (const ce in mapasD[i]) {
+          let rb2 = 0
+          let dd2 = 0
+          for (const cn in mapasD[i][ce]) {
+            const v = mapasD[i][ce][cn]
+            if (ehSob(Number(cn), RBT)) rb2 += v
+            else if (ehSob(Number(cn), DED)) dd2 += v
+          }
+          rlD[i][ce] = rb2 + dd2 // deduções entram negativas
+        }
+      }
+
+      const empresasD = {}
+      for (let i = 0; i < 3; i++) {
+        for (const ce in mapasD[i]) empresasD[ce] = true
+      }
+
+      // ---- NÍVEL 1: por empresa/loja ----
+      const n1 = []
+      for (const ce in empresasD) {
+        const vm = mapasD[0][ce] || {}
+        const vaa = mapasD[1][ce] || {}
+        const vma = mapasD[2][ce] || {}
+        const soma = function (o) {
+          let s = 0
+          for (const k in o) s += o[k]
+          return s
+        }
+        const mes = soma(vm)
+        const aa = soma(vaa)
+        const ma = soma(vma)
+        const orcE = orc[ce] || {}
+        const orcado = soma(orcE)
+        const rl = rlD[0][ce] || 0
+        n1.push({
+          codemp: Number(ce),
+          loja: nomeEmpD[ce] || 'Empresa ' + ce,
+          orcado: r2(orcado),
+          mes: r2(mes),
+          var_orcado: orcado ? vp(mes, orcado) : null,
+          ma: r2(ma),
+          var_ma: vp(mes, ma),
+          aa: r2(aa),
+          var_aa: vp(mes, aa),
+          receita_liquida: r2(rl),
+          perc_receita: rl ? r2((mes / rl) * 100) : null,
+        })
+      }
+      n1.sort((x, y) => (y.mes || 0) - (x.mes || 0))
+
+      // ---- NÍVEL 2: grupo de naturezas (grau 2) ----
+      const n2 = []
+      if (modo === 'n2' || modo === 'n1' || modo === 'card') {
+        const ce = modo === 'n2' ? empD : ''
+        const alvo = {}
+        for (const company in mapasD[0]) {
+          if (ce && company !== ce) continue
+          for (const cn in mapasD[0][company]) {
+            const anc = ancestrais(Number(cn))
+            // grupo = primeiro ancestral de grau 2 (pai do grau-3)
+            let g = null
+            for (const a of anc) {
+              if (nat[String(a)] && nat[String(a)].grau === 2) {
+                g = a
+                break
+              }
+            }
+            if (g === null) g = 0
+            alvo[g] = true
+          }
+        }
+        for (const g in alvo) {
+          let mes = 0
+          let aa = 0
+          let ma = 0
+          let orcado = 0
+          let rl = 0
+          for (const company in mapasD[0]) {
+            if (ce && company !== ce) continue
+            for (const cn in mapasD[0][company]) {
+              const anc = ancestrais(Number(cn))
+              let gg = null
+              for (const a of anc) {
+                if (nat[String(a)] && nat[String(a)].grau === 2) {
+                  gg = a
+                  break
+                }
+              }
+              if (gg === null) gg = 0
+              if (String(gg) !== String(g)) continue
+              mes += mapasD[0][company][cn] || 0
+              aa += (mapasD[1][company] || {})[cn] || 0
+              ma += (mapasD[2][company] || {})[cn] || 0
+              orcado += (orc[company] || {})[cn] || 0
+            }
+            rl += rlD[0][company] || 0
+          }
+          n2.push({
+            codgruponat: Number(g),
+            grupo: (nat[String(g)] || {}).nome || '(sem grupo)',
+            orcado: r2(orcado),
+            mes: r2(mes),
+            var_orcado: orcado ? vp(mes, orcado) : null,
+            ma: r2(ma),
+            var_ma: vp(mes, ma),
+            aa: r2(aa),
+            var_aa: vp(mes, aa),
+            receita_liquida: r2(rl),
+            perc_receita: rl ? r2((mes / rl) * 100) : null,
+          })
+        }
+        n2.sort((x, y) => Math.abs(y.mes || 0) - Math.abs(x.mes || 0))
+      }
+
+      // ---- NÍVEL 3: natureza (filhas do grupo pedido) ----
+      let n3 = []
+      if (modo === 'n3' && grupoD) {
+        for (const company in mapasD[0]) {
+          if (empD && company !== empD) continue
+          for (const cn in mapasD[0][company]) {
+            if (!ehSob(Number(cn), Number(grupoD))) continue
+            const existe = n3.filter((x) => String(x.codnat) === String(cn))[0]
+            const mes = mapasD[0][company][cn] || 0
+            const aa = (mapasD[1][company] || {})[cn] || 0
+            const ma = (mapasD[2][company] || {})[cn] || 0
+            const orcado = (orc[company] || {})[cn] || 0
+            const rl = rlD[0][company] || 0
+            if (existe) {
+              existe.mes += mes
+              existe.aa += aa
+              existe.ma += ma
+              existe.orcado += orcado
+            } else {
+              n3.push({
+                codnat: Number(cn),
+                natureza: (nat[String(cn)] || {}).nome || '(sem natureza)',
+                orcado: orcado,
+                mes: mes,
+                ma: ma,
+                aa: aa,
+                receita_liquida: rl,
+              })
+            }
+          }
+        }
+        n3 = n3.map((x) => ({
+          codnat: x.codnat,
+          natureza: x.natureza,
+          orcado: r2(x.orcado),
+          mes: r2(x.mes),
+          var_orcado: x.orcado ? vp(x.mes, x.orcado) : null,
+          ma: r2(x.ma),
+          var_ma: vp(x.mes, x.ma),
+          aa: r2(x.aa),
+          var_aa: vp(x.mes, x.aa),
+          receita_liquida: r2(x.receita_liquida),
+          perc_receita: x.receita_liquida ? r2((x.mes / x.receita_liquida) * 100) : null,
+        }))
+        n3.sort((x, y) => Math.abs(y.mes || 0) - Math.abs(x.mes || 0))
+      }
+
+      // ---- NÍVEL 4: documentos ----
+      let n4 = []
+      if (modo === 'n4' && natD) {
+        const sql4 =
+          'SELECT TO_CHAR(F.DTNEG,' +
+          "'DD/MM/YYYY')" +
+          ' D, F.CODPARC, P.NOMEPARC, F.NUMNOTA, ROUND(F.VLRDESDOB,2) V, ' +
+          "NVL(N.DESCRNAT,'(sem natureza)') NAT " +
+          'FROM TGFFIN F ' +
+          'LEFT JOIN TGFPAR P ON P.CODPARC = F.CODPARC ' +
+          'LEFT JOIN TGFNAT N ON N.CODNAT = F.CODNAT ' +
+          'WHERE F.DTNEG >= ' +
+          tod(d1[0]) +
+          ' AND F.DTNEG < ' +
+          tod(d1[1]) +
+          ' AND F.CODNAT = ' +
+          Number(natD) +
+          (empD ? ' AND F.CODEMP = ' + empD + ' ' : ' ') +
+          'ORDER BY F.VLRDESDOB DESC'
+        const r4 = rodarD(sql4)
+        if (r4.erro) return e.json(502, { ok: false, erro: 'documentos: ' + r4.erro })
+        for (const row of r4.rows || []) {
+          n4.push({
+            data: String(row[0] || ''),
+            codparc: Number(row[1]) || null,
+            parcc: String(row[2] || ''),
+            numnota: row[3] === null ? null : Number(row[3]),
+            valor: r2(Number(row[4]) || 0),
+            natureza: String(row[5] || ''),
+          })
+        }
+      }
+
+      // ---- totais para o card ----
+      let totMes = 0
+      let totAA = 0
+      let totMA = 0
+      let totRL = 0
+      for (const x of n1) {
+        totMes += x.mes || 0
+        totAA += x.aa || 0
+        totMA += x.ma || 0
+        totRL += x.receita_liquida || 0
+      }
+
+      return e.json(200, {
+        ok: true,
+        modulo: modo,
+        periodo: 'Mês ' + mD + '/' + anoD,
+        comparativos: { aa: 'mesmo mês de ' + (anoD - 1), ma: mmMAd + '/' + anoMAd },
+        card: {
+          mes: r2(totMes),
+          ma: r2(totMA),
+          aa: r2(totAA),
+          var_ma: vp(totMes, totMA),
+          var_aa: vp(totMes, totAA),
+          receita_liquida: r2(totRL),
+          perc_receita: totRL ? r2((totMes / totRL) * 100) : null,
+        },
+        orcamento_disponivel: Object.keys(orc).length > 0,
+        n1: n1,
+        n2: n2,
+        n3: n3,
+        n4: n4,
+      })
+    }
+
     if (String(q.metricas || '') === 'carga') {
       const empM = parseInt(String(q.empresa || ''), 10)
       const anoM = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
