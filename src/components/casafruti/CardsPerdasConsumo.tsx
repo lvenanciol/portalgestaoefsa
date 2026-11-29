@@ -62,6 +62,10 @@ interface ItemPC {
   nf_unit?: number | null
   /** true quando o produto não tem CUSSEMICM na base de custo */
   sem_custo?: boolean
+  /** data da PRIMEIRA nota do produto no período (dd/mm/aaaa) */
+  data_ini?: string
+  /** data da ÚLTIMA nota do produto no período (dd/mm/aaaa) */
+  data_fim?: string
   notas: number
 }
 
@@ -1054,15 +1058,40 @@ function DetalhePC({
                         ),
                         valorOrdenacao: (i: any) => i.codprod,
                       },
-                      /*
-                        COLUNA "Data" REMOVIDA — 29/11/2026.
-                        Era uma coluna que repetia o período em TODAS as linhas
-                        ("Mês 11/2026"), sem informar nada por produto — o
-                        agrupamento é mensal, então não há data individual. O
-                        período já aparece no cabeçalho da tela. A "Data da NF"
-                        pedida pelo dono existe no nível de DOCUMENTOS, que é
-                        onde faz sentido.
-                      */
+                      /**
+                       * DATA DA NF POR PRODUTO — 29/11/2026 (pedido do dono).
+                       *
+                       * A coluna antiga repetia "Mês 11/2026" em todas as
+                       * linhas e não informava nada. Agora mostra a data REAL
+                       * da NOTA que lançou aquele produto:
+                       *   uma nota no mês  → "05/11/2026"
+                       *   várias notas     → "05–22/11/2026" (primeira e última)
+                       * O backend devolve data_ini e data_fim do período.
+                       */
+                      {
+                        key: 'data',
+                        titulo: 'Data da NF',
+                        largura: 118,
+                        min: 95,
+                        alinhamento: 'center' as const,
+                        render: (i: any) => {
+                          const a = i.data_ini || ''
+                          const b = i.data_fim || ''
+                          if (!a && !b) return <span className="text-gray-300">—</span>
+                          const txt = !b || a === b ? a : `${a}–${b}`
+                          return (
+                            <span className="tabular-nums text-gray-600" title={txt}>
+                              {txt}
+                            </span>
+                          )
+                        },
+                        valorOrdenacao: (i: any) => {
+                          const d = i.data_ini || ''
+                          // dd/mm/aaaa → aaaammdd para ordenar corretamente
+                          const p = d.split('/')
+                          return p.length === 3 ? Number(p[2] + p[1] + p[0]) : 0
+                        },
+                      },
                       {
                         key: 'qtd',
                         titulo: 'Qtd do item',

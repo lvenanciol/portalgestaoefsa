@@ -841,57 +841,28 @@ export function DesempenhoCasafruti({
           linhas={lojas}
           chaveLinha={(l) => String(l.codemp)}
           vazio="Nenhuma loja com movimento no período."
-          rodape={
-            <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
-              <td className="px-2 py-2 text-[10.5px] font-bold text-gray-700">
-                TOTAL ({lojas.length} lojas)
-              </td>
-              <td className="px-1.5 py-2 text-right tabular-nums font-bold text-gray-900">
-                {brl(tot.fat)}
-              </td>
-              <td
-                className="px-1.5 py-2 text-right tabular-nums font-semibold"
-                style={{ color: varColor(totVarMA) }}
-              >
-                {varTxt(totVarMA)}
-              </td>
-              <td className="px-1.5 py-2 text-right tabular-nums text-gray-600">
-                {brl(tot.fatMA)}
-              </td>
-              <td className="px-1.5 py-2 text-right tabular-nums text-gray-600">
-                {brl(tot.fatAA)}
-              </td>
-              <td
-                className="px-1.5 py-2 text-right tabular-nums font-semibold"
-                style={{ color: varColor(totVarAA) }}
-              >
-                {varTxt(totVarAA)}
-              </td>
-              <td className="px-1.5 py-2 text-right tabular-nums font-bold text-gray-900">
-                {num(tot.cup)}
-              </td>
-              <td
-                className="px-1.5 py-2 text-right tabular-nums font-semibold"
-                style={{ color: varColor(totVarCF) }}
-              >
-                {varTxt(totVarCF)}
-              </td>
-              <td className="px-1.5 py-2 text-right tabular-nums font-semibold text-gray-600">
-                {num(tot.cupMA)}
-              </td>
-              <td className="px-1.5 py-2 text-right tabular-nums font-bold text-gray-900">
-                {brl(totTicket)}
-              </td>
-              <td className="px-1.5 py-2 text-right tabular-nums font-semibold text-gray-600">
-                {brl(totTicketMA)}
-              </td>
-              <td className="px-1.5 py-2 text-right tabular-nums font-bold text-gray-900">
-                {pctTxt(totCmv)}
-              </td>
-              <td className="px-1.5 py-2 text-right tabular-nums font-semibold text-gray-600">
-                {pctTxt(k?.cmv_ma)}
-              </td>
-            </tr>
+          rodapePorColuna={
+            /*
+              ITEM 11 — RODAPÉ POR COLUNA (29/11/2026)
+              Antes era um `<tr>` fixo: se o dono ocultasse ou arrastasse uma
+              coluna, o total escorregava e "% Var" caía sob "R$ M.A".
+              Agora cada valor é preso à SUA coluna por `key`.
+            */
+            {
+              loja: `TOTAL (${lojas.length} lojas)`,
+              faturamento: brl(tot.fat),
+              var_ma: <span style={{ color: varColor(totVarMA) }}>{varTxt(totVarMA)}</span>,
+              faturamento_ma: brl(tot.fatMA),
+              faturamento_aa: brl(tot.fatAA),
+              var_aa: <span style={{ color: varColor(totVarAA) }}>{varTxt(totVarAA)}</span>,
+              cupons: num(tot.cup),
+              cupons_var_ma: <span style={{ color: varColor(totVarCF) }}>{varTxt(totVarCF)}</span>,
+              cupons_ma: num(tot.cupMA),
+              ticket: brl(totTicket),
+              ticket_ma: brl(totTicketMA),
+              cmv: pctTxt(totCmv),
+              cmv_ma: pctTxt(k?.cmv_ma),
+            }
           }
           colunas={[
             {

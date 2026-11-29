@@ -420,7 +420,20 @@ routerAdd(
       '       ROUND(SUM(ITE.QTDNEG),2) QTD, ' +
       '       ROUND(SUM(ITE.VLRTOT),2) NF, ' +
       '       ROUND(SUM(ITE.VLRTOT) / DECODE(SUM(ITE.QTDNEG),0,1,SUM(ITE.QTDNEG)), 4) NF_UNIT, ' +
-      '       COUNT(DISTINCT CAB.NUNOTA) NOTAS ' +
+      '       COUNT(DISTINCT CAB.NUNOTA) NOTAS, ' +
+      /**
+       * DATA DA NOTA POR PRODUTO — pedido do dono (29/11/2026).
+       *
+       * O agrupamento é por PRODUTO no mês, então um produto pode ter várias
+       * notas. Mostro a PRIMEIRA e a ÚLTIMA ocorrência no período: é o que
+       * responde "quando isso foi lançado" sem inventar um valor único que
+       * não existe.
+       *
+       * `MIN/MAX(DTNEG)` entra no mesmo SELECT porque já estamos varrendo as
+       * notas do produto — não custa consulta adicional.
+       */
+      "       TO_CHAR(MIN(CAB.DTNEG),'DD/MM/YYYY') DT_INI, " +
+      "       TO_CHAR(MAX(CAB.DTNEG),'DD/MM/YYYY') DT_FIM " +
       'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
       'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
       'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
@@ -616,10 +629,13 @@ routerAdd(
         nf_unit: nfUnit,
         sem_custo: !temCusto,
         notas: n(row[7]) || 0,
+        // data da primeira e da última nota do produto no período
+        data_ini: row[8] ? String(row[8]) : '',
+        data_fim: row[9] ? String(row[9]) : '',
       })
     }
     // (colunas do SQL_DET: 0 codemp, 1 codprod, 2 descr, 3 grupo, 4 qtd,
-    //  5 NF, 6 NF_UNIT, 7 NOTAS — conferido antes de buildar)
+    //  5 NF, 6 NF_UNIT, 7 NOTAS, 8 DT_INI, 9 DT_FIM — conferido antes de buildar)
 
     let sQtd = 0
     let sValor = 0

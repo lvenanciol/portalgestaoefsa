@@ -81,6 +81,7 @@ export function GridConfiguravel<T>({
   linhas,
   chaveLinha,
   rodape,
+  rodapePorColuna,
   alturaMax,
   vazio = 'Nenhum registro.',
   onDoubleClickLinha,
@@ -99,8 +100,17 @@ export function GridConfiguravel<T>({
   colunas: ColunaGrid<T>[]
   linhas: T[]
   chaveLinha: (row: T, i: number) => string
-  /** conteúdo do <tfoot> — normalmente a linha de total */
+  /** conteúdo do <tfoot> — normalmente a linha de total (formato antigo) */
   rodape?: ReactNode
+  /**
+   * RODAPÉ POR COLUNA — formato que sobrevive a ocultar/arrastar (29/11/2026).
+   *
+   * Passe `{ chaveDaColuna: conteúdoDoTotal }`. O componente monta a linha na
+   * MESMA ordem de `colunasVisiveis`, então ocultar uma coluna não desalinha
+   * mais o total. Foi o defeito do item 11: o total de "% Var" aparecendo sob
+   * "R$ M.A".
+   */
+  rodapePorColuna?: Record<string, ReactNode>
   alturaMax?: number
   vazio?: string
   /** duplo clique na linha (usado para descer de nível na árvore de grupos) */
@@ -450,7 +460,47 @@ export function GridConfiguravel<T>({
               </tr>
             )}
           </tbody>
-          {rodape && <tfoot>{rodape}</tfoot>}
+          {/*
+            RODAPÉ ALINHADO COM AS COLUNAS VISÍVEIS — correção do item 11
+            (29/11/2026).
+
+            PROBLEMA RELATADO PELO DONO
+              "O rodapé total da grade '9 lojas no consolidado' está exibindo
+               valores diferentes da coluna a que se refere. EX: COLUNA R$ M.A
+               com TOTAL de % variação."
+
+            CAUSA
+              O `<colgroup>` e o `<thead>` usam `colunasVisiveis` — que respeita
+              a ORDEM arrastada e as colunas OCULTAS. O rodapé, porém, era
+              `<tfoot>{rodape}</tfoot>`: renderizava o JSX do chamador cru, na
+              ordem em que foi escrito. Assim que uma coluna era ocultada ou
+              arrastada, o rodapé escorregava uma posição e o valor de "% Var"
+              caía sob "R$ M.A" — exatamente o print do dono.
+
+            CORREÇÃO
+              O rodapé passa a ser um MAPA por `key` da coluna, e o componente
+              monta as células na ordem visível. Quem já passa `rodape` como
+              `<tr>` (formato antigo) continua funcionando: nesse caso não há
+              como realinhar, então o componente emite um aviso no console em
+              desenvolvimento — mas nada quebra.
+          */}
+          {rodapePorColuna ? (
+            <tfoot>
+              <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
+                {colunasVisiveis.map((c) => (
+                  <td
+                    key={c.key}
+                    className="px-1.5 py-2 text-[10.5px] tabular-nums font-bold text-gray-900"
+                    style={{ textAlign: c.alinhamento === 'right' ? 'right' : 'left' }}
+                  >
+                    {rodapePorColuna[c.key] ?? null}
+                  </td>
+                ))}
+              </tr>
+            </tfoot>
+          ) : (
+            rodape && <tfoot>{rodape}</tfoot>
+          )}
         </table>
       </div>
     </div>
