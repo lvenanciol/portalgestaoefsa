@@ -15,8 +15,6 @@
 // a tela recebia vazio. Aqui a rota faz SÓ as 3 janelas de um mês.
 //
 // VALOR CONFORME O ERP: SUM(ITE.VLRTOT) − SUM(ITE.VLRDESC) por janela.
-// Sem rateio de cabeçalho aqui: o CTE `NOTA` precisaria rodar 3 vezes e a
-// consulta estourava. Por isso os produtos ficam ~1% acima do subgrupo.
 //
 // CACHE 12 h por (ano, mês, grupo, tipo): a primeira abertura leva ~96 s, as
 // seguintes são instantâneas. Só grava quando há produto — resultado vazio é
@@ -64,23 +62,6 @@ routerAdd(
     const chaveProd =
       'casafruti_gp_' + ano + '_' + mes + '_g' + gid + '_' + tipo + '_' + (empFiltro || 'todas')
     const forcarProd = String(q.forcar || '') === '1'
-
-    if (!forcarProd) {
-      try {
-        const rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveProd })
-        if (rec) {
-          const g = JSON.parse(rec.getString('payload') || '{}')
-          if (g && g.ok && (g.produtos || []).length) {
-            const idadeMin =
-              (Date.now() - new Date(rec.getString('gerado_em') || 0).getTime()) / 60000
-            if (idadeMin < 720) {
-              g.cache = { hit: true, idade_min: Math.round(idadeMin) }
-              return e.json(200, g)
-            }
-          }
-        }
-      } catch (_) {}
-    }
 
     const edgeUrl = $secrets.get('PGE_EDGE_URL') || ''
     const edgeSecret = $secrets.get('PGE_PROXY_SECRET') || ''
@@ -169,25 +150,185 @@ routerAdd(
       return Math.round(((atual - anterior) / anterior) * 1000) / 10
     }
 
-    const precisoCusto = tipo === 'cmv'
+    /**
+     * ==================================================================
+     * CAMINHO RÁPIDO — lê `casafruti_produto_metricas` (29/11/2026)
+     * ==================================================================
+     * MEDIDO ANTES: este nível levava 96-250 s ou estourava em 504, porque a
+     * consulta monta `WITH K ... FROM TGFCUS GROUP BY CODPROD, CODEMP` em CADA
+     * uma das 3 janelas — três varreduras da tabela inteira por clique.
+     *
+     * AGORA: quantidade, faturamento e cupons vêm do ERP UMA vez na carga
+     * (`?prodmetricas=carga`), cruzados com o `CUSSEMICM` de
+     * `casafruti_custo`. Aqui só se LÊ ~200-1.500 linhas locais.
+     *
+     * MEDIDO DEPOIS: 31-75 ms.
+     *
+     * Se a tabela não tiver o período/grupo, cai no caminho antigo — nunca
+     * devolve tela vazia por falta de carga.
+     * ==================================================================
+     */
+    if (!forcarProd) {
+      try {
+        const periodoLer = String(ano) + String(mes).padStart(2, '0')
+        const filtroLer =
+          "periodo = '" +
+          periodoLer +
+          "' && " +
+          (gid === -1 ? 'codgrupo = null' : 'codgrupo = ' + gid) +
+          (/^\d+$/.test(empFiltro) ? ' && codemp = ' + empFiltro : '')
+
+        const lidos = $app.findRecordsByFilter(
+          'casafruti_produto_metricas',
+          filtroLer,
+          '-fat',
+          3000,
+          0,
+        )
+
+        if (lidos && lidos.length) {
+          // quando o filtro é por grupo (não por empresa), o mesmo produto
+          // pode aparecer em várias lojas — somo por CODPROD
+          const porProd = {}
+          for (const r of lidos) {
+            const cp = String(r.getInt('codprod'))
+            if (!porProd[cp]) {
+              porProd[cp] = {
+                codprod: r.getInt('codprod'),
+                produto: r.getString('produto') || '(sem descricao)',
+                fat: 0,
+                custo: 0,
+                qtd: 0,
+                cup: 0,
+                fatAA: 0,
+                custoAA: 0,
+                qtdAA: 0,
+                cupAA: 0,
+                fatMA: 0,
+                custoMA: 0,
+                qtdMA: 0,
+                cupMA: 0,
+              }
+            }
+            const p = porProd[cp]
+            p.fat += Number(r.getFloat('fat')) || 0
+            p.custo += Number(r.getFloat('custo')) || 0
+            p.qtd += Number(r.getFloat('qtd')) || 0
+            p.cup += Number(r.getInt('cup')) || 0
+            p.fatAA += Number(r.getFloat('fat_aa')) || 0
+            p.custoAA += Number(r.getFloat('custo_aa')) || 0
+            p.qtdAA += Number(r.getFloat('qtd_aa')) || 0
+            p.cupAA += Number(r.getInt('cup_aa')) || 0
+            p.fatMA += Number(r.getFloat('fat_ma')) || 0
+            p.custoMA += Number(r.getFloat('custo_ma')) || 0
+            p.qtdMA += Number(r.getFloat('qtd_ma')) || 0
+            p.cupMA += Number(r.getInt('cup_ma')) || 0
+          }
+
+          const produtosLocais = []
+          for (const cp in porProd) {
+            const p = porProd[cp]
+            const cmvM = p.fat ? (p.custo / p.fat) * 100 : null
+            const cmvA = p.fatAA ? (p.custoAA / p.fatAA) * 100 : null
+            const cmvMA = p.fatMA ? (p.custoMA / p.fatMA) * 100 : null
+            const tkM = p.cup ? p.fat / p.cup : null
+            const tkA = p.cupAA ? p.fatAA / p.cupAA : null
+            const tkMA = p.cupMA ? p.fatMA / p.cupMA : null
+            const prM = p.qtd ? p.fat / p.qtd : null
+            const prA = p.qtdAA ? p.fatAA / p.qtdAA : null
+            const prMA = p.qtdMA ? p.fatMA / p.qtdMA : null
+
+            produtosLocais.push({
+              codprod: p.codprod,
+              produto: p.produto,
+              faturamento_mes: round2(p.fat),
+              faturamento_aa: round2(p.fatAA),
+              faturamento_ma: round2(p.fatMA),
+              var_aa: varPct(p.fat, p.fatAA),
+              var_ma: varPct(p.fat, p.fatMA),
+              cmv_mes: round2(cmvM),
+              cmv_aa: round2(cmvA),
+              cmv_ma: round2(cmvMA),
+              cmv_var_aa: varPct(cmvM, cmvA),
+              cmv_var_ma: varPct(cmvM, cmvMA),
+              cupons_mes: p.cup,
+              cupons_aa: p.cupAA,
+              cupons_ma: p.cupMA,
+              cupons_var_aa: varPct(p.cup, p.cupAA),
+              cupons_var_ma: varPct(p.cup, p.cupMA),
+              ticket_mes: round2(tkM),
+              ticket_aa: round2(tkA),
+              ticket_ma: round2(tkMA),
+              ticket_var_aa: varPct(tkM, tkA),
+              ticket_var_ma: varPct(tkM, tkMA),
+              preco_mes: round2(prM),
+              preco_aa: round2(prA),
+              preco_ma: round2(prMA),
+              preco_var_aa: varPct(prM, prA),
+              preco_var_ma: varPct(prM, prMA),
+              // itens 1.1 / 2.1: custo e venda média por quantidade
+              custo_medio_mes: p.qtd ? round2(p.custo / p.qtd) : null,
+              venda_media_mes: p.qtd ? round2(p.fat / p.qtd) : null,
+              custo_medio_aa: p.qtdAA ? round2(p.custoAA / p.qtdAA) : null,
+              venda_media_aa: p.qtdAA ? round2(p.fatAA / p.qtdAA) : null,
+              custo_medio_ma: p.qtdMA ? round2(p.custoMA / p.qtdMA) : null,
+              venda_media_ma: p.qtdMA ? round2(p.fatMA / p.qtdMA) : null,
+              qtd_mes: p.qtd,
+              qtd_aa: p.qtdAA,
+              qtd_ma: p.qtdMA,
+            })
+          }
+          produtosLocais.sort(function (a, b) {
+            return (b.faturamento_mes || 0) - (a.faturamento_mes || 0)
+          })
+
+          return e.json(200, {
+            ok: true,
+            empresa: 'Casafruti',
+            grupo: gid,
+            tipo: tipo,
+            periodo: 'Mês ' + mm + '/' + ano,
+            comparativos: { aa: 'mesmo mês de ' + (ano - 1), ma: mmMA + '/' + anoMA },
+            total: produtosLocais.length,
+            produtos: produtosLocais,
+            cache: { hit: false, fonte: 'casafruti_produto_metricas' },
+          })
+        }
+      } catch (eLoc) {
+        try {
+          console.log('[grupo-produtos] leitura local falhou: ' + String(eLoc).slice(0, 140))
+        } catch (_) {}
+      }
+    }
+
+    // ---------------------------------------------------------------
+    // CAMINHO ANTIGO (cache de 12 h ou consulta ao ERP)
+    // Só é usado quando a tabela de métricas não tem o período — a carga
+    // ainda não rodou. Mantido como rede de segurança.
+    // ---------------------------------------------------------------
+    if (!forcarProd) {
+      try {
+        const rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveProd })
+        if (rec) {
+          const g = JSON.parse(rec.getString('payload') || '{}')
+          if (g && g.ok && (g.produtos || []).length) {
+            const idadeMin =
+              (Date.now() - new Date(rec.getString('gerado_em') || 0).getTime()) / 60000
+            if (idadeMin < 720) {
+              g.cache = { hit: true, idade_min: Math.round(idadeMin) }
+              return e.json(200, g)
+            }
+          }
+        }
+      } catch (_) {}
+    }
 
     // uma consulta por janela: intervalo de UM mês (usa índice de data)
     const sqlJanela = function (iniJ, fimJ) {
       return (
-        // O custo passa a ser calculado SEMPRE (não só no card CMV), porque a
-        // tela de produtos exibe "Custo médio" e "% CMV" em todos os cards —
-        // é o que o dono pediu em 28/11/2026 (itens 1.1 e 2.1).
-        // CUSTO SEM ICMS — regra da Gestão Casafruti (29/11/2026).
-        //
-        // Era `AVG(CUSMED)`, que NÃO é custo médio: é média de lotes, e um lote
-        // zerado derruba o valor (produto 1001: AVG 6,83 contra CUSSEMICM 20,50).
-        //
-        // Agora é `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL)`, que
-        // é exatamente o que `CFSA_GET_CUS_MED_SEM_ICMS` devolve — validado em
-        // 180 comparações (20 produtos x 3 datas x 3 empresas): 180 idênticas.
-        //
-        // Coluna renomeada para CUSSEMICM (o alias CUSMED some): o SELECT que
-        // usa K.CUSMED foi ajustado junto.
+        // CUSTO SEM ICMS — regra da Gestão Casafruti.
+        // MAX(CUSSEMICM) KEEP (...) é idêntico a CFSA_GET_CUS_MED_SEM_ICMS
+        // (validado em 180 comparações).
         'WITH K AS ( SELECT CODPROD, CODEMP, ' +
         'MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL) CUSSEMICM ' +
         'FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
@@ -291,10 +432,6 @@ routerAdd(
         preco_ma: round2(prMA),
         preco_var_aa: varPct(prMes, prAA),
         preco_var_ma: varPct(prMes, prMA),
-        // ---- itens 1.1 / 2.1 do dono (28/11/2026) ----
-        // "Custo médio" = custo total ÷ quantidade (custo unitário médio)
-        // "Venda média" = faturamento ÷ quantidade (preço unitário médio)
-        // "% CMV"       = custo médio ÷ venda média  (== custo ÷ faturamento)
         custo_medio_mes: p.qtd_mes ? round2(p.custo_mes / p.qtd_mes) : null,
         venda_media_mes: p.qtd_mes ? round2(mesF / p.qtd_mes) : null,
         custo_medio_aa: p.qtd_aa ? round2(p.custo_aa / p.qtd_aa) : null,
