@@ -676,7 +676,8 @@ routerAdd(
 
       /**
        * ESCOPO: naturezas cujo PAI de nível 2 é 3.00.00 (INVESTIMENTOS).
-       * `TGFNAT` guarda a hierarquia em CODNAT + CODGRUPAI; pego o grupo
+       * `TGFNAT` guarda a hierarquia em CODNAT (filho) + CODNATPAI (pai);
+       * pego o grupo
        * 3000000 e desço para os filhos dele.
        */
       /**

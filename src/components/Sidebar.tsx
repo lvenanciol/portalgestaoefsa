@@ -622,11 +622,25 @@ export function SidebarContent({ onItemClick }: { onItemClick?: () => void }) {
                     : 'text-gray-700 hover:bg-gray-100',
                 )}
               >
+                {/*
+                  ITEM 7c (30/11/2026): "ao listar as empresas do grupo no
+                  dropdown da sidebar, as opções devem listar o EMBLEMA das
+                  empresas ao invés do nome".
+
+                  O emblema é a inicial da empresa num quadrado na cor dela —
+                  mesma linguagem visual do logo da sidebar. O nome fica no
+                  `title`, para não perder a identificação no hover.
+                */}
                 <span
-                  className="h-2.5 w-2.5 rounded-full shrink-0"
+                  className="h-6 w-6 rounded-md shrink-0 inline-flex items-center justify-center text-[10px] font-bold text-white"
                   style={{ backgroundColor: e.cor }}
-                />
-                {e.nome}
+                  title={e.nome}
+                >
+                  {(e.nome || '?').trim().charAt(0).toUpperCase()}
+                </span>
+                <span className="truncate" title={e.nome}>
+                  {e.nome}
+                </span>
               </button>
             ))}
           </div>
