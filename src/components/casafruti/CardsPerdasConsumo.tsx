@@ -42,6 +42,10 @@ interface BlocoPC {
   total_notas: number
   total_valor_aa: number
   variacao_aa: number | null
+  /** mês anterior — itens 8.1 / 9.1 (o card mostrava NFs no lugar do R$) */
+  total_valor_ma?: number | null
+  variacao_ma?: number | null
+  total_qtd_ma?: number | null
 }
 
 interface ItemPC {
