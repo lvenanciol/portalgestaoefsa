@@ -679,11 +679,24 @@ routerAdd(
        * `TGFNAT` guarda a hierarquia em CODNAT + CODGRUPAI; pego o grupo
        * 3000000 e desço para os filhos dele.
        */
+      /**
+       * A coluna de hierarquia do TGFNAT é **CODNATPAI**, não CODGRUPAI
+       * (conferido em ALL_TAB_COLUMNS: CODNATPAI existe, CODGRUPAI não —
+       * essa era a causa do ORA-00904).
+       *
+       * 3.00.00 tem código 3000000. Os filhos (3.01.00 = 3010000,
+       * 3.02.00 = 3020000, ...) apontam para ele por CODNATPAI, e as
+       * naturezas analíticas apontam para os filhos. Três níveis de descida.
+       */
       const filtroEscopoI =
         ' AND F.CODNAT IN ( ' +
         '   SELECT N.CODNAT FROM TGFNAT N WHERE N.CODNAT = 3000000 ' +
-        '   OR N.CODGRUPAI = 3000000 ' +
-        '   OR N.CODGRUPAI IN (SELECT N2.CODNAT FROM TGFNAT N2 WHERE N2.CODGRUPAI = 3000000) ' +
+        '   OR N.CODNATPAI = 3000000 ' +
+        '   OR N.CODNATPAI IN (SELECT N2.CODNAT FROM TGFNAT N2 WHERE N2.CODNATPAI = 3000000) ' +
+        '   OR N.CODNATPAI IN ( ' +
+        '     SELECT N3.CODNAT FROM TGFNAT N3 ' +
+        '     WHERE N3.CODNATPAI IN (SELECT N4.CODNAT FROM TGFNAT N4 WHERE N4.CODNATPAI = 3000000) ' +
+        '   ) ' +
         ' ) '
 
       const filtroEmpI = /^\d+$/.test(empI) ? ' AND F.CODEMP = ' + empI + ' ' : ' '
@@ -740,7 +753,8 @@ routerAdd(
           '  COUNT(DISTINCT F.NUNOTA) N ' +
           'FROM TGFFIN F ' +
           'JOIN TGFNAT N ON N.CODNAT = F.CODNAT ' +
-          'JOIN TGFNAT PAI ON PAI.CODNAT = N.CODGRUPAI ' +
+          // hierarquia real: CODNATPAI (CODGRUPAI não existe em TGFNAT)
+          'JOIN TGFNAT PAI ON PAI.CODNAT = N.CODNATPAI ' +
           'WHERE F.DTVENC >= ' +
           todI(iniI) +
           ' AND F.DTVENC < ' +
