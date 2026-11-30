@@ -2495,12 +2495,66 @@ routerAdd(
      */
     if (String(q.backfill || '') === 'grupai') {
       const mapaPai = {}
+      /**
+       * A hierarquia vem do ERP pelo proxy — `rodarD` não existe neste escopo
+       * (foi por isso que `mapaLido` voltou 0 na primeira tentativa).
+       */
       try {
-        const rG = rodarD('SELECT CODGRUPOPROD, CODGRUPAI FROM TGFGRU WHERE CODGRUPAI > 0')
-        for (const row of (rG && rG.rows) || []) {
-          const filho = Number(row[0])
-          const paiG = Number(row[1])
-          if (filho && paiG > 0) mapaPai[String(filho)] = paiG
+        const edgeB = $secrets.get('PGE_EDGE_URL') || ''
+        const secB = $secrets.get('PGE_PROXY_SECRET') || ''
+        let credB = null
+        try {
+          const cfgB = $app.findFirstRecordByFilter(
+            'integracoes_config',
+            "integracao = 'sankhya_casafruti'",
+          )
+          if (cfgB) {
+            let cc = {}
+            try {
+              const sB = cfgB.getString('config')
+              if (sB) cc = JSON.parse(sB)
+            } catch (_) {}
+            const limpoB = function (v) {
+              const s = String(v || '').trim()
+              return s && s.indexOf('•') === -1 ? s : ''
+            }
+            credB = {
+              base_url: limpoB(cc.base_url) || 'https://api.sankhya.com.br',
+              x_token: limpoB(cc.x_token) || limpoB(cc.token),
+              user: String(cc.user || '').trim(),
+              password: limpoB(cc.password),
+            }
+          }
+        } catch (_) {}
+        if (edgeB && secB && credB && credB.x_token) {
+          const resB = $http.send({
+            url: edgeB,
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': secB },
+            body: JSON.stringify({
+              op: 'dbExplorer',
+              empresa: 'casafruti',
+              credenciais: credB,
+              payload: {
+                requestBody: {
+                  serviceName: 'DbExplorerSP.executeQuery',
+                  requestBody: {
+                    sql: 'SELECT CODGRUPOPROD, CODGRUPAI FROM TGFGRU WHERE CODGRUPAI > 0',
+                  },
+                },
+              },
+            }),
+            timeout: 120,
+          })
+          if (resB.statusCode === 200) {
+            const dd = resB.json || {}
+            const rb = (dd.data && dd.data.responseBody) || {}
+            for (const row of rb.rows || []) {
+              const filho = Number(row[0])
+              const paiG = Number(row[1])
+              if (filho && paiG > 0) mapaPai[String(filho)] = paiG
+            }
+          }
         }
       } catch (_) {}
 
