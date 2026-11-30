@@ -102,11 +102,22 @@ function SeletorEmpresas({ menu, onSalvar }: { menu: any; onSalvar: () => void }
     const r = btnRef.current?.getBoundingClientRect()
     if (r) {
       const altura = 280
-      const cabe = r.bottom + altura < window.innerHeight
-      setPos({
-        top: cabe ? r.bottom + 4 : Math.max(8, r.top - altura - 4),
-        left: Math.min(Math.max(8, r.left - 170), Math.max(8, window.innerWidth - 252)),
-      })
+      /**
+       * CLAMP NA VIEWPORT — 30/11/2026
+       *
+       * MEDIDO: a árvore de menus é longa e o botão ficava a 13.620px do
+       * topo da viewport. `getBoundingClientRect()` devolve essa distância,
+       * e como o painel é `position: fixed`, `top: 13620` o jogava FORA da
+       * tela — parecia "cortado", mas estava invisível.
+       *
+       * Agora a posição é sempre presa dentro da janela visível:
+       *   · vertical: nunca abaixo de `innerHeight - altura - 8`
+       *   · horizontal: nunca à esquerda de 8 nem à direita do limite
+       */
+      const maxTop = Math.max(8, window.innerHeight - altura - 8)
+      const top = Math.min(Math.max(8, r.bottom + 4), maxTop)
+      const left = Math.min(Math.max(8, r.left - 170), Math.max(8, window.innerWidth - 252))
+      setPos({ top, left })
     }
     setAberto((v) => !v)
   }
@@ -135,6 +146,22 @@ function SeletorEmpresas({ menu, onSalvar }: { menu: any; onSalvar: () => void }
         setEmpresas([])
       }
     })()
+  }, [aberto])
+
+  /**
+   * Fecha ao rolar / redimensionar. Com `position: fixed`, o painel ficaria
+   * "solto" na tela enquanto a lista rola por baixo — parecendo colado no
+   * lugar errado.
+   */
+  useEffect(() => {
+    if (!aberto) return
+    const fechar = () => setAberto(false)
+    window.addEventListener('scroll', fechar, true)
+    window.addEventListener('resize', fechar)
+    return () => {
+      window.removeEventListener('scroll', fechar, true)
+      window.removeEventListener('resize', fechar)
+    }
   }, [aberto])
 
   const alternar = async (id: string) => {
