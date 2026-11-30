@@ -582,6 +582,272 @@ routerAdd(
       })
     }
 
+    // ======================================================================
+    // CARD INVESTIMENTOS — item 13 (30/11/2026)
+    //
+    // "Criar card Investimentos a partir da estrutura e código do card
+    //  despesas considerando somente documentos que tenham o grupo de
+    //  natureza pai 3.00.00.00 e seus subgrupos."
+    //
+    // A estrutura é a MESMA do Despesas: níveis loja → grupo de natureza →
+    // natureza → documentos. Muda apenas o ESCOPO:
+    //   · natural de nível 2 = 3.00.00 (INVESTIMENTOS)
+    //   · inclui TODOS os subgrupos (3.01 estoque, 3.02 permanentes, ...)
+    //
+    // Repare: no card Despesas o 3.01 (INVESTIMENTO EM ESTOQUE) é EXCLUÍDO
+    // (`NAO_DESPESA`) porque é compra de ativo, não despesa. Aqui ele é o
+    // centro do card — é exatamente o que o dono quer ver separado.
+    // ======================================================================
+    if (String(q.investimentos || '')) {
+      const modoInv = String(q.investimentos).trim()
+      const anoI = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
+      const mesI = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
+      const empI = String(q.empresa || '').trim()
+      const natI = String(q.nat || '').trim()
+      const grupoI = String(q.grupo || '').trim()
+
+      const edgeI = $secrets.get('PGE_EDGE_URL') || ''
+      const secI = $secrets.get('PGE_PROXY_SECRET') || ''
+      if (!edgeI || !secI) return e.json(502, { ok: false, erro: 'Proxy não configurado.' })
+
+      let credI = null
+      try {
+        const cfgI = $app.findFirstRecordByFilter(
+          'integracoes_config',
+          "integracao = 'sankhya_casafruti'",
+        )
+        if (cfgI) {
+          let ccI = {}
+          try {
+            const sI = cfgI.getString('config')
+            if (sI) ccI = JSON.parse(sI)
+          } catch (_) {}
+          const limpoI = function (v) {
+            const s = String(v || '').trim()
+            return s && s.indexOf('•') === -1 ? s : ''
+          }
+          credI = {
+            base_url: limpoI(ccI.base_url) || 'https://api.sankhya.com.br',
+            x_token: limpoI(ccI.x_token) || limpoI(ccI.token),
+            user: String(ccI.user || '').trim(),
+            password: limpoI(ccI.password),
+          }
+        }
+      } catch (_) {}
+      if (!credI || !credI.x_token) return e.json(400, { ok: false, erro: 'X-Token ausente.' })
+
+      const rodarI = function (sql) {
+        try {
+          const res = $http.send({
+            url: edgeI,
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': secI },
+            body: JSON.stringify({
+              op: 'dbExplorer',
+              empresa: 'casafruti',
+              credenciais: credI,
+              payload: {
+                requestBody: {
+                  serviceName: 'DbExplorerSP.executeQuery',
+                  requestBody: { sql: sql },
+                },
+              },
+            }),
+            timeout: 170,
+          })
+          if (res.statusCode !== 200) return { erro: 'HTTP ' + res.statusCode }
+          const dd = res.json || {}
+          const rb = (dd.data && dd.data.responseBody) || {}
+          if (rb.rows === undefined) return { erro: 'sem rows' }
+          return { rows: rb.rows || [] }
+        } catch (errI) {
+          return { erro: String(errI).slice(0, 120) }
+        }
+      }
+
+      const todI = function (s) {
+        return "TO_DATE('" + s + "','DD/MM/YYYY')"
+      }
+      const mI = String(mesI).padStart(2, '0')
+      const pI = mesI === 12 ? '01' : String(mesI + 1).padStart(2, '0')
+      const afI = mesI === 12 ? anoI + 1 : anoI
+      const iniI = '01/' + mI + '/' + anoI
+      const fimI = '01/' + pI + '/' + afI
+
+      /**
+       * ESCOPO: naturezas cujo PAI de nível 2 é 3.00.00 (INVESTIMENTOS).
+       * `TGFNAT` guarda a hierarquia em CODNAT + CODGRUPAI; pego o grupo
+       * 3000000 e desço para os filhos dele.
+       */
+      const filtroEscopoI =
+        ' AND F.CODNAT IN ( ' +
+        '   SELECT N.CODNAT FROM TGFNAT N WHERE N.CODNAT = 3000000 ' +
+        '   OR N.CODGRUPAI = 3000000 ' +
+        '   OR N.CODGRUPAI IN (SELECT N2.CODNAT FROM TGFNAT N2 WHERE N2.CODGRUPAI = 3000000) ' +
+        ' ) '
+
+      const filtroEmpI = /^\d+$/.test(empI) ? ' AND F.CODEMP = ' + empI + ' ' : ' '
+      const filtroNatI = /^\d+$/.test(natI) ? ' AND F.CODNAT = ' + natI + ' ' : ' '
+      const filtroGrupoI = /^\d+$/.test(grupoI) ? ' AND PAI.CODNAT = ' + grupoI + ' ' : ' '
+
+      // ---- nível 1: por empresa ----
+      const sqlN1 =
+        'SELECT F.CODEMP, ROUND(SUM(F.VLRDESDOB),2) V, COUNT(DISTINCT F.NUNOTA) N ' +
+        'FROM TGFFIN F ' +
+        'WHERE F.DTVENC >= ' +
+        todI(iniI) +
+        ' AND F.DTVENC < ' +
+        todI(fimI) +
+        ' AND F.RECDESP = -1 ' +
+        " AND (F.PROVISAO IS NULL OR F.PROVISAO != 'S') " +
+        ' AND F.VLRDESDOB > 0 ' +
+        filtroEscopoI +
+        filtroEmpI +
+        'GROUP BY F.CODEMP ORDER BY F.CODEMP'
+      const rN1 = rodarI(sqlN1)
+      if (rN1.erro) return e.json(502, { ok: false, erro: 'n1: ' + rN1.erro })
+
+      // nomes das lojas
+      const nomeEmpI = {}
+      try {
+        const rEmpI = rodarI('SELECT CODEMP, RAZAOABREV FROM SANKHYA.TSIEMP ORDER BY CODEMP')
+        for (const row of (rEmpI && rEmpI.rows) || []) {
+          if (row[0] && row[1]) nomeEmpI[String(Number(row[0]))] = String(row[1]).trim()
+        }
+      } catch (_) {}
+
+      const n1I = []
+      let totI = 0
+      for (const row of rN1.rows || []) {
+        const ce = Number(row[0])
+        const v = Number(row[1]) || 0
+        totI += v
+        n1I.push({
+          codemp: ce,
+          loja: nomeEmpI[String(ce)] || 'Empresa ' + ce,
+          mes: Math.round(v * 100) / 100,
+          notas: Number(row[2]) || 0,
+        })
+      }
+
+      // ---- nível 2: grupo de natureza (3.01, 3.02, ...) ----
+      let n2I = []
+      let n3I = []
+      let n4I = []
+      if (modoInv === 'n2' || modoInv === 'n3' || modoInv === 'n4') {
+        const sqlN2 =
+          'SELECT PAI.CODNAT, PAI.DESCRNAT, ROUND(SUM(F.VLRDESDOB),2) V, ' +
+          '  COUNT(DISTINCT F.NUNOTA) N ' +
+          'FROM TGFFIN F ' +
+          'JOIN TGFNAT N ON N.CODNAT = F.CODNAT ' +
+          'JOIN TGFNAT PAI ON PAI.CODNAT = N.CODGRUPAI ' +
+          'WHERE F.DTVENC >= ' +
+          todI(iniI) +
+          ' AND F.DTVENC < ' +
+          todI(fimI) +
+          ' AND F.RECDESP = -1 ' +
+          " AND (F.PROVISAO IS NULL OR F.PROVISAO != 'S') " +
+          ' AND F.VLRDESDOB > 0 ' +
+          filtroEscopoI +
+          filtroEmpI +
+          'GROUP BY PAI.CODNAT, PAI.DESCRNAT ORDER BY V DESC'
+        const rN2 = rodarI(sqlN2)
+        if (!rN2.erro) {
+          for (const row of rN2.rows || []) {
+            n2I.push({
+              codnat: Number(row[0]),
+              nome: String(row[1] || ''),
+              mes: Math.round((Number(row[2]) || 0) * 100) / 100,
+              notas: Number(row[3]) || 0,
+              perc: totI ? Math.round(((Number(row[2]) || 0) / totI) * 10000) / 100 : null,
+            })
+          }
+        }
+      }
+
+      // ---- nível 3: natureza filha ----
+      if (modoInv === 'n3' || modoInv === 'n4') {
+        const sqlN3 =
+          'SELECT N.CODNAT, N.DESCRNAT, ROUND(SUM(F.VLRDESDOB),2) V, ' +
+          '  COUNT(DISTINCT F.NUNOTA) N ' +
+          'FROM TGFFIN F ' +
+          'JOIN TGFNAT N ON N.CODNAT = F.CODNAT ' +
+          'WHERE F.DTVENC >= ' +
+          todI(iniI) +
+          ' AND F.DTVENC < ' +
+          todI(fimI) +
+          ' AND F.RECDESP = -1 ' +
+          " AND (F.PROVISAO IS NULL OR F.PROVISAO != 'S') " +
+          ' AND F.VLRDESDOB > 0 ' +
+          filtroEscopoI +
+          filtroEmpI +
+          filtroGrupoI +
+          'GROUP BY N.CODNAT, N.DESCRNAT ORDER BY V DESC'
+        const rN3 = rodarI(sqlN3)
+        if (!rN3.erro) {
+          for (const row of rN3.rows || []) {
+            n3I.push({
+              codnat: Number(row[0]),
+              nome: String(row[1] || ''),
+              mes: Math.round((Number(row[2]) || 0) * 100) / 100,
+              notas: Number(row[3]) || 0,
+            })
+          }
+        }
+      }
+
+      // ---- nível 4: documentos ----
+      if (modoInv === 'n4' && /^\d+$/.test(natI)) {
+        const sqlN4 =
+          "SELECT TO_CHAR(F.DTVENC,'DD/MM/YYYY') D, F.CODPARC, P.NOMEPARC, " +
+          '  F.NUMNOTA, ROUND(F.VLRDESDOB,2) V, ' +
+          "  NVL(NAT.DESCRNAT,'(sem natureza)') NATD " +
+          'FROM TGFFIN F ' +
+          'LEFT JOIN TGFPAR P ON P.CODPARC = F.CODPARC ' +
+          'LEFT JOIN TGFNAT NAT ON NAT.CODNAT = F.CODNAT ' +
+          'WHERE F.DTVENC >= ' +
+          todI(iniI) +
+          ' AND F.DTVENC < ' +
+          todI(fimI) +
+          ' AND F.RECDESP = -1 ' +
+          " AND (F.PROVISAO IS NULL OR F.PROVISAO != 'S') " +
+          ' AND F.VLRDESDOB > 0 ' +
+          ' AND F.CODNAT = ' +
+          Number(natI) +
+          (empI ? ' AND F.CODEMP = ' + empI + ' ' : ' ') +
+          'ORDER BY F.VLRDESDOB DESC'
+        const rN4 = rodarI(sqlN4)
+        if (!rN4.erro) {
+          for (const row of rN4.rows || []) {
+            n4I.push({
+              data: String(row[0] || ''),
+              codparc: Number(row[1]) || null,
+              parceiro: String(row[2] || ''),
+              numnota: row[3] === null ? null : Number(row[3]),
+              valor: Math.round((Number(row[4]) || 0) * 100) / 100,
+              natureza: String(row[5] || ''),
+            })
+          }
+        }
+      }
+
+      return e.json(200, {
+        ok: true,
+        modulo: modoInv,
+        periodo: 'Mês ' + mI + '/' + anoI,
+        escopo: 'Naturezas sob 3.00.00 (INVESTIMENTOS)',
+        card: {
+          mes: Math.round(totI * 100) / 100,
+          total_notas: n1I.reduce((a, x) => a + (x.notas || 0), 0),
+        },
+        orcamento_disponivel: false,
+        n1: n1I,
+        n2: n2I,
+        n3: n3I,
+        n4: n4I,
+      })
+    }
+
     if (String(q.despesas || '')) {
       const modo = String(q.despesas).trim()
       const anoD = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
