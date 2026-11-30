@@ -64,6 +64,139 @@ import { cn } from '@/lib/utils'
 // visível/entregue".
 //
 // O QUE A TELA FAZ
+/**
+ * SELETOR DE EMPRESAS POR TELA — item 7b (30/11/2026)
+ *
+ * "criar checkbox com os emblemas das empresas do grupo para marcar em quais
+ *  empresas a tela/seção deve ser exibida ao selecionar a 'empresa do grupo'
+ *  no dropdown da sidebar"
+ *
+ * COMO FUNCIONA
+ *   · lista as empresas da coleção `empresas` como emblemas (inicial + cor)
+ *   · o que estiver marcado vai para `menus.empresas` (JSON de ids)
+ *   · NADA marcado = aparece em todas
+ *
+ * PRECEDÊNCIA (regra do dono): a permissão do GRUPO vem antes. Este filtro só
+ * RESTRINGE o que o grupo já pode ver — nunca concede acesso.
+ */
+function SeletorEmpresas({ menu, onSalvar }: { menu: any; onSalvar: () => void }) {
+  const [aberto, setAberto] = useState(false)
+  const [empresas, setEmpresas] = useState<any[]>([])
+  const [salvando, setSalvando] = useState(false)
+
+  const marcadas: string[] = (() => {
+    try {
+      const raw = menu?.empresas
+      if (Array.isArray(raw)) return raw.map(String)
+      if (typeof raw === 'string' && raw.trim()) {
+        const p = JSON.parse(raw)
+        return Array.isArray(p) ? p.map(String) : []
+      }
+    } catch (_) {}
+    return []
+  })()
+
+  useEffect(() => {
+    if (!aberto) return
+    void (async () => {
+      try {
+        const r = await pb.collection('empresas').getFullList({ sort: 'nome' })
+        setEmpresas(r as any[])
+      } catch (_) {
+        setEmpresas([])
+      }
+    })()
+  }, [aberto])
+
+  const alternar = async (id: string) => {
+    setSalvando(true)
+    const nova = marcadas.indexOf(id) >= 0 ? marcadas.filter((x) => x !== id) : [...marcadas, id]
+    try {
+      await pb.send('/backend/v1/menus/editar', {
+        method: 'PATCH',
+        body: JSON.stringify({ id: menu.id, empresas: nova }),
+      })
+      onSalvar()
+    } catch (_) {
+      /* sem servidor: a marcação não persiste, mas a tela não quebra */
+    } finally {
+      setSalvando(false)
+    }
+  }
+
+  return (
+    <div className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => setAberto((v) => !v)}
+        className="flex items-center gap-1 h-6 px-1.5 rounded border text-[10px] font-semibold text-gray-600 hover:bg-gray-50"
+        style={{ borderColor: marcadas.length ? '#0f766e' : '#e5e7eb' }}
+        title="Empresas em que esta tela aparece (vazio = todas)"
+      >
+        <span className="flex -space-x-1">
+          {empresas
+            .filter((e) => marcadas.indexOf(String(e.id)) >= 0)
+            .slice(0, 3)
+            .map((e) => (
+              <span
+                key={e.id}
+                className="h-4 w-4 rounded-sm inline-flex items-center justify-center text-[8px] font-bold text-white ring-1 ring-white"
+                style={{ backgroundColor: e.cor || '#1B5E20' }}
+                title={e.nome}
+              >
+                {(e.nome || '?').charAt(0).toUpperCase()}
+              </span>
+            ))}
+        </span>
+        <span>{marcadas.length ? marcadas.length : 'Todas'}</span>
+      </button>
+
+      {aberto && (
+        <div className="absolute right-0 z-50 mt-1 w-[240px] bg-white rounded-lg border shadow-xl p-2">
+          <div className="text-[9.5px] font-semibold text-gray-400 uppercase mb-1.5">
+            Exibir nas empresas
+          </div>
+          <div className="max-h-[220px] overflow-y-auto space-y-0.5">
+            {empresas.map((e) => {
+              const on = marcadas.indexOf(String(e.id)) >= 0
+              return (
+                <button
+                  key={e.id}
+                  type="button"
+                  disabled={salvando}
+                  onClick={() => void alternar(String(e.id))}
+                  className="w-full flex items-center gap-2 px-1.5 py-1 rounded hover:bg-gray-50 text-left disabled:opacity-50"
+                >
+                  <span
+                    className="h-4 w-4 rounded-sm inline-flex items-center justify-center text-[8px] font-bold text-white shrink-0"
+                    style={{ backgroundColor: e.cor || '#1B5E20' }}
+                  >
+                    {(e.nome || '?').charAt(0).toUpperCase()}
+                  </span>
+                  <span className="text-[10.5px] truncate flex-1">{e.nome}</span>
+                  <span
+                    className="h-3 w-3 rounded-sm border shrink-0"
+                    style={{
+                      borderColor: on ? '#0f766e' : '#d1d5db',
+                      background: on ? '#0f766e' : 'transparent',
+                    }}
+                  />
+                </button>
+              )
+            })}
+            {!empresas.length && (
+              <div className="text-[10px] text-gray-400 px-1 py-2">Nenhuma empresa cadastrada.</div>
+            )}
+          </div>
+          <div className="mt-1.5 pt-1.5 border-t text-[9px] text-gray-400">
+            Sem marcação = aparece em todas
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 //   ITENS: criar, editar, excluir, reordenar (↑ ↓), mover entre seções, ativo
 //   SEÇÕES: criar (ao adicionar o 1º item), renomear (move todos os itens),
 //           excluir (só se vazia)
@@ -817,6 +950,16 @@ export default function MenusCrudPage() {
                           />
                           <span className="text-[10px] font-semibold text-gray-500">Início</span>
                         </label>
+                        {/*
+                          ITEM 7b (30/11/2026) — emblemas das empresas.
+                          Marca em quais empresas esta tela aparece quando o
+                          usuário seleciona uma empresa no dropdown da sidebar.
+
+                          Sem marcação = aparece em TODAS (padrão seguro: não
+                          esconder menu de ninguém sem intenção).
+                          A permissão do GRUPO continua valendo antes disto.
+                        */}
+                        <SeletorEmpresas menu={i} onSalvar={() => void carregar()} />
 
                         <Switch
                           checked={i.ativo}
