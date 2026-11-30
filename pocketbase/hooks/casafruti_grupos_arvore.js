@@ -2468,9 +2468,25 @@ routerAdd(
      * CORREÇÃO: lê sempre. O CMV precisa das duas tabelas: custo de uma,
      * faturamento da outra.
      */
-    {
+    /**
+     * Lê `casafruti_grupo_metricas` — faturamento, qtd e cupons.
+     *
+     * Roda SEMPRE, inclusive no CMV: o `% CMV` é custo ÷ faturamento, e o
+     * faturamento mora nesta tabela (o custo mora em `casafruti_cmv_grupo`).
+     * Antes este bloco era `if (!precisoCusto)` e o CMV saía sem base.
+     */
+    /** mapa codgrupo → { f:[mês,aa,ma] } usado pelo CMV para achar o faturamento */
+    let porCodM2 = {}
+    /** arredonda percentual de CMV em 2 casas; null quando não há base */
+    const cmvPct2 = function (v) {
+      return v === null || v === undefined || isNaN(v) ? null : Math.round(v * 100) / 100
+    }
+
+    if (true) {
       try {
         const periodoM2 = String(ano) + String(mes).padStart(2, '0')
+        // O nível desta tabela é o MESMO pedido (pai/filho) — não confundir
+        // com o tipo de card.
         let filtroM2 = "periodo = '" + periodoM2 + "' && nivel = '" + nivel + "'"
         if (/^\d+$/.test(empFiltro)) filtroM2 += ' && codemp = ' + empFiltro
         const lidosM = $app.findRecordsByFilter(
@@ -2480,8 +2496,12 @@ routerAdd(
           2000,
           0,
         )
+        /**
+         * `porCodM2` fica fora do `if` para o bloco do CMV (abaixo) poder
+         * cruzar custo × faturamento quando o card é de CMV.
+         */
+        const accM2 = {}
         if (lidosM && lidosM.length) {
-          const accM2 = {}
           for (const r of lidosM) {
             const cod = r.getInt('codgrupo')
             if (!accM2[cod]) {
@@ -2505,6 +2525,10 @@ routerAdd(
           }
           const listaM2 = Object.keys(accM2).map((k2) => accM2[k2])
           listaM2.sort((a2, b2) => (b2.f[0] || 0) - (a2.f[0] || 0))
+          // expõe por codgrupo para o bloco do CMV cruzar custo × faturamento
+          for (const x2 of listaM2) {
+            porCodM2[String(x2.codgrupo)] = x2
+          }
           const somaFat = listaM2.reduce((s, x) => s + x.f[0], 0)
           const gruposM2 = []
           for (const a2 of listaM2) {
@@ -2625,24 +2649,46 @@ routerAdd(
             acc[cod].q3 += Number(r.getFloat('qtd_ma')) || 0
           }
           const listaCmv = Object.keys(acc).map((k) => acc[k])
-          // devolve no MESMO formato das outras rotas, com os campos do CMV
+          /**
+           * CRUZA CUSTO (`cmv_grupo`) COM FATURAMENTO (`grupo_metricas`)
+           * =============================================================
+           * Este bloco devolvia `faturamento_mes: 0` e `cmv_mes: null` — o
+           * front recebia custo sem base e a tabela do card CMV saía vazia.
+           *
+           * Agora pega o mapa de faturamento/qtd/cupons já lido acima
+           * (`porCodM2`, por `codgrupo`) e calcula:
+           *   % CMV = custo ÷ faturamento
+           */
           const gruposCmv = []
           for (const a of listaCmv) {
             const cmvMes = a.q1 ? a.c1 / a.q1 : null // custo unitário médio
+            const m = porCodM2[String(a.codgrupo)] || null
+            const fatM = m ? m.f[0] : 0
+            const fatA = m ? m.f[1] : 0
+            const fatMa = m ? m.f[2] : 0
+            const pctMes = fatM ? (a.c1 / fatM) * 100 : null
+            const pctAA = fatA ? (a.c2 / fatA) * 100 : null
+            const pctMA = fatMa ? (a.c3 / fatMa) * 100 : null
             gruposCmv.push({
               codgrupo: a.codgrupo,
               grupo: a.grupo,
-              faturamento_mes: 0,
-              faturamento_aa: 0,
-              faturamento_ma: 0,
-              var_aa: null,
-              var_ma: null,
-              // cmv_mes aqui é o % (custo ÷ faturamento) e o front recalcula
-              cmv_mes: null,
-              cmv_aa: null,
-              cmv_ma: null,
-              cmv_var_aa: null,
-              cmv_var_ma: null,
+              faturamento_mes: round2(fatM),
+              faturamento_aa: round2(fatA),
+              faturamento_ma: round2(fatMa),
+              var_aa: fatA ? Math.round(((fatM - fatA) / fatA) * 1000) / 10 : null,
+              var_ma: fatMa ? Math.round(((fatM - fatMa) / fatMa) * 1000) / 10 : null,
+              // % CMV calculado aqui: custo ÷ faturamento do MESMO grupo
+              cmv_mes: cmvPct2(pctMes),
+              cmv_aa: cmvPct2(pctAA),
+              cmv_ma: cmvPct2(pctMA),
+              cmv_var_aa:
+                cmvPct2(pctAA) !== null && cmvPct2(pctMes) !== null
+                  ? Math.round((cmvPct2(pctMes) - cmvPct2(pctAA)) * 100) / 100
+                  : null,
+              cmv_var_ma:
+                cmvPct2(pctMA) !== null && cmvPct2(pctMes) !== null
+                  ? Math.round((cmvPct2(pctMes) - cmvPct2(pctMA)) * 100) / 100
+                  : null,
               custo_mes: round2(a.c1),
               custo_aa: round2(a.c2),
               custo_ma: round2(a.c3),
