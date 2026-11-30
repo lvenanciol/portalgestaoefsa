@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
+import { CardsArrastaveis, CelulaCard } from '@/components/common/CardsArrastaveis'
 import { cn } from '@/lib/utils'
 
 /**
@@ -686,7 +687,12 @@ export function DesempenhoCasafruti({
         </div>
       ) : (
         k && (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-2.5 items-stretch">
+          <CardsArrastaveis
+            chave="casafruti-cards-principais"
+            ids={['faturamento', 'cmv', 'cupons', 'ticket', 'preco']}
+            className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-2.5 items-stretch"
+          >
+            <CelulaCard id="faturamento">
             <Card
               titulo="Faturamento"
               valor={brlMil(k.faturamento)}
@@ -698,6 +704,7 @@ export function DesempenhoCasafruti({
               cor="#14532d"
               onClick={() => setDetalhe('faturamento')}
             />
+            </CelulaCard>
             <Card
               titulo="CMV"
               valor={pctTxt(k.cmv_parcial)}
@@ -713,6 +720,7 @@ export function DesempenhoCasafruti({
               cor="#b45309"
               onClick={() => setDetalhe('cmv')}
             />
+            </CelulaCard>
             <Card
               titulo="Cupons"
               valor={num(k.cupons)}
@@ -726,6 +734,7 @@ export function DesempenhoCasafruti({
               cor="#1d4ed8"
               onClick={() => setDetalhe('cupons')}
             />
+            </CelulaCard>
             <Card
               titulo="Ticket médio"
               valor={brl(k.ticket_medio)}
@@ -745,6 +754,7 @@ export function DesempenhoCasafruti({
               cor="#7c3aed"
               onClick={() => setDetalhe('ticket')}
             />
+            </CelulaCard>
             <Card
               titulo="Preço médio"
               valor={brl(k.preco_medio)}
@@ -764,14 +774,31 @@ export function DesempenhoCasafruti({
               cor="#0f766e"
               onClick={() => setDetalhe('preco')}
             />
-          </div>
+            </CelulaCard>
+          </CardsArrastaveis>
         )
       )}
 
       {cardsExtra && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2.5 items-stretch">
-          {cardsExtra}
-        </div>
+        <CardsArrastaveis
+          chave="casafruti-cards-extra"
+          ids={['despesas', 'investimentos', 'fluxo', 'perdas', 'consumo', 'inventario', 'estoques']}
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2.5 items-stretch"
+        >
+          {/*
+            Cada card vira uma célula com id próprio para o arrasto. Os ids
+            seguem a ordem do array `cardsExtra` (despesas, investimentos,
+            fluxo, perdas, consumo, inventário, estoques).
+          */}
+          {['despesas', 'investimentos', 'fluxo', 'perdas', 'consumo', 'inventario', 'estoques'].map(
+            (id, i) =>
+              cardsExtra[i] ? (
+                <CelulaCard key={id} id={id}>
+                  {cardsExtra[i]}
+                </CelulaCard>
+              ) : null,
+          )}
+        </CardsArrastaveis>
       )}
 
       <div className="flex flex-wrap items-center gap-2 text-[10.5px] text-gray-500">
