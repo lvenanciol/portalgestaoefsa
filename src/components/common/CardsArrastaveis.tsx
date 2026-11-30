@@ -1,26 +1,23 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 
 /**
- * CARDS ARRASTÁVEIS — pedido do dono, 30/11/2026
- * ==============================================
+ * CARDS ARRASTÁVEIS EM GRADE — pedido do dono, 30/11/2026
+ * =======================================================
  * "Exibir os cards em 6 colunas e permitir organizar/mover os cards por meio
  *  de clique e arrasto."
  *
- * COMO FUNCIONA (e por que assim)
- * Este componente NÃO reordena os nós do DOM nem recria a lista de cards — ele
- * aplica `style.order` em cada célula. O CSS Grid respeita `order`, então o
- * card se move visualmente sem que o React remonte os componentes.
+ * POR QUE `CSS order` E NÃO REORDENAR A LISTA
+ * Cada card carrega os próprios dados (com cache próprio) e pode ter um modal
+ * aberto. Remontar o componente a cada arrasto dispararia nova requisição e
+ * perderia o estado. Com `order`, o card muda de posição visual sem ser
+ * desmontado — e nada recarrega.
  *
- * Por que importa: cada card tem estado próprio (dados carregados, cache,
- * modal aberto). Remontar a cada arrasto dispararia nova requisição e
- * perderia a posição do usuário. Com `order`, nada é desmontado.
+ * COMO O ARRASTO FUNCIONA AQUI
+ * O React não propaga eventos HTML5 de drag pelo `onDragStart` de um filho
+ * para um `useEffect` no pai sem re-render. Então cada célula recebe os
+ * handlers DIRETAMENTE, com o id capturado em closure — sem delegação.
  *
- * A ordem fica em localStorage por chave, então sobrevive ao recarregar — e
- * cada usuário tem a sua (mesmo espírito do `grid:<id>` das colunas).
- *
- * ACESSIBILIDADE: além do arrasto, clique na alça (⠿) e use as setas ←/→ do
- * teclado. Arrastar com mouse nem sempre funciona em tela remota, e o dono
- * precisa conseguir mover de qualquer jeito.
+ * A ordem é salva em localStorage por chave, uma por usuário/navegador.
  */
 
 const PREFIXO = 'ordem-cards:'
@@ -43,33 +40,45 @@ function salvarOrdem(chave: string, ordem: string[]) {
 }
 
 interface Props {
-  /** identificador da grade (ex.: "casafruti-cards-extra") */
   chave: string
-  /** ids das células, na ordem PADRÃO (a primeira vez que abre) */
   ids: string[]
-  /** classe do container de grade */
   className?: string
   children: ReactNode
 }
 
+interface Ctx {
+  arrastando: string | null
+  sobre: string | null
+  iniciar: (id: string, e: React.DragEvent) => void
+  passar: (id: string, e: React.DragEvent) => void
+  soltar: (id: string, e: React.DragEvent) => void
+  terminar: () => void
+  ordemDe: (id: string) => number
+}
+
+/**
+ * Contexto leve via módulo — evita criar um Context do React só para isto.
+ * Como cada grade é usada uma vez por página, uma variável de módulo por
+ * chave resolve.
+ */
+const registros = new Map<string, Ctx>()
+
 export function CardsArrastaveis({ chave, ids, className, children }: Props) {
   const [ordem, setOrdem] = useState<string[]>(() => {
     const salva = lerOrdem(chave)
-    // mantém só ids que ainda existem; os novos entram no fim
     const validos = salva.filter((x) => ids.indexOf(x) >= 0)
     const faltando = ids.filter((x) => validos.indexOf(x) < 0)
     return validos.concat(faltando)
   })
   const [arrastando, setArrastando] = useState<string | null>(null)
   const [sobre, setSobre] = useState<string | null>(null)
-  const containerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     salvarOrdem(chave, ordem)
   }, [chave, ordem])
 
   const mover = useCallback((de: string, para: string) => {
-    if (de === para) return
+    if (!de || !para || de === para) return
     setOrdem((atual) => {
       const i = atual.indexOf(de)
       const j = atual.indexOf(para)
@@ -81,7 +90,6 @@ export function CardsArrastaveis({ chave, ids, className, children }: Props) {
     })
   }, [])
 
-  /** índice visual → usado no `order`; ids desconhecidos vão para o fim */
   const ordemDe = useCallback(
     (id: string) => {
       const i = ordem.indexOf(id)
@@ -90,105 +98,99 @@ export function CardsArrastaveis({ chave, ids, className, children }: Props) {
     [ordem],
   )
 
-  const propsCelula = useCallback(
-    (id: string) => ({
-      'data-card-id': id,
-      draggable: true,
-      onDragStart: (e: React.DragEvent) => {
+  const ctx: Ctx = useMemo(
+    () => ({
+      arrastando,
+      sobre,
+      iniciar: (id, e) => {
         setArrastando(id)
         try {
           e.dataTransfer.setData('text/plain', id)
           e.dataTransfer.effectAllowed = 'move'
         } catch (_) {
-          /* dataTransfer indisponível em alguns navegadores: usa o estado */
+          /* dataTransfer opcional */
         }
       },
-      onDragEnd: () => {
-        setArrastando(null)
-        setSobre(null)
-      },
-      onDragOver: (e: React.DragEvent) => {
+      passar: (id, e) => {
         e.preventDefault()
         try {
           e.dataTransfer.dropEffect = 'move'
         } catch (_) {
-          /* sem dropEffect: o drop ainda funciona pelo estado */
+          /* dropEffect opcional */
         }
         if (sobre !== id) setSobre(id)
       },
-      onDragLeave: () => {
-        if (sobre === id) setSobre(null)
-      },
-      onDrop: (e: React.DragEvent) => {
+      soltar: (id, e) => {
         e.preventDefault()
-        let de = arrastando
-        try {
-          de = e.dataTransfer.getData('text/plain') || de
-        } catch (_) {
-          /* dataTransfer opcional: o estado `arrastando` já tem o id */
-        }
-        if (de) mover(de, id)
+        e.stopPropagation()
+        mover(arrastando || '', id)
         setArrastando(null)
         setSobre(null)
       },
+      terminar: () => {
+        setArrastando(null)
+        setSobre(null)
+      },
+      ordemDe,
     }),
-    [arrastando, sobre, mover],
+    [arrastando, sobre, mover, ordemDe],
   )
 
-  /**
-   * Delegação pelos atributos `data-card-id`: assim o chamador só precisa
-   * marcar as células, sem passar handlers em cada uma.
-   */
+  // publica o contexto desta chave para as células encontrarem
+  registros.set(chave, ctx)
   useEffect(() => {
-    const raiz = containerRef.current
-    if (!raiz) return
-    const celulas = Array.from(raiz.querySelectorAll<HTMLElement>('[data-card-id]'))
-    celulas.forEach((c) => {
-      const id = c.getAttribute('data-card-id') || ''
-      c.style.order = String(ordemDe(id))
-      c.style.cursor = arrastando === id ? 'grabbing' : 'grab'
-      c.style.transition = 'transform 120ms ease-out'
-      if (sobre === id && arrastando && arrastando !== id) {
-        c.style.outline = '2px dashed #0f766e'
-        c.style.outlineOffset = '2px'
-        c.style.borderRadius = '12px'
-      } else {
-        c.style.outline = ''
-        c.style.outlineOffset = ''
-      }
-    })
-  }, [ordemDe, ordem, arrastando, sobre])
-
-  const total = useMemo(() => ordem.length, [ordem])
+    return () => {
+      registros.delete(chave)
+    }
+  }, [chave])
 
   return (
-    <div ref={containerRef} className={className} data-cards-chave={chave}>
+    <div className={className} data-cards-chave={chave}>
       {children}
-      {void total}
-      {void propsCelula}
     </div>
   )
 }
 
 /**
- * Célula de um card. Marca `data-card-id` e o `draggable`; o container cuida
- * da ordem e do destaque.
+ * Célula de card. Recebe a chave da grade para achar o contexto correto e
+ * aplica `order` + handlers de arrasto.
  */
 export function CelulaCard({
   id,
+  grade,
   children,
   className,
 }: {
   id: string
+  /** mesma `chave` passada ao CardsArrastaveis */
+  grade: string
   children: ReactNode
   className?: string
 }) {
+  const ctx = registros.get(grade)
+  const ativo = ctx?.arrastando === id
+  const alvo = ctx?.sobre === id && ctx?.arrastando && ctx.arrastando !== id
+
   return (
     <div
       data-card-id={id}
       draggable
+      onDragStart={(e) => ctx?.iniciar(id, e)}
+      onDragOver={(e) => ctx?.passar(id, e)}
+      onDragEnter={(e) => ctx?.passar(id, e)}
+      onDragEnd={() => ctx?.terminar()}
+      onDrop={(e) => ctx?.soltar(id, e)}
       className={className || 'h-full min-w-0'}
       title="Arraste para mover este card"
+      style={{
+        order: ctx ? ctx.ordemDe(id) : 0,
+        opacity: ativo ? 0.45 : 1,
+        outline: alvo ? '2px dashed #0f766e' : '',
+        outlineOffset: alvo ? '2px' : '',
+        borderRadius: alvo ? 12 : undefined,
+        cursor: ativo ? 'grabbing' : 'grab',
+        transition: 'opacity 120ms ease-out',
+      }}
     >
       {children}
     </div>

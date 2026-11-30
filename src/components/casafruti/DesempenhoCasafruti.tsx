@@ -692,7 +692,7 @@ export function DesempenhoCasafruti({
             ids={['faturamento', 'cmv', 'cupons', 'ticket', 'preco']}
             className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-2.5 items-stretch"
           >
-            <CelulaCard id="faturamento">
+            <CelulaCard id="faturamento" grade="casafruti-cards-principais">
               <Card
                 titulo="Faturamento"
                 valor={brlMil(k.faturamento)}
@@ -705,7 +705,7 @@ export function DesempenhoCasafruti({
                 onClick={() => setDetalhe('faturamento')}
               />
             </CelulaCard>
-            <CelulaCard id="cmv">
+            <CelulaCard id="cmv" grade="casafruti-cards-principais">
               <Card
                 titulo="CMV"
                 valor={pctTxt(k.cmv_parcial)}
@@ -722,7 +722,7 @@ export function DesempenhoCasafruti({
                 onClick={() => setDetalhe('cmv')}
               />
             </CelulaCard>
-            <CelulaCard id="cupons">
+            <CelulaCard id="cupons" grade="casafruti-cards-principais">
               <Card
                 titulo="Cupons"
                 valor={num(k.cupons)}
@@ -737,7 +737,7 @@ export function DesempenhoCasafruti({
                 onClick={() => setDetalhe('cupons')}
               />
             </CelulaCard>
-            <CelulaCard id="ticket">
+            <CelulaCard id="ticket" grade="casafruti-cards-principais">
               <Card
                 titulo="Ticket médio"
                 valor={brl(k.ticket_medio)}
@@ -758,7 +758,7 @@ export function DesempenhoCasafruti({
                 onClick={() => setDetalhe('ticket')}
               />
             </CelulaCard>
-            <CelulaCard id="preco">
+            <CelulaCard id="preco" grade="casafruti-cards-principais">
               <Card
                 titulo="Preço médio"
                 valor={brl(k.preco_medio)}
@@ -812,7 +812,7 @@ export function DesempenhoCasafruti({
             'estoques',
           ].map((id, i) =>
             cardsExtra[i] ? (
-              <CelulaCard key={id} id={id}>
+              <CelulaCard key={id} id={id} grade="casafruti-cards-extra">
                 {cardsExtra[i]}
               </CelulaCard>
             ) : null,
