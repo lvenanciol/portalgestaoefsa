@@ -1217,12 +1217,38 @@ function DetalhePC({
                       </tr>
                     }
                     colunas={[
+                      /**
+                       * CÓDIGO EM COLUNA PRÓPRIA, ANTES DA DESCRIÇÃO — 30/11/2026
+                       *
+                       * O dono: "Separe em coluna exclusiva o código do produto
+                       *  da coluna produto na tela de produtos do subgrupo".
+                       *
+                       * A coluna existia, mas DEPOIS da descrição. Numa grade
+                       * larga, ler "MORANGO EXTRA 900G" e procurar o código à
+                       * direita em outra coluna quebra a leitura linha a linha.
+                       *
+                       * Código primeiro, descrição depois — é a ordem da nota
+                       * fiscal e do ERP.
+                       */
+                      {
+                        key: 'codprod',
+                        titulo: 'Código',
+                        largura: 85,
+                        min: 65,
+                        fixa: true,
+                        alinhamento: 'right' as const,
+                        render: (i: any) => (
+                          <span className="tabular-nums text-gray-600 font-medium">
+                            {i.codprod}
+                          </span>
+                        ),
+                        valorOrdenacao: (i: any) => i.codprod,
+                      },
                       {
                         key: 'descrprod',
                         titulo: 'Descrição do produto',
                         largura: 320,
                         min: 160,
-                        fixa: true,
                         render: (i: any) => (
                           <span className="text-gray-900 truncate block" title={i.descrprod}>
                             {i.descrprod}
@@ -1230,17 +1256,7 @@ function DetalhePC({
                         ),
                         valorOrdenacao: (i: any) => i.descrprod,
                       },
-                      {
-                        key: 'codprod',
-                        titulo: 'Código',
-                        largura: 95,
-                        min: 70,
-                        alinhamento: 'right' as const,
-                        render: (i: any) => (
-                          <span className="tabular-nums text-gray-500">{i.codprod}</span>
-                        ),
-                        valorOrdenacao: (i: any) => i.codprod,
-                      },
+
                       /**
                        * DATA DA NF POR PRODUTO — 29/11/2026 (pedido do dono).
                        *
