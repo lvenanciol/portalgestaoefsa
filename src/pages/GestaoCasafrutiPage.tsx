@@ -5,6 +5,7 @@ import { CardEstoqueCasafruti } from '@/components/casafruti/CardEstoque'
 import { CardPerdas, CardConsumo } from '@/components/casafruti/CardsPerdasConsumo'
 import { CardDespesas } from '@/components/casafruti/CardDespesas'
 import { CardFluxoCaixa } from '@/components/casafruti/CardFluxoCaixa'
+import { CardInvestimentos } from '@/components/casafruti/CardInvestimentos'
 
 /**
  * GESTÃO CASAFRUTI — 26-27/11/2026
@@ -63,6 +64,11 @@ export default function GestaoCasafrutiPage() {
             {/* ITEM 13 (29/11/2026) — Fluxo de Caixa à direita de Despesas.
                 Reproduz o SQL do ERP: receita x mercadoria x despesa por dia. */}
             <CardFluxoCaixa ano={ano} mes={mes} />
+            {/* ITEM 13 (30/11/2026) — card Investimentos.
+                Separa o que é compra de ativo (3.00.00) do que é despesa: no
+                card Despesas, INVESTIMENTO EM ESTOQUE entra porque é um
+                título a pagar — o critério do ERP manda assim. */}
+            <CardInvestimentos ano={ano} mes={mes} />
           </>
         }
       />
