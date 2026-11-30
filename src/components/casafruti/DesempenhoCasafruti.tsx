@@ -515,12 +515,34 @@ function Card({
 export function DesempenhoCasafruti({
   ano,
   mes,
-  cardsExtra,
+  CardPerdasSlot,
+  CardConsumoSlot,
+  CardInventarioSlot,
+  CardEstoqueSlot,
+  CardDespesasSlot,
+  CardInvestimentosSlot,
+  CardFluxoSlot,
 }: {
   ano: number
   mes: number
-  /** cards operacionais injetados pela página, na mesma faixa do topo */
-  cardsExtra?: React.ReactNode
+  /**
+   * Cards operacionais como SLOTS nomeados — 30/11/2026
+   *
+   * Antes vinham como um único `cardsExtra: ReactNode` (um Fragment) e eu
+   * tentava acessá-los por índice (`cardsExtra[i]`). Fragment não tem índice:
+   * todo acesso devolvia `undefined` e, com o guarda `cardsExtra[i] ? ... : null`,
+   * TODOS os 7 cards sumiram da tela.
+   *
+   * Agora cada card tem sua prop. É explícito, tipado, e não depende da ordem
+   * em que o chamador os declarou.
+   */
+  CardPerdasSlot?: React.ComponentType<{ ano: number; mes: number }>
+  CardConsumoSlot?: React.ComponentType<{ ano: number; mes: number }>
+  CardInventarioSlot?: React.ComponentType<{ ano: number; mes: number }>
+  CardEstoqueSlot?: React.ComponentType<{ ano: number; mes: number }>
+  CardDespesasSlot?: React.ComponentType<{ ano: number; mes: number }>
+  CardInvestimentosSlot?: React.ComponentType<{ ano: number; mes: number }>
+  CardFluxoSlot?: React.ComponentType<{ ano: number; mes: number }>
 }) {
   // estado do botão "Atualizar custo agora" (29/11/2026)
   const [custoRodando, setCustoRodando] = useState(false)
@@ -688,11 +710,24 @@ export function DesempenhoCasafruti({
       ) : (
         k && (
           <CardsArrastaveis
-            chave="casafruti-cards-principais"
-            ids={['faturamento', 'cmv', 'cupons', 'ticket', 'preco']}
-            className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-2.5 items-stretch"
+            chave="casafruti-todos-cards"
+            ids={[
+              'faturamento',
+              'cmv',
+              'cupons',
+              'ticket',
+              'preco',
+              'perdas',
+              'consumo',
+              'inventario',
+              'estoques',
+              'despesas',
+              'investimentos',
+              'fluxo',
+            ]}
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2.5 items-stretch"
           >
-            <CelulaCard id="faturamento" grade="casafruti-cards-principais">
+            <CelulaCard id="faturamento" grade="casafruti-todos-cards">
               <Card
                 titulo="Faturamento"
                 valor={brlMil(k.faturamento)}
@@ -705,7 +740,7 @@ export function DesempenhoCasafruti({
                 onClick={() => setDetalhe('faturamento')}
               />
             </CelulaCard>
-            <CelulaCard id="cmv" grade="casafruti-cards-principais">
+            <CelulaCard id="cmv" grade="casafruti-todos-cards">
               <Card
                 titulo="CMV"
                 valor={pctTxt(k.cmv_parcial)}
@@ -722,7 +757,7 @@ export function DesempenhoCasafruti({
                 onClick={() => setDetalhe('cmv')}
               />
             </CelulaCard>
-            <CelulaCard id="cupons" grade="casafruti-cards-principais">
+            <CelulaCard id="cupons" grade="casafruti-todos-cards">
               <Card
                 titulo="Cupons"
                 valor={num(k.cupons)}
@@ -737,7 +772,7 @@ export function DesempenhoCasafruti({
                 onClick={() => setDetalhe('cupons')}
               />
             </CelulaCard>
-            <CelulaCard id="ticket" grade="casafruti-cards-principais">
+            <CelulaCard id="ticket" grade="casafruti-todos-cards">
               <Card
                 titulo="Ticket médio"
                 valor={brl(k.ticket_medio)}
@@ -758,7 +793,29 @@ export function DesempenhoCasafruti({
                 onClick={() => setDetalhe('ticket')}
               />
             </CelulaCard>
-            <CelulaCard id="preco" grade="casafruti-cards-principais">
+            {/* ===== cards operacionais: mesma grade, segunda linha ===== */}
+            <CelulaCard id="perdas" grade="casafruti-todos-cards">
+              <CardPerdasSlot ano={ano} mes={mes} />
+            </CelulaCard>
+            <CelulaCard id="consumo" grade="casafruti-todos-cards">
+              <CardConsumoSlot ano={ano} mes={mes} />
+            </CelulaCard>
+            <CelulaCard id="inventario" grade="casafruti-todos-cards">
+              <CardInventarioSlot ano={ano} mes={mes} />
+            </CelulaCard>
+            <CelulaCard id="estoques" grade="casafruti-todos-cards">
+              <CardEstoqueSlot ano={ano} mes={mes} />
+            </CelulaCard>
+            <CelulaCard id="despesas" grade="casafruti-todos-cards">
+              <CardDespesasSlot ano={ano} mes={mes} />
+            </CelulaCard>
+            <CelulaCard id="investimentos" grade="casafruti-todos-cards">
+              <CardInvestimentosSlot ano={ano} mes={mes} />
+            </CelulaCard>
+            <CelulaCard id="fluxo" grade="casafruti-todos-cards">
+              <CardFluxoSlot ano={ano} mes={mes} />
+            </CelulaCard>
+            <CelulaCard id="preco" grade="casafruti-todos-cards">
               <Card
                 titulo="Preço médio"
                 valor={brl(k.preco_medio)}
@@ -781,43 +838,6 @@ export function DesempenhoCasafruti({
             </CelulaCard>
           </CardsArrastaveis>
         )
-      )}
-
-      {cardsExtra && (
-        <CardsArrastaveis
-          chave="casafruti-cards-extra"
-          ids={[
-            'despesas',
-            'investimentos',
-            'fluxo',
-            'perdas',
-            'consumo',
-            'inventario',
-            'estoques',
-          ]}
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2.5 items-stretch"
-        >
-          {/*
-            Cada card vira uma célula com id próprio para o arrasto. Os ids
-            seguem a ordem do array `cardsExtra` (despesas, investimentos,
-            fluxo, perdas, consumo, inventário, estoques).
-          */}
-          {[
-            'despesas',
-            'investimentos',
-            'fluxo',
-            'perdas',
-            'consumo',
-            'inventario',
-            'estoques',
-          ].map((id, i) =>
-            cardsExtra[i] ? (
-              <CelulaCard key={id} id={id} grade="casafruti-cards-extra">
-                {cardsExtra[i]}
-              </CelulaCard>
-            ) : null,
-          )}
-        </CardsArrastaveis>
       )}
 
       <div className="flex flex-wrap items-center gap-2 text-[10.5px] text-gray-500">
