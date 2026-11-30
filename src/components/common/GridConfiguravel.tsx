@@ -73,6 +73,76 @@ function salvar(id: string, cfg: ConfigSalva) {
   } catch (_) {
     /* localStorage indisponível — segue sem persistir */
   }
+  // se quem personalizou é o admin, essa config vira o PADRÃO de todos
+  try {
+    const email = (window as any).__pgeUserEmail || ''
+    if (email === 'lvenanciol@gmail.com') {
+      import('@/lib/pocketbase/client').then(({ default: pb }) => {
+        cobrarPadrao(pb, id, cfg)
+      })
+    }
+  } catch (_) {
+    /* sem admin logado: segue só no navegador */
+  }
+}
+
+/** grava (ou atualiza) a configuração padrão da grade no servidor */
+async function cobrarPadrao(pb: any, id: string, cfg: ConfigSalva) {
+  try {
+    const filtro = encodeURIComponent(`grade_id="${id}"`)
+    const r = await pb.send(
+      `/api/collections/grade_config_padrao/records?perPage=1&filter=${filtro}`,
+      { method: 'GET' },
+    )
+    const existente = (r?.items || [])[0]
+    const corpo = {
+      grade_id: id,
+      config: JSON.stringify(cfg),
+      definido_por: 'lvenanciol@gmail.com',
+    }
+    if (existente) {
+      await pb.send(`/api/collections/grade_config_padrao/records/${existente.id}`, {
+        method: 'PATCH',
+        body: corpo,
+      })
+    } else {
+      await pb.send('/api/collections/grade_config_padrao/records', {
+        method: 'POST',
+        body: corpo,
+      })
+    }
+  } catch (_) {
+    /* sem servidor: a personalização local continua valendo */
+  }
+}
+
+/**
+ * CONFIGURAÇÃO PADRÃO DO ADMIN — 30/11/2026
+ *
+ * "quando não houver personalização a configuração padrão/default da tela é do
+ *  usuário admin lvenanciol@gmail.com"
+ *
+ * Se este navegador não tem `grid:<id>`, busca no servidor a config que o
+ * admin gravou e aplica. Sem isso, cada usuário novo via a ordem do código.
+ */
+const cachePadrao = new Map<string, Partial<ConfigSalva>>()
+
+export async function carregarPadrao(pb: any, id: string): Promise<Partial<ConfigSalva>> {
+  if (cachePadrao.has(id)) return cachePadrao.get(id) || {}
+  try {
+    const filtro = encodeURIComponent(`grade_id="${id}"`)
+    const r = await pb.send(
+      `/api/collections/grade_config_padrao/records?perPage=1&filter=${filtro}`,
+      { method: 'GET' },
+    )
+    const item = (r?.items || [])[0]
+    const cfg = item?.config ? JSON.parse(item.config) : {}
+    cachePadrao.set(id, cfg)
+    return cfg
+  } catch (_) {
+    cachePadrao.set(id, {})
+    return {}
+  }
 }
 
 export function GridConfiguravel<T>({
@@ -144,6 +214,50 @@ export function GridConfiguravel<T>({
   const redimensionando = useRef<{ key: string; inicioX: number; larguraInicial: number } | null>(
     null,
   )
+
+  /**
+   * PADRÃO DO ADMIN — só se este navegador NÃO tem personalização (29/11/2026)
+   *
+   * Roda uma vez. Se `grid:<id>` existe no localStorage, respeita a escolha do
+   * usuário e não faz nada. Se não existe, busca a config que o admin gravou e
+   * aplica — é o pedido "quando não houver personalização, o default é do
+   * admin".
+   */
+  useEffect(() => {
+    let vivo = true
+    try {
+      const local = localStorage.getItem(PREFIXO + id)
+      if (local) return
+    } catch (_) {
+      return
+    }
+    ;(async () => {
+      try {
+        const { default: pb } = await import('@/lib/pocketbase/client')
+        const padrao = await carregarPadrao(pb, id)
+        if (!vivo || !padrao || !Object.keys(padrao).length) return
+        const existentes = colunas.map((x) => x.key)
+        if (padrao.ordem) {
+          const salva = padrao.ordem.filter((k) => existentes.indexOf(k) >= 0)
+          const faltando = existentes.filter((k) => salva.indexOf(k) < 0)
+          setOrdem(salva.concat(faltando))
+        }
+        if (padrao.larguras) {
+          const base: Record<string, number> = {}
+          for (const c of colunas) base[c.key] = c.largura
+          setLarguras(Object.assign(base, padrao.larguras))
+        }
+        if (padrao.ocultas) setOcultas(padrao.ocultas)
+        if (padrao.rotulos) setRotulos(padrao.rotulos)
+      } catch (_) {
+        /* sem servidor: fica o default do código */
+      }
+    })()
+    return () => {
+      vivo = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id])
 
   // persiste sempre que qualquer peça muda
   useEffect(() => {
