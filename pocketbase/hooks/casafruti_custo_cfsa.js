@@ -1,5 +1,5 @@
 // ============================================================================
-// CUSTO CFSA POR EMPRESA — uma empresa por chamada
+// CUSTO CFSA POR EMPRESA — uma empresa por chamada (reenvio 30/11, ticket 843383)
 // GET /backend/v1/casafruti/custo-cfsa?ano=2026&mes=11[&empresa=1]
 //
 // MEDIÇÃO DE 28/11/2026 (o que foi provado):

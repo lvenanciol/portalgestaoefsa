@@ -1,5 +1,5 @@
 // ============================================================================
-// CASAFRUTI — ÁRVORE DE GRUPOS (pai + filhos numa só consulta)
+// CASAFRUTI — ÁRVORE DE GRUPOS (pai + filhos numa só consulta) (reenvio 30/11, ticket 843383)
 // GET /backend/v1/casafruti/grupos-arvore?ano=2026&mes=11&tipo=faturamento
 //
 // MEDIÇÃO 28/11/2026 — POR QUE ESTE ARQUIVO TEM NOME NOVO

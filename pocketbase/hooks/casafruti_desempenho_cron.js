@@ -1,5 +1,5 @@
 // ============================================================================
-// CRON — AQUECE O DESEMPENHO DA CASAFRUTI (27/11/2026)
+// CRON — AQUECE O DESEMPENHO DA CASAFRUTI (27/11/2026) (reenvio 30/11, ticket 843383)
 //
 // O dono escolheu "A + B": cache na consulta e cron diário para aquecer.
 //
