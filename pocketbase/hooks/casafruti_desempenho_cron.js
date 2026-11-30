@@ -45,6 +45,57 @@ cronAdd('casafruti_desempenho_aquecer', '0 1 * * *', () => {
   let ok = 0
   let falhas = 0
 
+  /**
+   * CARGA DE MÉTRICAS POR PRODUTO NO CRON — 30/11/2026
+   * ==================================================
+   * BUG QUE CUSTOU UMA RODADA INTEIRA:
+   * O nível de PRODUTOS dos 5 cards lê `casafruti_produto_metricas`. Essa
+   * tabela era alimentada SÓ MANUALMENTE — o cron aquecia `desempenho`,
+   * `grupo_metricas` e `cmv_grupo`, mas nunca as métricas de produto.
+   *
+   * Resultado: em novembro a tabela estava VAZIA, a rota caía no caminho
+   * antigo (WITH K varrendo TGFCUS 3×) e o dono via 200+ segundos.
+   * Outubro funcionava porque eu havia carregado à mão.
+   *
+   * Agora roda todo dia às 22h para o mês corrente e o anterior, em todas as
+   * empresas. Custo: ~50 s por empresa, em série, dentro do orçamento.
+   */
+  const cfEmpresasMetrica = [1, 3, 4, 6, 7, 8, 9, 10, 12, 13]
+  let metricasOk = 0
+  let metricasFalha = 0
+  for (const a of alvos) {
+    for (const emp of cfEmpresasMetrica) {
+      try {
+        const resM = $http.send({
+          url:
+            'http://127.0.0.1:8090/backend/v1/casafruti/grupos-arvore?prodmetricas=carga&empresa=' +
+            emp +
+            '&ano=' +
+            a.ano +
+            '&mes=' +
+            a.mes,
+          method: 'GET',
+          headers: { Authorization: $app.superuserToken() },
+          timeout: 200,
+        })
+        if (resM.statusCode === 200) metricasOk++
+        else metricasFalha++
+      } catch (eM) {
+        metricasFalha++
+      }
+    }
+    console.log(
+      '[casafruti_des] metricas produto ' +
+        a.ano +
+        '/' +
+        a.mes +
+        ': ok=' +
+        metricasOk +
+        ' falha=' +
+        metricasFalha,
+    )
+  }
+
   for (const a of alvos) {
     try {
       // chama a própria rota do backend, que usa $http interno autenticado
