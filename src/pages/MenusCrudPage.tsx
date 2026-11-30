@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   ListTree,
   Loader2,
@@ -83,6 +84,32 @@ function SeletorEmpresas({ menu, onSalvar }: { menu: any; onSalvar: () => void }
   const [aberto, setAberto] = useState(false)
   const [empresas, setEmpresas] = useState<any[]>([])
   const [salvando, setSalvando] = useState(false)
+  /**
+   * POSICIONAMENTO EM PORTAL — 30/11/2026
+   *
+   * O dono relatou o dropdown "cortado". A causa: o card da linha tem
+   * `rounded-xl border ... overflow-hidden`, e qualquer filho `absolute` é
+   * recortado por ele.
+   *
+   * Solução: renderizar o painel num portal no `body`, posicionado pelo
+   * `getBoundingClientRect()` do botão — imune ao `overflow` de qualquer
+   * ancestral.
+   */
+  const btnRef = useRef<HTMLButtonElement | null>(null)
+  const [pos, setPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 })
+
+  const abrir = () => {
+    const r = btnRef.current?.getBoundingClientRect()
+    if (r) {
+      const altura = 280
+      const cabe = r.bottom + altura < window.innerHeight
+      setPos({
+        top: cabe ? r.bottom + 4 : Math.max(8, r.top - altura - 4),
+        left: Math.min(Math.max(8, r.left - 170), Math.max(8, window.innerWidth - 252)),
+      })
+    }
+    setAberto((v) => !v)
+  }
 
   const marcadas: string[] = (() => {
     try {
@@ -127,10 +154,11 @@ function SeletorEmpresas({ menu, onSalvar }: { menu: any; onSalvar: () => void }
   }
 
   return (
-    <div className="relative shrink-0">
+    <div className="shrink-0">
       <button
+        ref={btnRef}
         type="button"
-        onClick={() => setAberto((v) => !v)}
+        onClick={abrir}
         className="flex items-center gap-1 h-6 px-1.5 rounded border text-[10px] font-semibold text-gray-600 hover:bg-gray-50"
         style={{ borderColor: marcadas.length ? '#0f766e' : '#e5e7eb' }}
         title="Empresas em que esta tela aparece (vazio = todas)"
@@ -153,48 +181,55 @@ function SeletorEmpresas({ menu, onSalvar }: { menu: any; onSalvar: () => void }
         <span>{marcadas.length ? marcadas.length : 'Todas'}</span>
       </button>
 
-      {aberto && (
-        <div className="absolute right-0 z-50 mt-1 w-[240px] bg-white rounded-lg border shadow-xl p-2">
-          <div className="text-[9.5px] font-semibold text-gray-400 uppercase mb-1.5">
-            Exibir nas empresas
-          </div>
-          <div className="max-h-[220px] overflow-y-auto space-y-0.5">
-            {empresas.map((e) => {
-              const on = marcadas.indexOf(String(e.id)) >= 0
-              return (
-                <button
-                  key={e.id}
-                  type="button"
-                  disabled={salvando}
-                  onClick={() => void alternar(String(e.id))}
-                  className="w-full flex items-center gap-2 px-1.5 py-1 rounded hover:bg-gray-50 text-left disabled:opacity-50"
-                >
-                  <span
-                    className="h-4 w-4 rounded-sm inline-flex items-center justify-center text-[8px] font-bold text-white shrink-0"
-                    style={{ backgroundColor: e.cor || '#1B5E20' }}
+      {aberto &&
+        createPortal(
+          <div
+            className="fixed z-[9999] w-[240px] bg-white rounded-lg border shadow-xl p-2"
+            style={{ top: pos.top, left: pos.left }}
+          >
+            <div className="text-[9.5px] font-semibold text-gray-400 uppercase mb-1.5">
+              Exibir nas empresas
+            </div>
+            <div className="max-h-[220px] overflow-y-auto space-y-0.5">
+              {empresas.map((e) => {
+                const on = marcadas.indexOf(String(e.id)) >= 0
+                return (
+                  <button
+                    key={e.id}
+                    type="button"
+                    disabled={salvando}
+                    onClick={() => void alternar(String(e.id))}
+                    className="w-full flex items-center gap-2 px-1.5 py-1 rounded hover:bg-gray-50 text-left disabled:opacity-50"
                   >
-                    {(e.nome || '?').charAt(0).toUpperCase()}
-                  </span>
-                  <span className="text-[10.5px] truncate flex-1">{e.nome}</span>
-                  <span
-                    className="h-3 w-3 rounded-sm border shrink-0"
-                    style={{
-                      borderColor: on ? '#0f766e' : '#d1d5db',
-                      background: on ? '#0f766e' : 'transparent',
-                    }}
-                  />
-                </button>
-              )
-            })}
-            {!empresas.length && (
-              <div className="text-[10px] text-gray-400 px-1 py-2">Nenhuma empresa cadastrada.</div>
-            )}
-          </div>
-          <div className="mt-1.5 pt-1.5 border-t text-[9px] text-gray-400">
-            Sem marcação = aparece em todas
-          </div>
-        </div>
-      )}
+                    <span
+                      className="h-4 w-4 rounded-sm inline-flex items-center justify-center text-[8px] font-bold text-white shrink-0"
+                      style={{ backgroundColor: e.cor || '#1B5E20' }}
+                    >
+                      {(e.nome || '?').charAt(0).toUpperCase()}
+                    </span>
+                    <span className="text-[10.5px] truncate flex-1">{e.nome}</span>
+                    <span
+                      className="h-3 w-3 rounded-sm border shrink-0"
+                      style={{
+                        borderColor: on ? '#0f766e' : '#d1d5db',
+                        background: on ? '#0f766e' : 'transparent',
+                      }}
+                    />
+                  </button>
+                )
+              })}
+              {!empresas.length && (
+                <div className="text-[10px] text-gray-400 px-1 py-2">
+                  Nenhuma empresa cadastrada.
+                </div>
+              )}
+            </div>
+            <div className="mt-1.5 pt-1.5 border-t text-[9px] text-gray-400">
+              Sem marcação = aparece em todas
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   )
 }
