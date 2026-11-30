@@ -693,87 +693,91 @@ export function DesempenhoCasafruti({
             className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-2.5 items-stretch"
           >
             <CelulaCard id="faturamento">
-            <Card
-              titulo="Faturamento"
-              valor={brlMil(k.faturamento)}
-              ma={brlMil(k.faturamento_ma)}
-              varMA={k.cresc_ma}
-              aa={brlMil(k.faturamento_aa)}
-              varAA={k.cresc_aa}
-              icon={DollarSign}
-              cor="#14532d"
-              onClick={() => setDetalhe('faturamento')}
-            />
+              <Card
+                titulo="Faturamento"
+                valor={brlMil(k.faturamento)}
+                ma={brlMil(k.faturamento_ma)}
+                varMA={k.cresc_ma}
+                aa={brlMil(k.faturamento_aa)}
+                varAA={k.cresc_aa}
+                icon={DollarSign}
+                cor="#14532d"
+                onClick={() => setDetalhe('faturamento')}
+              />
             </CelulaCard>
-            <Card
-              titulo="CMV"
-              valor={pctTxt(k.cmv_parcial)}
-              ma={pctTxt(k.cmv_ma)}
-              varMA={
-                k.cmv_ma && k.cmv_parcial ? ((k.cmv_parcial - k.cmv_ma) / k.cmv_ma) * 100 : null
-              }
-              aa={pctTxt(k.cmv_aa)}
-              varAA={
-                k.cmv_aa && k.cmv_parcial ? ((k.cmv_parcial - k.cmv_aa) / k.cmv_aa) * 100 : null
-              }
-              icon={Percent}
-              cor="#b45309"
-              onClick={() => setDetalhe('cmv')}
-            />
+            <CelulaCard id="cmv">
+              <Card
+                titulo="CMV"
+                valor={pctTxt(k.cmv_parcial)}
+                ma={pctTxt(k.cmv_ma)}
+                varMA={
+                  k.cmv_ma && k.cmv_parcial ? ((k.cmv_parcial - k.cmv_ma) / k.cmv_ma) * 100 : null
+                }
+                aa={pctTxt(k.cmv_aa)}
+                varAA={
+                  k.cmv_aa && k.cmv_parcial ? ((k.cmv_parcial - k.cmv_aa) / k.cmv_aa) * 100 : null
+                }
+                icon={Percent}
+                cor="#b45309"
+                onClick={() => setDetalhe('cmv')}
+              />
             </CelulaCard>
-            <Card
-              titulo="Cupons"
-              valor={num(k.cupons)}
-              ma={num(k.cupons_ma)}
-              varMA={k.cupons_var_ma}
-              aa={num(k.cupons_aa)}
-              // BUG CORRIGIDO: aqui ia `k.cupons_aa` (o VALOR) no lugar da
-              // variação, e o card exibia "+271.566%" em vez de -X%.
-              varAA={k.cupons_var_aa}
-              icon={Receipt}
-              cor="#1d4ed8"
-              onClick={() => setDetalhe('cupons')}
-            />
+            <CelulaCard id="cupons">
+              <Card
+                titulo="Cupons"
+                valor={num(k.cupons)}
+                ma={num(k.cupons_ma)}
+                varMA={k.cupons_var_ma}
+                aa={num(k.cupons_aa)}
+                // BUG CORRIGIDO: aqui ia `k.cupons_aa` (o VALOR) no lugar da
+                // variação, e o card exibia "+271.566%" em vez de -X%.
+                varAA={k.cupons_var_aa}
+                icon={Receipt}
+                cor="#1d4ed8"
+                onClick={() => setDetalhe('cupons')}
+              />
             </CelulaCard>
-            <Card
-              titulo="Ticket médio"
-              valor={brl(k.ticket_medio)}
-              ma={brl(k.ticket_ma)}
-              varMA={
-                k.ticket_ma && k.ticket_medio
-                  ? ((k.ticket_medio - k.ticket_ma) / k.ticket_ma) * 100
-                  : null
-              }
-              aa={brl(k.ticket_aa)}
-              varAA={
-                k.ticket_aa && k.ticket_medio
-                  ? ((k.ticket_medio - k.ticket_aa) / k.ticket_aa) * 100
-                  : null
-              }
-              icon={ShoppingCart}
-              cor="#7c3aed"
-              onClick={() => setDetalhe('ticket')}
-            />
+            <CelulaCard id="ticket">
+              <Card
+                titulo="Ticket médio"
+                valor={brl(k.ticket_medio)}
+                ma={brl(k.ticket_ma)}
+                varMA={
+                  k.ticket_ma && k.ticket_medio
+                    ? ((k.ticket_medio - k.ticket_ma) / k.ticket_ma) * 100
+                    : null
+                }
+                aa={brl(k.ticket_aa)}
+                varAA={
+                  k.ticket_aa && k.ticket_medio
+                    ? ((k.ticket_medio - k.ticket_aa) / k.ticket_aa) * 100
+                    : null
+                }
+                icon={ShoppingCart}
+                cor="#7c3aed"
+                onClick={() => setDetalhe('ticket')}
+              />
             </CelulaCard>
-            <Card
-              titulo="Preço médio"
-              valor={brl(k.preco_medio)}
-              ma={brl(k.preco_ma)}
-              varMA={
-                k.preco_ma && k.preco_medio
-                  ? ((k.preco_medio - k.preco_ma) / k.preco_ma) * 100
-                  : null
-              }
-              aa={brl(k.preco_aa)}
-              varAA={
-                k.preco_aa && k.preco_medio
-                  ? ((k.preco_medio - k.preco_aa) / k.preco_aa) * 100
-                  : null
-              }
-              icon={Tag}
-              cor="#0f766e"
-              onClick={() => setDetalhe('preco')}
-            />
+            <CelulaCard id="preco">
+              <Card
+                titulo="Preço médio"
+                valor={brl(k.preco_medio)}
+                ma={brl(k.preco_ma)}
+                varMA={
+                  k.preco_ma && k.preco_medio
+                    ? ((k.preco_medio - k.preco_ma) / k.preco_ma) * 100
+                    : null
+                }
+                aa={brl(k.preco_aa)}
+                varAA={
+                  k.preco_aa && k.preco_medio
+                    ? ((k.preco_medio - k.preco_aa) / k.preco_aa) * 100
+                    : null
+                }
+                icon={Tag}
+                cor="#0f766e"
+                onClick={() => setDetalhe('preco')}
+              />
             </CelulaCard>
           </CardsArrastaveis>
         )
@@ -782,7 +786,15 @@ export function DesempenhoCasafruti({
       {cardsExtra && (
         <CardsArrastaveis
           chave="casafruti-cards-extra"
-          ids={['despesas', 'investimentos', 'fluxo', 'perdas', 'consumo', 'inventario', 'estoques']}
+          ids={[
+            'despesas',
+            'investimentos',
+            'fluxo',
+            'perdas',
+            'consumo',
+            'inventario',
+            'estoques',
+          ]}
           className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2.5 items-stretch"
         >
           {/*
@@ -790,13 +802,20 @@ export function DesempenhoCasafruti({
             seguem a ordem do array `cardsExtra` (despesas, investimentos,
             fluxo, perdas, consumo, inventário, estoques).
           */}
-          {['despesas', 'investimentos', 'fluxo', 'perdas', 'consumo', 'inventario', 'estoques'].map(
-            (id, i) =>
-              cardsExtra[i] ? (
-                <CelulaCard key={id} id={id}>
-                  {cardsExtra[i]}
-                </CelulaCard>
-              ) : null,
+          {[
+            'despesas',
+            'investimentos',
+            'fluxo',
+            'perdas',
+            'consumo',
+            'inventario',
+            'estoques',
+          ].map((id, i) =>
+            cardsExtra[i] ? (
+              <CelulaCard key={id} id={id}>
+                {cardsExtra[i]}
+              </CelulaCard>
+            ) : null,
           )}
         </CardsArrastaveis>
       )}

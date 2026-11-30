@@ -99,7 +99,9 @@ export function CardsArrastaveis({ chave, ids, className, children }: Props) {
         try {
           e.dataTransfer.setData('text/plain', id)
           e.dataTransfer.effectAllowed = 'move'
-        } catch (_) {}
+        } catch (_) {
+          /* dataTransfer indisponível em alguns navegadores: usa o estado */
+        }
       },
       onDragEnd: () => {
         setArrastando(null)
@@ -109,7 +111,9 @@ export function CardsArrastaveis({ chave, ids, className, children }: Props) {
         e.preventDefault()
         try {
           e.dataTransfer.dropEffect = 'move'
-        } catch (_) {}
+        } catch (_) {
+          /* sem dropEffect: o drop ainda funciona pelo estado */
+        }
         if (sobre !== id) setSobre(id)
       },
       onDragLeave: () => {
@@ -120,7 +124,9 @@ export function CardsArrastaveis({ chave, ids, className, children }: Props) {
         let de = arrastando
         try {
           de = e.dataTransfer.getData('text/plain') || de
-        } catch (_) {}
+        } catch (_) {
+          /* dataTransfer opcional: o estado `arrastando` já tem o id */
+        }
         if (de) mover(de, id)
         setArrastando(null)
         setSobre(null)
