@@ -833,7 +833,8 @@ function DetalhePC({
       <div
         className={cn(
           'bg-white w-full flex flex-col shadow-2xl overflow-hidden',
-          telaCheia ? 'max-w-none h-screen rounded-none' : 'max-w-[1180px] max-h-[90vh] rounded-lg',
+          // ITEM 0c/0d (30/11/2026): o drilldown abre em tela cheia.
+          'max-w-none h-screen rounded-none',
         )}
         onClick={(e) => e.stopPropagation()}
       >
@@ -1066,7 +1067,7 @@ function DetalhePC({
                   'bg-white w-full flex flex-col shadow-2xl overflow-hidden',
                   prodTelaCheia
                     ? 'max-w-none h-screen rounded-none'
-                    : 'max-w-[1150px] max-h-[90vh] rounded-lg',
+                    : 'max-w-none h-screen rounded-none',
                 )}
                 onClick={(ev) => ev.stopPropagation()}
               >

@@ -525,7 +525,9 @@ function DetalheDespesas({
       <div
         className={cn(
           'bg-white rounded-xl shadow-2xl flex flex-col overflow-hidden',
-          maximizado ? 'w-[98vw] h-[95vh]' : 'w-[1164px] max-w-[97vw] h-[84vh]',
+          // ITEM 0c/0d (30/11/2026): drilldown abre em TELA CHEIA, sem
+          // empilhar sobre a tela anterior.
+          'w-[98vw] h-[95vh]',
         )}
       >
         <div

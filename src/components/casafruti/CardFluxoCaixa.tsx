@@ -375,7 +375,8 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
       <div
         className={cn(
           'bg-white rounded-xl shadow-2xl flex flex-col overflow-hidden',
-          maximizado ? 'w-[98vw] h-[95vh]' : 'w-[1180px] max-w-[97vw] h-[84vh]',
+          // ITEM 0c/0d (30/11/2026): tela cheia no drilldown.
+          'w-[98vw] h-[95vh]',
         )}
       >
         <div

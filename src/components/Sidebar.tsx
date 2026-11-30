@@ -728,6 +728,21 @@ export function SidebarContent({ onItemClick }: { onItemClick?: () => void }) {
              *     porque esconder um menu no consolidado surpreenderia
              */
             const visiveis = section.items.filter((item) => {
+              /**
+               * ORDEM DE PRECEDÊNCIA — regra do dono, 30/11/2026
+               * ==================================================
+               * "A permissão de um usuário é PRIORITARIAMENTE definida no grupo
+               *  de permissão que ele faz parte e, se ele possui permissão para
+               *  acessar mais de uma empresa, a exibição das telas por empresa
+               *  pode ser filtrada ao selecionar uma empresa no dropdown."
+               *
+               * 1) PERMISSÃO DO GRUPO — se o grupo não tem a tela, ela não
+               *    aparece, ponto. O filtro de empresa NUNCA concede acesso.
+               * 2) FILTRO DE EMPRESA — só DEPOIS, e só restringe mais.
+               *
+               * Ou seja: empresa é um recorte, não uma autorização. Marcar uma
+               * empresa numa tela que o grupo não pode ver não a libera.
+               */
               if (!menuVisivel(permissoes === false ? null : permissoes, item.rota)) return false
               if (!selectedCompany) return true
               const reg = (menusDb || []).find(

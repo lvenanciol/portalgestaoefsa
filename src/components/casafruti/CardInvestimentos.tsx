@@ -399,7 +399,10 @@ function DetalheInvestimentos({
       <div
         className={cn(
           'bg-white rounded-xl shadow-2xl flex flex-col overflow-hidden',
-          maximizado ? 'w-[98vw] h-[95vh]' : 'w-[1100px] max-w-[97vw] h-[84vh]',
+          // ITEM 0c/0d (30/11/2026): drilldown abre em TELA CHEIA.
+          // O dono relatou que a tela anterior ficava aberta por baixo e
+          // parecia estar processando junto.
+          'w-[98vw] h-[95vh]',
         )}
       >
         <div
