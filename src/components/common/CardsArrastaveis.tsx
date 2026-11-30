@@ -180,7 +180,9 @@ export function CelulaCard({
       onDragEnter={(e) => ctx?.passar(id, e)}
       onDragEnd={() => ctx?.terminar()}
       onDrop={(e) => ctx?.soltar(id, e)}
-      className={className || 'h-full min-w-0'}
+      // h-full (altura da linha) + w-full (largura da coluna) + min-w-0
+      // (não deixa um número longo empurrar a coluna do grid)
+      className={className || 'h-full w-full min-w-0'}
       title="Arraste para mover este card"
       style={{
         order: ctx ? ctx.ordemDe(id) : 0,

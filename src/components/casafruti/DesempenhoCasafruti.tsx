@@ -415,8 +415,20 @@ function Card({
       type={onClick ? 'button' : undefined}
       onClick={onClick}
       className={cn(
-        // item 0: mesma altura para os KPI e os cards operacionais
-        'bg-white rounded-xl border p-3 h-full min-h-[128px] flex flex-col text-left',
+        /**
+         * ITEM 0 — LARGURA E ALTURA IGUAIS NOS 12 CARDS (30/11/2026)
+         *
+         * O dono: "a largura dos cards KPI deve ficar igual à largura dos
+         * cards consumo, despesas... para que todos os 12 tenham mesmo
+         * tamanho".
+         *
+         * `w-full` faltava. Sem ele, um `<button>` encolhe até o conteúdo
+         * (o `h-full` só resolve altura). Os cards operacionais já tinham
+         * `w-full`, e era por isso que só os KPI ficavam mais estreitos.
+         *
+         * `min-w-0` evita que um número longo empurre a coluna do grid.
+         */
+        'w-full min-w-0 bg-white rounded-xl border p-3 h-full min-h-[128px] flex flex-col text-left',
         onClick && 'hover:shadow-md hover:border-gray-300 transition-all cursor-pointer',
       )}
       style={{ borderColor: '#e5e7eb' }}
