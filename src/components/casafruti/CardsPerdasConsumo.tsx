@@ -290,8 +290,34 @@ function CardBase({
           <div className="text-gray-400 uppercase tracking-wide text-[7px] font-semibold leading-none">
             M.A
           </div>
+          {/*
+            ITENS 8.1 e 9.1 — "o card continua não exibindo R$ M.A e % Var M.A
+            no canto inferior esquerdo".
+
+            ESTE ERA O BUG: o canto esquerdo mostrava `total_notas` (a
+            QUANTIDADE de NFs do mês atual), não o valor do mês anterior.
+            O `total_valor_ma` já vinha calculado do backend desde a v0.0.1405 —
+            só não era exibido.
+          */}
           <div className="tabular-nums font-semibold text-gray-700 truncate mt-0.5">
-            {dados?.total_notas ? num(dados.total_notas, 0) + ' NFs' : '—'}
+            {brlMil(dados?.total_valor_ma)}
+          </div>
+          <div
+            className="tabular-nums font-semibold whitespace-nowrap leading-none"
+            style={{
+              color:
+                dados?.variacao_ma === null || dados?.variacao_ma === undefined
+                  ? '#9ca3af'
+                  : dados.variacao_ma >= 0
+                    ? '#b91c1c'
+                    : '#047857',
+            }}
+          >
+            {dados?.variacao_ma === null || dados?.variacao_ma === undefined
+              ? ''
+              : (dados.variacao_ma >= 0 ? '+' : '') +
+                dados.variacao_ma.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) +
+                '%'}
           </div>
         </div>
         <div className="text-right min-w-0">
@@ -994,7 +1020,8 @@ function DetalhePC({
             <>
               <TabelaNivel
                 lista={paisDaLoja}
-                rotulo="Grupo pai"
+                /* item 8b: o dono pediu a coluna "Descrição do Grupo pai" */
+                rotulo="Descrição do Grupo pai"
                 rotuloChave="pai"
                 aoClicar={abrirPai}
               />
