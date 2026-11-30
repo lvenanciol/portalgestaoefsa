@@ -1913,6 +1913,9 @@ routerAdd(
             accM[kf] = {
               nivel: 'filho',
               cod: gf,
+              // o pai vem na MESMA linha da consulta (row[0]); guardar aqui é
+              // o que permite filtrar o nível 2 depois (item 0a)
+              codgrupai: gp,
               nome: nf,
               f: [0, 0, 0],
               q: [0, 0, 0],
@@ -1947,6 +1950,11 @@ routerAdd(
           alvoM.set('codemp', empM)
           alvoM.set('nivel', a.nivel)
           alvoM.set('codgrupo', a.cod)
+          // grupo pai (item 0a): sem ele o nível 2 não conseguia filtrar
+          // os subgrupos do pai escolhido e trazia todos do período
+          if (a.codgrupai !== undefined && a.codgrupai !== null) {
+            alvoM.set('codgrupai', a.codgrupai)
+          }
           alvoM.set('grupo', a.nome || '(sem grupo)')
           alvoM.set('fat_mes', Math.round(a.f[0] * 100) / 100)
           alvoM.set('fat_aa', Math.round(a.f[1] * 100) / 100)
@@ -2473,6 +2481,60 @@ routerAdd(
         terminou: terminou,
         segundos: Math.round((Date.now() - iniciou) / 100) / 10,
       })
+    }
+
+    /**
+     * BACKFILL `codgrupai` — 30/11/2026
+     *
+     * As tabelas de métricas guardavam `codgrupo` mas não o pai, então o nível
+     * 2 não podia filtrar. A migration 0156 criou a coluna; esta rota a
+     * preenche para as linhas já gravadas, consultando a hierarquia do TGFGRU
+     * uma única vez.
+     *
+     * `?backfill=grupai` — idempotente, pode rodar de novo.
+     */
+    if (String(q.backfill || '') === 'grupai') {
+      const mapaPai = {}
+      try {
+        const rG = rodarD('SELECT CODGRUPOPROD, CODGRUPAI FROM TGFGRU WHERE CODGRUPAI > 0')
+        for (const row of (rG && rG.rows) || []) {
+          const filho = Number(row[0])
+          const paiG = Number(row[1])
+          if (filho && paiG > 0) mapaPai[String(filho)] = paiG
+        }
+      } catch (_) {}
+
+      let atualizados = 0
+      const colecoes = ['casafruti_grupo_metricas', 'casafruti_cmv_grupo']
+      for (const nome of colecoes) {
+        try {
+          let pg = 0
+          while (pg < 40) {
+            const lote = $app.findRecordsByFilter(
+              nome,
+              'nivel = "filho"',
+              'codgrupo',
+              2000,
+              pg * 2000,
+            )
+            if (!lote || !lote.length) break
+            for (const r of lote) {
+              const cod = r.getInt('codgrupo')
+              const paiR = mapaPai[String(cod)]
+              if (paiR && r.getInt('codgrupai') !== paiR) {
+                r.set('codgrupai', paiR)
+                try {
+                  $app.save(r)
+                  atualizados++
+                } catch (_) {}
+              }
+            }
+            pg++
+            if (lote.length < 2000) break
+          }
+        } catch (_) {}
+      }
+      return e.json(200, { ok: true, atualizados, mapaLido: Object.keys(mapaPai).length })
     }
 
     if (nivel !== 'pai' && nivel !== 'filho') {
