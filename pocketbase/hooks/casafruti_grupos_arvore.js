@@ -2454,7 +2454,21 @@ routerAdd(
      * Quem refresca o dado é o link "Atualizar custo agora" (que roda a carga)
      * ou o cron das 22:00.
      */
-    if (!precisoCusto) {
+    /**
+     * FATURAMENTO POR GRUPO — agora lido TAMBÉM no card CMV (30/11/2026)
+     *
+     * BUG RELATADO (item 2.2): "dados de novembro estão vazios na tabela de
+     * CMV, porém exibe valor no card CMV".
+     *
+     * CAUSA: este bloco só rodava `if (!precisoCusto)`. No card CMV o
+     * `casafruti_cmv_grupo` fornecia o CUSTO, mas o FATURAMENTO — que vem de
+     * `casafruti_grupo_metricas` — nunca era lido. Sem faturamento não há
+     * `% CMV`, e a tabela saía com tudo nulo.
+     *
+     * CORREÇÃO: lê sempre. O CMV precisa das duas tabelas: custo de uma,
+     * faturamento da outra.
+     */
+    {
       try {
         const periodoM2 = String(ano) + String(mes).padStart(2, '0')
         let filtroM2 = "periodo = '" + periodoM2 + "' && nivel = '" + nivel + "'"
