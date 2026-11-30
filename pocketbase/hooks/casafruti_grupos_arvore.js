@@ -2793,8 +2793,30 @@ routerAdd(
         const periodoM2 = String(ano) + String(mes).padStart(2, '0')
         // O nível desta tabela é o MESMO pedido (pai/filho) — não confundir
         // com o tipo de card.
+        /**
+         * FILTRO POR GRUPO PAI — corrigido em 30/11/2026 (item 0a)
+         * ========================================================
+         * O DONO RELATOU: "KPI Cupons exibe frutas como subgrupo de
+         * mercadorias — verificar se grupo pai → subgrupo → produtos está
+         * lendo corretamente o cadastro do ERP".
+         *
+         * PROVA DO DEFEITO: HORTIFRUTI (10000) devolvia 91 subgrupos; o ERP
+         * tem exatamente 6 (FRUTAS, LEGUMES, VERDURAS, TEMPEROS, OVOS,
+         * EXÓTICOS — conferido em TGFGRU.CODGRUPAI = 10000).
+         *
+         * A CAUSA: esta consulta filtrava só `periodo` e `nivel`. Sem
+         * `codgrupai = pai`, ela trazia TODOS os subgrupos do período e o
+         * front exibia tudo — daí "FRUTAS" aparecer sob MERCEARIA e vice-versa.
+         *
+         * A tabela já grava `codgrupai` (migration 0154), então o filtro é
+         * local e instantâneo.
+         */
         let filtroM2 = "periodo = '" + periodoM2 + "' && nivel = '" + nivel + "'"
         if (/^\d+$/.test(empFiltro)) filtroM2 += ' && codemp = ' + empFiltro
+        // nível 2: apenas os subgrupos do pai escolhido
+        if (nivel === 'filho' && !isNaN(pai)) {
+          filtroM2 += ' && codgrupai = ' + pai
+        }
         const lidosM = $app.findRecordsByFilter(
           'casafruti_grupo_metricas',
           filtroM2,
@@ -2935,8 +2957,13 @@ routerAdd(
     if (precisoCusto) {
       try {
         const periodoLer = String(ano) + String(mes).padStart(2, '0')
+        // mesmo defeito do bloco de métricas: sem `codgrupai = pai`, o nível
+        // 2 exibia subgrupos de todos os grupos. Corrigido em 30/11/2026.
         let filtroLer = "periodo = '" + periodoLer + "' && nivel = '" + nivel + "'"
         if (/^\d+$/.test(empFiltro)) filtroLer += ' && codemp = ' + empFiltro
+        if (nivel === 'filho' && !isNaN(pai)) {
+          filtroLer += ' && codgrupai = ' + pai
+        }
         const lidos = $app.findRecordsByFilter(
           'casafruti_cmv_grupo',
           filtroLer,

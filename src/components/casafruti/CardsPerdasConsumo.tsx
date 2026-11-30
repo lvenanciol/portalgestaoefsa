@@ -617,15 +617,21 @@ function DetalhePC({
   const pct = Math.min(95, Math.round((segundos / 90) * 100))
 
   /**
-   * NOME DA LINHA EM CADA NÍVEL — com o fix do "undefined · FRUTAS" (28/11).
+   * NOME DA LINHA EM CADA NÍVEL — corrigido em 30/11/2026 (itens 8b e 9.1)
    *
-   * nível 1 (loja): objeto tem `empresa`, não tem `grupo` → "13 · FREGUESIA"
-   * nível 2 (pai):  tem `empresa` e `grupo`          → "FREGUESIA · HORTIFRUTI"
-   * nível 3 (filho): tem `grupo`, NÃO tem `empresa`  → "FRUTAS"
-   *                  (herda a loja do pai, que já está na trilha)
+   * O DONO RELATOU: "ao abrir nível 2 grupo pai não está exibindo na coluna
+   * 'Descrição do Grupo pai' somente o nome do Grupo Pai — está exibindo
+   *  nome da empresa + grupo pai [CAMPOS DOS GOYT - HORTIFRUTI]".
+   *
+   * CAUSA: concatenava empresa + grupo sempre que os dois existiam. No nível
+   * 2 existem, e a coluna "Descrição do Grupo pai" mostrava a loja junto.
+   *
+   * A loja já está na trilha acima do cabeçalho. Repetir em cada linha é
+   * ruído e aperta a coluna.
    */
   const nomeDoNivel = (o: any) => {
-    if (o.grupo) return o.empresa ? `${o.empresa} · ${o.grupo}` : String(o.grupo)
+    // grupo tem precedência: nos níveis 2 e 3 a coluna é do GRUPO
+    if (o.grupo) return String(o.grupo)
     return `${o.codemp} · ${o.empresa}`
   }
 
