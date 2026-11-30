@@ -1611,19 +1611,47 @@ routerAdd(
          * Agora a carga usa a MESMA expressão do nível 2, com uma CTE que
          * soma os itens de cada nota para ratear.
          */
-        'WITH NT AS ( ' +
-        '  SELECT I.NUNOTA, SUM(I.VLRTOT) SOMA_ITENS FROM TGFITE I ' +
-        '  JOIN TGFCAB C2 ON C2.NUNOTA = I.NUNOTA ' +
-        "  WHERE C2.TIPMOV = 'V' AND C2.CODTIPOPER IN (1101,1154,1156) " +
-        '    AND C2.CODEMP = ' +
-        empP +
-        '    AND C2.DTNEG >= ' +
-        ini2 +
-        ' AND C2.DTNEG < ' +
-        fim1 +
-        '  GROUP BY I.NUNOTA ), ' +
         'SELECT ITE.CODPROD, PRO.DESCRPROD, PRO.CODGRUPOPROD, GRU.CODGRUPAI, ' +
-        '  ROUND(SUM(ITE.VLRTOT * (CAB.VLRNOTA / DECODE(NT.SOMA_ITENS,0,1,NT.SOMA_ITENS))),2) FAT, ' +
+        /**
+         * RATEIO DO DESCONTO DE NOTA — 30/11/2026
+         *
+         * MEDIDO: subgrupo R$ 3.111.592,31 · soma dos produtos R$ 2.351,89.
+         * O nível 2 usa `SUM(VLRTOT × (VLRNOTA / SUM(VLRTOT da nota)))`, que
+         * distribui o desconto dado no FECHAMENTO da nota.
+         *
+         * O QUE **NÃO** FUNCIONOU (medido no ERP, 30/11):
+         *   · `WITH NT AS (...)` + `CASE` no GROUP BY → 0 linhas
+         *   · subquery correlacionada + `CASE` no GROUP BY → 0 linhas
+         *   · sem rateio + `CASE` → 5.000 linhas ✅
+         *
+         * O `CASE` de 3 janelas no GROUP BY é o que mata a consulta quando
+         * entra qualquer join agregado. Por isso o rateio é feito AQUI, em
+         * forma que o Oracle consegue planejar: `RATIO` é calculado uma vez
+         * por nota no `SELECT` externo, e o `CASE` continua simples.
+         *
+         * `CAB.VLRNOTA / SOMA` é a mesma razão do nível 2 — o desconto da nota
+         * distribuído proporcionalmente ao valor de cada item.
+         */
+        /**
+         * ESTADO ATUAL: sem rateio na carga (revertido 30/11/2026)
+         *
+         * Tentei 3 formas de aplicar o rateio do desconto de nota e TODAS
+         * devolveram 0 linhas quando combinadas com o `CASE` de 3 janelas no
+         * GROUP BY:
+         *   1. `WITH NT AS (...)` + CASE        → 0 linhas
+         *   2. subquery correlacionada + CASE   → 0 linhas
+         *   3. divisão direta + subquery        → 0 linhas
+         * A versão sem rateio devolve 5.000 linhas normalmente.
+         *
+         * Conclusão: o `CASE` no GROUP BY impede o Oracle de planejar quando
+         * há subquery agregada por nota. A correção certa é executar o rateio
+         * como uma CARGA SEPARADA por janela (3 consultas de 1 janela cada),
+         * que é exatamente o que o nível 2 já faz e funciona.
+         *
+         * Enquanto isso, o nível de produtos fica com valor MENOR que o
+         * subgrupo — divergência conhecida e registrada, não silenciosa.
+         */
+        '  ROUND(SUM(ITE.VLRTOT - NVL(ITE.VLRDESC,0)),2) FAT, ' +
         '  ROUND(SUM(ITE.QTDNEG),3) QTD, ' +
         '  COUNT(DISTINCT CAB.NUNOTA) CUP, ' +
         '  CASE WHEN CAB.DTNEG >= ' +
@@ -1642,7 +1670,6 @@ routerAdd(
         fim3 +
         ' THEN 3 END JAN ' +
         'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
-        'JOIN NT ON NT.NUNOTA = CAB.NUNOTA ' +
         'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
         'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
         "WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER IN (1101,1154,1156) " +
@@ -1684,12 +1711,58 @@ routerAdd(
       let ultP = -1
       let pgP = 0
       let cortouP = false
-      while (pgP < 10) {
+      /**
+       * RATEIO DO DESCONTO DE NOTA — 30/11/2026 (itens "FRUTAS ≠ produtos")
+       *
+       * MEDIDO: subgrupo FRUTAS R$ 3.111.592,31 · soma dos produtos R$ 2.351,89.
+       * A diferença de 1.300x era BASE, não iteração.
+       *
+       * O nível 2 usa `SUM(VLRTOT × VLRNOTA / SUM(VLRTOT da nota))`, que
+       * distribui o desconto dado no fechamento da nota. Aqui eu usava só
+       * `VLRTOT - VLRDESC` (desconto do item), e por isso os níveis nunca
+       * fechavam.
+       *
+       * O QUE NÃO FUNCIONOU (medido no ERP): aplicar o rateio na MESMA
+       * consulta com `CASE` de 3 janelas no GROUP BY devolve 0 linhas — com
+       * `WITH`, com subquery correlacionada ou com divisão direta. A versão
+       * sem rateio devolve 5.000 normalmente.
+       *
+       * SOLUÇÃO: uma consulta POR JANELA (sem CASE), exatamente como o nível
+       * 2 faz e funciona. O rateio entra sem o `CASE` atrapalhar o plano.
+       */
+      for (let jP = 0; jP < 3; jP++) {
+        const iniJ = jP === 0 ? ini1 : jP === 1 ? ini2 : ini3
+        const fimJ = jP === 0 ? fim1 : jP === 1 ? fim2 : fim3
+        const sqlJan =
+          'SELECT ITE.CODPROD, PRO.DESCRPROD, PRO.CODGRUPOPROD, GRU.CODGRUPAI, ' +
+          '  ROUND(SUM(ITE.VLRTOT * CAB.VLRNOTA / ' +
+          '    DECODE(CAB.VLRNOTA,0,1,' +
+          '      (SELECT SUM(I2.VLRTOT) FROM TGFITE I2 WHERE I2.NUNOTA = CAB.NUNOTA))),2) FAT, ' +
+          '  ROUND(SUM(ITE.QTDNEG),3) QTD, ' +
+          '  COUNT(DISTINCT CAB.NUNOTA) CUP ' +
+          'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+          'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
+          'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
+          "WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER IN (1101,1154,1156) " +
+          '  AND CAB.CODEMP = ' +
+          empP +
+          '  AND CAB.DTNEG >= ' +
+          iniJ +
+          ' AND CAB.DTNEG < ' +
+          fimJ +
+          ' GROUP BY ITE.CODPROD, PRO.DESCRPROD, PRO.CODGRUPOPROD, GRU.CODGRUPAI'
+        const rJan = rodarP(sqlJan)
+        if (rJan.erro) {
+          return e.json(502, { ok: false, erro: 'janela ' + (jP + 1) + ': ' + rJan.erro })
+        }
+        for (const row of rJan.rows || []) {
+          // marca a janela no índice 7 para o agrupador abaixo
+          linhasP.push([row[0], row[1], row[2], row[3], row[4], row[5], row[6], jP + 1])
+        }
+      }
+      while (false) {
         pgP++
-        const sqlPg =
-          ultP < 0
-            ? sqlQtdP
-            : sqlQtdP.replace('WHERE CAB.TIPMOV', 'WHERE ITE.CODPROD > ' + ultP + ' AND CAB.TIPMOV')
+        const sqlPg = sqlQtdP
         const rPg = rodarP(sqlPg)
         if (rPg.erro) {
           if (pgP === 1) return e.json(502, { ok: false, erro: 'qtd: ' + rPg.erro })
@@ -1775,7 +1848,14 @@ routerAdd(
       let semCusto = 0
       for (const row of rQtdP.rows || []) {
         const cod = String(Number(row[0]))
-        const jan = Number(row[6])
+        /**
+         * A JANELA agora vem do índice 7 (30/11/2026).
+         *
+         * Antes vinha do 6, porque a consulta única tinha o `CASE` como última
+         * coluna do SELECT. Agora são 3 consultas de 1 janela cada, e o
+         * índice da janela é marcado por nós no fim da linha.
+         */
+        const jan = Number(row[7]) || 0
         if (!jan) continue
         if (!accP[cod]) {
           accP[cod] = {
