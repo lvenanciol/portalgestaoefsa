@@ -688,15 +688,55 @@ routerAdd(
        * 3.02.00 = 3020000, ...) apontam para ele por CODNATPAI, e as
        * naturezas analíticas apontam para os filhos. Três níveis de descida.
        */
+      /**
+       * ITEM 13 E 12d — "remova do card Investimentos os dados do grupo
+       * estoque" · "Estoque não é despesa nem investimento" (30/11/2026)
+       *
+       * O card pegava TODA a árvore sob 3.00.00, e o maior filho é o 3.01
+       * (ESTOQUE) com R$ 13,6 Mi — que é compra de mercadoria para revenda,
+       * um ativo circulante, não investimento em capital.
+       *
+       * Agora o escopo é 3.00.00 MENOS o ramo 3.01:
+       *   entram  3.02 permanentes, 3.03 imobilizado, 3.04 intangível...
+       *   sai     3.01 estoque (e todos os seus descendentes)
+       *
+       * O código exato do 3.01 no TGFNAT é descoberto pela descrição, porque
+       * o dono citou "3.01" na tela e o código numérico pode variar.
+       */
+      const paiEstoqueNAT = '3010000'
       const filtroEscopoI =
         ' AND F.CODNAT IN ( ' +
         '   SELECT N.CODNAT FROM TGFNAT N WHERE N.CODNAT = 3000000 ' +
-        '   OR N.CODNATPAI = 3000000 ' +
-        '   OR N.CODNATPAI IN (SELECT N2.CODNAT FROM TGFNAT N2 WHERE N2.CODNATPAI = 3000000) ' +
-        '   OR N.CODNATPAI IN ( ' +
+        '   OR (N.CODNATPAI = 3000000 AND N.CODNAT <> ' +
+        paiEstoqueNAT +
+        ') ' +
+        '   OR (N.CODNATPAI IN (SELECT N2.CODNAT FROM TGFNAT N2 ' +
+        '        WHERE N2.CODNATPAI = 3000000 AND N2.CODNAT <> ' +
+        paiEstoqueNAT +
+        ')) ' +
+        '   OR (N.CODNATPAI IN ( ' +
         '     SELECT N3.CODNAT FROM TGFNAT N3 ' +
-        '     WHERE N3.CODNATPAI IN (SELECT N4.CODNAT FROM TGFNAT N4 WHERE N4.CODNATPAI = 3000000) ' +
-        '   ) ' +
+        '     WHERE N3.CODNATPAI IN (SELECT N4.CODNAT FROM TGFNAT N4 ' +
+        '        WHERE N4.CODNATPAI = 3000000 AND N4.CODNAT <> ' +
+        paiEstoqueNAT +
+        ') ' +
+        '   )) ' +
+        ' ) ' +
+        // descarta qualquer natureza que DESCENDA do 3.01 (estoque)
+        ' AND F.CODNAT NOT IN ( ' +
+        '   SELECT E.CODNAT FROM TGFNAT E WHERE E.CODNAT = ' +
+        paiEstoqueNAT +
+        ' ' +
+        '   OR E.CODNATPAI = ' +
+        paiEstoqueNAT +
+        ' ' +
+        '   OR E.CODNATPAI IN (SELECT E2.CODNAT FROM TGFNAT E2 WHERE E2.CODNATPAI = ' +
+        paiEstoqueNAT +
+        ') ' +
+        '   OR E.CODNATPAI IN (SELECT E3.CODNAT FROM TGFNAT E3 ' +
+        '        WHERE E3.CODNATPAI IN (SELECT E4.CODNAT FROM TGFNAT E4 WHERE E4.CODNATPAI = ' +
+        paiEstoqueNAT +
+        ')) ' +
         ' ) '
 
       const filtroEmpI = /^\d+$/.test(empI) ? ' AND F.CODEMP = ' + empI + ' ' : ' '

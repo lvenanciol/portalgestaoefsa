@@ -415,7 +415,8 @@ function Card({
       type={onClick ? 'button' : undefined}
       onClick={onClick}
       className={cn(
-        'bg-white rounded-xl border p-3 h-full min-h-[104px] flex flex-col text-left',
+        // item 0: mesma altura para os KPI e os cards operacionais
+        'bg-white rounded-xl border p-3 h-full min-h-[128px] flex flex-col text-left',
         onClick && 'hover:shadow-md hover:border-gray-300 transition-all cursor-pointer',
       )}
       style={{ borderColor: '#e5e7eb' }}

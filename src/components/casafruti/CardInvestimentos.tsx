@@ -136,7 +136,7 @@ export function CardInvestimentos({ ano, mes }: { ano: number; mes: number }) {
         type="button"
         onClick={() => setAberto(true)}
         disabled={carregando}
-        className="w-full text-left bg-white rounded-xl border p-2.5 h-full min-h-[104px] flex flex-col hover:shadow-md transition-shadow disabled:opacity-60"
+        className="w-full text-left bg-white rounded-xl border p-2.5 h-full min-h-[128px] flex flex-col hover:shadow-md transition-shadow disabled:opacity-60"
         style={{ borderColor: '#e5e7eb' }}
       >
         <div className="flex items-start gap-1.5 min-w-0">
