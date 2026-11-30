@@ -1,5 +1,5 @@
 // ============================================================================
-// TESTE DE CARGA DE HOOK NOVO — descartável
+// TESTE DE CARGA DE HOOK NOVO — descartável (reenvio forçado 30/11, ticket 843383)
 // GET /backend/v1/teste-novo-hook
 //
 // Objetivo: provar, sem nenhuma variável além do "arquivo novo", se este
