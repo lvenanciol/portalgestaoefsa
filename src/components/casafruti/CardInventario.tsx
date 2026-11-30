@@ -913,98 +913,103 @@ function DetalheInventario({
                 loja → grupo pai → grupo filho → itens.
                 Duplo clique no grupo desce para os filhos.
               */}
-              {!carregandoItens && !grupoPaiSel && gruposPai && gruposPai.length > 0 && (
-                <GridConfiguravel
-                  generico={null as unknown as any}
-                  id={'casafruti-inv-pai-' + sel.codemp}
-                  linhas={gruposPai}
-                  alturaMax={420}
-                  chaveLinha={(g: any) => String(g.cod)}
-                  vazio="Sem grupos neste inventário."
-                  onDoubleClickLinha={(g: any) => setGrupoPaiSel(g)}
-                  colunas={[
-                    {
-                      key: 'nome',
-                      titulo: 'Grupo de produtos',
-                      largura: 250,
-                      min: 130,
-                      fixa: true,
-                      render: (g: any) => (
-                        <span className="text-gray-900 truncate block">{g.nome}</span>
-                      ),
-                      valorOrdenacao: (g: any) => g.nome || '',
-                    },
-                    {
-                      key: 'itens',
-                      titulo: 'Qtd itens',
-                      largura: 95,
-                      min: 75,
-                      alinhamento: 'right' as const,
-                      render: (g: any) => (
-                        <span className="tabular-nums text-gray-600">{num(g.itens, 0)}</span>
-                      ),
-                      valorOrdenacao: (g: any) => g.itens || 0,
-                    },
-                    {
-                      key: 'faltas',
-                      titulo: 'Faltas',
-                      largura: 132,
-                      min: 95,
-                      alinhamento: 'right' as const,
-                      render: (g: any) => (
-                        <span className="tabular-nums text-red-700">{brl(g.faltas)}</span>
-                      ),
-                      valorOrdenacao: (g: any) => g.faltas || 0,
-                    },
-                    {
-                      key: 'sobras',
-                      titulo: 'Sobras',
-                      largura: 132,
-                      min: 95,
-                      alinhamento: 'right' as const,
-                      render: (g: any) => (
-                        <span className="tabular-nums text-emerald-700">{brl(g.sobras)}</span>
-                      ),
-                      valorOrdenacao: (g: any) => g.sobras || 0,
-                    },
-                    {
-                      key: 'quebra',
-                      titulo: '% de quebra',
-                      largura: 110,
-                      min: 85,
-                      alinhamento: 'right' as const,
-                      render: (g: any) =>
-                        g.perc_quebra === null || g.perc_quebra === undefined ? (
-                          <span className="text-gray-300">—</span>
-                        ) : (
-                          <span className="tabular-nums font-semibold text-gray-700">
-                            {g.perc_quebra.toLocaleString('pt-BR', {
-                              maximumFractionDigits: 2,
-                            })}
-                            %
+              {/* nível 2: só quando nenhum grupo pai está aberto */}
+              {!carregandoItens &&
+                !grupoPaiSel &&
+                !grupoFilhoSel &&
+                gruposPai &&
+                gruposPai.length > 0 && (
+                  <GridConfiguravel
+                    generico={null as unknown as any}
+                    id={'casafruti-inv-pai-' + sel.codemp}
+                    linhas={gruposPai}
+                    alturaMax={420}
+                    chaveLinha={(g: any) => String(g.cod)}
+                    vazio="Sem grupos neste inventário."
+                    onDoubleClickLinha={(g: any) => setGrupoPaiSel(g)}
+                    colunas={[
+                      {
+                        key: 'nome',
+                        titulo: 'Grupo de produtos',
+                        largura: 250,
+                        min: 130,
+                        fixa: true,
+                        render: (g: any) => (
+                          <span className="text-gray-900 truncate block">{g.nome}</span>
+                        ),
+                        valorOrdenacao: (g: any) => g.nome || '',
+                      },
+                      {
+                        key: 'itens',
+                        titulo: 'Qtd itens',
+                        largura: 95,
+                        min: 75,
+                        alinhamento: 'right' as const,
+                        render: (g: any) => (
+                          <span className="tabular-nums text-gray-600">{num(g.itens, 0)}</span>
+                        ),
+                        valorOrdenacao: (g: any) => g.itens || 0,
+                      },
+                      {
+                        key: 'faltas',
+                        titulo: 'Faltas',
+                        largura: 132,
+                        min: 95,
+                        alinhamento: 'right' as const,
+                        render: (g: any) => (
+                          <span className="tabular-nums text-red-700">{brl(g.faltas)}</span>
+                        ),
+                        valorOrdenacao: (g: any) => g.faltas || 0,
+                      },
+                      {
+                        key: 'sobras',
+                        titulo: 'Sobras',
+                        largura: 132,
+                        min: 95,
+                        alinhamento: 'right' as const,
+                        render: (g: any) => (
+                          <span className="tabular-nums text-emerald-700">{brl(g.sobras)}</span>
+                        ),
+                        valorOrdenacao: (g: any) => g.sobras || 0,
+                      },
+                      {
+                        key: 'quebra',
+                        titulo: '% de quebra',
+                        largura: 110,
+                        min: 85,
+                        alinhamento: 'right' as const,
+                        render: (g: any) =>
+                          g.perc_quebra === null || g.perc_quebra === undefined ? (
+                            <span className="text-gray-300">—</span>
+                          ) : (
+                            <span className="tabular-nums font-semibold text-gray-700">
+                              {g.perc_quebra.toLocaleString('pt-BR', {
+                                maximumFractionDigits: 2,
+                              })}
+                              %
+                            </span>
+                          ),
+                        valorOrdenacao: (g: any) => g.perc_quebra || 0,
+                      },
+                      {
+                        key: 'liquido',
+                        titulo: 'Ajuste líquido',
+                        largura: 140,
+                        min: 100,
+                        alinhamento: 'right' as const,
+                        render: (g: any) => (
+                          <span
+                            className="tabular-nums font-semibold"
+                            style={{ color: (g.liquido || 0) < 0 ? '#b91c1c' : '#047857' }}
+                          >
+                            {brl(g.liquido)}
                           </span>
                         ),
-                      valorOrdenacao: (g: any) => g.perc_quebra || 0,
-                    },
-                    {
-                      key: 'liquido',
-                      titulo: 'Ajuste líquido',
-                      largura: 140,
-                      min: 100,
-                      alinhamento: 'right' as const,
-                      render: (g: any) => (
-                        <span
-                          className="tabular-nums font-semibold"
-                          style={{ color: (g.liquido || 0) < 0 ? '#b91c1c' : '#047857' }}
-                        >
-                          {brl(g.liquido)}
-                        </span>
-                      ),
-                      valorOrdenacao: (g: any) => g.liquido || 0,
-                    },
-                  ]}
-                />
-              )}
+                        valorOrdenacao: (g: any) => g.liquido || 0,
+                      },
+                    ]}
+                  />
+                )}
 
               {/* NÍVEL 3 — GRUPO FILHO do pai escolhido */}
               {!carregandoItens && grupoPaiSel && (
@@ -1139,7 +1144,19 @@ function DetalheInventario({
                 </div>
               )}
 
-              {!carregandoItens && itens && (
+              {/*
+                ITEM 10 — "O app PGE só deve exibir nível produtos do
+                subgrupo/grupo em nova tela, ao invés de abaixo da tela de
+                subgrupos, somente após clicar na linha do grupo filho."
+
+                ANTES: esta grade renderizava SEMPRE que a loja estava aberta,
+                empilhada abaixo dos grupos. Era ela que mostrava "produtos
+                diferentes do grupo clicado".
+
+                AGORA: só aparece quando há um grupo filho escolhido. Sem
+                escolha, a tela mostra apenas loja → grupo pai → grupo filho.
+              */}
+              {!carregandoItens && itens && grupoFilhoSel && (
                 <GridConfiguravel
                   generico={null as unknown as ItemInv}
                   id={'casafruti-inventario-' + sel.codemp}
