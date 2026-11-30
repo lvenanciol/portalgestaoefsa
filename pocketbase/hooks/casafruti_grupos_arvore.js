@@ -1054,6 +1054,34 @@ routerAdd(
           ' AND F.RECDESP = -1 ' +
           " AND (F.PROVISAO IS NULL OR F.PROVISAO != 'S') " +
           ' AND F.VLRDESDOB > 0 ' +
+          /**
+           * ESTOQUE E INVESTIMENTOS FORA DA DESPESA — 30/11/2026
+           *
+           * O dono pediu 3 vezes: "estoque não é despesa nem investimento",
+           * e no print o grupo INVESTIMENTO EM ESTOQUE aparecia com
+           * R$ 3.759.066,89 dentro do card Despesas.
+           *
+           * Eu tinha uma lista `NAO_DESPESA` que excluía 3010000, mas ela foi
+           * desativada em 29/11 quando adotei `RECDESP = -1` puro para bater
+           * no centavo com o ERP. O efeito colateral nunca foi corrigido: a
+           * compra de mercadoria (ativo) somava como despesa.
+           *
+           * Agora a exclusão volta NO SQL, por natureza — que é o nível certo,
+           * porque a classificação é por natureza, não por valor:
+           *
+           *   3.00.00 INVESTIMENTOS  → todo o ramo fica fora de Despesas
+           *     (3.01 estoque, 3.02 permanentes, 3.03 imobilizado, ...)
+           *
+           * O ramo 3.00.00 continua existindo — no card Investimentos.
+           * A árvore é percorrida 3 níveis por CODNATPAI.
+           */
+          ' AND F.CODNAT NOT IN ( ' +
+          '   SELECT X.CODNAT FROM TGFNAT X WHERE X.CODNAT = 3000000 ' +
+          '   OR X.CODNATPAI = 3000000 ' +
+          '   OR X.CODNATPAI IN (SELECT Y.CODNAT FROM TGFNAT Y WHERE Y.CODNATPAI = 3000000) ' +
+          '   OR X.CODNATPAI IN (SELECT Z.CODNAT FROM TGFNAT Z ' +
+          '        WHERE Z.CODNATPAI IN (SELECT W.CODNAT FROM TGFNAT W WHERE W.CODNATPAI = 3000000)) ' +
+          ' ) ' +
           fltE +
           'GROUP BY F.CODEMP, F.CODNAT'
         const rDj = rodarD(sqlD)

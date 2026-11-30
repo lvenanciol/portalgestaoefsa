@@ -726,7 +726,17 @@ export function DesempenhoCasafruti({
               'investimentos',
               'fluxo',
             ]}
-            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2.5 items-stretch"
+            /**
+             * `auto-rows-fr` — ITEM 0 (30/11/2026)
+             *
+             * `items-stretch` sozinho não iguala as ALTURAS entre linhas: cada
+             * linha do grid tem a altura do seu card mais alto. No print, a
+             * linha 1 (KPIs, com M.A/A.A) ficou mais alta que a linha 2.
+             *
+             * `auto-rows-fr` força TODAS as linhas a terem a mesma fração de
+             * altura, então os 12 cards ficam do mesmo tamanho nas 2 linhas.
+             */
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 auto-rows-fr gap-2.5 items-stretch"
           >
             <CelulaCard id="faturamento" grade="casafruti-todos-cards">
               <Card
