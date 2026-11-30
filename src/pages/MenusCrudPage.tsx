@@ -92,7 +92,9 @@ function SeletorEmpresas({ menu, onSalvar }: { menu: any; onSalvar: () => void }
         const p = JSON.parse(raw)
         return Array.isArray(p) ? p.map(String) : []
       }
-    } catch (_) {}
+    } catch (_) {
+      /* JSON inválido no campo: trata como "sem restrição" */
+    }
     return []
   })()
 
