@@ -686,8 +686,6 @@ export function DesempenhoCasafruti({
         </div>
       ) : (
         k && (
-          {/* 7 cards: Despesas, Investimentos, Fluxo, Perdas, Consumo,
-              Inventário, Estoques */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-2.5 items-stretch">
             <Card
               titulo="Faturamento"
