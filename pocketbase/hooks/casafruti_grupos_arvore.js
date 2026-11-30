@@ -2875,9 +2875,35 @@ routerAdd(
          */
         let filtroM2 = "periodo = '" + periodoM2 + "' && nivel = '" + nivel + "'"
         if (/^\d+$/.test(empFiltro)) filtroM2 += ' && codemp = ' + empFiltro
-        // nível 2: apenas os subgrupos do pai escolhido
+        /**
+         * FILTRO POR PAI — CONDICIONADO À EXISTÊNCIA DO CAMPO (30/11/2026)
+         *
+         * A tabela antiga NÃO tinha `codgrupai`; filtrar por ele fazia o
+         * PocketBase devolver erro, a rota caía no SQL antigo e estourava em
+         * 120 s (504).
+         *
+         * Agora o filtro só entra se o campo existir e tiver dado. Sem ele, a
+         * rota volta ao comportamento anterior (instantânea, porém trazendo
+         * todos os subgrupos do período) — errado, mas não derruba a tela.
+         *
+         * Quando a migration 0156 + o backfill rodarem, o filtro passa a
+         * valer sozinho.
+         */
+        let temPai = false
         if (nivel === 'filho' && !isNaN(pai)) {
-          filtroM2 += ' && codgrupai = ' + pai
+          try {
+            const teste = $app.findRecordsByFilter(
+              'casafruti_grupo_metricas',
+              filtroM2 + ' && codgrupai = ' + pai,
+              'codgrupo',
+              1,
+              0,
+            )
+            temPai = !!(teste && teste.length)
+            if (temPai) filtroM2 += ' && codgrupai = ' + pai
+          } catch (_) {
+            temPai = false
+          }
         }
         const lidosM = $app.findRecordsByFilter(
           'casafruti_grupo_metricas',
@@ -3023,8 +3049,18 @@ routerAdd(
         // 2 exibia subgrupos de todos os grupos. Corrigido em 30/11/2026.
         let filtroLer = "periodo = '" + periodoLer + "' && nivel = '" + nivel + "'"
         if (/^\d+$/.test(empFiltro)) filtroLer += ' && codemp = ' + empFiltro
+        // idem: só filtra se o campo já estiver populado (ver bloco de métricas)
         if (nivel === 'filho' && !isNaN(pai)) {
-          filtroLer += ' && codgrupai = ' + pai
+          try {
+            const testeC = $app.findRecordsByFilter(
+              'casafruti_cmv_grupo',
+              filtroLer + ' && codgrupai = ' + pai,
+              'codgrupo',
+              1,
+              0,
+            )
+            if (testeC && testeC.length) filtroLer += ' && codgrupai = ' + pai
+          } catch (_) {}
         }
         const lidos = $app.findRecordsByFilter(
           'casafruti_cmv_grupo',
