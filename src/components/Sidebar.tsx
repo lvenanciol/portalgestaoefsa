@@ -715,9 +715,39 @@ export function SidebarContent({ onItemClick }: { onItemClick?: () => void }) {
         )}
         {permissoes !== null &&
           secoesDinamicas.map((section) => {
-            const visiveis = section.items.filter((item) =>
-              menuVisivel(permissoes === false ? null : permissoes, item.rota),
-            )
+            /**
+             * ITEM 7b DA SIDEBAR — filtro por empresa (30/11/2026)
+             *
+             * "marcar em quais empresas a tela/seção deve ser exibida ao
+             *  selecionar a empresa do grupo no dropdown da sidebar"
+             *
+             * REGRA (segura por padrão):
+             *   · item sem `empresas` ou com lista vazia → aparece em TODAS
+             *   · item com lista → aparece só se a empresa selecionada está nela
+             *   · nenhuma empresa selecionada (Consolidado) → mostra tudo,
+             *     porque esconder um menu no consolidado surpreenderia
+             */
+            const visiveis = section.items.filter((item) => {
+              if (!menuVisivel(permissoes === false ? null : permissoes, item.rota)) return false
+              if (!selectedCompany) return true
+              const reg = (menusDb || []).find(
+                (m: any) => m.rota === item.rota && m.titulo === item.label,
+              )
+              if (!reg) return true
+              let lista: string[] = []
+              try {
+                const raw = reg.empresas
+                if (Array.isArray(raw)) lista = raw.map(String)
+                else if (typeof raw === 'string' && raw.trim()) {
+                  const p = JSON.parse(raw)
+                  lista = Array.isArray(p) ? p.map(String) : []
+                }
+              } catch (_) {
+                lista = []
+              }
+              if (!lista.length) return true
+              return lista.indexOf(String(selectedCompany)) >= 0
+            })
             if (visiveis.length === 0) return null
             const aberta = secaoAberta(section.title)
             return (

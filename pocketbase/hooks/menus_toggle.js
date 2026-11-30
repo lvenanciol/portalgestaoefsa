@@ -114,14 +114,44 @@ routerAdd(
     } catch (_) {
       return e.json(404, { ok: false, erro: 'Menu não encontrado.' })
     }
+    /**
+     * ITEM 7a DA SIDEBAR — 30/11/2026
+     *
+     * O DONO RELATOU: "o clique nas opções 'central' e 'início' não está
+     * funcionando/persistindo ao clique".
+     *
+     * A CAUSA ESTAVA AQUI: esta rota copiava `titulo`, `rota`, `secao`,
+     * `ordem`, `icone` e `ativo` — e NADA MAIS. Os campos `central` e
+     * `inicio` (criados na migration 0091) chegavam no corpo da requisição e
+     * eram descartados sem aviso. A tela marcava, o servidor ignorava, e ao
+     * recarregar voltava desmarcado.
+     *
+     * Os dois são booleanos: `body.x === true` evita gravar "false" como
+     * string e mantém o comportamento dos outros campos booleanos daqui.
+     */
     if (body.titulo !== undefined) rec.set('titulo', String(body.titulo))
     if (body.rota !== undefined) rec.set('rota', String(body.rota))
     if (body.secao !== undefined) rec.set('secao', String(body.secao))
     if (body.ordem !== undefined) rec.set('ordem', Number(body.ordem) || 0)
     if (body.icone !== undefined) rec.set('icone', String(body.icone))
     if (body.ativo !== undefined) rec.set('ativo', body.ativo === true)
+    if (body.central !== undefined) rec.set('central', body.central === true)
+    if (body.inicio !== undefined) rec.set('inicio', body.inicio === true)
+    /**
+     * ITEM 7b — emblemas das empresas por seção.
+     *
+     * `empresas` é um JSON com os ids das empresas em que a tela aparece.
+     * Vazio/ausente = aparece em todas (não restringe ninguém).
+     */
+    if (body.empresas !== undefined) {
+      rec.set('empresas', JSON.stringify(body.empresas || []))
+    }
     $app.save(rec)
-    return e.json(200, { ok: true })
+    return e.json(200, {
+      ok: true,
+      central: rec.getBool('central'),
+      inicio: rec.getBool('inicio'),
+    })
   },
   $apis.requireAuth(),
 )
