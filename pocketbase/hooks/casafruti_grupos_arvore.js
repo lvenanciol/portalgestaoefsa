@@ -1590,8 +1590,40 @@ routerAdd(
 
       // quantidade + faturamento + cupons por produto e janela (sem TGFCUS!)
       const sqlQtdP =
+        /**
+         * RATEIO DO DESCONTO DE NOTA — 30/11/2026
+         *
+         * O DONO: "por que o subgrupo FRUTAS está com valor diferente dos
+         * produtos que o compõem?"
+         *
+         * MEDIDO: subgrupo R$ 3.111.592,31 · soma dos produtos R$ 2.351,89.
+         * A diferença não era de iteração — era de BASE.
+         *
+         * O nível 2 (grupo/subgrupo) usa:
+         *     SUM(VLRTOT × (VLRNOTA / SUM(VLRTOT da nota)))
+         * que distribui o desconto dado no FECHAMENTO da nota (VLRDESCTOT).
+         *
+         * Esta carga usava `SUM(VLRTOT - VLRDESC)`, que só considera o
+         * desconto do ITEM. Como o desconto de nota é a maior parte, o total
+         * por produto saía uma fração do total por grupo — e os dois níveis
+         * nunca fechavam.
+         *
+         * Agora a carga usa a MESMA expressão do nível 2, com uma CTE que
+         * soma os itens de cada nota para ratear.
+         */
+        'WITH NT AS ( ' +
+        '  SELECT I.NUNOTA, SUM(I.VLRTOT) SOMA_ITENS FROM TGFITE I ' +
+        '  JOIN TGFCAB C2 ON C2.NUNOTA = I.NUNOTA ' +
+        "  WHERE C2.TIPMOV = 'V' AND C2.CODTIPOPER IN (1101,1154,1156) " +
+        '    AND C2.CODEMP = ' +
+        empP +
+        '    AND C2.DTNEG >= ' +
+        ini2 +
+        ' AND C2.DTNEG < ' +
+        fim1 +
+        '  GROUP BY I.NUNOTA ), ' +
         'SELECT ITE.CODPROD, PRO.DESCRPROD, PRO.CODGRUPOPROD, GRU.CODGRUPAI, ' +
-        '  ROUND(SUM(ITE.VLRTOT - NVL(ITE.VLRDESC,0)),2) FAT, ' +
+        '  ROUND(SUM(ITE.VLRTOT * (CAB.VLRNOTA / DECODE(NT.SOMA_ITENS,0,1,NT.SOMA_ITENS))),2) FAT, ' +
         '  ROUND(SUM(ITE.QTDNEG),3) QTD, ' +
         '  COUNT(DISTINCT CAB.NUNOTA) CUP, ' +
         '  CASE WHEN CAB.DTNEG >= ' +
@@ -1610,6 +1642,7 @@ routerAdd(
         fim3 +
         ' THEN 3 END JAN ' +
         'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+        'JOIN NT ON NT.NUNOTA = CAB.NUNOTA ' +
         'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
         'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
         "WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER IN (1101,1154,1156) " +
