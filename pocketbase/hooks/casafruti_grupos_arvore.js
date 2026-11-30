@@ -769,13 +769,37 @@ routerAdd(
         }
       } catch (_) {}
 
-      // nome da empresa
+      /**
+       * NOME DAS LOJAS — item 12a (30/11/2026)
+       * ======================================
+       * O dono relatou que o nível 1 de Despesas não exibe "Nome da loja".
+       *
+       * CAUSA: o mapa vinha da coleção `empresas`, que não tem as lojas do
+       * Casafruti (códigos 1..13). O fallback `'Empresa ' + ce` aparecia na
+       * tela como "Empresa 11", "Empresa 3" — ou seja, sem nome nenhum.
+       *
+       * CORREÇÃO: busca `RAZAOABREV` do TSIEMP no próprio ERP (a mesma fonte
+       * que os outros hooks usam) e só cai no fallback se o ERP falhar.
+       */
       const nomeEmpD = {}
       try {
         const rE = $app.findRecordsByFilter('empresas', '', 'nome', 200, 0)
         for (const r of rE) {
           const c = r.getInt('codigo') || r.getInt('codemp')
           if (c) nomeEmpD[String(c)] = r.getString('nome') || r.getString('razao')
+        }
+      } catch (_) {}
+
+      // completa com o nome REAL do ERP para as lojas que faltarem
+      try {
+        const faltando = Object.keys(nomeEmpD).length === 0
+        if (faltando) {
+          const rEmp = rodarD('SELECT CODEMP, RAZAOABREV FROM SANKHYA.TSIEMP ORDER BY CODEMP')
+          for (const row of (rEmp && rEmp.rows) || []) {
+            const c = Number(row[0])
+            const nome = String(row[1] || '').trim()
+            if (c && nome) nomeEmpD[String(c)] = nome
+          }
         }
       } catch (_) {}
 
