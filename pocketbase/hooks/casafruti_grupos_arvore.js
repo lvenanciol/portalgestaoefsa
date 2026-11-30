@@ -2477,6 +2477,8 @@ routerAdd(
      */
     /** mapa codgrupo → { f:[mês,aa,ma] } usado pelo CMV para achar o faturamento */
     let porCodM2 = {}
+    /** grupos de faturamento guardados quando o card é CMV (o custo vem depois) */
+    let gruposM2ParaCmv = null
     /** arredonda percentual de CMV em 2 casas; null quando não há base */
     const cmvPct2 = function (v) {
       return v === null || v === undefined || isNaN(v) ? null : Math.round(v * 100) / 100
@@ -2575,19 +2577,33 @@ routerAdd(
               qtd_ma: round2(a2.qd[2]),
             })
           }
-          return e.json(200, {
-            ok: true,
-            empresa: 'Casafruti',
-            nivel: nivel,
-            pai: nivel === 'filho' ? pai : null,
-            tipo: tipo,
-            periodo: 'Mês ' + mm + '/' + ano,
-            comparativos: { aa: 'mesmo mês de ' + (ano - 1), ma: mmMA + '/' + anoMA },
-            total: gruposM2.length,
-            grupos: gruposM2,
-            metricas_local: true,
-            cache: { hit: false, fonte: 'casafruti_grupo_metricas' },
-          })
+          /**
+           * NO CARD CMV ESTE BLOCO NÃO RETORNA (30/11/2026)
+           *
+           * Ele traz faturamento, qtd e cupons — mas NÃO traz o custo, que
+           * mora em `casafruti_cmv_grupo`. Se retornasse aqui, o CMV sairia
+           * com `cmv_mes: null` (era exatamente o defeito).
+           *
+           * Quando é CMV: guarda os grupos em `gruposM2ParaCmv` e DEIXA SEGUIR
+           * para o bloco do custo, que cruza as duas fontes.
+           */
+          if (precisoCusto) {
+            gruposM2ParaCmv = gruposM2
+          } else {
+            return e.json(200, {
+              ok: true,
+              empresa: 'Casafruti',
+              nivel: nivel,
+              pai: nivel === 'filho' ? pai : null,
+              tipo: tipo,
+              periodo: 'Mês ' + mm + '/' + ano,
+              comparativos: { aa: 'mesmo mês de ' + (ano - 1), ma: mmMA + '/' + anoMA },
+              total: gruposM2.length,
+              grupos: gruposM2,
+              metricas_local: true,
+              cache: { hit: false, fonte: 'casafruti_grupo_metricas' },
+            })
+          }
         }
       } catch (eM2) {
         try {
