@@ -2062,7 +2062,21 @@ routerAdd(
           'JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
           'JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
           'LEFT JOIN TGFGRU PAI ON PAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
-          "WHERE CAB.TIPMOV='V' AND CAB.CODTIPOPER=1154 AND CAB.CODEMP=" +
+          /**
+           * TOP 1154 NÃO EXISTE ANTES DE MARÇO/2025 — 01/12/2026
+           *
+           * MEDIDO no ERP:
+           *   jan/2025 → a venda é CODTIPOPER = 1156 (133.423 notas)
+           *   fev/2025 → 1156 (161.914 notas)
+           *   mar/2025 → 1154 (196.677 notas) ← cupom fiscal entra aqui
+           *
+           * Este SQL usava `CODTIPOPER = 1154` fixo, então jan e fev/2025
+           * devolviam zero linha e a carga gravava `grupos_gravados: 0`.
+           * O mês ficava vazio no KPI e caía no caminho lento.
+           *
+           * Agora aceita os três códigos de venda, igual ao resto do projeto.
+           */
+          "WHERE CAB.TIPMOV='V' AND CAB.CODTIPOPER IN (1101,1154,1156) AND CAB.CODEMP=" +
           empM +
           ' ' +
           'AND CAB.DTNEG>=' +
