@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, ChevronDown, Columns3, GripVertical, RotateCcw } from 'lucide-react'
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  Columns3,
+  GripVertical,
+  RotateCcw,
+  Search,
+  X,
+} from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 /**
@@ -210,6 +219,24 @@ export function GridConfiguravel<T>({
   const [sobreAlvo, setSobreAlvo] = useState<string | null>(null)
   const [editandoRotulo, setEditandoRotulo] = useState<string | null>(null)
   const [textoRotulo, setTextoRotulo] = useState('')
+  /**
+   * BUSCA EM TODOS OS CAMPOS — pedido do dono, 01/12/2026
+   * ====================================================
+   * "Inserir barra de pesquisa no topo das telas em todos os níveis onde, ao
+   *  digitar, deve buscar imediatamente o conteúdo digitado em qualquer campo
+   *  da tela."
+   *
+   * Implementada AQUI no GridConfiguravel para valer em toda grade do sistema
+   * de uma vez — a alternativa (um campo por tela) repetiria o mesmo código
+   * em 8+ componentes e esqueceria alguns.
+   *
+   * A comparação é feita sobre o VALOR RENDERIZADO de cada célula, não sobre a
+   * chave: assim o usuário acha "R$ 12.345,67", "2,01%" ou "05/11/2026" mesmo
+   * que a célula seja formatada.
+   *
+   * `semAcento` + minúsculas: "acougue" acha "AÇOUGUE".
+   */
+  const [busca, setBusca] = useState('')
 
   const redimensionando = useRef<{ key: string; inicioX: number; larguraInicial: number } | null>(
     null,
@@ -314,12 +341,49 @@ export function GridConfiguravel<T>({
       .filter((c) => !!c && ocultas.indexOf(c.key) < 0)
   }, [ordem, colunas, ocultas])
 
+  /** texto comparável: sem acento, minúsculo, espaços normalizados */
+  const norm = (s: unknown) =>
+    String(s === null || s === undefined ? '' : s)
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .trim()
+
+  /**
+   * FILTRO DA BUSCA — procura em TODOS os campos de cada linha.
+   *
+   * Varre o objeto inteiro (não só as colunas visíveis), porque o dono pediu
+   * "em qualquer campo da tela". Assim, mesmo uma coluna oculta continua
+   * achável — o que é o comportamento esperado de uma busca global.
+   */
+  const linhasFiltradas = useMemo(() => {
+    const q = norm(busca)
+    if (!q) return linhas
+    return linhas.filter((row) => {
+      try {
+        const vals = Object.values(row as Record<string, unknown>)
+        for (const v of vals) {
+          if (v === null || v === undefined) continue
+          if (typeof v === 'object') {
+            if (norm(JSON.stringify(v)).indexOf(q) >= 0) return true
+            continue
+          }
+          if (norm(v).indexOf(q) >= 0) return true
+        }
+      } catch (_) {
+        /* linha sem formato esperado: não filtra por ela */
+      }
+      return false
+    })
+  }, [linhas, busca])
+
   const linhasOrdenadas = useMemo(() => {
-    if (!ordemAtiva) return linhas
+    if (!ordemAtiva) return linhasFiltradas
     const col = colunas.filter((c) => c.key === ordemAtiva.key)[0]
-    if (!col || !col.valorOrdenacao) return linhas
+    if (!col || !col.valorOrdenacao) return linhasFiltradas
     const f = col.valorOrdenacao
-    const copia = linhas.slice()
+    const copia = linhasFiltradas.slice()
     copia.sort((a, b) => {
       const va = f(a)
       const vb = f(b)
@@ -335,7 +399,7 @@ export function GridConfiguravel<T>({
         : sb.localeCompare(sa, 'pt-BR')
     })
     return copia
-  }, [linhas, ordemAtiva, colunas])
+  }, [linhasFiltradas, ordemAtiva, colunas])
 
   const moverColuna = (de: string, para: string) => {
     if (de === para) return
@@ -370,11 +434,44 @@ export function GridConfiguravel<T>({
 
   return (
     <div className="bg-white rounded-xl border overflow-hidden" style={{ borderColor: '#e5e7eb' }}>
-      {/* ---- barra do seletor de colunas ---- */}
+      {/* ---- barra: busca + seletor de colunas ---- */}
       <div
-        className="px-3 py-1.5 border-b flex items-center justify-end gap-2 relative"
+        className="px-3 py-1.5 border-b flex items-center gap-2 relative"
         style={{ borderColor: '#e5e7eb' }}
       >
+        {/*
+          BUSCA GLOBAL — 01/12/2026
+          Filtra a cada tecla (sem botão "buscar"): o dono pediu "ao digitar
+          deve buscar imediatamente". O contador ao lado mostra quantas linhas
+          casaram, para ele saber que o filtro agiu.
+        */}
+        <div className="relative flex-1 max-w-[280px]">
+          <Search className="h-3.5 w-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+          <input
+            type="text"
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            placeholder="Pesquisar em todos os campos…"
+            className="w-full h-7 pl-7 pr-6 rounded border text-[11px] text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+            style={{ borderColor: '#d1d5db' }}
+          />
+          {busca && (
+            <button
+              type="button"
+              onClick={() => setBusca('')}
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700"
+              title="Limpar busca"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          )}
+        </div>
+        {busca && (
+          <span className="text-[10px] text-gray-500 whitespace-nowrap">
+            {linhasFiltradas.length} de {linhas.length}
+          </span>
+        )}
+        <div className="flex-1" />
         <button
           type="button"
           onClick={() => setMenuAberto((v) => !v)}

@@ -1217,8 +1217,17 @@ function DetalhePC({
                       </tr>
                     }
                     colunas={[
+                       *
+                       * O dono: "Separe em coluna exclusiva o código do produto
+=======
                       /**
-                       * CÓDIGO EM COLUNA PRÓPRIA, ANTES DA DESCRIÇÃO — 30/11/2026
+                       * CÓDIGO EM COLUNA PRÓPRIA, ANTES DA DESCRIÇÃO
+                       * 30/11 e 01/12/2026 — reforçado a pedido do dono:
+                       * "separar em coluna exclusiva o código do produto e
+                       *  descrição do produto" em TODOS os cards que têm o
+                       *  nível "produtos do subgrupo".
+                       *
+=======
                        *
                        * O dono: "Separe em coluna exclusiva o código do produto
                        *  da coluna produto na tela de produtos do subgrupo".
