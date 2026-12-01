@@ -593,9 +593,7 @@ function DetalheDespesas({
         </>
       }
     >
-      <div>
-
-        {orcamento === false && (
+      {orcamento === false && (
           <div
             className="px-3 py-1.5 text-[10px] leading-tight shrink-0"
             style={{ background: '#fffbeb', color: '#92400e' }}
@@ -690,8 +688,7 @@ function DetalheDespesas({
                   : '—',
               }}
             />
-          )}
-      </div>
+        )}
     </DrilldownModal>
   )
 }
