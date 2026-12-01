@@ -3606,7 +3606,28 @@ routerAdd(
         ' COD, ' +
         colNome +
         ' NOME, ' +
-        'ROUND(SUM(ITE.VLRTOT * (CAB.VLRNOTA / DECODE(NT.SOMA_ITENS,0,1,NT.SOMA_ITENS))),2) FAT, ' +
+        /**
+         * RATEIO POR SUBQUERY CORRELACIONADA — 01/12/2026
+         * ===============================================
+         * O DONO: "o total dos subgrupos de HORTIFRUTI é diferente do grupo
+         * HORTIFRUTI no nível 1 — os valores entre os níveis 1, 2 e 3 não batem".
+         *
+         * MEDIDO no ERP, nov/2026, o MESMO recorte:
+         *   subquery correlacionada ........ R$ 17.871.529,56   ✅
+         *   JOIN com subquery agregada ..... VAZIO              ❌
+         *   JOIN agregado restrito ......... VAZIO              ❌
+         *
+         * O `JOIN` com agregação + `GROUP BY` externo faz o Oracle devolver
+         * zero linha. É o mesmo defeito que derrubou a carga de produtos.
+         *
+         * A subquery correlacionada soma os itens da nota POR LINHA e não
+         * precisa materializar a tabela — devolve o total correto.
+         *
+         * Além disso, `CODTIPOPER = 1154` fixo ignorava 1101 e 1156 (jan-fev
+         * de 2025 eram só 1156). Agora entra IN (1101,1154,1156).
+         */
+        'ROUND(SUM(ITE.VLRTOT * (CAB.VLRNOTA / DECODE(CAB.VLRNOTA,0,1,' +
+        '  (SELECT SUM(I2.VLRTOT) FROM TGFITE I2 WHERE I2.NUNOTA = CAB.NUNOTA)))),2) FAT, ' +
         'ROUND(SUM(ITE.QTDNEG),2) QTD, ' +
         'COUNT(DISTINCT CAB.NUNOTA) CUP, ' +
         // O CUSTO não entra aqui: medido em 29/11/2026, juntar a CTE `K`
@@ -3614,11 +3635,10 @@ routerAdd(
         // Ele é buscado numa segunda consulta, em SQL_CUSTO_JANELA.
         '0 CUSTO ' +
         'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
-        'JOIN NOTA NT ON NT.NUNOTA = CAB.NUNOTA ' +
         'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
         'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
         (comGrupoPai ? 'LEFT JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' : '') +
-        "WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER = 1154 " +
+        "WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER IN (1101,1154,1156) " +
         'AND CAB.DTNEG >= ' +
         iniJ +
         ' AND CAB.DTNEG < ' +
@@ -3835,16 +3855,18 @@ routerAdd(
       ' DESCRGRUPO, ' +
       caseJanela +
       ' JANELA, ' +
-      '    SUM(ITE.VLRTOT * (CAB.VLRNOTA / DECODE(NT.SOMA_ITENS, 0, 1, NT.SOMA_ITENS))) FAT, ' +
+      // rateio por subquery correlacionada (ver nota em SQL_JANELA):
+      // o JOIN com agregação devolve VAZIO quando há GROUP BY externo.
+      '    SUM(ITE.VLRTOT * (CAB.VLRNOTA / DECODE(CAB.VLRNOTA,0,1,' +
+      '      (SELECT SUM(I2.VLRTOT) FROM TGFITE I2 WHERE I2.NUNOTA = CAB.NUNOTA)))) FAT, ' +
       (precisoCusto ? '    SUM(ITE.QTDNEG * NVL(K.CUSMED,0)) CUSTO, ' : '    0 CUSTO, ') +
       '    SUM(ITE.QTDNEG) QTD, COUNT(DISTINCT CAB.NUNOTA) CUP ' +
       '  FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
-      '  JOIN NOTA NT ON NT.NUNOTA = CAB.NUNOTA ' +
       (precisoCusto ? '  LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' : '') +
       '  LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
       '  LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
       '  LEFT JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
-      "  WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER = 1154 " +
+      "  WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER IN (1101,1154,1156) " +
       '    AND CAB.DTNEG >= ' +
       iniAA +
       '    AND CAB.DTNEG < ' +
