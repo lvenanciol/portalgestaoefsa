@@ -588,107 +588,108 @@ function DetalheDespesas({
       erro={erro}
       rodape={
         <>
-          Fonte: TGFFIN (RECDESP -1, sem provisão) por DTVENC · árvore TGFNAT.CODNATPAI ·
-          orçamento TGFMET
+          Fonte: TGFFIN (RECDESP -1, sem provisão) por DTVENC · árvore TGFNAT.CODNATPAI · orçamento
+          TGFMET
         </>
       }
     >
       {orcamento === false && (
-          <div
-            className="px-3 py-1.5 text-[10px] leading-tight shrink-0"
-            style={{ background: '#fffbeb', color: '#92400e' }}
-          >
-            <AlertTriangle className="h-3 w-3 inline mr-1" />
-            Orçamento não cadastrado no ERP (TGFMET vazia): R$ Orçado e % Var Orçado ficam vazios
-            até o cadastro. Despesa, M.A, A.A e % Receita Líquida estão completos.
-          </div>
-        )}
+        <div
+          className="px-3 py-1.5 text-[10px] leading-tight shrink-0"
+          style={{ background: '#fffbeb', color: '#92400e' }}
+        >
+          <AlertTriangle className="h-3 w-3 inline mr-1" />
+          Orçamento não cadastrado no ERP (TGFMET vazia): R$ Orçado e % Var Orçado ficam vazios até
+          o cadastro. Despesa, M.A, A.A e % Receita Líquida estão completos.
+        </div>
+      )}
 
-        <div className="flex-1 overflow-auto p-2">
-          {carregando ? (
-            <div className="p-4">
-              <BarraProgresso
-                ativo={carregando}
-                rotulo={
-                  nivel === 1
-                    ? 'Carregando lojas'
-                    : nivel === 2
-                      ? 'Carregando grupos de natureza'
-                      : nivel === 3
-                        ? 'Carregando naturezas'
-                        : 'Carregando documentos'
-                }
-                estimativaMs={30000}
-                etapasConcluidas={nivel - 1}
-                etapasTotal={4}
-              />
-            </div>
-          ) : erro ? (
-            <div className="p-4 text-[11px] text-red-600">{erro}</div>
-          ) : nivel === 4 ? (
-            <GridConfiguravel
-              generico={null as unknown as DocDespesa}
-              id="casafruti-despesas-doc"
-              colunas={COLUNAS_DOC}
-              linhas={docs}
-              chaveLinha={(d, i) => `${d.data}-${d.numnota}-${d.codparc}-${i}`}
-              vazio="Nenhum documento no período."
-              rodape={
-                <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
-                  <td className="px-2 py-2 text-[10.5px] font-bold text-gray-700" colSpan={5}>
-                    TOTAL ({docs.length} documentos)
-                  </td>
-                  <td className="px-1.5 py-2 text-right tabular-nums font-bold text-gray-900">
-                    {brl(totalDocs)}
-                  </td>
-                </tr>
+      <div className="flex-1 overflow-auto p-2">
+        {carregando ? (
+          <div className="p-4">
+            <BarraProgresso
+              ativo={carregando}
+              rotulo={
+                nivel === 1
+                  ? 'Carregando lojas'
+                  : nivel === 2
+                    ? 'Carregando grupos de natureza'
+                    : nivel === 3
+                      ? 'Carregando naturezas'
+                      : 'Carregando documentos'
               }
+              estimativaMs={30000}
+              etapasConcluidas={nivel - 1}
+              etapasTotal={4}
             />
-          ) : (
-            <GridConfiguravel
-              generico={null as unknown as LinhaDespesa}
-              id={`casafruti-despesas-n${nivel}`}
-              colunas={colunas}
-              linhas={linhas}
-              chaveLinha={(l, i) => String(l.codemp ?? l.codgruponat ?? l.codnat ?? i) + '-' + i}
-              vazio="Nenhuma despesa no período."
-              onDoubleClickLinha={(l) => {
-                if (nivel === 1) {
-                  setEmp(l.codemp || null)
-                  setEmpNome(l.loja || '')
-                  setNivel(2)
-                } else if (nivel === 2) {
-                  setGrupo(l.codgruponat || null)
-                  setGrupoNome(l.grupo || '')
-                  setNivel(3)
-                } else {
-                  setNat(l.codnat || null)
-                  setNatNome(l.natureza || '')
-                  setNivel(4)
-                }
-              }}
-              /**
-               * ITEM 12d + 12c: rodapé por coluna. Além de ficar FIXO (fora da
-               * rolagem, correção do GridConfiguravel), ele precisa da célula
-               * "Cód loja" — sem ela, todas as seguintes escorregariam uma
-               * posição no nível 1 depois da coluna nova.
-               */
-              rodapePorColuna={{
-                codemp: nivel === 1 ? `TOTAL (${linhas.length})` : undefined,
-                nome: nivel === 1 ? undefined : `TOTAL (${linhas.length})`,
-                orcado: totalOrc ? brl(totalOrc) : '—',
-                mes: brl(total),
-                var_orcado: totalOrc ? pctTxt(((total - totalOrc) / totalOrc) * 100) : '—',
-                ma: brl(totalMa),
-                var_ma: totalMa ? pctTxt(((total - totalMa) / totalMa) * 100) : '—',
-                aa: brl(totalAa),
-                var_aa: totalAa ? pctTxt(((total - totalAa) / totalAa) * 100) : '—',
-                perc_receita: totalRL
-                  ? `${((total / totalRL) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`
-                  : '—',
-              }}
-            />
+          </div>
+        ) : erro ? (
+          <div className="p-4 text-[11px] text-red-600">{erro}</div>
+        ) : nivel === 4 ? (
+          <GridConfiguravel
+            generico={null as unknown as DocDespesa}
+            id="casafruti-despesas-doc"
+            colunas={COLUNAS_DOC}
+            linhas={docs}
+            chaveLinha={(d, i) => `${d.data}-${d.numnota}-${d.codparc}-${i}`}
+            vazio="Nenhum documento no período."
+            rodape={
+              <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
+                <td className="px-2 py-2 text-[10.5px] font-bold text-gray-700" colSpan={5}>
+                  TOTAL ({docs.length} documentos)
+                </td>
+                <td className="px-1.5 py-2 text-right tabular-nums font-bold text-gray-900">
+                  {brl(totalDocs)}
+                </td>
+              </tr>
+            }
+          />
+        ) : (
+          <GridConfiguravel
+            generico={null as unknown as LinhaDespesa}
+            id={`casafruti-despesas-n${nivel}`}
+            colunas={colunas}
+            linhas={linhas}
+            chaveLinha={(l, i) => String(l.codemp ?? l.codgruponat ?? l.codnat ?? i) + '-' + i}
+            vazio="Nenhuma despesa no período."
+            onDoubleClickLinha={(l) => {
+              if (nivel === 1) {
+                setEmp(l.codemp || null)
+                setEmpNome(l.loja || '')
+                setNivel(2)
+              } else if (nivel === 2) {
+                setGrupo(l.codgruponat || null)
+                setGrupoNome(l.grupo || '')
+                setNivel(3)
+              } else {
+                setNat(l.codnat || null)
+                setNatNome(l.natureza || '')
+                setNivel(4)
+              }
+            }}
+            /**
+             * ITEM 12d + 12c: rodapé por coluna. Além de ficar FIXO (fora da
+             * rolagem, correção do GridConfiguravel), ele precisa da célula
+             * "Cód loja" — sem ela, todas as seguintes escorregariam uma
+             * posição no nível 1 depois da coluna nova.
+             */
+            rodapePorColuna={{
+              codemp: nivel === 1 ? `TOTAL (${linhas.length})` : undefined,
+              nome: nivel === 1 ? undefined : `TOTAL (${linhas.length})`,
+              orcado: totalOrc ? brl(totalOrc) : '—',
+              mes: brl(total),
+              var_orcado: totalOrc ? pctTxt(((total - totalOrc) / totalOrc) * 100) : '—',
+              ma: brl(totalMa),
+              var_ma: totalMa ? pctTxt(((total - totalMa) / totalMa) * 100) : '—',
+              aa: brl(totalAa),
+              var_aa: totalAa ? pctTxt(((total - totalAa) / totalAa) * 100) : '—',
+              perc_receita: totalRL
+                ? `${((total / totalRL) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`
+                : '—',
+            }}
+          />
         )}
+      </div>
     </DrilldownModal>
   )
 }
