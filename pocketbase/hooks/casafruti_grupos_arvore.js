@@ -2420,16 +2420,16 @@ routerAdd(
        * cujo primeiro custo do mês é posterior ficam com custo 0 no PAI — e o
        * PAI aceita mais produtos que o FILHO justamente por isso.
        *
-       * O último dia do mês garante que TODOS os produtos que tiveram
-       * movimento têm custo. É o mesmo critério do fechamento contábil: o
-       * custo médio do mês é o do fim do mês.
+       * TENTATIVA DESCARTADA: usar o último dia do mês (`2026-11-30`).
+       * MEDIDO: a carga passou a estourar HTTP 504 em 120 s nas empresas 1 e 3
+       * — `data_ref <= '2026-11-30'` amplia o conjunto e o `findRecordsByFilter`
+       * com 200.000 itens não termina no tempo do gateway. Revertido para 01.
+       *
+       * A divergência PAI (2,49 Mi) × FILHO (1,02 Mi) continua sendo
+       * investigada por outro caminho: os dois níveis acumulam no MESMO laço,
+       * então a diferença está na CHAVE de agrupamento, não no custo.
        */
-      const dataRefC =
-        String(anoCmv) +
-        '-' +
-        String(mesCmv).padStart(2, '0') +
-        '-' +
-        String(new Date(anoCmv, mesCmv, 0).getDate()).padStart(2, '0')
+      const dataRefC = String(anoCmv) + '-' + String(mesCmv).padStart(2, '0') + '-' + '01'
       const mapaC = {}
       try {
         /**
@@ -2473,9 +2473,32 @@ routerAdd(
 
       // ---- mapa produto -> grupo pai e filho (do ERP, tabela pequena)
       const rGrp = rodar2(
+        /**
+         * GRUPO PAI — CORRIGIDO 01/12/2026 (item 2 do CMV)
+         * ===============================================
+         * O DONO: "o % de CMV do grupo não corresponde ao dos subgrupos".
+         *
+         * MEDIDO: PAI somava R$ 2.493.534,65 de custo · FILHOS somavam
+         * R$ 1.026.506,25 — no MESMO laço, com o MESMO mapa de custo.
+         *
+         * A CAUSA ESTAVA AQUI. `TGFGRU.CODGRUPAI` vale **-999999999** (não 0)
+         * nos grupos de TOPO, e 15 grupos compartilham esse valor. O LEFT JOIN
+         * `P2.CODGRUPOPROD = G.CODGRUPAI` não casa com nenhum registro, então
+         * `P2` vinha NULL e `NVL(P2.CODGRUPOPROD,-1)` jogava **todos esses 15
+         * grupos no mesmo "pai = -1"**.
+         *
+         * Efeito: o pai de HORTIFRUTI acumulava custo de MERCEARIA, AÇOUGUE,
+         * PADARIA... e o CMV do grupo saía 45,57% em vez de 18,76%.
+         *
+         * CORREÇÃO: quando o grupo é de TOPO (CODGRUPAI inválido), o PAI é
+         * ele mesmo. Assim cada grupo de topo é o próprio pai dos seus filhos,
+         * e o total fecha.
+         */
         "SELECT P.CODPROD, NVL(G.CODGRUPOPROD,-1) GF, NVL(G.DESCRGRUPOPROD,'(sem grupo)') NF, " +
-          'NVL(P2.CODGRUPOPROD,-1) GP, NVL(P2.DESCRGRUPOPROD,' +
-          "'(sem grupo)') NP " +
+          'CASE WHEN G.CODGRUPAI IS NULL OR G.CODGRUPAI <= 0 OR G.CODGRUPAI = -999999999 ' +
+          '     THEN G.CODGRUPOPROD ELSE G.CODGRUPAI END GP, ' +
+          'CASE WHEN G.CODGRUPAI IS NULL OR G.CODGRUPAI <= 0 OR G.CODGRUPAI = -999999999 ' +
+          "     THEN G.DESCRGRUPOPROD ELSE NVL(P2.DESCRGRUPOPROD,'(sem grupo)') END NP " +
           'FROM TGFPRO P JOIN TGFGRU G ON G.CODGRUPOPROD = P.CODGRUPOPROD ' +
           'LEFT JOIN TGFGRU P2 ON P2.CODGRUPOPROD = G.CODGRUPAI',
       )
