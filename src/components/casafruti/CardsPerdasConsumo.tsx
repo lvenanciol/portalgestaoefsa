@@ -649,47 +649,7 @@ function DetalhePC({
             </strong>
           </div>
         )}
-            {loja !== null && (
-              <>
-                <span className="text-gray-300">/</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPai(null)
-                    setFilho(null)
-                  }}
-                  className="h-6 px-2 rounded border inline-flex items-center max-w-[190px] text-gray-700 hover:bg-gray-50"
-                  style={{ borderColor: '#d1d5db' }}
-                >
-                  <span className="truncate">
-                    {lojas.find((l) => l.codemp === loja)?.empresa || ''}
-                  </span>
-                </button>
-              </>
-            )}
-            {pai && (
-              <>
-                <span className="text-gray-300">/</span>
-                <button
-                  type="button"
-                  onClick={() => setFilho(null)}
-                  className="h-6 px-2 rounded border inline-flex items-center max-w-[190px] text-gray-700 hover:bg-gray-50"
-                  style={{ borderColor: '#d1d5db' }}
-                >
-                  <span className="truncate">{pai.grupo}</span>
-                </button>
-              </>
-            )}
-            {filho && (
-              <>
-                <span className="text-gray-300">/</span>
-                <span className="h-6 px-2 rounded border inline-flex items-center bg-gray-50 font-semibold text-gray-900 max-w-[200px]">
-                  <span className="truncate">{filho.grupo}</span>
-                </span>
-              </>
-            )}
-          </div>
-        </div>
+
 
         <div className="flex-1 overflow-auto p-3">
           {carregando && (
