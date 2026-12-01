@@ -164,9 +164,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
             .replace(/[^a-z0-9]/g, '')
         const porNome: Record<string, string> = {}
         for (const L of logos as any[]) {
-          if (!L || !L.emblema) continue
+          if (!L) continue
+          /**
+           * EMBLEMA OU LOGO — 01/12/2026
+           *
+           * Nem toda empresa tem os dois arquivos. MEDIDO na coleção:
+           *   Casafruti → emblema ✅  logo ✅
+           *   FoldBox   → emblema ✅  logo ✅
+           *   LL5       → emblema ✅  logo ✅
+           *   Extrafruti→ emblema ❌  logo ✅
+           *
+           * Usar só `emblema` deixaria a Extrafruti (a empresa principal!)
+           * com a inicial, enquanto as outras mostrariam o ícone. O fallback
+           * para `logo` mantém todas com imagem real.
+           */
+          const arq = L.emblema || L.logo || ''
+          if (!arq) continue
           try {
-            porNome[norm(L.empresa)] = pb.files.getURL(L, L.emblema)
+            porNome[norm(L.empresa)] = pb.files.getURL(L, arq)
           } catch (_) {
             /* arquivo indisponível: cai na inicial */
           }
