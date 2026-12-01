@@ -1872,7 +1872,25 @@ routerAdd(
         const a = accP[cod]
         const fat = Number(row[4]) || 0
         const qtd = Number(row[5]) || 0
-        const cup = Number(row[7]) || 0
+        /**
+         * CUPOM ESTAVA LENDO A JANELA — 30/11/2026
+         * ========================================
+         * MEDIDO: produto 56 na empresa 12, out/26.
+         *   ERP ............ 8.836 notas
+         *   app gravava .... 1
+         *
+         * A CAUSA: a linha montada pela carga é
+         *   [CODPROD, DESCR, GRUPO, GRUPO_PAI, FAT, QTD, CUP, JANELA]
+         *                              índice 4  5    6     7
+         * e este trecho lia `row[7]` — a JANELA — como se fosse o cupom.
+         * Como a janela vale 1, 2 ou 3, todo produto gravava cup = 1/2/3.
+         *
+         * Isso contaminou Ticket (faturamento ÷ cupom) e Preço nos níveis de
+         * produto: com cupom ≈ 1, o ticket saía R$ 415 mil em vez de R$ 42.
+         *
+         * O cupom é o índice 6.
+         */
+        const cup = Number(row[6]) || 0
         const cus = mapaCP[cod]
         if (cus === undefined) semCusto++
         a.fat[jan - 1] += fat
