@@ -96,6 +96,80 @@ cronAdd('casafruti_desempenho_aquecer', '0 1 * * *', () => {
     )
   }
 
+  /**
+   * GRUPO E CMV TAMBÉM — 01/12/2026
+   * =================================
+   * O cron carregava SÓ `prodmetricas`. As outras duas tabelas eram
+   * alimentadas apenas à mão, então a cada mês novo o KPI continuava com o
+   * mês antigo e o drill-down por grupo caía no SQL lento do ERP.
+   *
+   * Foi exatamente o que aconteceu em novembro: `produto_metricas` tinha
+   * nov (carregado à mão), mas `grupo_metricas` e `cmv_grupo` continuaram
+   * parados em outubro.
+   *
+   * Custo medido: grupo 11-100 s e CMV 9-61 s por empresa. Com produto
+   * (~50 s), o total fica em ~150 s por empresa × 10 × 2 meses ≈ 50 min.
+   * O cron já roda com timeout de 200 s por chamada.
+   */
+  let grupoOk = 0
+  let grupoFalha = 0
+  let cmvOk = 0
+  let cmvFalha = 0
+  for (const a of alvos) {
+    for (const emp of cfEmpresasMetrica) {
+      try {
+        const rG = $http.send({
+          url:
+            'http://127.0.0.1:8090/backend/v1/casafruti/grupos-arvore?metricas=carga&empresa=' +
+            emp +
+            '&ano=' +
+            a.ano +
+            '&mes=' +
+            a.mes,
+          method: 'GET',
+          headers: { Authorization: $app.superuserToken() },
+          timeout: 200,
+        })
+        if (rG.statusCode === 200) grupoOk++
+        else grupoFalha++
+      } catch (_) {
+        grupoFalha++
+      }
+      try {
+        const rC = $http.send({
+          url:
+            'http://127.0.0.1:8090/backend/v1/casafruti/grupos-arvore?cmv=carga&empresa=' +
+            emp +
+            '&ano=' +
+            a.ano +
+            '&mes=' +
+            a.mes,
+          method: 'GET',
+          headers: { Authorization: $app.superuserToken() },
+          timeout: 200,
+        })
+        if (rC.statusCode === 200) cmvOk++
+        else cmvFalha++
+      } catch (_) {
+        cmvFalha++
+      }
+    }
+    console.log(
+      '[casafruti_des] grupo ' +
+        a.ano +
+        '/' +
+        a.mes +
+        ': ok=' +
+        grupoOk +
+        ' falha=' +
+        grupoFalha +
+        ' | cmv: ok=' +
+        cmvOk +
+        ' falha=' +
+        cmvFalha,
+    )
+  }
+
   for (const a of alvos) {
     try {
       // chama a própria rota do backend, que usa $http interno autenticado
