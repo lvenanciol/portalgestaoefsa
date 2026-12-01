@@ -2448,18 +2448,62 @@ routerAdd(
          * o mais recente até a data — mesmo critério do
          * `KEEP (DENSE_RANK LAST ORDER BY DTATUAL)` da função CFSA.
          */
+        /**
+         * MAPA DE CUSTO EM PÁGINAS — 01/12/2026
+         * ====================================
+         * MEDIDO: a empresa 4 (a maior loja, ~73 mil linhas de quantidade)
+         * dava HTTP 504 em TODAS as tentativas de carga de CMV.
+         *
+         * CAUSA: `findRecordsByFilter(..., 200000, 0)` pedia 200 MIL
+         * registros de uma vez. O PocketBase materializa o conjunto inteiro na
+         * memória do Goja antes de devolver — e o gateway corta em 120 s.
+         *
+         * SOLUÇÃO: ler em páginas de 5.000 (o mesmo limite que o resto do
+         * projeto usa). 5.000 por chamada é rápido; o laço termina em ~7
+         * páginas para a empresa 4.
+         *
+         * Grava só a PRIMEIRA ocorrência de cada produto: como a ordem é
+         * `-data_ref` dentro do produto, a primeira é o custo mais recente —
+         * o mesmo critério de `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY
+         * DTATUAL)`.
+         */
         const filtroC = 'codemp = ' + empCmv + " && data_ref <= '" + dataRefC + "'"
-        const rowsC = $app.findRecordsByFilter(
-          'casafruti_custo',
-          filtroC,
-          'codprod, -data_ref',
-          200000,
-          0,
-        )
-        for (const r of rowsC) {
-          const k = String(r.getInt('codprod'))
-          if (mapaC[k] === undefined) mapaC[k] = Number(r.getFloat('cussemicm')) || 0
+        const TAM_PAGINA_C = 5000
+        let paginaC = 0
+        let totalLidoC = 0
+        while (paginaC < 60) {
+          let lote = null
+          try {
+            lote = $app.findRecordsByFilter(
+              'casafruti_custo',
+              filtroC,
+              'codprod, -data_ref',
+              TAM_PAGINA_C,
+              paginaC * TAM_PAGINA_C,
+            )
+          } catch (_) {
+            break
+          }
+          if (!lote || !lote.length) break
+          for (const r of lote) {
+            const k = String(r.getInt('codprod'))
+            if (mapaC[k] === undefined) mapaC[k] = Number(r.getFloat('cussemicm')) || 0
+          }
+          totalLidoC += lote.length
+          if (lote.length < TAM_PAGINA_C) break
+          paginaC++
         }
+        try {
+          console.log(
+            '[cmv] custo paginado: ' +
+              totalLidoC +
+              ' linhas · ' +
+              paginaC +
+              ' páginas · ' +
+              Object.keys(mapaC).length +
+              ' produtos',
+          )
+        } catch (_) {}
       } catch (eC) {
         try {
           console.log('[cmv] mapa custo falhou: ' + String(eC).slice(0, 140))
