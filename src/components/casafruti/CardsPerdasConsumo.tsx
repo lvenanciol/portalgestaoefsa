@@ -47,10 +47,12 @@ function buscarPC(ano: number, mes: number): Promise<any> {
   const k = ano + '-' + mes
   const ex = reqPC.get(k)
   if (ex) return ex
-  const p = pb.send(`/backend/v1/casafruti/perdas-consumo?ano=${ano}&mes=${mes}`).catch((e) => {
-    reqPC.delete(k)
-    throw e
-  })
+  const p = pb
+    .send(`/backend/v1/casafruti/perdas-consumo?ano=${ano}&mes=${mes}`, { method: 'GET' })
+    .catch((e) => {
+      reqPC.delete(k)
+      throw e
+    })
   reqPC.set(k, p)
   return p
 }
@@ -61,7 +63,7 @@ function buscarDetalhe(ano: number, mes: number, tipo: string, extra = ''): Prom
   const ex = cacheDet.get(k)
   if (ex) return ex
   const url = `/backend/v1/casafruti/perdas-consumo?ano=${ano}&mes=${mes}&tipo=${tipo}${extra}`
-  const p = pb.send(url).catch((e) => {
+  const p = pb.send(url, { method: 'GET' }).catch((e) => {
     cacheDet.delete(k)
     throw e
   })
