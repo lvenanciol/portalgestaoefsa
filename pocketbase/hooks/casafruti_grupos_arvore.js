@@ -557,8 +557,23 @@ routerAdd(
       const cardAA = montarCard(tAA)
       const cardMA = montarCard(tMA)
 
+      /**
+       * VARIAÇÃO PERCENTUAL COM BASE NEGATIVA — 01/12/2026
+       * ====================================================
+       * `(atual - anterior) / anterior` só tem leitura quando o denominador é
+       * POSITIVO. Com base negativa o sinal inverte e o número mente.
+       *
+       * EXEMPLO REAL (Fluxo de Caixa, out/2026):
+       *   M.A  saldo = -2.347.632,80
+       *   mês  saldo =     94.065,76
+       *   fórmula  → -104%   ("parece que caiu", mas o saldo MELHOROU 2,4 Mi)
+       *
+       * Por isso, quando `b <= 0`, devolvemos `null` em vez de um percentual
+       * sem sentido. O FRONT então mostra a DIFERENÇA EM R$ (opção escolhida
+       * pelo dono), que comunica o que aconteceu sem ambiguidade.
+       */
       const vp2 = function (a, b) {
-        if (!b) return null
+        if (!b || b <= 0) return null
         return Math.round(((a - b) / b) * 1000) / 10
       }
 
@@ -575,6 +590,18 @@ routerAdd(
               // variações do SALDO (é o número do card)
               var_ma: vp2(cardMes.saldo, cardMA ? cardMA.saldo : 0),
               var_aa: vp2(cardMes.saldo, cardAA ? cardAA.saldo : 0),
+              /**
+               * DIFERENÇA EM R$ — opção B do dono (01/12/2026)
+               *
+               * Quando a base é negativa (ou zero), `var_ma`/`var_aa` vêm
+               * `null` e o front não tem o que exibir. Mandamos a diferença
+               * absoluta para ele mostrar `+R$ 2,4 Mi` em vez de um
+               * percentual sem leitura.
+               */
+              dif_ma: cardMA ? Math.round((cardMes.saldo - cardMA.saldo) * 100) / 100 : null,
+              dif_aa: cardAA ? Math.round((cardMes.saldo - cardAA.saldo) * 100) / 100 : null,
+              base_ma_negativa: !!(cardMA && cardMA.saldo <= 0),
+              base_aa_negativa: !!(cardAA && cardAA.saldo <= 0),
             }
           : null,
         dias: dias,

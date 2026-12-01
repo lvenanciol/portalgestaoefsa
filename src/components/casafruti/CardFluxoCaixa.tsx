@@ -313,11 +313,29 @@ export function CardFluxoCaixa({ ano, mes }: { ano: number; mes: number }) {
             <div className="tabular-nums font-semibold text-gray-700 truncate mt-0.5">
               {brlMil(card?.ma?.saldo)}
             </div>
+            {/*
+              VARIAÇÃO COM BASE NEGATIVA — opção B (01/12/2026)
+              ==================================================
+              Percentual sobre base negativa inverte o sinal e mente. Medido:
+                M.A -2.347.632,80 → mês 94.065,76 dava "-104%", parecendo
+                queda, quando o saldo MELHOROU R$ 2,4 Mi.
+              Quando a base é negativa, mostramos a DIFERENÇA EM R$; o
+              percentual só aparece com base positiva.
+            */}
             <div
               className="tabular-nums font-semibold whitespace-nowrap leading-none"
-              style={{ color: (card?.var_ma ?? 0) >= 0 ? '#047857' : '#b91c1c' }}
+              style={{
+                color:
+                  (card?.base_ma_negativa ? (card?.dif_ma ?? 0) : (card?.var_ma ?? 0)) >= 0
+                    ? '#047857'
+                    : '#b91c1c',
+              }}
             >
-              {pctTxt(card?.var_ma)}
+              {card?.base_ma_negativa
+                ? card?.dif_ma === null || card?.dif_ma === undefined
+                  ? '—'
+                  : (card.dif_ma >= 0 ? '+' : '') + brlMil(card.dif_ma)
+                : pctTxt(card?.var_ma)}
             </div>
           </div>
           <div className="text-right min-w-0">
@@ -329,9 +347,18 @@ export function CardFluxoCaixa({ ano, mes }: { ano: number; mes: number }) {
             </div>
             <div
               className="tabular-nums font-semibold whitespace-nowrap leading-none"
-              style={{ color: (card?.var_aa ?? 0) >= 0 ? '#047857' : '#b91c1c' }}
+              style={{
+                color:
+                  (card?.base_aa_negativa ? (card?.dif_aa ?? 0) : (card?.var_aa ?? 0)) >= 0
+                    ? '#047857'
+                    : '#b91c1c',
+              }}
             >
-              {pctTxt(card?.var_aa)}
+              {card?.base_aa_negativa
+                ? card?.dif_aa === null || card?.dif_aa === undefined
+                  ? '—'
+                  : (card.dif_aa >= 0 ? '+' : '') + brlMil(card.dif_aa)
+                : pctTxt(card?.var_aa)}
             </div>
           </div>
         </div>
