@@ -164,6 +164,7 @@ export function GridConfiguravel<T>({
   alturaMax,
   vazio = 'Nenhum registro.',
   onDoubleClickLinha,
+  onRowClick,
   generico,
 }: {
   /**
@@ -194,6 +195,24 @@ export function GridConfiguravel<T>({
   vazio?: string
   /** duplo clique na linha (usado para descer de nível na árvore de grupos) */
   onDoubleClickLinha?: (row: T, i: number) => void
+  /**
+   * CLIQUE SIMPLES EM QUALQUER LINHA AVANÇA — item 0e (01/12/2026)
+   * ==============================================================
+   * O dono: "clique simples em qualquer linha avança para o próximo nível".
+   *
+   * Antes só existia `onDoubleClickLinha`. Uma grade que exige dois cliques
+   * para descer de nível é o oposto do que ele pediu — e o duplo clique era
+   * invisível para quem não sabia.
+   *
+   * REGRA: se `onRowClick` não for informado, ele HERDA `onDoubleClickLinha`.
+   * Assim todo card que já descia com duplo clique passa a descer com um
+   * clique, sem precisar alterar cada tela. O duplo clique continua
+   * funcionando (dispara o mesmo handler).
+   *
+   * Isso não afeta grades SEM navegação (Despesas nível 4, produtos do
+   * subgrupo): lá nenhum dos dois é passado, então a linha segue inerte.
+   */
+  onRowClick?: (row: T, i: number) => void
 }) {
   const [ordem, setOrdem] = useState<string[]>(() => {
     const c = carregar(id)
@@ -377,6 +396,13 @@ export function GridConfiguravel<T>({
       return false
     })
   }, [linhas, busca])
+
+  /**
+   * AÇÃO DA LINHA — item 0e (01/12/2026)
+   * Prefere `onRowClick`; se a tela só passou `onDoubleClickLinha` (os cards
+   * antigos), herda ele. Sem nenhum dos dois, a linha fica inerte.
+   */
+  const acaoLinha = onRowClick || onDoubleClickLinha || undefined
 
   const linhasOrdenadas = useMemo(() => {
     if (!ordemAtiva) return linhasFiltradas
@@ -663,8 +689,13 @@ export function GridConfiguravel<T>({
               <tr
                 key={chaveLinha(row, i)}
                 style={{ borderBottom: '1px solid #f3f4f6' }}
-                onDoubleClick={onDoubleClickLinha ? () => onDoubleClickLinha(row, i) : undefined}
-                className={onDoubleClickLinha ? 'cursor-pointer hover:bg-blue-50/60' : undefined}
+                /*
+                  item 0e: clique simples desce de nível. `onRowClick` herda
+                  `onDoubleClickLinha` quando não é passado explicitamente.
+                */
+                onClick={acaoLinha ? () => acaoLinha(row, i) : undefined}
+                onDoubleClick={acaoLinha ? () => acaoLinha(row, i) : undefined}
+                className={acaoLinha ? 'cursor-pointer hover:bg-blue-50/60' : undefined}
               >
                 {colunasVisiveis.map((c) => (
                   <td
