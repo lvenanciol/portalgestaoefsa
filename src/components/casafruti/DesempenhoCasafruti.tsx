@@ -1751,16 +1751,36 @@ function DetalheGrupo({
     return base === 'aa' ? p.preco_var_aa : p.preco_var_ma
   }
 
+  /**
+   * CÓDIGO EM COLUNA PRÓPRIA — 01/12/2026
+   * =====================================
+   * O dono, item 1 da TAREFA CASAFRUTI: "toda tela que possuir o nível
+   * 'produtos do subgrupo' deve separar em coluna exclusiva o código do
+   * produto da descrição do produto, ao invés de exibi-los concatenados".
+   *
+   * AQUI estavam concatenados: `{p.codprod} · {p.produto}` numa célula só.
+   * Era o caso mais grave, porque `codprod` nem podia ser ordenado nem
+   * buscado separadamente.
+   */
   const colunasProduto: ColunaGrid<any>[] = [
+    {
+      key: 'codprod',
+      titulo: 'Código',
+      largura: 85,
+      min: 65,
+      fixa: true,
+      alinhamento: 'right',
+      render: (p) => <span className="tabular-nums text-gray-600 font-medium">{p.codprod}</span>,
+      valorOrdenacao: (p) => p.codprod,
+    },
     {
       key: 'produto',
       titulo: 'Produto',
       largura: 260,
       min: 140,
-      fixa: true,
       render: (p) => (
         <span className="text-gray-900 truncate block" title={p.produto}>
-          {p.codprod} · {p.produto}
+          {p.produto}
         </span>
       ),
       valorOrdenacao: (p) => p.produto,
