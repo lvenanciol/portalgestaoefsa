@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
+import { DrilldownModal, type TrilhaItem } from '@/components/common/DrilldownModal'
 import { CardsArrastaveis, CelulaCard } from '@/components/common/CardsArrastaveis'
 import { cn } from '@/lib/utils'
 
@@ -2010,307 +2011,297 @@ function DetalheGrupo({
 
   const nivelAtual = grupoAberto ? 3 : paiAberto ? 2 : 1
 
+  /**
+   * DRILLDOWN PADRÃO — item 0 (01/12/2026)
+   * =======================================
+   * O Desempenho/CMV tem 3 níveis (loja/conjunto → grupo pai → subgrupo →
+   * produtos). Usei o `DrilldownModal` comum para herdar: fundo opaco, tela
+   * cheia, trilha clicável, barra com % e clique simples.
+   */
+  const trilha: TrilhaItem[] = [
+    {
+      label: meta.titulo,
+      onClick:
+        nivelAtual > 1
+          ? () => {
+              setPaiAberto(null)
+              setGrupoAberto(null)
+            }
+          : undefined,
+    },
+  ]
+  if (paiAberto && nivelAtual >= 2) {
+    trilha.push({
+      label: paiAberto.grupo || 'Grupo',
+      onClick: nivelAtual > 2 ? () => setGrupoAberto(null) : undefined,
+    })
+  }
+  if (grupoAberto && nivelAtual >= 3) {
+    trilha.push({ label: grupoAberto.grupo || 'Subgrupo' })
+  }
+
+  const voltarNivel = () => {
+    if (grupoAberto) setGrupoAberto(null)
+    else if (paiAberto) setPaiAberto(null)
+    else onFechar()
+  }
+
   return (
-    <div
-      className="fixed inset-0 z-[70] bg-black/40 flex items-center justify-center p-4"
-      onClick={onFechar}
+    <DrilldownModal
+      titulo={meta.titulo}
+      subtitulo={`Casafruti · ${periodo} · A.A ${comparativos?.aa || '—'} · M.A ${comparativos?.ma || '—'}${deCache ? ' · cache' : ''}`}
+      trilha={trilha}
+      onVoltar={nivelAtual > 1 ? voltarNivel : undefined}
+      onFechar={onFechar}
+      carregando={carregando}
+      rotuloCarregando={'Carregando ' + meta.titulo.toLowerCase() + '…'}
+      erro={erro || ''}
     >
-      <div
-        className={cn(
-          'bg-white w-full flex flex-col shadow-2xl overflow-hidden',
-          telaCheia ? 'max-w-none h-screen rounded-none' : 'max-w-[1320px] max-h-[92vh] rounded-lg',
-        )}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="px-4 py-3 border-b shrink-0" style={{ borderColor: '#e5e7eb' }}>
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <h3 className="text-[15px] font-bold text-gray-900">{meta.titulo}</h3>
-              <p className="text-[11px] text-gray-500 mt-0.5">
-                Casafruti · {periodo} · A.A {comparativos?.aa || '—'} · M.A{' '}
-                {comparativos?.ma || '—'}
-                {deCache && <span className="ml-2 text-emerald-700">· cache</span>}
-              </p>
-            </div>
-            <div className="flex items-center gap-1 shrink-0">
+      <div>
+        <div className="flex items-center gap-1.5 mt-2 text-[11px] flex-wrap">
+          <button
+            type="button"
+            onClick={voltarParaPais}
+            disabled={nivelAtual === 1}
+            className={cn(
+              'h-6 px-2 rounded border inline-flex items-center gap-1',
+              nivelAtual === 1
+                ? 'text-gray-400 border-gray-200 cursor-default'
+                : 'text-gray-700 hover:bg-gray-50',
+            )}
+            style={nivelAtual === 1 ? undefined : { borderColor: '#d1d5db' }}
+          >
+            <ArrowLeft className="h-3 w-3" />
+            Grupos
+          </button>
+          {paiAberto && (
+            <>
+              <span className="text-gray-300">/</span>
               <button
                 type="button"
-                onClick={() => setTelaCheia((v) => !v)}
-                className="p-1.5 rounded hover:bg-gray-100 text-gray-500"
-                title={telaCheia ? 'Restaurar' : 'Maximizar'}
+                onClick={voltarParaSubgrupos}
+                disabled={nivelAtual === 2}
+                className={cn(
+                  'h-6 px-2 rounded border inline-flex items-center gap-1 max-w-[220px]',
+                  nivelAtual === 2
+                    ? 'text-gray-900 font-semibold cursor-default bg-gray-50'
+                    : 'text-gray-700 hover:bg-gray-50',
+                )}
+                style={{ borderColor: '#d1d5db' }}
               >
-                {telaCheia ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+                <span className="truncate">{paiAberto.grupo}</span>
               </button>
-              <button
-                type="button"
-                onClick={onFechar}
-                className="p-1.5 rounded hover:bg-gray-100 text-gray-500"
-                title="Fechar"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 mt-2 text-[11px] flex-wrap">
-            <button
-              type="button"
-              onClick={voltarParaPais}
-              disabled={nivelAtual === 1}
-              className={cn(
-                'h-6 px-2 rounded border inline-flex items-center gap-1',
-                nivelAtual === 1
-                  ? 'text-gray-400 border-gray-200 cursor-default'
-                  : 'text-gray-700 hover:bg-gray-50',
-              )}
-              style={nivelAtual === 1 ? undefined : { borderColor: '#d1d5db' }}
-            >
-              <ArrowLeft className="h-3 w-3" />
-              Grupos
-            </button>
-            {paiAberto && (
-              <>
-                <span className="text-gray-300">/</span>
-                <button
-                  type="button"
-                  onClick={voltarParaSubgrupos}
-                  disabled={nivelAtual === 2}
-                  className={cn(
-                    'h-6 px-2 rounded border inline-flex items-center gap-1 max-w-[220px]',
-                    nivelAtual === 2
-                      ? 'text-gray-900 font-semibold cursor-default bg-gray-50'
-                      : 'text-gray-700 hover:bg-gray-50',
-                  )}
-                  style={{ borderColor: '#d1d5db' }}
-                >
-                  <span className="truncate">{paiAberto.grupo}</span>
-                </button>
-              </>
-            )}
-            {grupoAberto && (
-              <>
-                <span className="text-gray-300">/</span>
-                <span className="h-6 px-2 rounded border border-gray-300 inline-flex items-center bg-gray-50 text-gray-900 font-semibold max-w-[220px]">
-                  <span className="truncate">{grupoAberto.grupo}</span>
-                </span>
-              </>
-            )}
-            {nivelAtual > 1 && (
-              <span className="text-[10px] text-gray-400 ml-1">
-                duplo clique desce · este caminho volta
-              </span>
-            )}
-          </div>
-        </div>
-
-        <div className="flex-1 overflow-auto">
-          {ocupado && (
-            <BarraProgresso
-              rotulo={
-                carregandoProd
-                  ? 'Carregando produtos do subgrupo…'
-                  : carregandoSub
-                    ? 'Carregando subgrupos…'
-                    : 'Calculando os grupos pai…'
-              }
-              etapa={carregandoProd ? 'produtos' : carregandoSub ? 'subgrupos' : 'pai'}
-            />
+            </>
           )}
-
-          {erroN1 && (
-            <div className="m-3 p-2 rounded bg-red-50 border border-red-200 text-[11px] text-red-700">
-              {erroN1}
-            </div>
-          )}
-
-          {!carregandoN1 && !erroN1 && (
-            <div className="px-3 pb-3">
-              {erroSub && (
-                <div className="m-2 p-2 rounded bg-red-50 border border-red-200 text-[11px] text-red-700">
-                  {erroSub}
-                </div>
-              )}
-              {!carregandoSub && (
-                <GridConfiguravel
-                  generico={null as unknown as GrupoDes}
-                  id={
-                    'casafruti-grupos-' + tipo + '-' + (paiAberto ? 'f' + paiAberto.codgrupo : 'p')
-                  }
-                  linhas={listaAtiva}
-                  alturaMax={520}
-                  chaveLinha={(g) => String(g.codgrupo) + '-' + (paiAberto ? 'f' : 'p')}
-                  vazio="Nenhum grupo com movimento no período."
-                  onDoubleClickLinha={(g) => {
-                    if (paiAberto) void abrirProdutos(g)
-                    else void abrirSubgrupos(g)
-                  }}
-                  rodape={
-                    <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
-                      <td className="px-2 py-2 text-[10.5px] font-bold text-gray-700">
-                        TOTAL ({listaAtiva.length} {paiAberto ? 'subgrupos' : 'grupos'})
-                      </td>
-                      <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-600">
-                        100,00%
-                      </td>
-                      <td className="px-2 py-2 text-right tabular-nums font-bold text-gray-900">
-                        {fmt(totMes)}
-                      </td>
-                      <td className="px-2 py-2 text-right tabular-nums text-gray-600">
-                        {fmt(totAA)}
-                      </td>
-                      <td className="px-2 py-2 text-right">{varTxtCor(varDe(totMes, totAA))}</td>
-                      <td className="px-2 py-2 text-right tabular-nums text-gray-600">
-                        {fmt(totMA)}
-                      </td>
-                      <td className="px-2 py-2 text-right">{varTxtCor(varDe(totMes, totMA))}</td>
-                    </tr>
-                  }
-                  colunas={colunasGrupo}
-                />
-              )}
-            </div>
-          )}
-
           {grupoAberto && (
+            <>
+              <span className="text-gray-300">/</span>
+              <span className="h-6 px-2 rounded border border-gray-300 inline-flex items-center bg-gray-50 text-gray-900 font-semibold max-w-[220px]">
+                <span className="truncate">{grupoAberto.grupo}</span>
+              </span>
+            </>
+          )}
+          {nivelAtual > 1 && (
+            <span className="text-[10px] text-gray-400 ml-1">
+              duplo clique desce · este caminho volta
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-auto">
+        {ocupado && (
+          <BarraProgresso
+            rotulo={
+              carregandoProd
+                ? 'Carregando produtos do subgrupo…'
+                : carregandoSub
+                  ? 'Carregando subgrupos…'
+                  : 'Calculando os grupos pai…'
+            }
+            etapa={carregandoProd ? 'produtos' : carregandoSub ? 'subgrupos' : 'pai'}
+          />
+        )}
+
+        {erroN1 && (
+          <div className="m-3 p-2 rounded bg-red-50 border border-red-200 text-[11px] text-red-700">
+            {erroN1}
+          </div>
+        )}
+
+        {!carregandoN1 && !erroN1 && (
+          <div className="px-3 pb-3">
+            {erroSub && (
+              <div className="m-2 p-2 rounded bg-red-50 border border-red-200 text-[11px] text-red-700">
+                {erroSub}
+              </div>
+            )}
+            {!carregandoSub && (
+              <GridConfiguravel
+                generico={null as unknown as GrupoDes}
+                id={'casafruti-grupos-' + tipo + '-' + (paiAberto ? 'f' + paiAberto.codgrupo : 'p')}
+                linhas={listaAtiva}
+                alturaMax={520}
+                chaveLinha={(g) => String(g.codgrupo) + '-' + (paiAberto ? 'f' : 'p')}
+                vazio="Nenhum grupo com movimento no período."
+                onDoubleClickLinha={(g) => {
+                  if (paiAberto) void abrirProdutos(g)
+                  else void abrirSubgrupos(g)
+                }}
+                rodape={
+                  <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
+                    <td className="px-2 py-2 text-[10.5px] font-bold text-gray-700">
+                      TOTAL ({listaAtiva.length} {paiAberto ? 'subgrupos' : 'grupos'})
+                    </td>
+                    <td className="px-2 py-2 text-right tabular-nums font-semibold text-gray-600">
+                      100,00%
+                    </td>
+                    <td className="px-2 py-2 text-right tabular-nums font-bold text-gray-900">
+                      {fmt(totMes)}
+                    </td>
+                    <td className="px-2 py-2 text-right tabular-nums text-gray-600">
+                      {fmt(totAA)}
+                    </td>
+                    <td className="px-2 py-2 text-right">{varTxtCor(varDe(totMes, totAA))}</td>
+                    <td className="px-2 py-2 text-right tabular-nums text-gray-600">
+                      {fmt(totMA)}
+                    </td>
+                    <td className="px-2 py-2 text-right">{varTxtCor(varDe(totMes, totMA))}</td>
+                  </tr>
+                }
+                colunas={colunasGrupo}
+              />
+            )}
+          </div>
+        )}
+
+        {grupoAberto && (
+          <div
+            className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center p-4"
+            onClick={voltarParaSubgrupos}
+          >
             <div
-              className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center p-4"
-              onClick={voltarParaSubgrupos}
+              className={cn(
+                'bg-white w-full flex flex-col shadow-2xl overflow-hidden',
+                prodTelaCheia
+                  ? 'max-w-none h-screen rounded-none'
+                  : 'max-w-[1240px] max-h-[90vh] rounded-lg',
+              )}
+              onClick={(ev) => ev.stopPropagation()}
             >
               <div
-                className={cn(
-                  'bg-white w-full flex flex-col shadow-2xl overflow-hidden',
-                  prodTelaCheia
-                    ? 'max-w-none h-screen rounded-none'
-                    : 'max-w-[1240px] max-h-[90vh] rounded-lg',
-                )}
-                onClick={(ev) => ev.stopPropagation()}
+                className="px-4 py-3 border-b shrink-0 flex items-start justify-between gap-2"
+                style={{ borderColor: '#e5e7eb' }}
               >
-                <div
-                  className="px-4 py-3 border-b shrink-0 flex items-start justify-between gap-2"
-                  style={{ borderColor: '#e5e7eb' }}
-                >
-                  <div className="min-w-0">
-                    <h4 className="text-[14px] font-bold text-gray-900">
-                      Produtos · {grupoAberto.grupo}
-                    </h4>
-                    <p className="text-[11px] text-gray-500 mt-0.5">
-                      {meta.titulo} · Casafruti · {periodo}
-                      {produtos && (
-                        <span className="ml-1 text-gray-400">
-                          · {num(produtos.length, 0)} produtos
-                        </span>
-                      )}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setProdTelaCheia((v) => !v)}
-                      className="p-1.5 rounded hover:bg-gray-100 text-gray-500"
-                      title={prodTelaCheia ? 'Restaurar' : 'Tela cheia'}
-                    >
-                      {prodTelaCheia ? (
-                        <Minimize2 className="h-4 w-4" />
-                      ) : (
-                        <Maximize2 className="h-4 w-4" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={voltarParaSubgrupos}
-                      className="p-1.5 rounded hover:bg-gray-100 text-gray-500"
-                      title="Voltar aos subgrupos"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
+                <div className="min-w-0">
+                  <h4 className="text-[14px] font-bold text-gray-900">
+                    Produtos · {grupoAberto.grupo}
+                  </h4>
+                  <p className="text-[11px] text-gray-500 mt-0.5">
+                    {meta.titulo} · Casafruti · {periodo}
+                    {produtos && (
+                      <span className="ml-1 text-gray-400">
+                        · {num(produtos.length, 0)} produtos
+                      </span>
+                    )}
+                  </p>
                 </div>
-
-                <div
-                  className="px-4 py-1.5 border-b flex items-center gap-2 text-[10.5px] shrink-0"
-                  style={{ borderColor: '#f3f4f6' }}
-                >
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setProdTelaCheia((v) => !v)}
+                    className="p-1.5 rounded hover:bg-gray-100 text-gray-500"
+                    title={prodTelaCheia ? 'Restaurar' : 'Tela cheia'}
+                  >
+                    {prodTelaCheia ? (
+                      <Minimize2 className="h-4 w-4" />
+                    ) : (
+                      <Maximize2 className="h-4 w-4" />
+                    )}
+                  </button>
                   <button
                     type="button"
                     onClick={voltarParaSubgrupos}
-                    className="inline-flex items-center gap-1 text-gray-600 hover:text-gray-900 underline"
+                    className="p-1.5 rounded hover:bg-gray-100 text-gray-500"
+                    title="Voltar aos subgrupos"
                   >
-                    <ArrowLeft className="h-3 w-3" />
-                    voltar aos subgrupos de {paiAberto?.grupo || 'grupo'}
+                    <X className="h-4 w-4" />
                   </button>
                 </div>
+              </div>
 
-                <div className="flex-1 overflow-auto px-3 pb-3">
-                  {carregandoProd && (
-                    <BarraProgresso rotulo="Carregando produtos…" etapa="produtos" />
-                  )}
-                  {erroProd && (
-                    <div className="m-2 p-2 rounded bg-red-50 border border-red-200 text-[11px] text-red-700">
-                      {erroProd}
-                    </div>
-                  )}
-                  {!carregandoProd && produtos && (
-                    <GridConfiguravel
-                      generico={null as unknown as any}
-                      id={'casafruti-produtos-' + tipo}
-                      linhas={produtos}
-                      alturaMax={prodTelaCheia ? 640 : 420}
-                      chaveLinha={(p) => String(p.codprod)}
-                      vazio="Nenhum produto no período."
-                      rodapePorColuna={rodapeProdutos}
-                      colunas={colunasProduto}
-                    />
-                  )}
-                </div>
-
-                <div
-                  className="px-4 py-2 border-t shrink-0 grid grid-cols-1 sm:grid-cols-3 gap-2 text-[10.5px]"
-                  style={{ borderColor: '#e5e7eb', background: '#fafafa' }}
+              <div
+                className="px-4 py-1.5 border-b flex items-center gap-2 text-[10.5px] shrink-0"
+                style={{ borderColor: '#f3f4f6' }}
+              >
+                <button
+                  type="button"
+                  onClick={voltarParaSubgrupos}
+                  className="inline-flex items-center gap-1 text-gray-600 hover:text-gray-900 underline"
                 >
-                  <div className="text-left">
-                    <span className="text-gray-500">M.A ({comparativos?.ma || '—'}): </span>
-                    <span className="font-semibold text-gray-800 tabular-nums">
-                      {fmt(totProdMA)}
-                    </span>
-                    <span
-                      className="ml-1 font-semibold tabular-nums"
-                      style={{ color: varColor(varDe(totProdMes, totProdMA)) }}
-                    >
-                      {varTxt(varDe(totProdMes, totProdMA))}
-                    </span>
+                  <ArrowLeft className="h-3 w-3" />
+                  voltar aos subgrupos de {paiAberto?.grupo || 'grupo'}
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-auto px-3 pb-3">
+                {carregandoProd && (
+                  <BarraProgresso rotulo="Carregando produtos…" etapa="produtos" />
+                )}
+                {erroProd && (
+                  <div className="m-2 p-2 rounded bg-red-50 border border-red-200 text-[11px] text-red-700">
+                    {erroProd}
                   </div>
-                  <div className="text-center text-gray-500">
-                    Mês:{' '}
-                    <span className="font-semibold text-gray-900 tabular-nums">
-                      {fmt(totProdMes)}
-                    </span>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-gray-500">A.A ({comparativos?.aa || '—'}): </span>
-                    <span className="font-semibold text-gray-800 tabular-nums">
-                      {fmt(totProdAA)}
-                    </span>
-                    <span
-                      className="ml-1 font-semibold tabular-nums"
-                      style={{ color: varColor(varDe(totProdMes, totProdAA)) }}
-                    >
-                      {varTxt(varDe(totProdMes, totProdAA))}
-                    </span>
-                  </div>
+                )}
+                {!carregandoProd && produtos && (
+                  <GridConfiguravel
+                    generico={null as unknown as any}
+                    id={'casafruti-produtos-' + tipo}
+                    linhas={produtos}
+                    alturaMax={prodTelaCheia ? 640 : 420}
+                    chaveLinha={(p) => String(p.codprod)}
+                    vazio="Nenhum produto no período."
+                    rodapePorColuna={rodapeProdutos}
+                    colunas={colunasProduto}
+                  />
+                )}
+              </div>
+
+              <div
+                className="px-4 py-2 border-t shrink-0 grid grid-cols-1 sm:grid-cols-3 gap-2 text-[10.5px]"
+                style={{ borderColor: '#e5e7eb', background: '#fafafa' }}
+              >
+                <div className="text-left">
+                  <span className="text-gray-500">M.A ({comparativos?.ma || '—'}): </span>
+                  <span className="font-semibold text-gray-800 tabular-nums">{fmt(totProdMA)}</span>
+                  <span
+                    className="ml-1 font-semibold tabular-nums"
+                    style={{ color: varColor(varDe(totProdMes, totProdMA)) }}
+                  >
+                    {varTxt(varDe(totProdMes, totProdMA))}
+                  </span>
+                </div>
+                <div className="text-center text-gray-500">
+                  Mês:{' '}
+                  <span className="font-semibold text-gray-900 tabular-nums">
+                    {fmt(totProdMes)}
+                  </span>
+                </div>
+                <div className="text-right">
+                  <span className="text-gray-500">A.A ({comparativos?.aa || '—'}): </span>
+                  <span className="font-semibold text-gray-800 tabular-nums">{fmt(totProdAA)}</span>
+                  <span
+                    className="ml-1 font-semibold tabular-nums"
+                    style={{ color: varColor(varDe(totProdMes, totProdAA)) }}
+                  >
+                    {varTxt(varDe(totProdMes, totProdAA))}
+                  </span>
                 </div>
               </div>
             </div>
-          )}
-        </div>
-
-        <div
-          className="px-4 py-2 border-t text-[10px] text-gray-500 flex items-center justify-between gap-3 shrink-0"
-          style={{ borderColor: '#e5e7eb' }}
-        >
-          <span>Fonte: TGFCAB + TGFITE · TOPs 1101/1154/1156 · valor = VLRTOT − VLRDESC</span>
-          <span>Duplo clique desce de nível · arraste o cabeçalho para reordenar</span>
-        </div>
+          </div>
+        )}
       </div>
-    </div>
+    </DrilldownModal>
   )
 }
