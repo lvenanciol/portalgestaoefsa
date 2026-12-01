@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Loader2, Wallet, X, ArrowUpRight, ArrowDownRight } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
-import { BarraProgresso } from '@/components/common/BarraProgresso'
+import { DrilldownModal } from '@/components/common/DrilldownModal'
 import { cn } from '@/lib/utils'
 
 /**
@@ -688,104 +688,64 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
 
   const soma = (campo: keyof DiaFluxo) => dias.reduce((a, d) => a + (Number(d[campo]) || 0), 0)
 
+  /**
+   * DRILLDOWN PADRÃO — item 0 (01/12/2026)
+   * O Fluxo tem um nível só (dias), então a trilha é só a raiz.
+   */
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-2">
-      <div
-        className={cn(
-          'bg-white rounded-xl shadow-2xl flex flex-col overflow-hidden',
-          // ITEM 0c/0d (30/11/2026): tela cheia no drilldown.
-          'w-[98vw] h-[95vh]',
-        )}
-      >
-        <div
-          className="flex items-center gap-2 px-3 py-2 border-b shrink-0"
-          style={{ borderColor: '#e5e7eb' }}
-        >
-          <Wallet className="h-4 w-4" style={{ color: '#0369a1' }} />
-          <div className="min-w-0 flex-1">
-            <div className="text-[12.5px] font-bold text-gray-900 leading-tight">
-              Fluxo de Caixa
-            </div>
-            <div className="text-[9.5px] text-gray-500 leading-tight">
-              TGFFIN por vencimento · receita × mercadoria × despesa
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setMaximizado((v) => !v)}
-            className="px-2 py-1 rounded border text-[10px] text-gray-600 hover:bg-gray-50"
-            style={{ borderColor: '#e5e7eb' }}
-          >
-            {maximizado ? 'Restaurar' : 'Maximizar'}
-          </button>
-          <button
-            type="button"
-            onClick={onFechar}
-            className="p-1.5 rounded hover:bg-gray-100 text-gray-500"
-            title="Fechar"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-auto p-2">
-          {carregando ? (
-            <div className="p-4">
-              {/* ITEM 13b (29/11/2026): barra de progresso ao carregar a tela */}
-              <BarraProgresso
-                ativo={carregando}
-                rotulo="Carregando o movimento do dia a dia"
-                estimativaMs={40000}
-              />
-            </div>
-          ) : erro ? (
-            <div className="p-4 text-[11px] text-red-600">{erro}</div>
-          ) : (
-            <GridConfiguravel
-              generico={null as unknown as DiaFluxo}
-              id="casafruti-fluxo-dia"
-              colunas={COLUNAS_DIA}
-              linhas={dias}
-              alturaMax={560}
-              chaveLinha={(d, i) => d.data + '-' + i}
-              vazio="Nenhum lançamento no período."
-              rodapePorColuna={{
-                dia: `TOTAL (${dias.length})`,
-                semana: '',
-                data_venc: '',
-                receita_pg: brl(soma('receita_pg')),
-                merc_pg: brl(soma('merc_pg')),
-                desp_pg: brl(soma('desp_pg')),
-                geral_pg: brl(soma('geral_pg')),
-                saldo: brl(soma('saldo')),
-                receita_pd: brl(soma('receita_pd')),
-                geral_pd: brl(soma('geral_pd')),
-                efvcasa_tot: brl(soma('efvcasa_tot')),
-                // colunas completas do layout Sankhya (item 5c)
-                geral_tot: brl(soma('geral_tot')),
-                geral_ajustes: brl(soma('geral_ajustes')),
-                merc_tot: brl(soma('merc_tot')),
-                merc_ajustes: brl(soma('merc_ajustes')),
-                merc_pd: brl(soma('merc_pd')),
-                efvcasa_pg: brl(soma('efvcasa_pg')),
-                efvcasa_ajustes: brl(soma('efvcasa_ajustes')),
-                desp_tot: brl(soma('desp_tot')),
-                desp_ajustes: brl(soma('desp_ajustes')),
-                desp_pd: brl(soma('desp_pd')),
-                receita_ajustes: brl(soma('receita_ajustes')),
-              }}
-            />
-          )}
-        </div>
-
-        <div
-          className="px-3 py-1.5 border-t text-[9px] text-gray-400 shrink-0"
-          style={{ borderColor: '#e5e7eb' }}
-        >
+    <DrilldownModal
+      titulo="Fluxo de Caixa — Casafruti"
+      subtitulo="TGFFIN por vencimento · receita × mercadoria × despesa"
+      trilha={[{ label: 'Movimento diário' }]}
+      onFechar={onFechar}
+      carregando={carregando}
+      rotuloCarregando="Carregando o movimento do dia a dia"
+      erro={erro}
+      rodape={
+        <>
           Fonte: TGFFIN (RECDESP -1/1, sem provisão, VLRDESDOB &gt; 0) · por DTVENC · mercadoria =
           naturezas 1020401/1020402/1051604/2010101/3010101/3010104
-        </div>
+        </>
+      }
+    >
+      <div>
+        {
+          <GridConfiguravel
+            generico={null as unknown as DiaFluxo}
+            id="casafruti-fluxo-dia"
+            colunas={COLUNAS_DIA}
+            linhas={dias}
+            alturaMax={560}
+            chaveLinha={(d, i) => d.data + '-' + i}
+            vazio="Nenhum lançamento no período."
+            rodapePorColuna={{
+              dia: `TOTAL (${dias.length})`,
+              semana: '',
+              data_venc: '',
+              receita_pg: brl(soma('receita_pg')),
+              merc_pg: brl(soma('merc_pg')),
+              desp_pg: brl(soma('desp_pg')),
+              geral_pg: brl(soma('geral_pg')),
+              saldo: brl(soma('saldo')),
+              receita_pd: brl(soma('receita_pd')),
+              geral_pd: brl(soma('geral_pd')),
+              efvcasa_tot: brl(soma('efvcasa_tot')),
+              // colunas completas do layout Sankhya (item 5c)
+              geral_tot: brl(soma('geral_tot')),
+              geral_ajustes: brl(soma('geral_ajustes')),
+              merc_tot: brl(soma('merc_tot')),
+              merc_ajustes: brl(soma('merc_ajustes')),
+              merc_pd: brl(soma('merc_pd')),
+              efvcasa_pg: brl(soma('efvcasa_pg')),
+              efvcasa_ajustes: brl(soma('efvcasa_ajustes')),
+              desp_tot: brl(soma('desp_tot')),
+              desp_ajustes: brl(soma('desp_ajustes')),
+              desp_pd: brl(soma('desp_pd')),
+              receita_ajustes: brl(soma('receita_ajustes')),
+            }}
+          />
+        }
       </div>
-    </div>
+    </DrilldownModal>
   )
 }
