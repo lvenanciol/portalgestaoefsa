@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Loader2, AlertTriangle, X, CupSoda, ArrowLeft, Search } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
+import { DrilldownModal, type TrilhaItem } from '@/components/common/DrilldownModal'
 import { cn } from '@/lib/utils'
 
 /**
@@ -572,47 +573,82 @@ function DetalhePC({
   const somaProd = (campo: string) => listaProd.reduce((a, i) => a + (Number(i[campo]) || 0), 0)
   const qtdTot = somaProd('qtd')
 
-  return (
-    <div className="fixed inset-0 z-[70] bg-black/40 flex p-0" onClick={onFechar}>
-      <div
-        className="bg-white w-full h-screen flex flex-col shadow-2xl overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="px-4 py-2.5 border-b shrink-0" style={{ borderColor: '#e5e7eb' }}>
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <h3 className="text-[15px] font-bold text-gray-900">{titulo} — Casafruti</h3>
-              <p className="text-[11px] text-gray-500 mt-0.5">
-                CODTIPOPER {dados?.top || (ehPerda ? '1111' : '1109')} · {dados?.periodo || ''}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onFechar}
-              className="p-1.5 rounded hover:bg-gray-100 text-gray-500 shrink-0"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+  /**
+   * TRILHA — item 0c do dono (01/12/2026)
+   */
+  const trilha: TrilhaItem[] = [
+    {
+      label: 'Lojas',
+      onClick: nivel > 1
+        ? () => {
+            setLoja(null)
+            setPai(null)
+            setFilho(null)
+          }
+        : undefined,
+    },
+  ]
+  if (loja !== null && nivel >= 2) {
+    const nomeLoja = lojas.find((l) => l.codemp === loja)?.empresa || ''
+    trilha.push({
+      label: nomeLoja,
+      onClick:
+        nivel > 2
+          ? () => {
+              setPai(null)
+              setFilho(null)
+            }
+          : undefined,
+    })
+  }
+  if (pai && nivel >= 3) {
+    trilha.push({
+      label: pai.grupo,
+      onClick: nivel > 3 ? () => setFilho(null) : undefined,
+    })
+  }
+  if (filho && nivel >= 4) {
+    trilha.push({ label: filho.grupo })
+  }
 
-          <div className="flex items-center gap-1.5 mt-2 text-[11px] flex-wrap">
-            <button
-              type="button"
-              onClick={() => {
-                setLoja(null)
-                setPai(null)
-                setFilho(null)
-              }}
-              disabled={nivel === 1}
-              className={cn(
-                'h-6 px-2 rounded border inline-flex items-center gap-1',
-                nivel === 1 ? 'text-gray-400 border-gray-200' : 'text-gray-700 hover:bg-gray-50',
-              )}
-              style={nivel === 1 ? undefined : { borderColor: '#d1d5db' }}
-            >
-              <ArrowLeft className="h-3 w-3" />
-              Lojas
-            </button>
+  /** sobe um nível — usado pelo botão "Voltar" e pelo Esc */
+  const voltar = () => {
+    if (nivel === 4) setFilho(null)
+    else if (nivel === 3) setPai(null)
+    else if (nivel === 2) setLoja(null)
+    else onFechar()
+  }
+
+  return (
+    <DrilldownModal
+      titulo={`${titulo} — Casafruti`}
+      subtitulo={`CODTIPOPER ${dados?.top || (ehPerda ? '1111' : '1109')} · ${dados?.periodo || ''}`}
+      trilha={trilha}
+      onVoltar={nivel > 1 ? voltar : undefined}
+      onFechar={onFechar}
+      carregando={carregando}
+      rotuloCarregando={`Calculando ${titulo.toLowerCase()}…`}
+      erro={erro}
+      rodape={
+        <>
+          Fonte: TGFCAB + TGFITE + TGFCUS · Valor = QTDNEG × custo médio · TOP{' '}
+          {ehPerda ? '1111' : '1109'}
+        </>
+      }
+    >
+      <div>
+        {!carregando && recorte && (
+          <div className="mb-2 text-[11px] text-gray-600">
+            Itens: <strong>{num(recorte.itens, 0)}</strong> · Unidades:{' '}
+            <strong>{num(recorte.unidades, 2)}</strong> · Custo:{' '}
+            <strong style={{ color: cor }}>{brl(recorte.custo)}</strong> · % Perda:{' '}
+            <strong>
+              {recorte.perc_perda === null || recorte.perc_perda === undefined
+                ? '—'
+                : `${Number(recorte.perc_perda).toFixed(2)}%`}
+            </strong>
+          </div>
+        )}
             {loja !== null && (
               <>
                 <span className="text-gray-300">/</span>
@@ -742,28 +778,7 @@ function DetalhePC({
             </>
           )}
 
-          {!carregando && recorte && (
-            <div className="mt-2 text-[10.5px] text-gray-500">
-              Itens: <strong>{num(recorte.itens, 0)}</strong> · Unidades:{' '}
-              <strong>{num(recorte.unidades, 2)}</strong> · Custo:{' '}
-              <strong style={{ color: cor }}>{brl(recorte.custo)}</strong> · % Perda:{' '}
-              <strong>
-                {recorte.perc_perda === null || recorte.perc_perda === undefined
-                  ? '—'
-                  : `${Number(recorte.perc_perda).toFixed(2)}%`}
-              </strong>
-            </div>
-          )}
-        </div>
-
-        <div
-          className="px-4 py-1.5 border-t text-[10px] text-gray-500 shrink-0"
-          style={{ borderColor: '#e5e7eb' }}
-        >
-          Fonte: TGFCAB + TGFITE + TGFCUS · Valor = QTDNEG × custo médio · TOP{' '}
-          {ehPerda ? '1111' : '1109'}
-        </div>
       </div>
-    </div>
+    </DrilldownModal>
   )
 }
