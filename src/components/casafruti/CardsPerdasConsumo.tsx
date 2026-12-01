@@ -579,13 +579,14 @@ function DetalhePC({
   const trilha: TrilhaItem[] = [
     {
       label: 'Lojas',
-      onClick: nivel > 1
-        ? () => {
-            setLoja(null)
-            setPai(null)
-            setFilho(null)
-          }
-        : undefined,
+      onClick:
+        nivel > 1
+          ? () => {
+              setLoja(null)
+              setPai(null)
+              setFilho(null)
+            }
+          : undefined,
     },
   ]
   if (loja !== null && nivel >= 2) {
@@ -649,7 +650,6 @@ function DetalhePC({
             </strong>
           </div>
         )}
-
 
         <div className="flex-1 overflow-auto p-3">
           {carregando && (
@@ -737,7 +737,7 @@ function DetalhePC({
               />
             </>
           )}
-
+        </div>
       </div>
     </DrilldownModal>
   )
