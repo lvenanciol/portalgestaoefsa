@@ -2582,6 +2582,7 @@ routerAdd(
           acum[kp] = {
             nivel: 'pai',
             cod: info.gp,
+            gp: info.gp,
             nome: info.np,
             c1: 0,
             c2: 0,
@@ -2600,6 +2601,7 @@ routerAdd(
           acum[kf] = {
             nivel: 'filho',
             cod: info.gf,
+            gp: info.gp,
             nome: info.nf,
             c1: 0,
             c2: 0,
@@ -2646,6 +2648,24 @@ routerAdd(
           alvo.set('codemp', empCmv)
           alvo.set('nivel', a.nivel)
           alvo.set('codgrupo', a.cod)
+          /**
+           * `codgrupai` NA CARGA DE CMV — 01/12/2026
+           * ========================================
+           * O DONO: "o % de CMV do grupo não corresponde ao dos subgrupos".
+           *
+           * MEDIDO: `casafruti_cmv_grupo` tinha 501 registros de filho e só
+           * 200 com `codgrupai` preenchido — 301 vazios.
+           *
+           * Sem o campo, a leitura do nível 2 não consegue filtrar
+           * "subgrupos do pai escolhido" e a rota CAI NO CAMINHO ANTIGO,
+           * somando tudo por `codgrupo` e pegando apenas uma empresa.
+           * Resultado: FRUTAS aparecia com R$ 564 mil em vez de R$ 1,53 Mi,
+           * e o CMV do subgrupo (17,39%) não fechava com o do pai (49,44%).
+           *
+           * O acumulador `acum[kf]` já guarda o pai (`info.gp`); ele só não
+           * era gravado. Agora é.
+           */
+          alvo.set('codgrupai', a.gp !== undefined && a.gp !== null ? a.gp : null)
           alvo.set('grupo', a.nome || '(sem grupo)')
           alvo.set('custo_mes', Math.round(a.c1 * 100) / 100)
           alvo.set('custo_aa', Math.round(a.c2 * 100) / 100)
