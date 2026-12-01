@@ -68,7 +68,16 @@ interface CardFluxo {
   desp_tot: number
   geral_tot: number
   geral_pg: number
+  geral_ajustes: number
   geral_pd: number
+  merc_ajustes: number
+  merc_pd: number
+  efvcasa_pg: number
+  efvcasa_ajustes: number
+  desp_ajustes: number
+  desp_pd: number
+  receita_ajustes: number
+  data: string
   saldo: number
 }
 
@@ -225,6 +234,132 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
     alinhamento: 'right',
     render: (d) => <span className="tabular-nums text-gray-500">{brl(d.efvcasa_tot)}</span>,
     valorOrdenacao: (d) => d.efvcasa_tot || 0,
+  },
+  /**
+   * COLUNAS COMPLETAS DO LAYOUT SANKHYA — 01/12/2026 (item 5c)
+   * ===========================================================
+   * O dono: "o SQL fornecido para fluxo de caixa não foi utilizado para exibir
+   * conforme layout do Sankhya enviado como referência".
+   *
+   * O BACKEND já devolvia os 23 campos de cada dia, fiel ao SQL:
+   *   RECEITA_GERAL_* (tot/pg/ajustes/pd), MERC_*, EFVCASA_*, DESP_*,
+   *   GERAL_* e o SALDO.
+   *
+   * O FRONT exibia só 10. Faltavam justamente as colunas que o ERP mostra e
+   * que respondem "quanto está em aberto" — Geral/Merc/EF/Desp em
+   * Total · Ajuste · Aberto.
+   *
+   * As colunas abaixo completam o layout. Ficam DEPOIS das de movimento para
+   * não empurrar Recebido/Pago para a direita, e todas são ocultáveis pelo
+   * botão "Colunas".
+   */
+  {
+    key: 'data_venc',
+    titulo: 'Dt. Venc',
+    largura: 105,
+    min: 85,
+    alinhamento: 'center',
+    render: (d) => <span className="tabular-nums text-gray-600">{d.data || '—'}</span>,
+    valorOrdenacao: (d) => d.data || '',
+  },
+  {
+    key: 'geral_tot',
+    titulo: 'Geral Total',
+    largura: 128,
+    min: 95,
+    alinhamento: 'right',
+    render: (d) => <span className="tabular-nums text-gray-700">{brl(d.geral_tot)}</span>,
+    valorOrdenacao: (d) => d.geral_tot || 0,
+  },
+  {
+    key: 'geral_ajustes',
+    titulo: 'Geral Ajuste',
+    largura: 128,
+    min: 95,
+    alinhamento: 'right',
+    render: (d) => <span className="tabular-nums text-amber-700">{brl(d.geral_ajustes)}</span>,
+    valorOrdenacao: (d) => d.geral_ajustes || 0,
+  },
+  {
+    key: 'merc_tot',
+    titulo: 'Merc. Total',
+    largura: 128,
+    min: 95,
+    alinhamento: 'right',
+    render: (d) => <span className="tabular-nums text-gray-700">{brl(d.merc_tot)}</span>,
+    valorOrdenacao: (d) => d.merc_tot || 0,
+  },
+  {
+    key: 'merc_ajustes',
+    titulo: 'Merc. Ajuste',
+    largura: 128,
+    min: 95,
+    alinhamento: 'right',
+    render: (d) => <span className="tabular-nums text-amber-700">{brl(d.merc_ajustes)}</span>,
+    valorOrdenacao: (d) => d.merc_ajustes || 0,
+  },
+  {
+    key: 'merc_pd',
+    titulo: 'Merc. Aberto',
+    largura: 128,
+    min: 95,
+    alinhamento: 'right',
+    render: (d) => <span className="tabular-nums text-gray-500">{brl(d.merc_pd)}</span>,
+    valorOrdenacao: (d) => d.merc_pd || 0,
+  },
+  {
+    key: 'efvcasa_pg',
+    titulo: 'EF Pago',
+    largura: 118,
+    min: 88,
+    alinhamento: 'right',
+    render: (d) => <span className="tabular-nums text-gray-600">{brl(d.efvcasa_pg)}</span>,
+    valorOrdenacao: (d) => d.efvcasa_pg || 0,
+  },
+  {
+    key: 'efvcasa_ajustes',
+    titulo: 'EF Ajuste',
+    largura: 118,
+    min: 88,
+    alinhamento: 'right',
+    render: (d) => <span className="tabular-nums text-amber-700">{brl(d.efvcasa_ajustes)}</span>,
+    valorOrdenacao: (d) => d.efvcasa_ajustes || 0,
+  },
+  {
+    key: 'desp_tot',
+    titulo: 'Desp. Total',
+    largura: 128,
+    min: 95,
+    alinhamento: 'right',
+    render: (d) => <span className="tabular-nums text-gray-700">{brl(d.desp_tot)}</span>,
+    valorOrdenacao: (d) => d.desp_tot || 0,
+  },
+  {
+    key: 'desp_ajustes',
+    titulo: 'Desp. Ajuste',
+    largura: 128,
+    min: 95,
+    alinhamento: 'right',
+    render: (d) => <span className="tabular-nums text-amber-700">{brl(d.desp_ajustes)}</span>,
+    valorOrdenacao: (d) => d.desp_ajustes || 0,
+  },
+  {
+    key: 'desp_pd',
+    titulo: 'Desp. Aberto',
+    largura: 128,
+    min: 95,
+    alinhamento: 'right',
+    render: (d) => <span className="tabular-nums text-gray-500">{brl(d.desp_pd)}</span>,
+    valorOrdenacao: (d) => d.desp_pd || 0,
+  },
+  {
+    key: 'receita_ajustes',
+    titulo: 'Receita Ajuste',
+    largura: 132,
+    min: 95,
+    alinhamento: 'right',
+    render: (d) => <span className="tabular-nums text-amber-700">{brl(d.receita_ajustes)}</span>,
+    valorOrdenacao: (d) => d.receita_ajustes || 0,
   },
 ]
 
@@ -461,6 +596,7 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
               rodapePorColuna={{
                 dia: `TOTAL (${dias.length})`,
                 semana: '',
+                data_venc: '',
                 receita_pg: brl(soma('receita_pg')),
                 merc_pg: brl(soma('merc_pg')),
                 desp_pg: brl(soma('desp_pg')),
@@ -469,6 +605,18 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
                 receita_pd: brl(soma('receita_pd')),
                 geral_pd: brl(soma('geral_pd')),
                 efvcasa_tot: brl(soma('efvcasa_tot')),
+                // colunas completas do layout Sankhya (item 5c)
+                geral_tot: brl(soma('geral_tot')),
+                geral_ajustes: brl(soma('geral_ajustes')),
+                merc_tot: brl(soma('merc_tot')),
+                merc_ajustes: brl(soma('merc_ajustes')),
+                merc_pd: brl(soma('merc_pd')),
+                efvcasa_pg: brl(soma('efvcasa_pg')),
+                efvcasa_ajustes: brl(soma('efvcasa_ajustes')),
+                desp_tot: brl(soma('desp_tot')),
+                desp_ajustes: brl(soma('desp_ajustes')),
+                desp_pd: brl(soma('desp_pd')),
+                receita_ajustes: brl(soma('receita_ajustes')),
               }}
             />
           )}

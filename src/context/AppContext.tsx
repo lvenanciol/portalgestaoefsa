@@ -10,6 +10,8 @@ export interface EmpresaApp {
   nome: string
   cor: string
   cnpj: string
+  /** URL do emblema cadastrado na tela "Logomarcas" (01/12/2026) */
+  emblemaUrl?: string
 }
 
 /** Período global (mês/ano) usado pelo filtro do topbar. */
@@ -137,12 +139,45 @@ export function AppProvider({ children }: { children: ReactNode }) {
     ;(async () => {
       try {
         const r = await pb.collection('empresas').getFullList({ sort: 'nome' })
+        /**
+         * EMBLEMAS DAS EMPRESAS — item 1 da sidebar, 01/12/2026
+         * ====================================================
+         * O dropdown "empresas do grupo" mostrava só a inicial colorida. O
+         * dono pediu o ÍCONE/EMBLEMA cadastrado na tela "Logomarcas".
+         *
+         * `logomarcas` tem um registro por empresa com dois arquivos:
+         * `logo` (completa) e `emblema` (ícone). Uso `emblema`.
+         *
+         * A ligação é por nome (`logomarcas.empresa` ≈ `empresas.nome`),
+         * normalizado, porque não há FK entre as coleções. Se não casar, o
+         * item cai na inicial — nunca fica vazio.
+         */
+        const logos = await pb
+          .collection('logomarcas')
+          .getFullList({ sort: 'empresa' })
+          .catch(() => [] as any[])
+        const norm = (s: any) =>
+          String(s || '')
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^a-z0-9]/g, '')
+        const porNome: Record<string, string> = {}
+        for (const L of logos as any[]) {
+          if (!L || !L.emblema) continue
+          try {
+            porNome[norm(L.empresa)] = pb.files.getURL(L, L.emblema)
+          } catch (_) {
+            /* arquivo indisponível: cai na inicial */
+          }
+        }
         setEmpresas(
           (r as any[]).map((e) => ({
             id: e.id,
             nome: e.nome,
             cor: e.cor || '#1B5E20',
             cnpj: e.cnpj || '',
+            emblemaUrl: porNome[norm(e.nome)] || undefined,
           })),
         )
       } catch (_) {

@@ -631,13 +631,36 @@ export function SidebarContent({ onItemClick }: { onItemClick?: () => void }) {
                   mesma linguagem visual do logo da sidebar. O nome fica no
                   `title`, para não perder a identificação no hover.
                 */}
-                <span
-                  className="h-6 w-6 rounded-md shrink-0 inline-flex items-center justify-center text-[10px] font-bold text-white"
-                  style={{ backgroundColor: e.cor }}
-                  title={e.nome}
-                >
-                  {(e.nome || '?').trim().charAt(0).toUpperCase()}
-                </span>
+                {/*
+                  EMBLEMA REAL — item 1 da sidebar, 01/12/2026
+                  ============================================
+                  O dono: "as opções devem listar o ÍCONE/EMBLEMA das empresas
+                  do grupo existente na tela 'logomarcas' ao invés de sigla/nome".
+  
+                  A coleção `logomarcas` guarda DOIS arquivos por empresa:
+                    · `logo`    → logomarca completa (corpo de e-mail, PDF)
+                    · `emblema` → ícone reduzido, para espaços pequenos
+  
+                  Aqui uso o `emblema`, que é o que a tela de logomarcas mostra
+                  nesse tamanho. Se a empresa não tiver emblema cadastrado,
+                  cai na inicial colorida — nunca num espaço vazio.
+                */}
+                {e.emblemaUrl ? (
+                  <img
+                    src={e.emblemaUrl}
+                    alt={e.nome}
+                    title={e.nome}
+                    className="h-6 w-6 rounded-md shrink-0 object-contain bg-white"
+                  />
+                ) : (
+                  <span
+                    className="h-6 w-6 rounded-md shrink-0 inline-flex items-center justify-center text-[10px] font-bold text-white"
+                    style={{ backgroundColor: e.cor }}
+                    title={e.nome}
+                  >
+                    {(e.nome || '?').trim().charAt(0).toUpperCase()}
+                  </span>
+                )}
                 <span className="truncate" title={e.nome}>
                   {e.nome}
                 </span>
