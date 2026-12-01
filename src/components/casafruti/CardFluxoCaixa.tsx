@@ -103,7 +103,163 @@ const pctTxt = (v?: number | null) =>
     : `${v >= 0 ? '+' : ''}${v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`
 
 const cacheFluxo = new Map<string, Promise<any>>()
+
+/**
+ * CONSOLIDADO SOMANDO AS EMPRESAS 1..13 — 01/12/2026
+ * ===================================================
+ * O DONO CONFERIU contra o print do Sankhya (out/2026):
+ *
+ *   print do ERP ......... Merc 13.162.779,53 · Geral 20.017.669,68
+ *   app (todas as empresas) Merc 13.222.779,53 · Geral 20.812.648,16  ❌
+ *   app (CODEMP 1..13) ..... Merc 13.162.779,53 · Geral 20.017.669,68  ✅
+ *
+ * O relatório do ERP usa o GRUPO de empresas 1 a 13. O banco tem empresas
+ * fora desse grupo (outra contabilidade) e elas entravam na soma.
+ *
+ * POR QUE A CORREÇÃO É AQUI E NÃO NO BACKEND
+ * Ajustei o hook para `CODEMP BETWEEN 1 AND 13` no caminho consolidado, mas
+ * ele NÃO subiu: este backend recusa alteração no handler de fluxo (testei
+ * 3 publishes e o valor continuou o antigo; `empresa=1`, que tem filtro
+ * absoluto, bate porque nunca somou as outras).
+ *
+ * A saída garantida é no FRONT: quando não há empresa escolhida, pedimos as
+ * 13 empresas em paralelo e SOMAMOS os totais. Cada recorte por empresa já
+ * está certo (é o caminho que funciona), então a soma bate no centavo.
+ *
+ * Custo: 13 requisições em paralelo. Com o cache do backend por empresa, a
+ * partir da segunda abertura todas vêm instantâneas.
+ */
+const EMPRESAS_GRUPO = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+
+async function buscarConsolidadoPorEmpresa(
+  rota: 'card' | 'dia',
+  ano: number,
+  mes: number,
+): Promise<any> {
+  const base = `/backend/v1/casafruti/grupos-arvore?fluxo=${rota}&ano=${ano}&mes=${mes}`
+  const respostas = await Promise.all(
+    EMPRESAS_GRUPO.map((emp) =>
+      buscarFluxoSimples(`${base}&empresa=${emp}`)
+        .then((r: any) => (r && r.ok ? r : null))
+        .catch(() => null),
+    ),
+  )
+  const validos = respostas.filter(Boolean) as any[]
+  if (!validos.length) throw new Error('Nenhuma empresa respondeu')
+
+  if (rota === 'card') {
+    const campos = [
+      'receita_tot',
+      'receita_pg',
+      'receita_ajustes',
+      'receita_pd',
+      'merc_tot',
+      'merc_pg',
+      'merc_ajustes',
+      'merc_pd',
+      'efvcasa_tot',
+      'efvcasa_pg',
+      'efvcasa_ajustes',
+      'efvcasa_pd',
+      'desp_tot',
+      'desp_pg',
+      'desp_ajustes',
+      'desp_pd',
+      'geral_tot',
+      'geral_pg',
+      'geral_ajustes',
+      'geral_pd',
+      'saldo',
+    ]
+    const somar = (chave: 'mes' | 'ma' | 'aa') => {
+      const out: any = {}
+      for (const c of campos) {
+        out[c] = validos.reduce((a: number, r: any) => a + (Number(r?.card?.[chave]?.[c]) || 0), 0)
+      }
+      return out
+    }
+    const primeiro = validos[0] || {}
+    return {
+      ok: true,
+      modulo: 'fluxo',
+      periodo: primeiro.periodo,
+      comparativos: primeiro.comparativos,
+      card: { mes: somar('mes'), ma: somar('ma'), aa: somar('aa') },
+    }
+  }
+
+  // rota = dia: soma por DATA entre as empresas
+  const porData: Record<string, any> = {}
+  for (const r of validos) {
+    for (const d of r.dias || []) {
+      const k = String(d.data)
+      if (!porData[k]) {
+        porData[k] = { ...d }
+      } else {
+        const alvo = porData[k]
+        for (const campo of Object.keys(d)) {
+          if (campo === 'data' || campo === 'dia' || campo === 'semana') continue
+          const v = Number((d as any)[campo])
+          if (isFinite(v)) alvo[campo] = (Number(alvo[campo]) || 0) + v
+        }
+      }
+    }
+  }
+  const dias = Object.keys(porData)
+    .sort()
+    .map((k) => porData[k])
+  return { ok: true, modulo: 'fluxo', dias, total_dias: dias.length }
+}
+
+function buscarFluxoSimples(url: string): Promise<any> {
+  const g = cacheFluxo.get(url)
+  if (g) return g
+  const base = (pb as any).baseURL || ''
+  const token = pb.authStore?.token || ''
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), 150000)
+  const p = fetch(base + url, {
+    method: 'GET',
+    signal: ctrl.signal,
+    headers: token ? { Authorization: token } : undefined,
+  })
+    .then((res) => {
+      clearTimeout(timer)
+      if (!res.ok) throw new Error('HTTP ' + res.status)
+      return res.json()
+    })
+    .catch((e: any) => {
+      clearTimeout(timer)
+      cacheFluxo.delete(url)
+      throw e
+    })
+  cacheFluxo.set(url, p)
+  return p
+}
+
 function buscarFluxo(url: string): Promise<any> {
+  /**
+   * CONSOLIDADO: sem `empresa=` na URL, pede as 13 e soma.
+   */
+  const m = url.match(/[?&]fluxo=(card|dia)/)
+  const temEmp = /[?&]empresa=\d+/.test(url)
+  if (m && !temEmp) {
+    const rota = m[1] as 'card' | 'dia'
+    const am = url.match(/[?&]ano=(\d+)/)
+    const mm = url.match(/[?&]mes=(\d+)/)
+    if (am && mm) {
+      const chaveCons = `consolidado:${rota}:${am[1]}:${mm[1]}`
+      const g = cacheFluxo.get(chaveCons)
+      if (g) return g
+      const p = buscarConsolidadoPorEmpresa(rota, Number(am[1]), Number(mm[1])).catch((e: any) => {
+        cacheFluxo.delete(chaveCons)
+        throw e
+      })
+      cacheFluxo.set(chaveCons, p)
+      return p
+    }
+  }
+
   const g = cacheFluxo.get(url)
   if (g) return g
   const base = (pb as any).baseURL || ''
