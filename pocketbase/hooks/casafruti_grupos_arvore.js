@@ -252,7 +252,29 @@ routerAdd(
       const afFAm = mesFAm === 12 ? anoFAm + 1 : anoFAm
       const f3 = ['01/' + mmFAm + '/' + anoFAm, '01/' + pmFAm + '/' + afFAm]
 
-      const fltEmpF = /^\d+$/.test(empF) ? ' AND F.CODEMP = ' + empF + ' ' : ' '
+      /**
+       * FILTRO DE EMPRESA DO FLUXO — 01/12/2026
+       * =======================================
+       * O DONO: "o print filtrou empresas 1 a 13, somente 1".
+       *
+       * MEDIDO no ERP, out/2026, mesmo período e mesmos filtros:
+       *
+       *   sem filtro de empresa  → Merc 13.222.779,53 · Geral 20.812.648,16
+       *   CODEMP BETWEEN 1..13   → Merc 13.162.779,53 · Geral 20.017.669,68
+       *   print do Sankhya       → Merc 13.162.779,53 · Geral 20.017.669,68
+       *
+       * Ou seja: o card somava TODAS as empresas do `TSIEMP`, inclusive as
+       * que ficam fora do grupo operacional 1..13 (empresas de outra
+       * contabilidade no mesmo banco). O grupo que o ERP usa no relatório é
+       * **CODEMP 1 a 13**.
+       *
+       * Duas correções:
+       *   1) sem empresa escolhida → restringe a 1..13 (é o grupo do ERP)
+       *   2) `empresa=N` no query continua funcionando para drilldown
+       */
+      const fltEmpF = /^\d+$/.test(empF)
+        ? ' AND F.CODEMP = ' + empF + ' '
+        : ' AND F.CODEMP BETWEEN 1 AND 13 '
       const NAT_MERC = '1020401,1020402,1051604,2010101,3010101,3010104'
       const PARC_REDE = '358,359,3239'
 

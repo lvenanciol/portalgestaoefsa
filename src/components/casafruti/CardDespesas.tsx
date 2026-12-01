@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Loader2, AlertTriangle, Wallet, X, ArrowLeft, Maximize2, Minimize2 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
-import { BarraProgressoPct } from '@/components/common/DrilldownModal'
+import { DrilldownModal, type TrilhaItem } from '@/components/common/DrilldownModal'
 import { BarraProgresso } from '@/components/common/BarraProgresso'
 import { cn } from '@/lib/utils'
 
@@ -521,57 +521,79 @@ function DetalheDespesas({
     else if (nivel === 2) setNivel(1)
   }
 
+  /**
+   * DRILLDOWN PADRÃO — item 0 do dono (01/12/2026)
+   * ===============================================
+   * Substitui o wrapper próprio deste card pelo `DrilldownModal` comum, que
+   * já garante:
+   *   a) a tela anterior NÃO fica visível (fundo branco opaco)
+   *   b) abre em TELA CHEIA
+   *   c) trilha clicável + botão Voltar + Esc
+   *   d) barra de progresso com % DENTRO da barra
+   *   e) clique simples na linha avança de nível
+   */
+  /**
+   * TRILHA (item 0c) — "tela nova deve possuir link exclusivo para voltar ao
+   * menu anterior". Cada nível anterior é clicável e leva direto para ele,
+   * sem precisar apertar "Voltar" várias vezes.
+   */
+  const voltarNivel = (n: number) => {
+    if (n <= 1) {
+      setNivel(1)
+      setEmp(null)
+      setEmpNome('')
+      setGrupo(null)
+      setGrupoNome('')
+      setNat(null)
+      setNatNome('')
+    } else if (n === 2) {
+      setNivel(2)
+      setGrupo(null)
+      setGrupoNome('')
+      setNat(null)
+      setNatNome('')
+    } else if (n === 3) {
+      setNivel(3)
+      setNat(null)
+      setNatNome('')
+    }
+  }
+
+  const trilha: TrilhaItem[] = [
+    { label: 'Lojas', onClick: nivel > 1 ? () => voltarNivel(1) : undefined },
+  ]
+  if (nivel >= 2 && empNome)
+    trilha.push({ label: empNome, onClick: nivel > 2 ? () => voltarNivel(2) : undefined })
+  if (nivel >= 3 && grupoNome)
+    trilha.push({ label: grupoNome, onClick: nivel > 3 ? () => voltarNivel(3) : undefined })
+  if (nivel >= 4 && natNome) trilha.push({ label: natNome })
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-2">
-      <div
-        className={cn(
-          'bg-white rounded-xl shadow-2xl flex flex-col overflow-hidden',
-          // ITEM 0c/0d (30/11/2026): drilldown abre em TELA CHEIA, sem
-          // empilhar sobre a tela anterior.
-          'w-[98vw] h-[95vh]',
-        )}
-      >
-        <div
-          className="flex items-center gap-2 px-3 py-2 border-b shrink-0"
-          style={{ borderColor: '#e5e7eb' }}
-        >
-          <Wallet className="h-4 w-4" style={{ color: '#0f766e' }} />
-          <div className="min-w-0 flex-1">
-            <div className="text-[12.5px] font-bold text-gray-900 leading-tight">Despesas</div>
-            <div className="text-[9.5px] text-gray-500 leading-tight truncate">{tituloNivel}</div>
-          </div>
-          {nivel > 1 && (
-            <button
-              type="button"
-              onClick={voltar}
-              className="inline-flex items-center gap-1 text-[10.5px] text-gray-600 hover:text-gray-900 px-2 py-1 rounded border"
-              style={{ borderColor: '#e5e7eb' }}
-            >
-              <ArrowLeft className="h-3 w-3" />
-              Voltar
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setMaximizado((v) => !v)}
-            className="p-1.5 rounded hover:bg-gray-100 text-gray-500"
-            title={maximizado ? 'Restaurar' : 'Maximizar'}
-          >
-            {maximizado ? (
-              <Minimize2 className="h-3.5 w-3.5" />
-            ) : (
-              <Maximize2 className="h-3.5 w-3.5" />
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={onFechar}
-            className="p-1.5 rounded hover:bg-gray-100 text-gray-500"
-            title="Fechar"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+    <DrilldownModal
+      titulo="Despesas — Casafruti"
+      subtitulo={tituloNivel}
+      trilha={trilha}
+      onVoltar={nivel > 1 ? voltar : undefined}
+      onFechar={onFechar}
+      carregando={carregando}
+      rotuloCarregando={
+        nivel === 1
+          ? 'Carregando lojas'
+          : nivel === 2
+            ? 'Carregando grupos de natureza'
+            : nivel === 3
+              ? 'Carregando naturezas'
+              : 'Carregando documentos'
+      }
+      erro={erro}
+      rodape={
+        <>
+          Fonte: TGFFIN (RECDESP -1, sem provisão) por DTVENC · árvore TGFNAT.CODNATPAI ·
+          orçamento TGFMET
+        </>
+      }
+    >
+      <div>
 
         {orcamento === false && (
           <div
@@ -670,15 +692,6 @@ function DetalheDespesas({
             />
           )}
         </div>
-
-        <div
-          className="px-3 py-1.5 border-t text-[9px] text-gray-400 shrink-0"
-          style={{ borderColor: '#e5e7eb' }}
-        >
-          Fonte: TGFFIN (despesa) · TGFMET (orçado) · TGFNAT (hierarquia) · duplo clique desce de
-          nível
-        </div>
-      </div>
-    </div>
+    </DrilldownModal>
   )
 }
