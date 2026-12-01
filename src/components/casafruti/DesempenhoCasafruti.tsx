@@ -2053,9 +2053,9 @@ function DetalheGrupo({
       trilha={trilha}
       onVoltar={nivelAtual > 1 ? voltarNivel : undefined}
       onFechar={onFechar}
-      carregando={carregando}
+      carregando={carregandoN1}
       rotuloCarregando={'Carregando ' + meta.titulo.toLowerCase() + '…'}
-      erro={erro || ''}
+      erro={erroN1 || ''}
     >
       <div>
         <div className="flex items-center gap-1.5 mt-2 text-[11px] flex-wrap">
