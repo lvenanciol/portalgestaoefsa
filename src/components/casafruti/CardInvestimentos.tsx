@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import pb from '@/lib/pocketbase/client'
 import { Loader2, TrendingUp, X, ArrowLeft } from 'lucide-react'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
-import { BarraProgresso } from '@/components/common/BarraProgresso'
+import { DrilldownModal, type TrilhaItem } from '@/components/common/DrilldownModal'
 import { cn } from '@/lib/utils'
 
 /**
@@ -263,6 +263,27 @@ function DetalheInvestimentos({
     }
   }
 
+  /** salto direto pela trilha (item 0c) */
+  const voltarPara = (n: number) => {
+    if (n <= 1) {
+      setLoja(null)
+      setGrupo(null)
+      setNatureza(null)
+      setNivel(1)
+    } else if (n === 2) {
+      setGrupo(null)
+      setNatureza(null)
+      setNivel(2)
+    } else if (n === 3) {
+      setNatureza(null)
+      setNivel(3)
+    }
+  }
+
+  const nomeEmp = loja?.loja || ''
+  const nomeGrupo = grupo?.nome || ''
+  const nomeNat = natureza?.nome || ''
+
   const titulo =
     nivel === 1
       ? 'Investimentos · Lojas'
@@ -394,128 +415,91 @@ function DetalheInvestimentos({
   const somaNf = lista.reduce((a, x) => a + (x.notas || 0), 0)
   const somaDoc = docs.reduce((a, x) => a + (x.valor || 0), 0)
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-2">
-      <div
-        className={cn(
-          'bg-white rounded-xl shadow-2xl flex flex-col overflow-hidden',
-          // ITEM 0c/0d (30/11/2026): drilldown abre em TELA CHEIA.
-          // O dono relatou que a tela anterior ficava aberta por baixo e
-          // parecia estar processando junto.
-          'w-[98vw] h-[95vh]',
-        )}
-      >
-        <div
-          className="flex items-center gap-2 px-3 py-2 border-b shrink-0"
-          style={{ borderColor: '#e5e7eb' }}
-        >
-          {nivel > 1 && (
-            <button
-              type="button"
-              onClick={voltar}
-              className="inline-flex items-center gap-1 text-[10.5px] text-gray-600 hover:text-gray-900 px-2 py-1 rounded border"
-              style={{ borderColor: '#e5e7eb' }}
-            >
-              <ArrowLeft className="h-3 w-3" />
-              Voltar
-            </button>
-          )}
-          <TrendingUp className="h-4 w-4 shrink-0" style={{ color: COR }} />
-          <div className="min-w-0 flex-1">
-            <div className="text-[12.5px] font-bold text-gray-900 leading-tight">Investimentos</div>
-            <div className="text-[9.5px] text-gray-500 leading-tight truncate">{titulo}</div>
-          </div>
-          <div className="text-right mr-2 shrink-0">
-            <div className="text-[8.5px] text-gray-400 uppercase leading-none">Total do nível</div>
-            <div className="text-[12px] font-bold tabular-nums" style={{ color: COR }}>
-              {brlMil(nivel === 4 ? somaDoc : somaMes)}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setMaximizado((v) => !v)}
-            className="px-2 py-1 rounded border text-[10px] text-gray-600 hover:bg-gray-50 shrink-0"
-            style={{ borderColor: '#e5e7eb' }}
-          >
-            {maximizado ? 'Restaurar' : 'Maximizar'}
-          </button>
-          <button
-            type="button"
-            onClick={onFechar}
-            className="p-1.5 rounded hover:bg-gray-100 text-gray-500 shrink-0"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+  /**
+   * TRILHA — item 0c (01/12/2026)
+   */
+  const trilha: TrilhaItem[] = [
+    { label: 'Lojas', onClick: nivel > 1 ? () => voltarPara(1) : undefined },
+  ]
+  if (nivel >= 2 && nomeEmp) {
+    trilha.push({ label: nomeEmp, onClick: nivel > 2 ? () => voltarPara(2) : undefined })
+  }
+  if (nivel >= 3 && nomeGrupo) {
+    trilha.push({ label: nomeGrupo, onClick: nivel > 3 ? () => voltarPara(3) : undefined })
+  }
+  if (nivel >= 4 && nomeNat) trilha.push({ label: nomeNat })
 
-        <div className="flex-1 overflow-auto p-2">
-          {carregando ? (
-            <div className="p-4">
-              <BarraProgresso
-                ativo={carregando}
-                rotulo={titulo}
-                estimativaMs={25000}
-                etapasConcluidas={nivel - 1}
-                etapasTotal={4}
-              />
-            </div>
-          ) : erro ? (
-            <div className="p-4 text-[11px] text-red-600">{erro}</div>
-          ) : nivel === 4 ? (
+  return (
+    <DrilldownModal
+      titulo="Investimentos — Casafruti"
+      subtitulo={titulo}
+      trilha={trilha}
+      onVoltar={nivel > 1 ? voltar : undefined}
+      onFechar={onFechar}
+      carregando={carregando}
+      rotuloCarregando={titulo}
+      erro={erro}
+      rodape={
+        <>
+          Fonte: TGFFIN por DTVENC · RECDESP -1 · sem provisão · naturezas sob 3.00.00
+          (TGFNAT.CODNATPAI) · ESTOQUE EXCLUÍDO
+        </>
+      }
+    >
+      <div>
+        {/* total do nível em destaque */}
+        <div className="mb-2 flex items-center justify-end gap-2">
+          <span className="text-[10px] text-gray-500 uppercase">Total do nível</span>
+          <span className="text-[13px] font-bold tabular-nums" style={{ color: COR }}>
+            {brlMil(nivel === 4 ? somaDoc : somaMes)}
+          </span>
+        </div>
+        {nivel === 4 ? (
+          <GridConfiguravel
+            generico={null as unknown as DocInv}
+            id="casafruti-inv-docs"
+            colunas={colunasDoc}
+            linhas={docs}
+            alturaMax={520}
+            chaveLinha={(d, i) => d.data + '-' + i}
+            vazio="Nenhum documento nesta natureza."
+            onDoubleClickLinha={undefined}
+            rodapePorColuna={{
+              data: `TOTAL (${docs.length})`,
+              numnota: '',
+              parceiro: '',
+              natureza: '',
+              valor: brl(somaDoc),
+            }}
+          />
+        ) : (
+          <>
             <GridConfiguravel
-              generico={null as unknown as DocInv}
-              id="casafruti-inv-docs"
-              colunas={colunasDoc}
-              linhas={docs}
+              generico={null as unknown as LinhaInv}
+              id={'casafruti-inv-niv' + nivel}
+              colunas={colunasN}
+              linhas={lista}
               alturaMax={520}
-              chaveLinha={(d, i) => d.data + '-' + i}
-              vazio="Nenhum documento nesta natureza."
-              onDoubleClickLinha={undefined}
+              chaveLinha={(l, i) => String(l.codemp || l.codnat || i)}
+              vazio="Nenhum lançamento neste nível."
+              onDoubleClickLinha={(l) => {
+                if (nivel === 1) abrirLoja(l)
+                else if (nivel === 2) abrirGrupo(l)
+                else abrirNatureza(l)
+              }}
               rodapePorColuna={{
-                data: `TOTAL (${docs.length})`,
-                numnota: '',
-                parceiro: '',
-                natureza: '',
-                valor: brl(somaDoc),
+                codemp: '',
+                nome: `TOTAL (${lista.length})`,
+                notas: num(somaNf),
+                mes: brl(somaMes),
               }}
             />
-          ) : (
-            <>
-              <GridConfiguravel
-                generico={null as unknown as LinhaInv}
-                id={'casafruti-inv-niv' + nivel}
-                colunas={colunasN}
-                linhas={lista}
-                alturaMax={520}
-                chaveLinha={(l, i) => String(l.codemp || l.codnat || i)}
-                vazio="Nenhum lançamento neste nível."
-                onDoubleClickLinha={(l) => {
-                  if (nivel === 1) abrirLoja(l)
-                  else if (nivel === 2) abrirGrupo(l)
-                  else abrirNatureza(l)
-                }}
-                rodapePorColuna={{
-                  codemp: '',
-                  nome: `TOTAL (${lista.length})`,
-                  notas: num(somaNf),
-                  mes: brl(somaMes),
-                }}
-              />
-              <div className="mt-2 text-[10.5px] text-gray-400">
-                Duplo clique numa linha para abrir o próximo nível.
-              </div>
-            </>
-          )}
-        </div>
-
-        <div
-          className="px-3 py-1.5 border-t text-[9px] text-gray-400 shrink-0"
-          style={{ borderColor: '#e5e7eb' }}
-        >
-          Fonte: TGFFIN por DTVENC · RECDESP -1 · sem provisão · naturezas sob 3.00.00
-          (TGFNAT.CODNATPAI)
-        </div>
+            <div className="mt-2 text-[10.5px] text-gray-400">
+              Clique numa linha para abrir o próximo nível.
+            </div>
+          </>
+        )}
       </div>
-    </div>
+    </DrilldownModal>
   )
 }
