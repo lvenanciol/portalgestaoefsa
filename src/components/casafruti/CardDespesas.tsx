@@ -691,7 +691,7 @@ function DetalheDespesas({
               }}
             />
           )}
-        </div>
+      </div>
     </DrilldownModal>
   )
 }
