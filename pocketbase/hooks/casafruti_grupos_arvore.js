@@ -2050,7 +2050,8 @@ routerAdd(
           'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
           'JOIN ( SELECT I.NUNOTA, SUM(I.VLRTOT) SOMA_ITENS FROM TGFITE I ' +
           '       WHERE I.NUNOTA IN ( SELECT C.NUNOTA FROM TGFCAB C ' +
-          "         WHERE C.TIPMOV='V' AND C.CODTIPOPER=1154 AND C.CODEMP=" +
+          // mesmo critério do SELECT externo: 1101/1154/1156
+          "         WHERE C.TIPMOV='V' AND C.CODTIPOPER IN (1101,1154,1156) AND C.CODEMP=" +
           empM +
           ' ' +
           '         AND C.DTNEG>=' +
