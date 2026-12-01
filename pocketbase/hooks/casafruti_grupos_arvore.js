@@ -2408,7 +2408,28 @@ routerAdd(
       const rQtd = { rows: blocosQtd }
 
       // ---- mapa de custo por produto (da tabela local, na data de referência)
-      const dataRefC = String(anoCmv) + '-' + String(mesCmv).padStart(2, '0') + '-' + '01'
+      /**
+       * CUSTO NA DATA DE REFERÊNCIA — 01/12/2026
+       *
+       * ERA o dia 01 do mês (`2026-11-01`). MEDIDO: o nível PAI somava
+       * R$ 2.493.534,65 de custo enquanto os FILHOS somavam R$ 1.026.506,25 —
+       * 2,4x de diferença no MESMO conjunto de produtos.
+       *
+       * A causa: `MAX(CUSSEMICM)` é por DTATUAL. Consultando em 01/11, só
+       * entram produtos que já tinham custo lançado até aquela data. Produtos
+       * cujo primeiro custo do mês é posterior ficam com custo 0 no PAI — e o
+       * PAI aceita mais produtos que o FILHO justamente por isso.
+       *
+       * O último dia do mês garante que TODOS os produtos que tiveram
+       * movimento têm custo. É o mesmo critério do fechamento contábil: o
+       * custo médio do mês é o do fim do mês.
+       */
+      const dataRefC =
+        String(anoCmv) +
+        '-' +
+        String(mesCmv).padStart(2, '0') +
+        '-' +
+        String(new Date(anoCmv, mesCmv, 0).getDate()).padStart(2, '0')
       const mapaC = {}
       try {
         /**
