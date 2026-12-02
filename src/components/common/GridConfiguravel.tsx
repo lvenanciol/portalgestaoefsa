@@ -267,7 +267,9 @@ export function GridConfiguravel<T>({
     return Object.assign(base, carregar(id).larguras || {})
   })
   const [ocultas, setOcultas] = useState<string[]>(() => carregar(id).ocultas || [])
-  const [rotulos, setRotulos] = useState<Record<string, string>>(() => carregar(id).rotulos || {})
+  const [rotulos, setRotulos] = useState<
+    Record<string, string | { texto: string; origem: string }>
+  >(() => (carregar(id).rotulos as any) || {})
   const [ordemAtiva, setOrdemAtiva] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(
     () => carregar(id).ordemAtiva || null,
   )

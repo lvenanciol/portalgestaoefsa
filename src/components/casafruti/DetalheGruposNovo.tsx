@@ -1241,7 +1241,7 @@ export function DetalheGruposNovo({
             fLoja.length === 0
               ? 'Casafruti Matriz'
               : fLoja.length === 1
-                ? String(cliente.lojas.find((l) => l.codemp === fLoja[0])?.loja || 'Lojas')
+                ? String(lojasCli.find((l) => l.codemp === fLoja[0])?.loja || 'Lojas')
                 : 'Casafruti Div. selecionadas'
           }
           pilula={fLoja.length > 1 ? '+' + (fLoja.length - 1) : '+2'}
