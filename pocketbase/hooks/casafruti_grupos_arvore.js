@@ -3617,7 +3617,8 @@ routerAdd(
           /* itera a lista FILTRADA: loja sem faturamento no mês não entra
              (alinha o R$ A.A do nível 1 ao card — 02/12/2026) */
           for (const a2 of listaM2Valida) {
-            const mesF2 = a2.f[0]            const aaF2 = a2.f[1]
+            const mesF2 = a2.f[0]
+            const aaF2 = a2.f[1]
             const maF2 = a2.f[2]
             const tkMes2 = a2.cu[0] ? mesF2 / a2.cu[0] : null
             const tkAA2 = a2.cu[1] ? aaF2 / a2.cu[1] : null
