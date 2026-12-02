@@ -3596,10 +3596,23 @@ routerAdd(
            * Sem isso, todo mês em que uma loja parar de vender cria uma
            * divergência do tamanho do A.A dela.
            */
-          for (const x2 of listaM2) {
+          /**
+           * LOJA SEM MOVIMENTO NO MÊS SAI DA LISTA — 02/12/2026 (R$ A.A)
+           * ==========================================================
+           * Medi o caso concreto: a empresa 7 tem 11 registros em nov/26 com
+           * `fat_mes = 0` — ela EXISTE na tabela, só não vendeu. O card
+           * descarta (`if (!fat || !fat.faturamento) continue`); aqui ela
+           * passava e o A.A dela (R$ 727.328,73 de nov/2025) entrava no total.
+           * Era exatamente a diferença de R$ 727.328,76 entre card e nível 1.
+           *
+           * A regra é do dono: o nível tem de reproduzir o card. Loja sem
+           * faturamento no mês filtrado não compõe o consolidado.
+           */
+          const listaM2Valida = listaM2.filter((x2) => Number(x2.f[0]) > 0)
+          for (const x2 of listaM2Valida) {
             porCodM2[String(x2.codgrupo)] = x2
           }
-          const somaFat = listaM2.reduce((s, x) => s + x.f[0], 0)
+          const somaFat = listaM2Valida.reduce((s, x) => s + x.f[0], 0)
           const gruposM2 = []
           for (const a2 of listaM2) {
             const mesF2 = a2.f[0]
