@@ -3750,6 +3750,52 @@ routerAdd(
            * `listaCmv`; quando não existe, entra 0 — e o grupo aparece com
            * CMV 0% em vez de desaparecer. O total do rodapé fecha com o card.
            */
+          /**
+           * CUSTO DE A.A E M.A DAS TABELAS DOS PRÓPRIOS PERÍODOS — item 6b
+           * =================================================================
+           * O DONO: "o % CMV de A.A e M.A deve vir da tabela local".
+           *
+           * O registro de `casafruti_cmv_grupo` do mês carrega `custo_aa` e
+           * `custo_ma` calculados NA CARGA DAQUELE MÊS — e a carga de nov/26
+           * rodou antes de eu corrigir a data de referência do custo, então
+           * esses dois campos vinham de uma régua antiga.
+           *
+           * Somar a tabela de período próprio é o certo: nov/2025 para A.A e
+           * out/2025 para M.A, lidas diretamente, com o mesmo critério do
+           * mês corrente. Assim os três números do rodapé contam a mesma
+           * história, e o card (que já lê por período) fecha com ele.
+           */
+          const perAA = String(ano - 1) + String(mes).padStart(2, '0')
+          const pAnoMA = mes === 1 ? ano - 1 : ano
+          const pMesMA = mes === 1 ? 12 : mes - 1
+          const perMA = String(pAnoMA) + String(pMesMA).padStart(2, '0')
+
+          const somarCustoPeriodo = (per) => {
+            const mapa = {}
+            try {
+              let pg = 0
+              while (pg < 10) {
+                const lote = $app.findRecordsByFilter(
+                  'casafruti_cmv_grupo',
+                  "periodo = '" + per + "' && nivel = 'pai'",
+                  'codgrupo',
+                  500,
+                  pg * 500,
+                )
+                if (!lote || !lote.length) break
+                for (const r of lote) {
+                  const k = String(r.getInt('codgrupo'))
+                  mapa[k] = (mapa[k] || 0) + (Number(r.getFloat('custo_mes')) || 0)
+                }
+                if (lote.length < 500) break
+                pg++
+              }
+            } catch (_) {}
+            return mapa
+          }
+          const custoAAper = somarCustoPeriodo(perAA)
+          const custoMAper = somarCustoPeriodo(perMA)
+
           const gruposCmv = []
           const baseFat = Object.keys(porCodM2)
           const porCodCmv = {}
@@ -3773,9 +3819,12 @@ routerAdd(
             const fatM = m ? m.f[0] : 0
             const fatA = m ? m.f[1] : 0
             const fatMa = m ? m.f[2] : 0
+            /* custo de A.A/M.A vem da tabela do período respectivo */
+            const custoAA = custoAAper[codStr] !== undefined ? custoAAper[codStr] : 0
+            const custoMA = custoMAper[codStr] !== undefined ? custoMAper[codStr] : 0
             const pctMes = fatM ? (a.c1 / fatM) * 100 : null
-            const pctAA = fatA ? (a.c2 / fatA) * 100 : null
-            const pctMA = fatMa ? (a.c3 / fatMa) * 100 : null
+            const pctAA = fatA ? (custoAA / fatA) * 100 : null
+            const pctMA = fatMa ? (custoMA / fatMa) * 100 : null
             gruposCmv.push({
               codgrupo: a.codgrupo,
               grupo: a.grupo,
@@ -3797,8 +3846,9 @@ routerAdd(
                   ? Math.round((cmvPct2(pctMes) - cmvPct2(pctMA)) * 100) / 100
                   : null,
               custo_mes: round2(a.c1),
-              custo_aa: round2(a.c2),
-              custo_ma: round2(a.c3),
+              /* custo de A.A/M.A agora vem da tabela do período respectivo */
+              custo_aa: round2(custoAA),
+              custo_ma: round2(custoMA),
               qtd_custo_mes: round2(a.q1),
               qtd_custo_aa: round2(a.q2),
               qtd_custo_ma: round2(a.q3),
