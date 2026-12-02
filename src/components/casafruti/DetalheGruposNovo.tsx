@@ -10,6 +10,7 @@ import {
   FileText,
   Table2,
   Search,
+  Columns3,
 } from 'lucide-react'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
 import { cn } from '@/lib/utils'
@@ -430,7 +431,21 @@ function GraficoBarras({
   if (!linhas.length) {
     return <div className="py-10 text-center text-[12px] text-gray-400">Nada para exibir.</div>
   }
-  const maximo = Math.max(...linhas.map(valorCampo), 1)
+  /**
+   * ESCALA DO GRÁFICO — CORRIGIDO 02/12/2026 (item 1b)
+   * ==================================================
+   * O DONO: "o gráfico exibe valores diferentes dos dados das tabelas".
+   *
+   * CAUSA: eu normalizava a barra pelo MAIOR valor da lista
+   * (`v / max`). Com isso, a maior linha sempre desenhava 100% — mesmo tendo
+   * 30% de participação. O número ao lado estava certo, mas a BARRA dizia
+   * outra coisa, e a leitura visual contradizia a tabela.
+   *
+   * AGORA a barra é a PARTICIPAÇÃO da linha sobre o TOTAL do nível — a mesma
+   * conta que a coluna "% Part." da tabela faz. A linha que tem 30% de
+   * participação desenha exatamente 30% de barra.
+   */
+  const maximo = total || 1
 
   return (
     <div className="rounded-xl bg-white p-4 space-y-1.5" style={{ border: '1px solid #E5E7EB' }}>
@@ -549,6 +564,8 @@ export function DetalheGruposNovo({
   const [busca, setBusca] = useState('')
   /** 'tabela' | 'grafico' — item 0d */
   const [modo, setModo] = useState<'tabela' | 'grafico'>('tabela')
+  /** painel de colunas aberto pela toolbar (item 1a) */
+  const [colunasAberto, setColunasAberto] = useState(false)
 
   /** qual popover está aberto: 'loja' | 'periodo' | 'comp' | 'cmv' | 'var' | 'mais' | 'export' | null */
   const [menu, setMenu] = useState<string | null>(null)
@@ -1647,6 +1664,9 @@ export function DetalheGruposNovo({
         </span>
         <div className="ml-auto flex items-center gap-3">
           <span className="text-[12px] text-gray-500">Colunas · 12 de 12</span>
+          {/* item 1a: o botão de configuração de colunas foi movido para cá,
+              à direita do segmentado Tabela|Gráfico, e a grade deixou de ter
+              o seu próprio */}
           {/**
            * ABA GRÁFICO FUNCIONAL — item 0d (02/12/2026)
            *
@@ -1683,6 +1703,19 @@ export function DetalheGruposNovo({
               Gráfico
             </button>
           </div>
+          {/* item 1a — configuração de colunas À DIREITA do Gráfico */}
+          <button
+            type="button"
+            onClick={() => setColunasAberto((v) => !v)}
+            aria-haspopup="dialog"
+            aria-expanded={colunasAberto}
+            className="h-[34px] px-3 rounded-lg bg-white text-[12px] text-gray-600 hover:bg-gray-50 inline-flex items-center gap-1.5 shrink-0"
+            style={{ border: '1px solid ' + (colunasAberto ? '#1F7A4D' : '#E5E7EB') }}
+          >
+            <Columns3 className="w-3.5 h-3.5" />
+            Colunas
+            <ChevronDown className="w-3 h-3 text-gray-400" />
+          </button>
         </div>
       </div>
 
@@ -1773,7 +1806,24 @@ export function DetalheGruposNovo({
             ) : (
               <GridConfiguravel
                 generico={null as unknown as LinhaGrupo}
-                id={'novo-grupo-' + tipo + '-n' + nivel + '-' + (pai?.codgrupo || 'raiz')}
+                /**
+                 * ID ESTÁVEL DA GRADE — 02/12/2026 (item 1c)
+                 * ==========================================
+                 * O DONO: "ao sair e voltar da tela que exibe vendas por grupo
+                 * e subgrupo o nome da coluna grupo e subgrupo respectivamente
+                 * estão desaparecendo".
+                 *
+                 * CAUSA: o id carregava o código do grupo aberto
+                 * (`...-n2-110000`). Cada subgrupo aberto criava uma CHAVE DE
+                 * CONFIGURAÇÃO NOVA no localStorage. Ao sair e voltar, a tela
+                 * abria no nível 1 com outro id, e os rótulos renomeados
+                 * ficavam órfãos sob a chave do grupo que tinha sido aberto.
+                 *
+                 * AGORA o id depende só de (tipo, nível) — a personalização
+                 * vale para a TELA, não para o recorte. Renomeou "Subgrupo"
+                 * no nível 2, continua renomeado em qualquer grupo que abrir.
+                 */
+                id={'novo-grupo-' + tipo + '-n' + nivel}
                 colunas={colunasGrupo}
                 linhas={lista as LinhaGrupo[]}
                 chaveLinha={(g) => String(g.codgrupo)}
