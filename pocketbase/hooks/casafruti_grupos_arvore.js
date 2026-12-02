@@ -2542,8 +2542,20 @@ routerAdd(
           paginaC++
         }
 
-        /* segunda passada — sem corte de data, só para quem ficou de fora */
-        const filtroC2 = 'codemp = ' + empCmv
+        /**
+         * segunda passada — sem corte de data, só para quem ficou de fora.
+         *
+         * GUARDA DE DATA — 02/12/2026
+         * ===========================
+         * `casafruti_custo` tem registros com `data_ref` absurda (2205-05-22,
+         * 2205-06-05 — vi na própria tabela). Sem limite, a segunda passada
+         * escolheria esses lixos como "o custo mais recente" e o valor do
+         * produto viria errado, para mais ou para menos.
+         *
+         * O card lê `TGFCUS` ao vivo e nunca vê essas datas. Limito a passada
+         * a um horizonte plausível para as duas fontes contarem a mesma coisa.
+         */
+        const filtroC2 = 'codemp = ' + empCmv + " && data_ref <= '2030-01-01'"
         let paginaC2 = 0
         let completados2 = 0
         while (paginaC2 < 60) {
