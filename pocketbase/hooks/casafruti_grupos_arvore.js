@@ -3726,10 +3726,50 @@ routerAdd(
            * (`porCodM2`, por `codgrupo`) e calcula:
            *   % CMV = custo ÷ faturamento
            */
+          /**
+           * TODOS OS GRUPOS COM FATURAMENTO — CORRIGIDO 02/12/2026 (item 6a)
+           * ==============================================================
+           * O DONO: "o % CMV do mês exibido no card CMV é diferente do % de
+           * CMV exibido na linha do total no rodapé da tela nível 1".
+           *
+           * MEDIDO em nov/26:
+           *   card ....... fat R$ 17.871.539,55 · custo R$ 6.780.614,65 · 37,94%
+           *   nível 1 .... fat R$ 14.288.752,21 · custo R$ 6.780.614,65 · 47,45%
+           *
+           * O CUSTO batia no centavo. A diferença era só o FATURAMENTO.
+           *
+           * CAUSA: eu iterava sobre `casafruti_cmv_grupo` (`listaCmv`) para
+           * montar as linhas. Só existem registros ali para grupo que TEVE
+           * custo no mês. MERCEARIA (R$ 3.361.790,02), NÃO ALIMENTAR
+           * (R$ 219.605,63) e OUTROS (R$ 1.391,69) não têm custo em nov/26 —
+           * logo, não estavam na coleção e simplesmente NÃO APARECIAM na tela.
+           * O rodapé somava só os 9 grupos restantes.
+           *
+           * CORREÇÃO: a lista de linhas passa a ser o FATURAMENTO
+           * (`porCodM2`), que tem os 12 grupos. O custo é procurado em
+           * `listaCmv`; quando não existe, entra 0 — e o grupo aparece com
+           * CMV 0% em vez de desaparecer. O total do rodapé fecha com o card.
+           */
           const gruposCmv = []
-          for (const a of listaCmv) {
+          const baseFat = Object.keys(porCodM2)
+          const porCodCmv = {}
+          for (const a of listaCmv) porCodCmv[String(a.codgrupo)] = a
+          const codigos = Array.from(
+            new Set(baseFat.concat(listaCmv.map((a) => String(a.codgrupo)))),
+          )
+          for (const codStr of codigos) {
+            const a = porCodCmv[codStr] || {
+              codgrupo: Number(codStr),
+              grupo: '(sem grupo)',
+              c1: 0,
+              c2: 0,
+              c3: 0,
+              q1: 0,
+              q2: 0,
+              q3: 0,
+            }
             const cmvMes = a.q1 ? a.c1 / a.q1 : null // custo unitário médio
-            const m = porCodM2[String(a.codgrupo)] || null
+            const m = porCodM2[codStr] || null
             const fatM = m ? m.f[0] : 0
             const fatA = m ? m.f[1] : 0
             const fatMa = m ? m.f[2] : 0

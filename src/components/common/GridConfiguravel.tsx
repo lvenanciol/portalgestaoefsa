@@ -595,7 +595,7 @@ export function GridConfiguravel<T>({
               className="fixed inset-0 z-[60]"
               onClick={() => {
                 setMenuAberto(false)
-                onFecharColunas && onFecharColunas()
+                if (onFecharColunas) onFecharColunas()
               }}
             />
             <div
