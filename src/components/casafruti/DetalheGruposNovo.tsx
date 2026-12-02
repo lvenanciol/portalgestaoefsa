@@ -185,6 +185,54 @@ async function buscar(url: string): Promise<any> {
   return r
 }
 
+/* ---------------------------------------------------------------- DERIVAÇÃO DE PRODUTO */
+
+/**
+ * O backend `grupo-produtos` pode não devolver `custo_medio_mes`,
+ * `venda_media_mes` nem `cmv_reais_mes`. O componente antigo derivava:
+ *
+ *   vendaMedia = faturamento ÷ quantidade  (é o `preco_mes` do ERP)
+ *   custoMedio = vendaMedia × (% CMV ÷ 100)
+ *   R$ CMV     = custoMedio × quantidade
+ *
+ * Repito a mesma regra aqui, sem inventar número: se faltar a base, devolve
+ * null e a célula mostra "—".
+ */
+function vendaMediaDe(p: any): number | null {
+  if (p.venda_media_mes !== undefined && p.venda_media_mes !== null) return p.venda_media_mes
+  if (p.preco_mes !== undefined && p.preco_mes !== null) return p.preco_mes
+  const fat = Number(p.faturamento_mes) || 0
+  const q = Number(p.qtd_mes) || 0
+  return fat && q ? fat / q : null
+}
+
+function custoMedioDe(p: any): number | null {
+  if (p.custo_medio_mes !== undefined && p.custo_medio_mes !== null) return p.custo_medio_mes
+  const vm = vendaMediaDe(p)
+  const cmv = p.cmv_mes
+  if (vm === null || cmv === null || cmv === undefined) return null
+  return vm * (Number(cmv) / 100)
+}
+
+function cmvReaisDe(p: any): number | null {
+  if (p.cmv_reais_mes !== undefined && p.cmv_reais_mes !== null) return p.cmv_reais_mes
+  const cm = custoMedioDe(p)
+  const q = Number(p.qtd_mes) || 0
+  if (cm !== null && q) return cm * q
+  const pctCmv = p.cmv_mes
+  const fat = Number(p.faturamento_mes) || 0
+  if (pctCmv !== null && pctCmv !== undefined && fat) return (Number(pctCmv) / 100) * fat
+  return null
+}
+
+function cmvPctDe(p: any): number | null {
+  if (p.cmv_pct !== undefined && p.cmv_pct !== null) return p.cmv_pct
+  if (p.cmv_mes !== undefined && p.cmv_mes !== null) return p.cmv_mes
+  const fat = Number(p.faturamento_mes) || 0
+  const cmv = cmvReaisDe(p)
+  return fat && cmv !== null ? (cmv / fat) * 100 : null
+}
+
 /* ---------------------------------------------------------------- COMPONENTE */
 
 export function DetalheGruposNovo({
@@ -272,8 +320,17 @@ export function DetalheGruposNovo({
     setCarregando(true)
     setErro('')
     try {
+      /**
+       * ROTA DE PRODUTOS — 02/12/2026
+       *
+       * Produtos NÃO vivem em `grupos-arvore`: é a rota `grupo-produtos`, que
+       * já existia e alimenta este nível há várias rodadas.
+       *
+       * Eu usei a rota errada e a tela mostrou "Something went wrong." — o
+       * `grupos-arvore` não aceita `nivel=produtos`.
+       */
       const r = await buscar(
-        `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&nivel=produtos&pai=${g.codgrupo}&tipo=${tipo}`,
+        `/backend/v1/casafruti/grupo-produtos?ano=${ano}&mes=${mes}&grupo=${g.codgrupo}&tipo=${tipo}`,
       )
       setProdutos((r?.produtos || []) as any[])
     } catch (e: any) {
@@ -300,9 +357,21 @@ export function DetalheGruposNovo({
     if (nivel === 3) {
       const arr = (produtos || []) as any[]
       const m = arr.reduce((a, p) => a + (Number(p.faturamento_mes) || 0), 0)
-      const c = arr.reduce((a, p) => a + (Number(p.cmv_reais_mes) || 0), 0)
+      const c = arr.reduce((a, p) => a + (cmvReaisDe(p) || 0), 0)
       const q = arr.reduce((a, p) => a + (Number(p.qtd_mes) || 0), 0)
-      return { mes: m, cmv: c, qtd: q, cmvPct: m ? (c / m) * 100 : null }
+      const aa = arr.reduce((a, p) => a + (Number(p.faturamento_aa) || 0), 0)
+      const ma = arr.reduce((a, p) => a + (Number(p.faturamento_ma) || 0), 0)
+      /* CMV médio = soma(R$ CMV) ÷ soma(R$ Mês) — nunca média dos percentuais */
+      return {
+        mes: m,
+        cmv: c,
+        qtd: q,
+        aa,
+        ma,
+        varAA: aa ? ((m - aa) / aa) * 100 : null,
+        varMA: ma ? ((m - ma) / ma) * 100 : null,
+        cmvPct: m ? (c / m) * 100 : null,
+      }
     }
     const arr = lista as LinhaGrupo[]
     const m = arr.reduce((a, g) => a + (Number(g.faturamento_mes) || 0), 0)
@@ -464,9 +533,9 @@ export function DetalheGruposNovo({
       min: 80,
       alinhamento: 'right',
       render: (p) => (
-        <span className="tabular-nums text-[12px] text-gray-600">{brl(p.custo_medio_mes)}</span>
+        <span className="tabular-nums text-[12px] text-gray-600">{brl(custoMedioDe(p))}</span>
       ),
-      valorOrdenacao: (p) => p.custo_medio_mes || 0,
+      valorOrdenacao: (p) => custoMedioDe(p) || 0,
     },
     {
       key: 'venda_media',
@@ -475,9 +544,9 @@ export function DetalheGruposNovo({
       min: 80,
       alinhamento: 'right',
       render: (p) => (
-        <span className="tabular-nums text-[12px] text-gray-600">{brl(p.venda_media_mes)}</span>
+        <span className="tabular-nums text-[12px] text-gray-600">{brl(vendaMediaDe(p))}</span>
       ),
-      valorOrdenacao: (p) => p.venda_media_mes || 0,
+      valorOrdenacao: (p) => vendaMediaDe(p) || 0,
     },
     {
       key: 'partic',
@@ -498,9 +567,9 @@ export function DetalheGruposNovo({
       min: 90,
       alinhamento: 'right',
       render: (p) => (
-        <span className="tabular-nums text-[12px] text-gray-600">{brl(p.cmv_reais_mes)}</span>
+        <span className="tabular-nums text-[12px] text-gray-600">{brl(cmvReaisDe(p))}</span>
       ),
-      valorOrdenacao: (p) => p.cmv_reais_mes || 0,
+      valorOrdenacao: (p) => cmvReaisDe(p) || 0,
     },
     {
       key: 'mes',
@@ -521,8 +590,8 @@ export function DetalheGruposNovo({
       largura: 85,
       min: 70,
       alinhamento: 'right',
-      render: (p) => <CmvCelula valor={p.cmv_pct} />,
-      valorOrdenacao: (p) => p.cmv_pct || 0,
+      render: (p) => <CmvCelula valor={cmvPctDe(p)} />,
+      valorOrdenacao: (p) => cmvPctDe(p) || 0,
     },
     {
       key: 'aa',
