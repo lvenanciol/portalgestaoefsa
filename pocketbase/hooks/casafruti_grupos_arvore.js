@@ -3614,7 +3614,7 @@ routerAdd(
           }
           const somaFat = listaM2Valida.reduce((s, x) => s + x.f[0], 0)
           const gruposM2 = []
-          for (const a2 of listaM2) {
+          for (const a2 of listaM2Valida) {
             const mesF2 = a2.f[0]
             const aaF2 = a2.f[1]
             const maF2 = a2.f[2]
