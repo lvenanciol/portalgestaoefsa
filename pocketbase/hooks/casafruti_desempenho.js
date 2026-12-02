@@ -484,11 +484,11 @@ routerAdd(
      * `nivel='pai'`, somando `custo_mes` por empresa. Se a carga não cobriu o
      * mês anterior, o custo fica 0 — igual ao que o nível mostraria.
      */
-    const mapaCmvMA: Record<string, number> = {}
+    const mapaCmvMA = {}
     const anoMA = mes === 1 ? ano - 1 : ano
     const mesMA = mes === 1 ? 12 : mes - 1
     const periodoMA = String(anoMA) + String(mesMA).padStart(2, '0')
-    const mapaCmvAA: Record<string, number> = {}
+    const mapaCmvAA = {}
     const periodoAA = String(ano - 1) + String(mes).padStart(2, '0')
     for (const ce of Object.keys(nomeEmp)) {
       /* mês anterior */
