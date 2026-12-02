@@ -4258,8 +4258,24 @@ routerAdd(
         cmv_mes: round2(cmvMes),
         cmv_aa: round2(cmvAA),
         cmv_ma: round2(cmvMA),
-        cmv_var_aa: varPct(cmvMes, cmvAA),
-        cmv_var_ma: varPct(cmvMes, cmvMA),
+        /**
+         * VARIAÇÃO DE CMV EM PONTOS PERCENTUAIS — 02/12/2026 (item 6a)
+         * ===========================================================
+         * O DONO: "o % de variação M.A e A.A deve ser em p.p (pontos
+         * percentuais)".
+         *
+         * CMV é uma TAXA. A variação de uma taxa se mede em pontos
+         * percentuais, não em variação relativa:
+         *
+         *   CMV passou de 45% para 50%
+         *     · relativo (ERRADO):  (50−45)/45 = +11,1%
+         *     · pontos percentuais:  50−45      = +5,0 p.p.   ← correto
+         *
+         * O `varPct` é a fórmula de GRANDEZA (faturamento), onde faz sentido.
+         * Para taxa, a conta é a diferença simples.
+         */
+        cmv_var_aa: cmvMes !== null && cmvAA !== null ? round2(cmvMes - cmvAA) : null,
+        cmv_var_ma: cmvMes !== null && cmvMA !== null ? round2(cmvMes - cmvMA) : null,
         cupons_mes: cupMes,
         cupons_aa: cupAA,
         cupons_ma: cupMA,

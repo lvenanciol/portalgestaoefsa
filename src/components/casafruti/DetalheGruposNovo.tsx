@@ -56,7 +56,27 @@ const sinal = (v?: number | null) => (v === null || v === undefined ? '—' : v 
 /* ---------------------------------------------------------------- VISUAIS */
 
 /** variação sempre com cor + seta + sinal (WCAG 1.4.1) */
-function VarChip({ v, compacto }: { v?: number | null; compacto?: boolean }) {
+/**
+ * CHIP DE VARIAÇÃO — com sufixo configurável
+ * ------------------------------------------
+ * Granza (faturamento, cupons) usa "%". TAXA (CMV) usa " pp" — pontos
+ * percentuais (item 6a do dono). A seta e a cor continuam iguais; muda o
+ * sufixo para o número não ser lido como variação relativa.
+ */
+function VarChip({
+  v,
+  compacto,
+  sufixo = '%',
+}: {
+  v?: number | null
+  compacto?: boolean
+  sufixo?: string
+}) {
+  const fmt = (x?: number | null) =>
+    x === null || x === undefined
+      ? '—'
+      : x.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + sufixo
+
   if (v === null || v === undefined || v === 0) {
     return (
       <span
@@ -66,7 +86,7 @@ function VarChip({ v, compacto }: { v?: number | null; compacto?: boolean }) {
         )}
         style={{ color: '#92400E', background: '#FFFBEB' }}
       >
-        {pct(v)}
+        {fmt(v)}
       </span>
     )
   }
@@ -84,7 +104,7 @@ function VarChip({ v, compacto }: { v?: number | null; compacto?: boolean }) {
     >
       <Seta className="w-2.5 h-2.5" strokeWidth={3} aria-hidden="true" />
       {sinal(v)}
-      {pct(v)}
+      {fmt(v)}
     </span>
   )
 }
@@ -1003,12 +1023,15 @@ export function DetalheGruposNovo({
     },
     {
       key: 'vaa',
-      titulo: '% Var A.A',
-      largura: 105,
+      titulo: ehCmv ? 'Var A.A (p.p.)' : '% Var A.A',
+      largura: ehCmv ? 118 : 105,
       min: 85,
       alinhamento: 'right',
-      render: (g) => <VarChip v={g.var_aa} compacto />,
-      valorOrdenacao: (g) => g.var_aa || 0,
+      /* no CMV a variação é DIFERENÇA de taxa, então mostra "p.p." */
+      render: (g) => (
+        <VarChip v={ehCmv ? g.cmv_var_aa : g.var_aa} compacto sufixo={ehCmv ? ' pp' : '%'} />
+      ),
+      valorOrdenacao: (g) => (ehCmv ? g.cmv_var_aa || 0 : g.var_aa || 0),
     },
     {
       key: 'ma',
@@ -1026,12 +1049,14 @@ export function DetalheGruposNovo({
     },
     {
       key: 'vma',
-      titulo: '% Var M.A',
-      largura: 105,
+      titulo: ehCmv ? 'Var M.A (p.p.)' : '% Var M.A',
+      largura: ehCmv ? 118 : 105,
       min: 85,
       alinhamento: 'right',
-      render: (g) => <VarChip v={g.var_ma} compacto />,
-      valorOrdenacao: (g) => g.var_ma || 0,
+      render: (g) => (
+        <VarChip v={ehCmv ? g.cmv_var_ma : g.var_ma} compacto sufixo={ehCmv ? ' pp' : '%'} />
+      ),
+      valorOrdenacao: (g) => (ehCmv ? g.cmv_var_ma || 0 : g.var_ma || 0),
     },
   ]
 
