@@ -472,11 +472,51 @@ routerAdd(
         mapaMA[String(n(row[0]))] = { cupons: n(row[1]) || 0, faturamento: n(row[2]) || 0 }
       }
     }
-    const mapaCmvMA = {}
-    if (!rCmvMA.erro) {
-      for (const row of rCmvMA.rows || []) {
-        mapaCmvMA[String(n(row[0]))] = n(row[1]) || 0
-      }
+    /**
+     * CUSTO DO MÊS ANTERIOR — FONTE LOCAL (02/12/2026, item 2c)
+     * ========================================================
+     * O DONO: "o CMV de A.A e M.A deve vir da tabela local".
+     *
+     * ANTES: `SQL_CMV_MA`, que consultava `TGFCUS` AO VIVO no ERP.
+     * O nível (grupos-arvore) lê `casafruti_cmv_grupo`.
+     *
+     * AGORA os dois leem a mesma tabela: período anterior (AAAA + MM-1) com
+     * `nivel='pai'`, somando `custo_mes` por empresa. Se a carga não cobriu o
+     * mês anterior, o custo fica 0 — igual ao que o nível mostraria.
+     */
+    const mapaCmvMA: Record<string, number> = {}
+    const anoMA = mes === 1 ? ano - 1 : ano
+    const mesMA = mes === 1 ? 12 : mes - 1
+    const periodoMA = String(anoMA) + String(mesMA).padStart(2, '0')
+    const mapaCmvAA: Record<string, number> = {}
+    const periodoAA = String(ano - 1) + String(mes).padStart(2, '0')
+    for (const ce of Object.keys(nomeEmp)) {
+      /* mês anterior */
+      try {
+        const regs = $app.findRecordsByFilter(
+          'casafruti_cmv_grupo',
+          "periodo = '" + periodoMA + "' && codemp = " + ce + " && nivel = 'pai'",
+          '',
+          2000,
+          0,
+        )
+        let soma = 0
+        for (const r of regs || []) soma += Number(r.getFloat('custo_mes')) || 0
+        if (regs && regs.length) mapaCmvMA[ce] = soma
+      } catch (_) {}
+      /* mesmo mês do ano anterior */
+      try {
+        const regs2 = $app.findRecordsByFilter(
+          'casafruti_cmv_grupo',
+          "periodo = '" + periodoAA + "' && codemp = " + ce + " && nivel = 'pai'",
+          '',
+          2000,
+          0,
+        )
+        let soma2 = 0
+        for (const r of regs2 || []) soma2 += Number(r.getFloat('custo_mes')) || 0
+        if (regs2 && regs2.length) mapaCmvAA[ce] = soma2
+      } catch (_) {}
     }
     const mapaQtdMA = {}
     if (!rQtdMA.erro) {
@@ -627,7 +667,8 @@ routerAdd(
           const fatMesLoja = l.faturamento || 0
           const propor = fatMesLoja ? (aa.faturamento || 0) / fatMesLoja : 0
           tQtdAA += (l.quantidade || 0) * propor
-          tCustoAA += (aa.faturamento || 0) * ((l.cmv_parcial || 0) / 100)
+          /* item 2c: custo de A.A vem da tabela local, não de estimativa */
+          tCustoAA += mapaCmvAA[k] !== undefined ? mapaCmvAA[k] : 0
         }
         const ma = mapaMA[k]
         if (ma) {
