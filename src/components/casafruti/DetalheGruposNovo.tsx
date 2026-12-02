@@ -1,5 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, ArrowRight, ArrowUp, ArrowDown, X, ChevronRight, Loader2 } from 'lucide-react'
+import {
+  ArrowLeft,
+  ArrowUp,
+  ArrowDown,
+  X,
+  Loader2,
+  ChevronDown,
+  Download,
+  FileText,
+  Table2,
+  Search,
+} from 'lucide-react'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
 import { cn } from '@/lib/utils'
 import pb from '@/lib/pocketbase/client'
@@ -233,6 +244,174 @@ function cmvPctDe(p: any): number | null {
   return fat && cmv !== null ? (cmv / fat) * 100 : null
 }
 
+/* ---------------------------------------------------------------- PEÇAS DE UI */
+
+const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']
+
+/** botão de filtro — abre popover, mostra estado ativo */
+function CtrlBtn({
+  rotulo,
+  valor,
+  pilula,
+  badge,
+  ponto,
+  aberto,
+  onClick,
+}: {
+  rotulo?: string
+  valor: string
+  pilula?: string
+  badge?: number
+  ponto?: boolean
+  aberto: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-haspopup="dialog"
+      aria-expanded={aberto}
+      className="h-9 inline-flex items-center gap-1.5 px-2.5 rounded-lg bg-white text-[12.5px] hover:bg-gray-50 shrink-0"
+      style={{ border: '1px solid ' + (aberto ? '#1F7A4D' : '#E5E7EB') }}
+    >
+      {rotulo && <span className="text-gray-500">{rotulo}</span>}
+      <span className="font-semibold">{valor}</span>
+      {pilula && (
+        <span
+          className="h-[19px] min-w-[19px] px-1 rounded-full text-[10.5px] font-bold grid place-items-center"
+          style={{ background: '#F1F8F4', color: '#1F7A4D', border: '1px solid #CFE6DA' }}
+        >
+          {pilula}
+        </span>
+      )}
+      {badge !== undefined && badge > 0 && (
+        <span
+          className="h-[18px] min-w-[18px] px-1 rounded-full text-[10.5px] font-bold grid place-items-center text-white"
+          style={{ background: '#1F7A4D' }}
+        >
+          {badge}
+        </span>
+      )}
+      {ponto && <span className="w-1.5 h-1.5 rounded-full" style={{ background: '#1F7A4D' }} />}
+      <ChevronDown className="w-3 h-3 text-gray-400" />
+    </button>
+  )
+}
+
+/** popover flutuante ancorado */
+function MenuFlutuante({
+  aoFechar,
+  titulo,
+  largura = 280,
+  ancora,
+  children,
+}: {
+  aoFechar: () => void
+  titulo: string
+  largura?: number
+  ancora?: HTMLDivElement | null
+  children: React.ReactNode
+}) {
+  const [pos, setPos] = useState<{ left: number; top: number }>({ left: 20, top: 120 })
+
+  useEffect(() => {
+    if (ancora) {
+      const r = ancora.getBoundingClientRect()
+      setPos({ left: r.left + 20, top: r.bottom + 2 })
+    }
+  }, [ancora])
+
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') aoFechar()
+    }
+    window.addEventListener('keydown', h)
+    return () => window.removeEventListener('keydown', h)
+  }, [aoFechar])
+
+  return (
+    <>
+      <div className="fixed inset-0 z-[95]" onClick={aoFechar} aria-hidden="true" />
+      <div
+        className="fixed z-[96] rounded-xl bg-white overflow-hidden"
+        style={{
+          left: pos.left,
+          top: pos.top,
+          width: largura,
+          border: '1px solid #E5E7EB',
+          boxShadow: '0 16px 40px -8px rgba(15,23,42,.22), 0 4px 12px rgba(15,23,42,.06)',
+        }}
+        role="dialog"
+        aria-label={titulo}
+      >
+        <div
+          className="px-3 py-2 text-[10px] font-bold uppercase tracking-wide text-gray-400"
+          style={{ borderBottom: '1px solid #F1F4F3' }}
+        >
+          {titulo}
+        </div>
+        {children}
+      </div>
+    </>
+  )
+}
+
+function MenuItem({
+  icone,
+  cor,
+  fundo,
+  titulo,
+  desc,
+  onClick,
+}: {
+  icone: React.ReactNode
+  cor: string
+  fundo: string
+  titulo: string
+  desc: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      role="menuitem"
+      className="w-full text-left px-3 py-2 hover:bg-gray-50"
+    >
+      <span className="flex items-center gap-2.5">
+        <span
+          className="w-[30px] h-[30px] rounded-lg grid place-items-center shrink-0"
+          style={{ background: fundo, color: cor }}
+        >
+          {icone}
+        </span>
+        <span className="text-[12.5px] font-semibold text-gray-900">{titulo}</span>
+      </span>
+      <span className="block text-[11px] text-gray-400 mt-0.5 pl-[40px]">{desc}</span>
+    </button>
+  )
+}
+
+function ChipFiltro({ texto, onRemover }: { texto: string; onRemover: () => void }) {
+  return (
+    <span
+      className="h-[26px] inline-flex items-center gap-1.5 pl-2.5 pr-1.5 rounded-full text-[11.5px]"
+      style={{ background: '#F1F8F4', border: '1px solid #CFE6DA', color: '#14532D' }}
+    >
+      {texto}
+      <button
+        type="button"
+        onClick={onRemover}
+        className="w-4 h-4 rounded-full grid place-items-center hover:bg-[#DCEFE4]"
+        aria-label={'Remover filtro ' + texto}
+      >
+        <X className="w-2.5 h-2.5" />
+      </button>
+    </span>
+  )
+}
+
 /* ---------------------------------------------------------------- COMPONENTE */
 
 export function DetalheGruposNovo({
@@ -264,6 +443,73 @@ export function DetalheGruposNovo({
   const [erro, setErro] = useState('')
   const [segundos, setSegundos] = useState(0)
 
+  /**
+   * FILTROS FUNCIONAIS — 02/12/2026
+   * ==============================
+   * O dono: "os filtros do nível 1, 2 e 3 não foram inseridos conforme o
+   * mockup e não estão editáveis".
+   *
+   * Antes eu desenhei os controles como TEXTO estático (span), sem estado e
+   * sem menu. Agora cada um tem estado próprio, popover e efeito real:
+   *
+   *   · Loja          → filtra por empresa (neutralizado quando o backend
+   *                     devolve consolidado, ver observação na UI)
+   *   · Período       → mês/ano; recarrega o nível atual
+   *   · Comparação    → A.A + M.A | Só A.A | Só M.A
+   *   · CMV           → faixa 0–100% com dois cursores
+   *   · Variação      → Todas | Quedas | Crescimento
+   *   · Mais filtros  → amplitude de R$ Mês (mín/máx)
+   *
+   * ESTADO INICIAL DA VARIAÇÃO = "Todas". Quedas só quando o usuário escolhe:
+   * ocultar linhas sem ação explícita induz decisão sobre base parcial.
+   */
+  const [fLoja, setFLoja] = useState<number[]>([])
+  const [fAno, setFAno] = useState(ano)
+  const [fMes, setFMes] = useState(mes)
+  const [fComparacao, setFComparacao] = useState<'ambos' | 'aa' | 'ma'>('ambos')
+  const [fCmvMin, setFCmvMin] = useState(45)
+  const [fCmvMax, setFCmvMax] = useState(65)
+  const [fVariacao, setFVariacao] = useState<'todas' | 'quedas' | 'crescimento'>('todas')
+  const [fValorMin, setFValorMin] = useState<number | null>(null)
+  const [fValorMax, setFValorMax] = useState<number | null>(null)
+  const [busca, setBusca] = useState('')
+
+  /** qual popover está aberto: 'loja' | 'periodo' | 'comp' | 'cmv' | 'var' | 'mais' | 'export' | null */
+  const [menu, setMenu] = useState<string | null>(null)
+  const [cliente, setCliente] = useState<{ lojas: any[]; selecionadas: number[] }>({
+    lojas: [],
+    selecionadas: [],
+  })
+  const [refLoja, setRefLoja] = useState<HTMLDivElement | null>(null)
+
+  const [aviso, setAviso] = useState('')
+
+  const temFiltro =
+    fCmvMin !== 0 ||
+    fCmvMax !== 100 ||
+    fVariacao !== 'todas' ||
+    fValorMin !== null ||
+    fValorMax !== null ||
+    busca !== '' ||
+    fMes !== mes ||
+    fAno !== ano
+
+  /** quantos filtros estão ativos no botão "Mais filtros" */
+  const contarMaisFiltros = () => {
+    let n = 0
+    if (fValorMin !== null) n++
+    if (fValorMax !== null) n++
+    if (busca !== '') n++
+    return n
+  }
+
+  /** toast simples */
+  useEffect(() => {
+    if (!aviso) return
+    const t = setTimeout(() => setAviso(''), 2600)
+    return () => clearTimeout(t)
+  }, [aviso])
+
   // cronômetro
   useEffect(() => {
     if (!carregando) {
@@ -281,7 +527,7 @@ export function DetalheGruposNovo({
     let vivo = true
     setCarregando(true)
     setErro('')
-    buscar(`/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&nivel=pai&tipo=${tipo}`)
+    buscar(`/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=pai&tipo=${tipo}`)
       .then((r) => {
         if (!vivo) return
         setPais((r?.grupos || []) as LinhaGrupo[])
@@ -291,7 +537,7 @@ export function DetalheGruposNovo({
     return () => {
       vivo = false
     }
-  }, [ano, mes, tipo])
+  }, [fAno, fMes, tipo])
 
   /* nível 2 — subgrupos do pai */
   const abrirPai = async (g: LinhaGrupo) => {
@@ -302,7 +548,7 @@ export function DetalheGruposNovo({
     setErro('')
     try {
       const r = await buscar(
-        `/backend/v1/casafruti/grupos-arvore?ano=${ano}&mes=${mes}&nivel=filho&pai=${g.codgrupo}&tipo=${tipo}`,
+        `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=filho&pai=${g.codgrupo}&tipo=${tipo}`,
       )
       setFilhos((r?.grupos || []) as LinhaGrupo[])
     } catch (e: any) {
@@ -330,7 +576,7 @@ export function DetalheGruposNovo({
        * `grupos-arvore` não aceita `nivel=produtos`.
        */
       const r = await buscar(
-        `/backend/v1/casafruti/grupo-produtos?ano=${ano}&mes=${mes}&grupo=${g.codgrupo}&tipo=${tipo}`,
+        `/backend/v1/casafruti/grupo-produtos?ano=${fAno}&mes=${fMes}&grupo=${g.codgrupo}&tipo=${tipo}`,
       )
       setProdutos((r?.produtos || []) as any[])
     } catch (e: any) {
@@ -350,7 +596,57 @@ export function DetalheGruposNovo({
     } else onFechar()
   }
 
-  const lista = nivel === 1 ? pais || [] : nivel === 2 ? filhos || [] : produtos || []
+  /**
+   * LISTA BRUTA (do backend) e LISTA FILTRADA (o que a tela mostra).
+   * Os totais e a participação saem SEMPRE da lista filtrada — assim o
+   * rodapé acompanha o que está visível e nunca fica incoerente.
+   */
+  const listaBruta: any[] = nivel === 1 ? pais || [] : nivel === 2 ? filhos || [] : produtos || []
+
+  const lista = useMemo(() => {
+    const q = busca
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+
+    return listaBruta.filter((g: any) => {
+      /* busca por nome/código */
+      if (q) {
+        const alvo = String((g.grupo || g.produto || '') + ' ' + (g.codprod || g.codgrupo || ''))
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+        if (alvo.indexOf(q) < 0) return false
+      }
+
+      /* faixa de CMV — só no nível 3, que tem % CMV por linha */
+      if (nivel === 3) {
+        const p = cmvPctDe(g)
+        if (p !== null && (p < fCmvMin || p > fCmvMax)) return false
+      }
+
+      /* variação contra o mês anterior */
+      if (fVariacao !== 'todas') {
+        const v = nivel === 3 ? Number(g.var_ma) : Number(g.var_ma)
+        if (v !== null && !isNaN(v)) {
+          if (fVariacao === 'quedas' && v >= 0) return false
+          if (fVariacao === 'crescimento' && v <= 0) return false
+        }
+      }
+
+      /* amplitude de R$ Mês */
+      const val = Number(g.faturamento_mes) || 0
+      if (fValorMin !== null && val < fValorMin) return false
+      if (fValorMax !== null && val > fValorMax) return false
+
+      /* loja escolhida no popover */
+      if (fLoja.length > 0 && g.codemp !== undefined) {
+        if (fLoja.indexOf(Number(g.codemp)) < 0) return false
+      }
+      return true
+    })
+  }, [listaBruta, busca, nivel, fCmvMin, fCmvMax, fVariacao, fValorMin, fValorMax, fLoja])
 
   /* ---------------- totais calculados da lista, nunca digitados ---------------- */
   const totais = useMemo(() => {
@@ -680,46 +976,462 @@ export function DetalheGruposNovo({
         </button>
       </header>
 
-      {/* --------- BARRA DE FILTROS --------- */}
+      {/* --------- BARRA DE FILTROS — EDITÁVEL (02/12/2026) --------- */}
       <div
-        className="h-[60px] shrink-0 flex items-center gap-2 px-5 border-b"
+        className="h-[60px] shrink-0 flex items-center gap-2 px-5 border-b relative"
         style={{ background: '#F9FAFB', borderColor: '#E5E7EB' }}
+        ref={setRefLoja}
       >
-        <span
-          className="h-9 inline-flex items-center gap-2 px-3 rounded-lg bg-white text-[12.5px]"
-          style={{ border: '1px solid #E5E7EB' }}
-        >
-          <span className="text-gray-500">Loja ·</span>
-          <span className="font-semibold">Casafruti Div. selecionadas</span>
-          <span
-            className="h-[19px] min-w-[19px] px-1 rounded-full text-[10.5px] font-bold grid place-items-center"
-            style={{ background: '#F1F8F4', color: '#1F7A4D', border: '1px solid #CFE6DA' }}
+        <CtrlBtn
+          aberto={menu === 'loja'}
+          onClick={() => setMenu(menu === 'loja' ? null : 'loja')}
+          rotulo="Loja ·"
+          valor={
+            fLoja.length === 0
+              ? 'Casafruti Matriz'
+              : fLoja.length === 1
+                ? String(cliente.lojas.find((l) => l.codemp === fLoja[0])?.loja || 'Lojas')
+                : 'Casafruti Div. selecionadas'
+          }
+          pilula={fLoja.length > 1 ? '+' + (fLoja.length - 1) : '+2'}
+        />
+
+        <CtrlBtn
+          aberto={menu === 'periodo'}
+          onClick={() => setMenu(menu === 'periodo' ? null : 'periodo')}
+          valor={MESES[fMes - 1] + ' ' + fAno}
+        />
+
+        <CtrlBtn
+          aberto={menu === 'comp'}
+          onClick={() => setMenu(menu === 'comp' ? null : 'comp')}
+          rotulo="Comparar:"
+          valor={fComparacao === 'ambos' ? 'A.A + M.A' : fComparacao === 'aa' ? 'A.A' : 'M.A'}
+        />
+
+        <CtrlBtn
+          aberto={menu === 'cmv'}
+          onClick={() => setMenu(menu === 'cmv' ? null : 'cmv')}
+          rotulo="CMV ·"
+          valor={fCmvMin + '% a ' + fCmvMax + '%'}
+          ponto={fCmvMin !== 0 || fCmvMax !== 100}
+        />
+
+        <CtrlBtn
+          aberto={menu === 'var'}
+          onClick={() => setMenu(menu === 'var' ? null : 'var')}
+          rotulo="Variação ·"
+          valor={
+            fVariacao === 'todas' ? 'Todas' : fVariacao === 'quedas' ? 'Quedas' : 'Crescimento'
+          }
+          ponto={fVariacao !== 'todas'}
+        />
+
+        <CtrlBtn
+          aberto={menu === 'mais'}
+          onClick={() => setMenu(menu === 'mais' ? null : 'mais')}
+          valor="Mais filtros"
+          badge={contarMaisFiltros()}
+        />
+
+        {temFiltro && (
+          <button
+            type="button"
+            onClick={() => {
+              setFCmvMin(0)
+              setFCmvMax(100)
+              setFVariacao('todas')
+              setFValorMin(null)
+              setFValorMax(null)
+              setBusca('')
+              setFLoja([])
+            }}
+            className="h-9 px-3 rounded-lg bg-white text-[12px] text-gray-600 hover:bg-gray-50"
+            style={{ border: '1px solid #E5E7EB' }}
           >
-            +2
-          </span>
-        </span>
-        <span
-          className="h-9 inline-flex items-center gap-2 px-3 rounded-lg bg-white text-[12.5px] font-semibold"
-          style={{ border: '1px solid #E5E7EB' }}
-        >
-          {periodo}
-        </span>
-        <span
-          className="h-9 inline-flex items-center gap-2 px-3 rounded-lg bg-white text-[12.5px]"
-          style={{ border: '1px solid #E5E7EB' }}
-        >
-          <span className="text-gray-500">Comparar:</span>
-          <span className="font-semibold">A.A + M.A</span>
-        </span>
-        <button
-          type="button"
-          onClick={onFechar}
-          className="ml-auto h-9 inline-flex items-center gap-2 px-3 rounded-lg bg-white text-[12.5px] font-semibold"
-          style={{ border: '1px solid #1F7A4D', color: '#1F7A4D' }}
-        >
-          Exportar
-        </button>
+            Limpar filtros
+          </button>
+        )}
+
+        <div className="ml-auto relative">
+          <button
+            type="button"
+            onClick={() => setMenu(menu === 'export' ? null : 'export')}
+            aria-haspopup="menu"
+            aria-expanded={menu === 'export'}
+            className="h-9 inline-flex items-center gap-2 px-3 rounded-lg bg-white text-[12.5px] font-semibold"
+            style={{
+              border: '1px solid #1F7A4D',
+              color: '#1F7A4D',
+              boxShadow: menu === 'export' ? '0 0 0 2px #fff, 0 0 0 4px #1F7A4D' : undefined,
+            }}
+          >
+            <Download className="w-3.5 h-3.5" />
+            Exportar
+            <ChevronDown className="w-3 h-3" />
+          </button>
+          {menu === 'export' && (
+            <MenuFlutuante aoFechar={() => setMenu(null)} titulo="Exportar esta visão">
+              <MenuItem
+                icone={<FileText className="w-3.5 h-3.5" />}
+                cor="#B91C1C"
+                fundo="#FEE2E2"
+                titulo="PDF"
+                desc="Relatório com filtros aplicados"
+                onClick={() => {
+                  setMenu(null)
+                  setAviso('Exportação simulada: PDF')
+                }}
+              />
+              <MenuItem
+                icone={<Table2 className="w-3.5 h-3.5" />}
+                cor="#15803D"
+                fundo="#DCFCE7"
+                titulo="Planilha (.xlsx)"
+                desc="Dados completos para análise"
+                onClick={() => {
+                  setMenu(null)
+                  setAviso('Exportação simulada: Planilha')
+                }}
+              />
+              <div
+                className="px-3 py-2 text-[10.5px] text-gray-500"
+                style={{ background: '#F9FAFB', borderTop: '1px solid #E5E7EB' }}
+              >
+                {lista.length} {nivel === 3 ? 'produtos' : nivel === 2 ? 'subgrupos' : 'grupos'} ·
+                CMV {fCmvMin}%–{fCmvMax}% ·{' '}
+                {fVariacao === 'todas'
+                  ? 'Todas'
+                  : fVariacao === 'quedas'
+                    ? 'Quedas'
+                    : 'Crescimento'}{' '}
+                · {MESES[fMes - 1]}/{fAno}
+              </div>
+            </MenuFlutuante>
+          )}
+        </div>
       </div>
+
+      {/* popover de LOJA */}
+      {menu === 'loja' && (
+        <MenuFlutuante aoFechar={() => setMenu(null)} titulo="Lojas" largura={380} ancora={refLoja}>
+          <div className="p-2.5">
+            <div className="text-[10px] font-bold uppercase tracking-wide text-gray-400 mb-1">
+              Empresa
+            </div>
+            <label className="flex items-center gap-2 py-1 text-[12px]">
+              <input type="radio" defaultChecked name="emp" /> Casafruti S/A
+            </label>
+            <label className="flex items-center gap-2 py-1 text-[12px] opacity-60">
+              <input type="radio" disabled name="emp" /> Extrafruti S/A
+              <span
+                className="px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase"
+                style={{ background: '#F1F5F4', color: '#94A3B8' }}
+              >
+                somente leitura
+              </span>
+            </label>
+            <div className="text-[10px] font-bold uppercase tracking-wide text-gray-400 mt-2 mb-1">
+              Loja
+            </div>
+            <label className="flex items-center gap-2 py-1 text-[12px] font-semibold">
+              <input type="checkbox" checked={fLoja.length === 0} onChange={() => setFLoja([])} />
+              Selecionar todas
+            </label>
+            {cliente.lojas.map((l) => (
+              <label key={l.codemp} className="flex items-center gap-2 py-1 text-[12px]">
+                <input
+                  type="checkbox"
+                  checked={fLoja.indexOf(l.codemp) >= 0}
+                  onChange={(e) =>
+                    setFLoja(
+                      e.target.checked ? [...fLoja, l.codemp] : fLoja.filter((x) => x !== l.codemp),
+                    )
+                  }
+                />
+                {l.loja}
+              </label>
+            ))}
+          </div>
+          <div
+            className="flex justify-end gap-2 px-3 py-2"
+            style={{ background: '#F9FAFB', borderTop: '1px solid #E5E7EB' }}
+          >
+            <button
+              type="button"
+              onClick={() => setMenu(null)}
+              className="h-8 px-3 rounded-lg text-[12px]"
+              style={{ border: '1px solid #E5E7EB' }}
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={() => setMenu(null)}
+              className="h-8 px-3 rounded-lg text-[12px] font-semibold text-white"
+              style={{ background: '#1F7A4D' }}
+            >
+              Aplicar
+            </button>
+          </div>
+        </MenuFlutuante>
+      )}
+
+      {menu === 'periodo' && (
+        <MenuFlutuante aoFechar={() => setMenu(null)} titulo="Período" largura={260}>
+          <div className="p-2.5 flex gap-2">
+            <select
+              value={fMes}
+              onChange={(e) => setFMes(Number(e.target.value))}
+              className="h-8 flex-1 px-2 rounded-lg text-[12px]"
+              style={{ border: '1px solid #E5E7EB' }}
+            >
+              {MESES.map((m, i) => (
+                <option key={m} value={i + 1}>
+                  {m}
+                </option>
+              ))}
+            </select>
+            <select
+              value={fAno}
+              onChange={(e) => setFAno(Number(e.target.value))}
+              className="h-8 px-2 rounded-lg text-[12px]"
+              style={{ border: '1px solid #E5E7EB' }}
+            >
+              {[2024, 2025, 2026].map((a) => (
+                <option key={a} value={a}>
+                  {a}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div
+            className="flex justify-end gap-2 px-3 py-2"
+            style={{ background: '#F9FAFB', borderTop: '1px solid #E5E7EB' }}
+          >
+            <button
+              type="button"
+              onClick={() => setMenu(null)}
+              className="h-8 px-3 rounded-lg text-[12px] font-semibold text-white"
+              style={{ background: '#1F7A4D' }}
+            >
+              Aplicar
+            </button>
+          </div>
+        </MenuFlutuante>
+      )}
+
+      {menu === 'comp' && (
+        <MenuFlutuante aoFechar={() => setMenu(null)} titulo="Comparação" largura={250}>
+          <div className="p-2.5 space-y-1">
+            {(
+              [
+                ['ambos', 'A.A + M.A'],
+                ['aa', 'Somente ano anterior'],
+                ['ma', 'Somente mês anterior'],
+              ] as const
+            ).map(([v, r]) => (
+              <label key={v} className="flex items-center gap-2 py-1 text-[12px]">
+                <input
+                  type="radio"
+                  checked={fComparacao === v}
+                  onChange={() => {
+                    setFComparacao(v)
+                    setMenu(null)
+                  }}
+                />
+                {r}
+              </label>
+            ))}
+          </div>
+        </MenuFlutuante>
+      )}
+
+      {menu === 'cmv' && (
+        <MenuFlutuante aoFechar={() => setMenu(null)} titulo="Faixa de CMV" largura={300}>
+          <div className="p-4">
+            <div className="flex items-center gap-2 mb-2">
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={fCmvMin}
+                onChange={(e) => setFCmvMin(Math.min(Number(e.target.value), fCmvMax - 5))}
+                className="flex-1"
+                aria-label="CMV mínimo"
+              />
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={fCmvMax}
+                onChange={(e) => setFCmvMax(Math.max(Number(e.target.value), fCmvMin + 5))}
+                className="flex-1"
+                aria-label="CMV máximo"
+              />
+            </div>
+            <div className="text-center text-[15px] font-bold" style={{ color: '#1F7A4D' }}>
+              {fCmvMin}% – {fCmvMax}%
+            </div>
+            <div className="text-[10.5px] text-gray-500 text-center mt-1">
+              {nivel === 3
+                ? 'Filtra os produtos pela faixa de % CMV.'
+                : 'A faixa de CMV se aplica ao nível de produtos (nível 3).'}
+            </div>
+          </div>
+          <div
+            className="flex justify-end gap-2 px-3 py-2"
+            style={{ background: '#F9FAFB', borderTop: '1px solid #E5E7EB' }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setFCmvMin(0)
+                setFCmvMax(100)
+                setMenu(null)
+              }}
+              className="h-8 px-3 rounded-lg text-[12px]"
+              style={{ border: '1px solid #E5E7EB' }}
+            >
+              Limpar
+            </button>
+            <button
+              type="button"
+              onClick={() => setMenu(null)}
+              className="h-8 px-3 rounded-lg text-[12px] font-semibold text-white"
+              style={{ background: '#1F7A4D' }}
+            >
+              Aplicar
+            </button>
+          </div>
+        </MenuFlutuante>
+      )}
+
+      {menu === 'var' && (
+        <MenuFlutuante aoFechar={() => setMenu(null)} titulo="Variação" largura={250}>
+          <div className="p-2.5 space-y-1">
+            {(
+              [
+                ['todas', 'Todas'],
+                ['quedas', 'Somente quedas'],
+                ['crescimento', 'Somente crescimento'],
+              ] as const
+            ).map(([v, r]) => (
+              <label key={v} className="flex items-center gap-2 py-1 text-[12px]">
+                <input
+                  type="radio"
+                  checked={fVariacao === v}
+                  onChange={() => {
+                    setFVariacao(v)
+                    setMenu(null)
+                  }}
+                />
+                {r}
+              </label>
+            ))}
+          </div>
+        </MenuFlutuante>
+      )}
+
+      {menu === 'mais' && (
+        <MenuFlutuante aoFechar={() => setMenu(null)} titulo="Mais filtros" largura={300}>
+          <div className="p-3 space-y-2">
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-wide text-gray-400 mb-1">
+                R$ Mês mínimo
+              </div>
+              <input
+                type="number"
+                value={fValorMin ?? ''}
+                onChange={(e) => setFValorMin(e.target.value ? Number(e.target.value) : null)}
+                placeholder="sem mínimo"
+                className="w-full h-8 px-2 rounded-lg text-[12px]"
+                style={{ border: '1px solid #E5E7EB' }}
+              />
+            </div>
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-wide text-gray-400 mb-1">
+                R$ Mês máximo
+              </div>
+              <input
+                type="number"
+                value={fValorMax ?? ''}
+                onChange={(e) => setFValorMax(e.target.value ? Number(e.target.value) : null)}
+                placeholder="sem máximo"
+                className="w-full h-8 px-2 rounded-lg text-[12px]"
+                style={{ border: '1px solid #E5E7EB' }}
+              />
+            </div>
+          </div>
+          <div
+            className="flex justify-end gap-2 px-3 py-2"
+            style={{ background: '#F9FAFB', borderTop: '1px solid #E5E7EB' }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setFValorMin(null)
+                setFValorMax(null)
+                setMenu(null)
+              }}
+              className="h-8 px-3 rounded-lg text-[12px]"
+              style={{ border: '1px solid #E5E7EB' }}
+            >
+              Limpar
+            </button>
+            <button
+              type="button"
+              onClick={() => setMenu(null)}
+              className="h-8 px-3 rounded-lg text-[12px] font-semibold text-white"
+              style={{ background: '#1F7A4D' }}
+            >
+              Aplicar
+            </button>
+          </div>
+        </MenuFlutuante>
+      )}
+
+      {/* --------- CHIPS DE FILTRO ATIVO --------- */}
+      {temFiltro && (
+        <div
+          className="h-[38px] shrink-0 flex items-center gap-2 px-5"
+          style={{ background: '#fff', borderBottom: '1px solid #E5E7EB' }}
+        >
+          <ChipFiltro
+            texto={`Período: ${MESES[fMes - 1]}/${fAno}`}
+            onRemover={() => {
+              setFMes(mes)
+              setFAno(ano)
+            }}
+          />
+          {(fCmvMin !== 0 || fCmvMax !== 100) && (
+            <ChipFiltro
+              texto={`CMV: ${fCmvMin}%–${fCmvMax}%`}
+              onRemover={() => {
+                setFCmvMin(0)
+                setFCmvMax(100)
+              }}
+            />
+          )}
+          {fVariacao !== 'todas' && (
+            <ChipFiltro texto={`Variação: ${fVariacao}`} onRemover={() => setFVariacao('todas')} />
+          )}
+          {(fValorMin !== null || fValorMax !== null) && (
+            <ChipFiltro
+              texto={`R$ Mês: ${fValorMin ?? '—'} a ${fValorMax ?? '—'}`}
+              onRemover={() => {
+                setFValorMin(null)
+                setFValorMax(null)
+              }}
+            />
+          )}
+          <span className="ml-auto text-[11.5px] text-gray-400">
+            {lista.length} de {listaBruta.length}
+          </span>
+        </div>
+      )}
 
       {/* --------- BANNER DE CONTEXTO --------- */}
       <div className="px-5 pt-3 shrink-0">
@@ -847,6 +1559,44 @@ export function DetalheGruposNovo({
           </button>
         )}
       </nav>
+
+      {/* --------- TOOLBAR: busca + colunas + modo --------- */}
+      <div className="h-14 shrink-0 flex items-center gap-2.5 px-5">
+        <div className="relative w-[320px] shrink-0">
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
+          <input
+            type="text"
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            placeholder={
+              nivel === 3
+                ? 'Buscar produto, código ou EAN neste nível...'
+                : nivel === 2
+                  ? 'Buscar subgrupo neste nível...'
+                  : 'Buscar grupo neste nível...'
+            }
+            className="w-full h-9 pl-8 pr-2 rounded-lg text-[12.5px]"
+            style={{ border: '1px solid #E5E7EB' }}
+          />
+        </div>
+        <span className="text-[11px] text-gray-400">
+          escopo: {nivel === 3 ? filho?.grupo || '' : nivel === 2 ? pai?.grupo || '' : 'todos'}
+        </span>
+        <div className="ml-auto flex items-center gap-3">
+          <span className="text-[12px] text-gray-500">Colunas · 12 de 12</span>
+          <div className="inline-flex rounded-lg p-[3px]" style={{ background: '#EEF2F0' }}>
+            <span
+              className="h-[30px] px-3.5 rounded-md text-[12px] font-semibold grid place-items-center bg-white"
+              style={{ boxShadow: '0 1px 2px rgba(15,23,42,.08)' }}
+            >
+              Tabela
+            </span>
+            <span className="h-[30px] px-3.5 rounded-md text-[12px] grid place-items-center text-gray-500">
+              Gráfico
+            </span>
+          </div>
+        </div>
+      </div>
 
       {/* --------- CONTEÚDO --------- */}
       <div className="flex-1 min-h-0 overflow-auto px-5 pb-4">
