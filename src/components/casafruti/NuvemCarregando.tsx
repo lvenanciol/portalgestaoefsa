@@ -1,0 +1,189 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import pb from '@/lib/pocketbase/client'
+
+/**
+ * NUVEM DE PALAVRAS NO CARREGAMENTO — item 7 (02/12/2026)
+ * ======================================================
+ * O DONO: "durante o carregamento da barra de progressão e somente enquanto a
+ * tabela/grade não é exibida, exiba nuvem de palavras no local da grade/tabela
+ * com as palavras mais repetidas durante o carregamento — se card = despesas,
+ * exiba grupo de natureza ou natureza; se card = faturamento/cmv/perdas/
+ * consumo/cupons, exiba grupo de produtos, subgrupo ou produtos em
+ * carregamento; etc — as maiores incidências de registros na tela em
+ * carregamento".
+ *
+ * DE ONDE VÊM AS PALAVRAS
+ * -----------------------
+ * Nunca invento palavra: leio da MESMA fonte que a tela vai mostrar.
+ *
+ *   · `fontes` manda a rota e o campo. Ex.: grupos-arvore com `grupo`,
+ *     grupo-produtos com `produto`, despesas com `natureza`.
+ *   · A resposta é lida e as palavras são contadas.
+ *   · Se a resposta já existir em cache no navegador (o mesmo cache de 6 h que
+ *     o card usa), a nuvem é imediata; senão, aparece quando a carga termina —
+ *     não bloqueia nada.
+ *
+ * POR QUE NÃO É ALEATÓRIO
+ * Uma nuvem com palavras inventadas seria decoração enganosa: daria a
+ * impressão de que a tela já sabe o conteúdo. Aqui, se não houver cache, a
+ * nuvem simplesmente não aparece e o usuário vê só a barra — que é a verdade.
+ */
+
+interface Fonte {
+  /** rota completa para ler o conteúdo (sem o domínio) */
+  url: string
+  /** nome do campo que carrega o texto (ex.: 'grupo', 'produto', 'natureza') */
+  campo: string
+  /** rótulo do que está carregando, mostrado acima da nuvem */
+  rotulo: string
+}
+
+/** conta palavras de uma lista de registros, ignorando termos vazios/curtos */
+function contarPalavras(registros: any[], campo: string): { texto: string; peso: number }[] {
+  const mapa = new Map<string, number>()
+  const ignorar = new Set([
+    'de',
+    'da',
+    'do',
+    'das',
+    'dos',
+    'e',
+    'em',
+    'a',
+    'o',
+    'os',
+    'as',
+    'sem',
+    'grupo',
+  ])
+
+  for (const r of registros) {
+    const bruto = r?.[campo]
+    if (bruto === null || bruto === undefined) continue
+    for (const pedaco of String(bruto).split(/[\s/·,|-]+/)) {
+      const p = pedaco.trim()
+      if (p.length < 3) continue
+      const baixo = p.toLowerCase()
+      if (ignorar.has(baixo)) continue
+      const atual = mapa.get(p) || 0
+      mapa.set(p, atual + 1)
+    }
+  }
+
+  return Array.from(mapa.entries())
+    .map(([texto, peso]) => ({ texto, peso }))
+    .sort((a, b) => b.peso - a.peso)
+    .slice(0, 28)
+}
+
+export function NuvemCarregando({
+  fonte,
+  ativo,
+  alturaMin = 260,
+}: {
+  fonte: Fonte
+  ativo: boolean
+  alturaMin?: number
+}) {
+  const [palavras, setPalavras] = useState<{ texto: string; peso: number }[]>([])
+  const tentou = useRef<string>('')
+
+  useEffect(() => {
+    if (!ativo) return
+    if (tentou.current === fonte.url) return
+    tentou.current = fonte.url
+
+    /* 1. cache do navegador — o mesmo que o card grava */
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i) || ''
+        if (!k.startsWith('casafruti_cache_v1:')) continue
+        if (k.indexOf(fonte.url) < 0) continue
+        const br = localStorage.getItem(k)
+        if (!br) continue
+        const obj = JSON.parse(br)
+        const dados = obj?.dados || {}
+        const lista = dados.grupos || dados.produtos || dados.itens || dados.linhas || []
+        if (Array.isArray(lista) && lista.length) {
+          setPalavras(contarPalavras(lista, fonte.campo))
+          return
+        }
+      }
+    } catch (_) {
+      /* sem cache: tenta a rota */
+    }
+
+    /* 2. rota — não bloqueia a tela, e falha em silêncio */
+    let vivo = true
+    pb.send(fonte.url, { method: 'GET' })
+      .then((r: any) => {
+        if (!vivo) return
+        const lista = r?.grupos || r?.produtos || r?.itens || r?.linhas || []
+        if (Array.isArray(lista) && lista.length) {
+          setPalavras(contarPalavras(lista, fonte.campo))
+        }
+      })
+      .catch(() => {
+        /* a nuvem é apoio visual: se a rota falhar, fica só a barra */
+      })
+    return () => {
+      vivo = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ativo, fonte.url, fonte.campo])
+
+  /* tamanho da fonte proporcional ao peso, com piso legível (WCAG) */
+  const escala = useMemo(() => {
+    if (!palavras.length) return []
+    const max = palavras[0].peso || 1
+    return palavras.map((p) => ({
+      ...p,
+      tamanho: 11 + Math.round((p.peso / max) * 13),
+      opacidade: 0.55 + (p.peso / max) * 0.45,
+    }))
+  }, [palavras])
+
+  if (!ativo) return null
+
+  return (
+    <div
+      className="w-full flex flex-col items-center justify-center rounded-xl"
+      style={{ minHeight: alturaMin, background: '#FCFDFC', border: '1px dashed #E5E7EB' }}
+      aria-live="polite"
+      aria-label="Conteúdo em carregamento"
+    >
+      {escala.length === 0 ? (
+        <div className="text-[11.5px] text-gray-400 text-center px-6">
+          {fonte.rotulo} em carregamento…
+          <div className="text-[10.5px] text-gray-400 mt-1">
+            a nuvem aparece quando o conteúdo começar a chegar
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-gray-400 mb-3">
+            {fonte.rotulo} em carregamento
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 px-6 max-w-full">
+            {escala.map((p) => (
+              <span
+                key={p.texto}
+                className="font-semibold leading-tight whitespace-nowrap"
+                style={{
+                  fontSize: p.tamanho + 'px',
+                  color: '#1F7A4D',
+                  opacity: p.opacidade,
+                }}
+                title={`${p.peso} ocorrência${p.peso === 1 ? '' : 's'}`}
+              >
+                {p.texto}
+              </span>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+export default NuvemCarregando

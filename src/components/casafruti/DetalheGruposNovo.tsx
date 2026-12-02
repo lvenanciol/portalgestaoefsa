@@ -16,6 +16,7 @@ import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfi
 import { cn } from '@/lib/utils'
 import pb from '@/lib/pocketbase/client'
 import { MarcaCasaFrutti, LogoCasaFrutti } from '@/components/casafruti/LogoCasaFrutti'
+import { NuvemCarregando } from '@/components/casafruti/NuvemCarregando'
 
 /**
  * DETALHE DE GRUPOS — LAYOUT N1 / N2 / N3 (02/12/2026)
@@ -1921,6 +1922,23 @@ export function DetalheGruposNovo({
       <div className="flex-1 min-h-0 overflow-auto px-5 pb-4">
         {carregando ? (
           <div className="pt-6">
+            {/* item 7 — nuvem de palavras no lugar da grade durante a carga */}
+            <div className="mb-3">
+              <NuvemCarregando
+                ativo={carregando}
+                fonte={{
+                  url:
+                    nivel === 3
+                      ? `/backend/v1/casafruti/grupo-produtos?ano=${fAno}&mes=${fMes}&grupo=${filho?.codgrupo || ''}&tipo=${tipo}`
+                      : nivel === 2
+                        ? `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=filho&pai=${pai?.codgrupo || ''}&tipo=${tipo}`
+                        : `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=pai&tipo=${tipo}`,
+                  campo: nivel === 3 ? 'produto' : 'grupo',
+                  rotulo:
+                    nivel === 3 ? 'Produtos' : nivel === 2 ? 'Subgrupos' : 'Grupos de produtos',
+                }}
+              />
+            </div>
             <div className="flex items-center justify-between mb-1.5">
               <span className="text-[11.5px] font-semibold text-gray-700 inline-flex items-center gap-1.5">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
