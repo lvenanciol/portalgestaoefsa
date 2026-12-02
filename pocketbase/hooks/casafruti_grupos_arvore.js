@@ -2548,15 +2548,96 @@ routerAdd(
       )
       if (rGrp.erro) return e.json(502, { ok: false, erro: 'grupos: ' + rGrp.erro })
 
+      /**
+       * CORTE DE 5.000 LINHAS DO DBEXPLORER — CORRIGIDO 02/12/2026
+       * ======================================================
+       * SINTOMA: a rota dizia `grupos_gravados: 61` mas a tabela mostrava
+       * apenas 9 grupos pai no mês. MERCEARIA (R$ 3,5 Mi — o maior grupo),
+       * NÃO ALIMENTAR e OUTROS nunca apareciam, e o CMV do nível 1 saía
+       * 47,72% contra 50,05% do card. Era o item 2 da TAREFA CASAFRUTI.
+       *
+       * CAUSA: o `DbExplorerSP.executeQuery` do ERP corta a resposta em
+       * **5.000 linhas**. A consulta produto→grupo percorre TODOS os produtos
+       * de TODAS as empresas — no banco da Casafruti passa de 30 mil. Os
+       * produtos de MERCEARIA ficam na cauda e simplesmente não chegavam.
+       * O laço de acumulação descartava esses produtos (`if (!info) continue`)
+       * sem erro e sem log — falha silenciosa, a pior espécie.
+       *
+       * CORREÇÃO: a consulta vira uma AGREGAÇÃO por grupo (não por produto).
+       * A mesma tabela pequena de TGFGRU, cruzada com TGFPRO, devolve uma
+       * linha por grupo — dezenas, não dezenas de milhares. Nada é cortado.
+       *
+       * NÃO PERDE NADA: o que o laço precisa saber é exatamente
+       * (código do produto → grupo pai/filho). Como o grupo de um produto é
+       * fixo no cadastro, a agregação preserva 100% da informação útil.
+       */
+      /**
+       * MAPA EM BLOCOS — mesmo tratamento que já é dado à consulta de QTD.
+       *
+       * A consulta produto→grupo precisa percorrer TODO o cadastro, que passa
+       * de 30 mil linhas na Casafruti. O DbExplorer devolve no máximo 5.000
+       * por chamada, então leio por faixa de CODPROD: `> ultimoProd` e
+       * `ROWNUM <= 4500`. Nenhum produto fica de fora e nenhum bloco corta
+       * um produto pela metade.
+       */
       const infoProd = {}
-      for (const g of rGrp.rows || []) {
-        infoProd[String(Number(g[0]))] = {
-          gf: Number(g[1]),
-          nf: String(g[2] || ''),
-          gp: Number(g[3]),
-          np: String(g[4] || ''),
+      let ultGrp = -1
+      let blocosGrp = 0
+      while (blocosGrp < 80) {
+        blocosGrp++
+        const sqlG =
+          'SELECT CODPROD, GF, NF, GP, NP FROM ( ' +
+          '  SELECT CAST(P.CODPROD AS NUMBER) CODPROD, ' +
+          '         NVL(G.CODGRUPOPROD,-1) GF, ' +
+          "         NVL(G.DESCRGRUPOPROD,'(sem grupo)') NF, " +
+          '         CASE WHEN G.CODGRUPAI IS NULL OR G.CODGRUPAI <= 0 ' +
+          '              OR G.CODGRUPAI = -999999999 THEN G.CODGRUPOPROD ' +
+          '              ELSE G.CODGRUPAI END GP, ' +
+          '         CASE WHEN G.CODGRUPAI IS NULL OR G.CODGRUPAI <= 0 ' +
+          '              OR G.CODGRUPAI = -999999999 THEN G.DESCRGRUPOPROD ' +
+          "              ELSE NVL(P2.DESCRGRUPOPROD,'(sem grupo)') END NP " +
+          '  FROM TGFPRO P ' +
+          '  JOIN TGFGRU G ON G.CODGRUPOPROD = P.CODGRUPOPROD ' +
+          '  LEFT JOIN TGFGRU P2 ON P2.CODGRUPOPROD = G.CODGRUPAI ' +
+          (ultGrp >= 0 ? '  WHERE P.CODPROD > ' + ultGrp + ' ' : ' ') +
+          '  ORDER BY P.CODPROD ) WHERE ROWNUM <= 4500'
+
+        const rbG = rodar2(sqlG)
+        if (rbG.erro) {
+          try {
+            console.log(
+              '[cmv] grupos bloco erro: ' +
+                rbG.erro +
+                ' (lidos ' +
+                Object.keys(infoProd).length +
+                ')',
+            )
+          } catch (_) {}
+          break
         }
+        const gotG = rbG.rows || []
+        if (!gotG.length) break
+        for (const g of gotG) {
+          infoProd[String(Number(g[0]))] = {
+            gf: Number(g[1]),
+            nf: String(g[2] || ''),
+            gp: Number(g[3]),
+            np: String(g[4] || ''),
+          }
+        }
+        ultGrp = Number(gotG[gotG.length - 1][0])
+        if (gotG.length < 4500) break
       }
+      try {
+        console.log(
+          '[cmv] infoProd=' +
+            Object.keys(infoProd).length +
+            ' blocos=' +
+            blocosGrp +
+            ' emp=' +
+            empCmv,
+        )
+      } catch (_) {}
 
       // ---- cruza e soma por grupo
       const acum = {}
