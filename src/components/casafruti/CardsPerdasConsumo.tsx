@@ -4,6 +4,7 @@ import pb from '@/lib/pocketbase/client'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
 import { DrilldownModal, type TrilhaItem } from '@/components/common/DrilldownModal'
 import { BarraProgresso } from '@/components/common/BarraProgresso'
+import { NuvemCarregando } from '@/components/casafruti/NuvemCarregando'
 import { cn } from '@/lib/utils'
 
 /**
@@ -679,9 +680,20 @@ function DetalhePC({
 
         <div className="flex-1 overflow-auto p-3">
           {carregando && (
-            <div className="flex items-center gap-2 text-[11px] text-gray-600 py-3">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              Calculando {titulo.toLowerCase()}…
+            <div className="py-3">
+              {/* item 2.0 — nuvem de palavras durante a carga */}
+              <NuvemCarregando
+                ativo={carregando}
+                fonte={{
+                  url: `/backend/v1/casafruti/perdas-consumo?ano=${ano}&mes=${mes}&tipo=${ehPerda ? 'perdas' : 'consumo'}`,
+                  campo: 'grupo',
+                  rotulo: ehPerda ? 'Grupos de produtos · Perdas' : 'Grupos de produtos · Consumo',
+                }}
+              />
+              <div className="flex items-center gap-2 text-[11px] text-gray-600 py-2">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Calculando {titulo.toLowerCase()}…
+              </div>
             </div>
           )}
           {erro && (
