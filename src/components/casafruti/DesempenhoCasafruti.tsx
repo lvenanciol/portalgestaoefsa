@@ -1160,6 +1160,7 @@ export function DesempenhoCasafruti({
             onFechar={() => setDetalhe(null)}
             ano={ano}
             mes={mes}
+            kpis={dados?.kpis}
           />
         ) : (
           <DetalheGrupo

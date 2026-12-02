@@ -532,6 +532,7 @@ export function DetalheGruposNovo({
   ano,
   mes,
   onFechar,
+  kpis,
 }: {
   tipo: string
   tituloCard: string
@@ -540,6 +541,8 @@ export function DetalheGruposNovo({
   ano: number
   mes: number
   onFechar: () => void
+  /** KPIs do card — fonte do total para métricas de contagem (cupons/ticket/preço) */
+  kpis?: any
 }) {
   const [nivel, setNivel] = useState<Nivel>(1)
   const [pai, setPai] = useState<LinhaGrupo | null>(null)
@@ -899,6 +902,28 @@ export function DetalheGruposNovo({
     const m = arr.reduce((a, g) => a + (Number(g.faturamento_mes) || 0), 0)
     const aa = arr.reduce((a, g) => a + (Number(g.faturamento_aa) || 0), 0)
     const ma = arr.reduce((a, g) => a + (Number(g.faturamento_ma) || 0), 0)
+
+    /**
+     * CUPONS, TICKET E PREÇO **NÃO PODEM SER SOMADOS** — item 1.0 (02/12/2026)
+     * ======================================================================
+     * MEDIDO em nov/26: somando `cupons_mes` das 12 linhas dá **848.296**,
+     * enquanto o card mostra **290.221**. O ticket implícito cai para 21,07
+     * contra 61,58 do card.
+     *
+     * CAUSA CONCEITUAL (não é índice errado): uma MESMA nota fiscal tem itens
+     * de vários grupos. Somar "cupons do grupo" conta essa nota uma vez por
+     * grupo a que ela pertence — infla ~2,9×. O card acerta porque faz
+     * `COUNT(DISTINCT NUNOTA)` no total.
+     *
+     * A regra é a mesma do CMV: **total é calculado sobre o agregado, nunca
+     * soma das partes**. Cupom e ticket só existem no todo; por linha eles
+     * são informativos.
+     *
+     * CORREÇÃO: quando a métrica é de CONTAGEM (cupons/ticket/preço), o
+     * rodapé usa os KPIs do próprio card — que é, por definição, o número que
+     * o dono quer ver igual. Para faturamento e CMV a soma continua valendo.
+     */
+    const somavel = tipo === 'faturamento' || tipo === 'cmv'
 
     /**
      * CMV PONDERADO DO NÍVEL — item 2b (02/12/2026)
@@ -2054,14 +2079,46 @@ export function DetalheGruposNovo({
                   grupo: `TOTAL (${lista.length} ${nivel === 1 ? 'grupos' : 'subgrupos'})`,
                   partic: '100,00%',
                   /**
-                   * RODAPÉ NO MODO CMV (item 2b)
-                   * No CMV o rodapé mostra o CMV PONDERADO (soma do custo ÷
-                   * soma do faturamento), nunca a média dos percentuais.
+                   * RODAPÉ IGUAL AO CARD — item 1.0 (02/12/2026)
+                   * ==========================================
+                   * Regra por TIPO de métrica:
+                   *
+                   *  FATURAMENTO e CMV → soma das linhas (é grandeza aditiva,
+                   *    e o total fecha com o card, medido em nov/26).
+                   *
+                   *  CUPONS, TICKET, PREÇO → o número do CARD. Não são
+                   *    somáveis: a mesma nota tem itens de vários grupos,
+                   *    então somar conta a nota várias vezes (medido:
+                   *    848.296 contra 290.221).
                    */
-                  mes: ehCmv ? pct(totais.cmvPct) : brl(totais.mes),
-                  aa: ehCmv ? pct(totais.cmvAAPct) : brl(totais.aa),
+                  mes: ehCmv
+                    ? pct(totais.cmvPct)
+                    : somavel
+                      ? brl(totais.mes)
+                      : tipo === 'cupons'
+                        ? num(Number(kpis?.cupons ?? 0), 0)
+                        : tipo === 'ticket'
+                          ? brl(kpis?.ticket_medio)
+                          : brl(kpis?.preco_medio),
+                  aa: ehCmv
+                    ? pct(totais.cmvAAPct)
+                    : somavel
+                      ? brl(totais.aa)
+                      : tipo === 'cupons'
+                        ? num(Number(kpis?.cupons_aa ?? 0), 0)
+                        : tipo === 'ticket'
+                          ? brl(kpis?.ticket_aa)
+                          : brl(kpis?.preco_aa),
                   vaa: pct(totais.varAA),
-                  ma: ehCmv ? pct(totais.cmvMAPct) : brl(totais.ma),
+                  ma: ehCmv
+                    ? pct(totais.cmvMAPct)
+                    : somavel
+                      ? brl(totais.ma)
+                      : tipo === 'cupons'
+                        ? num(Number(kpis?.cupons_ma ?? 0), 0)
+                        : tipo === 'ticket'
+                          ? brl(kpis?.ticket_ma)
+                          : brl(kpis?.preco_ma),
                   vma: pct(totais.varMA),
                   delta: '',
                 }}
