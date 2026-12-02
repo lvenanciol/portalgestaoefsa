@@ -199,8 +199,26 @@ interface LinhaGrupo {
 
 const TTL = 6 * 60 * 60 * 1000
 
+/**
+ * CACHE DO FRONT E O PRINT DE VALOR ANTIGO — 02/12/2026
+ * ====================================================
+ * O dono mandou um print com "R$ 14.288.752,21 · 9 grupos" DEPOIS de eu ter
+ * corrigido o backend para devolver 12 grupos e R$ 17.871.539,55.
+ *
+ * A causa não era o backend: aqui guardo a resposta por 6 h em localStorage,
+ * então a tela continuava servindo o payload velho mesmo com o servidor
+ * certo. Enquanto o valor do cache não mudar de CHAVE, a correção nunca
+ * aparece para quem já abriu a tela.
+ *
+ * `SCHEMA_CACHE` é a válvula: sobe quando a FORMA do payload muda (campo
+ * novo, correção de cálculo). Todo cache anterior é descartado e a tela
+ * busca de novo. Foi assim que o CMV ficou em 47,45% na tela do dono mesmo
+ * com a rota já devolvendo 37,94%.
+ */
+const SCHEMA_CACHE = 'v2'
+
 async function buscar(url: string): Promise<any> {
-  const chave = 'casafruti_novo:' + url
+  const chave = 'casafruti_novo:' + SCHEMA_CACHE + ':' + url
   try {
     const bruto = window.localStorage.getItem(chave)
     if (bruto) {
