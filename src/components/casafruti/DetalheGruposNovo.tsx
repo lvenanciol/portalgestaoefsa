@@ -766,10 +766,38 @@ export function DetalheGruposNovo({
     const m = arr.reduce((a, g) => a + (Number(g.faturamento_mes) || 0), 0)
     const aa = arr.reduce((a, g) => a + (Number(g.faturamento_aa) || 0), 0)
     const ma = arr.reduce((a, g) => a + (Number(g.faturamento_ma) || 0), 0)
+
+    /**
+     * CMV PONDERADO DO NÍVEL — item 2b (02/12/2026)
+     * =============================================
+     * Cada linha traz o seu `cmv_mes` (percentual). O total do nível NÃO é a
+     * média desses percentuais — é `soma(custo) ÷ soma(faturamento)`.
+     *
+     * Como a linha só traz o percentual, o custo de cada uma é reconstruído
+     * como `faturamento × cmv% / 100`. Somando custo e faturamento e dividindo
+     * depois, o resultado é o mesmo do cálculo direto — e nunca é arrastado
+     * por um grupo pequeno com CMV extremo.
+     */
+    const custoMes = arr.reduce(
+      (a, g) => a + (Number(g.faturamento_mes) || 0) * ((Number(g.cmv_mes) || 0) / 100),
+      0,
+    )
+    const custoAA = arr.reduce(
+      (a, g) => a + (Number(g.faturamento_aa) || 0) * ((Number(g.cmv_aa) || 0) / 100),
+      0,
+    )
+    const custoMA = arr.reduce(
+      (a, g) => a + (Number(g.faturamento_ma) || 0) * ((Number(g.cmv_ma) || 0) / 100),
+      0,
+    )
+
     return {
       mes: m,
       aa,
       ma,
+      cmvPct: m ? (custoMes / m) * 100 : null,
+      cmvAAPct: aa ? (custoAA / aa) * 100 : null,
+      cmvMAPct: ma ? (custoMA / ma) * 100 : null,
       varAA: aa ? ((m - aa) / aa) * 100 : null,
       varMA: ma ? ((m - ma) / ma) * 100 : null,
     }
@@ -782,6 +810,9 @@ export function DetalheGruposNovo({
   }, [lista, totais.mes])
 
   /* ---------------- colunas nível 1 e 2 ---------------- */
+  /** o card aberto é o CMV — as colunas de valor viram percentual (item 2b) */
+  const ehCmv = tipo === 'cmv'
+
   const colunasGrupo: ColunaGrid<LinhaGrupo>[] = [
     {
       key: 'grupo',
@@ -813,29 +844,50 @@ export function DetalheGruposNovo({
       },
       valorOrdenacao: (g) => g.faturamento_mes,
     },
+    /**
+     * COLUNAS EM PERCENTUAL NO MODO CMV — 02/12/2026 (item 2b)
+     * =======================================================
+     * O DONO: "a tela de cmv não exibe os % de cmv como antes... na estrutura
+     * anterior as colunas eram % CMV Mês · % CMV A.A · % CMV M.A · % Var A.A ·
+     * % Var M.A, todas em percentual".
+     *
+     * CAUSA: eu montava as colunas sempre em R$ (faturamento). No card CMV
+     * isso é o número errado — a métrica do card é PERCENTUAL. O backend já
+     * manda `cmv_mes`, `cmv_aa` e `cmv_ma`; eu simplesmente não os usava.
+     *
+     * AGORA, quando `tipo === 'cmv'`, as três colunas de valor viram os
+     * percentuais de CMV, com a escala de calor no mês (o mesmo `CmvCelula`
+     * do nível 3). As variações continuam sendo % de variação.
+     */
     {
       key: 'mes',
-      titulo: 'R$ Mês',
+      titulo: ehCmv ? '% CMV Mês' : 'R$ Mês',
       largura: 130,
       min: 95,
       alinhamento: 'right',
-      render: (g) => (
-        <span className="tabular-nums text-[12px] font-semibold text-gray-900">
-          {brl(g.faturamento_mes)}
-        </span>
-      ),
-      valorOrdenacao: (g) => g.faturamento_mes,
+      render: (g) =>
+        ehCmv ? (
+          <CmvCelula valor={g.cmv_mes} />
+        ) : (
+          <span className="tabular-nums text-[12px] font-semibold text-gray-900">
+            {brl(g.faturamento_mes)}
+          </span>
+        ),
+      valorOrdenacao: (g) => (ehCmv ? g.cmv_mes || 0 : g.faturamento_mes),
     },
     {
       key: 'aa',
-      titulo: 'R$ A.A',
+      titulo: ehCmv ? '% CMV A.A' : 'R$ A.A',
       largura: 128,
       min: 95,
       alinhamento: 'right',
-      render: (g) => (
-        <span className="tabular-nums text-[12px] text-gray-600">{brl(g.faturamento_aa)}</span>
-      ),
-      valorOrdenacao: (g) => g.faturamento_aa,
+      render: (g) =>
+        ehCmv ? (
+          <CmvCelula valor={g.cmv_aa} />
+        ) : (
+          <span className="tabular-nums text-[12px] text-gray-600">{brl(g.faturamento_aa)}</span>
+        ),
+      valorOrdenacao: (g) => (ehCmv ? g.cmv_aa || 0 : g.faturamento_aa),
     },
     {
       key: 'vaa',
@@ -848,14 +900,17 @@ export function DetalheGruposNovo({
     },
     {
       key: 'ma',
-      titulo: 'R$ M.A',
+      titulo: ehCmv ? '% CMV M.A' : 'R$ M.A',
       largura: 128,
       min: 95,
       alinhamento: 'right',
-      render: (g) => (
-        <span className="tabular-nums text-[12px] text-gray-600">{brl(g.faturamento_ma)}</span>
-      ),
-      valorOrdenacao: (g) => g.faturamento_ma,
+      render: (g) =>
+        ehCmv ? (
+          <CmvCelula valor={g.cmv_ma} />
+        ) : (
+          <span className="tabular-nums text-[12px] text-gray-600">{brl(g.faturamento_ma)}</span>
+        ),
+      valorOrdenacao: (g) => (ehCmv ? g.cmv_ma || 0 : g.faturamento_ma),
     },
     {
       key: 'vma',
@@ -1835,10 +1890,15 @@ export function DetalheGruposNovo({
                 rodapePorColuna={{
                   grupo: `TOTAL (${lista.length} ${nivel === 1 ? 'grupos' : 'subgrupos'})`,
                   partic: '100,00%',
-                  mes: brl(totais.mes),
-                  aa: brl(totais.aa),
+                  /**
+                   * RODAPÉ NO MODO CMV (item 2b)
+                   * No CMV o rodapé mostra o CMV PONDERADO (soma do custo ÷
+                   * soma do faturamento), nunca a média dos percentuais.
+                   */
+                  mes: ehCmv ? pct(totais.cmvPct) : brl(totais.mes),
+                  aa: ehCmv ? pct(totais.cmvAAPct) : brl(totais.aa),
                   vaa: pct(totais.varAA),
-                  ma: brl(totais.ma),
+                  ma: ehCmv ? pct(totais.cmvMAPct) : brl(totais.ma),
                   vma: pct(totais.varMA),
                   delta: '',
                 }}
