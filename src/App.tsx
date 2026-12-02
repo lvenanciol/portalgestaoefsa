@@ -104,10 +104,9 @@ function gravarRota(path: string) {
   } catch (_) {
     /* sem storage: segue sem restaurar */
   }
-}
+})
 
-/** Rota que o app abre já restaurando a última tela do usuário */
-function RotaInicialRestaurada() {
+/** Rota que o app abre já restaurando a última tela do usuário */function RotaInicialRestaurada() {
   const navigate = useNavigate()
   useEffect(() => {
     const salva = lerRotaSalva()
@@ -133,7 +132,9 @@ const AppRoutes = () => {
     const guardar = () => {
       try {
         sessionStorage.setItem(CHAVE_SCROLL, String(window.scrollY || 0))
-      } catch (_) {}
+      } catch (_) {
+        /* storage indisponível: a rolagem não é restaurada, nada quebra */
+      }
     }
     window.addEventListener('pagehide', guardar)
     return () => window.removeEventListener('pagehide', guardar)

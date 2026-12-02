@@ -98,6 +98,18 @@ const menosDiasBr = (dias: number) => {
   return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`
 }
 
+/** moeda compacta — mesmo formato usado no card Inventário e no Despesas */
+const brlMil = (v?: number | null) => {
+  if (v === null || v === undefined) return '—'
+  const abs = Math.abs(v)
+  const sinal = v < 0 ? '-' : ''
+  if (abs >= 1_000_000)
+    return `${sinal}R$ ${(abs / 1_000_000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} Mi`
+  if (abs >= 1_000)
+    return `${sinal}R$ ${(abs / 1_000).toLocaleString('pt-BR', { maximumFractionDigits: 0 })} mil`
+  return `${sinal}R$ ${abs.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
 const CORES: Record<string, { bg: string; fg: string; icon: any; label: string }> = {
   RUPTURA: { bg: '#fef2f2', fg: '#b91c1c', icon: PackageX, label: 'Ruptura' },
   'SEM GIRO': { bg: '#fffbeb', fg: '#b45309', icon: PackageMinus, label: 'Sem giro' },
