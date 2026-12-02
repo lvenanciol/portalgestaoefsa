@@ -20,6 +20,7 @@ import pb from '@/lib/pocketbase/client'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
 import { DrilldownModal, type TrilhaItem } from '@/components/common/DrilldownModal'
 import { CardsArrastaveis, CelulaCard } from '@/components/common/CardsArrastaveis'
+import { DetalheGruposNovo } from '@/components/casafruti/DetalheGruposNovo'
 import { cn } from '@/lib/utils'
 
 /**
@@ -1132,8 +1133,21 @@ export function DesempenhoCasafruti({
       </div>
 
       {detalhe && (
-        <DetalheGrupo
+        /**
+         * LAYOUT NOVO N1/N2/N3 — 02/12/2026
+         *
+         * O dono apontou que o layout entregue como especificação (os três
+         * HTMLs) não estava aplicado no PGE: a tela real seguia com o desenho
+         * antigo. Este componente aplica a camada visual dos três níveis.
+         *
+         * O `DetalheGrupo` antigo CONTINUA no arquivo, sem uso, para permitir
+         * reverter em uma linha se algo divergir.
+         *
+         * Consulta preservada: mesmas rotas `grupos-arvore` de antes.
+         */
+        <DetalheGruposNovo
           tipo={detalhe}
+          tituloCard={META_DETALHE[detalhe]?.titulo || 'Total do nível'}
           periodo={`${String(mes).padStart(2, '0')}/${ano}`}
           comparativos={dados?.comparativos}
           onFechar={() => setDetalhe(null)}
