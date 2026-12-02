@@ -1132,29 +1132,45 @@ export function DesempenhoCasafruti({
         cards somente lojas; o CD fica fora dos totais.
       </div>
 
-      {detalhe && (
+      {detalhe &&
         /**
-         * LAYOUT NOVO N1/N2/N3 — 02/12/2026
+         * LAYOUT POR CARD — CORRIGIDO 02/12/2026 (item 5)
+         * ==============================================
+         * O DONO: "todos os cards de KPI (cupons, ticket médio, preço médio)
+         * herdaram o layout do card faturamento indevidamente. Não foi
+         * solicitado isto! Restaurar colunas e filtros como antes e manter
+         * somente o layout."
          *
-         * O dono apontou que o layout entregue como especificação (os três
-         * HTMLs) não estava aplicado no PGE: a tela real seguia com o desenho
-         * antigo. Este componente aplica a camada visual dos três níveis.
+         * CAUSA: eu apliquei o `DetalheGruposNovo` a TODOS os `detalhe`, e
+         * não só ao faturamento e ao CMV. Os três KPIs passaram a mostrar as
+         * colunas de R$ Mês / R$ A.A / R$ M.A, que não fazem sentido para
+         * cupons (número), ticket (R$) e preço (R$).
          *
-         * O `DetalheGrupo` antigo CONTINUA no arquivo, sem uso, para permitir
-         * reverter em uma linha se algo divergir.
-         *
-         * Consulta preservada: mesmas rotas `grupos-arvore` de antes.
+         * CORREÇÃO: só `faturamento` e `cmv` usam o layout novo — foram os
+         * dois que o dono pediu. Os demais voltam ao `DetalheGrupo` de antes,
+         * com as colunas e filtros originais. O layout novo é MANTIDO onde
+         * foi pedido.
          */
-        <DetalheGruposNovo
-          tipo={detalhe}
-          tituloCard={META_DETALHE[detalhe]?.titulo || 'Total do nível'}
-          periodo={`${String(mes).padStart(2, '0')}/${ano}`}
-          comparativos={dados?.comparativos}
-          onFechar={() => setDetalhe(null)}
-          ano={ano}
-          mes={mes}
-        />
-      )}
+        (detalhe === 'faturamento' || detalhe === 'cmv' ? (
+          <DetalheGruposNovo
+            tipo={detalhe}
+            tituloCard={META_DETALHE[detalhe]?.titulo || 'Total do nível'}
+            periodo={`${String(mes).padStart(2, '0')}/${ano}`}
+            comparativos={dados?.comparativos}
+            onFechar={() => setDetalhe(null)}
+            ano={ano}
+            mes={mes}
+          />
+        ) : (
+          <DetalheGrupo
+            tipo={detalhe}
+            periodo={`${String(mes).padStart(2, '0')}/${ano}`}
+            comparativos={dados?.comparativos}
+            onFechar={() => setDetalhe(null)}
+            ano={ano}
+            mes={mes}
+          />
+        ))}
     </div>
   )
 }
