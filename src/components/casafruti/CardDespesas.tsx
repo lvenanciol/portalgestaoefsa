@@ -578,6 +578,16 @@ function DetalheDespesas({
       carregando={carregando}
       nuvemUrl={`/backend/v1/casafruti/despesas?ano=${ano}&mes=${mes}`}
       nuvemCampo={nivel === 1 ? 'nome' : 'natureza'}
+      /**
+       * PALAVRAS DA NUVEM — 02/12/2026
+       * Uso as linhas que a tela JÁ carregou. Antes a nuvem disparava uma
+       * consulta própria para a mesma rota pesada: durante o carregamento ela
+       * ficava esperando a mesma resposta e não aparecia nunca — o efeito
+       * prático era "a nuvem não funciona no Despesas".
+       */
+      nuvemPalavras={linhas
+        .map((l) => String((l as any).natureza || (l as any).nome || ''))
+        .filter(Boolean)}
       nuvemRotulo={
         nivel === 1
           ? 'Lojas em carregamento'

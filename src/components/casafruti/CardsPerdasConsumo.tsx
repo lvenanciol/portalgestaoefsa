@@ -655,6 +655,17 @@ function DetalhePC({
       onVoltar={nivel > 1 ? voltar : undefined}
       onFechar={onFechar}
       carregando={carregando}
+      /**
+       * NUVEM DE PALAVRAS — item 2.0 (02/12/2026)
+       * Palavras vindas das linhas já carregadas; sem consulta extra, para a
+       * nuvem aparecer DURANTE a carga e não depois dela.
+       */
+      nuvemUrl={`/backend/v1/casafruti/perdas-consumo?ano=${ano}&mes=${mes}&tipo=${ehPerda ? 'perdas' : 'consumo'}`}
+      nuvemCampo="grupo"
+      nuvemPalavras={(lista as any[])
+        .map((l) => String(l?.grupo || l?.empresa || ''))
+        .filter(Boolean)}
+      nuvemRotulo={`${ehPerda ? 'Perdas' : 'Consumo'} · grupos em carregamento`}
       rotuloCarregando={`Calculando ${titulo.toLowerCase()}…`}
       erro={erro}
       rodape={
