@@ -171,12 +171,52 @@ routerAdd(
     if (!forcarProd) {
       try {
         const periodoLer = String(ano) + String(mes).padStart(2, '0')
-        const filtroLer =
+        /**
+         * GRUPO PAI x GRUPO FILHO — CORRIGIDO 02/12/2026 (item nível 3)
+         * ============================================================
+         * O DONO: "atacar o nível 3 do CMV" — a tela abria e não mostrava
+         * produto nenhum.
+         *
+         * MEDIDO: `grupo-produtos?grupo=110000` (MERCEARIA, grupo PAI) devolvia
+         * **0 produtos**. `grupo=111200` (filho) devolvia normalmente.
+         *
+         * CAUSA: `casafruti_produto_metricas` guarda duas colunas —
+         * `codgrupo` (o grupo FILHO do produto) e `codgrupai` (o PAI). A rota
+         * filtrava só por `codgrupo`. Quando o nível 2 abre um grupo de topo
+         * (que é pai de si mesmo e tem filhos), o `codgrupo` do produto nunca
+         * é 110000 — ele é 111200, 110500… Então o filtro não achava nada.
+         *
+         * CORREÇÃO: tenta pelo FILHO; se não houver registro, cai para o PAI.
+         * Assim o nível 3 funciona tanto abrindo um grupo de topo quanto um
+         * subgrupo.
+         */
+        let filtroLer =
           "periodo = '" +
           periodoLer +
           "' && " +
           (gid === -1 ? 'codgrupo = null' : 'codgrupo = ' + gid) +
           (/^\d+$/.test(empFiltro) ? ' && codemp = ' + empFiltro : '')
+
+        /* o grupo informado é PAI? então o recorte é por codgrupai */
+        if (gid !== -1) {
+          try {
+            const testePai = $app.findRecordsByFilter(
+              'casafruti_produto_metricas',
+              filtroLer,
+              '-fat',
+              1,
+              0,
+            )
+            if (!testePai || !testePai.length) {
+              filtroLer =
+                "periodo = '" +
+                periodoLer +
+                "' && codgrupai = " +
+                gid +
+                (/^\d+$/.test(empFiltro) ? ' && codemp = ' + empFiltro : '')
+            }
+          } catch (_) {}
+        }
 
         const lidos = $app.findRecordsByFilter(
           'casafruti_produto_metricas',
