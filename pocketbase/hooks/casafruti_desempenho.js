@@ -264,27 +264,55 @@ routerAdd(
     // Se ainda não houver cache para alguma empresa, ela cai no custo médio
     // histórico (AVG TGFCUS.CUSMED) e o campo `cmv_fonte` do retorno avisa —
     // a tela pode sinalizar que aquele número é aproximado.
+    /**
+     * FONTE ÚNICA DE CUSTO — 02/12/2026
+     * ================================
+     * O DONO: "Card deve utilizar como fonte a tabela local, ou seja, ambos
+     * com mesma origem".
+     *
+     * ANTES o card tinha DUAS fontes:
+     *   1. `sankhya_cache['casafruti_cmv_<ano>_<mes>_<emp>']` — cache de um
+     *      cron antigo que calculava na hora pelo ERP;
+     *   2. fallback com SQL próprio em `TGFCUS` (`KEEP DENSE_RANK LAST`) —
+     *      leitura AO VIVO, na hora da requisição.
+     *
+     * O nível 1 (grupos-arvore) lê `casafruti_custo` + `casafruti_cmv_grupo`,
+     * ambas alimentadas pelo cron das 05:10. Duas fontes, dois instantes,
+     * dois números: era a diferença residual de 0,06 p.p. que sobrou.
+     *
+     * AGORA as duas telas leem a MESMA tabela local:
+     *   `casafruti_cmv_grupo` (período, codemp, nivel='pai') → soma do custo
+     *
+     * Se a empresa ainda não tiver registro na tabela (carga não rodou), o
+     * custo fica 0 e `cmv_fonte` marca `sem_carga` — nunca cai num cálculo
+     * paralelo, que é justamente o que gerava divergência.
+     */
     const cmvCache = {}
     let cmvFaltando = 0
     const chavesEmp = Object.keys(nomeEmp)
+    const periodoChave = String(ano) + String(mes).padStart(2, '0')
     for (const ce of chavesEmp) {
-      const ch = 'casafruti_cmv_' + ano + '_' + mes + '_' + ce
       try {
-        const rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: ch })
-        if (rec) {
-          const g = JSON.parse(rec.getString('payload') || '{}')
-          if (g && g.ok && typeof g.custo === 'number') {
-            cmvCache[ce] = g.custo
-            continue
-          }
+        const regs = $app.findRecordsByFilter(
+          'casafruti_cmv_grupo',
+          "periodo = '" + periodoChave + "' && codemp = " + ce + " && nivel = 'pai'",
+          '',
+          2000,
+          0,
+        )
+        if (regs && regs.length) {
+          let soma = 0
+          for (const r of regs) soma += Number(r.getFloat('custo_mes')) || 0
+          cmvCache[ce] = soma
+          continue
         }
       } catch (_) {}
       cmvFaltando++
     }
 
-    // fallback apenas para as empresas sem cache
+    // sem fallback: empresa sem carga fica sem custo e a tela sinaliza
     const mapaCmv = {}
-    if (cmvFaltando > 0) {
+    if (false) {
       const SQL_CMV =
         // CUSTO SEM ICMS — regra da Gestão Casafruti (29/11/2026).
         // AVG(CUSMED) → MAX(CUSSEMICM) KEEP (...), idêntico a
