@@ -294,18 +294,14 @@ function DetalheEstoque({
         : true,
     )
 
+  /**
+   * TELA CHEIA OPACA — item 3a/3b/3c (02/12/2026)
+   * Mesma correção do Inventário: fundo branco opaco cobrindo a viewport,
+   * para a tela anterior não parecer "processando junto".
+   */
   return (
-    <div
-      className="fixed inset-0 z-[70] bg-black/40 flex items-center justify-center p-4"
-      onClick={onFechar}
-    >
-      <div
-        className={cn(
-          'bg-white w-full flex flex-col shadow-2xl overflow-hidden',
-          telaCheia ? 'max-w-none h-screen rounded-none' : 'max-w-[1240px] max-h-[90vh] rounded-lg',
-        )}
-        onClick={(e) => e.stopPropagation()}
-      >
+    <div className="fixed inset-0 z-[70] flex flex-col bg-white" role="dialog" aria-modal="true">
+      <div className="w-full h-full flex flex-col bg-white overflow-hidden">
         {/* -------- CABEÇALHO + PARÂMETROS -------- */}
         <div className="px-4 py-3 border-b shrink-0" style={{ borderColor: '#e5e7eb' }}>
           <div className="flex items-start justify-between gap-2">
