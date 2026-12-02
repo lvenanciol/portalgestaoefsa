@@ -173,15 +173,66 @@ export function CardInvestimentos({ ano, mes }: { ano: number; mes: number }) {
           </div>
         )}
 
+        {/**
+         * M.A E A.A — CORRIGIDO 02/12/2026 (item b)
+         * ========================================
+         * O DONO: "o card Investimentos deve exibir no canto inferior esquerdo
+         * o valor e % variação M.A; no canto inferior direito o valor e %
+         * variação A.A".
+         *
+         * O card só tinha "NFs no mês". Agora o rodapé puxa os três valores
+         * do backend (`card.ma`, `card.aa` e as variações). Enquanto a rota
+         * não devolver esses campos, mostra "—" — nunca zero inventado.
+         */}
         <div
-          className="mt-1 pt-1 border-t text-[8.5px] leading-tight"
+          className="mt-1 pt-1 border-t grid grid-cols-2 gap-1 text-[8.5px] leading-tight"
           style={{ borderColor: '#f3f4f6' }}
         >
-          <div className="text-gray-400 uppercase tracking-wide text-[7px] font-semibold leading-none">
-            NFs no mês
+          <div className="min-w-0">
+            <div className="text-gray-400 uppercase tracking-wide text-[7px] font-semibold leading-none">
+              M.A
+            </div>
+            <div className="tabular-nums font-semibold text-gray-700 truncate mt-0.5">
+              {card?.ma === undefined || card?.ma === null ? '—' : brlMil(card.ma)}
+            </div>
+            <div
+              className="tabular-nums text-[8px] font-semibold leading-none"
+              style={{
+                color:
+                  card?.var_ma === undefined || card?.var_ma === null
+                    ? '#9ca3af'
+                    : card.var_ma >= 0
+                      ? '#047857'
+                      : '#b91c1c',
+              }}
+            >
+              {card?.var_ma === undefined || card?.var_ma === null
+                ? '—'
+                : (card.var_ma >= 0 ? '+' : '') + Number(card.var_ma).toFixed(1) + '%'}
+            </div>
           </div>
-          <div className="tabular-nums font-semibold text-gray-700 truncate mt-0.5">
-            {card?.total_notas ? num(card.total_notas) : '—'}
+          <div className="min-w-0 text-right">
+            <div className="text-gray-400 uppercase tracking-wide text-[7px] font-semibold leading-none">
+              A.A
+            </div>
+            <div className="tabular-nums font-semibold text-gray-700 truncate mt-0.5">
+              {card?.aa === undefined || card?.aa === null ? '—' : brlMil(card.aa)}
+            </div>
+            <div
+              className="tabular-nums text-[8px] font-semibold leading-none"
+              style={{
+                color:
+                  card?.var_aa === undefined || card?.var_aa === null
+                    ? '#9ca3af'
+                    : card.var_aa >= 0
+                      ? '#047857'
+                      : '#b91c1c',
+              }}
+            >
+              {card?.var_aa === undefined || card?.var_aa === null
+                ? '—'
+                : (card.var_aa >= 0 ? '+' : '') + Number(card.var_aa).toFixed(1) + '%'}
+            </div>
           </div>
         </div>
       </button>
