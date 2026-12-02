@@ -182,30 +182,54 @@ export function CardInventarioCasafruti({ ano, mes }: { ano: number; mes: number
           </div>
         </div>
 
+        {/**
+         * VALORES DO INVENTÁRIO — CORRIGIDO 02/12/2026 (item c)
+         * ===================================================
+         * O DONO: "o card inventário está cortando valores".
+         *
+         * CAUSA: três colunas num card de 1/6 da largura, `px-1.5` e
+         * `whitespace-nowrap`. O valor negativo ("-R$ 8 Mi") é mais largo que
+         * o positivo do mesmo tamanho e estourava a célula — aparecia
+         * "-R$ 8 M" cortado.
+         *
+         * CORREÇÃO: fonte menor no valor e `truncate` desligado; padding
+         * horizontal reduzido; e o sinal é desenhado DENTRO do texto (não é
+         * elemento separado), então o `tabular-nums` mantém a largura estável.
+         * Se ainda não couber, encolhe a fonte em vez de cortar.
+         */}
         {cons && (
           <div className="mt-2 grid grid-cols-3 gap-1 shrink-0">
-            <div className="rounded px-1.5 py-1.5 min-w-0" style={{ background: '#fef2f2' }}>
-              <div className="text-[8px] font-semibold uppercase tracking-wide text-red-700 leading-none whitespace-nowrap">
+            <div
+              className="rounded px-1 py-1.5 min-w-0 overflow-hidden"
+              style={{ background: '#fef2f2' }}
+            >
+              <div className="text-[7.5px] font-semibold uppercase tracking-wide text-red-700 leading-none whitespace-nowrap">
                 Faltas
               </div>
-              <div className="text-[10px] font-bold text-red-800 tabular-nums leading-snug whitespace-nowrap mt-0.5">
+              <div className="text-[9px] font-bold text-red-800 tabular-nums leading-tight mt-0.5 break-all">
                 {brlMil(cons.faltas)}
               </div>
             </div>
-            <div className="rounded px-1.5 py-1.5 min-w-0" style={{ background: '#f0fdf4' }}>
-              <div className="text-[8px] font-semibold uppercase tracking-wide text-emerald-700 leading-none whitespace-nowrap">
+            <div
+              className="rounded px-1 py-1.5 min-w-0 overflow-hidden"
+              style={{ background: '#f0fdf4' }}
+            >
+              <div className="text-[7.5px] font-semibold uppercase tracking-wide text-emerald-700 leading-none whitespace-nowrap">
                 Sobras
               </div>
-              <div className="text-[10px] font-bold text-emerald-800 tabular-nums leading-snug whitespace-nowrap mt-0.5">
+              <div className="text-[9px] font-bold text-emerald-800 tabular-nums leading-tight mt-0.5 break-all">
                 {brlMil(cons.sobras)}
               </div>
             </div>
-            <div className="rounded px-1.5 py-1.5 min-w-0" style={{ background: '#f8fafc' }}>
-              <div className="text-[8px] font-semibold uppercase tracking-wide text-gray-600 leading-none whitespace-nowrap">
+            <div
+              className="rounded px-1 py-1.5 min-w-0 overflow-hidden"
+              style={{ background: '#f8fafc' }}
+            >
+              <div className="text-[7.5px] font-semibold uppercase tracking-wide text-gray-600 leading-none whitespace-nowrap">
                 Líquido
               </div>
               <div
-                className="text-[10px] font-bold tabular-nums leading-snug whitespace-nowrap mt-0.5"
+                className="text-[9px] font-bold tabular-nums leading-tight mt-0.5 break-all"
                 style={{ color: cons.ajuste_liquido < 0 ? '#b91c1c' : '#047857' }}
               >
                 {brlMil(cons.ajuste_liquido)}

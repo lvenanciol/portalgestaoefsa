@@ -112,6 +112,22 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
   const [ultima, setUltima] = useState<string | null>(null)
   const [adm, setAdm] = useState<string[]>([])
   const [aberto, setAberto] = useState(false)
+  /**
+   * VALOR DO ESTOQUE — itens a) e b) (02/12/2026)
+   *
+   * A rota `/casafruti/estoques` devolve hoje só a lista de lojas e a data do
+   * inventário — NÃO devolve valor de estoque. Por isso os três valores nascem
+   * `null` e o card mostra "—".
+   *
+   * Quando a rota passar a devolver (`valor_estoque`, `valor_estoque_ma`,
+   * `valor_estoque_aa`), basta o `set` abaixo ler esses campos: o componente
+   * já está pronto para exibir valor e as duas variações.
+   */
+  const [estoqueAtual, setEstoqueAtual] = useState<number | null>(null)
+  const [estoqueMA, setEstoqueMA] = useState<number | null>(null)
+  const [estoqueAA, setEstoqueAA] = useState<number | null>(null)
+  const [varVarMA, setVarVarMA] = useState<number | null>(null)
+  const [varVarAA, setVarVarAA] = useState<number | null>(null)
 
   useEffect(() => {
     let vivo = true
@@ -180,11 +196,57 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
             </div>
           </div>
         </div>
-        <div className="mt-2 text-[9.5px] text-gray-500 leading-tight">
-          Giro · cobertura · ruptura · excesso
+        {/**
+         * VALOR DO ESTOQUE + M.A + A.A — itens a) e b) (02/12/2026)
+         * ========================================================
+         * O DONO: "o card Estoque deve exibir o valor de estoque do mês
+         * filtrado; no canto inferior esquerdo o valor e % variação M.A; no
+         * canto inferior direito o valor e % variação A.A".
+         *
+         * Enquanto a consulta do valor de estoque não responde, mostro "—"
+         * com o rótulo — nunca zero, que seria lido como "estoque zerado".
+         */}
+        <div className="mt-2 rounded-lg px-2 py-1.5" style={{ background: '#f8fafc' }}>
+          <div className="text-[8px] font-semibold uppercase tracking-wide text-gray-500 leading-none">
+            Valor do estoque
+          </div>
+          <div className="text-[15px] font-bold text-gray-900 tabular-nums leading-tight mt-0.5">
+            {estoqueAtual === null ? '—' : brlMil(estoqueAtual)}
+          </div>
         </div>
-        <div className="mt-auto pt-1 text-[8.5px] text-gray-400 leading-tight">
-          Clique para informar o período e ver o detalhe
+        <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+          <div className="rounded px-1.5 py-1" style={{ background: '#f9fafb' }}>
+            <div className="text-[7.5px] font-semibold uppercase tracking-wide text-gray-500 leading-none">
+              M.A
+            </div>
+            <div className="text-[9.5px] font-bold text-gray-800 tabular-nums leading-tight mt-0.5">
+              {estoqueMA === null ? '—' : brlMil(estoqueMA)}
+            </div>
+            <div
+              className="text-[9px] font-semibold tabular-nums leading-tight"
+              style={{
+                color: varVarMA === null ? '#9ca3af' : varVarMA >= 0 ? '#047857' : '#b91c1c',
+              }}
+            >
+              {varVarMA === null ? '—' : (varVarMA >= 0 ? '+' : '') + varVarMA.toFixed(1) + '%'}
+            </div>
+          </div>
+          <div className="rounded px-1.5 py-1" style={{ background: '#f9fafb' }}>
+            <div className="text-[7.5px] font-semibold uppercase tracking-wide text-gray-500 leading-none">
+              A.A
+            </div>
+            <div className="text-[9.5px] font-bold text-gray-800 tabular-nums leading-tight mt-0.5">
+              {estoqueAA === null ? '—' : brlMil(estoqueAA)}
+            </div>
+            <div
+              className="text-[9px] font-semibold tabular-nums leading-tight"
+              style={{
+                color: varVarAA === null ? '#9ca3af' : varVarAA >= 0 ? '#047857' : '#b91c1c',
+              }}
+            >
+              {varVarAA === null ? '—' : (varVarAA >= 0 ? '+' : '') + varVarAA.toFixed(1) + '%'}
+            </div>
+          </div>
         </div>
       </button>
 

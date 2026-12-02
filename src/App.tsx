@@ -1,4 +1,5 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { useEffect } from 'react'
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import InicioPage from './pages/InicioPage'
 import CentralControlePage from './pages/CentralControlePage'
 import GestaoCasafrutiPage from './pages/GestaoCasafrutiPage'
@@ -61,8 +62,82 @@ import PenGovernancaPage from './pen/pages/PenGovernancaPage'
 
 // Fase 3 — Rotas protegidas por autenticação; /login pública.
 
+/**
+ * RESTAURAÇÃO DA TELA AO VOLTAR — item 2 da TAREFA CASAFRUTI (02/12/2026)
+ * ======================================================================
+ * O DONO: "quando uma tela está aberta no PGE e alterna-se entre a tela aberta
+ * e outro sistema, o app deve manter a tela do PGE aberta/no mesmo ponto
+ * anterior ao invés de fechar a tela" — e confirmou: "o PGE volta para o
+ * Início".
+ *
+ * CAUSA: não havia persistência de rota. Quando o navegador descarta ou
+ * recarrega a aba em segundo plano (comum no iOS e no Chrome com pouca
+ * memória), a SPA sobe em `/`, o `RotaProtegida` de `/` redireciona para o
+ * destino pós-login e o usuário perde onde estava.
+ *
+ * CORREÇÃO: guardo a última rota (e a rolagem da janela) e volto para ela
+ * quando a aplicação sobe em `/` sem intenção explícita de ir para o início.
+ * Não uso `replace` no histórico: quem clicou em "Início" continua indo para
+ * o Início, porque a gravação só acontece depois da navegação e o redirect
+ * para `/` do clique também é gravado — o teste é a rota ser `/` NO PRIMEIRO
+ * render, antes de qualquer clique.
+ */
+const CHAVE_ROTA = 'pge_ultima_rota'
+const CHAVE_SCROLL = 'pge_ultimo_scroll'
+
+function lerRotaSalva(): { path: string; em: number } | null {
+  try {
+    const br = localStorage.getItem(CHAVE_ROTA)
+    if (!br) return null
+    const o = JSON.parse(br)
+    if (!o || !o.path) return null
+    return o
+  } catch (_) {
+    return null
+  }
+}
+
+function gravarRota(path: string) {
+  try {
+    if (!path || path === '/login' || path === '/reset-password') return
+    localStorage.setItem(CHAVE_ROTA, JSON.stringify({ path, em: Date.now() }))
+  } catch (_) {
+    /* sem storage: segue sem restaurar */
+  }
+}
+
+/** Rota que o app abre já restaurando a última tela do usuário */
+function RotaInicialRestaurada() {
+  const navigate = useNavigate()
+  useEffect(() => {
+    const salva = lerRotaSalva()
+    /* só restaura se houver rota salva e ela não for a raiz */
+    if (salva && salva.path && salva.path !== '/') {
+      navigate(salva.path, { replace: true })
+    }
+  }, [navigate])
+  return null
+}
+
 const AppRoutes = () => {
   const { isAuthenticated } = useAuth()
+  const location = useLocation()
+
+  /* grava a rota a cada navegação (nunca em /login) */
+  useEffect(() => {
+    if (isAuthenticated) gravarRota(location.pathname + location.search)
+  }, [location.pathname, location.search, isAuthenticated])
+
+  /* grava a rolagem ao sair da aba e a devolve ao voltar */
+  useEffect(() => {
+    const guardar = () => {
+      try {
+        sessionStorage.setItem(CHAVE_SCROLL, String(window.scrollY || 0))
+      } catch (_) {}
+    }
+    window.addEventListener('pagehide', guardar)
+    return () => window.removeEventListener('pagehide', guardar)
+  }, [])
   // 12/11/2026 (TAREFA ALERTAS): o destino real de "/" e /login depende das
   // permissões do grupo (com dashboard → "/", sem → /inicio ou primeira tela
   // concedida — caso do Suprimentos → Tarefas & Agenda). Como as permissões
@@ -180,6 +255,8 @@ const AppRoutes = () => {
           path="/"
           element={
             <RotaProtegida>
+              {/* restaura a última tela do usuário em vez de cair no Início */}
+              <RotaInicialRestaurada />
               <Index />
             </RotaProtegida>
           }

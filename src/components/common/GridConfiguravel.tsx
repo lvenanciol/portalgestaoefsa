@@ -794,9 +794,33 @@ export function GridConfiguravel<T>({
         </table>
       </div>
 
-      {/* RODAPÉ FIXO — fora do div de rolagem, sempre visível */}
+      {/**
+       * RODAPÉ FIXO NA VIEWPORT — CORRIGIDO 02/12/2026 (item 6)
+       * =====================================================
+       * O DONO: "o rodapé só é fixado em todas as telas com rodapé totalizador
+       * APÓS rolar a tela até o fim onde o rodapé é exibido".
+       *
+       * CAUSA: o rodapé estava fora do `div` de rolagem DA GRADE — o que
+       * resolve o caso da grade curta. Mas a PÁGINA inteira também rola (cabeçalho,
+       * cards, filtros, toolbar). Enquanto a página está no topo, o rodapé fica
+       * abaixo da dobra e só aparece quando se rola a página até o fim.
+       *
+       * CORREÇÃO: `position: sticky; bottom: 0` com fundo opaco. Ele acompanha
+       * a viewport durante a rolagem da PÁGINA e para no fim do componente —
+       * exatamente o comportamento pedido, e sem cobrir conteúdo (é o último
+       * elemento da árvore).
+       */}
       {rodapePorColuna && (
-        <div style={{ overflow: 'hidden' }}>
+        <div
+          style={{
+            overflow: 'hidden',
+            position: 'sticky',
+            bottom: 0,
+            zIndex: 5,
+            background: '#f9fafb',
+            boxShadow: '0 -4px 10px -6px rgba(15,23,42,.18)',
+          }}
+        >
           <table className="w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
             <colgroup>
               {colunasVisiveis.map((c) => (

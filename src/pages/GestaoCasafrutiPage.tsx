@@ -6,6 +6,7 @@ import { CardPerdas, CardConsumo } from '@/components/casafruti/CardsPerdasConsu
 import { CardDespesas } from '@/components/casafruti/CardDespesas'
 import { CardFluxoCaixa } from '@/components/casafruti/CardFluxoCaixa'
 import { CardInvestimentos } from '@/components/casafruti/CardInvestimentos'
+import { LogoCasaFrutti } from '@/components/casafruti/LogoCasaFrutti'
 
 /**
  * GESTÃO CASAFRUTI
@@ -41,11 +42,18 @@ export default function GestaoCasafrutiPage() {
 
   return (
     <div className="p-4 md:p-6 space-y-4">
-      <div>
-        <h1 className="text-xl font-bold text-gray-900">Gestão Casafruti</h1>
-        <p className="text-[12px] text-gray-500 mt-0.5">
-          Sankhya Casafruti · cada empresa é uma loja · TGFCAB, TGFITE, TGFCTE e TGFCUS
-        </p>
+      {/**
+       * LOGOMARCA À ESQUERDA DO TÍTULO — item d (02/12/2026)
+       * A marca vem da coleção `logomarcas` (a mesma da tela Logomarcas).
+       */}
+      <div className="flex items-center gap-3">
+        <LogoCasaFrutti tamanho={40} />
+        <div>
+          <h1 className="text-xl font-bold text-gray-900">Gestão Casafruti</h1>
+          <p className="text-[12px] text-gray-500 mt-0.5">
+            Sankhya Casafruti · cada empresa é uma loja · TGFCAB, TGFITE, TGFCTE e TGFCUS
+          </p>
+        </div>
       </div>
 
       <DesempenhoCasafruti
