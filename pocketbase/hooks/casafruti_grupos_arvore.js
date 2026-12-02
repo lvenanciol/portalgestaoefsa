@@ -2352,7 +2352,33 @@ routerAdd(
         caseC +
         ' J, ROUND(SUM(ITE.QTDNEG),4) QTD ' +
         'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
-        "WHERE CAB.TIPMOV='V' AND CAB.CODTIPOPER IN (1101,1154,1156) " +
+        "WHERE CAB.TIPMOV='V' AND ( " +
+        /**
+         * TOPs COM FALLBACK DO CD — 02/12/2026
+         * ====================================
+         * O card (`casafruti_desempenho.js`) usa esta MESMA regra:
+         *
+         *   CODTIPOPER IN (1101,1154,1156)
+         *   OR ( CODTIPOPER IN (1150,1557,1109)
+         *        AND NOT EXISTS (venda 1101/1154/1156 na empresa no período) )
+         *
+         * O nível 1 usava só os três primeiros. Nas empresas que não têm
+         * venda de loja no mês — o CD, que transfere em vez de vender — isso
+         * zerava a base e o custo ficava abaixo do card. Era o resíduo de
+         * 0,87 p.p. que sobrou depois de corrigir o corte de 5.000 linhas.
+         *
+         * Agora as duas rotas contam a mesma história: é o critério de
+         * aceite do dono ("o % do card tem de ser igual ao do rodapé").
+         */
+        'CAB.CODTIPOPER IN (1101,1154,1156) ' +
+        'OR ( CAB.CODTIPOPER IN (1150,1557,1109) ' +
+        '     AND NOT EXISTS (SELECT 1 FROM TGFCAB X WHERE X.CODEMP = CAB.CODEMP ' +
+        "                      AND X.TIPMOV = 'V' AND X.CODTIPOPER IN (1101,1154,1156) " +
+        '                      AND X.DTNEG >= ' +
+        iniAAc +
+        '                      AND X.DTNEG < ' +
+        fimC +
+        ' ) ) ) ' +
         'AND CAB.CODEMP=' +
         empCmv +
         ' ' +
