@@ -507,18 +507,21 @@ function DetalheInventario({
     </tr>
   )
 
+  /**
+   * TELA CHEIA OPACA — item 3a/3b/3c (02/12/2026)
+   * =============================================
+   * O dono: "a tela anterior não deve ficar aberta... toda nova tela aberta
+   * deve ser em tela cheia... toda nova tela deve ter link para voltar".
+   *
+   * ANTES: `bg-black/40` deixava a tela de trás visível por baixo, e o card
+   * parecia estar processando junto com o drilldown.
+   *
+   * AGORA: fundo branco OPACO, cobrindo a viewport inteira. Nada de trás
+   * aparece. O link de voltar está na barra de trilha, abaixo do cabeçalho.
+   */
   return (
-    <div
-      className="fixed inset-0 z-[70] bg-black/40 flex items-center justify-center p-4"
-      onClick={onFechar}
-    >
-      <div
-        className={cn(
-          'bg-white w-full flex flex-col shadow-2xl overflow-hidden',
-          telaCheia ? 'max-w-none h-screen rounded-none' : 'max-w-[1100px] max-h-[88vh] rounded-lg',
-        )}
-        onClick={(e) => e.stopPropagation()}
-      >
+    <div className="fixed inset-0 z-[70] flex flex-col bg-white" role="dialog" aria-modal="true">
+      <div className="w-full h-full flex flex-col bg-white overflow-hidden">
         <div className="px-4 py-3 border-b shrink-0" style={{ borderColor: '#e5e7eb' }}>
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
