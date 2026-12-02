@@ -104,9 +104,10 @@ function gravarRota(path: string) {
   } catch (_) {
     /* sem storage: segue sem restaurar */
   }
-})
+}
 
-/** Rota que o app abre já restaurando a última tela do usuário */function RotaInicialRestaurada() {
+/** Rota que o app abre já restaurando a última tela do usuário */
+function RotaInicialRestaurada() {
   const navigate = useNavigate()
   useEffect(() => {
     const salva = lerRotaSalva()
