@@ -2042,6 +2042,8 @@ export function DetalheGruposNovo({
                 id={'novo-grupo-' + tipo + '-n' + nivel}
                 colunas={colunasGrupo}
                 linhas={lista as LinhaGrupo[]}
+                menuColunas={colunasAberto}
+                onFecharColunas={() => setColunasAberto(false)}
                 chaveLinha={(g) => String(g.codgrupo)}
                 vazio="Nenhum grupo com movimento no período."
                 onRowClick={(g) => {

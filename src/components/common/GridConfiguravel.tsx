@@ -205,6 +205,8 @@ export function GridConfiguravel<T>({
   onDoubleClickLinha,
   onRowClick,
   generico,
+  menuColunas,
+  onFecharColunas,
 }: {
   /**
    * Só para FIXAR o tipo genérico sem usar `<Componente<Tipo>` na tag.
@@ -219,6 +221,25 @@ export function GridConfiguravel<T>({
   colunas: ColunaGrid<T>[]
   linhas: T[]
   chaveLinha: (row: T, i: number) => string
+  /**
+   * PAINEL DE COLUNAS CONTROLADO DE FORA — 02/12/2026
+   * ================================================
+   * O dono: "o botão colunas para personalizar colunas da grade parou de
+   * funcionar".
+   *
+   * CAUSA: na rodada anterior eu movi o botão "Colunas" para a toolbar da
+   * tela (item 1a) e REMOVI o botão de dentro da grade. Mas o painel do
+   * painel continuava preso ao estado INTERNO `menuAberto`, que só o botão
+   * removido alterava. O botão novo da toolbar mudava `colunasAberto` no
+   * componente pai — variável que não abria nada.
+   *
+   * Resultado: o painel existia, renderizava, e nunca aparecia.
+   *
+   * CORREÇÃO: a grade aceita controle externo. O pai manda `menuColunas` e
+   * `onFecharColunas`; sem eles, o comportamento antigo continua valendo.
+   */
+  menuColunas?: boolean
+  onFecharColunas?: () => void
   /** conteúdo do <tfoot> — normalmente a linha de total (formato antigo) */
   rodape?: ReactNode
   /**
@@ -266,7 +287,28 @@ export function GridConfiguravel<T>({
     for (const c of colunas) base[c.key] = c.largura
     return Object.assign(base, carregar(id).larguras || {})
   })
-  const [ocultas, setOcultas] = useState<string[]>(() => carregar(id).ocultas || [])
+  /**
+   * COLUNA FIXA NUNCA PODE FICAR OCULTA — 02/12/2026 (itens 3 e 4)
+   * =============================================================
+   * O DONO: no drill down → drill up, a coluna "grupo" (nível 1) e
+   * "subgrupo" (nível 2) desaparecem.
+   *
+   * CAUSA: `key: 'grupo'` é a MESMA chave nos dois níveis, e é `fixa: true`.
+   * A configuração salva guarda chaves, não o nível. Se em algum momento a
+   * chave `grupo` entrou em `ocultas` (renomear/ocultar em outro nível, ou o
+   * padrão do admin gravado com ela oculta), ela era aplicada mesmo sendo
+   * FIXA — e a coluna sumia tanto no nivel 1 quanto no 2, inclusive ao voltar.
+   *
+   * CORREÇÃO: `ocultas` é filtrada contra as colunas `fixa` na CARGA e também
+   * na hora de salvar. Coluna obrigatória não entra na lista, e se já estiver
+   * gravada é descartada. Isso vale para qualquer tela, não só esta.
+   */
+  const limparFixas = (lista: string[]) => {
+    const fixas = colunas.filter((c) => c.fixa).map((c) => c.key)
+    return (lista || []).filter((k) => fixas.indexOf(k) < 0)
+  }
+
+  const [ocultas, setOcultas] = useState<string[]>(() => limparFixas(carregar(id).ocultas || []))
   const [rotulos, setRotulos] = useState<
     Record<string, string | { texto: string; origem: string }>
   >(() => (carregar(id).rotulos as any) || {})
@@ -334,7 +376,7 @@ export function GridConfiguravel<T>({
           for (const c of colunas) base[c.key] = c.largura
           setLarguras(Object.assign(base, padrao.larguras))
         }
-        if (padrao.ocultas) setOcultas(padrao.ocultas)
+        if (padrao.ocultas) setOcultas(limparFixas(padrao.ocultas))
         if (padrao.rotulos) setRotulos(padrao.rotulos)
       } catch (_) {
         /* sem servidor: fica o default do código */
@@ -547,9 +589,15 @@ export function GridConfiguravel<T>({
         className="overflow-hidden bg-white rounded-xl border"
         style={{ borderColor: '#e5e7eb' }}
       >
-        {menuAberto && (
+        {(menuAberto || menuColunas) && (
           <>
-            <div className="fixed inset-0 z-[60]" onClick={() => setMenuAberto(false)} />
+            <div
+              className="fixed inset-0 z-[60]"
+              onClick={() => {
+                setMenuAberto(false)
+                onFecharColunas && onFecharColunas()
+              }}
+            />
             <div
               className="fixed right-6 top-[210px] z-[61] w-[300px] bg-white rounded-lg border shadow-xl p-2 max-h-[340px] overflow-auto"
               style={{ borderColor: '#e5e7eb' }}
