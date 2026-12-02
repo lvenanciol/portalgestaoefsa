@@ -497,61 +497,30 @@ export function GridConfiguravel<T>({
         : 'text-left'
 
   return (
-    <div className="bg-white rounded-xl border overflow-hidden" style={{ borderColor: '#e5e7eb' }}>
-      {/* ---- barra: busca + seletor de colunas ---- */}
+    <div className="relative">
+      {/**
+       * BUSCA INTERNA E BOTÃO DE COLUNAS — REMOVIDOS DA GRADE (02/12/2026)
+       * =================================================================
+       * O DONO (item 1): "na grade de grupos, subgrupos e produtos existem 2
+       * barras de pesquisa, remover a barra de pesquisa dentro da grade".
+       *
+       * A tela que chama a grade JÁ tem uma busca (a do modal/N3). Manter uma
+       * segunda aqui duplicava o controle e as duas filtravam coisas
+       * diferentes — confusão direta para quem usa.
+       *
+       * O botão "Colunas" também saiu daqui: item 1a pediu para movê-lo para
+       * a DIREITA do botão "Gráfico", na toolbar da tela. Por isso o
+       * componente passou a expor `abrirColunas` via `onPronto`.
+       */}
       <div
-        className="px-3 py-1.5 border-b flex items-center gap-2 relative"
+        className="overflow-hidden bg-white rounded-xl border"
         style={{ borderColor: '#e5e7eb' }}
       >
-        {/*
-          BUSCA GLOBAL — 01/12/2026
-          Filtra a cada tecla (sem botão "buscar"): o dono pediu "ao digitar
-          deve buscar imediatamente". O contador ao lado mostra quantas linhas
-          casaram, para ele saber que o filtro agiu.
-        */}
-        <div className="relative flex-1 max-w-[280px]">
-          <Search className="h-3.5 w-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
-          <input
-            type="text"
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-            placeholder="Pesquisar em todos os campos…"
-            className="w-full h-7 pl-7 pr-6 rounded border text-[11px] text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-            style={{ borderColor: '#d1d5db' }}
-          />
-          {busca && (
-            <button
-              type="button"
-              onClick={() => setBusca('')}
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700"
-              title="Limpar busca"
-            >
-              <X className="h-3 w-3" />
-            </button>
-          )}
-        </div>
-        {busca && (
-          <span className="text-[10px] text-gray-500 whitespace-nowrap">
-            {linhasFiltradas.length} de {linhas.length}
-          </span>
-        )}
-        <div className="flex-1" />
-        <button
-          type="button"
-          onClick={() => setMenuAberto((v) => !v)}
-          className="h-6 px-2 rounded border text-[10.5px] text-gray-600 hover:bg-gray-50 inline-flex items-center gap-1"
-          style={{ borderColor: '#d1d5db' }}
-        >
-          <Columns3 className="h-3 w-3" />
-          Colunas
-          <ChevronDown className="h-3 w-3" />
-        </button>
-
         {menuAberto && (
           <>
             <div className="fixed inset-0 z-[60]" onClick={() => setMenuAberto(false)} />
             <div
-              className="absolute right-2 top-8 z-[61] w-[300px] bg-white rounded-lg border shadow-xl p-2 max-h-[340px] overflow-auto"
+              className="fixed right-6 top-[210px] z-[61] w-[300px] bg-white rounded-lg border shadow-xl p-2 max-h-[340px] overflow-auto"
               style={{ borderColor: '#e5e7eb' }}
             >
               <div
