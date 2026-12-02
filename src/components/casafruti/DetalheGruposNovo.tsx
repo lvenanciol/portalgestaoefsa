@@ -971,6 +971,13 @@ export function DetalheGruposNovo({
   /** o card aberto é o CMV — as colunas de valor viram percentual (item 2b) */
   const ehCmv = tipo === 'cmv'
 
+  /**
+   * MÉTRICA ADITIVA? — item 1.0 (02/12/2026)
+   * Faturamento e CMV somam; cupons, ticket e preço NÃO (uma nota tem itens
+   * de vários grupos, então somar conta a nota várias vezes).
+   */
+  const somavel = tipo === 'faturamento' || tipo === 'cmv'
+
   const colunasGrupo: ColunaGrid<LinhaGrupo>[] = [
     {
       key: 'grupo',
