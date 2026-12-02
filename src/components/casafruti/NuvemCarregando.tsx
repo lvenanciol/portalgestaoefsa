@@ -115,19 +115,48 @@ export function NuvemCarregando({
     if (tentou.current === fonte.url) return
     tentou.current = fonte.url
 
-    /* 1. cache do navegador — o mesmo que o card grava */
+    /**
+     * 1. CACHE DO NAVEGADOR — QUALQUER CHAVE, NÃO SÓ A DESTA URL
+     * =========================================================
+     * MEDIDO: a nuvem aparecia vazia em Despesas. A causa era o filtro
+     * `k.indexOf(fonte.url)`: as telas gravam em `casafruti_novo:` e
+     * `casafruti_cache_v1:`, com a URL em formatos diferentes. O cache
+     * existia, mas não casava com a procura.
+     *
+     * Agora procuro por QUALQUER payload com lista de registros que tenha o
+     * campo procurado (`natureza`, `grupo`, `produto`…). É leitura pura do
+     * que já está no navegador — sem consulta nova e sem palavra inventada.
+     * Se o campo não existir em nenhuma, a nuvem fica vazia (honesto).
+     */
     try {
+      const candidatos: any[] = []
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i) || ''
-        if (!k.startsWith('casafruti_cache_v1:')) continue
-        if (k.indexOf(fonte.url) < 0) continue
+        if (!k.startsWith('casafruti_novo:') && !k.startsWith('casafruti_cache_v1:')) continue
         const br = localStorage.getItem(k)
         if (!br) continue
-        const obj = JSON.parse(br)
-        const dados = obj?.dados || {}
-        const lista = dados.grupos || dados.produtos || dados.itens || dados.linhas || []
-        if (Array.isArray(lista) && lista.length) {
-          setPalavras(contarPalavras(lista, fonte.campo))
+        try {
+          const obj = JSON.parse(br)
+          const dados = obj?.dados || obj
+          const listas = [
+            dados?.grupos,
+            dados?.produtos,
+            dados?.itens,
+            dados?.linhas,
+            dados?.empresas,
+            dados?.docs,
+          ]
+          for (const l of listas) {
+            if (Array.isArray(l) && l.length) candidatos.push(...l)
+          }
+        } catch (_) {
+          /* chave corrompida: ignora */
+        }
+      }
+      if (candidatos.length) {
+        const achou = contarPalavras(candidatos, fonte.campo)
+        if (achou.length) {
+          setPalavras(achou)
           return
         }
       }
@@ -176,7 +205,7 @@ export function NuvemCarregando({
     >
       {escala.length === 0 ? (
         <div className="text-[11.5px] text-gray-400 text-center px-6">
-          {fonte.rotulo} em carregamento…
+          {fonte.rotulo}…
           <div className="text-[10.5px] text-gray-400 mt-1">
             a nuvem aparece quando o conteúdo começar a chegar
           </div>
