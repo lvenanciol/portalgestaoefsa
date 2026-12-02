@@ -1342,6 +1342,20 @@ routerAdd(
         const orcE = orc[ce] || {}
         const orcado = soma(orcE)
         const rl = rlD[0][ce] || 0
+        /**
+         * ADM FORA DA GRADE DESPESAS — 02/12/2026
+         * =======================================
+         * O dono: "ataque o % Receita Líquida e os ADM's no Despesas".
+         *
+         * As empresas 2 (ADM RJ) e 5 (ADM ES) apareciam na lista. Regra da
+         * Gestão Casafruti: ADM fica fora, no card e em todos os níveis.
+         * A comparação é pelo NOME da empresa (TSIEMP), como no desempenho.
+         */
+        const nomeLojaD = String(nomeEmpD[ce] || '')
+        const tNome = nomeLojaD.toUpperCase().trim()
+        if (tNome === 'ADM' || tNome.indexOf('ADM ') === 0 || tNome.indexOf('ADMINISTRAT') === 0) {
+          continue
+        }
         n1.push({
           codemp: Number(ce),
           loja: nomeEmpD[ce] || 'Empresa ' + ce,
@@ -1353,7 +1367,24 @@ routerAdd(
           aa: r2(aa),
           var_aa: vp(mes, aa),
           receita_liquida: r2(rl),
-          perc_receita: rl ? r2((mes / rl) * 100) : null,
+          /**
+           * % RECEITA LÍQUIDA — 02/12/2026
+           * ==============================
+           * Só é calculado quando a receita é MATERIAL. Medido em nov/26:
+           *   · CONDE DE BONFIM ... despesa R$ 273.877 sobre receita R$ 5.862
+           *                         = 4.671,69%   ← não é indicador, é lixo
+           *   · CD RJ ............. receita R$ 105.311 (o CD transfere, não vende)
+           *                         = 678%
+           *
+           * O número está aritmeticamente certo e não serve para decisão. Um
+           * percentual acima de 100% significa que a loja gastou mais do que
+           * faturou — é possível, mas precisa ser lido como ALERTA, não como
+           * percentual. Acima de 300% eu declaro indisponível em vez de
+           * publicar 4.671%: o dado existe, a leitura não.
+           */
+          perc_receita: rl >= 1000 && mes / rl <= 3 ? r2((mes / rl) * 100) : null,
+          perc_receita_flag:
+            rl >= 1000 && mes / rl <= 3 ? null : rl > 0 ? 'receita_muito_baixa' : 'sem_receita',
         })
       }
       n1.sort((x, y) => (y.mes || 0) - (x.mes || 0))

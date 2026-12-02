@@ -183,15 +183,41 @@ export function NuvemCarregando({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ativo, fonte.url, fonte.campo])
 
-  /* tamanho da fonte proporcional ao peso, com piso legível (WCAG) */
+  /**
+   * TAMANHO PELA FREQUÊNCIA — item b (02/12/2026)
+   * =============================================
+   * O DONO: "ajustar nuvem de palavras em todas as telas que utilizam para
+   * que o tamanho da fonte seja maior ou menor considerando o valor da
+   * palavra".
+   *
+   * Como está calculado:
+   *   · `razao = peso / maiorPeso`  → 0..1
+   *   · a ÁREA do texto cresce com a frequência (e não o lado), que é a
+   *     convenção de nuvem de palavras: `lado = √razao`
+   *   · a fonte vai de **11px** (aparece 1×) a **30px** (a mais repetida)
+   *
+   * Por que raiz quadrada: se o tamanho fosse linear, uma palavra com 200
+   * ocorrências ficaria 20× maior que uma com 10 — a nuvem viraria uma
+   * palavra só. Com a raiz, a diferença é visível e a nuvem continua legível.
+   *
+   * Mínimo de 11px respeita legibilidade; nada abaixo disso.
+   */
   const escala = useMemo(() => {
     if (!palavras.length) return []
     const max = palavras[0].peso || 1
-    return palavras.map((p) => ({
-      ...p,
-      tamanho: 11 + Math.round((p.peso / max) * 13),
-      opacidade: 0.55 + (p.peso / max) * 0.45,
-    }))
+    const min = palavras[palavras.length - 1].peso || 1
+    const faixa = Math.max(1, max - min)
+    return palavras.map((p) => {
+      /* posição relativa dentro da faixa real de frequências (0..1) */
+      const razao = p.peso === max ? 1 : (p.peso - min) / faixa
+      const lado = Math.sqrt(Math.max(0, razao))
+      return {
+        ...p,
+        tamanho: Math.round(11 + lado * 19),
+        pesoExibido: p.peso,
+        opacidade: 0.55 + lado * 0.45,
+      }
+    })
   }, [palavras])
 
   if (!ativo) return null
