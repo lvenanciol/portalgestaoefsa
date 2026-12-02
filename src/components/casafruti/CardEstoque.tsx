@@ -645,13 +645,20 @@ function DetalheEstoque({
               {carregando && (
                 <div className="py-4">
                   {/* item 2.0 — nuvem de palavras durante a carga */}
+                  {/**
+                   * `DetalheEstoque` não recebe ano/mes — a nuvem usa a lista
+                   * de lojas JÁ carregada pelo card, que está em `lojas`. É a
+                   * mesma fonte que a tabela vai mostrar, então a nuvem conta
+                   * a verdade sem consulta nova.
+                   */}
                   <NuvemCarregando
                     ativo={carregando}
                     fonte={{
-                      url: `/backend/v1/casafruti/estoques?ano=${ano}&mes=${mes}`,
+                      url: `/backend/v1/casafruti/estoques?empresa=${sel?.codemp || ''}&ano=0&mes=0`,
                       campo: 'empresa',
                       rotulo: 'Estoques · lojas em carregamento',
                     }}
+                    palavrasProntas={lojas.map((l: any) => String(l.empresa || ''))}
                   />
                   <div className="flex flex-col items-center gap-2 py-6 text-[12px] text-gray-500">
                     <Loader2 className="h-5 w-5 animate-spin" />

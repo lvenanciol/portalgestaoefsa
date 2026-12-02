@@ -80,16 +80,38 @@ export function NuvemCarregando({
   fonte,
   ativo,
   alturaMin = 260,
+  palavrasProntas,
 }: {
   fonte: Fonte
   ativo: boolean
   alturaMin?: number
+  /** palavras já em mão (quando a tela tem a lista carregada) — evita consulta */
+  palavrasProntas?: string[]
 }) {
   const [palavras, setPalavras] = useState<{ texto: string; peso: number }[]>([])
   const tentou = useRef<string>('')
 
   useEffect(() => {
     if (!ativo) return
+
+    /* 0. palavras já em mão — a tela passou a lista pronta */
+    if (palavrasProntas && palavrasProntas.length) {
+      const mapa = new Map<string, number>()
+      for (const p of palavrasProntas) {
+        const t = String(p || '').trim()
+        if (t.length >= 3) mapa.set(t, (mapa.get(t) || 0) + 1)
+      }
+      if (mapa.size) {
+        setPalavras(
+          Array.from(mapa.entries())
+            .map(([texto, peso]) => ({ texto, peso }))
+            .sort((a, b) => b.peso - a.peso)
+            .slice(0, 28),
+        )
+        return
+      }
+    }
+
     if (tentou.current === fonte.url) return
     tentou.current = fonte.url
 
