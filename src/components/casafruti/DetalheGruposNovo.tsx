@@ -1779,15 +1779,67 @@ export function DetalheGruposNovo({
             <div className="text-[12px] text-gray-500 mt-0.5">{subtitulo}</div>
           </div>
           <div className="ml-auto flex items-center h-11">
-            <div className="px-5 border-l" style={{ borderColor: '#CFE6DA' }}>
-              <div
-                className="text-[10px] font-semibold uppercase tracking-wide"
-                style={{ color: '#5A7A68' }}
-              >
-                {tituloCard}
+            {/**
+             * BANNER CORRETO POR TIPO — item 4.0 e 6c (02/12/2026)
+             * ====================================================
+             * O DONO: "o card CMV exibe 37,94% e o nível 1 exibe no rodapé
+             * CMV Mês = 47,5%". E no print, o bloco dizia
+             * "CMV POR GRUPO DE PRODUTOS — R$ 192.954,72", que é FATURAMENTO,
+             * não CMV.
+             *
+             * CAUSA: o banner mostrava `brl(totais.mes)` para qualquer tipo.
+             * No card CMV isso é o número errado — a métrica é percentual.
+             *
+             * CORREÇÃO: no CMV o bloco principal mostra o % CMV do mês, e ao
+             * lado entram, NA ORDEM pedida, % CMV Mês · % CMV A.A · % CMV M.A.
+             */}
+            {ehCmv ? (
+              <>
+                <div className="px-5 border-l" style={{ borderColor: '#CFE6DA' }}>
+                  <div
+                    className="text-[10px] font-semibold uppercase tracking-wide"
+                    style={{ color: '#5A7A68' }}
+                  >
+                    % CMV Mês
+                  </div>
+                  <div className="text-[15px] font-bold tabular-nums mt-0.5">
+                    {pct(totais.cmvPct)}
+                  </div>
+                </div>
+                <div className="px-5 border-l" style={{ borderColor: '#CFE6DA' }}>
+                  <div
+                    className="text-[10px] font-semibold uppercase tracking-wide"
+                    style={{ color: '#5A7A68' }}
+                  >
+                    % CMV A.A
+                  </div>
+                  <div className="text-[15px] font-bold tabular-nums mt-0.5">
+                    {pct(totais.cmvAAPct)}
+                  </div>
+                </div>
+                <div className="px-5 border-l" style={{ borderColor: '#CFE6DA' }}>
+                  <div
+                    className="text-[10px] font-semibold uppercase tracking-wide"
+                    style={{ color: '#5A7A68' }}
+                  >
+                    % CMV M.A
+                  </div>
+                  <div className="text-[15px] font-bold tabular-nums mt-0.5">
+                    {pct(totais.cmvMAPct)}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="px-5 border-l" style={{ borderColor: '#CFE6DA' }}>
+                <div
+                  className="text-[10px] font-semibold uppercase tracking-wide"
+                  style={{ color: '#5A7A68' }}
+                >
+                  {tituloCard}
+                </div>
+                <div className="text-[15px] font-bold tabular-nums mt-0.5">{brl(totais.mes)}</div>
               </div>
-              <div className="text-[15px] font-bold tabular-nums mt-0.5">{brl(totais.mes)}</div>
-            </div>
+            )}
             <div className="px-5 border-l" style={{ borderColor: '#CFE6DA' }}>
               <div
                 className="text-[10px] font-semibold uppercase tracking-wide"
