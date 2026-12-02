@@ -2142,6 +2142,28 @@ export function DetalheGruposNovo({
                  * no nível 2, continua renomeado em qualquer grupo que abrir.
                  */
                 id={'novo-grupo-' + tipo + '-n' + nivel}
+                /**
+                 * `key` FORÇA REMONTAGEM AO MUDAR DE NÍVEL — 02/12/2026
+                 * ====================================================
+                 * O DONO: "ao clicar num subgrupo, abrir nível 3 produtos e
+                 * voltar ao nível 2, a coluna subgrupo some; ao voltar ao
+                 * nível 1 a coluna grupo também some."
+                 *
+                 * CAUSA: os dois `GridConfiguravel` (grupos e produtos) ficam
+                 * na MESMA posição da árvore React. Ao trocar de nível, o
+                 * React REAPROVEITA a instância e muda só a prop `id`. Mas os
+                 * `useState` que guardam `ocultas`/`ordem`/`rotulos` só rodam
+                 * na MONTAGEM — então o estado do nível 3 (chaves `codprod`,
+                 * `produto`…) continuava vivo ao voltar para o nível 2, e o
+                 * efeito de salvar gravava esse estado sob a chave do nível 2.
+                 * Resultado: a coluna `grupo`, que não existe nas chaves do
+                 * nível 3, entrava em `ocultas` e sumia.
+                 *
+                 * CORREÇÃO: `key` amarrada ao nível. Mudar de nível remonta o
+                 * componente, os `useState` rodam de novo e cada nível carrega
+                 * a SUA configuração — nunca herda a do vizinho.
+                 */
+                key={'grupo-n' + nivel + '-' + tipo}
                 colunas={colunasGrupo}
                 linhas={lista as LinhaGrupo[]}
                 menuColunas={colunasAberto}

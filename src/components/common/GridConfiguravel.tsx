@@ -419,7 +419,23 @@ export function GridConfiguravel<T>({
 
   // persiste sempre que qualquer peça muda
   useEffect(() => {
-    salvar(id, { ordem, larguras, ocultas, rotulos, ordemAtiva })
+    /**
+     * SÓ GRAVA CHAVES QUE EXISTEM NESTA GRADE — 02/12/2026
+     * ===================================================
+     * O sintoma "a coluna grupo some ao voltar do nível 3" vinha daqui
+     * também: se `ocultas` trouxesse uma chave de OUTRA grade (`produto`,
+     * `codprod`…), ela era gravada de qualquer forma e contaminava a
+     * configuração. Agora o que sai é filtrado contra as colunas reais.
+     */
+    const existentes = colunas.map((c) => c.key)
+    salvar(id, {
+      ordem: ordem.filter((k) => existentes.indexOf(k) >= 0),
+      larguras,
+      ocultas: limparFixas(ocultas.filter((k) => existentes.indexOf(k) >= 0)),
+      rotulos,
+      ordemAtiva,
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, ordem, larguras, ocultas, rotulos, ordemAtiva])
 
   // redimensionar: escuta no document durante o gesto

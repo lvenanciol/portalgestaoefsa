@@ -2990,7 +2990,17 @@ routerAdd(
                 },
               },
             }),
-            timeout: 120,
+            /**
+             * TIMEOUT DA CARGA — subido de 120 para 175 s em 02/12/2026.
+             *
+             * MEDIDO: `?cmv=carga&mes=12` estourava em 120 s nas 10 empresas
+             * e o mês corrente (dez) ficava servindo cache antigo — foi o que
+             * produziu o print com "R$ 14.288.752,21 · 9 grupos".
+             *
+             * O teto prático do `$http.send` no PocketBase é 180 s; 175 deixa
+             * margem para a resposta voltar antes do corte da engine.
+             */
+            timeout: 175,
           })
           if (res.statusCode !== 200) {
             return e.json(502, { ok: false, erro: 'ERP HTTP ' + res.statusCode })
@@ -3563,7 +3573,29 @@ routerAdd(
           }
           const listaM2 = Object.keys(accM2).map((k2) => accM2[k2])
           listaM2.sort((a2, b2) => (b2.f[0] || 0) - (a2.f[0] || 0))
-          // expõe por codgrupo para o bloco do CMV cruzar custo × faturamento
+          /**
+           * MESMO CRITÉRIO DE LOJA DO CARD — 02/12/2026 (item R$ A.A)
+           * =======================================================
+           * O DONO: "feche o R$ A.A (alinhando o nível 1 ao card)".
+           *
+           * MEDIDO em nov/26:
+           *   card .... R$ A.A = 15.167.378,06
+           *   nível 1 . R$ A.A = 15.894.706,82
+           *   diferença ....... 727.328,76  ← exatamente a EMPRESA 7
+           *
+           * CAUSA: o card só inclui loja que TEVE faturamento no mês
+           * (`if (!fat || !fat.faturamento) continue`). A empresa 7 não
+           * vendeu em nov/26, então sai do card — mas em nov/2025 ela vendeu
+           * (R$ 727.328,73) e continuava somando no nível 1. Daí a diferença
+           * ser exatamente o faturamento A.A dela.
+           *
+           * CORREÇÃO: o nível 1 aplica a MESMA regra. A lista vem da tabela
+           * do mês corrente (é o que define "loja ativa no mês"), e o A.A de
+           * uma loja sem movimento no mês não entra — igual ao card.
+           *
+           * Sem isso, todo mês em que uma loja parar de vender cria uma
+           * divergência do tamanho do A.A dela.
+           */
           for (const x2 of listaM2) {
             porCodM2[String(x2.codgrupo)] = x2
           }
