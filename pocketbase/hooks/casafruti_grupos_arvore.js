@@ -3550,7 +3550,25 @@ routerAdd(
          */
         const accM2 = {}
         if (lidosM && lidosM.length) {
+          /**
+           * LOJAS ATIVAS NO MÊS — 02/12/2026 (R$ A.A = card)
+           * =============================================
+           * O filtro por GRUPO era inócuo: `accM2` agrega por grupo, e todo
+           * grupo tem faturamento > 0 quando se somam as lojas. A loja sem
+           * movimento no mês (empresa 7 em nov/26: `fat_mes = 0`, mas
+           * R$ 727.328,73 em nov/2025) continuava entrando pelo A.A dela.
+           *
+           * O card descarta a loja (`if (!fat || !fat.faturamento) continue`).
+           * Aqui a mesma regra é aplicada ANTES de agregar: só entram
+           * registros de `codemp` que faturou no mês filtrado.
+           */
+          const empAtiva = {}
           for (const r of lidosM) {
+            const ce = String(r.getInt('codemp'))
+            if ((Number(r.getFloat('fat_mes')) || 0) > 0) empAtiva[ce] = true
+          }
+          for (const r of lidosM) {
+            if (!empAtiva[String(r.getInt('codemp'))]) continue
             const cod = r.getInt('codgrupo')
             if (!accM2[cod]) {
               accM2[cod] = {
