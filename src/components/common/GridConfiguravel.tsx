@@ -303,6 +303,35 @@ export function GridConfiguravel<T>({
    * na hora de salvar. Coluna obrigatória não entra na lista, e se já estiver
    * gravada é descartada. Isso vale para qualquer tela, não só esta.
    */
+  /**
+   * MEDIÇÃO DO RODAPÉ FIXO — item 6
+   * O rodapé usa `position: fixed`; para se alinhar à grade ele precisa da
+   * largura e da posição horizontal reais do componente.
+   */
+  const refGrade = useRef<HTMLDivElement | null>(null)
+  const [larguraRodape, setLarguraRodape] = useState<number>(0)
+  const [posicaoRodape, setPosicaoRodape] = useState<number>(0)
+
+  useEffect(() => {
+    const medir = () => {
+      const el = refGrade.current
+      if (!el) return
+      const r = el.getBoundingClientRect()
+      setLarguraRodape(Math.round(r.width))
+      setPosicaoRodape(Math.round(r.left))
+    }
+    medir()
+    const obs = new ResizeObserver(medir)
+    if (refGrade.current) obs.observe(refGrade.current)
+    window.addEventListener('resize', medir)
+    window.addEventListener('scroll', medir, { passive: true })
+    return () => {
+      obs.disconnect()
+      window.removeEventListener('resize', medir)
+      window.removeEventListener('scroll', medir)
+    }
+  }, [])
+
   const limparFixas = (lista: string[]) => {
     const fixas = colunas.filter((c) => c.fixa).map((c) => c.key)
     return (lista || []).filter((k) => fixas.indexOf(k) < 0)
@@ -570,7 +599,7 @@ export function GridConfiguravel<T>({
         : 'text-left'
 
   return (
-    <div className="relative">
+    <div className="relative" ref={refGrade}>
       {/**
        * BUSCA INTERNA E BOTÃO DE COLUNAS — REMOVIDOS DA GRADE (02/12/2026)
        * =================================================================
@@ -858,15 +887,30 @@ export function GridConfiguravel<T>({
        * exatamente o comportamento pedido, e sem cobrir conteúdo (é o último
        * elemento da árvore).
        */}
+      {/**
+       * RODAPÉ FIXO — 02/12/2026 (item 6, segunda tentativa)
+       * ====================================================
+       * `sticky` dentro do componente não bastou: o componente está dentro de
+       * containers com `overflow` próprio (o modal, o flex do drilldown), e o
+       * sticky se ancora no container de rolagem mais próximo — que não é a
+       * viewport. Resultado: continuava só no fim.
+       *
+       * AGORA: `position: fixed` na base da viewport, com a largura medida do
+       * próprio componente. Um `ResizeObserver` acompanha a largura (sidebar
+       * aberta/fechada, janela redimensionada). Um espaçador do mesmo tamanho
+       * ocupa o lugar do rodapé no fluxo, para ele não cobrir a última linha.
+       */}
       {rodapePorColuna && (
         <div
           style={{
             overflow: 'hidden',
-            position: 'sticky',
+            position: 'fixed',
             bottom: 0,
-            zIndex: 5,
+            zIndex: 40,
             background: '#f9fafb',
             boxShadow: '0 -4px 10px -6px rgba(15,23,42,.18)',
+            width: larguraRodape ? larguraRodape + 'px' : undefined,
+            left: posicaoRodape ? posicaoRodape + 'px' : 0,
           }}
         >
           <table className="w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
