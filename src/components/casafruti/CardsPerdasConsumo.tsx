@@ -3,6 +3,7 @@ import { Loader2, AlertTriangle, X, CupSoda, ArrowLeft, Search } from 'lucide-re
 import pb from '@/lib/pocketbase/client'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
 import { DrilldownModal, type TrilhaItem } from '@/components/common/DrilldownModal'
+import { BarraProgresso } from '@/components/common/BarraProgresso'
 import { cn } from '@/lib/utils'
 
 /**
@@ -370,17 +371,42 @@ function DetalhePC({
       : true,
   )
 
+  /**
+   * CÓDIGO EM COLUNA PRÓPRIA NO NÍVEL 1 — 02/12/2026
+   * ===============================================
+   * PEDIDO 3b (Perdas) e 4b (Consumo): "ao abrir nível 1 Empresa / Loja,
+   * separar em coluna exclusiva o código da empresa/loja do nome".
+   *
+   * Antes vinha concatenado: `${o.codemp} · ${o.empresa}` numa célula só, o
+   * que impedia ordenar ou buscar pelo código.
+   */
   const colunasNivel: ColunaGrid<any>[] = [
+    ...(nivel === 1
+      ? [
+          {
+            key: 'codemp',
+            titulo: 'Código',
+            largura: 80,
+            min: 62,
+            fixa: true,
+            alinhamento: 'right' as const,
+            render: (o: any) => (
+              <span className="tabular-nums text-[11px] text-gray-500 font-medium">{o.codemp}</span>
+            ),
+            valorOrdenacao: (o: any) => o.codemp || 0,
+          },
+        ]
+      : []),
     {
       key: 'nome',
       titulo:
         nivel === 1 ? 'Empresa / Loja' : nivel === 2 ? 'Descrição do Grupo pai' : 'Grupo filho',
       largura: 300,
       min: 140,
-      fixa: true,
+      fixa: nivel !== 1,
       render: (o: any) => (
         <span className="text-gray-900 truncate block">
-          {o.grupo ? String(o.grupo) : `${o.codemp} · ${o.empresa}`}
+          {o.grupo ? String(o.grupo) : String(o.empresa || '')}
         </span>
       ),
       valorOrdenacao: (o: any) => (o.grupo ? String(o.grupo) : String(o.empresa || '')),
@@ -698,7 +724,14 @@ function DetalhePC({
                 <span className="text-[11.5px] font-semibold text-gray-800">
                   Produtos · {filho.grupo}
                 </span>
-                {carregandoProd && <Loader2 className="h-3 w-3 animate-spin text-gray-400" />}
+                <div className="flex-1 max-w-[280px] ml-2">
+                  <BarraProgresso
+                    ativo={carregandoProd}
+                    rotulo="Carregando produtos do subgrupo"
+                    estimativaMs={40000}
+                    detalhe={false}
+                  />
+                </div>
                 <span className="text-[10.5px] text-gray-500">
                   {num(listaProd.length, 0)} itens
                 </span>
