@@ -2515,7 +2515,24 @@ routerAdd(
          * os produtos que ficaram de fora. A primeira passada continua tendo
          * precedência: quando existe custo na data ou antes, é ele que vale.
          */
-        const filtroC = 'codemp = ' + empCmv + " && data_ref <= '" + dataRefC + "'"
+        /**
+         * PRECEDÊNCIA DE CUSTO — CORRIGIDO 02/12/2026
+         * ==========================================
+         * O card calcula o custo com
+         *   `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL)`
+         * sobre `TGFCUS` — o registro MAIS RECENTE, sem corte de data.
+         *
+         * Eu fazia duas passadas e dava preferência ao custo até a data de
+         * referência (01/mm). Resultado: para um produto com custo em
+         * setembro E em novembro, eu usava o de setembro e o card usava o de
+         * novembro. Nos produtos que subiram de preço, o meu saía mais
+         * barato — e o CMV do nível 1 ficava 0,87 p.p. abaixo do card.
+         *
+         * Agora a regra é UMA e igual à do card: o custo mais recente da
+         * tabela, com guarda de data só para descartar `data_ref` corrompida
+         * (existem registros com 2205-05-22).
+         */
+        const filtroC = 'codemp = ' + empCmv + " && data_ref <= '2030-01-01'"
         const TAM_PAGINA_C = 5000
         let paginaC = 0
         let totalLidoC = 0
