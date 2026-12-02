@@ -2467,6 +2467,28 @@ routerAdd(
          * o mesmo critério de `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY
          * DTATUAL)`.
          */
+        /**
+         * CUSTO — primeira tentativa: o mais recente ATÉ a data de referência
+         * (mesmo critério de `KEEP (DENSE_RANK LAST ORDER BY DTATUAL)`).
+         *
+         * SEGUNDA PASSADA — 02/12/2026
+         * ============================
+         * MEDIDO: o nível 1 fechava R$ 195.290,80 de custo ABAIXO do card
+         * (49,00% contra 50,05%). A diferença vinha de produtos que têm
+         * movimentação no mês mas cujo último custo é ANTERIOR à data de
+         * referência — exemplo real: produto 363, último `data_ref`
+         * 2026-02-07. O filtro `data_ref <= 2026-10-01` não achava nada para
+         * ele e o produto era descartado.
+         *
+         * O card usa `TGFCUS` direto no ERP e aplica
+         * `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL)` SEM corte
+         * de data — pega o último custo existente, seja de que data for.
+         *
+         * Para o número bater com o card (que é o critério de aceite do
+         * dono), faço uma segunda passada sem o filtro de data e só preencho
+         * os produtos que ficaram de fora. A primeira passada continua tendo
+         * precedência: quando existe custo na data ou antes, é ele que vale.
+         */
         const filtroC = 'codemp = ' + empCmv + " && data_ref <= '" + dataRefC + "'"
         const TAM_PAGINA_C = 5000
         let paginaC = 0
@@ -2493,6 +2515,44 @@ routerAdd(
           if (lote.length < TAM_PAGINA_C) break
           paginaC++
         }
+
+        /* segunda passada — sem corte de data, só para quem ficou de fora */
+        const filtroC2 = 'codemp = ' + empCmv
+        let paginaC2 = 0
+        let completados2 = 0
+        while (paginaC2 < 60) {
+          let lote2 = null
+          try {
+            lote2 = $app.findRecordsByFilter(
+              'casafruti_custo',
+              filtroC2,
+              'codprod, -data_ref',
+              TAM_PAGINA_C,
+              paginaC2 * TAM_PAGINA_C,
+            )
+          } catch (_) {
+            break
+          }
+          if (!lote2 || !lote2.length) break
+          for (const r of lote2) {
+            const k = String(r.getInt('codprod'))
+            if (mapaC[k] === undefined) {
+              mapaC[k] = Number(r.getFloat('cussemicm')) || 0
+              completados2++
+            }
+          }
+          if (lote2.length < TAM_PAGINA_C) break
+          paginaC2++
+        }
+        try {
+          console.log(
+            '[cmv] custo completado sem corte de data: +' +
+              completados2 +
+              ' produtos (emp ' +
+              empCmv +
+              ')',
+          )
+        } catch (_) {}
         try {
           console.log(
             '[cmv] custo paginado: ' +
