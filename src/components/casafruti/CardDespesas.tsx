@@ -576,6 +576,15 @@ function DetalheDespesas({
       onVoltar={nivel > 1 ? voltar : undefined}
       onFechar={onFechar}
       carregando={carregando}
+      nuvemUrl={`/backend/v1/casafruti/despesas?ano=${ano}&mes=${mes}`}
+      nuvemCampo={nivel === 1 ? 'nome' : 'natureza'}
+      nuvemRotulo={
+        nivel === 1
+          ? 'Lojas em carregamento'
+          : nivel === 3
+            ? 'Naturezas em carregamento'
+            : 'Grupos de natureza em carregamento'
+      }
       rotuloCarregando={
         nivel === 1
           ? 'Carregando lojas'

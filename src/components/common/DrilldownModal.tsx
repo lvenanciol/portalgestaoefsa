@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { X, ArrowLeft, Loader2 } from 'lucide-react'
+import { NuvemCarregando } from '@/components/casafruti/NuvemCarregando'
 import { cn } from '@/lib/utils'
 
 /**
@@ -52,9 +53,17 @@ export function DrilldownModal({
   erro,
   children,
   rodape,
+  nuvemUrl,
+  nuvemCampo,
+  nuvemRotulo,
 }: {
   titulo: string
   subtitulo?: string
+  /** rota usada para montar a nuvem de palavras durante a carga */
+  nuvemUrl?: string
+  /** campo do registro que carrega o texto (grupo, natureza, produto…) */
+  nuvemCampo?: string
+  nuvemRotulo?: string
   /** caminho do nível atual; o último item é o atual (sem clique) */
   trilha?: TrilhaItem[]
   /** sobe um nível; se ausente, o botão "Voltar" fica oculto */
@@ -156,6 +165,28 @@ export function DrilldownModal({
       <div className="flex-1 overflow-auto p-3 bg-gray-50">
         {carregando ? (
           <div className="p-4">
+            {/**
+             * NUVEM DE PALAVRAS NO CARREGAMENTO — item 2.0 (02/12/2026)
+             * O dono: "estender nuvem de palavras para Perdas, Consumo,
+             * Inventário, Estoque e Despesas".
+             *
+             * O `DrilldownModal` é usado por Perdas, Consumo e Despesas, então
+             * a nuvem entra UMA vez aqui e vale para os três. As palavras vêm
+             * de `nuvemCampo`/`nuvemUrl`, passados por cada tela; sem eles, a
+             * nuvem não aparece e sobra só a barra — nunca inventa palavra.
+             */}
+            {nuvemUrl && nuvemCampo && (
+              <div className="mb-3">
+                <NuvemCarregando
+                  ativo={!!carregando}
+                  fonte={{
+                    url: nuvemUrl,
+                    campo: nuvemCampo,
+                    rotulo: nuvemRotulo || 'Registros em carregamento',
+                  }}
+                />
+              </div>
+            )}
             <BarraProgressoPct rotulo={rotuloCarregando || 'Carregando…'} />
           </div>
         ) : erro ? (

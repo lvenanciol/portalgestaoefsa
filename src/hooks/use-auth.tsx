@@ -29,6 +29,39 @@ const AUDIT_KEY = 'pge_audit_logado'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<any>(pb.authStore.isValid ? pb.authStore.record : null)
+
+  /**
+   * IDENTIDADE GLOBAL PARA AS PREFERÊNCIAS — 02/12/2026 (item 3.0)
+   * =============================================================
+   * O DONO: "ao reordenar uma coluna nos cards faturamento e CMV a
+   * personalização não está persistindo por usuário".
+   *
+   * CAUSA: `GridConfiguravel` monta a chave como `<email>@<id>` lendo
+   * `window.__pgeUserEmail`. Eu ESCREVI a leitura em três lugares e nunca
+   * escrevi a variável — ela era sempre `undefined`, então a chave caía em
+   * `anon@<id>`. Duas pessoas no mesmo navegador dividiam a configuração, e
+   * qualquer troca de sessão parecia "não persistir".
+   *
+   * CORREÇÃO: a identidade é publicada aqui, no único lugar que conhece o
+   * usuário autenticado, e também em `pocketbase_auth` (o outro caminho de
+   * leitura usado pelos filtros).
+   */
+  useEffect(() => {
+    const publicarIdentidade = () => {
+      try {
+        const rec: any = pb.authStore.record
+        const email = rec?.email || ''
+        ;(window as any).__pgeUserEmail = email ? String(email).toLowerCase() : ''
+      } catch (_) {
+        ;(window as any).__pgeUserEmail = ''
+      }
+    }
+    publicarIdentidade()
+    const unsub = pb.authStore.onChange(() => publicarIdentidade())
+    return () => {
+      unsub()
+    }
+  }, [])
   const [isAuthenticated, setIsAuthenticated] = useState(pb.authStore.isValid)
   const [loading, setLoading] = useState(true)
   const [timeoutMin, setTimeoutMinState] = useState<number>(() => {

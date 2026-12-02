@@ -14,6 +14,7 @@ import {
 import pb from '@/lib/pocketbase/client'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
 import { BarraProgresso } from '@/components/common/BarraProgresso'
+import { NuvemCarregando } from '@/components/casafruti/NuvemCarregando'
 import { cn } from '@/lib/utils'
 
 /**
@@ -138,8 +139,18 @@ export function CardInventarioCasafruti({ ano, mes }: { ano: number; mes: number
 
   if (carregando)
     return (
-      <div className="bg-white rounded-xl border p-5" style={{ borderColor: '#e5e7eb' }}>
-        <div className="flex items-center gap-2 text-gray-500 text-[12px]">
+      <div className="bg-white rounded-xl border p-3" style={{ borderColor: '#e5e7eb' }}>
+        {/* item 2.0 — nuvem de palavras durante a carga */}
+        <NuvemCarregando
+          ativo={carregando}
+          alturaMin={150}
+          fonte={{
+            url: `/backend/v1/casafruti/inventario?ano=${ano}&mes=${mes}`,
+            campo: 'empresa',
+            rotulo: 'Inventário · lojas em carregamento',
+          }}
+        />
+        <div className="flex items-center gap-2 text-gray-500 text-[12px] mt-2">
           <Loader2 className="h-4 w-4 animate-spin" />
           Calculando o inventário das lojas…
         </div>
