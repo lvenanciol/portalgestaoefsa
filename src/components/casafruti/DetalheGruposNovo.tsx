@@ -14,6 +14,7 @@ import {
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
 import { cn } from '@/lib/utils'
 import pb from '@/lib/pocketbase/client'
+import { MarcaCasaFrutti, LogoCasaFrutti } from '@/components/casafruti/LogoCasaFrutti'
 
 /**
  * DETALHE DE GRUPOS — LAYOUT N1 / N2 / N3 (02/12/2026)
@@ -412,6 +413,79 @@ function ChipFiltro({ texto, onRemover }: { texto: string; onRemover: () => void
   )
 }
 
+/** GRÁFICO DE BARRAS HORIZONTAIS — item 0d, sem biblioteca */
+function GraficoBarras({
+  linhas,
+  rotuloCampo,
+  valorCampo,
+  total,
+  onAbrir,
+}: {
+  linhas: any[]
+  rotuloCampo: 'grupo' | 'produto'
+  valorCampo: (g: any) => number
+  total: number
+  onAbrir: (g: any) => void
+}) {
+  if (!linhas.length) {
+    return <div className="py-10 text-center text-[12px] text-gray-400">Nada para exibir.</div>
+  }
+  const maximo = Math.max(...linhas.map(valorCampo), 1)
+
+  return (
+    <div className="rounded-xl bg-white p-4 space-y-1.5" style={{ border: '1px solid #E5E7EB' }}>
+      {linhas.map((g) => {
+        const v = valorCampo(g)
+        const w = (v / maximo) * 100
+        const part = total ? (v / total) * 100 : 0
+        const nome = g[rotuloCampo] || g.grupo || g.produto || '—'
+        const clickavel = rotuloCampo === 'grupo'
+        return (
+          <div
+            key={String(g.codgrupo ?? g.codprod)}
+            className={
+              'flex items-center gap-3 px-2 py-1.5 rounded-lg ' +
+              (clickavel ? 'cursor-pointer hover:bg-[#EAF4EE]' : '')
+            }
+            onClick={clickavel ? () => onAbrir(g) : undefined}
+            role={clickavel ? 'button' : undefined}
+            tabIndex={clickavel ? 0 : undefined}
+            onKeyDown={
+              clickavel
+                ? (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      onAbrir(g)
+                    }
+                  }
+                : undefined
+            }
+          >
+            <span className="w-[220px] shrink-0 truncate text-[12px] font-semibold text-gray-900">
+              {nome}
+            </span>
+            <span
+              className="flex-1 h-5 rounded-md overflow-hidden"
+              style={{ background: '#F1F4F3' }}
+            >
+              <span
+                className="block h-full rounded-md"
+                style={{ width: Math.max(1, w) + '%', background: '#1F7A4D' }}
+              />
+            </span>
+            <span className="w-[130px] text-right tabular-nums text-[12px] font-semibold text-gray-900 shrink-0">
+              {v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+            </span>
+            <span className="w-[62px] text-right tabular-nums text-[11px] text-gray-500 shrink-0">
+              {part.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%
+            </span>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 /* ---------------------------------------------------------------- COMPONENTE */
 
 export function DetalheGruposNovo({
@@ -473,6 +547,8 @@ export function DetalheGruposNovo({
   const [fValorMin, setFValorMin] = useState<number | null>(null)
   const [fValorMax, setFValorMax] = useState<number | null>(null)
   const [busca, setBusca] = useState('')
+  /** 'tabela' | 'grafico' — item 0d */
+  const [modo, setModo] = useState<'tabela' | 'grafico'>('tabela')
 
   /** qual popover está aberto: 'loja' | 'periodo' | 'comp' | 'cmv' | 'var' | 'mais' | 'export' | null */
   const [menu, setMenu] = useState<string | null>(null)
@@ -952,17 +1028,8 @@ export function DetalheGruposNovo({
         className="h-14 shrink-0 flex items-center gap-3 px-5 bg-white border-b"
         style={{ borderColor: '#E5E7EB' }}
       >
-        <span
-          className="w-7 h-7 rounded-lg grid place-items-center shrink-0"
-          style={{ background: '#1F7A4D' }}
-          aria-hidden="true"
-        >
-          <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="#fff" strokeWidth="2">
-            <path d="M12 21V9" />
-            <path d="M12 12c0-4 3-7 7-7 0 4-3 7-7 7Z" />
-          </svg>
-        </span>
-        <span className="text-[14px] font-bold tracking-wide">CASAFRUTI</span>
+        {/* LOGOMARCA no lugar do texto (item 0a) */}
+        <MarcaCasaFrutti tamanho={26} fonte={14} />
         <span className="w-px h-5" style={{ background: '#E5E7EB' }} />
         <span className="text-[12.5px] text-gray-500">PGE · Portal de Gestão</span>
 
@@ -1116,22 +1183,18 @@ export function DetalheGruposNovo({
       {menu === 'loja' && (
         <MenuFlutuante aoFechar={() => setMenu(null)} titulo="Lojas" largura={380} ancora={refLoja}>
           <div className="p-2.5">
+            {/**
+             * SEM SEÇÃO "EMPRESA" (item 0c do dono, 02/12/2026)
+             *
+             * "o filtro loja deve exibir somente as lojas casafruti e não
+             * exibir empresa".
+             *
+             * Esta tela É da Casafruti. Oferecer "Extrafruti S/A" como opção
+             * — ainda que somente-leitura — sugere que daria para trocar de
+             * empresa ali, e misturar as duas bases é proibido por diretiva.
+             * A lista abaixo traz apenas lojas Casafruti.
+             */}
             <div className="text-[10px] font-bold uppercase tracking-wide text-gray-400 mb-1">
-              Empresa
-            </div>
-            <label className="flex items-center gap-2 py-1 text-[12px]">
-              <input type="radio" defaultChecked name="emp" /> Casafruti S/A
-            </label>
-            <label className="flex items-center gap-2 py-1 text-[12px] opacity-60">
-              <input type="radio" disabled name="emp" /> Extrafruti S/A
-              <span
-                className="px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase"
-                style={{ background: '#F1F5F4', color: '#94A3B8' }}
-              >
-                somente leitura
-              </span>
-            </label>
-            <div className="text-[10px] font-bold uppercase tracking-wide text-gray-400 mt-2 mb-1">
               Loja
             </div>
             <label className="flex items-center gap-2 py-1 text-[12px] font-semibold">
@@ -1584,16 +1647,41 @@ export function DetalheGruposNovo({
         </span>
         <div className="ml-auto flex items-center gap-3">
           <span className="text-[12px] text-gray-500">Colunas · 12 de 12</span>
+          {/**
+           * ABA GRÁFICO FUNCIONAL — item 0d (02/12/2026)
+           *
+           * "A aba gráfico não está funcionando". Antes eram dois <span>
+           * decorativos: nada acontecia no clique.
+           *
+           * Agora é um par de botões com estado `modo`. Em "gráfico" a tabela
+           * dá lugar a barras horizontais com o valor e a participação — a
+           * mesma lista filtrada, sem consulta nova.
+           */}
           <div className="inline-flex rounded-lg p-[3px]" style={{ background: '#EEF2F0' }}>
-            <span
-              className="h-[30px] px-3.5 rounded-md text-[12px] font-semibold grid place-items-center bg-white"
-              style={{ boxShadow: '0 1px 2px rgba(15,23,42,.08)' }}
+            <button
+              type="button"
+              onClick={() => setModo('tabela')}
+              aria-pressed={modo === 'tabela'}
+              className={
+                'h-[30px] px-3.5 rounded-md text-[12px] transition-colors ' +
+                (modo === 'tabela' ? 'font-semibold bg-white text-gray-900' : 'text-gray-500')
+              }
+              style={modo === 'tabela' ? { boxShadow: '0 1px 2px rgba(15,23,42,.08)' } : undefined}
             >
               Tabela
-            </span>
-            <span className="h-[30px] px-3.5 rounded-md text-[12px] grid place-items-center text-gray-500">
+            </button>
+            <button
+              type="button"
+              onClick={() => setModo('grafico')}
+              aria-pressed={modo === 'grafico'}
+              className={
+                'h-[30px] px-3.5 rounded-md text-[12px] transition-colors ' +
+                (modo === 'grafico' ? 'font-semibold bg-white text-gray-900' : 'text-gray-500')
+              }
+              style={modo === 'grafico' ? { boxShadow: '0 1px 2px rgba(15,23,42,.08)' } : undefined}
+            >
               Gráfico
-            </span>
+            </button>
           </div>
         </div>
       </div>
@@ -1641,6 +1729,17 @@ export function DetalheGruposNovo({
           <div className="py-10 text-center text-[12px] text-gray-400">
             Nenhum registro neste nível para o período.
           </div>
+        ) : modo === 'grafico' ? (
+          /* --------- MODO GRÁFICO (item 0d) --------- */
+          <GraficoBarras
+            linhas={lista as any[]}
+            rotuloCampo={nivel === 3 ? 'produto' : 'grupo'}
+            valorCampo={(g: any) => Number(g.faturamento_mes) || 0}
+            total={totais.mes}
+            onAbrir={(g: any) =>
+              nivel === 1 ? void abrirPai(g) : nivel === 2 ? void abrirFilho(g) : undefined
+            }
+          />
         ) : (
           <div
             className="rounded-xl overflow-hidden bg-white"

@@ -67,10 +67,48 @@ interface ConfigSalva {
 
 const PREFIXO = 'grid:'
 
+/**
+ * PERSISTÊNCIA POR USUÁRIO — 02/12/2026
+ * ======================================
+ * O dono: "personalizações de colunas devem ser persistidas por usuário".
+ *
+ * ANTES a chave era só `grid:<id-da-grade>`. Numa máquina compartilhada (o
+ * balcão, um notebook passado de mão em mão), a ordem e as colunas ocultas de
+ * uma pessoa apareciam para a seguinte — e cada uma desfazia o ajuste da
+ * outra.
+ *
+ * AGORA a chave inclui a identidade de quem salvou: `grid:<email>@<id>`.
+ * Sem usuário logado, cai numa chave `anon` (não quebra nada, só não separa).
+ *
+ * Compatibilidade: se não existir a chave nova, tentamos a antiga para não
+ * jogar fora a personalização que já estava salva no navegador.
+ */
+function chaveDoUsuario(id: string): string {
+  let quem = 'anon'
+  try {
+    const u = (window as any).__pgeUserEmail
+    if (u) quem = String(u).toLowerCase()
+    else {
+      const bruto = localStorage.getItem('pocketbase_auth')
+      if (bruto) {
+        const j = JSON.parse(bruto)
+        const e = j?.model?.email || j?.record?.email
+        if (e) quem = String(e).toLowerCase()
+      }
+    }
+  } catch (_) {
+    /* sem identidade legível: usa anon */
+  }
+  return quem + '@' + id
+}
+
 function carregar(id: string): Partial<ConfigSalva> {
   try {
-    const raw = localStorage.getItem(PREFIXO + id)
-    return raw ? JSON.parse(raw) : {}
+    const nova = localStorage.getItem(PREFIXO + chaveDoUsuario(id))
+    if (nova) return JSON.parse(nova)
+    /* migração: personalização antiga sem dono continua valendo */
+    const antiga = localStorage.getItem(PREFIXO + id)
+    return antiga ? JSON.parse(antiga) : {}
   } catch (_) {
     return {}
   }
@@ -78,7 +116,7 @@ function carregar(id: string): Partial<ConfigSalva> {
 
 function salvar(id: string, cfg: ConfigSalva) {
   try {
-    localStorage.setItem(PREFIXO + id, JSON.stringify(cfg))
+    localStorage.setItem(PREFIXO + chaveDoUsuario(id), JSON.stringify(cfg))
   } catch (_) {
     /* localStorage indisponível — segue sem persistir */
   }
