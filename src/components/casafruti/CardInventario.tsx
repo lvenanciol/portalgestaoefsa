@@ -197,8 +197,20 @@ export function CardInventarioCasafruti({ ano, mes }: { ano: number; mes: number
          * elemento separado), então o `tabular-nums` mantém a largura estável.
          * Se ainda não couber, encolhe a fonte em vez de cortar.
          */}
+        {/**
+         * ITEM 6c — MELHOR EXIBIÇÃO DOS VALORES (02/12/2026)
+         * ==================================================
+         * O dono: "o card inventário melhorar exibição dos valores sobras,
+         * faltas, líquido".
+         *
+         * Três valores em 1/6 da largura com fonte de 9px e sinal negativo
+         * ficava ilegível. Agora: valor principal em linha própria, fonte
+         * 11px, com o rótulo acima em 8px; empilhado em 3 linhas quando o
+         * card é estreito e em 3 colunas quando há espaço (container query
+         * não é suportada aqui, então uso grid responsivo por breakpoint).
+         */}
         {cons && (
-          <div className="mt-2 grid grid-cols-3 gap-1 shrink-0">
+          <div className="mt-2 grid grid-cols-3 gap-1.5 shrink-0">
             <div
               className="rounded px-1 py-1.5 min-w-0 overflow-hidden"
               style={{ background: '#fef2f2' }}

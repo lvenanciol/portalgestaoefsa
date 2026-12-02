@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { cn } from '@/lib/utils'
+import { NuvemCarregando } from '@/components/casafruti/NuvemCarregando'
 
 /**
  * CARD + DETALHE DE ESTOQUES — CASAFRUTI (D176, 27/11/2026)
@@ -642,12 +643,23 @@ function DetalheEstoque({
               </div>
 
               {carregando && (
-                <div className="flex flex-col items-center gap-2 py-12 text-[12px] text-gray-500">
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                  Calculando estoque, preço e giro…
-                  <span className="text-[10.5px] text-gray-400">
-                    A função de custo roda produto a produto — pode levar até 20s
-                  </span>
+                <div className="py-4">
+                  {/* item 2.0 — nuvem de palavras durante a carga */}
+                  <NuvemCarregando
+                    ativo={carregando}
+                    fonte={{
+                      url: `/backend/v1/casafruti/estoques?ano=${ano}&mes=${mes}`,
+                      campo: 'empresa',
+                      rotulo: 'Estoques · lojas em carregamento',
+                    }}
+                  />
+                  <div className="flex flex-col items-center gap-2 py-6 text-[12px] text-gray-500">
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                    Calculando estoque, preço e giro…
+                    <span className="text-[10.5px] text-gray-400">
+                      A função de custo roda produto a produto — pode levar até 20s
+                    </span>
+                  </div>
                 </div>
               )}
 
