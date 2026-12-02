@@ -552,15 +552,92 @@ export function DetalheGruposNovo({
    * ESTADO INICIAL DA VARIAÇÃO = "Todas". Quedas só quando o usuário escolhe:
    * ocultar linhas sem ação explícita induz decisão sobre base parcial.
    */
-  const [fLoja, setFLoja] = useState<number[]>([])
-  const [fAno, setFAno] = useState(ano)
-  const [fMes, setFMes] = useState(mes)
-  const [fComparacao, setFComparacao] = useState<'ambos' | 'aa' | 'ma'>('ambos')
-  const [fCmvMin, setFCmvMin] = useState(45)
-  const [fCmvMax, setFCmvMax] = useState(65)
-  const [fVariacao, setFVariacao] = useState<'todas' | 'quedas' | 'crescimento'>('todas')
-  const [fValorMin, setFValorMin] = useState<number | null>(null)
-  const [fValorMax, setFValorMax] = useState<number | null>(null)
+  /**
+   * ÚLTIMO FILTRO POR USUÁRIO — item 1 (02/12/2026)
+   * ==============================================
+   * O DONO: "todas as telas do app sempre persistam/reexibam o último filtro
+   * utilizado, persistindo por usuário logado".
+   *
+   * A chave leva a IDENTIDADE de quem está logado (e-mail, igual à grade de
+   * colunas) e o NOME DA TELA. Sem o e-mail, duas pessoas no mesmo navegador
+   * herdariam o filtro uma da outra.
+   *
+   * A restauração acontece no `useState` inicial — ANTES do primeiro fetch —
+   * senão a tela carrega com o padrão, dispara uma consulta pesada no ERP e
+   * depois troca: o usuário vê o filtro "voltar sozinho" e paga o tempo duas
+   * vezes.
+   */
+  function lerFiltro(chave: string): any | null {
+    try {
+      let quem = 'anon'
+      const u = (window as any).__pgeUserEmail
+      if (u) quem = String(u).toLowerCase()
+      else {
+        const br = localStorage.getItem('pocketbase_auth')
+        if (br) {
+          const j = JSON.parse(br)
+          const e = j?.model?.email || j?.record?.email
+          if (e) quem = String(e).toLowerCase()
+        }
+      }
+      const bruto = localStorage.getItem('filtro:' + quem + '@' + chave)
+      return bruto ? JSON.parse(bruto) : null
+    } catch (_) {
+      return null
+    }
+  }
+
+  const CHAVE_FILTRO = 'casafruti-grupos-' + tipo
+  const salvo = lerFiltro(CHAVE_FILTRO) || {}
+
+  const [fLoja, setFLoja] = useState<number[]>(salvo.fLoja || [])
+  const [fAno, setFAno] = useState<number>(salvo.fAno || ano)
+  const [fMes, setFMes] = useState<number>(salvo.fMes || mes)
+  const [fComparacao, setFComparacao] = useState<'ambos' | 'aa' | 'ma'>(
+    salvo.fComparacao || 'ambos',
+  )
+  const [fCmvMin, setFCmvMin] = useState<number>(salvo.fCmvMin ?? 0)
+  const [fCmvMax, setFCmvMax] = useState<number>(salvo.fCmvMax ?? 100)
+  const [fVariacao, setFVariacao] = useState<'todas' | 'quedas' | 'crescimento'>(
+    salvo.fVariacao || 'todas',
+  )
+  const [fValorMin, setFValorMin] = useState<number | null>(salvo.fValorMin ?? null)
+  const [fValorMax, setFValorMax] = useState<number | null>(salvo.fValorMax ?? null)
+
+  /* grava a cada mudança — nunca em efeito de montagem (evita sobrescrever
+     com o padrão antes da restauração) */
+  useEffect(() => {
+    try {
+      let quem = 'anon'
+      const u = (window as any).__pgeUserEmail
+      if (u) quem = String(u).toLowerCase()
+      else {
+        const br = localStorage.getItem('pocketbase_auth')
+        if (br) {
+          const j = JSON.parse(br)
+          const e = j?.model?.email || j?.record?.email
+          if (e) quem = String(e).toLowerCase()
+        }
+      }
+      localStorage.setItem(
+        'filtro:' + quem + '@' + CHAVE_FILTRO,
+        JSON.stringify({
+          fLoja,
+          fAno,
+          fMes,
+          fComparacao,
+          fCmvMin,
+          fCmvMax,
+          fVariacao,
+          fValorMin,
+          fValorMax,
+        }),
+      )
+    } catch (_) {
+      /* sem localStorage: segue sem persistir */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fLoja, fAno, fMes, fComparacao, fCmvMin, fCmvMax, fVariacao, fValorMin, fValorMax])
   const [busca, setBusca] = useState('')
   /** 'tabela' | 'grafico' — item 0d */
   const [modo, setModo] = useState<'tabela' | 'grafico'>('tabela')
@@ -569,11 +646,46 @@ export function DetalheGruposNovo({
 
   /** qual popover está aberto: 'loja' | 'periodo' | 'comp' | 'cmv' | 'var' | 'mais' | 'export' | null */
   const [menu, setMenu] = useState<string | null>(null)
-  const [cliente, setCliente] = useState<{ lojas: any[]; selecionadas: number[] }>({
-    lojas: [],
-    selecionadas: [],
-  })
+  /**
+   * LOJAS DO FILTRO — CORRIGIDO 02/12/2026 (item 4)
+   * =============================================
+   * O DONO: "o filtro de loja na tela nível 1 dos cards CMV e faturamento não
+   * exibe todas as lojas para seleção".
+   *
+   * CAUSA: `cliente.lojas` nascia `[]` e NADA o preenchia. O popover abria
+   * com a lista vazia — só o "Selecionar todas" aparecia. Eu tinha escrito o
+   * componente supondo que uma chamada de cliente já existente preencheria
+   * esse estado, e ela nunca veio.
+   *
+   * CORREÇÃO: busco as lojas da rota que já existe (`/casafruti/desempenho`,
+   * campo `lojas`) uma vez por abertura, e uso a lista real. Nada de lista
+   * fixa no código: se abrir uma loja nova no ERP, ela aparece aqui.
+   */
+  const [lojasCli, setLojasCli] = useState<{ codemp: number; loja: string }[]>([])
   const [refLoja, setRefLoja] = useState<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    let vivo = true
+    ;(async () => {
+      try {
+        const r: any = await buscar(`/backend/v1/casafruti/desempenho?ano=${fAno}&mes=${fMes}`)
+        const arr = (r?.lojas || []) as any[]
+        if (!vivo) return
+        setLojasCli(
+          arr
+            .filter((l) => String(l.tipo || '').toUpperCase() !== 'CD')
+            .map((l) => ({ codemp: Number(l.codemp), loja: String(l.loja || l.codemp) }))
+            .sort((a, b) => a.codemp - b.codemp),
+        )
+      } catch (_) {
+        /* sem lista: o popover mostra só "Selecionar todas" */
+      }
+    })()
+    return () => {
+      vivo = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fAno, fMes])
 
   const [aviso, setAviso] = useState('')
 
@@ -1273,7 +1385,10 @@ export function DetalheGruposNovo({
               <input type="checkbox" checked={fLoja.length === 0} onChange={() => setFLoja([])} />
               Selecionar todas
             </label>
-            {cliente.lojas.map((l) => (
+            {lojasCli.length === 0 && (
+              <div className="py-2 text-[11.5px] text-gray-400">Carregando lojas…</div>
+            )}
+            {lojasCli.map((l) => (
               <label key={l.codemp} className="flex items-center gap-2 py-1 text-[12px]">
                 <input
                   type="checkbox"
@@ -1284,7 +1399,10 @@ export function DetalheGruposNovo({
                     )
                   }
                 />
-                {l.loja}
+                <span className="tabular-nums text-[10.5px] text-gray-400 w-6 shrink-0">
+                  {l.codemp}
+                </span>
+                <span className="truncate">{l.loja}</span>
               </label>
             ))}
           </div>

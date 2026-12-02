@@ -61,7 +61,8 @@ interface ConfigSalva {
   ordem: string[]
   larguras: Record<string, number>
   ocultas: string[]
-  rotulos: Record<string, string>
+  /** rótulo renomeado pode ser string (formato antigo) ou {texto, origem} */
+  rotulos: Record<string, string | { texto: string; origem: string }>
   ordemAtiva: { key: string; dir: 'asc' | 'desc' } | null
 }
 
@@ -488,7 +489,35 @@ export function GridConfiguravel<T>({
     setOrdemAtiva(null)
   }
 
-  const tituloDe = (c: ColunaGrid<T>) => rotulos[c.key] || c.titulo
+  /**
+   * TÍTULO DA COLUNA — CORRIGIDO 02/12/2026 (item 3)
+   * ===============================================
+   * O DONO: "ao drilldown/drillup ou sair e voltar da tela que exibe vendas
+   * por grupo e subgrupo o nome das colunas grupo e subgrupo estão
+   * desaparecendo".
+   *
+   * CAUSA: o rótulo renomeado é guardado por `key` da coluna. A coluna
+   * principal tem `key: 'grupo'` nos DOIS níveis, mas o título muda:
+   * "Grupo de produtos" no nível 1 e "Subgrupo" no nível 2. Quando o usuário
+   * renomeava (ou o componente reescrevia) o rótulo de um nível, o outro
+   * herdava o mesmo valor e o título original se perdia — o cabeçalho ficava
+   * vazio.
+   *
+   * CORREÇÃO: guardo também o TÍTULO DE ORIGEM junto com o rótulo. Se a
+   * coluna em cena tem `titulo` diferente do que foi salvo, o rótulo salvo
+   * pertence a OUTRO nível e é ignorado — o cabeçalho volta ao título da
+   * definição, nunca fica em branco.
+   */
+  const tituloSalvo = (c: ColunaGrid<T>) => {
+    const r: any = rotulos[c.key]
+    if (r === undefined || r === null || r === '') return null
+    /* formato antigo: string pura — usa direto */
+    if (typeof r === 'string') return r
+    /* formato novo: { texto, origem } — só vale se a origem casa */
+    if (r.origem && r.origem !== c.titulo) return null
+    return r.texto || null
+  }
+  const tituloDe = (c: ColunaGrid<T>) => tituloSalvo(c) || c.titulo
   const alinh = (c: ColunaGrid<T>) =>
     c.alinhamento === 'right'
       ? 'text-right'
@@ -569,7 +598,18 @@ export function GridConfiguravel<T>({
                         onChange={(e) => setTextoRotulo(e.target.value)}
                         onBlur={() => {
                           setRotulos((prev) =>
-                            Object.assign({}, prev, { [k]: textoRotulo.trim() || col.titulo }),
+                            /**
+                             * grava { texto, origem } — a origem é o título da
+                             * definição nesta tela/nível. Sem isso, dois níveis
+                             * que compartilham a mesma `key` brigavam pelo mesmo
+                             * rótulo e o cabeçalho ficava vazio (item 3).
+                             */
+                            Object.assign({}, prev, {
+                              [k]: {
+                                texto: textoRotulo.trim() || col.titulo,
+                                origem: col.titulo,
+                              },
+                            }),
                           )
                           setEditandoRotulo(null)
                         }}
