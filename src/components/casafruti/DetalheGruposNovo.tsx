@@ -951,7 +951,10 @@ export function DetalheGruposNovo({
      * rodapé usa os KPIs do próprio card — que é, por definição, o número que
      * o dono quer ver igual. Para faturamento e CMV a soma continua valendo.
      */
-    const somavel = tipo === 'faturamento' || tipo === 'cmv'
+    /** flags das colunas — cupons/ticket/preço têm layout próprio (02/12/2026) */
+    const ehCupons = tipo === 'cupons'
+    const ehTicket = tipo === 'ticket'
+    const ehPreco = tipo === 'preco'
 
     /**
      * CMV PONDERADO DO NÍVEL — item 2b (02/12/2026)
@@ -1054,33 +1057,85 @@ export function DetalheGruposNovo({
      */
     {
       key: 'mes',
-      titulo: ehCmv ? '% CMV Mês' : 'R$ Mês',
+      titulo: ehCmv
+        ? '% CMV Mês'
+        : ehCupons
+          ? 'Cupons'
+          : ehTicket
+            ? 'Ticket'
+            : ehPreco
+              ? 'Preço'
+              : 'R$ Mês',
       largura: 130,
       min: 95,
       alinhamento: 'right',
       render: (g) =>
         ehCmv ? (
           <CmvCelula valor={g.cmv_mes} />
+        ) : ehCupons ? (
+          <span className="tabular-nums text-[12px] font-semibold text-gray-900">
+            {num(g.cupons_mes, 0)}
+          </span>
+        ) : ehTicket ? (
+          <span className="tabular-nums text-[12px] font-semibold text-gray-900">
+            {brl(g.ticket_mes)}
+          </span>
+        ) : ehPreco ? (
+          <span className="tabular-nums text-[12px] font-semibold text-gray-900">
+            {brl(g.preco_mes)}
+          </span>
         ) : (
           <span className="tabular-nums text-[12px] font-semibold text-gray-900">
             {brl(g.faturamento_mes)}
           </span>
         ),
-      valorOrdenacao: (g) => (ehCmv ? g.cmv_mes || 0 : g.faturamento_mes),
+      valorOrdenacao: (g) =>
+        ehCmv
+          ? g.cmv_mes || 0
+          : ehCupons
+            ? g.cupons_mes || 0
+            : ehTicket
+              ? g.ticket_mes || 0
+              : ehPreco
+                ? g.preco_mes || 0
+                : g.faturamento_mes,
     },
     {
       key: 'aa',
-      titulo: ehCmv ? '% CMV A.A' : 'R$ A.A',
+      titulo: ehCmv
+        ? '% CMV A.A'
+        : ehCupons
+          ? 'Cupons A.A'
+          : ehTicket
+            ? 'Ticket A.A'
+            : ehPreco
+              ? 'Preço A.A'
+              : 'R$ A.A',
       largura: 128,
       min: 95,
       alinhamento: 'right',
       render: (g) =>
         ehCmv ? (
           <CmvCelula valor={g.cmv_aa} />
+        ) : ehCupons ? (
+          <span className="tabular-nums text-[12px] text-gray-600">{num(g.cupons_aa, 0)}</span>
+        ) : ehTicket ? (
+          <span className="tabular-nums text-[12px] text-gray-600">{brl(g.ticket_aa)}</span>
+        ) : ehPreco ? (
+          <span className="tabular-nums text-[12px] text-gray-600">{brl(g.preco_aa)}</span>
         ) : (
           <span className="tabular-nums text-[12px] text-gray-600">{brl(g.faturamento_aa)}</span>
         ),
-      valorOrdenacao: (g) => (ehCmv ? g.cmv_aa || 0 : g.faturamento_aa),
+      valorOrdenacao: (g) =>
+        ehCmv
+          ? g.cmv_aa || 0
+          : ehCupons
+            ? g.cupons_aa || 0
+            : ehTicket
+              ? g.ticket_aa || 0
+              : ehPreco
+                ? g.preco_aa || 0
+                : g.faturamento_aa,
     },
     {
       key: 'vaa',
@@ -1096,17 +1151,40 @@ export function DetalheGruposNovo({
     },
     {
       key: 'ma',
-      titulo: ehCmv ? '% CMV M.A' : 'R$ M.A',
+      titulo: ehCmv
+        ? '% CMV M.A'
+        : ehCupons
+          ? 'Cupons M.A'
+          : ehTicket
+            ? 'Ticket M.A'
+            : ehPreco
+              ? 'Preço M.A'
+              : 'R$ M.A',
       largura: 128,
       min: 95,
       alinhamento: 'right',
       render: (g) =>
         ehCmv ? (
           <CmvCelula valor={g.cmv_ma} />
+        ) : ehCupons ? (
+          <span className="tabular-nums text-[12px] text-gray-600">{num(g.cupons_ma, 0)}</span>
+        ) : ehTicket ? (
+          <span className="tabular-nums text-[12px] text-gray-600">{brl(g.ticket_ma)}</span>
+        ) : ehPreco ? (
+          <span className="tabular-nums text-[12px] text-gray-600">{brl(g.preco_ma)}</span>
         ) : (
           <span className="tabular-nums text-[12px] text-gray-600">{brl(g.faturamento_ma)}</span>
         ),
-      valorOrdenacao: (g) => (ehCmv ? g.cmv_ma || 0 : g.faturamento_ma),
+      valorOrdenacao: (g) =>
+        ehCmv
+          ? g.cmv_ma || 0
+          : ehCupons
+            ? g.cupons_ma || 0
+            : ehTicket
+              ? g.ticket_ma || 0
+              : ehPreco
+                ? g.preco_ma || 0
+                : g.faturamento_ma,
     },
     {
       key: 'vma',
@@ -2214,18 +2292,18 @@ export function DetalheGruposNovo({
                     ? pct(totais.cmvPct)
                     : somavel
                       ? brl(totais.mes)
-                      : tipo === 'cupons'
+                      : ehCupons
                         ? num(Number(kpis?.cupons ?? 0), 0)
-                        : tipo === 'ticket'
+                        : ehTicket
                           ? brl(kpis?.ticket_medio)
                           : brl(kpis?.preco_medio),
                   aa: ehCmv
                     ? pct(totais.cmvAAPct)
                     : somavel
                       ? brl(totais.aa)
-                      : tipo === 'cupons'
+                      : ehCupons
                         ? num(Number(kpis?.cupons_aa ?? 0), 0)
-                        : tipo === 'ticket'
+                        : ehTicket
                           ? brl(kpis?.ticket_aa)
                           : brl(kpis?.preco_aa),
                   vaa: pct(totais.varAA),
@@ -2233,9 +2311,9 @@ export function DetalheGruposNovo({
                     ? pct(totais.cmvMAPct)
                     : somavel
                       ? brl(totais.ma)
-                      : tipo === 'cupons'
+                      : ehCupons
                         ? num(Number(kpis?.cupons_ma ?? 0), 0)
-                        : tipo === 'ticket'
+                        : ehTicket
                           ? brl(kpis?.ticket_ma)
                           : brl(kpis?.preco_ma),
                   vma: pct(totais.varMA),
