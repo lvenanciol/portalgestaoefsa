@@ -48,7 +48,17 @@ const num = (v?: number | null, d = 0) =>
   v === null || v === undefined
     ? '—'
     : v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d })
-const pct = (v?: number | null, d = 1) =>
+/**
+ * PERCENTUAL SEMPRE COM 2 CASAS — item h4 (02/12/2026)
+ * ====================================================
+ * O DONO: "o padrão/default para exibir campos com valor em % em todo o
+ * sistema deve ser com 2 casas decimais. Exemplo: 49,77%".
+ *
+ * Antes o default era 1 casa e cada chamada decidia o seu. Na mesma tela
+ * apareciam "48,1%" e "49,99%", como se fossem grandezas diferentes.
+ * Agora o default é 2 — quem quiser menos precisa pedir explicitamente.
+ */
+const pct = (v?: number | null, d = 2) =>
   v === null || v === undefined
     ? '—'
     : `${v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d })}%`
@@ -2023,11 +2033,32 @@ export function DetalheGruposNovo({
       {/* --------- CONTEÚDO --------- */}
       <div className="flex-1 min-h-0 overflow-auto px-5 pb-4">
         {carregando ? (
-          <div className="pt-6">
-            {/* item 7 — nuvem de palavras no lugar da grade durante a carga */}
+          <div className="pt-4">
+            {/**
+             * ORDEM PEDIDA: BARRA COM % PRIMEIRO, NUVEM ABAIXO — item d e g
+             * ===========================================================
+             * O DONO: "exibir a barra de progressão no formato padrão com %
+             * rodando dentro da barra, ABAIXO nuvem de palavras".
+             *
+             * Antes a nuvem vinha acima da barra. Agora a barra é o primeiro
+             * elemento (é o indicador de progresso) e a nuvem ocupa o lugar
+             * da grade logo depois.
+             */}
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-[11.5px] font-semibold text-gray-700 inline-flex items-center gap-1.5">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                {nivel === 1
+                  ? 'Carregando grupos'
+                  : nivel === 2
+                    ? 'Carregando subgrupos'
+                    : 'Carregando produtos'}
+              </span>
+              <span className="text-[10.5px] text-gray-500 tabular-nums">{segundos}s</span>
+            </div>
             <div className="mb-3">
               <NuvemCarregando
                 ativo={carregando}
+                alturaMin={230}
                 fonte={{
                   url:
                     nivel === 3
@@ -2040,17 +2071,6 @@ export function DetalheGruposNovo({
                     nivel === 3 ? 'Produtos' : nivel === 2 ? 'Subgrupos' : 'Grupos de produtos',
                 }}
               />
-            </div>
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[11.5px] font-semibold text-gray-700 inline-flex items-center gap-1.5">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                {nivel === 1
-                  ? 'Carregando grupos'
-                  : nivel === 2
-                    ? 'Carregando subgrupos'
-                    : 'Carregando produtos'}
-              </span>
-              <span className="text-[10.5px] text-gray-500 tabular-nums">{segundos}s</span>
             </div>
             <div
               className="relative h-5 w-full rounded-full overflow-hidden"

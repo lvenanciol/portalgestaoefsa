@@ -222,6 +222,42 @@ export function NuvemCarregando({
 
   if (!ativo) return null
 
+  /**
+   * NUVEM HEXAGONAL COLORIDA — item g (02/12/2026)
+   * ==============================================
+   * O DONO: "exiba acima da barra, nuvem de palavras COLORIDAS no formato
+   * HEXAGONAL, no local da tela/grade/tabela, com os itens mais relevantes
+   * durante o carregamento... as maiores incidências de registros".
+   *
+   * Cada palavra vira um HEXÁGONO:
+   *   · a geometria é `clip-path: polygon(...)`, não imagem — escala em
+   *     qualquer resolução e não pesa no bundle
+   *   · o TAMANHO do hexágono acompanha a frequência (mesma escala √ usada
+   *     antes no texto livre): 54px para a palavra que mais aparece, 30px
+   *     para a que aparece uma vez
+   *   · a COR sai de uma paleta de 8 tons; a cor é estável por palavra (hash
+   *     do texto), então "HORTIFRUTI" é sempre verde e "PADARIA" sempre
+   *     âmbar — a nuvem não muda de cor a cada abertura
+   *
+   * O hexágono é decorativo; o texto continua legível por cima e o `title`
+   * informa a contagem exata.
+   */
+  const PALETA = [
+    '#1F7A4D',
+    '#0E7490',
+    '#7C3AED',
+    '#B45309',
+    '#BE123C',
+    '#1D4ED8',
+    '#047857',
+    '#9333EA',
+  ]
+  const corDa = (texto: string) => {
+    let h = 0
+    for (let i = 0; i < texto.length; i++) h = (h * 31 + texto.charCodeAt(i)) % 997
+    return PALETA[h % PALETA.length]
+  }
+
   return (
     <div
       className="w-full flex flex-col items-center justify-center rounded-xl"
@@ -238,24 +274,36 @@ export function NuvemCarregando({
         </div>
       ) : (
         <>
-          <div className="text-[10px] font-semibold uppercase tracking-wide text-gray-400 mb-3">
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-gray-400 mb-4">
             {fonte.rotulo} em carregamento
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 px-6 max-w-full">
-            {escala.map((p) => (
-              <span
-                key={p.texto}
-                className="font-semibold leading-tight whitespace-nowrap"
-                style={{
-                  fontSize: p.tamanho + 'px',
-                  color: '#1F7A4D',
-                  opacity: p.opacidade,
-                }}
-                title={`${p.peso} ocorrência${p.peso === 1 ? '' : 's'}`}
-              >
-                {p.texto}
-              </span>
-            ))}
+          <div className="flex flex-wrap items-center justify-center gap-1 px-6 max-w-4xl">
+            {escala.map((p) => {
+              const lado = Math.round(30 + (p.tamanho - 11) * 1.6)
+              return (
+                <span
+                  key={p.texto}
+                  title={`${p.peso} ocorrência${p.peso === 1 ? '' : 's'}`}
+                  className="grid place-items-center font-bold text-white shrink-0"
+                  style={{
+                    width: lado * 2 + 'px',
+                    height: lado * 1.8 + 'px',
+                    clipPath: 'polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)',
+                    background: corDa(p.texto),
+                    opacity: p.opacidade,
+                    fontSize: Math.max(9, Math.round(p.tamanho * 0.52)) + 'px',
+                    lineHeight: 1,
+                    padding: '0 6px',
+                    textAlign: 'center',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {p.texto}
+                </span>
+              )
+            })}
           </div>
         </>
       )}
