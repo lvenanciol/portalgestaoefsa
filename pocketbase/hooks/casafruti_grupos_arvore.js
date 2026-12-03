@@ -2629,7 +2629,50 @@ routerAdd(
          * tabela, com guarda de data só para descartar `data_ref` corrompida
          * (existem registros com 2205-05-22).
          */
-        const filtroC = 'codemp = ' + empCmv + " && data_ref <= '2030-01-01'"
+        /**
+         * CUSTO NA DATA PARA MÊS FECHADO, MAIS RECENTE PARA MÊS ABERTO
+         * ============================================================
+         * DECISÃO DO DONO (03/12/2026):
+         *   · mês FECHADO   → usar o `CUSSEMICM` válido NA DATA de
+         *                     fechamento do mês (`data_ref <= último dia`)
+         *   · mês NÃO fechado → usar o `CUSSEMICM` MAIS RECENTE
+         *
+         * POR QUE ISSO IMPORTA (medido no produto 796, empresa 1):
+         *   histórico: 24/11 → 15,18378   ·   01/12 → 14,64836
+         *   função CFSA em 30/11 → 15,18378
+         *   a tabela local entregava 14,64836 (o custo de dezembro)
+         *
+         * O CMV de novembro era calculado com o custo de dezembro — viés
+         * sistemático. A comparação de 29/11 passou 180/180 porque naquele
+         * dia nenhum produto da amostra havia mudado de custo entre a data
+         * testada e hoje; não era a amostra errada, era o caso que faltava.
+         *
+         * COMO DECIDE O MÊS FECHADO
+         * Fechado = o último dia do mês filtrado é ANTERIOR a hoje. Para o
+         * mês corrente, o mês está em curso e o custo mais recente é o que
+         * vale — a carga roda todo dia e o custo acompanha.
+         */
+        const ultimoDiaMesCmv = new Date(Date.UTC(anoCmv, mesCmv, 0)) // dia 0 do mês seguinte
+        const hojeCmv = new Date()
+        const mesFechadoCmv =
+          new Date(
+            Date.UTC(hojeCmv.getUTCFullYear(), hojeCmv.getUTCMonth(), hojeCmv.getUTCDate()),
+          ) > ultimoDiaMesCmv
+        const dataRefCusto =
+          anoCmv +
+          '-' +
+          String(mesCmv).padStart(2, '0') +
+          '-' +
+          String(ultimoDiaMesCmv.getUTCDate()).padStart(2, '0')
+
+        /**
+         * Mês fechado: corta em `data_ref <= último dia do mês`.
+         * Mês aberto : sem corte (o mais recente), com a guarda de 2030 para
+         *              descartar `data_ref` corrompida (existem 2205-05-22).
+         */
+        const filtroC = mesFechadoCmv
+          ? 'codemp = ' + empCmv + " && data_ref <= '" + dataRefCusto + "'"
+          : 'codemp = ' + empCmv + " && data_ref <= '2030-01-01'"
         const TAM_PAGINA_C = 5000
         let paginaC = 0
         let totalLidoC = 0
@@ -2669,10 +2712,26 @@ routerAdd(
          * O card lê `TGFCUS` ao vivo e nunca vê essas datas. Limito a passada
          * a um horizonte plausível para as duas fontes contarem a mesma coisa.
          */
-        const filtroC2 = 'codemp = ' + empCmv + " && data_ref <= '2030-01-01'"
+        /**
+         * SEGUNDA PASSADA SÓ FAZ SENTIDO EM MÊS ABERTO — 03/12/2026
+         * =======================================================
+         * A segunda passada existe para produtos que não tinham custo na data
+         * e cujo último custo é antigo: em MÊS ABERTO isso é correto, porque
+         * o custo "mais recente" é justamente o que vale.
+         *
+         * Em MÊS FECHADO ela DESTRUIRIA a regra: preencheria o produto com o
+         * custo de dezembro mesmo quando existe custo em novembro, voltando
+         * ao viés que a decisão do dono elimina.
+         *
+         * Medido no produto 796 (emp1): 24/11 = 15,18378 e 01/12 = 14,64836.
+         * A segunda passada entregava 14,64836 para novembro.
+         */
+        const filtroC2 = mesFechadoCmv
+          ? 'codemp = ' + empCmv + " && data_ref <= '" + dataRefCusto + "'"
+          : 'codemp = ' + empCmv + " && data_ref <= '2030-01-01'"
         let paginaC2 = 0
         let completados2 = 0
-        while (paginaC2 < 60) {
+        while (paginaC2 < 60 && !mesFechadoCmv) {
           let lote2 = null
           try {
             lote2 = $app.findRecordsByFilter(

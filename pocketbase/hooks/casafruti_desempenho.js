@@ -422,14 +422,45 @@ routerAdd(
     // histórico — ficando declarado na tela que a coluna M.A de CMV é
     // aproximada. Preferi o número principal exato e o comparativo rápido a
     // não entregar nada.
+    /**
+     * CUSTO NA DATA PARA MÊS FECHADO — 03/12/2026 (decisão do dono)
+     * =============================================================
+     * O card usava `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL)`
+     * SEM corte de data — pegava o custo de HOJE. Para novembro, isso é o
+     * custo de dezembro: viés sistemático.
+     *
+     * MEDIDO no produto 796 (emp1): 24/11 = 15,18378 · 01/12 = 14,64836.
+     * A função CFSA em 30/11 devolve 15,18378; o card entregava 14,64836.
+     *
+     * REGRA (dono, 03/12/2026):
+     *   mês FECHADO   → custo válido na data de fechamento do mês
+     *   mês ABERTO    → custo mais recente
+     *
+     * `corteCmv` é o `DTATUAL <` aplicado dentro da CTE K. Vazio quando o
+     * mês está em curso, para manter o comportamento do mês corrente.
+     */
+    const ultimoDiaCmv = new Date(Date.UTC(ano, mes, 0))
+    const hojeCmvDes = new Date()
+    const mesFechadoDes =
+      new Date(
+        Date.UTC(hojeCmvDes.getUTCFullYear(), hojeCmvDes.getUTCMonth(), hojeCmvDes.getUTCDate()),
+      ) > ultimoDiaCmv
+    const corteCmv = mesFechadoDes
+      ? " WHERE DTATUAL < TO_DATE('" +
+        String(ultimoDiaCmv.getUTCDate()).padStart(2, '0') +
+        '/' +
+        String(mes).padStart(2, '0') +
+        '/' +
+        ano +
+        "','DD/MM/YYYY') + 1"
+      : ''
+
     const SQL_CMV_MA =
-      // CUSTO SEM ICMS — regra da Gestão Casafruti (29/11/2026).
-      // Era AVG(CUSMED) (média de lotes, não custo médio); agora
-      // MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL), idêntico a
-      // CFSA_GET_CUS_MED_SEM_ICMS (validado 180/180).
       'WITH K AS ( SELECT CODPROD, CODEMP, ' +
       'MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL) CUSSEMICM ' +
-      'FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
+      'FROM TGFCUS' +
+      corteCmv +
+      ' GROUP BY CODPROD, CODEMP ) ' +
       'SELECT CAB.CODEMP, ROUND(SUM(ITE.QTDNEG * NVL(K.CUSSEMICM,0)),2) CUSTO ' +
       'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
       'LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' +
