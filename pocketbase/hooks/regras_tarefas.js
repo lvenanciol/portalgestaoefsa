@@ -100,9 +100,22 @@ function aplicarRegras(nomeColecao, prefixo) {
     const regra = montarRegra(prefixo)
     col.listRule = regra
     col.viewRule = regra
-    col.createRule = regra
     col.updateRule = regra
     col.deleteRule = regra
+    /**
+     * CRIAÇÃO — decisão do dono (03/12/2026, opção A):
+     * "qualquer usuário autenticado pode criar tarefa; a restrição vale para
+     * ver/editar/apagar depois".
+     *
+     * Na CRIAÇÃO o critério completo é impossível de satisfazer: no instante
+     * do INSERT o `responsaveis_ids` ainda está vazio, então ninguém é
+     * responsável daquilo que está criando (medido: 400 para o próprio
+     * responsável). Por isso o create fica aberto em `tarefas`.
+     *
+     * No `tarefas_chat` o create CONTINUA com o critério completo — comentar
+     * exige alcançar a tarefa pai, e a tarefa já existe nesse momento.
+     */
+    col.createRule = prefixo ? regra : "@request.auth.id != ''"
     $app.save(col)
     return true
   } catch (err) {
