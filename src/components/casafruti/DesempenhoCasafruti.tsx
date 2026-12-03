@@ -1132,7 +1132,7 @@ export function DesempenhoCasafruti({
         cards somente lojas; o CD fica fora dos totais.
       </div>
 
-      {detalhe &&
+      {detalhe && (
         /**
          * LAYOUT POR CARD — CORRIGIDO 02/12/2026 (item 5)
          * ==============================================
@@ -1181,6 +1181,7 @@ export function DesempenhoCasafruti({
           mes={mes}
           kpis={dados?.kpis}
         />
+      )}
     </div>
   )
 }
