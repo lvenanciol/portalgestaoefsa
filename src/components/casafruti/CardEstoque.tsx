@@ -143,6 +143,8 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
    *   · 'atual'      → TGFEST, saldo atual do ERP
    */
   const [tipoEstoque, setTipoEstoque] = useState<'inventario' | 'atual'>('inventario')
+  /** quando o mês filtrado não tem contagem, o backend devolve de onde veio */
+  const [estoqueFallback, setEstoqueFallback] = useState<{ ano: number; mes: number } | null>(null)
   const [detalhePorEmp, setDetalhePorEmp] = useState<Record<string, any>>({})
   const [estoqueAtual, setEstoqueAtual] = useState<number | null>(null)
   const [estoqueMA, setEstoqueMA] = useState<number | null>(null)
@@ -171,6 +173,7 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
          * períodos de comparação. Antes estes campos não existiam e o card
          * mostrava "—".
          */
+        setEstoqueFallback(r?.estoque_fallback || null)
         setEstoqueAtual(typeof r?.valor_estoque === 'number' ? r.valor_estoque : null)
         setEstoqueMA(typeof r?.valor_estoque_ma === 'number' ? r.valor_estoque_ma : null)
         setEstoqueAA(typeof r?.valor_estoque_aa === 'number' ? r.valor_estoque_aa : null)
@@ -250,6 +253,18 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
           <div className="text-[15px] font-bold text-gray-900 tabular-nums leading-tight mt-0.5">
             {estoqueAtual === null ? '—' : brlMil(estoqueAtual)}
           </div>
+          {/**
+           * AVISO DE FALLBACK — 03/12/2026
+           * Quando o mês filtrado não tem contagem no TGFCTE, o valor exibido
+           * é o do último inventário disponível. Dizer de QUAL mês ele é evita
+           * a leitura "estoque caiu" quando na verdade o mês está em aberto.
+           */}
+          {tipoEstoque === 'inventario' && estoqueFallback && (
+            <div className="text-[8px] leading-tight mt-0.5" style={{ color: '#b45309' }}>
+              sem contagem no mês · exibindo {String(estoqueFallback.mes).padStart(2, '0')}/
+              {estoqueFallback.ano}
+            </div>
+          )}
         </div>
         {/**
          * CHECKBOX "TIPO DE ESTOQUE" — item d (03/12/2026)

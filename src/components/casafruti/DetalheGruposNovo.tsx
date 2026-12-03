@@ -225,7 +225,7 @@ const TTL = 6 * 60 * 60 * 1000
  * busca de novo. Foi assim que o CMV ficou em 47,45% na tela do dono mesmo
  * com a rota já devolvendo 37,94%.
  */
-const SCHEMA_CACHE = 'v2'
+const SCHEMA_CACHE = 'v3'
 
 async function buscar(url: string): Promise<any> {
   const chave = 'casafruti_novo:' + SCHEMA_CACHE + ':' + url
