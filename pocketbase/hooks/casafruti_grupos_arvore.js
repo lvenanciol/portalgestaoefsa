@@ -2964,6 +2964,7 @@ routerAdd(
       // ---- cruza e soma por grupo
       const acum = {}
       let semCusto = 0
+      let semGrupo = 0
       let comCusto = 0
       for (const row of rQtd.rows || []) {
         const cod = String(Number(row[0]))
@@ -2971,9 +2972,34 @@ routerAdd(
         const qtd = Number(row[2]) || 0
         if (!jan) continue
         const info = infoProd[cod]
-        if (!info) continue
+        if (!info) {
+          /**
+           * PRODUTO FORA DO MAPA DE GRUPOS — 03/12/2026 (item 1.1)
+           * =====================================================
+           * Antes este `continue` era silencioso: o produto saía da conta e
+           * o grupo ficava com `qtd: 0` e `custo: 0`, mas era GRAVADO — daí
+           * os 105 subgrupos com CMV zerado em out/26.
+           *
+           * Agora o produto é contado em `prodSemGrupo` e aparece no retorno
+           * da carga. Se ele também não tiver custo, é `prodSemCusto`.
+           */
+          semGrupo++
+          continue
+        }
         const custo = mapaC[cod]
-        if (custo === undefined) {
+        if (custo === undefined || custo === 0) {
+          /**
+           * PRODUTO SEM CUSTO CADASTRADO — item 1.1 (03/12/2026)
+           * ====================================================
+           * MEDIDO no produto 18910 (TEMPEROS, emp1, set/26): vendeu 1
+           * unidade e NÃO tem linha em TGFCUS — nem no ERP nem na tabela
+           * local. O grupo ficava com custo 0 e era gravado como se o CMV
+           * fosse zero.
+           *
+           * `custo === 0` passou a ser tratado como ausência de custo, não
+           * como custo zero: custo zero não existe em produto de venda, e
+           * gravar zero falseia o % CMV do subgrupo.
+           */
           semCusto++
           continue
         }
@@ -3165,12 +3191,46 @@ routerAdd(
         } catch (_) {}
       }
 
+      /**
+       * LIMPEZA DE REGISTROS FANTASMA — item 1.1 (03/12/2026)
+       * ====================================================
+       * Antes desta correção, grupo cujos produtos TODOS ficavam sem custo era
+       * gravado com `custo_mes = 0` e `qtd_mes = 0`. Eram 105 subgrupos por
+       * mês aparecendo na tela com "% CMV 0,00%".
+       *
+       * Agora o grupo sem movimento não é gravado — e os que já estavam
+       * gravados assim são apagados nesta carga.
+       */
+      let fantasmasRemovidos = 0
+      try {
+        const antigos = $app.findRecordsByFilter(
+          'casafruti_cmv_grupo',
+          "periodo = '" + periodo + "' && codemp = " + empCmv,
+          '',
+          3000,
+          0,
+        )
+        for (const r of antigos) {
+          const c1r = Number(r.getFloat('custo_mes')) || 0
+          const q1r = Number(r.getFloat('qtd_mes')) || 0
+          /* sem quantidade E sem custo = linha fantasma */
+          if (q1r === 0 && c1r === 0) {
+            try {
+              $app.delete(r)
+              fantasmasRemovidos++
+            } catch (_) {}
+          }
+        }
+      } catch (_) {}
+
       return e.json(200, {
         ok: true,
         empresa: empCmv,
         periodo: periodo,
         grupos_gravados: gravados,
         linhas_qtd: (rQtd.rows || []).length,
+        produtos_sem_grupo: semGrupo,
+        fantasmas_removidos: fantasmasRemovidos,
         produtos_com_custo: comCusto,
         produtos_sem_custo: semCusto,
       })
