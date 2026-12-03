@@ -4001,6 +4001,21 @@ routerAdd(
           const custoAAper = somarCustoPeriodo(perAA, empAtiva)
           const custoMAper = somarCustoPeriodo(perMA, empAtiva)
 
+          /**
+           * NOMES DO CADASTRO — uma consulta para todo o nível (03/12/2026)
+           * Sem isso, todo grupo cujo registro traz o placeholder fica
+           * "(sem grupo)" na tela mesmo existindo no ERP.
+           */
+          const nomeGrupoCmv = {}
+          try {
+            const rNm = rodar('SELECT CODGRUPOPROD, DESCRGRUPOPROD FROM TGFGRU')
+            if (!rNm.erro) {
+              for (const row of rNm.rows || []) {
+                nomeGrupoCmv[String(Number(row[0]))] = String(row[1] || '')
+              }
+            }
+          } catch (_) {}
+
           const gruposCmv = []
           const baseFat = Object.keys(porCodM2)
           const porCodCmv = {}
@@ -4011,7 +4026,20 @@ routerAdd(
           for (const codStr of codigos) {
             const a = porCodCmv[codStr] || {
               codgrupo: Number(codStr),
-              grupo: '(sem grupo)',
+              /**
+               * GRUPO SEM CUSTO AINDA TEM NOME — 03/12/2026 (item a)
+               * ===================================================
+               * A tela mostrava MERCEARIA, NÃO ALIMENTAR e OUTROS como
+               * "(sem grupo)" no card CMV, com `cmv = 0`.
+               *
+               * CAUSA AQUI: quando o grupo tem faturamento mas NÃO tem linha
+               * em `casafruti_cmv_grupo` (nenhum produto dele entrou no
+               * cálculo de custo), este fallback nascia com o texto fixo
+               * "(sem grupo)" — perdendo um nome que existe no TGFGRU.
+               *
+               * O nome real é resolvido logo abaixo, por `nomeGrupoCmv`.
+               */
+              grupo: null,
               c1: 0,
               c2: 0,
               c3: 0,
@@ -4019,6 +4047,21 @@ routerAdd(
               q2: 0,
               q3: 0,
             }
+            /**
+             * RESOLVE O NOME DO GRUPO PELO CADASTRO — item a (03/12/2026)
+             * =========================================================
+             * `nomeGrupoCmv` é montado uma vez com um SELECT em TGFGRU.
+             * Assim o grupo aparece com o nome do ERP mesmo quando não tem
+             * custo carregado — o que faltava era só o rótulo, não o grupo.
+             */
+            const nomeDoGrupo = (function () {
+              const doRegistro = a.grupo ? String(a.grupo).trim() : ''
+              if (doRegistro && doRegistro !== '(sem grupo)') return doRegistro
+              const doCadastro = nomeGrupoCmv[String(codStr)]
+              if (doCadastro && String(doCadastro).trim()) return String(doCadastro)
+              return '(sem grupo)'
+            })()
+
             const cmvMes = a.q1 ? a.c1 / a.q1 : null // custo unitário médio
             const m = porCodM2[codStr] || null
             const fatM = m ? m.f[0] : 0
@@ -4032,7 +4075,8 @@ routerAdd(
             const pctMA = fatMa ? (custoMA / fatMa) * 100 : null
             gruposCmv.push({
               codgrupo: a.codgrupo,
-              grupo: a.grupo,
+              /* nome resolvido no cadastro — nunca o placeholder (item a) */
+              grupo: nomeDoGrupo,
               faturamento_mes: round2(fatM),
               faturamento_aa: round2(fatA),
               faturamento_ma: round2(fatMa),
