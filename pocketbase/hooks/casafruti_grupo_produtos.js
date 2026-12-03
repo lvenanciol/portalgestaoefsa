@@ -229,13 +229,95 @@ routerAdd(
         if (lidos && lidos.length) {
           // quando o filtro é por grupo (não por empresa), o mesmo produto
           // pode aparecer em várias lojas — somo por CODPROD
+          /**
+           * NOMES DE GRUPO — UMA consulta para toda a página
+           * Uma chamada por produto seriam 3.000 idas ao banco. Aqui leio a
+           * tabela de grupos da Casafruti uma vez e resolvo os nomes em
+           * memória. `TGFGRU` local tem ~500 linhas.
+           */
+          const nomeGrupo = {}
+          try {
+            const cfgG = $app.findFirstRecordByFilter(
+              'integracoes_config',
+              "integracao = 'sankhya_casafruti'",
+            )
+            if (cfgG) {
+              let ccG = {}
+              try {
+                const sG = cfgG.getString('config')
+                if (sG) ccG = JSON.parse(sG)
+              } catch (_) {}
+              const limpoG = function (v) {
+                const t = String(v || '').trim()
+                return t && t.indexOf('•') === -1 ? t : ''
+              }
+              const credG = {
+                base_url: limpoG(ccG.base_url) || 'https://api.sankhya.com.br',
+                x_token: limpoG(ccG.x_token) || limpoG(ccG.token),
+                user: String(ccG.user || '').trim(),
+                password: limpoG(ccG.password),
+              }
+              const edgeG = $secrets.get('PGE_EDGE_URL') || ''
+              const secG = $secrets.get('PGE_PROXY_SECRET') || ''
+              if (edgeG && secG && credG.x_token) {
+                const resG = $http.send({
+                  url: edgeG,
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': secG },
+                  body: JSON.stringify({
+                    op: 'dbExplorer',
+                    empresa: 'casafruti',
+                    credenciais: credG,
+                    payload: {
+                      requestBody: {
+                        serviceName: 'DbExplorerSP.executeQuery',
+                        requestBody: {
+                          sql: 'SELECT CODGRUPOPROD, DESCRGRUPOPROD FROM TGFGRU',
+                        },
+                      },
+                    },
+                  }),
+                  timeout: 60,
+                })
+                if (resG.statusCode === 200) {
+                  const dj = resG.json || {}
+                  const rb = (dj.data && dj.data.responseBody) || {}
+                  for (const row of rb.rows || []) {
+                    nomeGrupo[Number(row[0])] = String(row[1] || '')
+                  }
+                }
+              }
+            }
+          } catch (_) {}
+
           const porProd = {}
           for (const r of lidos) {
             const cp = String(r.getInt('codprod'))
             if (!porProd[cp]) {
+              /**
+               * GRUPO E SUBGRUPO DO PRODUTO — CORRIGIDO 03/12/2026
+               * =================================================
+               * O DONO: "no card cmv existem produtos sem grupo ou sem
+               * subgrupo mas que possuem grupo e subgrupo no ERP. Ex: 11545".
+               *
+               * MEDIDO: o produto 11545 (TORTILHA DE MILHO GARYTOS 120G)
+               * TEM `codgrupai=110000` (MERCEARIA) e `codgrupo=110700`
+               * (SNACKS) na tabela local — o dado está correto.
+               *
+               * O defeito era AQUI: eu montava o objeto do produto só com
+               * `codprod` e `produto`, e o nome do grupo nunca era carregado.
+               * A tela recebia o produto sem `grupo`/`subgrupo` e exibia
+               * vazio, como se o cadastro não tivesse classificação.
+               *
+               * CORREÇÃO: leio `codgrupai`, `codgrupo` e `produto` do próprio
+               * registro e resolvo os NOMES numa consulta única ao final —
+               * nunca uma por produto.
+               */
               porProd[cp] = {
                 codprod: r.getInt('codprod'),
                 produto: r.getString('produto') || '(sem descricao)',
+                codgrupai: r.getInt('codgrupai'),
+                codgrupo: r.getInt('codgrupo'),
                 fat: 0,
                 custo: 0,
                 qtd: 0,
@@ -281,6 +363,11 @@ routerAdd(
             produtosLocais.push({
               codprod: p.codprod,
               produto: p.produto,
+              /* grupo e subgrupo vêm do próprio cadastro (item a, 03/12/2026) */
+              codgrupai: p.codgrupai,
+              codgrupo: p.codgrupo,
+              grupo: nomeGrupo[p.codgrupai] || null,
+              subgrupo: nomeGrupo[p.codgrupo] || null,
               faturamento_mes: round2(p.fat),
               faturamento_aa: round2(p.fatAA),
               faturamento_ma: round2(p.fatMA),
