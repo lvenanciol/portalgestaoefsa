@@ -764,10 +764,35 @@ routerAdd(
       }
     }
 
-    const vMes =
-      tipoEstoque === 'inventario'
-        ? valorEstoqueDe(null, janelaDe(ano, mes), 'inventario')
-        : valorEstoqueDe(null, null, 'atual')
+    /**
+     * MÊS CORRENTE NÃO TEM INVENTÁRIO FECHADO — 03/12/2026
+     * ====================================================
+     * O card de dez/26 mostrava "último inventário · R$ 0,00 · M.A −100%".
+     * Não é erro de cálculo: o TGFCTE de dez/26 está vazio porque o mês ainda
+     * não teve contagem. Cair para "0,00" faz o usuário achar que o estoque
+     * evaporou.
+     *
+     * Quando o mês filtrado não tem NENHUMA contagem, uso o último inventário
+     * DISPONÍVEL (o mais recente anterior ao mês) e marco
+     * `estoque_fallback: true` com a data de referência, para a tela poder
+     * dizer de quando é o número em vez de mostrar zero.
+     */
+    const vMesInv = valorEstoqueDe(null, janelaDe(ano, mes), 'inventario')
+    let vMes = tipoEstoque === 'inventario' ? vMesInv : valorEstoqueDe(null, null, 'atual')
+    let fallback = null
+    if (tipoEstoque === 'inventario' && (!vMes.total || vMes.total === 0)) {
+      /* procura o mês anterior mais próximo com contagem */
+      for (let k = 1; k <= 12; k++) {
+        const aF = mes - k <= 0 ? ano - 1 : ano
+        const mF = mes - k <= 0 ? 12 + (mes - k) : mes - k
+        const tent = valorEstoqueDe(null, janelaDe(aF, mF), 'inventario')
+        if (tent.total && tent.total !== 0) {
+          vMes = tent
+          fallback = { ano: aF, mes: mF }
+          break
+        }
+      }
+    }
     const vAA =
       tipoEstoque === 'inventario'
         ? valorEstoqueDe(null, janelaDe(ano - 1, mes), 'inventario')
@@ -798,6 +823,8 @@ routerAdd(
        */
       tipo_estoque: tipoEstoque,
       fonte_estoque: vMes.fonte || (tipoEstoque === 'atual' ? 'tgfest' : 'tgfcte'),
+      /** quando o mês não tem contagem, de qual mês veio o valor */
+      estoque_fallback: fallback,
       valor_estoque: vMes.total,
       valor_estoque_ma: vMA.total,
       valor_estoque_aa: vAA.total,
