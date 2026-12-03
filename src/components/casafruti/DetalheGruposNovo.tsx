@@ -585,6 +585,26 @@ export function DetalheGruposNovo({
   const [segundos, setSegundos] = useState(0)
 
   /**
+   * FLAGS DECLARADAS NO TOPO — 03/12/2026 (correção de TELA BRANCA)
+   * ===============================================================
+   * DEFEITO QUE EU CAUSEI (v0.0.1554-1556): declarei `ehCmv`/`ehCupons`/
+   * `ehTicket`/`ehPreco` DEPOIS dos `useMemo` que as usam (`lista` na linha
+   * ~832 e `totais`). Em JavaScript isso não é `undefined`, é exceção:
+   *
+   *   ReferenceError: Cannot access 'ehCmv' before initialization
+   *
+   * O app ia para TELA BRANCA ao abrir qualquer card. O build NÃO pega
+   * (esbuild não simula execução) e o typecheck TAMBÉM não (é erro de
+   * runtime, não de tipo). Só a validação na tela pegou.
+   *
+   * Ficam aqui, acima de todo hook que dependa delas.
+   */
+  const ehCmv = tipo === 'cmv'
+  const ehCupons = tipo === 'cupons'
+  const ehTicket = tipo === 'ticket'
+  const ehPreco = tipo === 'preco'
+
+  /**
    * FILTROS FUNCIONAIS — 02/12/2026
    * ==============================
    * O dono: "os filtros do nível 1, 2 e 3 não foram inseridos conforme o
@@ -923,26 +943,6 @@ export function DetalheGruposNovo({
   }, [listaBruta, busca, nivel, fCmvMin, fCmvMax, fVariacao, fValorMin, fValorMax, fLoja])
 
   /* ---------------- totais calculados da lista, nunca digitados ---------------- */
-  /**
-   * FLAG DO CMV PRECISA VIR ANTES DO `useMemo` — 03/12/2026
-   * ======================================================
-   * DEFEITO QUE EU CAUSEI: ao criar `ehCupons`/`ehTicket`/`ehPreco` eu
-   * deixei o `ehCmv` declarado DEPOIS do `useMemo` que o usa. Em JavaScript
-   * isso não é `undefined`: é **ReferenceError — Cannot access 'ehCmv'
-   * before initialization** (temporal dead zone).
-   *
-   * O build passou (esbuild não checa execução) e o app foi para o ar com
-   * TELA BRANCA ao abrir qualquer card. O typecheck também não pega — é erro
-   * de runtime, não de tipo.
-   *
-   * REGRA QUE FICA: flag usada dentro de `useMemo`/`useCallback` tem de ser
-   * declarada ACIMA dele. Por isso as quatro flags sobem para cá.
-   */
-  const ehCmv = tipo === 'cmv'
-  const ehCupons = tipo === 'cupons'
-  const ehTicket = tipo === 'ticket'
-  const ehPreco = tipo === 'preco'
-
   const totais = useMemo(() => {
     if (nivel === 3) {
       const arr = (produtos || []) as any[]
