@@ -2853,6 +2853,51 @@ routerAdd(
       }
 
       const periodo = String(anoCmv) + String(mesCmv).padStart(2, '0')
+
+      /**
+       * INVALIDA O CACHE DO CARD DEPOIS DA CARGA — 03/12/2026
+       * ====================================================
+       * DEFEITO REPORTADO/medido: depois de recarregar `casafruti_cmv_grupo`
+       * para as 10 empresas, o NÍVEL 1 passou a mostrar 49,16% — e o CARD
+       * continuou em 37,94% por 12 horas.
+       *
+       * CAUSA: `casafruti_desempenho.js` guarda a resposta inteira em
+       * `sankhya_cache` com a chave `casafruti_des_<ano>_<mes>_<loja>` e TTL de
+       * 720 minutos. A carga gravava a tabela local e o card seguia servindo o
+       * payload antigo. Era o item (g): card ≠ rodapé do nível 1.
+       *
+       * CORREÇÃO: toda carga de CMV apaga o cache do desempenho do período.
+       * Assim quem recalcula o custo invalida a tela na mesma operação — a
+       * regra que já vale para os caches de árvore.
+       */
+      try {
+        const alvos = [
+          'casafruti_des_' + anoCmv + '_' + mesCmv + '_todas',
+          'casafruti_des_' + anoCmv + '_' + mesCmv + '_' + empCmv,
+        ]
+        for (const ch of alvos) {
+          try {
+            const old = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: ch })
+            if (old) $app.delete(old)
+          } catch (_) {}
+        }
+        /* limpa também o cache da própria árvore do período */
+        try {
+          const arr = $app.findRecordsByFilter(
+            'sankhya_cache',
+            "chave ~ 'casafruti_arv' || " + "'" + periodo + "'",
+            '',
+            200,
+            0,
+          )
+          for (const r of arr) {
+            try {
+              $app.delete(r)
+            } catch (_) {}
+          }
+        } catch (_) {}
+      } catch (_) {}
+
       let gravados = 0
       for (const k in acum) {
         const a = acum[k]
