@@ -2966,6 +2966,8 @@ routerAdd(
       let semCusto = 0
       let semGrupo = 0
       let comCusto = 0
+      /** vendidos e incluídos na conta mesmo sem custo (venda real) */
+      let comSemCusto = 0
       for (const row of rQtd.rows || []) {
         const cod = String(Number(row[0]))
         const jan = Number(row[1])
@@ -2986,25 +2988,34 @@ routerAdd(
           semGrupo++
           continue
         }
+        /**
+         * PRODUTO SEM CUSTO ENTRA NA CONTA COM CUSTO ZERO — REVERTIDO 03/12/2026
+         * =====================================================================
+         * O DONO me corrigiu: "Produtos vendidos mas com Custo = 0 não podem
+         * ser descartados pois é um problema que precisa ser resolvido, mas é
+         * venda real. Volte com os produtos com Custo = 0".
+         *
+         * EU ESTAVA ERRADO. Descartei o produto porque o custo faltava, e com
+         * isso a VENDA REAL desaparecia do grupo — o subgrupo sumia da tela e
+         * o volume faturado dele não aparecia em lugar nenhum.
+         *
+         * Agora: quantidade e faturamento entram normalmente; o custo entra
+         * como 0. O grupo aparece com o % CMV que a realidade permite calcular
+         * e `produtos_sem_custo` sinaliza o cadastro incompleto.
+         *
+         * A distinção que eu confundi:
+         *   · custo 0 → problema de CADASTRO  → a venda existe, entra na conta
+         *   · grupo vazio → problema de CARGA  → não deve ser gravado
+         */
         const custo = mapaC[cod]
         if (custo === undefined || custo === 0) {
-          /**
-           * PRODUTO SEM CUSTO CADASTRADO — item 1.1 (03/12/2026)
-           * ====================================================
-           * MEDIDO no produto 18910 (TEMPEROS, emp1, set/26): vendeu 1
-           * unidade e NÃO tem linha em TGFCUS — nem no ERP nem na tabela
-           * local. O grupo ficava com custo 0 e era gravado como se o CMV
-           * fosse zero.
-           *
-           * `custo === 0` passou a ser tratado como ausência de custo, não
-           * como custo zero: custo zero não existe em produto de venda, e
-           * gravar zero falseia o % CMV do subgrupo.
-           */
           semCusto++
-          continue
+          comSemCusto++
+        } else {
+          comCusto++
         }
-        comCusto++
-        const valor = qtd * custo
+        /* `undefined` vira 0 aqui: venda real com custo não cadastrado */
+        const valor = qtd * (custo === undefined ? 0 : custo)
         // grupo pai
         const kp = 'pai_' + info.gp
         if (!acum[kp])
@@ -3213,8 +3224,16 @@ routerAdd(
         for (const r of antigos) {
           const c1r = Number(r.getFloat('custo_mes')) || 0
           const q1r = Number(r.getFloat('qtd_mes')) || 0
-          /* sem quantidade E sem custo = linha fantasma */
-          if (q1r === 0 && c1r === 0) {
+          const p1r = Number(r.getFloat('produtos')) || 0
+          /**
+           * FANTASMA = sem QUANTIDADE e sem PRODUTOS.
+           * =========================================
+           * Só a ausência de custo NÃO faz um registro ser fantasma: venda com
+           * custo não cadastrado é venda real e precisa continuar na tela
+           * (correção do dono, 03/12/2026). O que caracteriza linha inútil é
+           * não haver nada vendido ali.
+           */
+          if (q1r === 0 && c1r === 0 && p1r === 0) {
             try {
               $app.delete(r)
               fantasmasRemovidos++
