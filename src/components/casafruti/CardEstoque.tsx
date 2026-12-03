@@ -155,6 +155,17 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
         setLojas(r?.empresas || [])
         setUltima(r?.ultima_data || null)
         setAdm(r?.adm_ignoradas || [])
+        /**
+         * VALOR DE ESTOQUE — item e (03/12/2026)
+         * A rota agora devolve `valor_estoque` (TGFEST × CUSSEMICM) mais os
+         * períodos de comparação. Antes estes campos não existiam e o card
+         * mostrava "—".
+         */
+        setEstoqueAtual(typeof r?.valor_estoque === 'number' ? r.valor_estoque : null)
+        setEstoqueMA(typeof r?.valor_estoque_ma === 'number' ? r.valor_estoque_ma : null)
+        setEstoqueAA(typeof r?.valor_estoque_aa === 'number' ? r.valor_estoque_aa : null)
+        setVarVarMA(typeof r?.var_estoque_ma === 'number' ? r.var_estoque_ma : null)
+        setVarVarAA(typeof r?.var_estoque_aa === 'number' ? r.var_estoque_aa : null)
       } catch (e: any) {
         if (vivo) setErro(e?.message || String(e))
       } finally {

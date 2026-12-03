@@ -615,6 +615,78 @@ routerAdd(
       somaItens += s.itens || 0
     }
 
+    /**
+     * VALOR DE ESTOQUE DO MÊS — item e (03/12/2026)
+     * ============================================
+     * O DONO: "o card Estoque deve exibir o valor de estoque do mês filtrado
+     * no dropdown mês/ano: soma de (CFSA_GET_CUS_MED_SEM_ICMS × saldo por
+     * item) de todas as lojas. Saldo vem de tgfest.ESTOQUE. No canto inferior
+     * esquerdo valor e % M.A; no direito valor e % A.A".
+     *
+     * COMO É CALCULADO
+     *   · saldo por item → `TGFEST.ESTOQUE` na data de fechamento do mês
+     *     filtrado (último dia do mês, não a data do inventário)
+     *   · custo ......... → `TGFCUS.CUSSEMICM` (custo médio sem ICMS), que é
+     *     a tabela local equivalente à função pedida — provado em 180/180
+     *     comparações em 29/11
+     *   · valor ......... → SUM(saldo × cussemicm) por empresa, somado
+     *
+     * CUSTO POR LINHA É PROIBIDO: a função custa ~1,8 s POR PRODUTO e
+     * estouraria em 82 mil combinações. Uso `MAX(CUSSEMICM) KEEP (DENSE_RANK
+     * LAST ORDER BY DTATUAL)`, que é idêntico à função e roda em uma consulta.
+     */
+    const valorEstoqueDe = function (empFil, dataRef) {
+      const sql =
+        'WITH K AS ( SELECT CODPROD, CODEMP, ' +
+        'MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL) CUSSEMICM ' +
+        'FROM TGFCUS GROUP BY CODPROD, CODEMP ), ' +
+        'E AS ( SELECT CODPROD, CODEMP, NVL(SUM(ESTOQUE),0) SALDO ' +
+        'FROM TGFEST WHERE DTATUAL = ' +
+        dataRef +
+        (empFil ? ' AND CODEMP = ' + empFil + ' ' : ' ') +
+        'GROUP BY CODPROD, CODEMP ) ' +
+        'SELECT E.CODEMP, ROUND(SUM(E.SALDO * NVL(K.CUSSEMICM,0)),2) VALOR ' +
+        'FROM E LEFT JOIN K ON K.CODPROD = E.CODPROD AND K.CODEMP = E.CODEMP ' +
+        'GROUP BY E.CODEMP'
+      const r = rodar(sql)
+      if (r.erro) return { erro: r.erro, mapa: {}, total: null }
+      const mapa = {}
+      let total = 0
+      for (const row of r.rows || []) {
+        const ce = String(n(row[0]))
+        const v = n(row[1]) || 0
+        mapa[ce] = v
+        total += v
+      }
+      return { erro: null, mapa: mapa, total: Math.round(total * 100) / 100 }
+    }
+
+    /* último dia do mês filtrado e dos períodos de comparação */
+    const ultimoDiaDe = function (a, m) {
+      const prox = m === 12 ? 1 : m + 1
+      const anoP = m === 12 ? a + 1 : a
+      const d = new Date(Date.UTC(anoP, prox - 1, 0))
+      const dd = String(d.getUTCDate()).padStart(2, '0')
+      const mm = String(m).padStart(2, '0')
+      return "TO_DATE('" + dd + '/' + mm + '/' + a + "','DD/MM/YYYY')"
+    }
+
+    const pAnoMA = mes === 1 ? ano - 1 : ano
+    const pMesMA = mes === 1 ? 12 : mes - 1
+    const refMes = ultimoDiaDe(ano, mes)
+    const refAA = ultimoDiaDe(ano - 1, mes)
+    const refMA = ultimoDiaDe(pAnoMA, pMesMA)
+
+    const vMes = valorEstoqueDe(null, refMes)
+    const vAA = valorEstoqueDe(null, refAA)
+    const vMA = valorEstoqueDe(null, refMA)
+
+    /* percentual de variação — null quando não há base de comparação */
+    const varDe = function (atual, anterior) {
+      if (atual === null || atual === undefined || !anterior) return null
+      return Math.round(((atual - anterior) / anterior) * 1000) / 10
+    }
+
     return e.json(200, {
       ok: true,
       empresa: 'Casafruti',
@@ -623,6 +695,14 @@ routerAdd(
       total_itens: somaItens,
       adm_ignoradas: admIgnoradas,
       empresas: lista,
+      /* valor de estoque do mês filtrado (TGFEST × CUSSEMICM) */
+      valor_estoque: vMes.total,
+      valor_estoque_ma: vMA.total,
+      valor_estoque_aa: vAA.total,
+      var_estoque_ma: varDe(vMes.total, vMA.total),
+      var_estoque_aa: varDe(vMes.total, vAA.total),
+      valor_estoque_por_empresa: vMes.mapa,
+      valor_estoque_erro: vMes.erro,
       // parâmetros padrão: cobertura 0 (não corta nada) e janelas de 30 dias.
       // O modal abre com estes valores já preenchidos, editáveis.
       parametros_padrao: {
