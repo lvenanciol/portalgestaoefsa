@@ -951,10 +951,7 @@ export function DetalheGruposNovo({
      * rodapé usa os KPIs do próprio card — que é, por definição, o número que
      * o dono quer ver igual. Para faturamento e CMV a soma continua valendo.
      */
-    /** flags das colunas — cupons/ticket/preço têm layout próprio (02/12/2026) */
-    const ehCupons = tipo === 'cupons'
-    const ehTicket = tipo === 'ticket'
-    const ehPreco = tipo === 'preco'
+    /* (flags movidas para perto de `ehCmv`, no escopo do componente) */
 
     /**
      * CMV PONDERADO DO NÍVEL — item 2b (02/12/2026)
@@ -1001,6 +998,10 @@ export function DetalheGruposNovo({
   /* ---------------- colunas nível 1 e 2 ---------------- */
   /** o card aberto é o CMV — as colunas de valor viram percentual (item 2b) */
   const ehCmv = tipo === 'cmv'
+  /** flags das colunas — cupons/ticket/preço têm layout próprio (02/12/2026) */
+  const ehCupons = tipo === 'cupons'
+  const ehTicket = tipo === 'ticket'
+  const ehPreco = tipo === 'preco'
 
   /**
    * MÉTRICA ADITIVA? — item 1.0 (02/12/2026)
