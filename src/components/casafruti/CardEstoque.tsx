@@ -682,6 +682,41 @@ function DetalheEstoque({
                   </tr>
                 ))}
               </tbody>
+              {/**
+               * RODAPÉ FIXO COM TOTAIS — item l2 (03/12/2026)
+               * ============================================
+               * O DONO: "exibir na tela nível 1 ao clicar no card, rodapé fixo
+               * igual ao existente nas outras telas com rodapé para exibir
+               * totais das colunas".
+               *
+               * As outras telas (faturamento, CMV, perdas) já têm o rodapé
+               * TOTAL. Esta não tinha — o usuário via 11 lojas e não sabia o
+               * total de itens nem o valor de estoque consolidado.
+               */}
+              <tfoot>
+                <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
+                  <td className="px-3 py-2 text-[10.5px] font-bold text-gray-700">TOTAL</td>
+                  <td className="px-2 py-2 text-[10.5px] font-semibold text-gray-700">
+                    {lojas.length} lojas
+                  </td>
+                  <td className="px-2 py-2" />
+                  <td className="px-3 py-2 text-right tabular-nums font-bold text-gray-900">
+                    {num(
+                      lojas.reduce((a, l) => a + (Number(l.itens) || 0), 0),
+                      0,
+                    )}
+                  </td>
+                  <td className="px-3 py-2 text-right tabular-nums font-bold text-gray-900">
+                    {brlMil(
+                      lojas.reduce((a, l) => {
+                        const d = detalhePorEmp[String(l.codemp)]
+                        return a + (d && typeof d.valor === 'number' ? d.valor : 0)
+                      }, 0),
+                    )}
+                  </td>
+                  <td className="px-3 py-2" />
+                </tr>
+              </tfoot>
             </table>
           )}
 

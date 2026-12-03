@@ -810,6 +810,48 @@ routerAdd(
       const rN1 = rodarI(sqlN1)
       if (rN1.erro) return e.json(502, { ok: false, erro: 'n1: ' + rN1.erro })
 
+      /**
+       * TOTAIS DE M.A E A.A DO CARD — item m (03/12/2026)
+       * ================================================
+       * O DONO: "o card Investimentos está sem valor e sem % variação M.A e
+       * também sem o valor e sem % variação A.A".
+       *
+       * CAUSA MEDIDA: o objeto `card` devolvia apenas `mes` e `total_notas`.
+       * O front já tinha os dois blocos do rodapé desenhados e esperava
+       * `card.ma`, `card.aa`, `card.var_ma`, `card.var_aa` — que nunca
+       * chegavam. Por isso os quatro campos ficavam em "—".
+       *
+       * A consulta é a MESMA do mês, só trocando a janela: mês anterior e
+       * mesmo mês do ano anterior. Sem escopo novo, sem regra nova.
+       */
+      const mesAntI = mesI === 1 ? 12 : mesI - 1
+      const anoAntI = mesI === 1 ? anoI - 1 : anoI
+      const totPeriodoI = function (iniS, fimS) {
+        const sql =
+          'SELECT ROUND(SUM(F.VLRDESDOB),2) V FROM TGFFIN F ' +
+          'WHERE F.DTVENC >= ' +
+          todI(iniS) +
+          ' AND F.DTVENC < ' +
+          todI(fimS) +
+          ' AND F.RECDESP = -1 ' +
+          " AND (F.PROVISAO IS NULL OR F.PROVISAO != 'S') " +
+          ' AND F.VLRDESDOB > 0 ' +
+          filtroEscopoI +
+          filtroEmpI
+        const r = rodarI(sql)
+        if (r.erro) return null
+        const linha = (r.rows || [])[0]
+        return linha ? Math.round((Number(linha[0]) || 0) * 100) / 100 : null
+      }
+      const totMAI = totPeriodoI(
+        '01/' + String(mesAntI).padStart(2, '0') + '/' + anoAntI,
+        '01/' + String(mesI).padStart(2, '0') + '/' + anoI,
+      )
+      const totAAI = totPeriodoI(
+        '01/' + String(mesI).padStart(2, '0') + '/' + (anoI - 1),
+        '01/' + String(mesI).padStart(2, '0') + '/' + anoI,
+      )
+
       // nomes das lojas
       const nomeEmpI = {}
       try {
@@ -943,6 +985,15 @@ routerAdd(
         card: {
           mes: Math.round(totI * 100) / 100,
           total_notas: n1I.reduce((a, x) => a + (x.notas || 0), 0),
+          /**
+           * M.A E A.A DO CARD — item m (03/12/2026)
+           * `var_ma`/`var_aa` são variação % (aqui é VALOR, não taxa — então
+           * % relativo está correto, diferente do CMV que usa p.p.).
+           */
+          ma: totMAI,
+          aa: totAAI,
+          var_ma: totMAI ? Math.round(((totI - totMAI) / totMAI) * 1000) / 10 : null,
+          var_aa: totAAI ? Math.round(((totI - totAAI) / totAAI) * 1000) / 10 : null,
         },
         orcamento_disponivel: false,
         n1: n1I,

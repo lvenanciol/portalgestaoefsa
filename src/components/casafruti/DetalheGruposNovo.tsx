@@ -2179,8 +2179,31 @@ export function DetalheGruposNovo({
                         : `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=pai&tipo=${tipo}`,
                   campo: nivel === 3 ? 'produto' : 'grupo',
                   rotulo:
-                    nivel === 3 ? 'Produtos' : nivel === 2 ? 'Subgrupos' : 'Grupos de produtos',
+                    nivel === 3
+                      ? 'Produtos em carregamento'
+                      : nivel === 2
+                        ? 'Subgrupos em carregamento'
+                        : 'Grupos em carregamento',
                 }}
+                /**
+                 * PALAVRAS REAIS DA TELA — item k1 (03/12/2026)
+                 * ============================================
+                 * "as maiores incidências de registros na tela em carregamento
+                 * com os registros que serão exibidos".
+                 *
+                 * Antes a nuvem buscava a mesma rota pesada que está em
+                 * andamento e ficava vazia: aparecia o quadro, nunca a palavra.
+                 * Aqui ela recebe o conjunto já conhecido do nível.
+                 */
+                nuvemPalavras={(() => {
+                  const base: any[] =
+                    nivel === 1 ? pais || [] : nivel === 2 ? filhos || [] : produtos || []
+                  return base
+                    .map((x) =>
+                      String(nivel === 3 ? x?.produto || '' : x?.grupo || x?.empresa || ''),
+                    )
+                    .filter(Boolean)
+                })()}
               />
             </div>
             <div
