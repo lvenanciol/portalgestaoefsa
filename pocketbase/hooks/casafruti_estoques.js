@@ -641,8 +641,7 @@ routerAdd(
         'MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL) CUSSEMICM ' +
         'FROM TGFCUS GROUP BY CODPROD, CODEMP ), ' +
         'E AS ( SELECT CODPROD, CODEMP, NVL(SUM(ESTOQUE),0) SALDO ' +
-        'FROM TGFEST WHERE DTATUAL = ' +
-        dataRef +
+        'FROM TGFEST WHERE 1=1 ' +
         (empFil ? ' AND CODEMP = ' + empFil + ' ' : ' ') +
         'GROUP BY CODPROD, CODEMP ) ' +
         'SELECT E.CODEMP, ROUND(SUM(E.SALDO * NVL(K.CUSSEMICM,0)),2) VALOR ' +
