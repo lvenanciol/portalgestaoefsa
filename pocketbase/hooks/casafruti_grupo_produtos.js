@@ -459,13 +459,33 @@ routerAdd(
         'WITH K AS ( SELECT CODPROD, CODEMP, ' +
         'MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL) CUSSEMICM ' +
         'FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
+        /**
+         * GRUPO E SUBGRUPO NO CAMINHO DO ERP — 03/12/2026 (item a)
+         * =======================================================
+         * O DONO insistiu: "no card cmv ainda existem produtos sem grupo ou
+         * subgrupo". Ele estava certo e eu tinha corrigido o lugar errado.
+         *
+         * MEDIDO com `forcar=1` (que força o cálculo no ERP):
+         *   grupo 110700 → 221 produtos, TODOS com grupo=None
+         *   grupo 110000 → 0 produtos
+         *
+         * CAUSA: existem DOIS caminhos de montagem. O local
+         * (`casafruti_produto_metricas`) já trazia grupo; o do ERP montava o
+         * produto só com codprod/produto — a consulta nem selecionava o grupo.
+         *
+         * CORREÇÃO: trago `PRO.CODGRUPOPROD` (subgrupo) e `GRU.CODGRUPAI`
+         * (grupo pai) no SELECT e no GROUP BY, e resolvo os nomes adiante.
+         */
         'SELECT PRO.CODPROD, PRO.DESCRPROD, ' +
         '  ROUND(SUM(ITE.VLRTOT - NVL(ITE.VLRDESC,0)),2) FAT, ' +
         '  ROUND(SUM(ITE.QTDNEG * NVL(K.CUSSEMICM,0)),2) CUSTO, ' +
-        'ROUND(SUM(ITE.QTDNEG),2) QTD, COUNT(DISTINCT CAB.NUNOTA) CUP ' +
+        '  ROUND(SUM(ITE.QTDNEG),2) QTD, COUNT(DISTINCT CAB.NUNOTA) CUP, ' +
+        '  PRO.CODGRUPOPROD CODGRUPO, ' +
+        '  NVL(GRU.CODGRUPAI, PRO.CODGRUPOPROD) CODGRUPAI ' +
         'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
         'LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' +
         'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
+        'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
         "WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER IN (1101, 1154, 1156) " +
         '  AND CAB.DTNEG >= ' +
         iniJ +
@@ -473,7 +493,8 @@ routerAdd(
         fimJ +
         condGrupo +
         filtroEmp +
-        'GROUP BY PRO.CODPROD, PRO.DESCRPROD'
+        'GROUP BY PRO.CODPROD, PRO.DESCRPROD, PRO.CODGRUPOPROD, ' +
+        'NVL(GRU.CODGRUPAI, PRO.CODGRUPOPROD)'
       )
     }
 
@@ -491,6 +512,9 @@ routerAdd(
           mapa[cp] = {
             codprod: n(row[0]),
             produto: row[1] ? String(row[1]) : '(sem descricao)',
+            /* grupo e subgrupo vindos do ERP (item a, 03/12/2026) */
+            codgrupo: n(row[6]),
+            codgrupai: n(row[7]),
             fat_mes: 0,
             fat_aa: 0,
             fat_ma: 0,
@@ -516,6 +540,21 @@ routerAdd(
     absorver(j2, 'aa')
     absorver(j3, 'ma')
 
+    /**
+     * NOMES DE GRUPO NO CAMINHO DO ERP — item a (03/12/2026)
+     * Uma consulta ao TGFGRU resolve todos os nomes de uma vez. Fazer por
+     * produto seriam ~3 mil idas ao banco.
+     */
+    const nomeGrupoERP = {}
+    try {
+      const rGr = rodar('SELECT CODGRUPOPROD, DESCRGRUPOPROD FROM TGFGRU')
+      if (!rGr.erro) {
+        for (const row of rGr.rows || []) {
+          nomeGrupoERP[n(row[0])] = String(row[1] || '')
+        }
+      }
+    } catch (_) {}
+
     const produtos = []
     for (const cp of Object.keys(mapa)) {
       const p = mapa[cp]
@@ -534,6 +573,15 @@ routerAdd(
       produtos.push({
         codprod: p.codprod,
         produto: p.produto,
+        /**
+         * GRUPO/SUBGRUPO NO CAMINHO DO ERP — item a (03/12/2026)
+         * Sem estes três campos a tela mostrava produto sem classificação,
+         * mesmo com o grupo existindo no cadastro.
+         */
+        codgrupo: p.codgrupo,
+        codgrupai: p.codgrupai,
+        grupo: nomeGrupoERP[p.codgrupai] || null,
+        subgrupo: nomeGrupoERP[p.codgrupo] || null,
         faturamento_mes: round2(mesF),
         faturamento_aa: round2(aaF),
         faturamento_ma: round2(maF),
