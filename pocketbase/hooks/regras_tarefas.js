@@ -1,38 +1,40 @@
 // ============================================================================
-// FONTE ÚNICA DAS REGRAS DE ACESSO DE TAREFAS — 03/12/2026
+// FONTE ÚNICA DAS REGRAS DE ACESSO DE TAREFAS — 03/12/2026 (v2)
 //
 // POR QUE ESTE ARQUIVO EXISTE
 // ---------------------------
 // A regra de `tarefas` e a de `tarefas_chat` divergiram DUAS vezes:
+//   · 0138 — reescreveu `tarefas` e deixou o chat para trás;
+//   · 03/12 — o chat sem o critério de parceiro (usuário FBX Tiago).
+// A expressão vivia em dois lugares, e a segunda cópia é a que se esquece.
 //
-//   · migração 0138 — reescreveu `tarefas` com o critério de parceiro e
-//     deixou o chat com a regra antiga;
-//   · 03/12/2026 — o chat não tinha o critério de parceiro, e o usuário
-//     "[ FBX ] Tiago" via a tarefa e não conseguia comentar nela
-//     (400: Failed to create record).
+// FURO GRAVE CORRIGIDO AQUI (v2)
+// ------------------------------
+// MEDIDO no ambiente interno:
 //
-// Cada vez que eu corrigia uma coleção, a outra ficava para trás porque a
-// mesma expressão estava escrita em dois lugares — e a segunda cópia sempre
-// é a que se esquece.
+//     parceiros ~ ""                 →  67 tarefas   ← qualquer usuário
+//     parceiros ~ "<id real>"        →  11 tarefas   ← o certo
 //
-// COMO RESOLVE
-// ------------
-// A expressão é montada AQUI, uma vez, e aplicada às duas coleções. Corrigir
-// o critério em um lugar corrige os dois. O arquivo roda no boot do backend e
-// é idempotente: reaplicar não muda nada se as regras já estão certas.
+// O operador `~` é LIKE. Com `@request.auth.parceiro_id` VAZIO (usuário que
+// não é parceiro — o caso da maioria do RH/Financeiro), a expressão vira
+// `LIKE '%%'`, que casa com QUALQUER tarefa que tenha o campo `parceiros`
+// preenchido. Resultado: um usuário sem vínculo NENHUM lia e EDITAVA 67 das
+// 93 tarefas.
 //
-// CRITÉRIO (o mesmo para ver, comentar, editar e apagar)
-//   responsável na lista  ||  criador  ||  parceiro vinculado  ||  Admin
+// A guarda `parceiros != ""` que existia protegia o lado da TAREFA (tarefa sem
+// parceiro), não o lado do USUÁRIO. Faltava o espelho:
 //
-// O `@request.auth.grupo_id` é comparado pelo ID do grupo (não pelo nome):
-// é campo direto do usuário e resolve de forma confiável em regra de acesso,
-// inclusive dentro de uma relação (`tarefa`), diferente de `grupo_id.nome`.
+//     @request.auth.parceiro_id != ""
+//
+// Sem ela o critério de parceiro é uma porta aberta, não uma restrição.
+//
+// CRITÉRIO (mesmo para ver, comentar, editar e apagar)
+//   1. Admin                      → tudo
+//   2. responsável na lista       → a tarefa dele
+//   3. criador                    → a que ele criou
+//   4. parceiro vinculado         → SOMENTE se o usuário TEM parceiro
 // ============================================================================
 
-/**
- * Descobre o id do grupo Admin pelo nome.
- * Devolve '' quando não existe grupo Admin no sistema.
- */
 function idGrupoAdmin() {
   try {
     const direto = $app.findFirstRecordByFilter('grupos_permissao', 'nome = "Admin"')
@@ -52,16 +54,28 @@ function idGrupoAdmin() {
 
 /**
  * Monta a regra. `prefixo` é o caminho até a tarefa:
- *   · 'tarefas'      → a própria linha  (sem prefixo)
- *   · 'tarefas_chat' → através da relação `tarefa`
- *
- * O segundo caso exige `tarefa != ""` para a relação existir.
+ *   · ''               → a própria linha (coleção `tarefas`)
+ *   · 'tarefa'         → através da relação (coleção `tarefas_chat`)
  */
 function montarRegra(prefixo) {
   const gid = idGrupoAdmin()
   const p = prefixo ? prefixo + '.' : ''
   const exigencia = prefixo ? 'tarefa != "" && ' : ''
   const admin = gid ? '@request.auth.grupo_id = "' + gid + '"' : 'false'
+
+  /**
+   * CRITÉRIO DE PARCEIRO COM AS DUAS GUARDAS.
+   * A segunda (`@request.auth.parceiro_id != ""`) é a que fecha o furo:
+   * sem ela, usuário sem parceiro casa com tudo por causa do LIKE '%%'.
+   */
+  const parceiro =
+    '@request.auth.parceiro_id != "" && ' +
+    p +
+    'parceiros != null && ' +
+    p +
+    'parceiros != "" && ' +
+    p +
+    'parceiros ~ @request.auth.parceiro_id'
 
   return (
     '@request.auth.id != "" && ' +
@@ -72,18 +86,13 @@ function montarRegra(prefixo) {
     p +
     'criado_por = @request.auth.email || ' +
     '(' +
-    p +
-    'parceiros != null && ' +
-    p +
-    'parceiros != "" && ' +
-    p +
-    'parceiros ~ @request.auth.parceiro_id) || ' +
+    parceiro +
+    ') || ' +
     admin +
     ')'
   )
 }
 
-/** Aplica a MESMA expressão nas cinco regras de uma coleção. */
 function aplicarRegras(nomeColecao, prefixo) {
   try {
     const col = $app.findCollectionByNameOrId(nomeColecao)
@@ -104,15 +113,9 @@ function aplicarRegras(nomeColecao, prefixo) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// APLICA NO BOOT DO BACKEND
-//
-// Roda uma vez a cada start. Se as regras já estão iguais, `$app.save` grava
-// o mesmo conteúdo — custo desprezível e nenhum efeito colateral.
-// ---------------------------------------------------------------------------
 aplicarRegras('tarefas', '')
 aplicarRegras('tarefas_chat', 'tarefa')
 
 try {
-  console.log('[regras-tarefas] regras aplicadas em tarefas e tarefas_chat')
+  console.log('[regras-tarefas] regras aplicadas (v2 — guarda de parceiro_id)')
 } catch (_) {}
