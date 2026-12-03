@@ -48,6 +48,9 @@ interface Kpis {
   ticket_ma: number | null
   cmv_valor: number
   cmv_parcial: number | null
+  /** R$ do CMV de M.A e A.A — item h (03/12/2026) */
+  cmv_ma_valor: number | null
+  cmv_aa_valor: number | null
   cmv_ma: number | null
   /** ITEM 2.1 — CMV do ANO anterior (para o canto direito do card) */
   cmv_aa: number | null
