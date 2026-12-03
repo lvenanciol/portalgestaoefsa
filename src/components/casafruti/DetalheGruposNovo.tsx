@@ -2195,7 +2195,7 @@ export function DetalheGruposNovo({
                  * andamento e ficava vazia: aparecia o quadro, nunca a palavra.
                  * Aqui ela recebe o conjunto já conhecido do nível.
                  */
-                nuvemPalavras={(() => {
+                palavrasProntas={(() => {
                   const base: any[] =
                     nivel === 1 ? pais || [] : nivel === 2 ? filhos || [] : produtos || []
                   return base
