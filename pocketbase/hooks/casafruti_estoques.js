@@ -635,29 +635,102 @@ routerAdd(
      * estouraria em 82 mil combinações. Uso `MAX(CUSSEMICM) KEEP (DENSE_RANK
      * LAST ORDER BY DTATUAL)`, que é idêntico à função e roda em uma consulta.
      */
-    const valorEstoqueDe = function (empFil, dataRef) {
-      const sql =
-        'WITH K AS ( SELECT CODPROD, CODEMP, ' +
+    /**
+     * DUAS FONTES DE ESTOQUE — 03/12/2026
+     * ==================================
+     * O DONO esclareceu as duas:
+     *
+     *   · `TGFCTE.QTDEST` — estoque POR DATA (contagem/inventário). É a fonte
+     *     do card e da tela quando se quer o mês filtrado.
+     *   · `TGFEST.ESTOQUE` — saldo ATUAL do ERP, sem data de posição.
+     *
+     * REGRA DO MÊS FILTRADO (TGFCTE): para cada loja, uso o ÚLTIMO
+     * `DTCONTAGEM` existente DENTRO do mês. Não é a data do calendário — é a
+     * última contagem que a loja realmente fez. Loja que não contou no mês
+     * não entra (não invento posição).
+     *
+     * CUSTO: `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL)` em
+     * `TGFCUS` — idêntico à `CFSA_GET_CUS_MED_SEM_ICMS`, provado em 180/180.
+     * Chamar a função por linha custaria ~1,8 s por produto.
+     */
+    const valorEstoqueDe = function (empFil, dataRef, modo) {
+      const filtroEmp = empFil ? ' AND CODEMP = ' + empFil + ' ' : ' '
+      const CTE_CUSTO =
+        'K AS ( SELECT CODPROD, CODEMP, ' +
         'MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL) CUSSEMICM ' +
-        'FROM TGFCUS GROUP BY CODPROD, CODEMP ), ' +
+        'FROM TGFCUS GROUP BY CODPROD, CODEMP ), '
+
+      if (modo === 'inventario' && dataRef) {
+        /* último inventário do mês, por loja */
+        const sqlInv =
+          'WITH ' +
+          CTE_CUSTO +
+          'U AS ( SELECT CODEMP, MAX(DTCONTAGEM) ULT FROM TGFCTE ' +
+          'WHERE DTCONTAGEM >= ' +
+          dataRef.ini +
+          ' AND DTCONTAGEM < ' +
+          dataRef.fim +
+          filtroEmp +
+          'GROUP BY CODEMP ), ' +
+          'E AS ( SELECT C.CODPROD, C.CODEMP, NVL(SUM(C.QTDEST),0) SALDO ' +
+          'FROM TGFCTE C JOIN U ON U.CODEMP = C.CODEMP AND U.ULT = C.DTCONTAGEM ' +
+          'GROUP BY C.CODPROD, C.CODEMP ) ' +
+          'SELECT E.CODEMP, ROUND(SUM(E.SALDO * NVL(K.CUSSEMICM,0)),2) VALOR, ' +
+          'ROUND(SUM(E.SALDO),2) QTD, COUNT(*) PRODS ' +
+          'FROM E LEFT JOIN K ON K.CODPROD = E.CODPROD AND K.CODEMP = E.CODEMP ' +
+          'GROUP BY E.CODEMP'
+        const rI = rodar(sqlInv)
+        if (rI.erro) return { erro: rI.erro, mapa: {}, total: null, porEmp: {} }
+        const mapaI = {}
+        const porEmpI = {}
+        let totalI = 0
+        for (const row of rI.rows || []) {
+          const ce = String(n(row[0]))
+          const v = n(row[1]) || 0
+          mapaI[ce] = v
+          porEmpI[ce] = { valor: v, qtd: n(row[2]) || 0, itens: n(row[3]) || 0 }
+          totalI += v
+        }
+        return {
+          erro: null,
+          mapa: mapaI,
+          total: Math.round(totalI * 100) / 100,
+          porEmp: porEmpI,
+          fonte: 'tgfcte',
+        }
+      }
+
+      /* saldo atual (TGFEST) */
+      const sql =
+        'WITH ' +
+        CTE_CUSTO +
         'E AS ( SELECT CODPROD, CODEMP, NVL(SUM(ESTOQUE),0) SALDO ' +
         'FROM TGFEST WHERE 1=1 ' +
-        (empFil ? ' AND CODEMP = ' + empFil + ' ' : ' ') +
+        filtroEmp +
         'GROUP BY CODPROD, CODEMP ) ' +
-        'SELECT E.CODEMP, ROUND(SUM(E.SALDO * NVL(K.CUSSEMICM,0)),2) VALOR ' +
+        'SELECT E.CODEMP, ROUND(SUM(E.SALDO * NVL(K.CUSSEMICM,0)),2) VALOR, ' +
+        'ROUND(SUM(E.SALDO),2) QTD, COUNT(*) PRODS ' +
         'FROM E LEFT JOIN K ON K.CODPROD = E.CODPROD AND K.CODEMP = E.CODEMP ' +
         'GROUP BY E.CODEMP'
       const r = rodar(sql)
-      if (r.erro) return { erro: r.erro, mapa: {}, total: null }
+      if (r.erro) return { erro: r.erro, mapa: {}, total: null, porEmp: {} }
       const mapa = {}
+      const porEmp = {}
       let total = 0
       for (const row of r.rows || []) {
         const ce = String(n(row[0]))
         const v = n(row[1]) || 0
         mapa[ce] = v
+        porEmp[ce] = { valor: v, qtd: n(row[2]) || 0, itens: n(row[3]) || 0 }
         total += v
       }
-      return { erro: null, mapa: mapa, total: Math.round(total * 100) / 100 }
+      return {
+        erro: null,
+        mapa: mapa,
+        total: Math.round(total * 100) / 100,
+        porEmp: porEmp,
+        fonte: 'tgfest',
+      }
     }
 
     /* último dia do mês filtrado e dos períodos de comparação */
@@ -672,13 +745,37 @@ routerAdd(
 
     const pAnoMA = mes === 1 ? ano - 1 : ano
     const pMesMA = mes === 1 ? 12 : mes - 1
-    const refMes = ultimoDiaDe(ano, mes)
-    const refAA = ultimoDiaDe(ano - 1, mes)
-    const refMA = ultimoDiaDe(pAnoMA, pMesMA)
 
-    const vMes = valorEstoqueDe(null, refMes)
-    const vAA = valorEstoqueDe(null, refAA)
-    const vMA = valorEstoqueDe(null, refMA)
+    /**
+     * TIPO DE ESTOQUE — item d (03/12/2026)
+     * O checkbox da tela escolhe:
+     *   · `inventario` (padrão) → TGFCTE, último inventário do mês/ano
+     *   · `atual`                → TGFEST, saldo atual do ERP
+     */
+    const tipoEstoque = String(q.tipo_estoque || 'inventario') === 'atual' ? 'atual' : 'inventario'
+
+    /* janela [primeiro dia, primeiro dia do mês seguinte) para o TGFCTE */
+    const janelaDe = function (a, m) {
+      const prox = m === 12 ? 1 : m + 1
+      const anoP = m === 12 ? a + 1 : a
+      return {
+        ini: "TO_DATE('01/" + String(m).padStart(2, '0') + '/' + a + "','DD/MM/YYYY')",
+        fim: "TO_DATE('01/" + String(prox).padStart(2, '0') + '/' + anoP + "','DD/MM/YYYY')",
+      }
+    }
+
+    const vMes =
+      tipoEstoque === 'inventario'
+        ? valorEstoqueDe(null, janelaDe(ano, mes), 'inventario')
+        : valorEstoqueDe(null, null, 'atual')
+    const vAA =
+      tipoEstoque === 'inventario'
+        ? valorEstoqueDe(null, janelaDe(ano - 1, mes), 'inventario')
+        : { total: null, mapa: {}, porEmp: {} }
+    const vMA =
+      tipoEstoque === 'inventario'
+        ? valorEstoqueDe(null, janelaDe(pAnoMA, pMesMA), 'inventario')
+        : { total: null, mapa: {}, porEmp: {} }
 
     /* percentual de variação — null quando não há base de comparação */
     const varDe = function (atual, anterior) {
@@ -694,13 +791,20 @@ routerAdd(
       total_itens: somaItens,
       adm_ignoradas: admIgnoradas,
       empresas: lista,
-      /* valor de estoque do mês filtrado (TGFEST × CUSSEMICM) */
+      /**
+       * VALOR DE ESTOQUE — itens a, b, c e d (03/12/2026)
+       * `tipo_estoque` diz qual fonte foi usada, e `por_empresa` traz
+       * valor/qtd/itens de cada loja para a coluna "R$ Estoque" da grade.
+       */
+      tipo_estoque: tipoEstoque,
+      fonte_estoque: vMes.fonte || (tipoEstoque === 'atual' ? 'tgfest' : 'tgfcte'),
       valor_estoque: vMes.total,
       valor_estoque_ma: vMA.total,
       valor_estoque_aa: vAA.total,
       var_estoque_ma: varDe(vMes.total, vMA.total),
       var_estoque_aa: varDe(vMes.total, vAA.total),
       valor_estoque_por_empresa: vMes.mapa,
+      valor_estoque_por_empresa_detalhe: vMes.porEmp || {},
       valor_estoque_erro: vMes.erro,
       // parâmetros padrão: cobertura 0 (não corta nada) e janelas de 30 dias.
       // O modal abre com estes valores já preenchidos, editáveis.
