@@ -3022,6 +3022,20 @@ routerAdd(
            * placeholder, e o nome real é buscado do TGFGRU na leitura —
            * o grupo existe, só o rótulo estava perdido.
            */
+          /**
+           * GRAVA O PAI DO FILHO — RESTAURADO 03/12/2026
+           * ===========================================
+           * Este `set` existia e eu o APAGUEI sem perceber quando inseri o
+           * bloco do nome. Efeito medido: os 300 registros de filho da
+           * MERCEARIA ficaram com `codgrupai = 0`, e o nível 2 passou a
+           * somar TODOS os subgrupos do período (custo 8,78 Mi sobre
+           * faturamento de 3,36 Mi = 261%).
+           *
+           * `a.gp` é o grupo pai vindo do acumulador (`info.gp`, da SQL do
+           * TGFGRU). Sem esta linha, o filtro `codgrupai = <pai>` do nível 2
+           * nunca encontra o subgrupo.
+           */
+          alvo.set('codgrupai', a.gp !== undefined && a.gp !== null ? a.gp : null)
           const nomeLimpo =
             a.nome && String(a.nome).trim() !== '' && String(a.nome) !== '(sem grupo)'
               ? String(a.nome)
