@@ -1151,28 +1151,36 @@ export function DesempenhoCasafruti({
          * com as colunas e filtros originais. O layout novo é MANTIDO onde
          * foi pedido.
          */
-        (detalhe === 'faturamento' || detalhe === 'cmv' ? (
-          <DetalheGruposNovo
-            tipo={detalhe}
-            tituloCard={META_DETALHE[detalhe]?.titulo || 'Total do nível'}
-            periodo={`${String(mes).padStart(2, '0')}/${ano}`}
-            comparativos={dados?.comparativos}
-            onFechar={() => setDetalhe(null)}
-            ano={ano}
-            mes={mes}
-            kpis={dados?.kpis}
-          />
-        ) : (
-          <DetalheGrupo
-            tipo={detalhe}
-            periodo={`${String(mes).padStart(2, '0')}/${ano}`}
-            comparativos={dados?.comparativos}
-            onFechar={() => setDetalhe(null)}
-            ano={ano}
-            mes={mes}
-            kpis={dados?.kpis}
-          />
-        ))}
+        /**
+         * TODOS OS CARDS USAM O MESMO COMPONENTE — 03/12/2026
+         * =================================================
+         * O DONO: "verificar e corrigir se algum card, kpi ou tela utiliza
+         * DetalheGrupo antigo".
+         *
+         * O `DetalheGrupo` antigo ainda servia cupons, ticket e preço. Ele
+         * tinha o mesmo defeito de origem que eu já corrijo no novo (somar
+         * cupons das linhas) e layouts divergentes. Agora os CINCO cards usam
+         * `DetalheGruposNovo`, e as colunas se adaptam ao tipo:
+         *
+         *   faturamento → R$ Mês / R$ A.A / R$ M.A
+         *   cmv ......... → % CMV Mês / A.A / M.A + variação em p.p.
+         *   cupons ...... → Cupons / A.A / M.A (contagem)
+         *   ticket ...... → Ticket / A.A / M.A (R$)
+         *   preço ....... → Preço / A.A / M.A (R$)
+         *
+         * Um componente, uma regra de total, um layout. O antigo fica no
+         * arquivo sem uso — reverter é trocar esta linha.
+         */
+        <DetalheGruposNovo
+          tipo={detalhe}
+          tituloCard={META_DETALHE[detalhe]?.titulo || 'Total do nível'}
+          periodo={`${String(mes).padStart(2, '0')}/${ano}`}
+          comparativos={dados?.comparativos}
+          onFechar={() => setDetalhe(null)}
+          ano={ano}
+          mes={mes}
+          kpis={dados?.kpis}
+        />
     </div>
   )
 }
