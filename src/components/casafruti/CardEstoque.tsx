@@ -136,6 +136,14 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
    * `valor_estoque_aa`), basta o `set` abaixo ler esses campos: o componente
    * já está pronto para exibir valor e as duas variações.
    */
+  /**
+   * TIPO DE ESTOQUE — item d (03/12/2026)
+   * O checkbox escolhe a fonte:
+   *   · 'inventario' → TGFCTE, último inventário do mês filtrado (padrão)
+   *   · 'atual'      → TGFEST, saldo atual do ERP
+   */
+  const [tipoEstoque, setTipoEstoque] = useState<'inventario' | 'atual'>('inventario')
+  const [detalhePorEmp, setDetalhePorEmp] = useState<Record<string, any>>({})
   const [estoqueAtual, setEstoqueAtual] = useState<number | null>(null)
   const [estoqueMA, setEstoqueMA] = useState<number | null>(null)
   const [estoqueAA, setEstoqueAA] = useState<number | null>(null)
@@ -148,11 +156,13 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
       setCarregando(true)
       setErro('')
       try {
-        const r = (await pb.send(`/backend/v1/casafruti/estoques?ano=${ano}&mes=${mes}`, {
-          method: 'GET',
-        })) as any
+        const r = (await pb.send(
+          `/backend/v1/casafruti/estoques?ano=${ano}&mes=${mes}&tipo_estoque=${tipoEstoque}`,
+          { method: 'GET' },
+        )) as any
         if (!vivo) return
         setLojas(r?.empresas || [])
+        setDetalhePorEmp(r?.valor_estoque_por_empresa_detalhe || {})
         setUltima(r?.ultima_data || null)
         setAdm(r?.adm_ignoradas || [])
         /**
@@ -175,7 +185,7 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
     return () => {
       vivo = false
     }
-  }, [ano, mes])
+  }, [ano, mes, tipoEstoque])
 
   if (carregando)
     return (
@@ -233,11 +243,33 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
         <div className="mt-2 rounded-lg px-2 py-1.5" style={{ background: '#f8fafc' }}>
           <div className="text-[8px] font-semibold uppercase tracking-wide text-gray-500 leading-none">
             Valor do estoque
+            <span className="ml-1 normal-case font-normal text-gray-400">
+              ({tipoEstoque === 'atual' ? 'saldo atual' : 'último inventário'})
+            </span>
           </div>
           <div className="text-[15px] font-bold text-gray-900 tabular-nums leading-tight mt-0.5">
             {estoqueAtual === null ? '—' : brlMil(estoqueAtual)}
           </div>
         </div>
+        {/**
+         * CHECKBOX "TIPO DE ESTOQUE" — item d (03/12/2026)
+         * Escolhe entre o último inventário (TGFCTE) e o saldo atual (TGFEST).
+         * `stopPropagation` é obrigatório: o card inteiro é um `<button>`, e
+         * sem isso o clique no checkbox ABRIRIA o drilldown.
+         */}
+        <label
+          className="mt-1.5 inline-flex items-center gap-1.5 text-[9.5px] text-gray-600 cursor-pointer"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <input
+            type="checkbox"
+            checked={tipoEstoque === 'atual'}
+            onChange={(e) => setTipoEstoque(e.target.checked ? 'atual' : 'inventario')}
+            className="h-3 w-3"
+            onClick={(e) => e.stopPropagation()}
+          />
+          Saldo atual (desmarcado = último inventário)
+        </label>
         <div className="mt-1.5 grid grid-cols-2 gap-1.5">
           <div className="rounded px-1.5 py-1" style={{ background: '#f9fafb' }}>
             <div className="text-[7.5px] font-semibold uppercase tracking-wide text-gray-500 leading-none">
@@ -565,13 +597,27 @@ function DetalheEstoque({
                   </th>
                   <th
                     className="text-right px-3 py-2 font-semibold text-gray-600"
-                    style={{ width: '12%' }}
+                    style={{ width: '10%' }}
                   >
                     Itens
                   </th>
+                  {/**
+                   * COLUNA "R$ ESTOQUE" — item c (03/12/2026)
+                   * À direita de "Itens", com o valor considerando o último
+                   * inventário ou o saldo atual, conforme o checkbox.
+                   */}
                   <th
                     className="text-right px-3 py-2 font-semibold text-gray-600"
-                    style={{ width: '14%' }}
+                    style={{ width: '16%' }}
+                  >
+                    R$ Estoque
+                    <div className="text-[9px] font-normal text-gray-400 leading-none mt-0.5">
+                      {tipoEstoque === 'atual' ? 'saldo atual' : 'últ. inventário'}
+                    </div>
+                  </th>
+                  <th
+                    className="text-right px-3 py-2 font-semibold text-gray-600"
+                    style={{ width: '12%' }}
                   >
                     Ação
                   </th>
@@ -595,6 +641,13 @@ function DetalheEstoque({
                     </td>
                     <td className="px-3 py-1.5 text-right tabular-nums text-gray-700">
                       {num(l.itens, 0)}
+                    </td>
+                    <td className="px-3 py-1.5 text-right tabular-nums font-semibold text-gray-900">
+                      {(() => {
+                        const d = detalhePorEmp[String(l.codemp)]
+                        if (!d || d.valor === null || d.valor === undefined) return '—'
+                        return brlMil(d.valor)
+                      })()}
                     </td>
                     <td className="px-3 py-1.5 text-right text-blue-700 font-semibold">
                       Ver estoque →
