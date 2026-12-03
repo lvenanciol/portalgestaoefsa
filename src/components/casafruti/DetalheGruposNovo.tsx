@@ -877,9 +877,26 @@ export function DetalheGruposNovo({
         if (alvo.indexOf(q) < 0) return false
       }
 
-      /* faixa de CMV — só no nível 3, que tem % CMV por linha */
-      if (nivel === 3) {
+      /**
+       * FAIXA DE CMV — item d (03/12/2026)
+       * ==================================
+       * O DONO: "o filtro faixa de cmv no nível 1 da tela do card cmv não
+       * está sendo aplicado à tela em foco".
+       *
+       * CAUSA: eu tinha escrito `if (nivel === 3)`, restringindo o filtro ao
+       * nível de produtos. No nível 1 e 2 o controle aparecia, o usuário
+       * mexia, e NADA filtrava — o pior tipo de defeito: o controle existe e
+       * mente.
+       *
+       * CORREÇÃO: o filtro vale em TODOS os níveis e usa o percentual de CMV
+       * da própria linha (`cmvPctDe`, que já lê `cmv_mes` e cai para custo ÷
+       * faturamento quando preciso). Só é aplicado quando o card aberto é o
+       * CMV — nos outros o controle não faz sentido e fica oculto.
+       */
+      if (ehCmv) {
         const p = cmvPctDe(g)
+        /* linha sem % CMV (sem base de custo) não é escondida pelo filtro:
+           esconder dado ausente é diferente de filtrar por valor */
         if (p !== null && (p < fCmvMin || p > fCmvMax)) return false
       }
 
