@@ -385,11 +385,15 @@ function Card({
   titulo,
   valor,
   sub,
+  subValor,
+  sufixoVar = '%',
   variacao,
   ma,
   varMA,
   aa,
   varAA,
+  subMA,
+  subAA,
   icon: Icon,
   cor,
   onClick,
@@ -397,7 +401,18 @@ function Card({
   titulo: string
   valor: string
   sub?: string
+  /**
+   * R$ equivalente do indicador, exibido ABAIXO do % em fonte menor —
+   * itens f e h do dono (03/12/2026): "exibir abaixo de % CMV Mês com fonte
+   * menor o R$ CMV Mês", e o mesmo no M.A e no A.A.
+   */
+  subValor?: string | null
+  /** variação em PONTOS PERCENTUAIS (CMV) em vez de % relativo */
+  sufixoVar?: string
   variacao?: number | null
+  /** R$ do M.A / do A.A — fonte menor abaixo do percentual */
+  subMA?: string | null
+  subAA?: string | null
   /** valor do MÊS ANTERIOR formatado — canto inferior esquerdo (itens 1.1..5.1) */
   ma?: string | null
   /** variação % contra o mês anterior */
@@ -446,10 +461,22 @@ function Card({
           <Icon className="h-3 w-3" />
         </span>
       </div>
-      <div className="flex-1 flex items-center mt-1">
+      <div className="flex-1 flex flex-col justify-center mt-1">
         <div className="text-[15px] font-bold text-gray-900 tabular-nums leading-tight break-words w-full">
           {valor}
         </div>
+        {/**
+         * R$ ABAIXO DO % — itens f e h (03/12/2026)
+         * "% CMV Mês" em cima e "R$ CMV Mês" logo abaixo, em fonte menor.
+         * O percentual é o indicador de decisão; o R$ diz o tamanho do
+         * problema. Sem ele, 49% num mês de R$ 5 Mi e num de R$ 18 Mi
+         * parecem a mesma coisa.
+         */}
+        {subValor && (
+          <div className="text-[9.5px] font-semibold text-gray-500 tabular-nums leading-none mt-0.5">
+            {subValor}
+          </div>
+        )}
       </div>
       {/*
         ITENS 1.1, 2.1, 3.1, 4.1 e 5.1 (28/11/2026) — RODAPÉ DO CARD
@@ -472,6 +499,16 @@ function Card({
           <div className="tabular-nums font-semibold text-gray-700 truncate mt-0.5">
             {ma || '—'}
           </div>
+          {/**
+           * R$ DO M.A EM FONTE MENOR — item h (03/12/2026)
+           * "insira abaixo do indicador com fonte menor o valor
+           * correspondente a R$ CMV M.A".
+           */}
+          {subMA && (
+            <div className="tabular-nums text-gray-400 text-[7.5px] leading-none mt-0.5 truncate">
+              {subMA}
+            </div>
+          )}
           <div
             className="tabular-nums font-semibold text-[8.5px] leading-none mt-0.5 whitespace-nowrap"
             style={{
@@ -486,8 +523,8 @@ function Card({
             {varMA === null || varMA === undefined
               ? ''
               : (varMA >= 0 ? '+' : '') +
-                varMA.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) +
-                '%'}
+                varMA.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) +
+                sufixoVar}
           </div>
         </div>
         <div className="text-right min-w-0">
@@ -504,6 +541,15 @@ function Card({
           <div className="tabular-nums font-semibold text-gray-700 truncate mt-0.5">
             {aa || '—'}
           </div>
+          {/**
+           * R$ DO A.A EM FONTE MENOR — item h (03/12/2026)
+           * espelho do M.A: o R$ do ano anterior logo abaixo do percentual.
+           */}
+          {subAA && (
+            <div className="tabular-nums text-gray-400 text-[7.5px] leading-none mt-0.5 truncate">
+              {subAA}
+            </div>
+          )}
           <div
             className="tabular-nums font-semibold text-[8.5px] leading-none mt-0.5 whitespace-nowrap"
             style={{
@@ -518,8 +564,8 @@ function Card({
             {varAA === null || varAA === undefined
               ? ''
               : (varAA >= 0 ? '+' : '') +
-                varAA.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) +
-                '%'}
+                varAA.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) +
+                sufixoVar}
           </div>
         </div>
       </div>
@@ -766,16 +812,41 @@ export function DesempenhoCasafruti({
               />
             </CelulaCard>
             <CelulaCard id="cmv" grade="casafruti-todos-cards">
+              {/**
+               * CARD CMV — itens f, h e 6a (03/12/2026)
+               * =======================================
+               * O DONO: "exibir % CMV Mês; abaixo, com fonte menor, R$ CMV
+               * Mês; canto inferior direito % CMV A.A e variação em p.p;
+               * canto inferior esquerdo % CMV M.A e variação em p.p".
+               *
+               * MUDANÇAS
+               *  · `subValor` → R$ CMV Mês abaixo do percentual principal
+               *  · `subMA` / `subAA` → R$ do M.A e do A.A em fonte menor
+               *  · `sufixoVar=' pp'` → variação em PONTOS PERCENTUAIS
+               *
+               * POR QUE pp: CMV é taxa. Ir de 49% para 51% é +2 pontos
+               * percentuais. Calcular como % relativo ((51-49)/49 = +4,1%)
+               * infla a leitura e mistura duas grandezas na mesma coluna.
+               * O M.A/A.A do rodapé do nível 1 já usa p.p.
+               */}
               <Card
                 titulo="CMV"
                 valor={pctTxt(k.cmv_parcial)}
+                subValor={brlMil(k.cmv_valor)}
+                sufixoVar=" pp"
                 ma={pctTxt(k.cmv_ma)}
+                subMA={brlMil(k.cmv_ma_valor)}
                 varMA={
-                  k.cmv_ma && k.cmv_parcial ? ((k.cmv_parcial - k.cmv_ma) / k.cmv_ma) * 100 : null
+                  k.cmv_ma !== null && k.cmv_ma !== undefined && k.cmv_parcial !== null
+                    ? k.cmv_parcial - k.cmv_ma
+                    : null
                 }
                 aa={pctTxt(k.cmv_aa)}
+                subAA={brlMil(k.cmv_aa_valor)}
                 varAA={
-                  k.cmv_aa && k.cmv_parcial ? ((k.cmv_parcial - k.cmv_aa) / k.cmv_aa) * 100 : null
+                  k.cmv_aa !== null && k.cmv_aa !== undefined && k.cmv_parcial !== null
+                    ? k.cmv_parcial - k.cmv_aa
+                    : null
                 }
                 icon={Percent}
                 cor="#b45309"

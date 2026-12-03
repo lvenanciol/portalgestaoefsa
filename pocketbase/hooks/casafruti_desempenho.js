@@ -759,6 +759,16 @@ routerAdd(
         cupons_ma: tCupMA,
         cupons_var_ma: varPct(tCup, tCupMA),
         cmv_ma: tFatMA ? round2((tCustoMA / tFatMA) * 100) : null,
+        /**
+         * R$ DO CMV EM CADA PERÍODO — item h (03/12/2026)
+         * =============================================
+         * O card exibe o R$ abaixo do percentual. Estes são os custos
+         * absolutos que produzem cada percentual: sem eles o dono vê 49% e
+         * não sabe se é R$ 3 Mi ou R$ 9 Mi.
+         */
+        cmv_valor: round2(tCusto),
+        cmv_ma_valor: round2(tCustoMA),
+        cmv_aa_valor: round2(tCustoAA),
         // ITEM 2.1 — CMV do ANO ANTERIOR (canto direito do card)
         cmv_aa: tFatAA ? round2((tCustoAA / tFatAA) * 100) : null,
         ticket_ma: tCupMA ? round2(tFatMA / tCupMA) : null,
