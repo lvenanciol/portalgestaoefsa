@@ -2892,8 +2892,30 @@ routerAdd(
            * O acumulador `acum[kf]` já guarda o pai (`info.gp`); ele só não
            * era gravado. Agora é.
            */
-          alvo.set('codgrupai', a.gp !== undefined && a.gp !== null ? a.gp : null)
-          alvo.set('grupo', a.nome || '(sem grupo)')
+          /**
+           * NOME DO GRUPO NUNCA PODE SER O PLACEHOLDER — 03/12/2026
+           * =====================================================
+           * O DONO: "existem produtos sem grupo ou subgrupo mas que possuem
+           * grupo e subgrupo no ERP. Ex: 11545".
+           *
+           * MEDIDO: o nível 1 mostrava 3 grupos como "(sem grupo)". O nível 2
+           * do grupo 110000 devolvia **83 subgrupos, TODOS "(sem grupo)"**.
+           *
+           * CAUSA: `a.nome` já é o fallback (`info.nf`/`info.np` vêm da SQL com
+           * `NVL(...,'(sem grupo)')`). Quando o LEFT JOIN em TGFGRU não acha o
+           * pai, o texto literal "(sem grupo)" é gravado NO BANCO como se
+           * fosse o nome. Depois, nenhuma leitura consegue distinguir "grupo
+           * sem nome" de "grupo cujo nome é (sem grupo)".
+           *
+           * CORREÇÃO: grava NULL quando o valor recebido é o próprio
+           * placeholder, e o nome real é buscado do TGFGRU na leitura —
+           * o grupo existe, só o rótulo estava perdido.
+           */
+          const nomeLimpo =
+            a.nome && String(a.nome).trim() !== '' && String(a.nome) !== '(sem grupo)'
+              ? String(a.nome)
+              : null
+          alvo.set('grupo', nomeLimpo)
           alvo.set('custo_mes', Math.round(a.c1 * 100) / 100)
           alvo.set('custo_aa', Math.round(a.c2 * 100) / 100)
           alvo.set('custo_ma', Math.round(a.c3 * 100) / 100)
@@ -3788,6 +3810,23 @@ routerAdd(
           0,
         )
         if (lidos && lidos.length) {
+          /**
+           * NOMES REAIS DOS GRUPOS — uma consulta ao TGFGRU (03/12/2026)
+           * ==========================================================
+           * O campo `grupo` das métricas não serve como fonte do nome: ele
+           * guarda o placeholder "(sem grupo)" quando o join falha. O cadastro
+           * é a fonte da verdade.
+           */
+          const nomeGrupo = {}
+          try {
+            const rGr = rodar('SELECT CODGRUPOPROD, DESCRGRUPOPROD FROM TGFGRU')
+            if (!rGr.erro) {
+              for (const row of rGr.rows || []) {
+                nomeGrupo[Number(row[0])] = String(row[1] || '')
+              }
+            }
+          } catch (_) {}
+
           // soma por grupo (há uma linha por empresa; o nível pai repete)
           const acc = {}
           for (const r of lidos) {
@@ -3795,7 +3834,26 @@ routerAdd(
             if (!acc[cod]) {
               acc[cod] = {
                 codgrupo: cod,
-                grupo: String(r.getString('grupo') || '(sem grupo)'),
+                /**
+                 * NOME VEM DA TABELA DE GRUPOS, NÃO DO REGISTRO — 03/12/2026
+                 * =======================================================
+                 * O campo `grupo` das métricas guardava o PLACEHOLDER
+                 * "(sem grupo)" quando o join falhava, e a tela mostrava 83
+                 * subgrupos sem nome.
+                 *
+                 * Agora: se o registro traz o placeholder (ou vazio), o nome é
+                 * resolvido no mapa `nomeGrupo` do TGFGRU (buscado uma vez no
+                 * início da rota). O temporário fica só para quando o grupo
+                 * realmente não existe no cadastro.
+                 */
+                grupo: (function (txt) {
+                  const t = String(txt || '').trim()
+                  if (t && t !== '(sem grupo)') return t
+                  const doCadastro = nomeGrupo[cod]
+                  return doCadastro && String(doCadastro).trim()
+                    ? String(doCadastro)
+                    : '(sem grupo)'
+                })(r.getString('grupo')),
                 c1: 0,
                 c2: 0,
                 c3: 0,
