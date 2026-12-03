@@ -307,7 +307,13 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
       </button>
 
       {aberto && (
-        <DetalheEstoque lojas={lojas} admIgnoradas={adm} onFechar={() => setAberto(false)} />
+        <DetalheEstoque
+          lojas={lojas}
+          admIgnoradas={adm}
+          onFechar={() => setAberto(false)}
+          detalhePorEmp={detalhePorEmp}
+          tipoEstoque={tipoEstoque}
+        />
       )}
     </>
   )
@@ -317,10 +323,16 @@ function DetalheEstoque({
   lojas,
   admIgnoradas,
   onFechar,
+  detalhePorEmp,
+  tipoEstoque,
 }: {
   lojas: LojaEst[]
   admIgnoradas: string[]
   onFechar: () => void
+  /** valor/qtd/itens por loja — coluna "R$ Estoque" (item c) */
+  detalhePorEmp: Record<string, any>
+  /** fonte escolhida no card: último inventário ou saldo atual (item d) */
+  tipoEstoque: 'inventario' | 'atual'
 }) {
   const [telaCheia, setTelaCheia] = useState(false)
 
