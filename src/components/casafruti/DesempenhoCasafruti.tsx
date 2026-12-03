@@ -1170,6 +1170,7 @@ export function DesempenhoCasafruti({
             onFechar={() => setDetalhe(null)}
             ano={ano}
             mes={mes}
+            kpis={dados?.kpis}
           />
         ))}
     </div>
@@ -1248,6 +1249,7 @@ function DetalheGrupo({
   onFechar,
   ano,
   mes,
+  kpis,
 }: {
   tipo: TipoDetalhe
   periodo: string
@@ -1255,6 +1257,8 @@ function DetalheGrupo({
   onFechar: () => void
   ano: number
   mes: number
+  /** KPIs do card — fonte do total para métricas de contagem (cupons/ticket/preço) */
+  kpis?: any
 }) {
   const [telaCheia, setTelaCheia] = useState(false)
   /** tela cheia da tela de PRODUTOS (item 1.1b) — independente da do detalhe */
@@ -1496,26 +1500,52 @@ function DetalheGrupo({
     return (custo / fat) * 100
   }
 
+  /**
+   * RODAPÉ IGUAL AO CARD — itens b e c (02/12/2026)
+   * ==============================================
+   * O DONO: "o card CUPONS está com valores no card diferentes dos exibidos
+   * no rodapé do nível 1" — e o mesmo para TICKET MÉDIO.
+   *
+   * MEDIDO em nov/26:
+   *   card cupons ....... 290.221
+   *   rodapé somando .... 848.296     ← 2,9×
+   *
+   * CAUSA (não é arredondamento): uma MESMA nota fiscal tem itens de vários
+   * grupos. Somar `cupons` das linhas conta essa nota uma vez por grupo a que
+   * ela pertence. O card acerta porque faz `COUNT(DISTINCT NUNOTA)` no total.
+   * Pela mesma razão o ticket por grupo sai 21,14 (não 61,58).
+   *
+   * A regra já está aplicada no `DetalheGruposNovo` (faturamento/CMV) e vale
+   * aqui também: métrica de CONTAGEM só existe no todo. Cupom, ticket e preço
+   * vêm do card; faturamento e CMV continuam somando.
+   */
+  const doCard = (campo: string) => {
+    const v = (kpis as any)?.[campo]
+    return typeof v === 'number' ? v : null
+  }
+
   const totMes: number | null = (() => {
     if (tipo === 'faturamento') return totalFat
-    if (tipo === 'cupons') return totalCup
+    if (tipo === 'cupons') return doCard('cupons') ?? totalCup
     if (tipo === 'cmv') return cmvPonderado('mes')
-    if (tipo === 'ticket') return totalCup ? totalFat / totalCup : null
-    return totalQtd ? totalFat / totalQtd : null
+    if (tipo === 'ticket') return doCard('ticket_medio') ?? (totalCup ? totalFat / totalCup : null)
+    return doCard('preco_medio') ?? (totalQtd ? totalFat / totalQtd : null)
   })()
   const totAA: number | null = (() => {
     if (tipo === 'faturamento') return totalFatAA
-    if (tipo === 'cupons') return totalCupAA
+    if (tipo === 'cupons') return doCard('cupons_aa') ?? totalCupAA
     if (tipo === 'cmv') return cmvPonderado('aa')
-    if (tipo === 'ticket') return totalCupAA ? totalFatAA / totalCupAA : null
-    return totalQtdAA ? totalFatAA / totalQtdAA : null
+    if (tipo === 'ticket')
+      return doCard('ticket_aa') ?? (totalCupAA ? totalFatAA / totalCupAA : null)
+    return doCard('preco_aa') ?? (totalQtdAA ? totalFatAA / totalQtdAA : null)
   })()
   const totMA: number | null = (() => {
     if (tipo === 'faturamento') return totalFatMA
-    if (tipo === 'cupons') return totalCupMA
+    if (tipo === 'cupons') return doCard('cupons_ma') ?? totalCupMA
     if (tipo === 'cmv') return cmvPonderado('ma')
-    if (tipo === 'ticket') return totalCupMA ? totalFatMA / totalCupMA : null
-    return totalQtdMA ? totalFatMA / totalQtdMA : null
+    if (tipo === 'ticket')
+      return doCard('ticket_ma') ?? (totalCupMA ? totalFatMA / totalCupMA : null)
+    return doCard('preco_ma') ?? (totalQtdMA ? totalFatMA / totalQtdMA : null)
   })()
 
   const varDe = (atual: number | null, anterior: number | null) => {
