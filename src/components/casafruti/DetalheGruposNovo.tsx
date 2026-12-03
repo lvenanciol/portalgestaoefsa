@@ -923,6 +923,26 @@ export function DetalheGruposNovo({
   }, [listaBruta, busca, nivel, fCmvMin, fCmvMax, fVariacao, fValorMin, fValorMax, fLoja])
 
   /* ---------------- totais calculados da lista, nunca digitados ---------------- */
+  /**
+   * FLAG DO CMV PRECISA VIR ANTES DO `useMemo` — 03/12/2026
+   * ======================================================
+   * DEFEITO QUE EU CAUSEI: ao criar `ehCupons`/`ehTicket`/`ehPreco` eu
+   * deixei o `ehCmv` declarado DEPOIS do `useMemo` que o usa. Em JavaScript
+   * isso não é `undefined`: é **ReferenceError — Cannot access 'ehCmv'
+   * before initialization** (temporal dead zone).
+   *
+   * O build passou (esbuild não checa execução) e o app foi para o ar com
+   * TELA BRANCA ao abrir qualquer card. O typecheck também não pega — é erro
+   * de runtime, não de tipo.
+   *
+   * REGRA QUE FICA: flag usada dentro de `useMemo`/`useCallback` tem de ser
+   * declarada ACIMA dele. Por isso as quatro flags sobem para cá.
+   */
+  const ehCmv = tipo === 'cmv'
+  const ehCupons = tipo === 'cupons'
+  const ehTicket = tipo === 'ticket'
+  const ehPreco = tipo === 'preco'
+
   const totais = useMemo(() => {
     if (nivel === 3) {
       const arr = (produtos || []) as any[]
@@ -1013,12 +1033,7 @@ export function DetalheGruposNovo({
   }, [lista, totais.mes])
 
   /* ---------------- colunas nível 1 e 2 ---------------- */
-  /** o card aberto é o CMV — as colunas de valor viram percentual (item 2b) */
-  const ehCmv = tipo === 'cmv'
-  /** flags das colunas — cupons/ticket/preço têm layout próprio (02/12/2026) */
-  const ehCupons = tipo === 'cupons'
-  const ehTicket = tipo === 'ticket'
-  const ehPreco = tipo === 'preco'
+  /* (flags declaradas acima, antes do `useMemo` dos totais) */
 
   /**
    * MÉTRICA ADITIVA? — item 1.0 (02/12/2026)
