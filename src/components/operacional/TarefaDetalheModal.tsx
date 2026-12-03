@@ -2838,16 +2838,30 @@ export function TarefaDetalheModal({
                 style={{ border: '1.5px dashed #D6D2C8', background: '#FFFFFF' }}
               >
                 <Upload className="h-4 w-4" style={{ color: '#9A9A96' }} />
+                {/**
+                 * EVIDÊNCIA ACEITA QUALQUER ARQUIVO — 03/12/2026
+                 * ============================================
+                 * O DONO: "a caixa evidências deve permitir anexar qualquer tipo
+                 * de arquivo, incluindo mas não se limitando a .jpeg, .jpg,
+                 * .mov, .avi, .png, etc, ao invés de somente .xlsx e .csv".
+                 *
+                 * O `accept` era a restrição: o navegador filtrava o seletor
+                 * e mostrava só planilha. Removido — a caixa abre qualquer
+                 * arquivo.
+                 *
+                 * A evidência de uma tarefa é uma FOTO do que foi feito, um
+                 * vídeo do serviço, um PDF assinado. Restringir a planilha
+                 * contrariava o próprio nome do campo.
+                 */}
                 <span className="text-[11px] text-center px-3" style={{ color: '#6B6B68' }}>
-                  Arraste a planilha aqui ou clique para anexar
+                  Arraste o arquivo aqui ou clique para anexar
                 </span>
                 <span className="text-[9px] text-center px-3" style={{ color: '#9A9A96' }}>
-                  Obrigatório para concluir a tarefa · xlsx, csv · até 20 MB
+                  Obrigatório para concluir a tarefa · qualquer arquivo · até 50 MB
                 </span>
                 <input
                   type="file"
                   className="sr-only"
-                  accept=".xlsx,.xls,.csv"
                   onChange={(ev) => void enviarEvidencia(ev)}
                   aria-label="Anexar evidência da tarefa"
                 />

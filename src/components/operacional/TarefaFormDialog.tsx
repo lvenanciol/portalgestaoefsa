@@ -2564,19 +2564,32 @@ export function TarefaFormDialog({
                       clique para adicionar
                     </span>
                   </span>
+                  {/**
+                   * QUALQUER ARQUIVO, ATÉ 50 MB — 03/12/2026
+                   * ======================================
+                   * O DONO: "qualquer tipo de arquivo, incluindo mas não se
+                   * limitando a .jpeg, .jpg, .mov, .avi, .png".
+                   *
+                   * O `accept` filtrava o seletor do sistema: um .mov ou .avi
+                   * nem aparecia para escolher. Foi removido.
+                   *
+                   * O limite subiu de 25 MB para 50 MB porque vídeo de celular
+                   * (.mov/.mp4) passa fácil de 25 MB — e a evidência de um
+                   * serviço executado costuma ser justamente vídeo.
+                   * O teto real é o do campo no banco: 50 MB por arquivo.
+                   */}
                   <input
                     type="file"
                     multiple
-                    accept="image/*,video/*,application/pdf,.docx,.xlsx,.txt,.csv,audio/*"
                     className="hidden"
                     onChange={(e) => {
                       const fl = Array.from(e.target.files || [])
-                      const LIMITE_TAMANHO = 25 * 1024 * 1024 // 25MB
+                      const LIMITE_TAMANHO = 50 * 1024 * 1024 // 50MB
                       const validos: File[] = []
                       for (const f of fl) {
                         if (f.size > LIMITE_TAMANHO) {
                           setDialogErro(
-                            `Arquivo "${f.name}" excede o limite máximo permitido de 25MB.`,
+                            `Arquivo "${f.name}" excede o limite máximo permitido de 50MB.`,
                           )
                         } else {
                           validos.push(f)
