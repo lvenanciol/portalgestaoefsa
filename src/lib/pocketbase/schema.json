@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-03T11:40:27.864Z",
+  "generatedAt": "2026-12-03T12:56:56.797Z",
   "collections": [
     {
       "name": "users",
@@ -2927,11 +2927,11 @@
       "name": "tarefas_chat",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != \"\" && tarefa != \"\" && (tarefa.responsaveis_ids.id ?= @request.auth.id || tarefa.criado_por = @request.auth.email || @request.auth.grupo_id = \"shq5ts4dhscdvhx\")",
-        "view": "@request.auth.id != \"\" && tarefa != \"\" && (tarefa.responsaveis_ids.id ?= @request.auth.id || tarefa.criado_por = @request.auth.email || @request.auth.grupo_id = \"shq5ts4dhscdvhx\")",
-        "create": "@request.auth.id != \"\" && tarefa != \"\" && (tarefa.responsaveis_ids.id ?= @request.auth.id || tarefa.criado_por = @request.auth.email || @request.auth.grupo_id = \"shq5ts4dhscdvhx\")",
-        "update": "@request.auth.id != \"\" && tarefa != \"\" && (tarefa.responsaveis_ids.id ?= @request.auth.id || tarefa.criado_por = @request.auth.email || @request.auth.grupo_id = \"shq5ts4dhscdvhx\")",
-        "delete": "@request.auth.id != \"\" && tarefa != \"\" && (tarefa.responsaveis_ids.id ?= @request.auth.id || tarefa.criado_por = @request.auth.email || @request.auth.grupo_id = \"shq5ts4dhscdvhx\")"
+        "list": "@request.auth.id != \"\" && tarefa != \"\" && (tarefa.responsaveis_ids.id ?= @request.auth.id || tarefa.criado_por = @request.auth.email || (tarefa.parceiros != null && tarefa.parceiros != \"\" && tarefa.parceiros ~ @request.auth.parceiro_id) || @request.auth.grupo_id = \"shq5ts4dhscdvhx\")",
+        "view": "@request.auth.id != \"\" && tarefa != \"\" && (tarefa.responsaveis_ids.id ?= @request.auth.id || tarefa.criado_por = @request.auth.email || (tarefa.parceiros != null && tarefa.parceiros != \"\" && tarefa.parceiros ~ @request.auth.parceiro_id) || @request.auth.grupo_id = \"shq5ts4dhscdvhx\")",
+        "create": "@request.auth.id != \"\" && tarefa != \"\" && (tarefa.responsaveis_ids.id ?= @request.auth.id || tarefa.criado_por = @request.auth.email || (tarefa.parceiros != null && tarefa.parceiros != \"\" && tarefa.parceiros ~ @request.auth.parceiro_id) || @request.auth.grupo_id = \"shq5ts4dhscdvhx\")",
+        "update": "@request.auth.id != \"\" && tarefa != \"\" && (tarefa.responsaveis_ids.id ?= @request.auth.id || tarefa.criado_por = @request.auth.email || (tarefa.parceiros != null && tarefa.parceiros != \"\" && tarefa.parceiros ~ @request.auth.parceiro_id) || @request.auth.grupo_id = \"shq5ts4dhscdvhx\")",
+        "delete": "@request.auth.id != \"\" && tarefa != \"\" && (tarefa.responsaveis_ids.id ?= @request.auth.id || tarefa.criado_por = @request.auth.email || (tarefa.parceiros != null && tarefa.parceiros != \"\" && tarefa.parceiros ~ @request.auth.parceiro_id) || @request.auth.grupo_id = \"shq5ts4dhscdvhx\")"
       },
       "fields": [
         {
