@@ -2274,6 +2274,72 @@ routerAdd(
       })
     }
 
+    /**
+     * DIAGNÓSTICO TEMPORÁRIO — 03/12/2026
+     * `?sqlg=<SELECT>` roda a consulta no ERP da Casafruti e devolve as linhas.
+     * Serve para conferir o cadastro de grupos (TGFGRU) que alimenta a carga.
+     * Só leitura, só com `sqlg` começando por SELECT, e some quando o defeito
+     * estiver fechado.
+     */
+    if (String(q.sqlg || '').trim()) {
+      const sqlDiag = String(q.sqlg).trim()
+      if (sqlDiag.toUpperCase().indexOf('SELECT') !== 0) {
+        return e.json(400, { ok: false, erro: 'Somente SELECT.' })
+      }
+      const edgeD = $secrets.get('PGE_EDGE_URL') || ''
+      const secD = $secrets.get('PGE_PROXY_SECRET') || ''
+      if (!edgeD || !secD) return e.json(502, { ok: false, erro: 'Proxy não configurado.' })
+      let credD = null
+      try {
+        const cfgD = $app.findFirstRecordByFilter(
+          'integracoes_config',
+          "integracao = 'sankhya_casafruti'",
+        )
+        if (cfgD) {
+          let ccD = {}
+          try {
+            const sD = cfgD.getString('config')
+            if (sD) ccD = JSON.parse(sD)
+          } catch (_) {}
+          const limpoD = function (v) {
+            const s = String(v || '').trim()
+            return s && s.indexOf('•') === -1 ? s : ''
+          }
+          credD = {
+            base_url: limpoD(ccD.base_url) || 'https://api.sankhya.com.br',
+            x_token: limpoD(ccD.x_token) || limpoD(ccD.token),
+            user: String(ccD.user || '').trim(),
+            password: limpoD(ccD.password),
+          }
+        }
+      } catch (_) {}
+      if (!credD || !credD.x_token) return e.json(400, { ok: false, erro: 'X-Token ausente.' })
+      try {
+        const resD = $http.send({
+          url: edgeD,
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': secD },
+          body: JSON.stringify({
+            op: 'dbExplorer',
+            empresa: 'casafruti',
+            credenciais: credD,
+            payload: {
+              requestBody: {
+                serviceName: 'DbExplorerSP.executeQuery',
+                requestBody: { sql: sqlDiag },
+              },
+            },
+          }),
+          timeout: 90,
+        })
+        const dd = resD.json || {}
+        const rb = (dd.data && dd.data.responseBody) || {}
+        return e.json(200, { ok: true, rows: rb.rows || [], erro: rb.error || null })
+      } catch (errD) {
+        return e.json(502, { ok: false, erro: String(errD) })
+      }
+    }
+
     if (String(q.cmv || '') === 'carga') {
       const empCmv = parseInt(String(q.empresa || ''), 10)
       const anoCmv = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
