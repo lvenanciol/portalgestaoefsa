@@ -189,7 +189,24 @@ routerAdd(
     const filtroLoja = /^\d+$/.test(lojaFiltro) ? ' AND CAB.CODEMP = ' + lojaFiltro + ' ' : ''
 
     // ---------------- 1. EMPRESAS ----------------
-    const rEmp = rodar('SELECT CODEMP, RAZAOABREV FROM SANKHYA.TSIEMP ORDER BY CODEMP')
+    /**
+     * NOME DAS LOJAS — SEM QUALIFICAR O SCHEMA (03/12/2026)
+     * =====================================================
+     * A consulta usava `SANKHYA.TSIEMP`. Na base Casafruti o usuário do
+     * gateway não resolve esse prefixo, a consulta falha e o mapa de nomes
+     * fica vazio — o card mostra a loja com `empresa: null`.
+     *
+     * MEDIDO: a loja 14 (CONDE DE BONFIM, inaugurada 02/12/2026) aparecia
+     * com faturamento de R$ 28.096,38 e nome vazio.
+     *
+     * Correção: `TSIEMP` sem prefixo, como nas demais consultas desta rota
+     * (TGFCAB, TGFITE, TGFFIN) — todas funcionam assim.
+     */
+    let rEmp = rodar('SELECT CODEMP, RAZAOABREV FROM TSIEMP ORDER BY CODEMP')
+    if (rEmp.erro || !(rEmp.rows || []).length) {
+      /* fallback: schema qualificado, caso a base exija */
+      rEmp = rodar('SELECT CODEMP, RAZAOABREV FROM SANKHYA.TSIEMP ORDER BY CODEMP')
+    }
     if (rEmp.erro) return e.json(502, { ok: false, erro: 'empresas: ' + rEmp.erro })
     const nomeEmp = {}
     const admIgnoradas = []
