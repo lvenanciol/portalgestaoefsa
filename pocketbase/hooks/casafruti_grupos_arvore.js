@@ -3866,7 +3866,36 @@ routerAdd(
           const pMesMA = mes === 1 ? 12 : mes - 1
           const perMA = String(pAnoMA) + String(pMesMA).padStart(2, '0')
 
-          const somarCustoPeriodo = (per) => {
+          /**
+           * SOMA O CUSTO DE UM PERÍODO, RESTRITA ÀS LOJAS ATIVAS
+           * `empAtiva` é o conjunto de `codemp` que faturou no mês filtrado.
+           * Sem esse filtro, custo de loja inativa entrava no A.A sem o
+           * faturamento correspondente e inflava o percentual.
+           */
+          /** lojas que faturaram no mês — base comum de custo e faturamento */
+          const empAtiva = {}
+          try {
+            const perMes = String(ano) + String(mes).padStart(2, '0')
+            let pgE = 0
+            while (pgE < 10) {
+              const loteE = $app.findRecordsByFilter(
+                'casafruti_grupo_metricas',
+                "periodo = '" + perMes + "' && nivel = 'pai'",
+                'codgrupo',
+                500,
+                pgE * 500,
+              )
+              if (!loteE || !loteE.length) break
+              for (const r of loteE) {
+                const ce = String(r.getInt('codemp'))
+                if ((Number(r.getFloat('fat_mes')) || 0) > 0) empAtiva[ce] = true
+              }
+              if (loteE.length < 500) break
+              pgE++
+            }
+          } catch (_) {}
+
+          const somarCustoPeriodo = (per, empAtiva) => {
             const mapa = {}
             try {
               let pg = 0
@@ -3880,6 +3909,7 @@ routerAdd(
                 )
                 if (!lote || !lote.length) break
                 for (const r of lote) {
+                  if (empAtiva && !empAtiva[String(r.getInt('codemp'))]) continue
                   const k = String(r.getInt('codgrupo'))
                   mapa[k] = (mapa[k] || 0) + (Number(r.getFloat('custo_mes')) || 0)
                 }
@@ -3889,8 +3919,29 @@ routerAdd(
             } catch (_) {}
             return mapa
           }
-          const custoAAper = somarCustoPeriodo(perAA)
-          const custoMAper = somarCustoPeriodo(perMA)
+          /**
+           * MESMAS LOJAS DO MÊS NO CUSTO DE A.A/M.A — 03/12/2026 (h1)
+           * ========================================================
+           * MEDIDO:
+           *   out/26 M.A  card 51,17%  ·  nível 1 51,17%   ✅
+           *   out/26 A.A  card 56,38%  ·  nível 1 58,83%   ❌
+           *   nov/26 M.A  card 49,99%  ·  nível 1 49,99%   ✅
+           *   nov/26 A.A  card 55,84%  ·  nível 1 58,31%   ❌
+           *
+           * CAUSA: `somarCustoPeriodo` soma o custo de TODAS as empresas que
+           * têm registro no período anterior. O FATURAMENTO de A.A, porém,
+           * vem de `porCodM2`, que já é filtrado pelas lojas ativas no mês.
+           *
+           * Resultado: custo de loja que não vende no mês (empresa 7) entrava
+           * no numerador, mas o faturamento dela não entrava no denominador —
+           * o percentual subia. M.A não sofria porque a loja estava ativa no
+           * mês anterior também.
+           *
+           * CORREÇÃO: o custo de A.A/M.A usa EXATAMENTE o mesmo conjunto de
+           * lojas do mês (`empAtiva`). Mesma base, mesmo número.
+           */
+          const custoAAper = somarCustoPeriodo(perAA, empAtiva)
+          const custoMAper = somarCustoPeriodo(perMA, empAtiva)
 
           const gruposCmv = []
           const baseFat = Object.keys(porCodM2)
