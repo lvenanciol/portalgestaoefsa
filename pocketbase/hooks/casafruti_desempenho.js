@@ -597,6 +597,22 @@ routerAdd(
 
       lojas.push({
         codemp: Number(k),
+        /**
+         * NOME DA LOJA EM `empresa` E `loja` — item 0.1 (04/12/2026)
+         * ======================================================
+         * O DONO: "a loja 14 – Conde de Bonfim não aparece nos filtros de
+         * loja/empresa".
+         *
+         * MEDIDO: a loja 14 EXISTE no retorno (`codemp: 14`, faturamento
+         * R$ 214.920,62 em dez/26), mas vinha com `empresa: null` — porque o
+         * BACKEND só preenchia `loja`.
+         *
+         * O filtro do front lê `empresa` primeiro (é o nome do campo na
+         * grade). Sem ele, o seletor mostrava só o código "14" — e uma lista
+         * de números não é um filtro utilizável. A loja não estava excluída:
+         * estava sem nome.
+         */
+        empresa: nomeEmp[k],
         loja: nomeEmp[k],
         codparc: Number(k),
         rede: 'CASAFRUTI',

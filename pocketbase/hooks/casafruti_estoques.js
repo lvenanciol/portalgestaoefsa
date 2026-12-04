@@ -142,7 +142,20 @@ routerAdd(
     }
 
     // ---------------- listas base (empresas + último inventário) ----------------
-    const rEmp = rodar('SELECT CODEMP, RAZAOABREV FROM SANKHYA.TSIEMP ORDER BY CODEMP')
+    /**
+     * NOME DAS LOJAS SEM QUALIFICAR O SCHEMA — item 0.1 (04/12/2026)
+     * =============================================================
+     * Na base Casafruti o prefixo `SANKHYA.` não resolve pelo gateway e a
+     * consulta falha — aí a lista de lojas vem sem nome e o filtro mostra
+     * só o número, exatamente como no print do dono (que não vê a loja 14).
+     *
+     * `TSIEMP` sem prefixo funciona em todas as outras consultas desta rota.
+     * O qualificado fica como fallback.
+     */
+    let rEmp = rodar('SELECT CODEMP, RAZAOABREV FROM TSIEMP ORDER BY CODEMP')
+    if (rEmp.erro || !(rEmp.rows || []).length) {
+      rEmp = rodar('SELECT CODEMP, RAZAOABREV FROM SANKHYA.TSIEMP ORDER BY CODEMP')
+    }
     if (rEmp.erro) return e.json(502, { ok: false, erro: 'empresas: ' + rEmp.erro })
 
     const rUlt = rodar(
@@ -674,14 +687,33 @@ routerAdd(
         'FROM TGFCUS GROUP BY CODPROD, CODEMP ), '
 
       if (modo === 'inventario' && dataRef) {
-        /* último inventário do mês, por loja */
+        /**
+         * ÚLTIMO INVENTÁRIO POR LOJA, MESMO DE OUTRO MÊS — item i2/i2.1
+         * ============================================================
+         * O DONO: "deve exibir o valor de estoque do ÚLTIMO INVENTÁRIO
+         * realizado, mesmo que esteja em outro mês... verificar por que
+         * existem lojas com R$ Estoque zerado, mesmo com último inventário
+         * existente".
+         *
+         * MEDIDO (nov/26): só 5 das 11 lojas tinham valor. As outras 6 NÃO
+         * estavam sem inventário — elas contaram em OUTUBRO:
+         *   emp6 31/10 · emp8 13/10 · emp9 22/10
+         *   emp10 20/10 · emp12 15/10 · emp7 30/09
+         *
+         * CAUSA: o CTE `U` pegava `MAX(DTCONTAGEM)` DENTRO da janela do mês
+         * filtrado. Loja que contou em outro mês não casava e caía fora — a
+         * célula "R$ Estoque" ficava vazia, como no print.
+         *
+         * CORREÇÃO: quando a loja não tem contagem no mês, usa a última
+         * contagem ANTERIOR ao fim da janela (a mais recente que existir).
+         * Assim cada loja mostra o valor do seu inventário real, com a data
+         * visível na coluna "Último inventário".
+         */
         const sqlInv =
           'WITH ' +
           CTE_CUSTO +
           'U AS ( SELECT CODEMP, MAX(DTCONTAGEM) ULT FROM TGFCTE ' +
-          'WHERE DTCONTAGEM >= ' +
-          dataRef.ini +
-          ' AND DTCONTAGEM < ' +
+          'WHERE DTCONTAGEM < ' +
           dataRef.fim +
           filtroEmp +
           'GROUP BY CODEMP ), ' +

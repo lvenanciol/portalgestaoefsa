@@ -225,7 +225,20 @@ const TTL = 6 * 60 * 60 * 1000
  * busca de novo. Foi assim que o CMV ficou em 47,45% na tela do dono mesmo
  * com a rota já devolvendo 37,94%.
  */
-const SCHEMA_CACHE = 'v3'
+/**
+ * INVALIDAÇÃO DO CACHE DO NAVEGADOR — 04/12/2026
+ * ==============================================
+ * Subiu para v4 porque hoje o payload de TODOS os níveis mudou:
+ *   · custo passou a vir de `casafruti_custo` com regra de data;
+ *   · cupom e ticket por grupo passaram a vir nulos;
+ *   · rodapé do nível 3 ganhou A.A e M.A.
+ *
+ * Sem o bump, o navegador serve a resposta de antes (cache de 6 h) e a tela
+ * mostra "0 subgrupos" mesmo com a rota devolvendo 6 — o usuário vê dado
+ * velho e reporta como bug. A chave TEM de subir na mesma entrega que muda a
+ * forma do dado.
+ */
+const SCHEMA_CACHE = 'v4'
 
 async function buscar(url: string): Promise<any> {
   const chave = 'casafruti_novo:' + SCHEMA_CACHE + ':' + url
@@ -239,10 +252,21 @@ async function buscar(url: string): Promise<any> {
     /* cache é otimização, nunca bloqueio */
   }
   const r = await pb.send(url, { method: 'GET' })
-  try {
-    window.localStorage.setItem(chave, JSON.stringify({ em: Date.now(), dados: r }))
-  } catch (_) {
-    /* quota */
+  /**
+   * NÃO GUARDAR RESPOSTA VAZIA — 04/12/2026
+   * =======================================
+   * Se a rota responder com lista vazia por um instante (carga em andamento,
+   * erro transitório do ERP), gravar isso deixa a tela mostrando "0 subgrupos"
+   * por 6 horas. Lista vazia não é cache: é ausência de dado.
+   */
+  const lista = r?.grupos || r?.produtos
+  const temConteudo = Array.isArray(lista) ? lista.length > 0 : true
+  if (temConteudo) {
+    try {
+      window.localStorage.setItem(chave, JSON.stringify({ em: Date.now(), dados: r }))
+    } catch (_) {
+      /* quota */
+    }
   }
   return r
 }
