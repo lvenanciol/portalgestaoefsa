@@ -4509,6 +4509,7 @@ routerAdd(
            * faturamento correspondente e inflava o percentual.
            */
           /** lojas que faturaram no mês — base comum de custo e faturamento */
+          const tBloco = Date.now()
           const empAtiva = {}
           try {
             const perMes = String(ano) + String(mes).padStart(2, '0')
@@ -4608,14 +4609,27 @@ routerAdd(
            * lojas do mês (`empAtiva`). Mesma base, mesmo número.
            */
           const nivelRecorte = nivel === 'filho' ? 'filho' : 'pai'
+          const tC0 = Date.now()
           const custoAAper = somarCustoPeriodo(perAA, empAtiva, nivelRecorte)
           const custoMAper = somarCustoPeriodo(perMA, empAtiva, nivelRecorte)
+          try {
+            console.log(
+              '[n1] custoPeriodo ' +
+                (Date.now() - tC0) +
+                'ms empAtiva=' +
+                Object.keys(empAtiva).length,
+            )
+          } catch (_) {}
 
+          try {
+            console.log('[n1] bloco cmv antes de nomes: ' + (Date.now() - tBloco) + 'ms')
+          } catch (_) {}
           /**
            * NOMES DO CADASTRO — uma consulta para todo o nível (03/12/2026)
            * Sem isso, todo grupo cujo registro traz o placeholder fica
            * "(sem grupo)" na tela mesmo existindo no ERP.
            */
+          const tNome = Date.now()
           const nomeGrupoCmv = {}
           try {
             const rNm = rodar('SELECT CODGRUPOPROD, DESCRGRUPOPROD FROM TGFGRU')
