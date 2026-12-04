@@ -4487,6 +4487,19 @@ routerAdd(
                   pg * 500,
                 )
                 if (!lote || !lote.length) break
+                /**
+                 * CUSTO DO PERÍODO DIRETO DA TABELA — 04/12/2026
+                 * =============================================
+                 * Aqui se lia `custo_mes` do registro, que é o custo do mês
+                 * em que a carga rodou. Agora o valor que interessa é o do
+                 * período consultado — e ele já está gravado em
+                 * `casafruti_cmv_grupo` pela carga corrigida.
+                 *
+                 * `custo_mes` continua sendo a coluna certa: a carga grava em
+                 * `custo_mes` o custo do período daquela linha (o registro é
+                 * por período). O que mudou é que a carga passou a usar a data
+                 * de fechamento do mês, como todos os níveis.
+                 */
                 for (const r of lote) {
                   if (empAtiva && !empAtiva[String(r.getInt('codemp'))]) continue
                   const k = String(r.getInt('codgrupo'))

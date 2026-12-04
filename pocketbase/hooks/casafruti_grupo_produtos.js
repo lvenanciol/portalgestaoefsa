@@ -168,6 +168,99 @@ routerAdd(
      * devolve tela vazia por falta de carga.
      * ==================================================================
      */
+    /**
+     * CUSTO DA TABELA LOCAL COM A REGRA DE DATA — 04/12/2026
+     * ======================================================
+     * DECISÃO DO DONO: "garanta que todos os níveis leiam sempre custo da
+     * tabela local do app".
+     *
+     * MEDIDO no BOVINO, nov/26 — o MESMO subgrupo dava três números:
+     *   nível 2 (tabela de grupos) ....... 64,21%
+     *   nível 3 caminho local ............ 65,25%   (custo congelado na carga)
+     *   nível 3 caminho ERP .............. 67,89%   (TGFCUS ao vivo, sem corte)
+     *
+     * CAUSAS:
+     *   · o caminho ERP montava `WITH K ... FROM TGFCUS` sem corte de data —
+     *     pegava o custo de DEZEMBRO para calcular NOVEMBRO (produto 989:
+     *     36,72315 no ERP em 30/11, mas o local tinha o certo);
+     *   · o `produto_metricas` guarda o custo do DIA DA CARGA, e a carga de
+     *     nov/26 rodou antes da correção — o valor ficou congelado.
+     *
+     * CORREÇÃO: o custo NUNCA vem do registro. Vem de `casafruti_custo`,
+     * lido aqui, na hora, com a regra do mês:
+     *   mês fechado  → último `data_ref` <= último dia do mês
+     *   mês aberto   → último `data_ref` (o mais recente)
+     * Assim os três níveis contam a mesma história, e recarregar a tabela de
+     * custo basta para acertar todos de uma vez.
+     */
+    const ultimoDiaGp = new Date(Date.UTC(ano, mes, 0))
+    const hojeGp = new Date()
+    const mesFechadoGp =
+      new Date(Date.UTC(hojeGp.getUTCFullYear(), hojeGp.getUTCMonth(), hojeGp.getUTCDate())) >
+      ultimoDiaGp
+    const dataCorteGp = mesFechadoGp
+      ? ano +
+        '-' +
+        String(mes).padStart(2, '0') +
+        '-' +
+        String(ultimoDiaGp.getUTCDate()).padStart(2, '0')
+      : '2030-01-01'
+
+    /**
+     * Mapa produto→custo, lido página a página e ordenado por `-data_ref`.
+     * A primeira ocorrência de cada produto é o custo válido na data.
+     */
+    const montarMapaCusto = function (dataCorte) {
+      const mapa = {}
+      try {
+        const tam = 5000
+        let pg = 0
+        while (pg < 40) {
+          const filtro = 'codemp = ' + empP + " && data_ref <= '" + dataCorte + "'"
+          const lote = $app.findRecordsByFilter(
+            'casafruti_custo',
+            filtro,
+            'codprod, -data_ref',
+            tam,
+            pg * tam,
+          )
+          if (!lote || !lote.length) break
+          for (const r of lote) {
+            const k = String(r.getInt('codprod'))
+            if (mapa[k] === undefined) mapa[k] = Number(r.getFloat('cussemicm')) || 0
+          }
+          if (lote.length < tam) break
+          pg++
+        }
+      } catch (_) {}
+      return mapa
+    }
+
+    /** custo válido no mês filtrado */
+    const custoLocalGp = montarMapaCusto(dataCorteGp)
+
+    /**
+     * CUSTO POR PERÍODO — A.A e M.A — 04/12/2026
+     * =========================================
+     * Cache por ano/mês: o mesmo mapa é usado por todos os produtos da
+     * resposta. Sem o cache, cada produto dispararia duas leituras completas
+     * de `casafruti_custo` (seriam centenas de páginas por requisição).
+     */
+    const cacheCustoPeriodo = {}
+    const custoLocalGPorPeriodo = function (a, m) {
+      const chave = String(a) + '-' + String(m).padStart(2, '0')
+      if (cacheCustoPeriodo[chave]) return cacheCustoPeriodo[chave]
+      const ult = new Date(Date.UTC(a, m, 0))
+      const hoje = new Date()
+      const fechado =
+        new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth(), hoje.getUTCDate())) > ult
+      const corte = fechado
+        ? a + '-' + String(m).padStart(2, '0') + '-' + String(ult.getUTCDate()).padStart(2, '0')
+        : '2030-01-01'
+      cacheCustoPeriodo[chave] = montarMapaCusto(corte)
+      return cacheCustoPeriodo[chave]
+    }
+
     if (!forcarProd) {
       try {
         const periodoLer = String(ano) + String(mes).padStart(2, '0')
@@ -334,15 +427,46 @@ routerAdd(
             }
             const p = porProd[cp]
             p.fat += Number(r.getFloat('fat')) || 0
-            p.custo += Number(r.getFloat('custo')) || 0
+            /**
+             * CUSTO RECALCULADO NA LEITURA — 04/12/2026
+             * ========================================
+             * Antes: `p.custo += r.getFloat('custo')` — o custo GRAVADO na
+             * carga, que fica congelado no dia em que ela rodou.
+             *
+             * O `produto_metricas` de nov/26 foi gravado antes da correção da
+             * data de referência, e por isso o BOVINO saía 65,25% aqui contra
+             * 64,21% no nível 2 e 67,89% no caminho ERP.
+             *
+             * Agora o custo vem de `custoLocalGp` (casafruti_custo lido com a
+             * regra do mês). O faturamento e a quantidade continuam vindo do
+             * registro — só o custo é recalculado.
+             */
+            const custoAgora = custoLocalGp[cp]
+            p.custo +=
+              custoAgora === undefined
+                ? Number(r.getFloat('custo')) || 0
+                : custoAgora * (Number(r.getFloat('qtd')) || 0)
             p.qtd += Number(r.getFloat('qtd')) || 0
             p.cup += Number(r.getInt('cup')) || 0
             p.fatAA += Number(r.getFloat('fat_aa')) || 0
-            p.custoAA += Number(r.getFloat('custo_aa')) || 0
+            /** custo de A.A com a mesma regra: custo na data do mês A.A */
+            const custoAAagora = custoLocalGPorPeriodo(ano - 1, mes)[cp]
+            p.custoAA +=
+              custoAAagora === undefined
+                ? Number(r.getFloat('custo_aa')) || 0
+                : custoAAagora * (Number(r.getFloat('qtd_aa')) || 0)
             p.qtdAA += Number(r.getFloat('qtd_aa')) || 0
             p.cupAA += Number(r.getInt('cup_aa')) || 0
             p.fatMA += Number(r.getFloat('fat_ma')) || 0
-            p.custoMA += Number(r.getFloat('custo_ma')) || 0
+            /** custo de M.A com a regra do mês anterior */
+            const custoMAagora = custoLocalGPorPeriodo(
+              mes === 1 ? ano - 1 : ano,
+              mes === 1 ? 12 : mes - 1,
+            )[cp]
+            p.custoMA +=
+              custoMAagora === undefined
+                ? Number(r.getFloat('custo_ma')) || 0
+                : custoMAagora * (Number(r.getFloat('qtd_ma')) || 0)
             p.qtdMA += Number(r.getFloat('qtd_ma')) || 0
             p.cupMA += Number(r.getInt('cup_ma')) || 0
           }
@@ -453,12 +577,22 @@ routerAdd(
     // uma consulta por janela: intervalo de UM mês (usa índice de data)
     const sqlJanela = function (iniJ, fimJ) {
       return (
-        // CUSTO SEM ICMS — regra da Gestão Casafruti.
-        // MAX(CUSSEMICM) KEEP (...) é idêntico a CFSA_GET_CUS_MED_SEM_ICMS
-        // (validado em 180 comparações).
-        'WITH K AS ( SELECT CODPROD, CODEMP, ' +
-        'MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL) CUSSEMICM ' +
-        'FROM TGFCUS GROUP BY CODPROD, CODEMP ) ' +
+        /**
+         * O CUSTO NÃO VEM MAIS DAQUI — 04/12/2026
+         * =======================================
+         * DECISÃO DO DONO: "garanta que todos os níveis leiam sempre custo da
+         * tabela local do app".
+         *
+         * Este `WITH K ... FROM TGFCUS` lia o custo AO VIVO do ERP, sem corte
+         * de data. Para novembro trazia o custo de dezembro — medido no
+         * produto 989: ERP 36,72315 contra o valor correto do local.
+         *
+         * Era isso que fazia o BOVINO aparecer com 67,89% aqui, 65,25% no
+         * caminho local e 64,21% no nível 2: TRÊS números para o mesmo dado.
+         *
+         * Agora a consulta não traz custo (`0 CUSTO`) e o valor é somado em
+         * JS com `custoLocalGp` — o mesmo mapa que o caminho local usa.
+         */
         /**
          * GRUPO E SUBGRUPO NO CAMINHO DO ERP — 03/12/2026 (item a)
          * =======================================================
@@ -501,12 +635,11 @@ routerAdd(
         'SELECT PRO.CODPROD, PRO.DESCRPROD, ' +
         '  ROUND(SUM(ITE.VLRTOT * CAB.VLRNOTA / DECODE(CAB.VLRNOTA,0,1,' +
         '    (SELECT SUM(I2.VLRTOT) FROM TGFITE I2 WHERE I2.NUNOTA = CAB.NUNOTA))),2) FAT, ' +
-        '  ROUND(SUM(ITE.QTDNEG * NVL(K.CUSSEMICM,0)),2) CUSTO, ' +
+        '  0 CUSTO, ' +
         '  ROUND(SUM(ITE.QTDNEG),2) QTD, COUNT(DISTINCT CAB.NUNOTA) CUP, ' +
         '  PRO.CODGRUPOPROD CODGRUPO, ' +
         '  NVL(GRU.CODGRUPAI, PRO.CODGRUPOPROD) CODGRUPAI ' +
         'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
-        'LEFT JOIN K ON K.CODPROD = ITE.CODPROD AND K.CODEMP = CAB.CODEMP ' +
         'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
         'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
         "WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER IN (1101, 1154, 1156) " +
@@ -554,7 +687,31 @@ routerAdd(
         }
         const p = mapa[cp]
         p['fat_' + sufixo] = n(row[2]) || 0
-        p['custo_' + sufixo] = n(row[3]) || 0
+        /**
+         * CUSTO CALCULADO EM JS, DA TABELA LOCAL — 04/12/2026
+         * ==================================================
+         * A SQL devolve `0 CUSTO`. O valor real vem de `custoLocalGp`, que já
+         * carrega `casafruti_custo` com a regra do mês (fechado → custo na
+         * data; aberto → o mais recente).
+         *
+         * `custo = quantidade × cussemicm`, exatamente como a consulta fazia
+         * antes — só que agora com o custo CERTO, e igual ao do caminho local.
+         */
+        /**
+         * CUSTO POR PERÍODO, SEMPRE DA TABELA LOCAL — 04/12/2026
+         * ====================================================
+         * O mapa do mês filtrado é `custoLocalGp`; A.A e M.A usam o mapa do
+         * próprio período, com a mesma regra de data (cacheado por ano/mês,
+         * para não reler a tabela a cada produto).
+         */
+        const mapaCustoPeriodo =
+          sufixo === 'aa'
+            ? custoLocalGPorPeriodo(ano - 1, mes)
+            : sufixo === 'ma'
+              ? custoLocalGPorPeriodo(mes === 1 ? ano - 1 : ano, mes === 1 ? 12 : mes - 1)
+              : custoLocalGp
+        const custoUn = mapaCustoPeriodo[cp]
+        p['custo_' + sufixo] = custoUn === undefined ? 0 : (n(row[4]) || 0) * custoUn
         p['qtd_' + sufixo] = n(row[4]) || 0
         p['cup_' + sufixo] = n(row[5]) || 0
       }
