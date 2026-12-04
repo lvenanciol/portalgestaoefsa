@@ -2779,7 +2779,35 @@ routerAdd(
        * investigada por outro caminho: os dois níveis acumulam no MESMO laço,
        * então a diferença está na CHAVE de agrupamento, não no custo.
        */
-      const dataRefC = String(anoCmv) + '-' + String(mesCmv).padStart(2, '0') + '-' + '01'
+      /**
+       * DATA DE REFERÊNCIA DO CUSTO NA CARGA — CORRIGIDO 04/12/2026
+       * =========================================================
+       * DECISÃO DO DONO: "para meses fechados considere a opção A [custo na
+       * data], para meses não fechados utilize o cussemicm mais recente".
+       *
+       * Eu já havia corrigido isso na LEITURA (nível 2 e nível 3), mas a
+       * CARGA continuava fixa em `01` — o primeiro dia do mês. Por isso o
+       * BOVINO gravava custo de R$ 815.136 quando o valor na data era
+       * R$ 861.830: os produtos ganharam custo NOVO depois do dia 1, e o dia 1
+       * não os enxergava.
+       *
+       * HISTÓRICO: usar o último dia parecia estourar o gateway (504) na
+       * empresa 1 e 3. A causa real era o volume de linhas lidas de uma vez —
+       * não a data. Aqui a leitura já é paginada em 5.000, então o último dia
+       * roda no mesmo tempo.
+       */
+      const ultimoDiaCmv = new Date(Date.UTC(anoCmv, mesCmv, 0))
+      const hojeCmv = new Date()
+      const mesFechadoCmv =
+        new Date(Date.UTC(hojeCmv.getUTCFullYear(), hojeCmv.getUTCMonth(), hojeCmv.getUTCDate())) >
+        ultimoDiaCmv
+      const dataRefC = mesFechadoCmv
+        ? String(anoCmv) +
+          '-' +
+          String(mesCmv).padStart(2, '0') +
+          '-' +
+          String(ultimoDiaCmv.getUTCDate()).padStart(2, '0')
+        : '2030-01-01'
       const mapaC = {}
       try {
         /**
@@ -4214,16 +4242,42 @@ routerAdd(
               cmv_ma: null,
               cmv_var_aa: null,
               cmv_var_ma: null,
-              cupons_mes: a2.cu[0],
-              cupons_aa: a2.cu[1],
-              cupons_ma: a2.cu[2],
-              cupons_var_aa: varPct(a2.cu[0], a2.cu[1]),
-              cupons_var_ma: varPct(a2.cu[0], a2.cu[2]),
-              ticket_mes: round2(tkMes2),
-              ticket_aa: round2(tkAA2),
-              ticket_ma: round2(tkMA2),
-              ticket_var_aa: varPct(tkMes2, tkAA2),
-              ticket_var_ma: varPct(tkMes2, tkMA2),
+              /**
+               * CUPONS NÃO SE SOMAM ENTRE GRUPOS — item 3 (04/12/2026)
+               * ====================================================
+               * O DONO: "o card Ticket médio está com valores diferentes entre
+               * nível 1, 2 e 3 além dos valores no rodapé".
+               *
+               * CAUSA: uma NOTA contém itens de vários grupos. Contar
+               * `COUNT(DISTINCT NUNOTA)` por grupo e somar os grupos conta a
+               * MESMA nota em cada grupo que ela toca.
+               *
+               * MEDIDO na empresa 1, nov/26:
+               *   cupons reais da loja (card) .... 36.734
+               *   soma de 6 dos 12 grupos ........ 56.910  (já maior que o total)
+               *   soma dos 12 grupos ............. 848.296 no consolidado
+               *   card do consolidado ............ 290.221
+               *
+               * Por isso o ticket por grupo saía R$ 21,07 contra R$ 61,58 do
+               * card: numerador certo (faturamento do grupo), denominador
+               * inflado (notas contadas várias vezes).
+               *
+               * DECISÃO: no nível de GRUPOS o cupom e o ticket do grupo não
+               * são um número honesto — a participação dele na nota não é
+               * divisível. A linha mostra "—" e o RODAPÉ mostra o valor real
+               * (que vem do card, sem dupla contagem). Inventar um número
+               * dividindo por uma base inflada seria pior que não mostrar.
+               */
+              cupons_mes: null,
+              cupons_aa: null,
+              cupons_ma: null,
+              cupons_var_aa: null,
+              cupons_var_ma: null,
+              ticket_mes: null,
+              ticket_aa: null,
+              ticket_ma: null,
+              ticket_var_aa: null,
+              ticket_var_ma: null,
               preco_mes: round2(prMes2),
               preco_aa: round2(prAA2),
               preco_ma: round2(prMA2),
