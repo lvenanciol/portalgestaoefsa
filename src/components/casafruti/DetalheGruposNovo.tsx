@@ -238,7 +238,13 @@ const TTL = 6 * 60 * 60 * 1000
  * velho e reporta como bug. A chave TEM de subir na mesma entrega que muda a
  * forma do dado.
  */
-const SCHEMA_CACHE = 'v4'
+/**
+ * v5 — 04/12/2026
+ * O nível 3 mudou (leitura paginada + custo da tabela local). Sem o bump, o
+ * navegador serve a resposta antiga e o usuário vê o mesmo erro que eu disse
+ * ter corrigido.
+ */
+const SCHEMA_CACHE = 'v5'
 
 async function buscar(url: string): Promise<any> {
   const chave = 'casafruti_novo:' + SCHEMA_CACHE + ':' + url

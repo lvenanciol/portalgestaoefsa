@@ -330,13 +330,43 @@ routerAdd(
           } catch (_) {}
         }
 
-        const lidos = $app.findRecordsByFilter(
-          'casafruti_produto_metricas',
-          filtroLer,
-          '-fat',
-          3000,
-          0,
-        )
+        /**
+         * LEITURA EM PÁGINAS — item c (04/12/2026)
+         * ========================================
+         * DEFEITO: o nível 3 travava em 7% e a rota dava **504 em 120 s** no
+         * grupo FRUTAS (dez/26).
+         *
+         * CAUSA MEDIDA: aqui se lia **3.000 registros de uma vez**. FRUTAS tem
+         * 1.215 produtos POR EMPRESA — no consolidado são ~12.150. O corte em
+         * 3.000 descartava 3/4 dos produtos; o resultado saía incompleto e o
+         * volume restante ainda estourava o gateway.
+         *
+         * `findRecordsByFilter` materializa o conjunto inteiro na memória do
+         * Goja antes de devolver — é o mesmo limite que já obrigou o mapa de
+         * custo e o mapa de grupos a paginarem em 5.000.
+         *
+         * CORREÇÃO: páginas de 5.000 até acabar. A ordem `-fat` continua
+         * (produto mais relevante primeiro), e o acumulador `porProd` soma
+         * todas as empresas do mesmo CODPROD.
+         */
+        const lidos = []
+        try {
+          const TAM_P = 5000
+          let pgP = 0
+          while (pgP < 12) {
+            const loteP = $app.findRecordsByFilter(
+              'casafruti_produto_metricas',
+              filtroLer,
+              '-fat',
+              TAM_P,
+              pgP * TAM_P,
+            )
+            if (!loteP || !loteP.length) break
+            for (const rp of loteP) lidos.push(rp)
+            if (loteP.length < TAM_P) break
+            pgP++
+          }
+        } catch (_) {}
 
         if (lidos && lidos.length) {
           // quando o filtro é por grupo (não por empresa), o mesmo produto
