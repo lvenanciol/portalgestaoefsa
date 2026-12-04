@@ -778,10 +778,27 @@ export function DetalheGruposNovo({
         const r: any = await buscar(`/backend/v1/casafruti/desempenho?ano=${fAno}&mes=${fMes}`)
         const arr = (r?.lojas || []) as any[]
         if (!vivo) return
+        /**
+         * NOME DA LOJA NO FILTRO — item 0.1 (04/12/2026)
+         * =============================================
+         * O DONO: "incluir loja 14 - Conde de Bonfim nos filtros das telas
+         * que filtram lojas/empresas".
+         *
+         * MEDIDO: a rota de desempenho devolve o nome em `empresa`, não em
+         * `loja`. O filtro lia `l.loja` — sempre vazio — e caía no fallback
+         * `String(l.codemp)`. A lista chegava sem nome nenhum, e o filtro
+         * exibia só o número.
+         *
+         * Loja 14 não estava sendo excluída: ela vem da rota como as outras.
+         * Faltava o nome, e sem nome a lista fica inutilizável.
+         */
         setLojasCli(
           arr
             .filter((l) => String(l.tipo || '').toUpperCase() !== 'CD')
-            .map((l) => ({ codemp: Number(l.codemp), loja: String(l.loja || l.codemp) }))
+            .map((l) => ({
+              codemp: Number(l.codemp),
+              loja: String(l.empresa || l.loja || l.nome || l.codemp),
+            }))
             .sort((a, b) => a.codemp - b.codemp),
         )
       } catch (_) {
@@ -1060,6 +1077,42 @@ export function DetalheGruposNovo({
       varMA: ma ? ((m - ma) / ma) * 100 : null,
     }
   }, [nivel, lista, produtos])
+
+  /**
+   * TOTAIS DE A.A E M.A DO NÍVEL 3 — itens c e d (04/12/2026)
+   * =======================================================
+   * O rodapé do nível 3 mandava `aa`, `vaa`, `ma`, `vma` como string vazia.
+   * Esses dois agregados calculam os valores com a MESMA régua do nível 2:
+   *   % CMV = soma(custo do período) ÷ soma(faturamento do período)
+   *
+   * Isso é o que permite comparar SUÍNO nível 2 (50,98%) com o rodapé do
+   * nível 3 (50,85%) — antes não havia o que comparar, o rodapé era vazio.
+   */
+  const totaisAA = useMemo(() => {
+    const arr = (produtos || []) as any[]
+    const fat = arr.reduce((a, p) => a + (Number(p.faturamento_aa) || 0), 0)
+    const cus = arr.reduce((a, p) => a + (Number(p.custo_aa) || 0), 0)
+    const qtd = arr.reduce((a, p) => a + (Number(p.qtd_aa) || 0), 0)
+    return {
+      mes: fat,
+      cmv: cus,
+      qtd,
+      cmvPctBase: fat ? (cus / fat) * 100 : null,
+    }
+  }, [produtos])
+
+  const totaisMA = useMemo(() => {
+    const arr = (produtos || []) as any[]
+    const fat = arr.reduce((a, p) => a + (Number(p.faturamento_ma) || 0), 0)
+    const cus = arr.reduce((a, p) => a + (Number(p.custo_ma) || 0), 0)
+    const qtd = arr.reduce((a, p) => a + (Number(p.qtd_ma) || 0), 0)
+    return {
+      mes: fat,
+      cmv: cus,
+      qtd,
+      cmvPctBase: fat ? (cus / fat) * 100 : null,
+    }
+  }, [produtos])
 
   const maxPart = useMemo(() => {
     const arr = lista as LinhaGrupo[]
@@ -2420,20 +2473,37 @@ export function DetalheGruposNovo({
                 chaveLinha={(p: any) => String(p.codprod)}
                 vazio="Nenhum produto no período."
                 onRowClick={undefined}
+                /**
+                 * RODAPÉ DO NÍVEL 3 COMPLETO — item c e d (04/12/2026)
+                 * ====================================================
+                 * O DONO: "por que o nível 3 de algumas telas não possuem total
+                 * no rodapé? ex: Produtos de VINAGRE E ACETO" e "o % CMV do
+                 * nível 2 está diferente do agrupamento dos itens do nível 3
+                 * por subgrupo — SUÍNO 50,98% no nível 2 e 50,85% no rodapé do
+                 * nível 3".
+                 *
+                 * CAUSA AQUI: `aa`, `vaa`, `ma` e `vma` eram STRING VAZIA fixa.
+                 * O rodapé do nível 3 nunca mostrava o total das colunas de
+                 * A.A e M.A — e sem esses totais não havia como comparar o
+                 * nível 3 com o nível 2.
+                 *
+                 * Agora os quatro campos saem do agregado de `produtos`, com a
+                 * mesma régua do nível 2: % CMV = soma(custo) ÷ soma(faturamento).
+                 */
                 rodapePorColuna={{
                   codprod: `TOTAL (${lista.length})`,
                   produto: '',
                   qtd: num(totais.qtd, 2),
-                  custo_medio: totais.qtd ? brl(totais.cmv / totais.qtd) : '—',
-                  venda_media: totais.qtd ? brl(totais.mes / totais.qtd) : '—',
+                  custo_medio: totaisAA.qtd ? brl(totaisAA.cmv / totaisAA.qtd) : '—',
+                  venda_media: totaisAA.qtd ? brl(totaisAA.mes / totaisAA.qtd) : '—',
                   partic: '100,00%',
                   cmv_reais: brl(totais.cmv),
                   mes: brl(totais.mes),
                   cmv_pct: pct(totais.cmvPct, 2),
-                  aa: '',
-                  vaa: '',
-                  ma: '',
-                  vma: '',
+                  aa: brl(totaisAA.mes),
+                  vaa: pct(totaisAA.cmvPctBase),
+                  ma: brl(totaisMA.mes),
+                  vma: pct(totaisMA.cmvPctBase),
                 }}
               />
             ) : (

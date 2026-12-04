@@ -4456,14 +4456,32 @@ routerAdd(
             }
           } catch (_) {}
 
-          const somarCustoPeriodo = (per, empAtiva) => {
+          /**
+           * SOMA O CUSTO DO PERÍODO — COM O NÍVEL DO RECORTE ATUAL
+           * ======================================================
+           * ITEM (e), 04/12/2026: "o % CMV A.A e M.A do nível 2 (subgrupos de
+           * mercearia) estão sem valores".
+           *
+           * MEDIDO: em AÇOUGUE, os 5 subgrupos vinham com `cmv_aa = 0` e
+           * `cmv_ma = 0`, embora tivessem faturamento de A.A e M.A.
+           *
+           * CAUSA: este somador estava fixo em `nivel = 'pai'`. No nível 2 as
+           * linhas são subgrupos (`nivel = 'filho'`), então o mapa de custo
+           * dos períodos anteriores voltava VAZIO — o custo caía em 0 e o
+           * percentual saía 0.
+           *
+           * CORREÇÃO: o nível vem do recorte que está sendo montado. Nível 1
+           * soma pais, nível 2 soma filhos — e cada um encontra o seu custo.
+           */
+          const somarCustoPeriodo = (per, empAtiva, nivelAlvo) => {
+            const nivelFiltro = nivelAlvo === 'filho' ? 'filho' : 'pai'
             const mapa = {}
             try {
               let pg = 0
-              while (pg < 10) {
+              while (pg < 20) {
                 const lote = $app.findRecordsByFilter(
                   'casafruti_cmv_grupo',
-                  "periodo = '" + per + "' && nivel = 'pai'",
+                  "periodo = '" + per + "' && nivel = '" + nivelFiltro + "'",
                   'codgrupo',
                   500,
                   pg * 500,
@@ -4501,8 +4519,9 @@ routerAdd(
            * CORREÇÃO: o custo de A.A/M.A usa EXATAMENTE o mesmo conjunto de
            * lojas do mês (`empAtiva`). Mesma base, mesmo número.
            */
-          const custoAAper = somarCustoPeriodo(perAA, empAtiva)
-          const custoMAper = somarCustoPeriodo(perMA, empAtiva)
+          const nivelRecorte = nivel === 'filho' ? 'filho' : 'pai'
+          const custoAAper = somarCustoPeriodo(perAA, empAtiva, nivelRecorte)
+          const custoMAper = somarCustoPeriodo(perMA, empAtiva, nivelRecorte)
 
           /**
            * NOMES DO CADASTRO — uma consulta para todo o nível (03/12/2026)
