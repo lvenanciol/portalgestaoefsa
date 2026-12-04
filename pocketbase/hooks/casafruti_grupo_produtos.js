@@ -272,9 +272,23 @@ routerAdd(
      */
     const custoPorData = {}
     try {
-      const tamC = 5000
+      /**
+       * TAMANHO DA PÁGINA = 1000 — 04/12/2026
+       * ====================================
+       * BUG MEDIDO: eu pedia `perPage: 5000`, mas a API do Skip/PocketBase
+       * CORTA em **1000** e devolve 1000 itens. Como o `offset` avançava
+       * 5.000, cada página pulava 4.000 registros.
+       *
+       * Efeito: o mapa de custo e o de produtos vinham com ~20% do conteúdo.
+       * Produto que caísse no buraco ficava SEM custo — e o CMV do nível 3
+       * saía errado, além da leitura percorrer 5× mais páginas do que o
+       * necessário (parte dos 96 s).
+       *
+       * Agora página e offset andam juntos em 1000.
+       */
+      const tamC = 1000
       let pgC = 0
-      while (pgC < 40) {
+      while (pgC < 200) {
         const filtroC =
           (empCustoGp ? 'codemp = ' + empCustoGp + ' && ' : '') + "data_ref <= '2030-01-01'"
         const loteC = $app.findRecordsByFilter(
@@ -415,9 +429,10 @@ routerAdd(
          */
         const lidos = []
         try {
-          const TAM_P = 5000
+          /* mesmo limite de 1000 por página (ver comentário no custo) */
+          const TAM_P = 1000
           let pgP = 0
-          while (pgP < 12) {
+          while (pgP < 60) {
             const loteP = $app.findRecordsByFilter(
               'casafruti_produto_metricas',
               filtroLer,

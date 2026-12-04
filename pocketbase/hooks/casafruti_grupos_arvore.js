@@ -1939,8 +1939,9 @@ routerAdd(
             'casafruti_custo',
             'codemp = ' + empP,
             'codprod, -data_ref',
-            5000,
-            pgC * 5000,
+            /* API corta em 1000: página e offset têm de andar juntos */
+            1000,
+            pgC * 1000,
           )
           if (!linhas || !linhas.length) break
           for (const r of linhas) {
@@ -2928,7 +2929,17 @@ routerAdd(
         const filtroC = mesFechadoCmv
           ? 'codemp = ' + empCmv + " && data_ref <= '" + dataRefCusto + "'"
           : 'codemp = ' + empCmv + " && data_ref <= '2030-01-01'"
-        const TAM_PAGINA_C = 5000
+        /**
+         * TAMANHO DA PÁGINA = 1000 — 04/12/2026
+         * ====================================
+         * Mesmo defeito encontrado no nível 3: pedia 5.000, a API corta em
+         * 1.000 e devolve 1.000 — mas o offset avançava 5.000, deixando
+         * 4.000 registros de fora por página.
+         *
+         * Efeito no nível 2: produto sem custo no mapa → grupo com custo
+         * menor que o real → % CMV do subgrupo puxado para baixo.
+         */
+        const TAM_PAGINA_C = 1000
         let paginaC = 0
         let totalLidoC = 0
         while (paginaC < 60) {
