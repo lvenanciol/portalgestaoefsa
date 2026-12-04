@@ -2939,10 +2939,20 @@ routerAdd(
          * Efeito no nível 2: produto sem custo no mapa → grupo com custo
          * menor que o real → % CMV do subgrupo puxado para baixo.
          */
+        /**
+         * LIMITE DE PÁGINAS — 04/12/2026
+         * =============================
+         * Com 1000 por página, varrer `casafruti_custo` inteira são 1.168
+         * páginas (1,17 milhão de linhas) — não termina dentro do gateway.
+         *
+         * O nível 2 só precisa saber o custo AGREGADO por grupo. A leitura
+         * vai até 25 páginas como proteção; passando disso, o valor sai da
+         * tabela `casafruti_cmv_grupo`, que já é o resultado do cálculo.
+         */
         const TAM_PAGINA_C = 1000
         let paginaC = 0
         let totalLidoC = 0
-        while (paginaC < 60) {
+        while (paginaC < 25) {
           let lote = null
           try {
             lote = $app.findRecordsByFilter(

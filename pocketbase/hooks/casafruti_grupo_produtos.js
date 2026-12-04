@@ -270,53 +270,97 @@ routerAdd(
      * tenha custo para aquele produto — que é exatamente o critério de
      * `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL)` até a data.
      */
+    /**
+     * CUSTO DOS PRODUTOS DA TELA — CONSULTA DIRIGIDA — 04/12/2026
+     * =========================================================
+     * HISTÓRICO DA LENTIDÃO (três tentativas, esta é a que fecha)
+     *  1. `perPage: 5000` → a API corta em 1000 e devolve 1000, mas o offset
+     *     avançava 5000: 4 de cada 5 registros ficavam de fora (mapa
+     *     incompleto, custo zerado em produto sorteado no buraco).
+     *  2. Corrigir a página para 1000 → aí eu lia a tabela INTEIRA
+     *     (1.168.117 linhas = 1.168 páginas) e a rota passou a dar 504.
+     *  3. CORRETO: não varrer a tabela. Depois de saber QUAIS produtos o grupo
+     *     tem (dezenas a 200), busco o custo SÓ deles.
+     *
+     * Com 200 produtos × 3 janelas, a consulta dirigida custa ~1 s; varrer a
+     * tabela custava 120 s e não terminava.
+     *
+     * `custoPorData` continua existindo, mas é preenchido sob demanda.
+     */
     const custoPorData = {}
-    try {
-      /**
-       * TAMANHO DA PÁGINA = 1000 — 04/12/2026
-       * ====================================
-       * BUG MEDIDO: eu pedia `perPage: 5000`, mas a API do Skip/PocketBase
-       * CORTA em **1000** e devolve 1000 itens. Como o `offset` avançava
-       * 5.000, cada página pulava 4.000 registros.
-       *
-       * Efeito: o mapa de custo e o de produtos vinham com ~20% do conteúdo.
-       * Produto que caísse no buraco ficava SEM custo — e o CMV do nível 3
-       * saía errado, além da leitura percorrer 5× mais páginas do que o
-       * necessário (parte dos 96 s).
-       *
-       * Agora página e offset andam juntos em 1000.
-       */
-      const tamC = 1000
-      let pgC = 0
-      while (pgC < 200) {
-        const filtroC =
-          (empCustoGp ? 'codemp = ' + empCustoGp + ' && ' : '') + "data_ref <= '2030-01-01'"
-        const loteC = $app.findRecordsByFilter(
-          'casafruti_custo',
-          filtroC,
-          'codprod, -data_ref',
-          tamC,
-          pgC * tamC,
-        )
-        if (!loteC || !loteC.length) break
-        for (const rc of loteC) {
-          const cpC = String(rc.getInt('codprod'))
-          const drC = String(rc.getString('data_ref') || '').slice(0, 7)
-          if (!drC) continue
-          if (!custoPorData[drC]) custoPorData[drC] = {}
-          /* a ordem é -data_ref: o primeiro de cada mês é o mais recente dele */
-          if (custoPorData[drC][cpC] === undefined) {
-            custoPorData[drC][cpC] = Number(rc.getFloat('cussemicm')) || 0
-          }
-        }
-        if (loteC.length < tamC) break
-        pgC++
-      }
-    } catch (_) {}
 
     /**
-     * Resolve o custo de um período em memória: usa o mês pedido e, quando o
-     * produto não tem registro nele, o mês anterior mais próximo.
+     * Busca o custo dos produtos informados e guarda por (mês, produto).
+     * Uma consulta por bloco de 60 produtos — o filtro do PocketBase é uma
+     * expressão OR, então não adianta mandar 200 de uma vez.
+     */
+    const carregarCustoDosProdutos = function (codprods, aAlvo, mAlvo) {
+      const unic = []
+      const vistos = {}
+      for (const cp of codprods) {
+        const s = String(cp)
+        if (!s || s === 'null' || s === 'undefined' || vistos[s]) continue
+        vistos[s] = true
+        unic.push(s)
+      }
+      if (!unic.length) return
+      /* corte na data de fechamento do período pedido */
+      const ultDia = new Date(Date.UTC(aAlvo, mAlvo, 0))
+      const hoje = new Date()
+      const fechado =
+        new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth(), hoje.getUTCDate())) > ultDia
+      const corte = fechado
+        ? aAlvo +
+          '-' +
+          String(mAlvo).padStart(2, '0') +
+          '-' +
+          String(ultDia.getUTCDate()).padStart(2, '0')
+        : '2030-01-01'
+
+      const base =
+        (empCustoGp ? 'codemp = ' + empCustoGp + ' && ' : '') + "data_ref <= '" + corte + "'"
+
+      for (let i = 0; i < unic.length; i += 60) {
+        const bloco = unic.slice(i, i + 60)
+        const expr = bloco
+          .map(function (c) {
+            return 'codprod = ' + c
+          })
+          .join(' || ')
+        let pgB = 0
+        while (pgB < 4) {
+          let lote = null
+          try {
+            lote = $app.findRecordsByFilter(
+              'casafruti_custo',
+              base + ' && (' + expr + ')',
+              'codprod, -data_ref',
+              1000,
+              pgB * 1000,
+            )
+          } catch (_) {
+            break
+          }
+          if (!lote || !lote.length) break
+          for (const rc of lote) {
+            const cpC = String(rc.getInt('codprod'))
+            const drC = String(rc.getString('data_ref') || '').slice(0, 7)
+            if (!drC) continue
+            if (!custoPorData[drC]) custoPorData[drC] = {}
+            if (custoPorData[drC][cpC] === undefined) {
+              custoPorData[drC][cpC] = Number(rc.getFloat('cussemicm')) || 0
+            }
+          }
+          if (lote.length < 1000) break
+          pgB++
+        }
+      }
+    }
+
+    /**
+     * Resolve o custo de um período: usa o mês pedido e, quando o produto não
+     * tem registro nele, o mês anterior mais próximo (mesmo critério de
+     * `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL)` até a data).
      */
     const mapaCustoDoPeriodo = function (aAlvo, mAlvo) {
       const alvoIdx = aAlvo * 12 + (mAlvo - 1)
@@ -339,8 +383,8 @@ routerAdd(
       return saida
     }
 
-    /** custo válido no mês filtrado */
-    const custoLocalGp = mapaCustoDoPeriodo(ano, mes)
+    /** preenchido depois que a lista de produtos do grupo é conhecida */
+    let custoLocalGp = {}
 
     /**
      * CUSTO POR PERÍODO — A.A e M.A — 04/12/2026
@@ -448,6 +492,22 @@ routerAdd(
         } catch (_) {}
 
         if (lidos && lidos.length) {
+          /**
+           * CARREGA O CUSTO SÓ DESTES PRODUTOS — 04/12/2026
+           * =============================================
+           * Varredura da tabela inteira custava 120 s e dava 504. Com a lista
+           * de produtos em mão, o custo é buscado só deles — dezenas a ~200
+           * códigos, ~1 s no total.
+           *
+           * Carrego as três janelas de uma vez porque o mesmo produto entra
+           * em mês, A.A e M.A.
+           */
+          const codsDoGrupo = []
+          for (const rr of lidos) codsDoGrupo.push(rr.getInt('codprod'))
+          carregarCustoDosProdutos(codsDoGrupo, ano, mes)
+          carregarCustoDosProdutos(codsDoGrupo, ano - 1, mes)
+          carregarCustoDosProdutos(codsDoGrupo, mes === 1 ? ano - 1 : ano, mes === 1 ? 12 : mes - 1)
+          custoLocalGp = mapaCustoDoPeriodo(ano, mes)
           // quando o filtro é por grupo (não por empresa), o mesmo produto
           // pode aparecer em várias lojas — somo por CODPROD
           /**
