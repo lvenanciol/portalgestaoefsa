@@ -255,8 +255,78 @@ routerAdd(
       return mapa
     }
 
+    /**
+     * UMA VARREDURA, TRÊS PERÍODOS — 04/12/2026
+     * ========================================
+     * MEDIDO: o nível 3 levava 96 s no FRUTAS (dez/26) e a tela desistia —
+     * era o "nível 3 travado" que o dono reportou.
+     *
+     * CAUSA: o mapa de custo era montado TRÊS vezes (mês, A.A, M.A), e cada
+     * montagem percorre `casafruti_custo` em páginas de 5.000 — ~20 páginas
+     * por período, 60 idas ao banco dentro de uma requisição.
+     *
+     * CORREÇÃO: uma única leitura guarda o custo por (período, produto). Cada
+     * mês consultado depois resolve em memória, usando o mês mais próximo que
+     * tenha custo para aquele produto — que é exatamente o critério de
+     * `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL)` até a data.
+     */
+    const custoPorData = {}
+    try {
+      const tamC = 5000
+      let pgC = 0
+      while (pgC < 40) {
+        const filtroC =
+          (empCustoGp ? 'codemp = ' + empCustoGp + ' && ' : '') + "data_ref <= '2030-01-01'"
+        const loteC = $app.findRecordsByFilter(
+          'casafruti_custo',
+          filtroC,
+          'codprod, -data_ref',
+          tamC,
+          pgC * tamC,
+        )
+        if (!loteC || !loteC.length) break
+        for (const rc of loteC) {
+          const cpC = String(rc.getInt('codprod'))
+          const drC = String(rc.getString('data_ref') || '').slice(0, 7)
+          if (!drC) continue
+          if (!custoPorData[drC]) custoPorData[drC] = {}
+          /* a ordem é -data_ref: o primeiro de cada mês é o mais recente dele */
+          if (custoPorData[drC][cpC] === undefined) {
+            custoPorData[drC][cpC] = Number(rc.getFloat('cussemicm')) || 0
+          }
+        }
+        if (loteC.length < tamC) break
+        pgC++
+      }
+    } catch (_) {}
+
+    /**
+     * Resolve o custo de um período em memória: usa o mês pedido e, quando o
+     * produto não tem registro nele, o mês anterior mais próximo.
+     */
+    const mapaCustoDoPeriodo = function (aAlvo, mAlvo) {
+      const alvoIdx = aAlvo * 12 + (mAlvo - 1)
+      const melhor = {}
+      for (const mesChave in custoPorData) {
+        const partes = mesChave.split('-')
+        const idx = Number(partes[0]) * 12 + (Number(partes[1]) - 1)
+        if (idx > alvoIdx) continue
+        const dist = alvoIdx - idx
+        const fonte = custoPorData[mesChave]
+        for (const cpM in fonte) {
+          const atual = melhor[cpM]
+          if (atual === undefined || dist < atual.dist) {
+            melhor[cpM] = { v: fonte[cpM], dist: dist }
+          }
+        }
+      }
+      const saida = {}
+      for (const cpS in melhor) saida[cpS] = melhor[cpS].v
+      return saida
+    }
+
     /** custo válido no mês filtrado */
-    const custoLocalGp = montarMapaCusto(dataCorteGp)
+    const custoLocalGp = mapaCustoDoPeriodo(ano, mes)
 
     /**
      * CUSTO POR PERÍODO — A.A e M.A — 04/12/2026
@@ -268,15 +338,9 @@ routerAdd(
     const cacheCustoPeriodo = {}
     const custoLocalGPorPeriodo = function (a, m) {
       const chave = String(a) + '-' + String(m).padStart(2, '0')
-      if (cacheCustoPeriodo[chave]) return cacheCustoPeriodo[chave]
-      const ult = new Date(Date.UTC(a, m, 0))
-      const hoje = new Date()
-      const fechado =
-        new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth(), hoje.getUTCDate())) > ult
-      const corte = fechado
-        ? a + '-' + String(m).padStart(2, '0') + '-' + String(ult.getUTCDate()).padStart(2, '0')
-        : '2030-01-01'
-      cacheCustoPeriodo[chave] = montarMapaCusto(corte)
+      if (!cacheCustoPeriodo[chave]) {
+        cacheCustoPeriodo[chave] = mapaCustoDoPeriodo(a, m)
+      }
       return cacheCustoPeriodo[chave]
     }
 
