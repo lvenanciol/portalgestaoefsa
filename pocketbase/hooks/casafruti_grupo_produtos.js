@@ -210,13 +210,32 @@ routerAdd(
      * Mapa produto→custo, lido página a página e ordenado por `-data_ref`.
      * A primeira ocorrência de cada produto é o custo válido na data.
      */
+    /**
+     * A EMPRESA DO MAPA DE CUSTO — CORRIGIDO 04/12/2026
+     * ===============================================
+     * `montarMapaCusto` usava `empP`, que é a variável da rota
+     * `?prodmetricas=carga` e só existe MUITO depois neste arquivo. Na rota
+     * de produtos ela é `undefined`, o filtro virava `codemp = undefined`,
+     * a leitura devolvia vazio e TODO custo saía zero — o caminho ERP passou
+     * a mostrar 0,00%.
+     *
+     * A variável certa aqui é `empFiltro` (o `?empresa=` desta rota). Quando
+     * não há filtro de empresa, o mapa soma todas — que é o comportamento do
+     * consolidado.
+     */
+    const empCustoGp = /^\d+$/.test(String(empFiltro)) ? String(empFiltro) : ''
+
     const montarMapaCusto = function (dataCorte) {
       const mapa = {}
       try {
         const tam = 5000
         let pg = 0
         while (pg < 40) {
-          const filtro = 'codemp = ' + empP + " && data_ref <= '" + dataCorte + "'"
+          const filtro =
+            (empCustoGp ? 'codemp = ' + empCustoGp + ' && ' : '') +
+            "data_ref <= '" +
+            dataCorte +
+            "'"
           const lote = $app.findRecordsByFilter(
             'casafruti_custo',
             filtro,
