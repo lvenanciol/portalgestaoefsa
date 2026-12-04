@@ -653,7 +653,20 @@ routerAdd(
      * `TGFCUS` — idêntico à `CFSA_GET_CUS_MED_SEM_ICMS`, provado em 180/180.
      * Chamar a função por linha custaria ~1,8 s por produto.
      */
-    const valorEstoqueDe = function (empFil, dataRef, modo) {
+    /**
+     * `perCusto` (ano, mes) = 4º/5º argumentos (04/12/2026)
+     * Quando informado no modo `atual`, o valor do saldo de hoje é calculado
+     * com o CUSTO daquele mês — é o que faz M.A e A.A existirem nesse modo.
+     */
+    const valorEstoqueDe = function (empFil, dataRef, modo, perAno, perMes) {
+      const perCusto =
+        perAno !== undefined && perMes !== undefined
+          ? perAno +
+            '-' +
+            String(perMes).padStart(2, '0') +
+            '-' +
+            String(new Date(Date.UTC(perAno, perMes, 0)).getUTCDate()).padStart(2, '0')
+          : null
       const filtroEmp = empFil ? ' AND CODEMP = ' + empFil + ' ' : ' '
       const CTE_CUSTO =
         'K AS ( SELECT CODPROD, CODEMP, ' +
@@ -700,10 +713,20 @@ routerAdd(
         }
       }
 
-      /* saldo atual (TGFEST) */
+      /**
+       * SALDO ATUAL × CUSTO NA DATA — item l3 (04/12/2026)
+       * =================================================
+       * `perCusto` permite calcular o valor do saldo de hoje pelo custo de
+       * outro mês — é assim que M.A e A.A passam a existir no modo `atual`.
+       * Sem `perCusto`, usa o custo mais recente (comportamento original).
+       */
+      const corteCusto =
+        perCusto && /^\d{4}-\d{2}-\d{2}$/.test(String(perCusto))
+          ? " AND DTATUAL <= TO_DATE('" + perCusto + "','YYYY-MM-DD')"
+          : ''
       const sql =
         'WITH ' +
-        CTE_CUSTO +
+        CTE_CUSTO.replace('FROM TGFCUS', 'FROM TGFCUS WHERE 1=1' + corteCusto) +
         'E AS ( SELECT CODPROD, CODEMP, NVL(SUM(ESTOQUE),0) SALDO ' +
         'FROM TGFEST WHERE 1=1 ' +
         filtroEmp +
@@ -793,14 +816,34 @@ routerAdd(
         }
       }
     }
+    /**
+     * M.A E A.A COM SALDO ATUAL — item l3 (04/12/2026)
+     * ===============================================
+     * O DONO: "utilizando o saldo que considerou último inventário, no canto
+     * inferior esquerdo do card estoque, deve-se exibir o valor do estoque M.A
+     * e % variação M.A; no canto inferior direito A.A".
+     *
+     * Antes, no modo `atual`, M.A e A.A vinham `null` — o card mostrava "—" e
+     * a variação desaparecia. E não era limitação: o `TGFEST` é o saldo de
+     * HOJE, mas o custo (`TGFCUS`) tem histórico por data. O que muda entre os
+     * períodos é o CUSTO, não a quantidade.
+     *
+     * Então M.A e A.A ficam como:
+     *   quantidade de HOJE (TGFEST) × custo na data do período comparado
+     *
+     * Isso é uma estimativa declarada: mede a variação do CUSTO sobre a mesma
+     * quantidade física. Se o estoque físico mudou entre os meses, o valor não
+     * percebe — e por isso a tela avisa que a base é o saldo atual. Inventar
+     * saldo histórico que o ERP não guarda seria pior.
+     */
     const vAA =
       tipoEstoque === 'inventario'
         ? valorEstoqueDe(null, janelaDe(ano - 1, mes), 'inventario')
-        : { total: null, mapa: {}, porEmp: {} }
+        : valorEstoqueDe(null, null, 'atual', ano - 1, mes)
     const vMA =
       tipoEstoque === 'inventario'
         ? valorEstoqueDe(null, janelaDe(pAnoMA, pMesMA), 'inventario')
-        : { total: null, mapa: {}, porEmp: {} }
+        : valorEstoqueDe(null, null, 'atual', pAnoMA, pMesMA)
 
     /* percentual de variação — null quando não há base de comparação */
     const varDe = function (atual, anterior) {
