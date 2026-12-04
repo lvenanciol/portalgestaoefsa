@@ -652,6 +652,52 @@ routerAdd(
       const anoI = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
       const mesI = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
       const empI = String(q.empresa || '').trim()
+      /**
+       * CACHE DO INVESTIMENTOS — 04/12/2026
+       * ==================================
+       * MEDIDO: a tela levava 30-88 s para abrir. Cada abertura refazia 3
+       * consultas ao ERP (mês, M.A, A.A) mais o nível pedido.
+       *
+       * Mesmo padrão de `casafruti_des_` já usado no card: grava a resposta
+       * inteira em `sankhya_cache` e serve em milissegundos dentro do TTL.
+       * Chave por (ano, mês, modo, empresa, grupo, natureza) — cada recorte
+       * tem o seu cache.
+       */
+      const chaveInv =
+        'casafruti_inv_' +
+        anoI +
+        '_' +
+        mesI +
+        '_' +
+        modoInv +
+        '_' +
+        (empI || 'todas') +
+        '_' +
+        (String(q.grupo || '') || '-') +
+        '_' +
+        (String(q.nat || '') || '-')
+      const forcarInv = String(q.forcar || '') === '1'
+      if (!forcarInv) {
+        try {
+          const cacheInv = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+            c: chaveInv,
+          })
+          if (cacheInv) {
+            const idadeMin =
+              (Date.now() - new Date(cacheInv.getString('gerado_em') || 0).getTime()) / 60000
+            if (idadeMin < 720) {
+              const brutoInv = cacheInv.getString('payload')
+              if (brutoInv) {
+                const g = JSON.parse(brutoInv)
+                if (g && g.ok) {
+                  g.cache = { hit: true, idade_min: Math.round(idadeMin) }
+                  return e.json(200, g)
+                }
+              }
+            }
+          }
+        } catch (_) {}
+      }
       const natI = String(q.nat || '').trim()
       const grupoI = String(q.grupo || '').trim()
 
@@ -977,19 +1023,19 @@ routerAdd(
         }
       }
 
-      return e.json(200, {
+      /**
+       * GRAVA O CACHE — 04/12/2026
+       * Uma resposta por recorte, servida na próxima abertura em ms.
+       */
+      const payloadInv = {
         ok: true,
         modulo: modoInv,
         periodo: 'Mês ' + mI + '/' + anoI,
         escopo: 'Naturezas sob 3.00.00 (INVESTIMENTOS)',
+        cache: { hit: false },
         card: {
           mes: Math.round(totI * 100) / 100,
           total_notas: n1I.reduce((a, x) => a + (x.notas || 0), 0),
-          /**
-           * M.A E A.A DO CARD — item m (03/12/2026)
-           * `var_ma`/`var_aa` são variação % (aqui é VALOR, não taxa — então
-           * % relativo está correto, diferente do CMV que usa p.p.).
-           */
           ma: totMAI,
           aa: totAAI,
           var_ma: totMAI ? Math.round(((totI - totMAI) / totMAI) * 1000) / 10 : null,
@@ -1000,7 +1046,22 @@ routerAdd(
         n2: n2I,
         n3: n3I,
         n4: n4I,
-      })
+      }
+      try {
+        let recInv = null
+        try {
+          recInv = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveInv })
+        } catch (_) {}
+        if (!recInv) {
+          const colInv = $app.findCollectionByNameOrId('sankhya_cache')
+          recInv = new Record(colInv)
+          recInv.set('chave', chaveInv)
+        }
+        recInv.set('payload', JSON.stringify(payloadInv))
+        recInv.set('gerado_em', new Date().toISOString())
+        $app.save(recInv)
+      } catch (_) {}
+      return e.json(200, payloadInv)
     }
 
     if (String(q.despesas || '')) {
@@ -1010,6 +1071,50 @@ routerAdd(
       const empD = String(q.empresa || '').trim()
       const grupoD = String(q.grupo || '').trim()
       const natD = String(q.nat || '').trim()
+      /**
+       * CACHE DE DESPESAS — 04/12/2026
+       * =============================
+       * MEDIDO: 21 s por abertura. Cada clique no card refazia a árvore de
+       * naturezas (TGFNAT inteira) mais 3 janelas de TGFFIN no ERP.
+       *
+       * Mesmo padrão do card e do Investimentos: a resposta do recorte fica
+       * em `sankhya_cache` por 12 h. Chave por (ano, mês, modo, empresa,
+       * grupo, natureza).
+       */
+      const chaveDes =
+        'casafruti_desp_' +
+        anoD +
+        '_' +
+        mesD +
+        '_' +
+        modo +
+        '_' +
+        (empD || 'todas') +
+        '_' +
+        (grupoD || '-') +
+        '_' +
+        (natD || '-')
+      if (String(q.forcar || '') !== '1') {
+        try {
+          const cDes = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+            c: chaveDes,
+          })
+          if (cDes) {
+            const idadeDes =
+              (Date.now() - new Date(cDes.getString('gerado_em') || 0).getTime()) / 60000
+            if (idadeDes < 720) {
+              const brutoDes = cDes.getString('payload')
+              if (brutoDes) {
+                const gDes = JSON.parse(brutoDes)
+                if (gDes && gDes.ok) {
+                  gDes.cache = { hit: true, idade_min: Math.round(idadeDes) }
+                  return e.json(200, gDes)
+                }
+              }
+            }
+          }
+        } catch (_) {}
+      }
 
       const edgeD = $secrets.get('PGE_EDGE_URL') || ''
       const secD = $secrets.get('PGE_PROXY_SECRET') || ''
@@ -1601,8 +1706,9 @@ routerAdd(
         totRL += x.receita_liquida || 0
       }
 
-      return e.json(200, {
+      const payloadDes = {
         ok: true,
+        cache: { hit: false },
         modulo: modo,
         periodo: 'Mês ' + mD + '/' + anoD,
         comparativos: { aa: 'mesmo mês de ' + (anoD - 1), ma: mmMAd + '/' + anoMAd },
@@ -1620,7 +1726,28 @@ routerAdd(
         n2: n2,
         n3: n3,
         n4: n4,
-      })
+      }
+      /**
+       * GRAVA O CACHE DE DESPESAS — 04/12/2026
+       * Próxima abertura do mesmo recorte: ms em vez de 21 s.
+       */
+      try {
+        let recDes = null
+        try {
+          recDes = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+            c: chaveDes,
+          })
+        } catch (_) {}
+        if (!recDes) {
+          const colDes = $app.findCollectionByNameOrId('sankhya_cache')
+          recDes = new Record(colDes)
+          recDes.set('chave', chaveDes)
+        }
+        recDes.set('payload', JSON.stringify(payloadDes))
+        recDes.set('gerado_em', new Date().toISOString())
+        $app.save(recDes)
+      } catch (_) {}
+      return e.json(200, payloadDes)
     }
 
     // ======================================================================
