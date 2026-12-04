@@ -784,7 +784,14 @@ function DetalheEstoque({
                       campo: 'empresa',
                       rotulo: 'Estoques · lojas em carregamento',
                     }}
-                    palavrasProntas={lojas.map((l: any) => String(l.empresa || ''))}
+                    /**
+                     * NUVEM POR VALOR — item l4 (04/12/2026)
+                     * A loja com o maior estoque fica com o hexágono maior.
+                     */
+                    palavrasValoradas={lojas.map((l: any) => ({
+                      texto: String(l.empresa || ''),
+                      valor: Number(l.valor ?? l.mes ?? 0),
+                    }))}
                   />
                   <div className="flex flex-col items-center gap-2 py-6 text-[12px] text-gray-500">
                     <Loader2 className="h-5 w-5 animate-spin" />

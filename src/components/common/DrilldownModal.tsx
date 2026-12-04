@@ -69,7 +69,7 @@ export function DrilldownModal({
    * Palavras já em mão pela tela (ex.: as linhas já carregadas).
    * Evita uma consulta pesada só para desenhar a nuvem.
    */
-  nuvemPalavras?: string[]
+  nuvemPalavras?: { texto: string; valor: number }[]
   /** caminho do nível atual; o último item é o atual (sem clique) */
   trilha?: TrilhaItem[]
   /** sobe um nível; se ausente, o botão "Voltar" fica oculto */
@@ -190,7 +190,7 @@ export function DrilldownModal({
                     campo: nuvemCampo,
                     rotulo: nuvemRotulo || 'Registros em carregamento',
                   }}
-                  palavrasProntas={nuvemPalavras}
+                  palavrasValoradas={nuvemPalavras}
                 />
               </div>
             )}
