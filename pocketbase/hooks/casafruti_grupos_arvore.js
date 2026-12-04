@@ -2326,6 +2326,182 @@ routerAdd(
     }
 
     /**
+     * PRODUTOS VENDIDOS SEM CUSTO CADASTRADO — item a (03/12/2026)
+     * ===========================================================
+     * O DONO: no card CMV, um filtro após "faixa de cmv" que, ao marcar,
+     * exibe somente a lista de produtos sem custo: código, descrição,
+     * quantidade vendida, mês, e mais 3 colunas que varrem os últimos
+     * 6 meses de ENTRADAS de NF do produto: maior, menor e média custo
+     * de entrada.
+     *
+     * POR QUE ISSO IMPORTA: custo 0 é problema de cadastro do ERP. A venda
+     * é real e continua na tela (decisão do dono). Estas três colunas dão
+     * ao time de cadastro a faixa de preço praticada nas compras para
+     * definir o custo correto — sem precisar abrir o Sankhya item a item.
+     *
+     * ROTA: `?semCusto=lista&ano=2026&mes=11`
+     */
+    if (String(q.semCusto || '') === 'lista') {
+      const anoS = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
+      const mesS = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
+      const edgeS = $secrets.get('PGE_EDGE_URL') || ''
+      const secS = $secrets.get('PGE_PROXY_SECRET') || ''
+      if (!edgeS || !secS) return e.json(502, { ok: false, erro: 'Proxy não configurado.' })
+      let credS = null
+      try {
+        const cfgS = $app.findFirstRecordByFilter(
+          'integracoes_config',
+          "integracao = 'sankhya_casafruti'",
+        )
+        if (cfgS) {
+          let ccS = {}
+          try {
+            const sS = cfgS.getString('config')
+            if (sS) ccS = JSON.parse(sS)
+          } catch (_) {}
+          const limpoS = function (v) {
+            const s = String(v || '').trim()
+            return s && s.indexOf('•') === -1 ? s : ''
+          }
+          credS = {
+            base_url: limpoS(ccS.base_url) || 'https://api.sankhya.com.br',
+            x_token: limpoS(ccS.x_token) || limpoS(ccS.token),
+            user: String(ccS.user || '').trim(),
+            password: limpoS(ccS.password),
+          }
+        }
+      } catch (_) {}
+      if (!credS || !credS.x_token) return e.json(400, { ok: false, erro: 'X-Token ausente.' })
+
+      const rodarS = function (sql, to) {
+        try {
+          const res = $http.send({
+            url: edgeS,
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': secS },
+            body: JSON.stringify({
+              op: 'dbExplorer',
+              empresa: 'casafruti',
+              credenciais: credS,
+              payload: {
+                requestBody: {
+                  serviceName: 'DbExplorerSP.executeQuery',
+                  requestBody: { sql: sql },
+                },
+              },
+            }),
+            timeout: to || 170,
+          })
+          if (res.statusCode !== 200) return { erro: 'HTTP ' + res.statusCode }
+          const dd = res.json || {}
+          const rb = (dd.data && dd.data.responseBody) || {}
+          if (rb.rows === undefined) return { erro: 'sem rows' }
+          return { rows: rb.rows || [] }
+        } catch (errS) {
+          return { erro: String(errS).slice(0, 120) }
+        }
+      }
+
+      const proxS = mesS === 12 ? 1 : mesS + 1
+      const anoProxS = mesS === 12 ? anoS + 1 : anoS
+      const iniS = "TO_DATE('01/" + String(mesS).padStart(2, '0') + '/' + anoS + "','DD/MM/YYYY')"
+      const fimS =
+        "TO_DATE('01/" + String(proxS).padStart(2, '0') + '/' + anoProxS + "','DD/MM/YYYY')"
+
+      /**
+       * 1) PRODUTOS VENDIDOS NO MÊS SEM CUSTO — mesma regra da carga:
+       *    TOPs 1101/1154/1156, valor = VLRTOT - VLRDESC.
+       *    Sem custo = não existe linha em TGFCUS para (produto, empresa).
+       */
+      const sqlVend =
+        'SELECT ITE.CODPROD, P.DESCRPROD, ' +
+        '  ROUND(SUM(ITE.QTDNEG),3) QTD, ' +
+        '  ROUND(SUM(ITE.VLRTOT - NVL(ITE.VLRDESC,0)),2) FAT, ' +
+        '  COUNT(DISTINCT CAB.NUNOTA) NFS ' +
+        'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+        'LEFT JOIN TGFPRO P ON P.CODPROD = ITE.CODPROD ' +
+        "WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER IN (1101, 1154, 1156) " +
+        ' AND CAB.DTNEG >= ' +
+        iniS +
+        ' AND CAB.DTNEG < ' +
+        fimS +
+        ' AND NOT EXISTS ( SELECT 1 FROM TGFCUS C WHERE C.CODPROD = ITE.CODPROD ' +
+        '                  AND C.CUSSEMICM IS NOT NULL AND C.CUSSEMICM > 0 ) ' +
+        'GROUP BY ITE.CODPROD, P.DESCRPROD ' +
+        'ORDER BY FAT DESC'
+      const rVend = rodarS(sqlVend, 175)
+      if (rVend.erro) return e.json(502, { ok: false, erro: 'vendidos: ' + rVend.erro })
+
+      const produtos = (rVend.rows || []).map(function (row) {
+        return {
+          codprod: Number(row[0]) || null,
+          produto: String(row[1] || '(sem descrição)'),
+          qtd: Number(row[2]) || 0,
+          faturamento: Number(row[3]) || 0,
+          nfs: Number(row[4]) || 0,
+        }
+      })
+
+      /**
+       * 2) FAIXA DE CUSTO DAS ENTRADAS DOS ÚLTIMOS 6 MESES
+       *    Uma única consulta para todos os produtos da lista — nunca uma por
+       *    produto (seriam centenas de chamadas ao gateway).
+       *
+       *    ENTRADA = nota de compra: TIPMOV='C'. O custo de entrada é
+       *    `VLRTOT / QTDNEG` de cada item (valor unitário praticado na compra).
+       */
+      const faixa = {}
+      if (produtos.length) {
+        const lista = produtos
+          .map(function (p) {
+            return String(p.codprod)
+          })
+          .filter(function (v) {
+            return v && v !== 'null'
+          })
+          .join(',')
+        if (lista) {
+          const sqlEnt =
+            'SELECT ITE.CODPROD, ' +
+            '  ROUND(MAX(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MAIOR, ' +
+            '  ROUND(MIN(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MENOR, ' +
+            '  ROUND(AVG(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MEDIA ' +
+            'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+            "WHERE CAB.TIPMOV = 'C' " +
+            ' AND CAB.DTNEG >= ADD_MONTHS(TRUNC(SYSDATE),-6) ' +
+            ' AND ITE.QTDNEG > 0 ' +
+            ' AND ITE.CODPROD IN (' +
+            lista +
+            ') ' +
+            'GROUP BY ITE.CODPROD'
+          const rEnt = rodarS(sqlEnt, 175)
+          if (!rEnt.erro) {
+            for (const row of rEnt.rows || []) {
+              faixa[String(Number(row[0]))] = {
+                maior_entrada: row[1] === null ? null : Number(row[1]),
+                menor_entrada: row[2] === null ? null : Number(row[2]),
+                media_entrada: row[3] === null ? null : Number(row[3]),
+              }
+            }
+          }
+        }
+      }
+      for (const p of produtos) {
+        const f = faixa[String(p.codprod)] || {}
+        p.maior_entrada = f.maior_entrada === undefined ? null : f.maior_entrada
+        p.menor_entrada = f.menor_entrada === undefined ? null : f.menor_entrada
+        p.media_entrada = f.media_entrada === undefined ? null : f.media_entrada
+      }
+
+      return e.json(200, {
+        ok: true,
+        periodo: String(mesS).padStart(2, '0') + '/' + anoS,
+        total: produtos.length,
+        produtos: produtos,
+      })
+    }
+
+    /**
      * DIAGNÓSTICO TEMPORÁRIO — 03/12/2026
      * `?sqlg=<SELECT>` roda a consulta no ERP da Casafruti e devolve as linhas.
      * Serve para conferir o cadastro de grupos (TGFGRU) que alimenta a carga.
@@ -3225,15 +3401,28 @@ routerAdd(
           const c1r = Number(r.getFloat('custo_mes')) || 0
           const q1r = Number(r.getFloat('qtd_mes')) || 0
           const p1r = Number(r.getFloat('produtos')) || 0
+          const c2r = Number(r.getFloat('custo_aa')) || 0
+          const q2r = Number(r.getFloat('qtd_aa')) || 0
+          const c3r = Number(r.getFloat('custo_ma')) || 0
+          const q3r = Number(r.getFloat('qtd_ma')) || 0
           /**
-           * FANTASMA = sem QUANTIDADE e sem PRODUTOS.
-           * =========================================
-           * Só a ausência de custo NÃO faz um registro ser fantasma: venda com
-           * custo não cadastrado é venda real e precisa continuar na tela
-           * (correção do dono, 03/12/2026). O que caracteriza linha inútil é
-           * não haver nada vendido ali.
+           * FANTASMA SÓ SE NÃO HOUVER VENDA NOS TRÊS PERÍODOS
+           * =================================================
+           * O DONO (03/12/2026): "Grupo sem qtd, sem custo, sem produto não
+           * gravar somente se não existir vendas no mês, no mês a.a e no m.a".
+           *
+           * Antes eu olhava só o MÊS. Resultado: um grupo que não vendeu em
+           * set/26 mas vendeu em set/25 (A.A) era apagado — e o comparativo
+           * do nível 1 perdia aquela linha, deixando o % CMV de A.A sem base.
+           *
+           * Agora o registro só é descartado quando não houver venda em
+           * NENHUM dos três períodos — mês, mesmo mês do ano anterior e mês
+           * anterior.
            */
-          if (q1r === 0 && c1r === 0 && p1r === 0) {
+          const semMes = q1r === 0 && c1r === 0 && p1r === 0
+          const semAA = q2r === 0 && c2r === 0
+          const semMA = q3r === 0 && c3r === 0
+          if (semMes && semAA && semMA) {
             try {
               $app.delete(r)
               fantasmasRemovidos++
