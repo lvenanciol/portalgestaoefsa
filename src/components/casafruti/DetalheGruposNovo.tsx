@@ -669,6 +669,14 @@ export function DetalheGruposNovo({
     salvo.fComparacao || 'ambos',
   )
   const [fCmvMin, setFCmvMin] = useState<number>(salvo.fCmvMin ?? 0)
+  /**
+   * PRODUTOS SEM CUSTO — item a (03/12/2026)
+   * Quando marcado, a grade é substituída pela lista de produtos vendidos no
+   * mês sem custo cadastrado no ERP, com a faixa de preço das entradas.
+   */
+  const [fSemCusto, setFSemCusto] = useState<boolean>(false)
+  const [semCustoDados, setSemCustoDados] = useState<any[]>([])
+  const [semCustoCarregando, setSemCustoCarregando] = useState(false)
   const [fCmvMax, setFCmvMax] = useState<number>(salvo.fCmvMax ?? 100)
   const [fVariacao, setFVariacao] = useState<'todas' | 'quedas' | 'crescimento'>(
     salvo.fVariacao || 'todas',
@@ -710,6 +718,33 @@ export function DetalheGruposNovo({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fLoja, fAno, fMes, fComparacao, fCmvMin, fCmvMax, fVariacao, fValorMin, fValorMax])
+
+  /**
+   * BUSCA DA LISTA DE PRODUTOS SEM CUSTO — item a (03/12/2026)
+   * Só busca quando o checkbox é marcado. A rota devolve os produtos vendidos
+   * no mês sem custo + maior/menor/média das entradas dos últimos 6 meses.
+   */
+  useEffect(() => {
+    if (!fSemCusto) return
+    let vivo = true
+    setSemCustoCarregando(true)
+    ;(async () => {
+      try {
+        const r = (await pb.send(
+          `/backend/v1/casafruti/grupos-arvore?semCusto=lista&ano=${fAno}&mes=${fMes}`,
+          { method: 'GET' },
+        )) as any
+        if (vivo) setSemCustoDados(r?.produtos || [])
+      } catch (_) {
+        if (vivo) setSemCustoDados([])
+      } finally {
+        if (vivo) setSemCustoCarregando(false)
+      }
+    })()
+    return () => {
+      vivo = false
+    }
+  }, [fSemCusto, fAno, fMes])
   const [busca, setBusca] = useState('')
   /** 'tabela' | 'grafico' — item 0d */
   const [modo, setModo] = useState<'tabela' | 'grafico'>('tabela')
@@ -1726,10 +1761,37 @@ export function DetalheGruposNovo({
               {fCmvMin}% – {fCmvMax}%
             </div>
             <div className="text-[10.5px] text-gray-500 text-center mt-1">
-              {nivel === 3
-                ? 'Filtra os produtos pela faixa de % CMV.'
-                : 'A faixa de CMV se aplica ao nível de produtos (nível 3).'}
+              Filtra as linhas pela faixa de % CMV em qualquer nível.
             </div>
+          </div>
+          {/**
+           * PRODUTOS SEM CUSTO — item a (03/12/2026)
+           * ========================================
+           * "crie um filtro após o filtro faixa de cmv que, ao clique/marcado,
+           * exibe somente a lista desses produtos sem custo (código,
+           * descrição, quantidade vendida, mês) e mais 3 colunas que varrem os
+           * últimos 6 meses de entradas de NF: maior, menor e média custo de
+           * entrada".
+           *
+           * Fica DENTRO do menu de faixa de CMV, logo abaixo dos cursores —
+           * é o mesmo assunto: produto cujo CMV está errado por falta de custo.
+           */}
+          <div className="px-4 pb-3 pt-1" style={{ borderTop: '1px solid #E5E7EB' }}>
+            <label className="flex items-start gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={fSemCusto}
+                onChange={(e) => setFSemCusto(e.target.checked)}
+                className="mt-0.5 h-3.5 w-3.5"
+              />
+              <span className="text-[11px] leading-tight">
+                <span className="font-semibold text-gray-800">Mostrar só produtos sem custo</span>
+                <span className="block text-[10px] text-gray-500 mt-0.5">
+                  Vendidos no mês sem custo no ERP · com faixa de preço das entradas dos últimos 6
+                  meses
+                </span>
+              </span>
+            </label>
           </div>
           <div
             className="flex justify-end gap-2 px-3 py-2"
@@ -2143,7 +2205,106 @@ export function DetalheGruposNovo({
 
       {/* --------- CONTEÚDO --------- */}
       <div className="flex-1 min-h-0 overflow-auto px-5 pb-4">
-        {carregando ? (
+        {/**
+         * LISTA DE PRODUTOS SEM CUSTO — item a (03/12/2026)
+         * ================================================
+         * Com o checkbox marcado, esta tabela SUBSTITUI a grade. As três
+         * colunas de faixa de preço varrem as ENTRADAS (notas de compra) dos
+         * últimos 6 meses — insumo para o time de cadastro definir o custo
+         * que falta no ERP.
+         */}
+        {fSemCusto ? (
+          <div className="pt-3">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[11.5px] font-semibold text-gray-700">
+                Produtos vendidos sem custo no ERP
+                <span className="ml-2 text-[10px] font-normal text-gray-500">
+                  faixa de preço = entradas de NF dos últimos 6 meses
+                </span>
+              </span>
+              <span className="text-[10.5px] text-gray-500 tabular-nums">
+                {semCustoCarregando ? 'carregando…' : semCustoDados.length + ' produto(s)'}
+              </span>
+            </div>
+            <div className="overflow-auto rounded-lg border" style={{ borderColor: '#E5E7EB' }}>
+              <table className="w-full text-[11px]">
+                <thead className="bg-gray-50 sticky top-0">
+                  <tr style={{ borderBottom: '1px solid #E5E7EB' }}>
+                    <th className="text-left px-2 py-1.5 font-semibold text-gray-600">Cód</th>
+                    <th className="text-left px-2 py-1.5 font-semibold text-gray-600">Produto</th>
+                    <th className="text-right px-2 py-1.5 font-semibold text-gray-600">Qtde</th>
+                    <th className="text-right px-2 py-1.5 font-semibold text-gray-600">
+                      R$ vendido
+                    </th>
+                    <th className="text-center px-2 py-1.5 font-semibold text-gray-600">Mês</th>
+                    <th className="text-right px-2 py-1.5 font-semibold text-gray-600">
+                      Maior custo entrada
+                    </th>
+                    <th className="text-right px-2 py-1.5 font-semibold text-gray-600">
+                      Menor custo entrada
+                    </th>
+                    <th className="text-right px-2 py-1.5 font-semibold text-gray-600">
+                      Média custo entrada
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {semCustoDados.map((p: any) => (
+                    <tr key={p.codprod} style={{ borderBottom: '1px solid #F3F4F6' }}>
+                      <td className="px-2 py-1 tabular-nums text-gray-500">{p.codprod}</td>
+                      <td className="px-2 py-1 text-gray-900 truncate max-w-[320px]">
+                        {p.produto}
+                      </td>
+                      <td className="px-2 py-1 text-right tabular-nums text-gray-700">
+                        {Number(p.qtd || 0).toLocaleString('pt-BR', { maximumFractionDigits: 3 })}
+                      </td>
+                      <td className="px-2 py-1 text-right tabular-nums text-gray-700">
+                        {Number(p.faturamento || 0).toLocaleString('pt-BR', {
+                          style: 'currency',
+                          currency: 'BRL',
+                        })}
+                      </td>
+                      <td className="px-2 py-1 text-center tabular-nums text-gray-600">
+                        {String(fMes).padStart(2, '0') + '/' + fAno}
+                      </td>
+                      <td className="px-2 py-1 text-right tabular-nums text-gray-700">
+                        {p.maior_entrada === null || p.maior_entrada === undefined
+                          ? '—'
+                          : Number(p.maior_entrada).toLocaleString('pt-BR', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                      </td>
+                      <td className="px-2 py-1 text-right tabular-nums text-gray-700">
+                        {p.menor_entrada === null || p.menor_entrada === undefined
+                          ? '—'
+                          : Number(p.menor_entrada).toLocaleString('pt-BR', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                      </td>
+                      <td className="px-2 py-1 text-right tabular-nums font-semibold text-gray-900">
+                        {p.media_entrada === null || p.media_entrada === undefined
+                          ? '—'
+                          : Number(p.media_entrada).toLocaleString('pt-BR', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                      </td>
+                    </tr>
+                  ))}
+                  {!semCustoCarregando && semCustoDados.length === 0 && (
+                    <tr>
+                      <td colSpan={8} className="px-2 py-6 text-center text-[11px] text-gray-400">
+                        Nenhum produto vendido sem custo neste mês.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : carregando ? (
           <div className="pt-4">
             {/**
              * ORDEM PEDIDA: BARRA COM % PRIMEIRO, NUVEM ABAIXO — item d e g
