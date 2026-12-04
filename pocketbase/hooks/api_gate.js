@@ -233,6 +233,13 @@ onRecordViewRequest((e) => {
     if (modulo === 'financeiro-contabil') return 'financeiro'
     return null
   }
+  /**
+   * TELAS NOVAS — 04/12/2026
+   * Faltava em 4 dos 5 escopos do api_gate. O log de produção mostrou:
+   *   ReferenceError: MODULOS_EXPLICITOS is not defined at moduloVerConcedido
+   * Isso derrubava a checagem de permissão das rotas que usam este bloco.
+   */
+  const MODULOS_EXPLICITOS = {}
   const MODULOS_COM_MATRIZ = {
     dashboard: 1,
     financeiro: 1,
@@ -330,6 +337,7 @@ onRecordCreateRequest((e) => {
     if (modulo === 'financeiro-contabil') return 'financeiro'
     return null
   }
+  const MODULOS_EXPLICITOS = {}
   const MODULOS_COM_MATRIZ = {
     dashboard: 1,
     financeiro: 1,
@@ -412,6 +420,7 @@ onRecordUpdateRequest((e) => {
     if (modulo === 'financeiro-contabil') return 'financeiro'
     return null
   }
+  const MODULOS_EXPLICITOS = {}
   const MODULOS_COM_MATRIZ = {
     dashboard: 1,
     financeiro: 1,
@@ -499,6 +508,7 @@ onRecordDeleteRequest((e) => {
     if (modulo === 'financeiro-contabil') return 'financeiro'
     return null
   }
+  const MODULOS_EXPLICITOS = {}
   const MODULOS_COM_MATRIZ = {
     dashboard: 1,
     financeiro: 1,
