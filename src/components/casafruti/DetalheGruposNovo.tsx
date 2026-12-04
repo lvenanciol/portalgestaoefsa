@@ -1003,11 +1003,19 @@ export function DetalheGruposNovo({
       const q = arr.reduce((a, p) => a + (Number(p.qtd_mes) || 0), 0)
       const aa = arr.reduce((a, p) => a + (Number(p.faturamento_aa) || 0), 0)
       const ma = arr.reduce((a, p) => a + (Number(p.faturamento_ma) || 0), 0)
+      /**
+       * CUPONS DO NÍVEL 3 — item 3 (04/12/2026)
+       * Cupom distinto por PRODUTO. A mesma nota pode repetir produto em
+       * linhas diferentes, então a soma ainda é uma referência — mas é a base
+       * que o nível 3 usa para o ticket do subgrupo.
+       */
+      const cup = arr.reduce((a, p) => a + (Number(p.cupons_mes) || 0), 0)
       /* CMV médio = soma(R$ CMV) ÷ soma(R$ Mês) — nunca média dos percentuais */
       return {
         mes: m,
         cmv: c,
         qtd: q,
+        cupons: cup,
         aa,
         ma,
         varAA: aa ? ((m - aa) / aa) * 100 : null,
@@ -2498,12 +2506,37 @@ export function DetalheGruposNovo({
                   venda_media: totaisAA.qtd ? brl(totaisAA.mes / totaisAA.qtd) : '—',
                   partic: '100,00%',
                   cmv_reais: brl(totais.cmv),
-                  mes: brl(totais.mes),
-                  cmv_pct: pct(totais.cmvPct, 2),
-                  aa: brl(totaisAA.mes),
-                  vaa: pct(totaisAA.cmvPctBase),
-                  ma: brl(totaisMA.mes),
-                  vma: pct(totaisMA.cmvPctBase),
+                  /**
+                   * TICKET DO SUBGRUPO NO RODAPÉ — item 3 (04/12/2026)
+                   * ==================================================
+                   * `totais.cupons` soma os cupons distintos dos produtos do
+                   * subgrupo — que é o número certo para o SUBGRUPO (a nota
+                   * pode repetir produto, não grupo).
+                   * Ticket = faturamento do subgrupo ÷ cupons do subgrupo.
+                   */
+                  mes: ehTicket
+                    ? brl(totais.cupons ? totais.mes / totais.cupons : null)
+                    : brl(totais.mes),
+                  cmv_pct: ehTicket ? '—' : pct(totais.cmvPct, 2),
+                  /**
+                   * CUPOM E TICKET NO NÍVEL 3 — item 3 (04/12/2026)
+                   * ==============================================
+                   * O DONO: "o card Ticket médio está com valores diferentes
+                   * entre nível 1, 2 e 3 além dos valores no rodapé".
+                   *
+                   * MEDIDO no BOVINO (emp4, nov/26):
+                   *   soma dos `ticket_mes` das linhas ... R$ 3.494,87
+                   *   ticket real do subgrupo ............ R$    38,66
+                   *
+                   * Somar ticket de produto é somar MÉDIAS — o resultado não
+                   * significa nada. O ticket do subgrupo é
+                   * `faturamento ÷ cupons distintos`, e esses dois números
+                   * vêm das colunas de total (que já estão no rodapé).
+                   */
+                  aa: ehTicket ? '' : brl(totaisAA.mes),
+                  vaa: ehTicket ? '' : pct(totaisAA.cmvPctBase),
+                  ma: ehTicket ? '' : brl(totaisMA.mes),
+                  vma: ehTicket ? '' : pct(totaisMA.cmvPctBase),
                 }}
               />
             ) : (
