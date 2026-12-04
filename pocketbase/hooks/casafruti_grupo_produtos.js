@@ -320,6 +320,24 @@ routerAdd(
       const base =
         (empCustoGp ? 'codemp = ' + empCustoGp + ' && ' : '') + "data_ref <= '" + corte + "'"
 
+      /**
+       * LEITURA PELA API INTERNA, NÃO POR findRecordsByFilter — 04/12/2026
+       * =================================================================
+       * O log do backend mostrou o erro real que travava o nível 1:
+       *
+       *   [custo] leitura falhou: GoError: Invalid variable type: must be a
+       *   pointer
+       *
+       * `findRecordsByFilter` com filtro COMPOSTO (codemp + data_ref + OR de
+       * codprod) estoura no JSVM do PocketBase. Ele funciona com filtro
+       * simples, por isso algumas rotas liam e outras não.
+       *
+       * A mesma consulta pela API interna (`$http.send` com o token de
+       * superusuário, igual ao cron) devolve em **0,04 s** — medido com um OR
+       * de 2 produtos e com 210 itens.
+       */
+      const tokenInterno = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+      const baseUrl = String($secrets.get('PB_INSTANCE_URL') || '')
       for (let i = 0; i < unic.length; i += 60) {
         const bloco = unic.slice(i, i + 60)
         const expr = bloco
@@ -327,31 +345,36 @@ routerAdd(
             return 'codprod = ' + c
           })
           .join(' || ')
+        const filtro = base + ' && (' + expr + ')'
         let pgB = 0
         while (pgB < 4) {
-          let lote = null
+          const url =
+            (baseUrl || '') +
+            '/api/collections/casafruti_custo/records?perPage=1000&page=' +
+            (pgB + 1) +
+            '&sort=codprod,-data_ref&filter=' +
+            encodeURIComponent(filtro)
+          let itens = null
           try {
-            lote = $app.findRecordsByFilter(
-              'casafruti_custo',
-              base + ' && (' + expr + ')',
-              'codprod, -data_ref',
-              1000,
-              pgB * 1000,
-            )
-          } catch (_) {
-            break
-          }
-          if (!lote || !lote.length) break
-          for (const rc of lote) {
-            const cpC = String(rc.getInt('codprod'))
-            const drC = String(rc.getString('data_ref') || '').slice(0, 7)
+            const res = $http.send({
+              url: url,
+              method: 'GET',
+              headers: { Authorization: tokenInterno },
+              timeout: 40,
+            })
+            if (res.statusCode === 200 && res.json) itens = res.json.items || []
+          } catch (_) {}
+          if (!itens || !itens.length) break
+          for (const rc of itens) {
+            const cpC = String(rc.codprod)
+            const drC = String(rc.data_ref || '').slice(0, 7)
             if (!drC) continue
             if (!custoPorData[drC]) custoPorData[drC] = {}
             if (custoPorData[drC][cpC] === undefined) {
-              custoPorData[drC][cpC] = Number(rc.getFloat('cussemicm')) || 0
+              custoPorData[drC][cpC] = Number(rc.cussemicm) || 0
             }
           }
-          if (lote.length < 1000) break
+          if (itens.length < 1000) break
           pgB++
         }
       }

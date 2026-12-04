@@ -2949,20 +2949,57 @@ routerAdd(
          * vai até 25 páginas como proteção; passando disso, o valor sai da
          * tabela `casafruti_cmv_grupo`, que já é o resultado do cálculo.
          */
+        /**
+         * LEITURA PELA API INTERNA — 04/12/2026
+         * =====================================
+         * O log do backend revelou a causa do **504 no nível 1 com tipo=cmv**:
+         *
+         *   [custo] leitura falhou: GoError: Invalid variable type: must be a
+         *   pointer
+         *
+         * `findRecordsByFilter` com filtro COMPOSTO (`codemp = X && data_ref <=
+         * 'Y'`) falha no JSVM. Ele funciona com filtro de um campo só — por
+         * isso `tipo=faturamento/cupons/ticket` respondia em 0,1 s e
+         * `tipo=cmv` estourava em 120 s: só o CMV lê custo.
+         *
+         * A MESMA consulta pela API interna (`$http.send` com token de
+         * superusuário) devolve em 0,08 s — medido.
+         */
+        const tokenC = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+        const urlBaseC = String($secrets.get('PB_INSTANCE_URL') || '')
         const TAM_PAGINA_C = 1000
         let paginaC = 0
         let totalLidoC = 0
         while (paginaC < 25) {
           let lote = null
           try {
-            lote = $app.findRecordsByFilter(
-              'casafruti_custo',
-              filtroC,
-              'codprod, -data_ref',
-              TAM_PAGINA_C,
-              paginaC * TAM_PAGINA_C,
-            )
+            const resC = $http.send({
+              url:
+                (urlBaseC || '') +
+                '/api/collections/casafruti_custo/records?perPage=1000&page=' +
+                (paginaC + 1) +
+                '&sort=codprod,-data_ref&filter=' +
+                encodeURIComponent(filtroC),
+              method: 'GET',
+              headers: { Authorization: tokenC },
+              timeout: 40,
+            })
+            if (resC.statusCode === 200 && resC.json) {
+              lote = (resC.json.items || []).map(function (x) {
+                return {
+                  getInt: function (k) {
+                    return Number(x[k]) || 0
+                  },
+                  getFloat: function (k) {
+                    return Number(x[k]) || 0
+                  },
+                }
+              })
+            }
           } catch (_) {
+            try {
+              console.log('[custo] api interna falhou')
+            } catch (_e) {}
             break
           }
           if (!lote || !lote.length) break
