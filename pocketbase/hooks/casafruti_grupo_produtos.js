@@ -476,8 +476,31 @@ routerAdd(
          * CORREÇÃO: trago `PRO.CODGRUPOPROD` (subgrupo) e `GRU.CODGRUPAI`
          * (grupo pai) no SELECT e no GROUP BY, e resolvo os nomes adiante.
          */
+        /**
+         * FATURAMENTO COM A MESMA RÉGUA DA TABELA LOCAL — item d (04/12/2026)
+         * ==================================================================
+         * O DONO: "o % CMV do nível 2 está diferente do agrupamento dos itens
+         * do nível 3 — SUÍNO 50,98% no nível 2 e 50,85% no nível 3".
+         *
+         * MEDIDO no SUÍNO, nov/26:
+         *   VLRTOT − VLRDESC (esta consulta) ......... R$ 150.244,34
+         *   rateio de VLRNOTA (tabela local, N2) ..... R$ 147.812,41
+         *   diferença ................................. R$   2.431,93
+         *
+         * São DUAS réguas. `VLRTOT − VLRDESC` abate só o desconto do ITEM e
+         * ignora o desconto dado no FECHAMENTO da nota (`VLRDESCTOT`), então
+         * SUPERESTIMA o faturamento. O `VLRNOTA` é o valor líquido da nota, e
+         * rateá-lo entre os itens por `VLRTOT` distribui o desconto total do
+         * jeito certo.
+         *
+         * O nível 2 (e o card, e o nível 1) já usam o rateio de VLRNOTA. Este
+         * nível 3 era o único fora da régua — por isso o subgrupo divergia.
+         *
+         * Agora os três níveis contam a MESMA história.
+         */
         'SELECT PRO.CODPROD, PRO.DESCRPROD, ' +
-        '  ROUND(SUM(ITE.VLRTOT - NVL(ITE.VLRDESC,0)),2) FAT, ' +
+        '  ROUND(SUM(ITE.VLRTOT * CAB.VLRNOTA / DECODE(CAB.VLRNOTA,0,1,' +
+        '    (SELECT SUM(I2.VLRTOT) FROM TGFITE I2 WHERE I2.NUNOTA = CAB.NUNOTA))),2) FAT, ' +
         '  ROUND(SUM(ITE.QTDNEG * NVL(K.CUSSEMICM,0)),2) CUSTO, ' +
         '  ROUND(SUM(ITE.QTDNEG),2) QTD, COUNT(DISTINCT CAB.NUNOTA) CUP, ' +
         '  PRO.CODGRUPOPROD CODGRUPO, ' +
