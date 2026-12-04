@@ -2,246 +2,205 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import pb from '@/lib/pocketbase/client'
 
 /**
- * NUVEM DE PALAVRAS NO CARREGAMENTO — item 7 (02/12/2026)
- * ======================================================
- * O DONO: "durante o carregamento da barra de progressão e somente enquanto a
- * tabela/grade não é exibida, exiba nuvem de palavras no local da grade/tabela
- * com as palavras mais repetidas durante o carregamento — se card = despesas,
- * exiba grupo de natureza ou natureza; se card = faturamento/cmv/perdas/
- * consumo/cupons, exiba grupo de produtos, subgrupo ou produtos em
- * carregamento; etc — as maiores incidências de registros na tela em
- * carregamento".
+ * NUVEM DE PALAVRAS NO CARREGAMENTO — item K1/K2 (04/12/2026)
+ * ==========================================================
+ * O DONO:
+ *   "exiba acima da barra de progressão, nuvem de palavras coloridas com os
+ *    itens mais relevantes durante o carregamento... o TAMANHO DA FONTE deve
+ *    ser PROPORCIONAL AO VALOR de cada grupo no mês, de acordo com que forem
+ *    sendo identificados".
+ *
+ * TRÊS MUDANÇAS EM RELAÇÃO À VERSÃO ANTERIOR
+ * ------------------------------------------
+ * 1. TAMANHO PELO VALOR, NÃO PELA FREQUÊNCIA
+ *    Antes o tamanho saía da CONTAGEM de registros. Agora sai do valor
+ *    (faturamento, despesa, custo…): "HORTIFRUTI" com R$ 5,4 Mi é um hexágono
+ *    grande; "JARDIM" com R$ 224 mil é pequeno. É o que o dono pediu e é o que
+ *    faz a nuvem informar algo.
+ *
+ * 2. CARGA PROGRESSIVA
+ *    "de acordo com que forem sendo identificados". A nuvem abre vazia e as
+ *    palavras vão aparecendo em ondas, com as maiores primeiro — a rota já
+ *    devolve a lista ordenada por valor, então basta revelar em lotes.
+ *
+ * 3. FONTE POR NÍVEL
+ *    No nível 1 a nuvem mostra GRUPOS; no nível 2, SUBGRUPOS; no nível 3,
+ *    PRODUTOS. Quem chama passa a rota do nível certo.
  *
  * DE ONDE VÊM AS PALAVRAS
  * -----------------------
- * Nunca invento palavra: leio da MESMA fonte que a tela vai mostrar.
- *
- *   · `fontes` manda a rota e o campo. Ex.: grupos-arvore com `grupo`,
- *     grupo-produtos com `produto`, despesas com `natureza`.
- *   · A resposta é lida e as palavras são contadas.
- *   · Se a resposta já existir em cache no navegador (o mesmo cache de 6 h que
- *     o card usa), a nuvem é imediata; senão, aparece quando a carga termina —
- *     não bloqueia nada.
- *
- * POR QUE NÃO É ALEATÓRIO
- * Uma nuvem com palavras inventadas seria decoração enganosa: daria a
- * impressão de que a tela já sabe o conteúdo. Aqui, se não houver cache, a
- * nuvem simplesmente não aparece e o usuário vê só a barra — que é a verdade.
+ * Nunca invento palavra. A lista vem da mesma rota que alimenta a grade.
+ * Se a rota falhar, a nuvem fica vazia e o usuário vê só a barra — que é a
+ * verdade, melhor que decoração enganosa.
  */
+
+export interface PalavraValor {
+  texto: string
+  /** valor em R$ do mês — define o tamanho do hexágono */
+  valor: number
+}
 
 interface Fonte {
   /** rota completa para ler o conteúdo (sem o domínio) */
   url: string
-  /** nome do campo que carrega o texto (ex.: 'grupo', 'produto', 'natureza') */
+  /** campo de texto (ex.: 'grupo', 'produto', 'natureza', 'loja') */
   campo: string
-  /** rótulo do que está carregando, mostrado acima da nuvem */
+  /** campo numérico que define o tamanho (ex.: 'faturamento_mes') */
+  campoValor?: string
+  /** rótulo do que está carregando */
   rotulo: string
 }
 
-/** conta palavras de uma lista de registros, ignorando termos vazios/curtos */
-function contarPalavras(registros: any[], campo: string): { texto: string; peso: number }[] {
+/**
+ * Lê uma lista de registros e devolve pares texto→valor.
+ * Ignora termos vazios, curtos e genéricos.
+ */
+function valorar(registros: any[], campo: string, campoValor: string): PalavraValor[] {
   const mapa = new Map<string, number>()
-  const ignorar = new Set([
-    'de',
-    'da',
-    'do',
-    'das',
-    'dos',
-    'e',
-    'em',
-    'a',
-    'o',
-    'os',
-    'as',
-    'sem',
-    'grupo',
-  ])
+  const ignorar = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'em', 'a', 'o', 'os', 'as', 'sem'])
 
   for (const r of registros) {
-    const bruto = r?.[campo]
-    if (bruto === null || bruto === undefined) continue
-    for (const pedaco of String(bruto).split(/[\s/·,|-]+/)) {
-      const p = pedaco.trim()
-      if (p.length < 3) continue
-      const baixo = p.toLowerCase()
-      if (ignorar.has(baixo)) continue
-      const atual = mapa.get(p) || 0
-      mapa.set(p, atual + 1)
+    let bruto = r?.[campo]
+    if (bruto === null || bruto === undefined) {
+      /* alguns payloads usam `empresa`/`nome` para o mesmo dado */
+      bruto = r?.empresa ?? r?.nome ?? null
     }
+    if (bruto === null || bruto === undefined) continue
+
+    const texto = String(bruto).trim()
+    if (!texto || texto === '(sem grupo)') continue
+    if (ignorar.has(texto.toLowerCase())) continue
+    if (texto.length < 3) continue
+
+    const v = Number(
+      r?.[campoValor] ??
+        r?.faturamento_mes ??
+        r?.valor ??
+        r?.faturamento ??
+        r?.mes ??
+        r?.custo_mes ??
+        0,
+    )
+    const valor = isNaN(v) ? 0 : Math.abs(v)
+    mapa.set(texto, (mapa.get(texto) || 0) + valor)
   }
 
   return Array.from(mapa.entries())
-    .map(([texto, peso]) => ({ texto, peso }))
-    .sort((a, b) => b.peso - a.peso)
-    .slice(0, 28)
+    .map(([texto, valor]) => ({ texto, valor }))
+    .sort((a, b) => b.valor - a.valor)
+    .slice(0, 30)
 }
 
 export function NuvemCarregando({
   fonte,
   ativo,
   alturaMin = 260,
-  palavrasProntas,
+  palavrasValoradas,
 }: {
   fonte: Fonte
   ativo: boolean
   alturaMin?: number
-  /** palavras já em mão (quando a tela tem a lista carregada) — evita consulta */
-  palavrasProntas?: string[]
+  /**
+   * Palavras já com valor, quando a tela tem a lista carregada.
+   * Preferido sempre que disponível: evita consulta e reflete exatamente
+   * o que a grade vai mostrar.
+   */
+  palavrasValoradas?: PalavraValor[]
 }) {
-  const [palavras, setPalavras] = useState<{ texto: string; peso: number }[]>([])
+  const [palavras, setPalavras] = useState<PalavraValor[]>([])
+  const [reveladas, setReveladas] = useState(0)
   const tentou = useRef<string>('')
 
+  /* ---------- 1. origem das palavras ---------- */
   useEffect(() => {
     if (!ativo) return
 
-    /* 0. palavras já em mão — a tela passou a lista pronta */
-    if (palavrasProntas && palavrasProntas.length) {
-      const mapa = new Map<string, number>()
-      for (const p of palavrasProntas) {
-        const t = String(p || '').trim()
-        if (t.length >= 3) mapa.set(t, (mapa.get(t) || 0) + 1)
-      }
-      if (mapa.size) {
-        setPalavras(
-          Array.from(mapa.entries())
-            .map(([texto, peso]) => ({ texto, peso }))
-            .sort((a, b) => b.peso - a.peso)
-            .slice(0, 28),
-        )
-        return
-      }
+    /* lista pronta vinda da tela */
+    if (palavrasValoradas && palavrasValoradas.length) {
+      setPalavras(
+        palavrasValoradas
+          .filter((p) => p && p.texto && p.texto.trim().length >= 3)
+          .map((p) => ({ texto: String(p.texto).trim(), valor: Math.abs(Number(p.valor) || 0) }))
+          .sort((a, b) => b.valor - a.valor)
+          .slice(0, 30),
+      )
+      return
     }
 
     if (tentou.current === fonte.url) return
     tentou.current = fonte.url
-
-    /**
-     * 1. CACHE DO NAVEGADOR — QUALQUER CHAVE, NÃO SÓ A DESTA URL
-     * =========================================================
-     * MEDIDO: a nuvem aparecia vazia em Despesas. A causa era o filtro
-     * `k.indexOf(fonte.url)`: as telas gravam em `casafruti_novo:` e
-     * `casafruti_cache_v1:`, com a URL em formatos diferentes. O cache
-     * existia, mas não casava com a procura.
-     *
-     * Agora procuro por QUALQUER payload com lista de registros que tenha o
-     * campo procurado (`natureza`, `grupo`, `produto`…). É leitura pura do
-     * que já está no navegador — sem consulta nova e sem palavra inventada.
-     * Se o campo não existir em nenhuma, a nuvem fica vazia (honesto).
-     */
-    try {
-      const candidatos: any[] = []
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i) || ''
-        if (!k.startsWith('casafruti_novo:') && !k.startsWith('casafruti_cache_v1:')) continue
-        const br = localStorage.getItem(k)
-        if (!br) continue
-        try {
-          const obj = JSON.parse(br)
-          const dados = obj?.dados || obj
-          const listas = [
-            dados?.grupos,
-            dados?.produtos,
-            dados?.itens,
-            dados?.linhas,
-            dados?.empresas,
-            dados?.docs,
-          ]
-          for (const l of listas) {
-            if (Array.isArray(l) && l.length) candidatos.push(...l)
-          }
-        } catch (_) {
-          /* chave corrompida: ignora */
-        }
-      }
-      if (candidatos.length) {
-        const achou = contarPalavras(candidatos, fonte.campo)
-        if (achou.length) {
-          setPalavras(achou)
-          return
-        }
-      }
-    } catch (_) {
-      /* sem cache: tenta a rota */
-    }
-
-    /* 2. rota — não bloqueia a tela, e falha em silêncio */
     let vivo = true
+
     pb.send(fonte.url, { method: 'GET' })
       .then((r: any) => {
         if (!vivo) return
-        const lista = r?.grupos || r?.produtos || r?.itens || r?.linhas || []
+        const lista =
+          r?.grupos || r?.produtos || r?.itens || r?.linhas || r?.lojas || r?.empresas || []
         if (Array.isArray(lista) && lista.length) {
-          setPalavras(contarPalavras(lista, fonte.campo))
+          setPalavras(valorar(lista, fonte.campo, fonte.campoValor || 'faturamento_mes'))
         }
       })
       .catch(() => {
-        /* a nuvem é apoio visual: se a rota falhar, fica só a barra */
+        /* apoio visual: sem dado, fica só a barra */
       })
+
     return () => {
       vivo = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ativo, fonte.url, fonte.campo])
+  }, [ativo, fonte.url, fonte.campo, fonte.campoValor])
 
   /**
-   * TAMANHO PELA FREQUÊNCIA — item b (02/12/2026)
-   * =============================================
-   * O DONO: "ajustar nuvem de palavras em todas as telas que utilizam para
-   * que o tamanho da fonte seja maior ou menor considerando o valor da
-   * palavra".
+   * ---------- 2. revelação em ondas ----------
+   * "de acordo com que forem sendo identificados": as palavras aparecem em
+   * lotes de 5 a cada 160 ms, começando pelas de maior valor. Dá a sensação
+   * de leitura em andamento e não despeja 30 nomes de uma vez.
+   */
+  useEffect(() => {
+    if (!palavras.length) {
+      setReveladas(0)
+      return
+    }
+    setReveladas(0)
+    let atual = 0
+    const timer = setInterval(() => {
+      atual += 5
+      if (atual >= palavras.length) {
+        setReveladas(palavras.length)
+        clearInterval(timer)
+      } else {
+        setReveladas(atual)
+      }
+    }, 160)
+    return () => clearInterval(timer)
+  }, [palavras])
+
+  /**
+   * ---------- 3. escala pelo VALOR ----------
+   * `razao = valor / maiorValor` (0..1). A ÁREA cresce com o valor, então o
+   * lado cresce com √razao — convenção de nuvem de palavras.
+   * Hexágono de 46px (o menor valor) a 210px (o maior).
    *
-   * Como está calculado:
-   *   · `razao = peso / maiorPeso`  → 0..1
-   *   · a ÁREA do texto cresce com a frequência (e não o lado), que é a
-   *     convenção de nuvem de palavras: `lado = √razao`
-   *   · a fonte vai de **11px** (aparece 1×) a **30px** (a mais repetida)
-   *
-   * Por que raiz quadrada: se o tamanho fosse linear, uma palavra com 200
-   * ocorrências ficaria 20× maior que uma com 10 — a nuvem viraria uma
-   * palavra só. Com a raiz, a diferença é visível e a nuvem continua legível.
-   *
-   * Mínimo de 11px respeita legibilidade; nada abaixo disso.
+   * O piso de 8% evita que um grupo com R$ 200 ao lado de um com R$ 5 Mi vire
+   * um ponto ilegível: ainda dá para ler o nome.
    */
   const escala = useMemo(() => {
-    if (!palavras.length) return []
-    const max = palavras[0].peso || 1
-    const min = palavras[palavras.length - 1].peso || 1
-    const faixa = Math.max(1, max - min)
-    return palavras.map((p) => {
-      /* posição relativa dentro da faixa real de frequências (0..1) */
-      const razao = p.peso === max ? 1 : (p.peso - min) / faixa
-      const lado = Math.sqrt(Math.max(0, razao))
+    const visiveis = palavras.slice(0, reveladas || palavras.length)
+    if (!visiveis.length) return []
+    const max = Math.max(...palavras.map((p) => p.valor), 1)
+    return visiveis.map((p) => {
+      const razao = Math.min(1, Math.max(0.08, p.valor / max))
+      const lado = Math.sqrt(razao)
       return {
         ...p,
-        tamanho: Math.round(11 + lado * 19),
-        pesoExibido: p.peso,
-        opacidade: 0.55 + lado * 0.45,
+        altura: Math.round(46 + lado * 164),
+        opacidade: 0.6 + lado * 0.4,
       }
     })
-  }, [palavras])
+  }, [palavras, reveladas])
 
   if (!ativo) return null
 
-  /**
-   * NUVEM HEXAGONAL COLORIDA — item g (02/12/2026)
-   * ==============================================
-   * O DONO: "exiba acima da barra, nuvem de palavras COLORIDAS no formato
-   * HEXAGONAL, no local da tela/grade/tabela, com os itens mais relevantes
-   * durante o carregamento... as maiores incidências de registros".
-   *
-   * Cada palavra vira um HEXÁGONO:
-   *   · a geometria é `clip-path: polygon(...)`, não imagem — escala em
-   *     qualquer resolução e não pesa no bundle
-   *   · o TAMANHO do hexágono acompanha a frequência (mesma escala √ usada
-   *     antes no texto livre): 54px para a palavra que mais aparece, 30px
-   *     para a que aparece uma vez
-   *   · a COR sai de uma paleta de 8 tons; a cor é estável por palavra (hash
-   *     do texto), então "HORTIFRUTI" é sempre verde e "PADARIA" sempre
-   *     âmbar — a nuvem não muda de cor a cada abertura
-   *
-   * O hexágono é decorativo; o texto continua legível por cima e o `title`
-   * informa a contagem exata.
-   */
   const PALETA = [
     '#1F7A4D',
     '#0E7490',
@@ -256,6 +215,12 @@ export function NuvemCarregando({
     let h = 0
     for (let i = 0; i < texto.length; i++) h = (h * 31 + texto.charCodeAt(i)) % 997
     return PALETA[h % PALETA.length]
+  }
+  const brlCompacto = (v: number) => {
+    if (!v) return ''
+    if (v >= 1e6) return 'R$ ' + (v / 1e6).toFixed(1).replace('.', ',') + ' Mi'
+    if (v >= 1e3) return 'R$ ' + Math.round(v / 1e3) + ' mil'
+    return 'R$ ' + Math.round(v)
   }
 
   return (
@@ -274,26 +239,27 @@ export function NuvemCarregando({
         </div>
       ) : (
         <>
-          <div className="text-[10px] font-semibold uppercase tracking-wide text-gray-400 mb-4">
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-gray-400 mb-3">
             {fonte.rotulo} em carregamento
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-1 px-6 max-w-4xl">
+          <div className="flex flex-wrap items-center justify-center gap-1 px-6 max-w-5xl">
             {escala.map((p) => {
-              const lado = Math.round(30 + (p.tamanho - 11) * 1.6)
+              const larg = Math.round(p.altura * 0.92)
               return (
                 <span
                   key={p.texto}
-                  title={`${p.peso} ocorrência${p.peso === 1 ? '' : 's'}`}
+                  title={p.texto + ' · ' + brlCompacto(p.valor)}
                   className="grid place-items-center font-bold text-white shrink-0"
                   style={{
-                    width: lado * 2 + 'px',
-                    height: lado * 1.8 + 'px',
+                    width: larg + 'px',
+                    height: p.altura + 'px',
                     clipPath: 'polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)',
                     background: corDa(p.texto),
                     opacity: p.opacidade,
-                    fontSize: Math.max(9, Math.round(p.tamanho * 0.52)) + 'px',
-                    lineHeight: 1,
-                    padding: '0 6px',
+                    transition: 'opacity 240ms ease, transform 240ms ease',
+                    fontSize: Math.max(8, Math.round(p.altura * 0.155)) + 'px',
+                    lineHeight: 1.05,
+                    padding: '0 8px',
                     textAlign: 'center',
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',

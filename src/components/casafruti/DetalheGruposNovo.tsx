@@ -2377,17 +2377,17 @@ export function DetalheGruposNovo({
              * elemento (é o indicador de progresso) e a nuvem ocupa o lugar
              * da grade logo depois.
              */}
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[11.5px] font-semibold text-gray-700 inline-flex items-center gap-1.5">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                {nivel === 1
-                  ? 'Carregando grupos'
-                  : nivel === 2
-                    ? 'Carregando subgrupos'
-                    : 'Carregando produtos'}
-              </span>
-              <span className="text-[10.5px] text-gray-500 tabular-nums">{segundos}s</span>
-            </div>
+            {/**
+             * NUVEM ACIMA DA BARRA — item K1/K2 (04/12/2026)
+             * ==============================================
+             * O DONO é explícito duas vezes: "exiba ACIMA DA BARRA de
+             * progressão, nuvem de palavras coloridas no local da
+             * tela/grade/tabela".
+             *
+             * A ordem anterior era barra → nuvem. Corrigida: a nuvem ocupa o
+             * lugar da grade (que é onde o olho já está) e a barra fica logo
+             * abaixo, como indicador do que falta.
+             */}
             <div className="mb-3">
               <NuvemCarregando
                 ativo={carregando}
@@ -2417,14 +2417,31 @@ export function DetalheGruposNovo({
                  * andamento e ficava vazia: aparecia o quadro, nunca a palavra.
                  * Aqui ela recebe o conjunto já conhecido do nível.
                  */
-                palavrasProntas={(() => {
+                /**
+                 * PALAVRAS COM VALOR — item K2 (04/12/2026)
+                 * =========================================
+                 * O DONO: "o tamanho da fonte deve ser PROPORCIONAL AO VALOR de
+                 * cada grupo de produtos no mês".
+                 *
+                 * Antes eu passava só os NOMES e a nuvem media FREQUÊNCIA —
+                 * todas as palavras saíam do mesmo tamanho, porque cada grupo
+                 * aparece uma vez. Agora cada palavra leva o valor do mês, e o
+                 * tamanho do hexágono vem daí.
+                 *
+                 * O nível define a fonte: 1 → grupos, 2 → subgrupos,
+                 * 3 → produtos. Exatamente o que a grade vai mostrar.
+                 */
+                palavrasValoradas={(() => {
                   const base: any[] =
                     nivel === 1 ? pais || [] : nivel === 2 ? filhos || [] : produtos || []
                   return base
-                    .map((x) =>
-                      String(nivel === 3 ? x?.produto || '' : x?.grupo || x?.empresa || ''),
-                    )
-                    .filter(Boolean)
+                    .map((x) => ({
+                      texto: String(
+                        nivel === 3 ? x?.produto || '' : x?.grupo || x?.empresa || x?.nome || '',
+                      ),
+                      valor: Number(x?.faturamento_mes ?? x?.valor ?? x?.mes ?? x?.custo_mes ?? 0),
+                    }))
+                    .filter((p) => p.texto && p.texto !== '(sem grupo)')
                 })()}
               />
             </div>
