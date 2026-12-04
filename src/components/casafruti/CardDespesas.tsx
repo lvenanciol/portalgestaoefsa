@@ -585,9 +585,17 @@ function DetalheDespesas({
        * ficava esperando a mesma resposta e não aparecia nunca — o efeito
        * prático era "a nuvem não funciona no Despesas".
        */
+      /**
+       * NUVEM POR VALOR — item K1 (04/12/2026)
+       * Na tela de despesas o tamanho do hexágono acompanha o VALOR de cada
+       * natureza/loja no mês, não a contagem de registros.
+       */
       nuvemPalavras={linhas
-        .map((l) => String((l as any).natureza || (l as any).nome || ''))
-        .filter(Boolean)}
+        .map((l: any) => ({
+          texto: String(l?.natureza || l?.nome || l?.empresa || l?.loja || ''),
+          valor: Number(l?.valor ?? l?.mes ?? l?.total ?? 0),
+        }))
+        .filter((p) => p.texto)}
       nuvemRotulo={
         nivel === 1
           ? 'Lojas em carregamento'

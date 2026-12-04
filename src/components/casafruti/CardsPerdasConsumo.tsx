@@ -662,9 +662,17 @@ function DetalhePC({
        */
       nuvemUrl={`/backend/v1/casafruti/perdas-consumo?ano=${ano}&mes=${mes}&tipo=${ehPerda ? 'perdas' : 'consumo'}`}
       nuvemCampo="grupo"
+      /**
+       * NUVEM POR VALOR — item K2 (04/12/2026)
+       * O tamanho do hexágono é proporcional ao valor de perda/consumo do
+       * grupo no mês.
+       */
       nuvemPalavras={(lista as any[])
-        .map((l) => String(l?.grupo || l?.empresa || ''))
-        .filter(Boolean)}
+        .map((l: any) => ({
+          texto: String(l?.grupo || l?.empresa || l?.produto || ''),
+          valor: Number(l?.valor ?? l?.mes ?? l?.custo ?? l?.total ?? 0),
+        }))
+        .filter((p) => p.texto)}
       nuvemRotulo={`${ehPerda ? 'Perdas' : 'Consumo'} · grupos em carregamento`}
       rotuloCarregando={`Calculando ${titulo.toLowerCase()}…`}
       erro={erro}
