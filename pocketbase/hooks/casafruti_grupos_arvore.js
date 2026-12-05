@@ -4825,6 +4825,14 @@ routerAdd(
                 if (!porGrupoProduto[chave]) {
                   porGrupoProduto[chave] = { f: [0, 0, 0], cu: [0, 0, 0], qd: [0, 0, 0] }
                 }
+                /**
+                 * NOMES REAIS DOS CAMPOS — 05/12/2026
+                 * `casafruti_produto_metricas` usa `cup`, `qtd`, `custo`
+                 * (não `cupons`/`qtd_cupons`). `getFloat` de campo
+                 * inexistente LANÇA no JSVM e o `catch` engolia o laço — o
+                 * mapa saía pela metade e o total ficava menor (R$ 131 mil
+                 * em vez de R$ 147 mil).
+                 */
                 const g2 = porGrupoProduto[chave]
                 g2.f[0] += Number(rp.getFloat('fat')) || 0
                 g2.f[1] += Number(rp.getFloat('fat_aa')) || 0
@@ -4832,9 +4840,9 @@ routerAdd(
                 g2.qd[0] += Number(rp.getFloat('qtd')) || 0
                 g2.qd[1] += Number(rp.getFloat('qtd_aa')) || 0
                 g2.qd[2] += Number(rp.getFloat('qtd_ma')) || 0
-                g2.cu[0] += Number(rp.getInt('cupons')) || 0
-                g2.cu[1] += Number(rp.getInt('cupons_aa')) || 0
-                g2.cu[2] += Number(rp.getInt('cupons_ma')) || 0
+                g2.cu[0] += Number(rp.getInt('cup')) || 0
+                g2.cu[1] += Number(rp.getInt('cup_aa')) || 0
+                g2.cu[2] += Number(rp.getInt('cup_ma')) || 0
               }
               if (loteP.length < 500) break
               pgP++
@@ -4929,8 +4937,8 @@ routerAdd(
              * para o período; `grupo_metricas` fica como reserva para período
              * sem carga de produto.
              */
-            const mProd = porGrupoProduto[codStr] || null
-            const m = mProd || porCodM2[codStr] || null
+            const mProd = porGrupoProduto[String(codStr)] || null
+            const m = mProd || porCodM2[String(codStr)] || null
             const fatM = m ? m.f[0] : 0
             const fatA = m ? m.f[1] : 0
             const fatMa = m ? m.f[2] : 0
