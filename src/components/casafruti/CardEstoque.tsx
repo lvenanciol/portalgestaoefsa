@@ -759,19 +759,14 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
                               texto: String(g.nome || ''),
                               valor: Number(g.valor_estoque) || 0,
                             }))
-                          : nivelInterno === 4
-                            ? (visiveis as any[]).map((p) => ({
-                                texto: String(p.descrprod || ''),
-                                valor: Number(p.valor_estoque) || 0,
-                              }))
-                            : lojas.map((l) => ({
-                                texto: String(l.empresa || ''),
-                                valor: Number(
-                                  detalhePorEmp[String(l.codemp)]?.valor ??
-                                    valoresAA[String(l.codemp)] ??
-                                    0,
-                                ),
-                              }))
+                          : lojas.map((l) => ({
+                              texto: String(l.empresa || ''),
+                              valor: Number(
+                                detalhePorEmp[String(l.codemp)]?.valor ??
+                                  valoresAA[String(l.codemp)] ??
+                                  0,
+                              ),
+                            }))
                     }
                   />
                   <div className="flex flex-col items-center gap-2 py-4 text-[12px] text-gray-500">
@@ -803,11 +798,7 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
                           className="text-left px-2 py-1.5 font-semibold text-gray-600"
                           style={{ width: '27%' }}
                         >
-                          {nivelInterno === 4
-                            ? 'Produto'
-                            : nivelInterno === 3
-                              ? 'Subgrupo'
-                              : 'Grupo'}
+                          {nivelInterno === 3 ? 'Subgrupo' : 'Grupo'}
                         </th>
                         <th
                           className="text-right px-1 py-1.5 font-semibold text-gray-600"
