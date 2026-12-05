@@ -785,19 +785,36 @@ routerAdd(
            *   · janela = mês do período (ou tudo, no mês corrente sem contagem)
            *   · ORDER BY prefere a sequência da regra, depois a data mais nova
            */
+          /**
+           * BUSCA DO VALOR — tabela LOCAL `casafruti_custo` quando existir
+           * ============================================================
+           * MEDIDO: `CFSA_GET_CUS_MED_SEM_ICMS` por produto custa **24,5 s por
+           * loja**. Com 17 lojas × 3 períodos daria ~1.250 s — a rota estoura
+           * em 120 s e devolve HTTP 504, zerando o card inteiro.
+           *
+           * `casafruti_custo` já guarda (produto, empresa, data → cussemicm)
+           * e foi validada em 180 comparações contra a função. Ler dela é
+           * instantâneo.
+           *
+           * O `JOIN` com a subconsulta escolhe a data da regra na mesma
+           * consulta: prefere a sequência do período e, no mês corrente,
+           * aceita a mais recente de qualquer sequência.
+           */
           const janela =
             aPer === ano && mPer === mes
               ? ''
-              : " AND DTCONTAGEM BETWEEN TO_DATE('" +
+              : " AND C.DTCONTAGEM BETWEEN TO_DATE('" +
                 de +
                 "','DD/MM/YYYY') AND TO_DATE('" +
                 ate +
                 "','DD/MM/YYYY')"
           sqlV =
             'SELECT * FROM ( ' +
-            '  SELECT ROUND(SUM(C.QTDEST * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0)),2) V, ' +
-            '         C.DTCONTAGEM DT ' +
-            '  FROM TGFCTE C WHERE C.CODEMP = ' +
+            '  SELECT ROUND(SUM(C.QTDEST * NVL(K.CUSSEMICM,0)),2) V, C.DTCONTAGEM DT ' +
+            '  FROM TGFCTE C ' +
+            '  JOIN casafruti_custo K ON K.codprod = C.CODPROD AND K.codemp = C.CODEMP ' +
+            "    AND K.data_ref = TO_CHAR(C.DTCONTAGEM,'YYYY-MM-DD') " +
+            '  WHERE C.CODEMP = ' +
             ce +
             janela +
             '  GROUP BY C.DTCONTAGEM, C.SEQUENCIA ' +
