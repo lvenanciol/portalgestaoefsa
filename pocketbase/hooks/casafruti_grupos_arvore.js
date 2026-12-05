@@ -3975,7 +3975,7 @@ routerAdd(
      */
     // ------- cache -------
     const chave =
-      'casafruti_arv_v2_' +
+      'casafruti_arv_v3_' +
       nivel +
       '_' +
       ano +
