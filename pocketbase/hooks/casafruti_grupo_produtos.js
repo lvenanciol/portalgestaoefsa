@@ -425,6 +425,51 @@ routerAdd(
       return cacheCustoPeriodo[chave]
     }
 
+    /**
+     * LOJAS ATIVAS — MESMA REGRA DO NÍVEL 2 — item d (05/12/2026)
+     * ==========================================================
+     * O DONO: "SUÍNO 50,98% no nível 2 e 51,22% no rodapé do nível 3 — como
+     * o nível 2 é o nível 3 agrupado, o valor correto é do nível 3?"
+     *
+     * MEDIDO (SUÍNO, nov/26):
+     *   N2 consolidado .......... R$ 147.812,41
+     *   N3 consolidado .......... R$ 147.949,85
+     *   N3 somando POR EMPRESA .. R$ 147.884,46
+     *
+     * TRÊS números. O N2 tem uma regra que o N3 não tem: ele só considera
+     * loja que FATUROU no mês (`empAtiva`). O N3 somava tudo o que a tabela
+     * tivesse — inclusive resíduo de loja sem movimento.
+     *
+     * Correção: o N3 lê a mesma lista de lojas ativas e descarta o resto.
+     * Assim os dois níveis contam a MESMA base e o valor fecha.
+     */
+    const empAtivas = (function () {
+      const set = {}
+      try {
+        const perE = String(ano) + String(mes).padStart(2, '0')
+        let pgE = 0
+        while (pgE < 10) {
+          const loteE = $app.findRecordsByFilter(
+            'casafruti_grupo_metricas',
+            "periodo = '" + perE + "' && nivel = 'pai'",
+            'codgrupo',
+            500,
+            pgE * 500,
+          )
+          if (!loteE || !loteE.length) break
+          for (const rE of loteE) {
+            if ((Number(rE.getFloat('fat_mes')) || 0) > 0) {
+              set[String(rE.getInt('codemp'))] = true
+            }
+          }
+          if (loteE.length < 500) break
+          pgE++
+        }
+      } catch (_) {}
+      return set
+    })()
+    const temEmpAtiva = Object.keys(empAtivas).length > 0
+
     if (!forcarProd) {
       try {
         const periodoLer = String(ano) + String(mes).padStart(2, '0')
@@ -508,7 +553,11 @@ routerAdd(
               pgP * TAM_P,
             )
             if (!loteP || !loteP.length) break
-            for (const rp of loteP) lidos.push(rp)
+            for (const rp of loteP) {
+              /* mesma base de lojas do nível 2 — item d (05/12/2026) */
+              if (temEmpAtiva && !empAtivas[String(rp.getInt('codemp'))]) continue
+              lidos.push(rp)
+            }
             if (loteP.length < TAM_P) break
             pgP++
           }
