@@ -4256,6 +4256,16 @@ routerAdd(
     let porCodM2 = {}
     /** grupos de faturamento guardados quando o card é CMV (o custo vem depois) */
     let gruposM2ParaCmv = null
+    /**
+     * DETALHE POR PRODUTO E CUSTO LOCAL — ESCOPO DA FUNÇÃO
+     * ===================================================
+     * Precisam existir ANTES do bloco de métricas (onde são preenchidos) e
+     * continuar visíveis no bloco de CMV (onde são usados). Declarados dentro
+     * do `try` interno, o bloco de CMV lançava
+     * `ReferenceError: porDetalheProduto is not defined`.
+     */
+    let porDetalheProduto = {}
+    let mapaCustoMes = {}
     /** arredonda percentual de CMV em 2 casas; null quando não há base */
     const cmvPct2 = function (v) {
       return v === null || v === undefined || isNaN(v) ? null : Math.round(v * 100) / 100
@@ -4439,7 +4449,6 @@ routerAdd(
            * produto, do MESMO jeito que o N3 — era o item que faltava para o
            * % CMV dos dois níveis coincidir.
            */
-          const porDetalheProduto = {}
           const porCodProd2 = {}
           try {
             const perU = String(ano) + String(mes).padStart(2, '0')
@@ -4565,7 +4574,6 @@ routerAdd(
            * Carrego só os produtos do período (não a tabela inteira): são
            * ~3-5 mil códigos, e a leitura vai em blocos pela API interna.
            */
-          const mapaCustoMes = {}
           try {
             const perC = String(ano) + String(mes).padStart(2, '0')
             const ultDiaC = new Date(Date.UTC(ano, mes, 0))
