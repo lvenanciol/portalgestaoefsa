@@ -206,7 +206,14 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
         vendas_fim: vFim,
         compras_ini: cIni,
         compras_fim: cFim,
-        /* o detalhe precisa da MESMA fonte e da MESMA data do card — item l.a */
+        /**
+         * PERÍODO E DATA DO CARD — item l.a (05/12/2026)
+         * Sem `ano`/`mes` aqui, `sequenciaDoPeriodo` usa o mês CORRENTE e o
+         * detalhe escolhe a sequência errada (dez aberto → 2) mesmo quando o
+         * card está em nov/26 fechado (que exige 1).
+         */
+        ano: String(ano),
+        mes: String(mes),
         tipo_estoque: tipoEstoque,
         data_ref: String(l.data || ''),
       })
