@@ -670,9 +670,18 @@ routerAdd(
       const porEmp = {}
       let total = 0
       const seqPer = sequenciaDoPeriodo(aPer, mPer)
-      const de = String(mPer).padStart(2, '0') + '/01/' + aPer
+      /**
+       * JANELA DO PERÍODO EM DD/MM/AAAA — o formato do ERP é brasileiro.
+       *
+       * DEFEITO ANTERIOR: eu montava `MM/dd/aaaa`. Para nov/26 saía
+       * `11/01/2026` (11 DE JANEIRO) até `11/31/2026` (31 de novembro, que
+       * não existe) — nenhuma contagem casava a janela e TODA loja voltava
+       * "—" em M.A e A.A.
+       */
+      const mes2 = String(mPer).padStart(2, '0')
+      const de = '01/' + mes2 + '/' + aPer
       const ultDia = new Date(Date.UTC(aPer, mPer, 0)).getUTCDate()
-      const ate = String(mPer).padStart(2, '0') + '/' + ultDia + '/' + aPer
+      const ate = String(ultDia).padStart(2, '0') + '/' + mes2 + '/' + aPer
       for (const x of empresas) {
         const ce = x.codemp
         let ult = null
