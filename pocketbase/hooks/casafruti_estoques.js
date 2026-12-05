@@ -175,8 +175,15 @@ routerAdd(
        * No modo `atual` a fonte é TGFEST e não há data de contagem.
        */
       const seqRef = sequenciaDoPeriodo(ano, mes)
+      /**
+       * A DATA VEM DO CARD, NÃO DE UMA NOVA CONSULTA.
+       * O nível 1 já resolveu `MAX(DTCONTAGEM)` por loja com a sequência certa
+       * e manda em `ult_data`. Refazer a conta aqui abria espaço para divergir
+       * (era o que acontecia: N1 usava 13/10 e o detalhe outra data).
+       */
+      const dataDoCard = String(q.data_ref || '').trim()
       const rUlt =
-        tipoEstoque === 'atual'
+        dataDoCard || tipoEstoque === 'atual'
           ? { rows: [] }
           : rodar(
               'SELECT MAX(DTCONTAGEM) FROM TGFCTE WHERE CODEMP = ' +
@@ -184,7 +191,11 @@ routerAdd(
                 ' AND SEQUENCIA = ' +
                 seqRef,
             )
-      const ultIso = rUlt && rUlt.rows && rUlt.rows.length ? isoData(rUlt.rows[0][0]) : null
+      const ultIso = dataDoCard
+        ? dataDoCard
+        : rUlt && rUlt.rows && rUlt.rows.length
+          ? isoData(rUlt.rows[0][0])
+          : null
       const dRef = ultIso ? dBr(ultIso) : dBr(new Date().toISOString().slice(0, 10))
       const dIso = ultIso || new Date().toISOString().slice(0, 10)
 
@@ -192,7 +203,7 @@ routerAdd(
         'casafruti_est_' +
         empUnica +
         '_' +
-        (tipoEstoque === 'atual' ? 'atual_' : 'inv_') +
+        (tipoEstoque === 'atual' ? 'atual_' : 'inv' + seqRef + '_') +
         dIso.replace(/-/g, '') +
         '_' +
         String(cobertura) +

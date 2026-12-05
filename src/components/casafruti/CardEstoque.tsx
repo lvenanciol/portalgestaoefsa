@@ -206,8 +206,9 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
         vendas_fim: vFim,
         compras_ini: cIni,
         compras_fim: cFim,
-        /* o detalhe precisa da MESMA fonte do card — item l.a */
+        /* o detalhe precisa da MESMA fonte e da MESMA data do card — item l.a */
         tipo_estoque: tipoEstoque,
+        data_ref: String(l.data || ''),
       })
       const r = (await pb.send(`/backend/v1/casafruti/estoques?${qs.toString()}`, {
         method: 'GET',
