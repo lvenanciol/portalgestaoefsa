@@ -494,19 +494,19 @@ routerAdd(
       let seguranca = 0
       while (seguranca < 12) {
         /**
-         * A faixa é injetada no WHERE do CTE `BASE` — lá existe `B.CODPROD`.
-         * Acrescentar no fim do SQL usaria um alias inexistente.
+         * A faixa entra no WHERE do CTE que LÊ O ESTOQUE, onde existe `B`.
+         * Antes eu injetei no WHERE do CTE `GRUPO` — ali `PRO` já não está
+         * no escopo e a consulta voltou vazia (nível 2 com 0 itens).
          */
-        const marcador = '  WHERE GRU.CODGRUPOPROD NOT IN (130300, 150800) '
-        const sqlFaixa = SQL.includes(marcador)
+        const marcadorFaixa = ') ORDER BY DIAS ASC NULLS LAST, DESCRPROD'
+        const sqlFaixa = SQL.includes(marcadorFaixa)
           ? SQL.replace(
-              marcador,
-              '  WHERE GRU.CODGRUPOPROD NOT IN (130300, 150800) ' +
-                '    AND PRO.CODPROD >= ' +
+              marcadorFaixa,
+              ' AND B.CODPROD >= ' +
                 iniFaixa +
-                ' AND PRO.CODPROD < ' +
+                ' AND B.CODPROD < ' +
                 (iniFaixa + 4000) +
-                ' ',
+                ') ORDER BY DIAS ASC NULLS LAST, DESCRPROD',
             )
           : SQL
         const rF = rodar(sqlFaixa)
