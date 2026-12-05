@@ -164,6 +164,14 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
   const [estoqueAA, setEstoqueAA] = useState<number | null>(null)
   const [varVarMA, setVarVarMA] = useState<number | null>(null)
   const [varVarAA, setVarVarAA] = useState<number | null>(null)
+  /**
+   * M.A E A.A POR LOJA — item i1 (05/12/2026)
+   * Declarados AQUI, antes do `useEffect` que os alimenta. Antes estavam
+   * depois do efeito: `setValoresMA` chegava como TDZ e o build acusava
+   * "Cannot find name".
+   */
+  const [valoresMA, setValoresMA] = useState<Record<string, number | null>>({})
+  const [valoresAA, setValoresAA] = useState<Record<string, number | null>>({})
 
   useEffect(() => {
     let vivo = true
@@ -385,12 +393,6 @@ function DetalheEstoque({
   const [filtroSubgrupo, setFiltroSubgrupo] = useState<{ cod: any; nome: string } | null>(null)
   /** filtro para ocultar produtos sem estoque — item i.4a */
   const [ocultarZerados, setOcultarZerados] = useState(false)
-  /**
-   * VALORES M.A E A.A POR LOJA — item i1 (05/12/2026)
-   * Alimentados por `valor_estoque_por_empresa_ma` / `_aa` da rota.
-   */
-  const [valoresMA, setValoresMA] = useState<Record<string, number | null>>({})
-  const [valoresAA, setValoresAA] = useState<Record<string, number | null>>({})
   const [resumo, setResumo] = useState<ResumoEst | null>(null)
   const [itens, setItens] = useState<ItemEst[] | null>(null)
   const [carregando, setCarregando] = useState(false)
