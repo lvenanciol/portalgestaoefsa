@@ -924,6 +924,27 @@ routerAdd(
       const ultD = new Date(Date.UTC(aPer, mPer, 0)).getUTCDate()
       const ate = String(ultD).padStart(2, '0') + '/' + mesP + '/' + aPer
       /**
+       * MÊS CORRENTE NÃO RESTRINGE A JANELA — regra i2 do dono (05/12/2026)
+       * ==================================================================
+       * "se saldo atual estiver DESmarcado, quero o valor do último
+       * inventário realizado, MESMO QUE ESTEJA EM OUTRO MÊS".
+       *
+       * MEDIDO: em dez/26 só o CD (emp11) tem contagem no mês (03/12); as 16
+       * lojas ainda não contaram. Com a janela presa em dezembro, o card
+       * mostrava 1 loja e R$ 2,7 Mi — escondendo o estoque real das outras 16.
+       *
+       * No mês do card vale o último inventário EXISTENTE, de qualquer mês.
+       * M.A e A.A (quando voltarem) continuam presos à janela do seu período.
+       */
+      const janelaTotal =
+        aPer === ano && mPer === mes
+          ? ''
+          : " AND C.DTCONTAGEM BETWEEN TO_DATE('" +
+            de +
+            "','DD/MM/YYYY') AND TO_DATE('" +
+            ate +
+            "','DD/MM/YYYY')"
+      /**
        * Data por loja (a regra da sequência) e valor na MESMA consulta.
        * `KEEP (DENSE_RANK FIRST ORDER BY ...)` escolhe a linha da data certa
        * sem subconsulta por loja.
@@ -942,12 +963,8 @@ routerAdd(
           seqP +
           ' THEN 0 ELSE 1 END, C.DTCONTAGEM DESC ' +
           '         ) RN ' +
-          '  FROM TGFCTE C ' +
-          "  WHERE C.DTCONTAGEM BETWEEN TO_DATE('" +
-          de +
-          "','DD/MM/YYYY') AND TO_DATE('" +
-          ate +
-          "','DD/MM/YYYY') " +
+          '  FROM TGFCTE C WHERE 1=1 ' +
+          janelaTotal +
           '  GROUP BY C.CODEMP, C.DTCONTAGEM, C.CODPROD, C.SEQUENCIA ' +
           ') WHERE RN = 1 ' +
           'GROUP BY CODEMP ORDER BY CODEMP',

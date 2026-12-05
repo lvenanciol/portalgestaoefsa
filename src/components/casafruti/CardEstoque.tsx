@@ -148,6 +148,8 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
   /* M.A e A.A POR LOJA — item i1: declarados antes do efeito que os alimenta */
   const [valoresMA, setValoresMA] = useState<Record<string, number | null>>({})
   const [valoresAA, setValoresAA] = useState<Record<string, number | null>>({})
+  /** por que M.A/A.A vêm "—" — mostrado no tooltip, nunca um número inventado */
+  const [motivoMA, setMotivoMA] = useState<string>('')
 
   useEffect(() => {
     let vivo = true
@@ -164,6 +166,7 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
         setDetalhePorEmp(r?.valor_estoque_por_empresa_detalhe || {})
         setValoresMA(r?.valor_estoque_por_empresa_ma || {})
         setValoresAA(r?.valor_estoque_por_empresa_aa || {})
+        setMotivoMA(String(r?.ma_aa_indisponivel || ''))
         setUltima(r?.ultima_data || null)
         setAdm(r?.adm_ignoradas || [])
         setEstoqueFallback(r?.estoque_fallback || null)
@@ -517,6 +520,13 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
                 {tipoEstoque === 'atual' ? 'saldo atual' : 'inventário mais recente de cada uma'}
                 {adm.length ? ` · ADM's fora: ${adm.join(', ')}` : ''}
               </p>
+              {/* M.A/A.A: dizer que estão fora e por quê, em vez de mostrar "—" mudo */}
+              {motivoMA && (
+                <p className="text-[10px] text-amber-700 mt-0.5" title={motivoMA}>
+                  M.A e A.A indisponíveis nesta visão —{' '}
+                  <span className="text-amber-600">passar o mouse para o motivo</span>
+                </p>
+              )}
             </div>
             <div className="flex items-center gap-1 shrink-0">
               <button
@@ -629,43 +639,30 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
                         return brlMil(d.valor)
                       })()}
                     </td>
-                    <td className="px-2 py-1.5 text-right tabular-nums text-gray-700">
-                      {(() => {
-                        const v = valoresMA[String(l.codemp)]
-                        return v === null || v === undefined ? '—' : brlMil(v)
-                      })()}
+                    {/* M.A/A.A indisponíveis nesta rota — ver ma_aa_indisponivel */}
+                    <td
+                      className="px-2 py-1.5 text-right tabular-nums text-gray-400"
+                      title={motivoMA || undefined}
+                    >
+                      —
                     </td>
-                    <td className="px-2 py-1.5 text-right tabular-nums">
-                      {(() => {
-                        const v = valoresMA[String(l.codemp)]
-                        const cur = detalhePorEmp[String(l.codemp)]?.valor
-                        if (v === null || v === undefined || !cur || !v) return '—'
-                        const p = ((cur - v) / Math.abs(v)) * 100
-                        return (
-                          <span style={{ color: p >= 0 ? '#047857' : '#b91c1c' }}>
-                            {(p >= 0 ? '+' : '') + p.toFixed(1).replace('.', ',') + '%'}
-                          </span>
-                        )
-                      })()}
+                    <td
+                      className="px-2 py-1.5 text-right text-gray-400"
+                      title={motivoMA || undefined}
+                    >
+                      —
                     </td>
-                    <td className="px-2 py-1.5 text-right tabular-nums text-gray-700">
-                      {(() => {
-                        const v = valoresAA[String(l.codemp)]
-                        return v === null || v === undefined ? '—' : brlMil(v)
-                      })()}
+                    <td
+                      className="px-2 py-1.5 text-right text-gray-400"
+                      title={motivoMA || undefined}
+                    >
+                      —
                     </td>
-                    <td className="px-2 py-1.5 text-right tabular-nums">
-                      {(() => {
-                        const v = valoresAA[String(l.codemp)]
-                        const cur = detalhePorEmp[String(l.codemp)]?.valor
-                        if (v === null || v === undefined || !cur || !v) return '—'
-                        const p = ((cur - v) / Math.abs(v)) * 100
-                        return (
-                          <span style={{ color: p >= 0 ? '#047857' : '#b91c1c' }}>
-                            {(p >= 0 ? '+' : '') + p.toFixed(1).replace('.', ',') + '%'}
-                          </span>
-                        )
-                      })()}
+                    <td
+                      className="px-2 py-1.5 text-right text-gray-400"
+                      title={motivoMA || undefined}
+                    >
+                      —
                     </td>
                   </tr>
                 ))}
