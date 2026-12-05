@@ -83,12 +83,37 @@ routerAdd(
       }
     }
 
+    /**
+     * NORMALIZAÇÃO DE DATA DO ORACLE — item l.a (05/12/2026)
+     * =====================================================
+     * O DbExplorer devolve a data como **`13102026 00:00:00`** (DDMMYYYY,
+     * sem separadores), não como `13/10/2026`. O parser antigo só entendia
+     * `dd/mm/aaaa` e caía no `slice(0,10)`, produzindo `13102026` — que
+     * nenhuma consulta reconhece.
+     *
+     * Efeito medido: TODA loja dava "sem rows" ao calcular o valor por
+     * inventário, e o card inteiro mostrava R$ 0,00.
+     *
+     * Agora os três formatos são reconhecidos, em ordem do mais específico:
+     *   `DD/MM/YYYY`, `YYYY-MM-DD`, `DDMMYYYY`.
+     */
     const isoData = function (dt) {
       if (!dt) return null
-      const s = String(dt)
-      const m = s.match(/(\d{2})\/(\d{2})\/(\d{4})/)
+      const s = String(dt).trim()
+
+      /* dd/mm/aaaa (com hora opcional) */
+      let m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/)
       if (m) return m[3] + '-' + m[2] + '-' + m[1]
-      return s.slice(0, 10)
+
+      /* aaaa-mm-dd */
+      m = s.match(/^(\d{4})-(\d{2})-(\d{2})/)
+      if (m) return m[1] + '-' + m[2] + '-' + m[3]
+
+      /* ddmmaaaa (o que o DbExplorer manda) */
+      m = s.match(/^(\d{2})(\d{2})(\d{4})/)
+      if (m) return m[3] + '-' + m[2] + '-' + m[1]
+
+      return null
     }
     const dBr = function (iso) {
       if (!iso) return ''
