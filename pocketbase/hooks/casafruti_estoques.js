@@ -504,8 +504,20 @@ routerAdd(
          * final é `CODPROD` (já fora do CTE BASE, projetado pelo RES).
          */
         const marcadorFaixa = ') ORDER BY DIAS ASC NULLS LAST, DESCRPROD'
-        const sqlFaixa = SQL.includes(marcadorFaixa)
-          ? SQL.replace(
+        /**
+         * Cobertura 0 = "não corta nada". Quando for 0, o predicado de DIAS é
+         * removido na paginação: ele não filtra nada e às vezes exclui produto
+         * com DIAS nulo, reduzindo a faixa. Com isso a soma fecha com o nível 1.
+         */
+        const sqlBase =
+          String(cobertura) === '0'
+            ? SQL.replace(
+                'WHERE (DIAS IS NULL OR DIAS >= 0) ORDER BY DIAS ASC NULLS LAST, DESCRPROD',
+                'WHERE (1=1) ORDER BY DESCRPROD',
+              )
+            : SQL
+        const sqlFaixa = sqlBase.includes(marcadorFaixa)
+          ? sqlBase.replace(
               marcadorFaixa,
               ' AND CODPROD >= ' +
                 iniFaixa +
@@ -513,7 +525,7 @@ routerAdd(
                 (iniFaixa + 4000) +
                 ') ORDER BY DIAS ASC NULLS LAST, DESCRPROD',
             )
-          : SQL
+          : sqlBase
         if (!SQL.includes(marcadorFaixa)) {
           try {
             console.log('[estoques] marcador de faixa NAO encontrado — SQL inteiro')
@@ -521,7 +533,10 @@ routerAdd(
         }
         const rF = rodar(sqlFaixa)
         if (rF.erro) {
-          /* se a faixa falhar, cai no SQL inteiro (comportamento anterior) */
+          try {
+            console.log('[estoques] faixa ' + iniFaixa + ' erro: ' + String(rF.erro).slice(0, 90))
+          } catch (_) {}
+          /* se a 1ª faixa falhar, cai no SQL inteiro (comportamento anterior) */
           if (!faixasItens.length) {
             const rIt = rodar(SQL)
             if (rIt.erro) return e.json(502, { ok: false, erro: rIt.erro })
@@ -531,7 +546,16 @@ routerAdd(
         }
         const linhasF = rF.rows || []
         for (const linhaF of linhasF) faixasItens.push(linhaF)
-        if (linhasF.length < 3900) break
+        try {
+          console.log('[estoques] faixa ' + iniFaixa + ' -> ' + linhasF.length + ' linhas')
+        } catch (_) {}
+        /**
+         * CONTINUA ATÉ A FAIXA VIR VAZIA.
+         * Antes eu parava quando a faixa trazia menos de 3.900 linhas — mas o
+         * filtro de cobertura já reduz o conjunto, então a faixa seguinte
+         * nunca era pedida e a soma ficava incompleta (2.240 de 8.087).
+         */
+        if (!linhasF.length) break
         iniFaixa += 4000
         seguranca++
       }
