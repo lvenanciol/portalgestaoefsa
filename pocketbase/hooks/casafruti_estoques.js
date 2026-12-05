@@ -471,10 +471,62 @@ routerAdd(
         String(cobertura) +
         ') ORDER BY DIAS ASC NULLS LAST, DESCRPROD'
 
-      const rIt = rodar(SQL)
-      if (rIt.erro) return e.json(502, { ok: false, erro: rIt.erro })
+      /**
+       * PAGINAÇÃO POR FAIXA DE PRODUTO — item l.a (05/12/2026)
+       * =====================================================
+       * O DONO: "'R$ Estoque' do nível 1 está diferente do total do nível 2 em
+       * cada loja. Ex: Rio 2 e Araruama."
+       *
+       * MEDIDO (dez/26, último inventário):
+       *   emp8  nível 1 R$ 2.373.997,46 × nível 2 R$   834.666,52
+       *   emp10 nível 1 R$ 1.472.498,45 × nível 2 R$   606.138,09
+       *   emp12 nível 1 R$ 3.669.010,20 × nível 2 R$ 1.260.835,67
+       *
+       * CAUSA: o gateway corta a resposta em **5.000 linhas** e a loja tem
+       * 5.000-8.500 itens. O nível 2 somava só o que chegava — daí o total
+       * menor. É o mesmo limite que já quebrou a leitura de custo.
+       *
+       * CORREÇÃO: pedir em faixas de CODPROD. Cada faixa tem no máximo ~4.000
+       * itens, então nenhuma resposta é cortada e a soma fecha com o nível 1.
+       */
+      const faixasItens = []
+      let iniFaixa = 0
+      let seguranca = 0
+      while (seguranca < 12) {
+        /**
+         * A faixa é injetada no WHERE do CTE `BASE` — lá existe `B.CODPROD`.
+         * Acrescentar no fim do SQL usaria um alias inexistente.
+         */
+        const marcador = '  WHERE GRU.CODGRUPOPROD NOT IN (130300, 150800) '
+        const sqlFaixa = SQL.includes(marcador)
+          ? SQL.replace(
+              marcador,
+              '  WHERE GRU.CODGRUPOPROD NOT IN (130300, 150800) ' +
+                '    AND PRO.CODPROD >= ' +
+                iniFaixa +
+                ' AND PRO.CODPROD < ' +
+                (iniFaixa + 4000) +
+                ' ',
+            )
+          : SQL
+        const rF = rodar(sqlFaixa)
+        if (rF.erro) {
+          /* se a faixa falhar, cai no SQL inteiro (comportamento anterior) */
+          if (!faixasItens.length) {
+            const rIt = rodar(SQL)
+            if (rIt.erro) return e.json(502, { ok: false, erro: rIt.erro })
+            for (const linhaT of rIt.rows || []) faixasItens.push(linhaT)
+          }
+          break
+        }
+        const linhasF = rF.rows || []
+        for (const linhaF of linhasF) faixasItens.push(linhaF)
+        if (linhasF.length < 3900) break
+        iniFaixa += 4000
+        seguranca++
+      }
 
-      const itens = (rIt.rows || []).map(function (row) {
+      const itens = faixasItens.map(function (row) {
         return {
           codemp: n(row[0]),
           data: row[1] ? isoData(row[1]) : dIso,

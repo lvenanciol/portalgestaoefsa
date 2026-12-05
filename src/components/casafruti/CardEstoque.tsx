@@ -1089,7 +1089,16 @@ function DetalheEstoque({
 
                       {/* NÍVEL 4 — produtos */}
                       {nivelInterno === 4 &&
-                        visiveis.slice(0, 600).map((i) => {
+                        /**
+                         * TODOS OS ITENS — item i.4a (05/12/2026)
+                         * O DONO: "exibir todos os itens ao invés de somente
+                         * 600". O corte em 600 escondia 4.109 produtos no CD.
+                         *
+                         * A busca e o filtro continuam valendo; o que sai é o
+                         * limite fixo. Com o cabeçalho sticky e o rodapé fixo,
+                         * rolar 4.700 linhas é aceitável.
+                         */
+                        visiveis.map((i) => {
                           const cfg = CORES[i.status] || CORES.NORMAL
                           return (
                             <tr key={i.codprod} style={{ borderBottom: '1px solid #f9fafb' }}>

@@ -4902,21 +4902,55 @@ routerAdd(
               qtd_custo_aa: round2(a.q2),
               qtd_custo_ma: round2(a.q3),
               custo_unit_mes: round2(cmvMes),
-              cupons_mes: 0,
-              cupons_aa: 0,
-              cupons_ma: 0,
-              cupons_var_aa: null,
-              cupons_var_ma: null,
-              ticket_mes: null,
-              ticket_aa: null,
-              ticket_ma: null,
-              ticket_var_aa: null,
-              ticket_var_ma: null,
-              preco_mes: null,
-              preco_aa: null,
-              preco_ma: null,
-              preco_var_aa: null,
-              preco_var_ma: null,
+              /**
+               * CUPOM, TICKET E PREÇO NO CAMINHO DO CMV — item 3 (05/12/2026)
+               * ==========================================================
+               * O DONO: "no card TICKET MÉDIO não há valores nas colunas
+               * Ticket, Ticket M.A e Ticket A.A na grade dos níveis 1 e 2".
+               *
+               * CAUSA: este bloco — que é o caminho usado quando a tela abre o
+               * card CMV — nascia com cupom 0 e ticket `null` fixos, porque o
+               * CMV só precisava de custo e faturamento. Mas a MESMA grade
+               * serve o card Ticket, e lá as colunas vinham vazias.
+               *
+               * `m` (de `porCodM2`) já tem faturamento e cupons dos 3
+               * períodos do próprio grupo — basta usar.
+               *
+               * Ticket do grupo = faturamento do grupo ÷ notas que o grupo
+               * tocou. É divisível e honesto; o que NÃO se pode somar é o
+               * cupom de vários grupos (mesma nota em vários).
+               */
+              cupons_mes: m ? m.cu[0] || 0 : 0,
+              cupons_aa: m ? m.cu[1] || 0 : 0,
+              cupons_ma: m ? m.cu[2] || 0 : 0,
+              cupons_var_aa: m
+                ? Math.round(((m.cu[0] || 0) / (m.cu[1] || 1) - 1) * 1000) / 10
+                : null,
+              cupons_var_ma: m
+                ? Math.round(((m.cu[0] || 0) / (m.cu[2] || 1) - 1) * 1000) / 10
+                : null,
+              ticket_mes: m && m.cu[0] ? round2(fatM / m.cu[0]) : null,
+              ticket_aa: m && m.cu[1] ? round2(fatA / m.cu[1]) : null,
+              ticket_ma: m && m.cu[2] ? round2(fatMa / m.cu[2]) : null,
+              ticket_var_aa:
+                m && m.cu[0] && m.cu[1]
+                  ? Math.round((fatM / m.cu[0] / (fatA / m.cu[1]) - 1) * 1000) / 10
+                  : null,
+              ticket_var_ma:
+                m && m.cu[0] && m.cu[2]
+                  ? Math.round((fatM / m.cu[0] / (fatMa / m.cu[2]) - 1) * 1000) / 10
+                  : null,
+              preco_mes: m && m.qd[0] ? round2(fatM / m.qd[0]) : null,
+              preco_aa: m && m.qd[1] ? round2(fatA / m.qd[1]) : null,
+              preco_ma: m && m.qd[2] ? round2(fatMa / m.qd[2]) : null,
+              preco_var_aa:
+                m && m.qd[0] && m.qd[1]
+                  ? Math.round((fatM / m.qd[0] / (fatA / m.qd[1]) - 1) * 1000) / 10
+                  : null,
+              preco_var_ma:
+                m && m.qd[0] && m.qd[2]
+                  ? Math.round((fatM / m.qd[0] / (fatMa / m.qd[2]) - 1) * 1000) / 10
+                  : null,
             })
           }
           return e.json(200, {

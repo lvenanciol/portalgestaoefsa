@@ -1125,6 +1125,20 @@ export function DetalheGruposNovo({
       mes: m,
       aa,
       ma,
+      /**
+       * R$ DE CUSTO NOS NÍVEIS 1 E 2 — item h (05/12/2026)
+       * =================================================
+       * O DONO: "abaixo de % CMV Mês, A.A e M.A o valor em R$ está ZERADO".
+       *
+       * CAUSA: este objeto não tinha a chave `cmv` — só os percentuais. A
+       * caixa verde lia `totais.cmv`, que era `undefined`, e o formatador
+       * mostrava R$ 0,00. O nível 3 funcionava porque lá a chave já existia.
+       *
+       * Agora o R$ soma o custo de cada linha (grandeza aditiva).
+       */
+      cmv: custoMes,
+      cmvAA: custoAA,
+      cmvMA: custoMA,
       cmvPct: m ? (custoMes / m) * 100 : null,
       cmvAAPct: aa ? (custoAA / aa) * 100 : null,
       cmvMAPct: ma ? (custoMA / ma) * 100 : null,
