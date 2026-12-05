@@ -61,6 +61,11 @@ interface ResumoEst {
 interface ItemEst {
   codprod: number
   descrprod: string
+  /** grupo de produto (pai) — usado nos níveis 2 e 3 do drilldown */
+  codgrupai?: number | null
+  descrgrupai?: string
+  /** subgrupo de produto — nível 3 */
+  codgrupo?: number | null
   descrgrupo?: string
   qtd_sistema: number | null
   saldo: number | null
@@ -83,6 +88,14 @@ const num = (v?: number | null, dec = 2) =>
   v === null || v === undefined
     ? '—'
     : v.toLocaleString('pt-BR', { minimumFractionDigits: dec, maximumFractionDigits: dec })
+
+/** percentual com 2 casas — item i.3 (04/12/2026) */
+const pct = (v?: number | null) =>
+  v === null || v === undefined
+    ? '—'
+    : v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%'
+
+/* `brlMil` já existe mais abaixo no arquivo — não declarar de novo */
 
 const dtBr = (iso?: string | null) => {
   if (!iso) return '—'
