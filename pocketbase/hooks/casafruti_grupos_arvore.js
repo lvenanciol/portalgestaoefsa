@@ -4431,6 +4431,15 @@ routerAdd(
            * Como o nível 3 já soma essa mesma tabela, o grupo (N2) e a soma
            * dos produtos (N3) passam a dar EXATAMENTE o mesmo número.
            */
+          /**
+           * DETALHE POR PRODUTO — para recalcular o CUSTO do grupo
+           * =====================================================
+           * Guardo, por grupo, a lista de {codprod, qtd, custo} das linhas de
+           * `produto_metricas`. Com ela o N2 soma `custo_local × qtd` produto a
+           * produto, do MESMO jeito que o N3 — era o item que faltava para o
+           * % CMV dos dois níveis coincidir.
+           */
+          const porDetalheProduto = {}
           const porCodProd2 = {}
           try {
             const perU = String(ano) + String(mes).padStart(2, '0')
@@ -4485,6 +4494,24 @@ routerAdd(
                 sg.cup += Number(rp.cup) || 0
                 sg.cupAA += Number(rp.cup_aa) || 0
                 sg.cupMA += Number(rp.cup_ma) || 0
+                /**
+                 * DETALHE POR GRUPO — base do recálculo de custo do N2
+                 * ====================================================
+                 * Guardo TODAS as linhas, com `codemp`. O filtro de loja ativa
+                 * NÃO pode ser feito aqui: `sg.fat` só recebe o valor da linha
+                 * que está sendo processada, então uma loja cujas primeiras
+                 * linhas têm fat 0 seria descartada para sempre.
+                 *
+                 * A filtragem acontece depois, quando o mapa de lojas ativas
+                 * já está completo — mesma régua do nível 3.
+                 */
+                if (!porDetalheProduto[chave]) porDetalheProduto[chave] = []
+                porDetalheProduto[chave].push({
+                  codemp: ce,
+                  codprod: Number(rp.codprod) || 0,
+                  qtd: Number(rp.qtd) || 0,
+                  custo: Number(rp.custo) || 0,
+                })
               }
               if (itensU.length < 1000) break
               pgU++
@@ -4529,6 +4556,90 @@ routerAdd(
               console.log('[arv] fonte unica falhou: ' + String(eu).slice(0, 110))
             } catch (_) {}
           }
+          /**
+           * CUSTO VIGENTE POR PRODUTO — tabela local `casafruti_custo`
+           * =======================================================
+           * Mesma fonte e mesma regra do nível 3 (`custoLocalGp`): o custo
+           * válido na data é o ÚLTIMO `data_ref` até o fechamento do período.
+           *
+           * Carrego só os produtos do período (não a tabela inteira): são
+           * ~3-5 mil códigos, e a leitura vai em blocos pela API interna.
+           */
+          const mapaCustoMes = {}
+          try {
+            const perC = String(ano) + String(mes).padStart(2, '0')
+            const ultDiaC = new Date(Date.UTC(ano, mes, 0))
+            const hjC = new Date()
+            const fechadoC =
+              new Date(Date.UTC(hjC.getUTCFullYear(), hjC.getUTCMonth(), hjC.getUTCDate())) >
+              ultDiaC
+            const corteC = fechadoC
+              ? ano +
+                '-' +
+                String(mes).padStart(2, '0') +
+                '-' +
+                String(ultDiaC.getUTCDate()).padStart(2, '0')
+              : '2030-01-01'
+
+            /* produtos distintos do período */
+            const codsC = {}
+            for (const chaveC of Object.keys(porDetalheProduto)) {
+              for (const dp of porDetalheProduto[chaveC]) {
+                if (dp.codprod) codsC[String(dp.codprod)] = true
+              }
+            }
+            const listaCods = Object.keys(codsC)
+            const tokC = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+            const urlC = String($secrets.get('PB_INSTANCE_URL') || '')
+            /* blocos de 40 produtos por causa do tamanho da URL do filtro */
+            for (let i = 0; i < listaCods.length; i += 40) {
+              const bloco = listaCods.slice(i, i + 40)
+              const orC = bloco
+                .map(function (c) {
+                  return 'codprod = ' + c
+                })
+                .join(' || ')
+              const fC = encodeURIComponent('(' + orC + ") && data_ref <= '" + corteC + "'")
+              let pgC = 1
+              while (pgC <= 20) {
+                const rC2 = $http.send({
+                  url:
+                    urlC +
+                    '/api/collections/casafruti_custo/records?perPage=500&page=' +
+                    pgC +
+                    '&sort=-data_ref&filter=' +
+                    fC,
+                  method: 'GET',
+                  headers: { Authorization: tokC },
+                  timeout: 60,
+                })
+                const itensC = (rC2.json && rC2.json.items) || []
+                if (!itensC.length) break
+                for (const rc of itensC) {
+                  const cp = String(rc.codprod)
+                  /* o primeiro da ordem -data_ref é o mais recente até o corte */
+                  if (mapaCustoMes[cp] === undefined) {
+                    mapaCustoMes[cp] = Number(rc.cussemicm) || 0
+                  }
+                }
+                if (itensC.length < 500) break
+                pgC++
+              }
+            }
+            try {
+              console.log(
+                '[arv] custo local: produtos=' +
+                  listaCods.length +
+                  ' comCusto=' +
+                  Object.keys(mapaCustoMes).length,
+              )
+            } catch (_) {}
+          } catch (ec) {
+            try {
+              console.log('[arv] custo local falhou: ' + String(ec).slice(0, 110))
+            } catch (_) {}
+          }
+
           const somaFat = listaM2Valida.reduce((s, x) => s + x.f[0], 0)
           const gruposM2 = []
           /* itera a lista FILTRADA: loja sem faturamento no mês não entra
@@ -5086,6 +5197,60 @@ routerAdd(
               return '(sem grupo)'
             })()
 
+            /**
+             * CUSTO DO GRUPO CALCULADO POR PRODUTO — item i1 (05/12/2026)
+             * ==========================================================
+             * O DONO: "fazer o N2 somar o custo de produto_metricas em vez de
+             * ler o gravado".
+             *
+             * MEDIDO (SUÍNO, nov/26):
+             *   N2 lia `custo_mes` de `cmv_grupo` ........ R$ 75.360,47
+             *   N3 recalculava produto a produto ......... R$ 73.166,53
+             *   diferença ................................ R$  2.193,94
+             *
+             * CAUSA: são duas réguas de custo. `cmv_grupo` foi gravado pela
+             * carga; o N3 recalcula com `custoLocalGp` (tabela
+             * `casafruti_custo`) × quantidade. O `custo` gravado dentro de
+             * `produto_metricas` NÃO serve como fonte: medi o campo e ele
+             * está praticamente vazio (R$ 80,78 para 328 linhas de SUÍNO).
+             *
+             * CORREÇÃO: o N2 soma, produto a produto, `custo_local × qtd` das
+             * linhas do período — exatamente como o N3. As quantidades e os
+             * produtos vêm de `porDetalheProduto`, montado junto com a fonte
+             * única do faturamento.
+             */
+            let custoDoGrupo = a.c1
+            const det = porDetalheProduto[String(codStr)]
+            if (det && det.length) {
+              let soma = 0
+              let comCusto = 0
+              for (const dp of det) {
+                const cu = mapaCustoMes[String(dp.codprod)]
+                if (cu === undefined) {
+                  /* sem custo na tabela local: usa o gravado, se houver */
+                  soma += Number(dp.custo) || 0
+                } else {
+                  soma += cu * (Number(dp.qtd) || 0)
+                  comCusto++
+                }
+              }
+              custoDoGrupo = Math.round(soma * 100) / 100
+              try {
+                console.log(
+                  '[arv] custo grupo ' +
+                    codStr +
+                    ': itens=' +
+                    det.length +
+                    ' comCusto=' +
+                    comCusto +
+                    ' custo=' +
+                    custoDoGrupo.toFixed(2) +
+                    ' (gravado=' +
+                    round2(a.c1).toFixed(2) +
+                    ')',
+                )
+              } catch (_) {}
+            }
             const cmvMes = a.q1 ? a.c1 / a.q1 : null // custo unitário médio
             /**
              * FATURAMENTO DO GRUPO — MESMA BASE DO NÍVEL 3 (item d)
@@ -5140,7 +5305,7 @@ routerAdd(
                 cmvPct2(pctMA) !== null && cmvPct2(pctMes) !== null
                   ? Math.round((cmvPct2(pctMes) - cmvPct2(pctMA)) * 100) / 100
                   : null,
-              custo_mes: round2(a.c1),
+              custo_mes: round2(custoDoGrupo),
               /* custo de A.A/M.A agora vem da tabela do período respectivo */
               custo_aa: round2(custoAA),
               custo_ma: round2(custoMA),
