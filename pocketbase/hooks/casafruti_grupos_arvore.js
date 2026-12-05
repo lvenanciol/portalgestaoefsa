@@ -4797,6 +4797,50 @@ routerAdd(
            * CORREÇÃO: o custo de A.A/M.A usa EXATAMENTE o mesmo conjunto de
            * lojas do mês (`empAtiva`). Mesma base, mesmo número.
            */
+          /**
+           * FATURAMENTO POR GRUPO VINDO DE `casafruti_produto_metricas`
+           * ==========================================================
+           * É a MESMA tabela que o nível 3 soma. Usá-la aqui garante que o
+           * grupo (N2) e a soma dos produtos (N3) contem a mesma história —
+           * era o item (d) do dono, aberto desde 04/12.
+           *
+           * A chave é o `codgrupai` (grupo pai). Para o nível filho, uso
+           * `codgrupo` do produto, que é o subgrupo.
+           */
+          const porGrupoProduto = {}
+          try {
+            const perP = String(ano) + String(mes).padStart(2, '0')
+            let pgP = 0
+            while (pgP < 40) {
+              const loteP = $app.findRecordsByFilter(
+                'casafruti_produto_metricas',
+                "periodo = '" + perP + "'",
+                'codprod',
+                500,
+                pgP * 500,
+              )
+              if (!loteP || !loteP.length) break
+              for (const rp of loteP) {
+                const chave = String(rp.getInt(nivel === 'filho' ? 'codgrupo' : 'codgrupai'))
+                if (!porGrupoProduto[chave]) {
+                  porGrupoProduto[chave] = { f: [0, 0, 0], cu: [0, 0, 0], qd: [0, 0, 0] }
+                }
+                const g2 = porGrupoProduto[chave]
+                g2.f[0] += Number(rp.getFloat('fat')) || 0
+                g2.f[1] += Number(rp.getFloat('fat_aa')) || 0
+                g2.f[2] += Number(rp.getFloat('fat_ma')) || 0
+                g2.qd[0] += Number(rp.getFloat('qtd')) || 0
+                g2.qd[1] += Number(rp.getFloat('qtd_aa')) || 0
+                g2.qd[2] += Number(rp.getFloat('qtd_ma')) || 0
+                g2.cu[0] += Number(rp.getInt('cupons')) || 0
+                g2.cu[1] += Number(rp.getInt('cupons_aa')) || 0
+                g2.cu[2] += Number(rp.getInt('cupons_ma')) || 0
+              }
+              if (loteP.length < 500) break
+              pgP++
+            }
+          } catch (_) {}
+
           const nivelRecorte = nivel === 'filho' ? 'filho' : 'pai'
           const custoAAper = somarCustoPeriodo(perAA, empAtiva, nivelRecorte)
           const custoMAper = somarCustoPeriodo(perMA, empAtiva, nivelRecorte)
@@ -4863,7 +4907,30 @@ routerAdd(
             })()
 
             const cmvMes = a.q1 ? a.c1 / a.q1 : null // custo unitário médio
-            const m = porCodM2[codStr] || null
+            /**
+             * FATURAMENTO DO GRUPO — MESMA BASE DO NÍVEL 3 (item d)
+             * =====================================================
+             * O DONO (05/12/2026): "por que o % CMV do nível 2 está diferente
+             * do rodapé do nível 3? como o nível 2 é o nível 3 agrupado, o
+             * valor correto é o do nível 3?"
+             *
+             * MEDIDO (SUÍNO, nov/26): N2 50,98% · N3 51,21%.
+             * Faturamento: N2 R$ 147.812,41 · N3 R$ 147.955,22.
+             *
+             * CAUSA: o N2 lê `casafruti_grupo_metricas` e o N3 soma
+             * `casafruti_produto_metricas`. São DUAS cargas que leem o ERP em
+             * momentos diferentes — medi loja por loja e divergiam em 4 das 10
+             * (emp1 +13,98 · emp6 +17,29 · emp9 +75,89 · emp7 +65,39).
+             * Recarregar as duas na mesma rodada NÃO resolveu: o ERP muda
+             * entre uma consulta e outra.
+             *
+             * Como o N2 é o N3 agrupado, a base tem de ser a MESMA. Uso
+             * `produto_metricas` (o mesmo dado que o N3 soma) quando existir
+             * para o período; `grupo_metricas` fica como reserva para período
+             * sem carga de produto.
+             */
+            const mProd = porGrupoProduto[codStr] || null
+            const m = mProd || porCodM2[codStr] || null
             const fatM = m ? m.f[0] : 0
             const fatA = m ? m.f[1] : 0
             const fatMa = m ? m.f[2] : 0
