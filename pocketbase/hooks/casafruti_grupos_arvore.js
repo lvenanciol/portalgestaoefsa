@@ -4452,17 +4452,43 @@ routerAdd(
                * divisível. A linha mostra "—" e o RODAPÉ mostra o valor real
                * (que vem do card, sem dupla contagem). Inventar um número
                * dividindo por uma base inflada seria pior que não mostrar.
+               *
+               * >>> REVISADO em 04/12/2026 — ver bloco abaixo. <<<
                */
-              cupons_mes: null,
-              cupons_aa: null,
-              cupons_ma: null,
-              cupons_var_aa: null,
-              cupons_var_ma: null,
-              ticket_mes: null,
-              ticket_aa: null,
-              ticket_ma: null,
-              ticket_var_aa: null,
-              ticket_var_ma: null,
+              /**
+               * CUPOM E TICKET POR GRUPO — REVISADO 04/12/2026 (item 3)
+               * ======================================================
+               * O DONO: "o card TICKET MÉDIO está sem valores nas colunas
+               * Ticket, Ticket M.A e Ticket A.A na grade dos níveis 1 e 2, mas
+               * exibe valores no rodapé".
+               *
+               * Eu havia zerado de propósito porque somar cupons de grupos
+               * conta a mesma nota várias vezes. Isso está certo para SOMAR,
+               * mas não para o ticket DO GRUPO.
+               *
+               * CÁLCULO CORRETO, e é o que o ERP faz: o ticket de um grupo é
+               * o faturamento DAQUELE GRUPO dividido pelas NOTAS que o grupo
+               * tocou. O `cup_mes` da tabela local é exatamente
+               * `COUNT(DISTINCT NUNOTA)` do grupo — não é "pedaço de nota",
+               * é contagem de notas naquele grupo.
+               *
+               * Por que não somar: uma nota com itens de 3 grupos é contada
+               * 3 vezes. Por que não zerar: o ticket individual do grupo é
+               * válido e informativo.
+               *
+               * O RODAPÉ continua vindo do card (nota única, sem dupla
+               * contagem) — a regra que já estava certa.
+               */
+              cupons_mes: a2.cu[0],
+              cupons_aa: a2.cu[1],
+              cupons_ma: a2.cu[2],
+              cupons_var_aa: varPct(a2.cu[0], a2.cu[1]),
+              cupons_var_ma: varPct(a2.cu[0], a2.cu[2]),
+              ticket_mes: round2(tkMes2),
+              ticket_aa: round2(tkAA2),
+              ticket_ma: round2(tkMA2),
+              ticket_var_aa: varPct(tkMes2, tkAA2),
+              ticket_var_ma: varPct(tkMes2, tkMA2),
               preco_mes: round2(prMes2),
               preco_aa: round2(prAA2),
               preco_ma: round2(prMA2),

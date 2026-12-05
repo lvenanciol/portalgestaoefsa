@@ -1029,7 +1029,24 @@ export function DetalheGruposNovo({
     if (nivel === 3) {
       const arr = (produtos || []) as any[]
       const m = arr.reduce((a, p) => a + (Number(p.faturamento_mes) || 0), 0)
-      const c = arr.reduce((a, p) => a + (cmvReaisDe(p) || 0), 0)
+      /**
+       * R$ DE CUSTO VEM DO BACKEND — item d (04/12/2026)
+       * ===============================================
+       * Antes: `cmvReaisDe(p)` = `% CMV (2 casas) ÷ 100 × faturamento`.
+       * Reconstruir o valor a partir de um percentual já arredondado erra
+       * alguns centavos por linha; com 63 produtos o total deslocava o
+       * percentual: SUÍNO dava 50,85% no rodapé do N3 contra 50,98% no N2.
+       *
+       * Agora a rota manda `custo_mes` — soma direta, sem reconstrução.
+       */
+      const c = arr.reduce(
+        (a, p) =>
+          a +
+          (p.custo_mes !== undefined && p.custo_mes !== null
+            ? Number(p.custo_mes) || 0
+            : cmvReaisDe(p) || 0),
+        0,
+      )
       const q = arr.reduce((a, p) => a + (Number(p.qtd_mes) || 0), 0)
       const aa = arr.reduce((a, p) => a + (Number(p.faturamento_aa) || 0), 0)
       const ma = arr.reduce((a, p) => a + (Number(p.faturamento_ma) || 0), 0)
@@ -2069,6 +2086,18 @@ export function DetalheGruposNovo({
              */}
             {ehCmv ? (
               <>
+                {/**
+                 * R$ ABAIXO DO % — item h (04/12/2026)
+                 * ====================================
+                 * O DONO: "na caixa verde que exibe % CMV Mês, % CMV A.A e
+                 * % CMV M.A, insira abaixo de cada um desses 3 itens o valor
+                 * correspondente a R$ CMV Mês, R$ CMV A.A, R$ CMV M.A com
+                 * fonte menor".
+                 *
+                 * O R$ sai de `totais`, que soma o valor de cada linha — é
+                 * grandeza aditiva, então o total é confiável (diferente de
+                 * somar percentuais).
+                 */}
                 <div className="px-5 border-l" style={{ borderColor: '#CFE6DA' }}>
                   <div
                     className="text-[10px] font-semibold uppercase tracking-wide"
@@ -2078,6 +2107,9 @@ export function DetalheGruposNovo({
                   </div>
                   <div className="text-[15px] font-bold tabular-nums mt-0.5">
                     {pct(totais.cmvPct)}
+                  </div>
+                  <div className="text-[9.5px] tabular-nums mt-0.5" style={{ color: '#5A7A68' }}>
+                    {brl(totais.cmv)}
                   </div>
                 </div>
                 <div className="px-5 border-l" style={{ borderColor: '#CFE6DA' }}>
@@ -2090,6 +2122,9 @@ export function DetalheGruposNovo({
                   <div className="text-[15px] font-bold tabular-nums mt-0.5">
                     {pct(totais.cmvAAPct)}
                   </div>
+                  <div className="text-[9.5px] tabular-nums mt-0.5" style={{ color: '#5A7A68' }}>
+                    {brl(totaisAA.cmv)}
+                  </div>
                 </div>
                 <div className="px-5 border-l" style={{ borderColor: '#CFE6DA' }}>
                   <div
@@ -2100,6 +2135,9 @@ export function DetalheGruposNovo({
                   </div>
                   <div className="text-[15px] font-bold tabular-nums mt-0.5">
                     {pct(totais.cmvMAPct)}
+                  </div>
+                  <div className="text-[9.5px] tabular-nums mt-0.5" style={{ color: '#5A7A68' }}>
+                    {brl(totaisMA.cmv)}
                   </div>
                 </div>
               </>

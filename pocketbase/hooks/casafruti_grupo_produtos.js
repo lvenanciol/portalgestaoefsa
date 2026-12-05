@@ -708,6 +708,24 @@ routerAdd(
               faturamento_ma: round2(p.fatMA),
               var_aa: varPct(p.fat, p.fatAA),
               var_ma: varPct(p.fat, p.fatMA),
+              /**
+               * R$ DE CUSTO NO NÍVEL 3 — item d (04/12/2026)
+               * ===========================================
+               * O DONO: "o % CMV do nível 2 está diferente do rodapé do nível
+               * 3 — SUÍNO 50,98% no N2 e 51,22% no rodapé do N3".
+               *
+               * CAUSA: a rota devolvia só o PERCENTUAL. O rodapé do nível 3
+               * reconstruía o R$ de custo como `% arredondado × faturamento`.
+               * O % já vem com 2 casas; multiplicar de volta erra o centavo em
+               * cada linha e, somando 63 produtos, desloca o total — 50,85% no
+               * rodapé contra 50,98% real.
+               *
+               * CORREÇÃO: mandar o valor em R$ também. O rodapé passa a somar
+               * `custo` e `faturamento` (grandezas aditivas) e dividir uma vez.
+               */
+              custo_mes: round2(p.custo),
+              custo_aa: round2(p.custoAA),
+              custo_ma: round2(p.custoMA),
               cmv_mes: round2(cmvM),
               cmv_aa: round2(cmvA),
               cmv_ma: round2(cmvMA),
@@ -978,6 +996,10 @@ routerAdd(
         faturamento_ma: round2(maF),
         var_aa: varPct(mesF, aaF),
         var_ma: varPct(mesF, maF),
+        /* R$ de custo — item d (04/12/2026): rodapé soma valor, não % */
+        custo_mes: round2(p.custo_mes),
+        custo_aa: round2(p.custo_aa),
+        custo_ma: round2(p.custo_ma),
         cmv_mes: round2(cmvMes),
         cmv_aa: round2(cmvAA),
         cmv_ma: round2(cmvMA),

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Loader2,
   AlertTriangle,
@@ -361,6 +361,15 @@ function DetalheEstoque({
 
   // ---- resultado ----
   const [sel, setSel] = useState<LojaEst | null>(null)
+  /**
+   * NÍVEIS 2, 3 e 4 DO ESTOQUE — item i.3 (04/12/2026)
+   * `filtroGrupo` = nível 2 escolhido; `filtroSubgrupo` = nível 3.
+   * Nível 4 é quando os dois estão preenchidos.
+   */
+  const [filtroGrupo, setFiltroGrupo] = useState<{ cod: any; nome: string } | null>(null)
+  const [filtroSubgrupo, setFiltroSubgrupo] = useState<{ cod: any; nome: string } | null>(null)
+  /** filtro para ocultar produtos sem estoque — item i.4a */
+  const [ocultarZerados, setOcultarZerados] = useState(false)
   const [resumo, setResumo] = useState<ResumoEst | null>(null)
   const [itens, setItens] = useState<ItemEst[] | null>(null)
   const [carregando, setCarregando] = useState(false)
@@ -431,6 +440,7 @@ function DetalheEstoque({
 
   const visiveis = (itens || [])
     .filter((i) => (filtroStatus ? i.status === filtroStatus : true))
+    .filter((i) => (ocultarZerados ? (Number(i.saldo) || 0) !== 0 : true))
     .filter((i) =>
       busca
         ? String(i.descrprod || '')
@@ -438,6 +448,80 @@ function DetalheEstoque({
             .includes(busca.toLowerCase())
         : true,
     )
+
+  /**
+   * ÁRVORE DE 4 NÍVEIS DO ESTOQUE — item i.3 (04/12/2026)
+   * =====================================================
+   * Nível 1 = loja · 2 = grupo · 3 = subgrupo · 4 = produto.
+   * O backend já manda `codgrupai`/`descrgrupai` e `codgrupo`/`descrgrupo`
+   * em cada item — agregação em memória, sem consulta nova.
+   *
+   * Soma só o que é ADITIVO (valor, saldo, custo, vendas). Preço e % CMV
+   * saem de razão, nunca de média de médias.
+   */
+  const nivelInterno = filtroGrupo ? (filtroSubgrupo ? 4 : 3) : 2
+
+  const linhasAgrupadas = useMemo(() => {
+    if (!sel) return [] as any[]
+    if (nivelInterno === 4) return visiveis
+
+    const porGrupai = nivelInterno === 2
+    const acc: Record<string, any> = {}
+    for (const it of visiveis) {
+      const cod = porGrupai ? it.codgrupai : it.codgrupo
+      const nome = porGrupai ? it.descrgrupai : it.descrgrupo
+      const k = String(cod ?? 'sem')
+      if (!acc[k]) {
+        acc[k] = {
+          chave: k,
+          cod,
+          nome: nome || '(sem grupo)',
+          itens: 0,
+          saldo: 0,
+          valor_estoque: 0,
+          custoTotal: 0,
+          qtd_vendas: 0,
+        }
+      }
+      const a = acc[k]
+      a.itens += 1
+      a.saldo += Number(it.saldo) || 0
+      a.valor_estoque += Number(it.valor_estoque) || 0
+      a.custoTotal += (Number(it.custo) || 0) * (Number(it.saldo) || 0)
+      a.qtd_vendas += Number(it.qtd_vendas) || 0
+    }
+    const out = Object.keys(acc).map((k) => {
+      const a = acc[k]
+      return {
+        ...a,
+        custo_medio: a.saldo ? a.custoTotal / a.saldo : null,
+        perc_cmv: a.valor_estoque
+          ? Math.round((a.custoTotal / a.valor_estoque) * 10000) / 100
+          : null,
+      }
+    })
+    out.sort((x, y) => y.valor_estoque - x.valor_estoque)
+    return out
+  }, [sel, visiveis, nivelInterno])
+
+  /** totalizador do rodapé fixo — item i.4c */
+  const totaisNivel = useMemo(() => {
+    const arr = linhasAgrupadas as any[]
+    let saldo = 0
+    let valor = 0
+    let custo = 0
+    let qtdV = 0
+    for (const x of arr) {
+      saldo += Number(x.saldo) || 0
+      valor += Number(x.valor_estoque) || 0
+      custo +=
+        nivelInterno === 4
+          ? (Number(x.custo) || 0) * (Number(x.saldo) || 0)
+          : Number(x.custoTotal) || 0
+      qtdV += Number(x.qtd_vendas) || 0
+    }
+    return { saldo, valor, custoMedio: saldo ? custo / saldo : null, qtde: arr.length }
+  }, [linhasAgrupadas, nivelInterno])
 
   /**
    * TELA CHEIA OPACA — item 3a/3b/3c (02/12/2026)
@@ -788,10 +872,35 @@ function DetalheEstoque({
                      * NUVEM POR VALOR — item l4 (04/12/2026)
                      * A loja com o maior estoque fica com o hexágono maior.
                      */
-                    palavrasValoradas={lojas.map((l: any) => ({
-                      texto: String(l.empresa || ''),
-                      valor: Number(l.valor ?? l.mes ?? 0),
-                    }))}
+                    palavrasValoradas={
+                      /**
+                       * NUVEM POR NÍVEL — item i2.3 (04/12/2026)
+                       * nível 1 → lojas (R$ estoque)
+                       * nível 2 → grupos de produto
+                       * nível 3 → subgrupos
+                       * nível 4 → produtos
+                       * Cada um com o tamanho proporcional ao valor de estoque.
+                       */
+                      nivelInterno === 2 && filtroGrupo === null && sel
+                        ? (linhasAgrupadas as any[]).map((g) => ({
+                            texto: String(g.nome || ''),
+                            valor: Number(g.valor_estoque) || 0,
+                          }))
+                        : nivelInterno === 3
+                          ? (linhasAgrupadas as any[]).map((g) => ({
+                              texto: String(g.nome || ''),
+                              valor: Number(g.valor_estoque) || 0,
+                            }))
+                          : nivelInterno === 4
+                            ? (visiveis as any[]).map((p) => ({
+                                texto: String(p.descrprod || ''),
+                                valor: Number(p.valor_estoque) || 0,
+                              }))
+                            : lojas.map((l: any) => ({
+                                texto: String(l.empresa || ''),
+                                valor: Number(l.valor ?? l.mes ?? 0),
+                              }))
+                    }
                   />
                   <div className="flex flex-col items-center gap-2 py-6 text-[12px] text-gray-500">
                     <Loader2 className="h-5 w-5 animate-spin" />
@@ -806,6 +915,55 @@ function DetalheEstoque({
               {erro && (
                 <div className="p-2 rounded bg-red-50 border border-red-200 text-[11px] text-red-700">
                   {erro}
+                </div>
+              )}
+
+              {/**
+               * TRILHA DE NAVEGAÇÃO — item i.3 (04/12/2026)
+               * loja › grupo › subgrupo. Cada nível é clicável e volta.
+               */}
+              {!carregando && itens && (
+                <div className="flex items-center gap-2 flex-wrap text-[11px] mb-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFiltroGrupo(null)
+                      setFiltroSubgrupo(null)
+                    }}
+                    className="text-gray-600 hover:underline"
+                  >
+                    {sel?.empresa}
+                  </button>
+                  {filtroGrupo && (
+                    <>
+                      <span className="text-gray-300">›</span>
+                      <button
+                        type="button"
+                        onClick={() => setFiltroSubgrupo(null)}
+                        className={cn(
+                          'hover:underline',
+                          filtroSubgrupo ? 'text-gray-600' : 'font-semibold text-gray-900',
+                        )}
+                      >
+                        {filtroGrupo.nome}
+                      </button>
+                    </>
+                  )}
+                  {filtroSubgrupo && (
+                    <>
+                      <span className="text-gray-300">›</span>
+                      <span className="font-semibold text-gray-900">{filtroSubgrupo.nome}</span>
+                    </>
+                  )}
+                  <label className="ml-auto flex items-center gap-1.5 text-[10.5px] text-gray-600 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={ocultarZerados}
+                      onChange={(e) => setOcultarZerados(e.target.checked)}
+                      className="h-3 w-3"
+                    />
+                    Ocultar produtos sem estoque
+                  </label>
                 </div>
               )}
 
@@ -877,47 +1035,130 @@ function DetalheEstoque({
                       </tr>
                     </thead>
                     <tbody>
-                      {visiveis.slice(0, 600).map((i) => {
-                        const cfg = CORES[i.status] || CORES.NORMAL
-                        return (
-                          <tr key={i.codprod} style={{ borderBottom: '1px solid #f9fafb' }}>
-                            <td className="px-2 py-1 text-gray-500 tabular-nums">{i.codprod}</td>
-                            <td className="px-2 py-1 text-gray-900 truncate" title={i.descrprod}>
-                              {i.descrprod}
+                      {/* NÍVEIS 2 E 3 — linhas agregadas por grupo/subgrupo */}
+                      {nivelInterno !== 4 &&
+                        (linhasAgrupadas as any[]).slice(0, 600).map((g) => (
+                          <tr
+                            key={g.chave}
+                            style={{ borderBottom: '1px solid #f9fafb', cursor: 'pointer' }}
+                            onClick={() =>
+                              nivelInterno === 2
+                                ? setFiltroGrupo({ cod: g.cod, nome: g.nome })
+                                : setFiltroSubgrupo({ cod: g.cod, nome: g.nome })
+                            }
+                          >
+                            <td className="px-2 py-1 text-gray-500 tabular-nums">{g.cod ?? '—'}</td>
+                            <td className="px-2 py-1 text-gray-900 truncate font-semibold">
+                              {g.nome}
                             </td>
                             <td className="px-1 py-1 text-right tabular-nums text-gray-700">
-                              {num(i.saldo, 0)}
+                              {num(g.saldo, 2)}
                             </td>
-                            <td className="px-1 py-1 text-right tabular-nums text-gray-600">
-                              {num(i.qtd_vendas, 0)}
-                            </td>
-                            <td className="px-1 py-1 text-right tabular-nums text-gray-600">
-                              {brl(i.custo)}
-                            </td>
-                            <td className="px-1 py-1 text-right tabular-nums text-gray-600">
-                              {brl(i.preco)}
-                            </td>
-                            <td className="px-1 py-1 text-right tabular-nums text-gray-600">
-                              {i.perc_cmv === null ? '—' : num(i.perc_cmv) + '%'}
+                            <td className="px-1 py-1 text-right tabular-nums text-gray-500">
+                              {num(g.qtd_vendas, 0)}
                             </td>
                             <td className="px-1 py-1 text-right tabular-nums text-gray-700">
-                              {i.dias === null ? '—' : num(i.dias, 1)}
+                              {g.custo_medio === null ? '—' : brl(g.custo_medio)}
                             </td>
-                            <td className="px-2 py-1">
-                              <span
-                                className="inline-block px-1.5 py-0.5 rounded text-[9.5px] font-bold"
-                                style={{ background: cfg.bg, color: cfg.fg }}
-                              >
-                                {cfg.label}
-                              </span>
+                            <td className="px-1 py-1 text-right tabular-nums text-gray-400">—</td>
+                            <td className="px-1 py-1 text-right tabular-nums text-gray-700">
+                              {g.perc_cmv === null ? '—' : pct(g.perc_cmv)}
                             </td>
-                            <td className="px-2 py-1 text-right tabular-nums text-gray-800">
-                              {brl(i.valor_estoque)}
+                            <td className="px-1 py-1 text-right tabular-nums text-gray-400">—</td>
+                            <td className="px-2 py-1 text-gray-500 text-[10.5px]">
+                              {g.itens} {g.itens === 1 ? 'item' : 'itens'}
+                            </td>
+                            <td className="px-2 py-1 text-right tabular-nums font-semibold text-gray-900">
+                              {brl(g.valor_estoque)}
                             </td>
                           </tr>
-                        )
-                      })}
+                        ))}
+
+                      {/* NÍVEL 4 — produtos */}
+                      {nivelInterno === 4 &&
+                        visiveis.slice(0, 600).map((i) => {
+                          const cfg = CORES[i.status] || CORES.NORMAL
+                          return (
+                            <tr key={i.codprod} style={{ borderBottom: '1px solid #f9fafb' }}>
+                              <td className="px-2 py-1 text-gray-500 tabular-nums">{i.codprod}</td>
+                              <td className="px-2 py-1 text-gray-900 truncate" title={i.descrprod}>
+                                {i.descrprod}
+                              </td>
+                              <td className="px-1 py-1 text-right tabular-nums text-gray-700">
+                                {num(i.saldo, 0)}
+                              </td>
+                              <td className="px-1 py-1 text-right tabular-nums text-gray-600">
+                                {num(i.qtd_vendas, 0)}
+                              </td>
+                              <td className="px-1 py-1 text-right tabular-nums text-gray-600">
+                                {brl(i.custo)}
+                              </td>
+                              <td className="px-1 py-1 text-right tabular-nums text-gray-600">
+                                {brl(i.preco)}
+                              </td>
+                              <td className="px-1 py-1 text-right tabular-nums text-gray-600">
+                                {i.perc_cmv === null ? '—' : num(i.perc_cmv) + '%'}
+                              </td>
+                              <td className="px-1 py-1 text-right tabular-nums text-gray-700">
+                                {i.dias === null ? '—' : num(i.dias, 1)}
+                              </td>
+                              <td className="px-2 py-1">
+                                <span
+                                  className="inline-block px-1.5 py-0.5 rounded text-[9.5px] font-bold"
+                                  style={{ background: cfg.bg, color: cfg.fg }}
+                                >
+                                  {cfg.label}
+                                </span>
+                              </td>
+                              <td className="px-2 py-1 text-right tabular-nums text-gray-800">
+                                {brl(i.valor_estoque)}
+                              </td>
+                            </tr>
+                          )
+                        })}
                     </tbody>
+                    {/**
+                     * RODAPÉ TOTALIZADOR FIXO — item i.4c (04/12/2026)
+                     * O DONO: "criar e fixar no rodapé da tela linha
+                     * totalizadora das colunas".
+                     *
+                     * É `tfoot` com `sticky bottom-0`: acompanha a rolagem e
+                     * para no fim. Soma valor/saldo (aditivos) e calcula o
+                     * custo médio por razão — nunca média de médias.
+                     */}
+                    <tfoot className="sticky bottom-0 bg-white shadow-[0_-1px_0_#e5e7eb]">
+                      <tr>
+                        <td className="px-2 py-1.5 font-bold text-gray-700">TOTAL</td>
+                        <td className="px-2 py-1.5 font-bold text-gray-700">
+                          {totaisNivel.qtde}{' '}
+                          {nivelInterno === 4
+                            ? totaisNivel.qtde === 1
+                              ? 'produto'
+                              : 'produtos'
+                            : nivelInterno === 3
+                              ? totaisNivel.qtde === 1
+                                ? 'subgrupo'
+                                : 'subgrupos'
+                              : totaisNivel.qtde === 1
+                                ? 'grupo'
+                                : 'grupos'}
+                        </td>
+                        <td className="px-1 py-1.5 text-right tabular-nums font-bold text-gray-900">
+                          {num(totaisNivel.saldo, 2)}
+                        </td>
+                        <td className="px-1 py-1.5 text-right tabular-nums text-gray-400">—</td>
+                        <td className="px-1 py-1.5 text-right tabular-nums font-bold text-gray-900">
+                          {totaisNivel.custoMedio === null ? '—' : brl(totaisNivel.custoMedio)}
+                        </td>
+                        <td className="px-1 py-1.5 text-right tabular-nums text-gray-400">—</td>
+                        <td className="px-1 py-1.5 text-right tabular-nums text-gray-400">—</td>
+                        <td className="px-1 py-1.5 text-right tabular-nums text-gray-400">—</td>
+                        <td className="px-2 py-1.5" />
+                        <td className="px-2 py-1.5 text-right tabular-nums font-bold text-gray-900">
+                          {brl(totaisNivel.valor)}
+                        </td>
+                      </tr>
+                    </tfoot>
                   </table>
                   {visiveis.length > 600 && (
                     <div className="text-[10px] text-gray-400 py-2 text-center">
