@@ -851,43 +851,43 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
                       </tr>
                     </thead>
                     <tbody>
-                      {nivelInterno !== 4 &&
-                        (linhasAgrupadas as any[]).map((g) => (
-                          <tr
-                            key={g.chave}
-                            style={{ borderBottom: '1px solid #f9fafb', cursor: 'pointer' }}
-                            onClick={() =>
-                              nivelInterno === 2
-                                ? setFiltroGrupo({ cod: g.cod, nome: g.nome })
-                                : setFiltroSubgrupo({ cod: g.cod, nome: g.nome })
-                            }
-                          >
-                            <td className="px-2 py-1 text-gray-500 tabular-nums">{g.cod ?? '—'}</td>
-                            <td className="px-2 py-1 text-gray-900 truncate font-semibold">
-                              {g.nome}
-                            </td>
-                            <td className="px-1 py-1 text-right tabular-nums text-gray-700">
-                              {num(g.saldo, 2)}
-                            </td>
-                            <td className="px-1 py-1 text-right tabular-nums text-gray-500">
-                              {num(g.qtd_vendas, 0)}
-                            </td>
-                            <td className="px-1 py-1 text-right tabular-nums text-gray-700">
-                              {g.custo_medio === null ? '—' : brl(g.custo_medio)}
-                            </td>
-                            <td className="px-1 py-1 text-right tabular-nums text-gray-400">—</td>
-                            <td className="px-1 py-1 text-right tabular-nums text-gray-700">
-                              {g.perc_cmv === null ? '—' : pct(g.perc_cmv)}
-                            </td>
-                            <td className="px-1 py-1 text-right tabular-nums text-gray-400">—</td>
-                            <td className="px-2 py-1 text-gray-500 text-[10.5px]">
-                              {g.itens} {g.itens === 1 ? 'item' : 'itens'}
-                            </td>
-                            <td className="px-2 py-1 text-right tabular-nums font-semibold text-gray-900">
-                              {brl(g.valor_estoque)}
-                            </td>
-                          </tr>
-                        ))}
+                      {/* a tabela inteira já está sob nivelInterno !== 4 */}
+                      {(linhasAgrupadas as any[]).map((g) => (
+                        <tr
+                          key={g.chave}
+                          style={{ borderBottom: '1px solid #f9fafb', cursor: 'pointer' }}
+                          onClick={() =>
+                            nivelInterno === 2
+                              ? setFiltroGrupo({ cod: g.cod, nome: g.nome })
+                              : setFiltroSubgrupo({ cod: g.cod, nome: g.nome })
+                          }
+                        >
+                          <td className="px-2 py-1 text-gray-500 tabular-nums">{g.cod ?? '—'}</td>
+                          <td className="px-2 py-1 text-gray-900 truncate font-semibold">
+                            {g.nome}
+                          </td>
+                          <td className="px-1 py-1 text-right tabular-nums text-gray-700">
+                            {num(g.saldo, 2)}
+                          </td>
+                          <td className="px-1 py-1 text-right tabular-nums text-gray-500">
+                            {num(g.qtd_vendas, 0)}
+                          </td>
+                          <td className="px-1 py-1 text-right tabular-nums text-gray-700">
+                            {g.custo_medio === null ? '—' : brl(g.custo_medio)}
+                          </td>
+                          <td className="px-1 py-1 text-right tabular-nums text-gray-400">—</td>
+                          <td className="px-1 py-1 text-right tabular-nums text-gray-700">
+                            {g.perc_cmv === null ? '—' : pct(g.perc_cmv)}
+                          </td>
+                          <td className="px-1 py-1 text-right tabular-nums text-gray-400">—</td>
+                          <td className="px-2 py-1 text-gray-500 text-[10.5px]">
+                            {g.itens} {g.itens === 1 ? 'item' : 'itens'}
+                          </td>
+                          <td className="px-2 py-1 text-right tabular-nums font-semibold text-gray-900">
+                            {brl(g.valor_estoque)}
+                          </td>
+                        </tr>
+                      ))}
 
                       {/* o nível 4 usa a grade configurável, fora desta tabela */}
                     </tbody>
