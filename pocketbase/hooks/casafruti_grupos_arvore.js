@@ -5289,7 +5289,15 @@ routerAdd(
             /* custo de A.A/M.A vem da tabela do período respectivo */
             const custoAA = custoAAper[codStr] !== undefined ? custoAAper[codStr] : 0
             const custoMA = custoMAper[codStr] !== undefined ? custoMAper[codStr] : 0
-            const pctMes = fatM ? (a.c1 / fatM) * 100 : null
+            /**
+             * O PERCENTUAL USA O MESMO CUSTO DA COLUNA — 05/12/2026
+             * ===================================================
+             * O campo `custo_mes` já passou a ser `custoDoGrupo` (recalculado
+             * produto a produto), mas o percentual continuava dividindo `a.c1`
+             * (o custo GRAVADO). Resultado: a linha mostrava um custo e um %
+             * CMV calculado sobre outro — e o N2 não fechava com o N3.
+             */
+            const pctMes = fatM ? (custoDoGrupo / fatM) * 100 : null
             const pctAA = fatA ? (custoAA / fatA) * 100 : null
             const pctMA = fatMa ? (custoMA / fatMa) * 100 : null
             gruposCmv.push({
