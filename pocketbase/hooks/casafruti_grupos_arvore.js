@@ -3975,7 +3975,7 @@ routerAdd(
      */
     // ------- cache -------
     const chave =
-      'casafruti_arv_v5_' +
+      'casafruti_arv_v6_' +
       nivel +
       '_' +
       ano +
@@ -4630,11 +4630,24 @@ routerAdd(
              * primeiro a janela do período (55.951 linhas em nov/26 = 56
              * páginas × 0,3 s) e só busco os produtos que ficaram sem custo.
              */
+            /**
+             * JANELA DO MÊS + FALLBACK DO MÊS ANTERIOR — 05/12/2026
+             * ===================================================
+             * Só a janela do mês cobria 5.870 dos 8.905 produtos (66%): quem
+             * NÃO mudou de custo no mês não tem linha em novembro, e ficava
+             * com custo zero — puxando o total para baixo.
+             *
+             * Agora trago também o mês anterior como fallback. A ordem
+             * `-data_ref` garante que o registro mais recente (o do mês) seja
+             * o escolhido; o do mês anterior só preenche o que faltou.
+             */
+            const mesAnt = mes === 1 ? 12 : mes - 1
+            const anoAnt = mes === 1 ? ano - 1 : ano
             const fC = encodeURIComponent(
               "data_ref >= '" +
-                ano +
+                anoAnt +
                 '-' +
-                String(mes).padStart(2, '0') +
+                String(mesAnt).padStart(2, '0') +
                 "-01' && data_ref <= '" +
                 corteC +
                 "'",
