@@ -4599,40 +4599,46 @@ routerAdd(
             const listaCods = Object.keys(codsC)
             const tokC = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
             const urlC = String($secrets.get('PB_INSTANCE_URL') || '')
-            /* blocos de 40 produtos por causa do tamanho da URL do filtro */
-            for (let i = 0; i < listaCods.length; i += 40) {
-              const bloco = listaCods.slice(i, i + 40)
-              const orC = bloco
-                .map(function (c) {
-                  return 'codprod = ' + c
-                })
-                .join(' || ')
-              const fC = encodeURIComponent('(' + orC + ") && data_ref <= '" + corteC + "'")
-              let pgC = 1
-              while (pgC <= 20) {
-                const rC2 = $http.send({
-                  url:
-                    urlC +
-                    '/api/collections/casafruti_custo/records?perPage=500&page=' +
-                    pgC +
-                    '&sort=-data_ref&filter=' +
-                    fC,
-                  method: 'GET',
-                  headers: { Authorization: tokC },
-                  timeout: 60,
-                })
-                const itensC = (rC2.json && rC2.json.items) || []
-                if (!itensC.length) break
-                for (const rc of itensC) {
-                  const cp = String(rc.codprod)
-                  /* o primeiro da ordem -data_ref é o mais recente até o corte */
-                  if (mapaCustoMes[cp] === undefined) {
-                    mapaCustoMes[cp] = Number(rc.cussemicm) || 0
-                  }
+            /**
+             * UMA VARREDURA DA TABELA, NÃO UMA CONSULTA POR PRODUTO
+             * ===================================================
+             * A primeira versão consultava por bloco de 40 produtos: com
+             * 8.905 produtos davam 223 blocos × páginas = centenas de idas ao
+             * banco. A rota passava de 120 s e devolvia HTTP 504 com
+             * `broken pipe` (o cliente desiste antes de terminar).
+             *
+             * AGORA: leio `casafruti_custo` filtrando só pela data de corte
+             * (não por produto) e guardo o primeiro registro de cada produto na
+             * ordem `-data_ref` — que já é o custo vigente.
+             *
+             * Uma passada cobre todos os grupos de uma vez, então o custo
+             * aparece também nas outras linhas do nível 2.
+             */
+            const fC = encodeURIComponent("data_ref <= '" + corteC + "'")
+            let pgC = 1
+            while (pgC <= 400) {
+              const rC2 = $http.send({
+                url:
+                  urlC +
+                  '/api/collections/casafruti_custo/records?perPage=1000&page=' +
+                  pgC +
+                  '&sort=-data_ref&filter=' +
+                  fC,
+                method: 'GET',
+                headers: { Authorization: tokC },
+                timeout: 60,
+              })
+              const itensC = (rC2.json && rC2.json.items) || []
+              if (!itensC.length) break
+              for (const rc of itensC) {
+                const cp = String(rc.codprod)
+                /* o primeiro da ordem -data_ref é o mais recente até o corte */
+                if (mapaCustoMes[cp] === undefined) {
+                  mapaCustoMes[cp] = Number(rc.cussemicm) || 0
                 }
-                if (itensC.length < 500) break
-                pgC++
               }
+              if (itensC.length < 1000) break
+              pgC++
             }
             try {
               console.log(
