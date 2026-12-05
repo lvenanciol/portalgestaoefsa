@@ -4399,6 +4399,126 @@ routerAdd(
           for (const x2 of listaM2Valida) {
             porCodM2[String(x2.codgrupo)] = x2
           }
+          /**
+           * FONTE ÚNICA DO FATURAMENTO: `produto_metricas` — 05/12/2026
+           * ==========================================================
+           * O DONO: "FAÇA!" (eliminar a dupla carga).
+           *
+           * O item (d) estava aberto há dois dias porque o nível 2 lia
+           * `casafruti_grupo_metricas` e o nível 3 somava
+           * `casafruti_produto_metricas`. Duas tabelas, duas cargas, dois
+           * instantes de leitura do ERP — e divergência de R$ 142,81 em SUÍNO.
+           *
+           * Recarregar as duas na mesma rodada NÃO resolveu: medi loja por
+           * loja e continuavam diferentes em 4 das 10 (emp1, emp6, emp7,
+           * emp9). O ERP muda entre uma consulta e outra.
+           *
+           * AGORA: `produto_metricas` é a ÚNICA fonte de faturamento,
+           * quantidade e cupom. `grupo_metricas` deixa de ser consultada para
+           * isso — permanece só como reserva quando não houver carga de
+           * produto para o período.
+           *
+           * Como o nível 3 já soma essa mesma tabela, o grupo (N2) e a soma
+           * dos produtos (N3) passam a dar EXATAMENTE o mesmo número.
+           */
+          const porCodProd2 = {}
+          try {
+            const perU = String(ano) + String(mes).padStart(2, '0')
+            const tokU = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+            const urlU = String($secrets.get('PB_INSTANCE_URL') || '')
+            const filtroU = encodeURIComponent('periodo="' + perU + '"')
+            /**
+             * AGRUPA POR CODEMP ANTES DE SOMAR — alinha ao critério do card.
+             * Primeiro acumulo fat por (grupo|empresa); depois descarto
+             * empresa sem faturamento (emp7), igual ao card e ao `listaM2`.
+             */
+            const porEmp2 = {}
+            let pgU = 1
+            while (pgU <= 70) {
+              const rU2 = $http.send({
+                url:
+                  urlU +
+                  '/api/collections/casafruti_produto_metricas/records?perPage=1000&page=' +
+                  pgU +
+                  '&filter=' +
+                  filtroU,
+                method: 'GET',
+                headers: { Authorization: tokU },
+                timeout: 60,
+              })
+              const itensU = (rU2.json && rU2.json.items) || []
+              if (!itensU.length) break
+              for (const rp of itensU) {
+                const chave = String(rp[nivel === 'filho' ? 'codgrupo' : 'codgrupai'] || '')
+                const ce = String(rp.codemp || '')
+                if (!porEmp2[chave]) porEmp2[chave] = {}
+                if (!porEmp2[chave][ce]) {
+                  porEmp2[chave][ce] = {
+                    fat: 0,
+                    fatAA: 0,
+                    fatMA: 0,
+                    qtd: 0,
+                    qtdAA: 0,
+                    qtdMA: 0,
+                    cup: 0,
+                    cupAA: 0,
+                    cupMA: 0,
+                  }
+                }
+                const sg = porEmp2[chave][ce]
+                sg.fat += Number(rp.fat) || 0
+                sg.fatAA += Number(rp.fat_aa) || 0
+                sg.fatMA += Number(rp.fat_ma) || 0
+                sg.qtd += Number(rp.qtd) || 0
+                sg.qtdAA += Number(rp.qtd_aa) || 0
+                sg.qtdMA += Number(rp.qtd_ma) || 0
+                sg.cup += Number(rp.cup) || 0
+                sg.cupAA += Number(rp.cup_aa) || 0
+                sg.cupMA += Number(rp.cup_ma) || 0
+              }
+              if (itensU.length < 1000) break
+              pgU++
+            }
+            /**
+             * CONSOLIDA DEScartando LOJA SEM FATURAMENTO NO MÊS
+             * (mesma regra do card: emp7 não compõe o consolidado).
+             */
+            for (const chave of Object.keys(porEmp2)) {
+              const g = { f: [0, 0, 0], qd: [0, 0, 0], cu: [0, 0, 0] }
+              for (const ce of Object.keys(porEmp2[chave])) {
+                const sg = porEmp2[chave][ce]
+                if (!(sg.fat > 0)) continue
+                g.f[0] += sg.fat
+                g.f[1] += sg.fatAA
+                g.f[2] += sg.fatMA
+                g.qd[0] += sg.qtd
+                g.qd[1] += sg.qtdAA
+                g.qd[2] += sg.qtdMA
+                g.cu[0] += sg.cup
+                g.cu[1] += sg.cupAA
+                g.cu[2] += sg.cupMA
+              }
+              if (g.f[0] > 0) porCodProd2[chave] = g
+            }
+            try {
+              console.log(
+                '[arv] fonte unica produto_metricas: grupos=' +
+                  Object.keys(porCodProd2).length +
+                  ' fat=' +
+                  Object.keys(porCodProd2)
+                    .reduce((s, k) => s + porCodProd2[k].f[0], 0)
+                    .toFixed(2),
+              )
+            } catch (_) {}
+            /* substitui a base antiga quando a carga de produto existe */
+            if (Object.keys(porCodProd2).length) {
+              porCodM2 = porCodProd2
+            }
+          } catch (eu) {
+            try {
+              console.log('[arv] fonte unica falhou: ' + String(eu).slice(0, 110))
+            } catch (_) {}
+          }
           const somaFat = listaM2Valida.reduce((s, x) => s + x.f[0], 0)
           const gruposM2 = []
           /* itera a lista FILTRADA: loja sem faturamento no mês não entra
@@ -4807,7 +4927,8 @@ routerAdd(
            * A chave é o `codgrupai` (grupo pai). Para o nível filho, uso
            * `codgrupo` do produto, que é o subgrupo.
            */
-          const porGrupoProduto = {}
+          /* faturamento consolidado em `porCodM2` (fonte unica acima) */
+          const _naoUsadoProd = {}
           try {
             const perP = String(ano) + String(mes).padStart(2, '0')
             /**
@@ -4844,10 +4965,10 @@ routerAdd(
               for (const rp of itensP) {
                 /* aqui `rp` é OBJETO JSON da API, não Record do JSVM */
                 const chave = String(rp[nivel === 'filho' ? 'codgrupo' : 'codgrupai'] || '')
-                if (!porGrupoProduto[chave]) {
-                  porGrupoProduto[chave] = { f: [0, 0, 0], cu: [0, 0, 0], qd: [0, 0, 0] }
+                if (!_naoUsadoProd[chave]) {
+                  _naoUsadoProd[chave] = { f: [0, 0, 0], cu: [0, 0, 0], qd: [0, 0, 0] }
                 }
-                const g2 = porGrupoProduto[chave]
+                const g2 = _naoUsadoProd[chave]
                 g2.f[0] += Number(rp.fat) || 0
                 g2.f[1] += Number(rp.fat_aa) || 0
                 g2.f[2] += Number(rp.fat_ma) || 0
@@ -4909,9 +5030,8 @@ routerAdd(
            * para R$ 131.290,59 (R$ 16.664,63 a menos), porque os grupos
            * ausentes de `grupo_metricas` simplesmente não eram iterados.
            */
-          const baseFat = Array.from(
-            new Set(Object.keys(porCodM2).concat(Object.keys(porGrupoProduto))),
-          )
+          /* `porCodM2` já é a fonte única consolidada de produto_metricas */
+          const baseFat = Object.keys(porCodM2)
           const porCodCmv = {}
           for (const a of listaCmv) porCodCmv[String(a.codgrupo)] = a
           const codigos = Array.from(
@@ -4979,8 +5099,7 @@ routerAdd(
              * para o período; `grupo_metricas` fica como reserva para período
              * sem carga de produto.
              */
-            const mProd = porGrupoProduto[String(codStr)] || null
-            const m = mProd || porCodM2[String(codStr)] || null
+            const m = porCodM2[String(codStr)] || null
             const fatM = m ? m.f[0] : 0
             const fatA = m ? m.f[1] : 0
             const fatMa = m ? m.f[2] : 0
