@@ -808,12 +808,30 @@ routerAdd(
                 "','DD/MM/YYYY') AND TO_DATE('" +
                 ate +
                 "','DD/MM/YYYY')"
+          /**
+           * CUSTO VIGENTE NA DATA, NÃO SÓ O DO DIA — 05/12/2026
+           * ==================================================
+           * `casafruti_custo` guarda uma linha por MUDANÇA de custo, não uma
+           * por dia. Medido na emp1: 10/11/2026 tem só 423 registros, mas o
+           * inventário tem 7.425 produtos — o `JOIN` por igualdade de data
+           * casava 6% dos itens e o total saía R$ 0,00.
+           *
+           * O custo válido numa data é o ÚLTIMO `data_ref` ATÉ aquela data
+           * (`MAX(DATA_REF) <= DTCONTAGEM`), que é a mesma regra do dono
+           * ("custo válido na data"). O `KEEP (DENSE_RANK LAST ...)` faz isso
+           * em uma passada, sem subconsulta correlacionada por linha.
+           */
           sqlV =
             'SELECT * FROM ( ' +
             '  SELECT ROUND(SUM(C.QTDEST * NVL(K.CUSSEMICM,0)),2) V, C.DTCONTAGEM DT ' +
             '  FROM TGFCTE C ' +
-            '  JOIN casafruti_custo K ON K.codprod = C.CODPROD AND K.codemp = C.CODEMP ' +
-            "    AND K.data_ref = TO_CHAR(C.DTCONTAGEM,'YYYY-MM-DD') " +
+            '  LEFT JOIN ( ' +
+            '    SELECT codprod, codemp, ' +
+            '           MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY data_ref) CUSSEMICM ' +
+            '    FROM casafruti_custo WHERE codemp = ' +
+            ce +
+            '    GROUP BY codprod, codemp ' +
+            '  ) K ON K.codprod = C.CODPROD ' +
             '  WHERE C.CODEMP = ' +
             ce +
             janela +
