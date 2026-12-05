@@ -881,7 +881,93 @@ routerAdd(
       return { mapa: mapa, porEmp: porEmp, total: Math.round(total * 100) / 100, erro: null }
     }
 
-    const vMes = valorRsPorEmpresa(ano, mes, tipoEstoque)
+    /**
+     * UMA CONSULTA PARA TODAS AS LOJAS — 05/12/2026
+     * ============================================
+     * MEDIDO: a função de custo custa **28,5 s por loja**. Com 17 lojas, o
+     * laço por empresa passa de 480 s e a rota expira em 120 s (HTTP 504,
+     * card inteiro zerado — inclusive o que já funcionava).
+     *
+     * O que muda: uma consulta só no Oracle, agrupando por CODEMP. O custo da
+     * função é por PRODUTO, não por loja — então agregar tudo numa passada
+     * aproveita o mesmo esforço e cabe no tempo.
+     */
+    const valorTodasLojas = function (aPer, mPer, modo) {
+      const mapa = {}
+      const porEmp = {}
+      let total = 0
+      if (modo === 'atual') {
+        const rA = rodar(
+          'SELECT E.CODEMP, ROUND(SUM(NVL(E.ESTOQUE,0) * ' +
+            'NVL(CFSA_GET_CUS_MED_SEM_ICMS(E.CODPROD, TRUNC(SYSDATE), E.CODEMP, NULL),0)),2) V ' +
+            'FROM TGFEST E GROUP BY E.CODEMP ORDER BY E.CODEMP',
+        )
+        if (rA && !rA.erro) {
+          for (const row of rA.rows || []) {
+            const ce = n(row[0])
+            const v = n(row[1])
+            mapa[String(ce)] = v
+            porEmp[String(ce)] = { valor: v, data: null }
+            total += v
+          }
+        } else if (rA && rA.erro) {
+          try {
+            console.log('[estoques] atual todas falhou: ' + String(rA.erro).slice(0, 90))
+          } catch (_) {}
+        }
+        return { mapa: mapa, porEmp: porEmp, total: Math.round(total * 100) / 100 }
+      }
+
+      const seqP = sequenciaDoPeriodo(aPer, mPer)
+      const mesP = String(mPer).padStart(2, '0')
+      const de = '01/' + mesP + '/' + aPer
+      const ultD = new Date(Date.UTC(aPer, mPer, 0)).getUTCDate()
+      const ate = String(ultD).padStart(2, '0') + '/' + mesP + '/' + aPer
+      /**
+       * Data por loja (a regra da sequência) e valor na MESMA consulta.
+       * `KEEP (DENSE_RANK FIRST ORDER BY ...)` escolhe a linha da data certa
+       * sem subconsulta por loja.
+       */
+      const rQ = rodar(
+        'SELECT CODEMP, ' +
+          '       ROUND(SUM(CASE WHEN RN = 1 THEN QTD * CUSTO ELSE 0 END),2) V, ' +
+          '       MAX(CASE WHEN RN = 1 THEN DT END) DT ' +
+          'FROM ( ' +
+          '  SELECT C.CODEMP, C.DTCONTAGEM DT, C.CODPROD, ' +
+          '         NVL(SUM(C.QTDEST),0) QTD, ' +
+          '         NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0) CUSTO, ' +
+          '         DENSE_RANK() OVER ( ' +
+          '           PARTITION BY C.CODEMP ' +
+          '           ORDER BY CASE WHEN C.SEQUENCIA = ' +
+          seqP +
+          ' THEN 0 ELSE 1 END, C.DTCONTAGEM DESC ' +
+          '         ) RN ' +
+          '  FROM TGFCTE C ' +
+          "  WHERE C.DTCONTAGEM BETWEEN TO_DATE('" +
+          de +
+          "','DD/MM/YYYY') AND TO_DATE('" +
+          ate +
+          "','DD/MM/YYYY') " +
+          '  GROUP BY C.CODEMP, C.DTCONTAGEM, C.CODPROD, C.SEQUENCIA ' +
+          ') WHERE RN = 1 ' +
+          'GROUP BY CODEMP ORDER BY CODEMP',
+      )
+      if (rQ && rQ.erro) {
+        try {
+          console.log('[estoques] valor todas falhou: ' + String(rQ.erro).slice(0, 110))
+        } catch (_) {}
+      }
+      for (const row of (rQ && !rQ.erro && rQ.rows) || []) {
+        const ce = n(row[0])
+        const v = n(row[1])
+        mapa[String(ce)] = v
+        porEmp[String(ce)] = { valor: v, data: row[2] ? isoData(row[2]) : null }
+        total += v
+      }
+      return { mapa: mapa, porEmp: porEmp, total: Math.round(total * 100) / 100 }
+    }
+
+    const vMes = valorTodasLojas(ano, mes, tipoEstoque)
 
     /**
      * M.A E A.A — INDISPONÍVEIS NESTA ROTA (05/12/2026)
