@@ -522,25 +522,51 @@ routerAdd(
           (gid === -1 ? 'codgrupo = null' : 'codgrupo = ' + gid) +
           (/^\d+$/.test(empFiltro) ? ' && codemp = ' + empFiltro : '')
 
-        /* o grupo informado é PAI? então o recorte é por codgrupai */
+        /**
+         * RECORTE POR `codgrupo` OU `codgrupai` — CORRIGIDO 05/12/2026
+         * ==========================================================
+         * O teste que decidia o recorte usava `findRecordsByFilter` com filtro
+         * COMPOSTO — que neste JSVM lança
+         * `GoError: Invalid variable type: must be a pointer`.
+         *
+         * O `catch (_) {}` engolia e o código caía no fallback
+         * `codgrupai = <gid>`. Para SUÍNO (100500) isso é errado: 100500 é
+         * SUBGRUPO, então `codgrupai = 100500` não casa nada.
+         *
+         * MEDIDO no filtro `empresa=7`: 15 produtos, faturamento R$ 0,00,
+         * embora a tabela tenha R$ 65,39 para aquela loja. Era isso que
+         * deixava o nível 3 menor que o nível 2 (R$ 147.955,22 × R$ 148.020,61).
+         *
+         * CORREÇÃO: existe `codgrupo = gid` no período? Se sim, o recorte é
+         * por subgrupo. Senão, por grupo pai. Faço o teste pela API interna,
+         * que responde em milissegundos e não lança.
+         */
         if (gid !== -1) {
+          let ehSubgrupo = true
           try {
-            const testePai = $app.findRecordsByFilter(
-              'casafruti_produto_metricas',
-              filtroLer,
-              '-fat',
-              1,
-              0,
-            )
-            if (!testePai || !testePai.length) {
-              filtroLer =
-                "periodo = '" +
-                periodoLer +
-                "' && codgrupai = " +
-                gid +
-                (/^\d+$/.test(empFiltro) ? ' && codemp = ' + empFiltro : '')
-            }
-          } catch (_) {}
+            const tokT = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+            const urlT = String($secrets.get('PB_INSTANCE_URL') || '')
+            const fT = encodeURIComponent("periodo = '" + periodoLer + "' && codgrupo = " + gid)
+            const rT = $http.send({
+              url:
+                urlT + '/api/collections/casafruti_produto_metricas/records?perPage=1&filter=' + fT,
+              method: 'GET',
+              headers: { Authorization: tokT },
+              timeout: 30,
+            })
+            ehSubgrupo = !!(rT.json && (rT.json.totalItems || 0) > 0)
+          } catch (et) {
+            /* sem resposta confiável: mantém o recorte por subgrupo */
+            ehSubgrupo = true
+          }
+          if (!ehSubgrupo) {
+            filtroLer =
+              "periodo = '" +
+              periodoLer +
+              "' && codgrupai = " +
+              gid +
+              (/^\d+$/.test(empFiltro) ? ' && codemp = ' + empFiltro : '')
+          }
         }
 
         /**
