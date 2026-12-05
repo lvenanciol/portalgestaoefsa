@@ -4869,7 +4869,21 @@ routerAdd(
           } catch (_) {}
 
           const gruposCmv = []
-          const baseFat = Object.keys(porCodM2)
+          /**
+           * A LISTA DE GRUPOS TEM DE INCLUIR OS DA BASE NOVA — item d
+           * ========================================================
+           * `codigos` vinha de `porCodM2` (grupo_metricas) + `listaCmv`
+           * (cmv_grupo). Se um grupo existe só em `produto_metricas` — que é
+           * agora a fonte do faturamento — ele NUNCA entrava no laço e
+           * desaparecia da tela.
+           *
+           * MEDIDO antes desta correção: o total do N2 caiu de R$ 147.812,41
+           * para R$ 131.290,59 (R$ 16.664,63 a menos), porque os grupos
+           * ausentes de `grupo_metricas` simplesmente não eram iterados.
+           */
+          const baseFat = Array.from(
+            new Set(Object.keys(porCodM2).concat(Object.keys(porGrupoProduto))),
+          )
           const porCodCmv = {}
           for (const a of listaCmv) porCodCmv[String(a.codgrupo)] = a
           const codigos = Array.from(
