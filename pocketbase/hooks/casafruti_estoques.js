@@ -536,6 +536,11 @@ routerAdd(
             "','DD/MM/YYYY')"
         }
         const rV = rodar(sqlV)
+        if (rV && rV.erro) {
+          try {
+            console.log('[estoques] valor emp' + ce + ' falhou: ' + String(rV.erro).slice(0, 100))
+          } catch (_) {}
+        }
         const v = rV && !rV.erro && rV.rows && rV.rows.length ? n(rV.rows[0][0]) : 0
         mapa[String(ce)] = v
         porEmp[String(ce)] = { valor: v }
