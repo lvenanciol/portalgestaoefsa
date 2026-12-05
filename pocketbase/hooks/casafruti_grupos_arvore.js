@@ -4810,44 +4810,72 @@ routerAdd(
           const porGrupoProduto = {}
           try {
             const perP = String(ano) + String(mes).padStart(2, '0')
-            let pgP = 0
-            while (pgP < 40) {
-              const loteP = $app.findRecordsByFilter(
-                'casafruti_produto_metricas',
-                "periodo = '" + perP + "'",
-                'codprod',
-                500,
-                pgP * 500,
-              )
-              if (!loteP || !loteP.length) break
-              for (const rp of loteP) {
-                const chave = String(rp.getInt(nivel === 'filho' ? 'codgrupo' : 'codgrupai'))
+            /**
+             * LEITURA PELA API INTERNA — 05/12/2026
+             * ====================================
+             * `findRecordsByFilter` neste JSVM devolve
+             * `GoError: Invalid variable type: must be a pointer` quando o
+             * filtro é composto (ou quando o campo vem nulo). Medido no log:
+             *   [custo] leitura falhou: GoError: Invalid variable type
+             *
+             * O `catch` engolia e `porGrupoProduto` ficava VAZIO — o N2 caía
+             * de volta em `grupo_metricas` e o item (d) nunca fechava.
+             *
+             * A mesma consulta pela API interna responde em milissegundos.
+             */
+            const tokP = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+            const urlP = String($secrets.get('PB_INSTANCE_URL') || '')
+            let pgP = 1
+            while (pgP <= 40) {
+              const filtroP = encodeURIComponent('periodo="' + perP + '"')
+              const rr = $http.send({
+                url:
+                  urlP +
+                  '/api/collections/casafruti_produto_metricas/records?perPage=500&page=' +
+                  pgP +
+                  '&filter=' +
+                  filtroP,
+                method: 'GET',
+                headers: { Authorization: tokP },
+                timeout: 60,
+              })
+              const itensP = (rr.json && rr.json.items) || []
+              if (!itensP.length) break
+              for (const rp of itensP) {
+                /* aqui `rp` é OBJETO JSON da API, não Record do JSVM */
+                const chave = String(rp[nivel === 'filho' ? 'codgrupo' : 'codgrupai'] || '')
                 if (!porGrupoProduto[chave]) {
                   porGrupoProduto[chave] = { f: [0, 0, 0], cu: [0, 0, 0], qd: [0, 0, 0] }
                 }
-                /**
-                 * NOMES REAIS DOS CAMPOS — 05/12/2026
-                 * `casafruti_produto_metricas` usa `cup`, `qtd`, `custo`
-                 * (não `cupons`/`qtd_cupons`). `getFloat` de campo
-                 * inexistente LANÇA no JSVM e o `catch` engolia o laço — o
-                 * mapa saía pela metade e o total ficava menor (R$ 131 mil
-                 * em vez de R$ 147 mil).
-                 */
                 const g2 = porGrupoProduto[chave]
-                g2.f[0] += Number(rp.getFloat('fat')) || 0
-                g2.f[1] += Number(rp.getFloat('fat_aa')) || 0
-                g2.f[2] += Number(rp.getFloat('fat_ma')) || 0
-                g2.qd[0] += Number(rp.getFloat('qtd')) || 0
-                g2.qd[1] += Number(rp.getFloat('qtd_aa')) || 0
-                g2.qd[2] += Number(rp.getFloat('qtd_ma')) || 0
-                g2.cu[0] += Number(rp.getInt('cup')) || 0
-                g2.cu[1] += Number(rp.getInt('cup_aa')) || 0
-                g2.cu[2] += Number(rp.getInt('cup_ma')) || 0
+                g2.f[0] += Number(rp.fat) || 0
+                g2.f[1] += Number(rp.fat_aa) || 0
+                g2.f[2] += Number(rp.fat_ma) || 0
+                g2.qd[0] += Number(rp.qtd) || 0
+                g2.qd[1] += Number(rp.qtd_aa) || 0
+                g2.qd[2] += Number(rp.qtd_ma) || 0
+                g2.cu[0] += Number(rp.cup) || 0
+                g2.cu[1] += Number(rp.cup_aa) || 0
+                g2.cu[2] += Number(rp.cup_ma) || 0
               }
-              if (loteP.length < 500) break
+              if (itensP.length < 500) break
               pgP++
             }
-          } catch (_) {}
+            try {
+              console.log(
+                '[arv] produto_metricas grupos=' +
+                  Object.keys(porGrupoProduto).length +
+                  ' fat=' +
+                  Object.keys(porGrupoProduto)
+                    .reduce((s, k) => s + porGrupoProduto[k].f[0], 0)
+                    .toFixed(2),
+              )
+            } catch (_) {}
+          } catch (ep) {
+            try {
+              console.log('[arv] produto_metricas falhou: ' + String(ep).slice(0, 110))
+            } catch (_) {}
+          }
 
           const nivelRecorte = nivel === 'filho' ? 'filho' : 'pai'
           const custoAAper = somarCustoPeriodo(perAA, empAtiva, nivelRecorte)
