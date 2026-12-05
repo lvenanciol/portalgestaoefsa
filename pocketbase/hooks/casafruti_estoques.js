@@ -708,21 +708,41 @@ routerAdd(
            * Agora cada período consulta o SEU último inventário, dentro da
            * própria janela e com a sequência daquele período.
            */
-          const rU = rodar(
-            'SELECT MAX(DTCONTAGEM) FROM TGFCTE WHERE CODEMP = ' +
-              ce +
-              ' AND SEQUENCIA = ' +
-              seqPer +
-              " AND DTCONTAGEM BETWEEN TO_DATE('" +
-              de +
-              "','DD/MM/YYYY') AND TO_DATE('" +
-              ate +
-              "','DD/MM/YYYY')",
-          )
-          const dIsoPer =
-            rU && !rU.erro && rU.rows && rU.rows.length ? isoData(rU.rows[0][0]) : null
+          /**
+           * BUSCA NA JANELA; SE A SEQUÊNCIA DO PERÍODO NÃO TIVER CONTAGEM,
+           * CAI PARA A OUTRA — item i1 (05/12/2026)
+           * ============================================================
+           * MEDIDO: dez/26 está ABERTO (regra → sequência 2 = contagem), mas a
+           * emp1 só tem a CÓPIA de 03/12 (sequência 1). Sem fallback a loja
+           * voltava `null` e a linha do mês vinha vazia.
+           *
+           * A regra do dono (fechado → 1, aberto → 2) continua sendo a
+           * PRIMEIRA escolha; a outra só entra quando não há nada na janela.
+           * É melhor mostrar a cópia existente do que "—".
+           */
+          const buscarData = function (seq) {
+            const r = rodar(
+              'SELECT MAX(DTCONTAGEM) FROM TGFCTE WHERE CODEMP = ' +
+                ce +
+                ' AND SEQUENCIA = ' +
+                seq +
+                " AND DTCONTAGEM BETWEEN TO_DATE('" +
+                de +
+                "','DD/MM/YYYY') AND TO_DATE('" +
+                ate +
+                "','DD/MM/YYYY')",
+            )
+            return r && !r.erro && r.rows && r.rows.length ? isoData(r.rows[0][0]) : null
+          }
+          let seqUsada = seqPer
+          let dIsoPer = buscarData(seqPer)
           if (!dIsoPer) {
-            /* loja sem inventário na janela: "—", nunca zero */
+            const outra = seqPer === 1 ? 2 : 1
+            dIsoPer = buscarData(outra)
+            if (dIsoPer) seqUsada = outra
+          }
+          if (!dIsoPer) {
+            /* loja sem inventário nenhum na janela: "—", nunca zero */
             mapa[String(ce)] = null
             porEmp[String(ce)] = { valor: null }
             continue
@@ -733,7 +753,7 @@ routerAdd(
             'FROM TGFCTE C WHERE C.CODEMP = ' +
             ce +
             ' AND C.SEQUENCIA = ' +
-            seqPer +
+            seqUsada +
             " AND C.DTCONTAGEM = TO_DATE('" +
             ult +
             "','DD/MM/YYYY')"
