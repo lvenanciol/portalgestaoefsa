@@ -904,18 +904,15 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
                       <tr>
                         <td className="px-2 py-1.5 font-bold text-gray-700">TOTAL</td>
                         <td className="px-2 py-1.5 font-bold text-gray-700">
+                          {/* esta tabela só existe nos níveis 2 e 3 */}
                           {totaisNivel.qtde}{' '}
-                          {nivelInterno === 4
+                          {nivelInterno === 3
                             ? totaisNivel.qtde === 1
-                              ? 'produto'
-                              : 'produtos'
-                            : nivelInterno === 3
-                              ? totaisNivel.qtde === 1
-                                ? 'subgrupo'
-                                : 'subgrupos'
-                              : totaisNivel.qtde === 1
-                                ? 'grupo'
-                                : 'grupos'}
+                              ? 'subgrupo'
+                              : 'subgrupos'
+                            : totaisNivel.qtde === 1
+                              ? 'grupo'
+                              : 'grupos'}
                         </td>
                         <td className="px-1 py-1.5 text-right tabular-nums font-bold text-gray-900">
                           {num(totaisNivel.saldo, 2)}
