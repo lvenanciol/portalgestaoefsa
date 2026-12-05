@@ -4266,6 +4266,11 @@ routerAdd(
      */
     let porDetalheProduto = {}
     let mapaCustoMes = {}
+    /**
+     * CUSTO POR GRUPO VINDO DO ORACLE — uma consulta por requisição.
+     * Preenchido antes do laço de grupos e reaproveitado em cada linha.
+     */
+    let mapaCustoOracle = null
     /** arredonda percentual de CMV em 2 casas; null quando não há base */
     const cmvPct2 = function (v) {
       return v === null || v === undefined || isNaN(v) ? null : Math.round(v * 100) / 100
@@ -5172,6 +5177,69 @@ routerAdd(
           const codigos = Array.from(
             new Set(baseFat.concat(listaCmv.map((a) => String(a.codgrupo)))),
           )
+          /**
+           * CUSTO POR GRUPO — UMA CONSULTA AO ORACLE, ANTES DO LAÇO
+           * =====================================================
+           * Tentei pela tabela local `casafruti_custo` duas vezes e as duas
+           * terminaram em HTTP 504: ela tem 1.166.853 linhas até nov/26 —
+           * consultar por bloco de produto dava centenas de idas ao banco, e
+           * varrer tudo são 1.167 páginas.
+           *
+           * O Oracle já tem a função de custo. Uma consulta agregada por grupo
+           * devolve tudo, com a MESMA régua que a tabela local guarda
+           * (`cussemicm`, validado em 180 comparações).
+           *
+           * Roda UMA vez e o resultado serve todas as linhas do nível — rodar
+           * dentro do laço seria uma consulta por grupo.
+           */
+          if (mapaCustoOracle === null) {
+            mapaCustoOracle = {}
+            try {
+              const colG =
+                nivel === 'pai' ? 'NVL(GRUPAI.CODGRUPOPROD,-1)' : 'NVL(GRU.CODGRUPOPROD,-1)'
+              const sqlC =
+                'SELECT ' +
+                colG +
+                ' COD, ' +
+                'ROUND(SUM(ITE.QTDNEG * NVL(CFSA_GET_CUS_MED_SEM_ICMS(ITE.CODPROD, CAB.DTNEG, CAB.CODEMP, NULL),0)),2) CUSTO ' +
+                'FROM TGFCAB CAB ' +
+                'JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+                'JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
+                'JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
+                'JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
+                'WHERE CAB.DTNEG >= ' +
+                ini +
+                ' AND CAB.DTNEG < ' +
+                fim +
+                " AND CAB.TIPMOV = 'V' " +
+                'GROUP BY ' +
+                colG
+              const rO = rodar(sqlC)
+              if (rO && !rO.erro) {
+                for (const row of rO.rows || []) {
+                  mapaCustoOracle[String(n(row[0]))] = n(row[1])
+                }
+                try {
+                  console.log(
+                    '[arv] custo oracle: grupos=' +
+                      Object.keys(mapaCustoOracle).length +
+                      ' total=' +
+                      Object.keys(mapaCustoOracle)
+                        .reduce((s, k) => s + mapaCustoOracle[k], 0)
+                        .toFixed(2),
+                  )
+                } catch (_) {}
+              } else if (rO && rO.erro) {
+                try {
+                  console.log('[arv] custo oracle falhou: ' + String(rO.erro).slice(0, 110))
+                } catch (_) {}
+              }
+            } catch (eO) {
+              try {
+                console.log('[arv] custo oracle erro: ' + String(eO).slice(0, 110))
+              } catch (_) {}
+            }
+          }
           for (const codStr of codigos) {
             const a = porCodCmv[codStr] || {
               codgrupo: Number(codStr),
@@ -5233,37 +5301,10 @@ routerAdd(
              * produtos vêm de `porDetalheProduto`, montado junto com a fonte
              * única do faturamento.
              */
+            /* custo do grupo: vem do Oracle (uma consulta feita antes do laço) */
             let custoDoGrupo = a.c1
-            const det = porDetalheProduto[String(codStr)]
-            if (det && det.length) {
-              let soma = 0
-              let comCusto = 0
-              for (const dp of det) {
-                const cu = mapaCustoMes[String(dp.codprod)]
-                if (cu === undefined) {
-                  /* sem custo na tabela local: usa o gravado, se houver */
-                  soma += Number(dp.custo) || 0
-                } else {
-                  soma += cu * (Number(dp.qtd) || 0)
-                  comCusto++
-                }
-              }
-              custoDoGrupo = Math.round(soma * 100) / 100
-              try {
-                console.log(
-                  '[arv] custo grupo ' +
-                    codStr +
-                    ': itens=' +
-                    det.length +
-                    ' comCusto=' +
-                    comCusto +
-                    ' custo=' +
-                    custoDoGrupo.toFixed(2) +
-                    ' (gravado=' +
-                    round2(a.c1).toFixed(2) +
-                    ')',
-                )
-              } catch (_) {}
+            if (mapaCustoOracle && mapaCustoOracle[String(codStr)] !== undefined) {
+              custoDoGrupo = mapaCustoOracle[String(codStr)]
             }
             const cmvMes = a.q1 ? a.c1 / a.q1 : null // custo unitário médio
             /**
