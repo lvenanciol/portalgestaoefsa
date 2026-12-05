@@ -466,28 +466,59 @@ routerAdd(
      * Correção: o N3 lê a mesma lista de lojas ativas e descarta o resto.
      * Assim os dois níveis contam a MESMA base e o valor fecha.
      */
+    /**
+     * LOJAS ATIVAS — DA MESMA FONTE DO NÍVEL 2 (05/12/2026)
+     * ====================================================
+     * DEFEITO MEDIDO: SUÍNO fechava em R$ 147.955,22 no nível 3 contra
+     * R$ 148.020,61 no nível 2 — R$ 65,39 a menos, exatamente a EMPRESA 7.
+     *
+     * CAUSA: esta lista vinha de `casafruti_grupo_metricas`, onde a emp7
+     * aparece com `fat_mes = 0` (para o grupo). Mas ela VENDEU R$ 10.570,04
+     * no mês, espalhados em produtos — e é essa a base que o nível 2 (e o
+     * card) usam desde que a fonte única passou a ser `produto_metricas`.
+     *
+     * Resultado: o nível 3 descartava as linhas da emp7 (`continue`) e o
+     * total ficava menor que o do nível 2.
+     *
+     * CORREÇÃO: a lista de lojas ativas sai de `produto_metricas`, somando o
+     * faturamento por empresa. É a MESMA régua do nível 2.
+     */
     const empAtivas = (function () {
       const set = {}
       try {
         const perE = String(ano) + String(mes).padStart(2, '0')
-        let pgE = 0
-        while (pgE < 10) {
-          const loteE = $app.findRecordsByFilter(
-            'casafruti_grupo_metricas',
-            "periodo = '" + perE + "' && nivel = 'pai'",
-            'codgrupo',
-            500,
-            pgE * 500,
-          )
-          if (!loteE || !loteE.length) break
-          for (const rE of loteE) {
-            if ((Number(rE.getFloat('fat_mes')) || 0) > 0) {
-              set[String(rE.getInt('codemp'))] = true
-            }
+        const tokE = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+        const urlE = String($secrets.get('PB_INSTANCE_URL') || '')
+        const fE = encodeURIComponent('periodo="' + perE + '"')
+        const porEmpE = {}
+        let pgE = 1
+        while (pgE <= 70) {
+          const rE2 = $http.send({
+            url:
+              urlE +
+              '/api/collections/casafruti_produto_metricas/records?perPage=1000&page=' +
+              pgE +
+              '&filter=' +
+              fE,
+            method: 'GET',
+            headers: { Authorization: tokE },
+            timeout: 60,
+          })
+          const itensE = (rE2.json && rE2.json.items) || []
+          if (!itensE.length) break
+          for (const rE of itensE) {
+            const ce = String(rE.codemp || '')
+            porEmpE[ce] = (porEmpE[ce] || 0) + (Number(rE.fat) || 0)
           }
-          if (loteE.length < 500) break
+          if (itensE.length < 1000) break
           pgE++
         }
+        for (const ce of Object.keys(porEmpE)) {
+          if (porEmpE[ce] > 0) set[ce] = true
+        }
+        try {
+          console.log('[grupo-produtos] lojas ativas=' + Object.keys(set).length)
+        } catch (_) {}
       } catch (_) {}
       return set
     })()
@@ -588,29 +619,78 @@ routerAdd(
          * (produto mais relevante primeiro), e o acumulador `porProd` soma
          * todas as empresas do mesmo CODPROD.
          */
+        /**
+         * LEITURA PELA API INTERNA — 05/12/2026
+         * ====================================
+         * `$app.findRecordsByFilter` com filtro COMPOSTO lança neste JSVM
+         * (`GoError: Invalid variable type: must be a pointer`) e o `catch`
+         * engolia: `lidos` saía VAZIO e o nível 3 devolvia 15 produtos com
+         * faturamento R$ 0,00, quando a tabela tem R$ 65,39 naquela loja.
+         *
+         * A MESMA consulta pela API interna devolve 23 registros.
+         */
+        /**
+         * ADAPTADOR DE LEITURA — 05/12/2026
+         * =================================
+         * A leitura passou a vir da API interna (objeto JSON), mas o resto do
+         * bloco usa a interface de Record (`getInt`/`getFloat`/`getString`).
+         * Em vez de reescrever dezenas de linhas — e arriscar deixar uma sem
+         * trocar — embrulho cada item num objeto com os dois acessos.
+         */
+        const adaptar = function (obj) {
+          return {
+            getInt: function (k) {
+              return Number(obj[k]) || 0
+            },
+            getFloat: function (k) {
+              return Number(obj[k]) || 0
+            },
+            getString: function (k) {
+              return obj[k] === undefined || obj[k] === null ? '' : String(obj[k])
+            },
+            codemp: obj.codemp,
+            codprod: obj.codprod,
+          }
+        }
         const lidos = []
         try {
-          /* mesmo limite de 1000 por página (ver comentário no custo) */
-          const TAM_P = 1000
-          let pgP = 0
-          while (pgP < 60) {
-            const loteP = $app.findRecordsByFilter(
-              'casafruti_produto_metricas',
-              filtroLer,
-              '-fat',
-              TAM_P,
-              pgP * TAM_P,
-            )
-            if (!loteP || !loteP.length) break
-            for (const rp of loteP) {
+          const tokL = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+          const urlL = String($secrets.get('PB_INSTANCE_URL') || '')
+          const fL = encodeURIComponent(String(filtroLer).replace(/\s+/g, ' ').trim())
+          const TAM_P = 500
+          let pgP = 1
+          while (pgP <= 60) {
+            const rL = $http.send({
+              url:
+                urlL +
+                '/api/collections/casafruti_produto_metricas/records?perPage=' +
+                TAM_P +
+                '&page=' +
+                pgP +
+                '&sort=-fat&filter=' +
+                fL,
+              method: 'GET',
+              headers: { Authorization: tokL },
+              timeout: 60,
+            })
+            const itensL = (rL.json && rL.json.items) || []
+            if (!itensL.length) break
+            for (const rp of itensL) {
               /* mesma base de lojas do nível 2 — item d (05/12/2026) */
-              if (temEmpAtiva && !empAtivas[String(rp.getInt('codemp'))]) continue
-              lidos.push(rp)
+              if (temEmpAtiva && !empAtivas[String(rp.codemp)]) continue
+              lidos.push(adaptar(rp))
             }
-            if (loteP.length < TAM_P) break
+            if (itensL.length < TAM_P) break
             pgP++
           }
-        } catch (_) {}
+          try {
+            console.log('[grupo-produtos] lidos=' + lidos.length)
+          } catch (_) {}
+        } catch (el) {
+          try {
+            console.log('[grupo-produtos] leitura falhou: ' + String(el).slice(0, 110))
+          } catch (_) {}
+        }
 
         if (lidos && lidos.length) {
           /**
@@ -694,7 +774,7 @@ routerAdd(
 
           const porProd = {}
           for (const r of lidos) {
-            const cp = String(r.getInt('codprod'))
+            const cp = String(r.codprod || '')
             if (!porProd[cp]) {
               /**
                * GRUPO E SUBGRUPO DO PRODUTO — CORRIGIDO 03/12/2026
@@ -716,10 +796,10 @@ routerAdd(
                * nunca uma por produto.
                */
               porProd[cp] = {
-                codprod: r.getInt('codprod'),
-                produto: r.getString('produto') || '(sem descricao)',
-                codgrupai: r.getInt('codgrupai'),
-                codgrupo: r.getInt('codgrupo'),
+                codprod: Number(r.codprod) || 0,
+                produto: String(r.produto || '') || '(sem descricao)',
+                codgrupai: Number(r.codgrupai) || 0,
+                codgrupo: Number(r.codgrupo) || 0,
                 fat: 0,
                 custo: 0,
                 qtd: 0,
