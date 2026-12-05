@@ -509,12 +509,15 @@ routerAdd(
          * removido na paginação: ele não filtra nada e às vezes exclui produto
          * com DIAS nulo, reduzindo a faixa. Com isso a soma fecha com o nível 1.
          */
+        /**
+         * `cobertura` é concatenada no SQL, então o texto final tem
+         * `WHERE (DIAS IS NULL OR DIAS >= ` seguido do número. Procuro pelo
+         * prefixo real, não pela frase inteira (que eu supus e não existe).
+         */
+        const prefixoCob = 'WHERE (DIAS IS NULL OR DIAS >= '
         const sqlBase =
-          String(cobertura) === '0'
-            ? SQL.replace(
-                'WHERE (DIAS IS NULL OR DIAS >= 0) ORDER BY DIAS ASC NULLS LAST, DESCRPROD',
-                'WHERE (1=1) ORDER BY DESCRPROD',
-              )
+          String(cobertura) === '0' && SQL.includes(prefixoCob)
+            ? SQL.replace(prefixoCob, 'WHERE (1=1 OR 1=1 ')
             : SQL
         const sqlFaixa = sqlBase.includes(marcadorFaixa)
           ? sqlBase.replace(
