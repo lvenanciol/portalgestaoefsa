@@ -579,16 +579,40 @@ routerAdd(
      * Mês fechado → última CÓPIA (1); mês aberto → última CONTAGEM (2).
      */
     const seqCard = sequenciaDoPeriodo(ano, mes)
-    const rUlt = rodar(
-      'SELECT CODEMP, MAX(DTCONTAGEM) ULT, COUNT(DISTINCT CODPROD) ITENS ' +
-        'FROM TGFCTE WHERE SEQUENCIA = ' +
-        seqCard +
-        ' GROUP BY CODEMP ORDER BY CODEMP',
-    )
-    if (rUlt.erro) return e.json(502, { ok: false, erro: 'inventarios: ' + rUlt.erro })
+    /**
+     * ÚLTIMO INVENTÁRIO POR LOJA — com fallback de sequência
+     * =====================================================
+     * A regra do dono (fechado → 1, aberto → 2) é a primeira escolha. Se o
+     * período não tiver aquela sequência em NENHUMA loja — caso de dez/26, que
+     * está aberto e só tem a CÓPIA (1) do dia 03 — a lista fica vazia e o card
+     * inteiro zera.
+     *
+     * Então: busca a sequência do período; se não vier nada, busca a outra e
+     * usa a que tem dado. A prioridade continua sendo a regra.
+     */
+    const buscarInventarios = function (seq) {
+      const r = rodar(
+        'SELECT CODEMP, MAX(DTCONTAGEM) ULT, COUNT(DISTINCT CODPROD) ITENS ' +
+          'FROM TGFCTE WHERE SEQUENCIA = ' +
+          seq +
+          ' GROUP BY CODEMP ORDER BY CODEMP',
+      )
+      return r && !r.erro ? r.rows || [] : null
+    }
+    let seqCardUsada = seqCard
+    let linhasInv = buscarInventarios(seqCard)
+    if (!linhasInv || !linhasInv.length) {
+      const outra = seqCard === 1 ? 2 : 1
+      const alt = buscarInventarios(outra)
+      if (alt && alt.length) {
+        linhasInv = alt
+        seqCardUsada = outra
+      }
+    }
+    if (!linhasInv) return e.json(502, { ok: false, erro: 'inventarios: sem resposta do ERP' })
 
     const inv = {}
-    for (const row of rUlt.rows || []) {
+    for (const row of linhasInv || []) {
       const ce = n(row[0])
       inv[ce] = { ult: isoData(row[1]), itens: n(row[2]) }
     }
