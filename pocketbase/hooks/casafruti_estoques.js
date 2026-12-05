@@ -689,6 +689,9 @@ routerAdd(
      * contagem 2). Sem inventário na janela, a loja fica `null` e a tela mostra
      * "—" — nunca zero, que fingiria estoque vazio.
      */
+    /** custo por (empresa|data) — carregado do PocketBase e reaproveitado */
+    const cacheCusto = {}
+
     const valorRsPorEmpresa = function (aPer, mPer, modo) {
       const mapa = {}
       const porEmp = {}
@@ -809,55 +812,106 @@ routerAdd(
                 ate +
                 "','DD/MM/YYYY')"
           /**
-           * CUSTO VIGENTE NA DATA, NÃO SÓ O DO DIA — 05/12/2026
-           * ==================================================
-           * `casafruti_custo` guarda uma linha por MUDANÇA de custo, não uma
-           * por dia. Medido na emp1: 10/11/2026 tem só 423 registros, mas o
-           * inventário tem 7.425 produtos — o `JOIN` por igualdade de data
-           * casava 6% dos itens e o total saía R$ 0,00.
+           * DUAS FONTES, UMA POR BANCO — 05/12/2026
+           * ======================================
+           * ERRO QUE ME CUSTOU VÁRIAS RODADAS: `casafruti_custo` está no
+           * PocketBase (Postgres), **não no Oracle**. Eu escrevi um `JOIN`
+           * entre `TGFCTE` (Oracle) e `casafruti_custo` (Postgres) — que nunca
+           * pode funcionar. O total saía R$ 0,00 e a rota demorava 112 s.
            *
-           * O custo válido numa data é o ÚLTIMO `data_ref` ATÉ aquela data
-           * (`MAX(DATA_REF) <= DTCONTAGEM`), que é a mesma regra do dono
-           * ("custo válido na data"). O `KEEP (DENSE_RANK LAST ...)` faz isso
-           * em uma passada, sem subconsulta correlacionada por linha.
+           * AGORA:
+           *   1) Oracle devolve só QUANTIDADE por data (sem a função de custo,
+           *      que custa 24,5 s por loja)
+           *   2) o custo vem do PocketBase (`casafruti_custo`), em memória
+           *   3) multiplica aqui, em JS
+           *
+           * Custo vigente = último `data_ref` ATÉ a data do inventário — a
+           * mesma regra do dono. A tabela guarda mudanças, não dias.
            */
           sqlV =
             'SELECT * FROM ( ' +
-            '  SELECT ROUND(SUM(C.QTDEST * NVL(K.CUSSEMICM,0)),2) V, C.DTCONTAGEM DT ' +
-            '  FROM TGFCTE C ' +
-            '  LEFT JOIN ( ' +
-            '    SELECT codprod, codemp, ' +
-            '           MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY data_ref) CUSSEMICM ' +
-            '    FROM casafruti_custo WHERE codemp = ' +
-            ce +
-            '    GROUP BY codprod, codemp ' +
-            '  ) K ON K.codprod = C.CODPROD ' +
-            '  WHERE C.CODEMP = ' +
+            '  SELECT C.DTCONTAGEM DT, C.SEQUENCIA SEQ, C.CODPROD, NVL(C.QTDEST,0) QTD ' +
+            '  FROM TGFCTE C WHERE C.CODEMP = ' +
             ce +
             janela +
-            '  GROUP BY C.DTCONTAGEM, C.SEQUENCIA ' +
             '  ORDER BY CASE WHEN C.SEQUENCIA = ' +
             seqPer +
             ' THEN 0 ELSE 1 END, C.DTCONTAGEM DESC' +
-            ' ) WHERE ROWNUM = 1'
+            ' ) WHERE ROWNUM <= 20000'
         }
         const rV = rodar(sqlV)
         if (rV && rV.erro) {
           try {
-            console.log('[estoques] valor emp' + ce + ' falhou: ' + String(rV.erro).slice(0, 100))
+            console.log('[estoques] qtd emp' + ce + ' falhou: ' + String(rV.erro).slice(0, 100))
           } catch (_) {}
         }
-        const linha = rV && !rV.erro && rV.rows && rV.rows.length ? rV.rows[0] : null
-        if (!linha) {
-          /* loja sem inventário na janela: "—", nunca zero */
+        if (!rV || rV.erro || !rV.rows || !rV.rows.length) {
           mapa[String(ce)] = null
           porEmp[String(ce)] = { valor: null }
           continue
         }
-        const v = n(linha[0])
-        const dataUsada = linha[1] ? isoData(linha[1]) : null
+
+        /* a 1ª linha é a data escolhida pela ORDER BY */
+        const dataUsada = isoData(rV.rows[0][0])
+        if (!dataUsada) {
+          mapa[String(ce)] = null
+          porEmp[String(ce)] = { valor: null }
+          continue
+        }
+        /* só os itens DAQUELA data e sequência */
+        const seqUsada = n(rV.rows[0][1])
+        const itensDaData = rV.rows.filter(
+          (rr) => isoData(rr[0]) === dataUsada && n(rr[1]) === seqUsada,
+        )
+
+        /**
+         * CUSTO VIGENTE — do PocketBase, não do Oracle.
+         * Carrego uma vez por (empresa, data) e reaproveito dentro do período.
+         */
+        const chaveCusto = ce + '|' + dataUsada
+        if (!cacheCusto[chaveCusto]) {
+          const mapaCusto = {}
+          try {
+            let pg = 0
+            while (pg < 20) {
+              const lote = $app.findRecordsByFilter(
+                'casafruti_custo',
+                'codemp = {:e} && data_ref <= {:d}',
+                '-data_ref',
+                500,
+                pg * 500,
+                { e: ce, d: dataUsada },
+              )
+              if (!lote || !lote.length) break
+              for (const rc of lote) {
+                const cp = String(rc.getInt('codprod'))
+                /* o primeiro que aparece é o mais recente (-data_ref) */
+                if (mapaCusto[cp] === undefined) {
+                  mapaCusto[cp] = rc.getFloat('cussemicm') || 0
+                }
+              }
+              if (lote.length < 500) break
+              pg++
+            }
+          } catch (ec) {
+            try {
+              console.log('[estoques] custo PB falhou: ' + String(ec).slice(0, 90))
+            } catch (_) {}
+          }
+          cacheCusto[chaveCusto] = mapaCusto
+        }
+
+        let soma = 0
+        let semCusto = 0
+        for (const it of itensDaData) {
+          const cp = String(n(it[2]))
+          const cu = cacheCusto[chaveCusto][cp]
+          if (cu === undefined) semCusto++
+          soma += n(it[3]) * (cu || 0)
+        }
+        const v = Math.round(soma * 100) / 100
         mapa[String(ce)] = v
-        porEmp[String(ce)] = { valor: v, data: dataUsada }
+        porEmp[String(ce)] = { valor: v, data: dataUsada, sem_custo: semCusto }
         total += v
       }
       return { mapa: mapa, porEmp: porEmp, total: Math.round(total * 100) / 100, erro: null }
