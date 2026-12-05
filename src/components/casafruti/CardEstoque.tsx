@@ -178,6 +178,8 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
         if (!vivo) return
         setLojas(r?.empresas || [])
         setDetalhePorEmp(r?.valor_estoque_por_empresa_detalhe || {})
+        setValoresMA(r?.valor_estoque_por_empresa_ma || {})
+        setValoresAA(r?.valor_estoque_por_empresa_aa || {})
         setUltima(r?.ultima_data || null)
         setAdm(r?.adm_ignoradas || [])
         /**
@@ -383,6 +385,12 @@ function DetalheEstoque({
   const [filtroSubgrupo, setFiltroSubgrupo] = useState<{ cod: any; nome: string } | null>(null)
   /** filtro para ocultar produtos sem estoque — item i.4a */
   const [ocultarZerados, setOcultarZerados] = useState(false)
+  /**
+   * VALORES M.A E A.A POR LOJA — item i1 (05/12/2026)
+   * Alimentados por `valor_estoque_por_empresa_ma` / `_aa` da rota.
+   */
+  const [valoresMA, setValoresMA] = useState<Record<string, number | null>>({})
+  const [valoresAA, setValoresAA] = useState<Record<string, number | null>>({})
   const [resumo, setResumo] = useState<ResumoEst | null>(null)
   const [itens, setItens] = useState<ItemEst[] | null>(null)
   const [carregando, setCarregando] = useState(false)
@@ -403,6 +411,13 @@ function DetalheEstoque({
         vendas_fim: vFim,
         compras_ini: cIni,
         compras_fim: cFim,
+        /**
+         * TIPO DE ESTOQUE REPASSADO AO DETALHE — item l.a (05/12/2026)
+         * O card mandava `tipo_estoque`, mas esta chamada não repassava: o
+         * detalhe caía sempre no inventário e o total não batia com o card
+         * quando "saldo atual" estava marcado.
+         */
+        tipo_estoque: tipoEstoque,
       })
       const r = (await pb.send(`/backend/v1/casafruti/estoques?${qs.toString()}`, {
         method: 'GET',
@@ -476,11 +491,35 @@ function DetalheEstoque({
 
   const linhasAgrupadas = useMemo(() => {
     if (!sel) return [] as any[]
-    if (nivelInterno === 4) return visiveis
+    /**
+     * NÍVEL 4 — só os produtos do subgrupo aberto (item i.4b/05-12).
+     * Antes devolvia TODOS os itens da loja: o produto exibido vinha de
+     * qualquer subgrupo, não do escolhido.
+     */
+    if (nivelInterno === 4) {
+      return (visiveis as any[]).filter(
+        (it) => !filtroSubgrupo || String(it.codgrupo) === String(filtroSubgrupo.cod),
+      )
+    }
 
     const porGrupai = nivelInterno === 2
     const acc: Record<string, any> = {}
     for (const it of visiveis) {
+      /**
+       * FILTRO PELO GRUPO ESCOLHIDO — item i.4b (05/12/2026)
+       * ===================================================
+       * O DONO: "ao clicar no grupo de produtos está exibindo subgrupos
+       * incorretos".
+       *
+       * CAUSA: `filtroGrupo` era gravado no clique mas NUNCA aplicado. O
+       * nível 3 agregava por `codgrupo` sobre TODOS os itens da loja e
+       * mostrava subgrupos de MERCEARIA, HORTIFRUTI, AÇOUGUE ao mesmo tempo.
+       *
+       * Agora só entram itens cujo `codgrupai` é o grupo aberto.
+       */
+      if (nivelInterno === 3 && filtroGrupo && String(it.codgrupai) !== String(filtroGrupo.cod)) {
+        continue
+      }
       const cod = porGrupai ? it.codgrupai : it.codgrupo
       const nome = porGrupai ? it.descrgrupai : it.descrgrupo
       const k = String(cod ?? 'sem')
@@ -515,7 +554,7 @@ function DetalheEstoque({
     })
     out.sort((x, y) => y.valor_estoque - x.valor_estoque)
     return out
-  }, [sel, visiveis, nivelInterno])
+  }, [sel, visiveis, nivelInterno, filtroGrupo, filtroSubgrupo])
 
   /** totalizador do rodapé fixo — item i.4c */
   const totaisNivel = useMemo(() => {
@@ -732,18 +771,43 @@ function DetalheEstoque({
                    */}
                   <th
                     className="text-right px-3 py-2 font-semibold text-gray-600"
-                    style={{ width: '16%' }}
+                    style={{ width: '12%' }}
                   >
                     R$ Estoque
                     <div className="text-[9px] font-normal text-gray-400 leading-none mt-0.5">
                       {tipoEstoque === 'atual' ? 'saldo atual' : 'últ. inventário'}
                     </div>
                   </th>
+                  {/**
+                   * COLUNAS M.A E A.A — item i1 (05/12/2026)
+                   * O DONO: "incluir à direita de R$ Estoque colunas com os
+                   * valores de R$ Estoque M.A, % Var M.A, R$ Estoque A.A e
+                   * % Var A.A; remover a coluna Ação, pois clicar na linha já
+                   * abre o detalhe".
+                   */}
                   <th
-                    className="text-right px-3 py-2 font-semibold text-gray-600"
-                    style={{ width: '12%' }}
+                    className="text-right px-2 py-2 font-semibold text-gray-600"
+                    style={{ width: '11%' }}
                   >
-                    Ação
+                    R$ Estoque M.A
+                  </th>
+                  <th
+                    className="text-right px-2 py-2 font-semibold text-gray-600"
+                    style={{ width: '9%' }}
+                  >
+                    % Var M.A
+                  </th>
+                  <th
+                    className="text-right px-2 py-2 font-semibold text-gray-600"
+                    style={{ width: '11%' }}
+                  >
+                    R$ Estoque A.A
+                  </th>
+                  <th
+                    className="text-right px-2 py-2 font-semibold text-gray-600"
+                    style={{ width: '9%' }}
+                  >
+                    % Var A.A
                   </th>
                 </tr>
               </thead>
@@ -773,8 +837,49 @@ function DetalheEstoque({
                         return brlMil(d.valor)
                       })()}
                     </td>
-                    <td className="px-3 py-1.5 text-right text-blue-700 font-semibold">
-                      Ver estoque →
+                    {/**
+                     * M.A E A.A POR LOJA — item i1 (05/12/2026)
+                     * Vêm de `valor_estoque_por_empresa_ma/aa`, que a rota
+                     * calcula com o custo na data. "—" quando não houver base
+                     * (loja sem inventário no período comparado), nunca zero.
+                     */}
+                    <td className="px-2 py-1.5 text-right tabular-nums text-gray-700">
+                      {(() => {
+                        const v = (valoresMA[String(l.codemp)] ?? null) as number | null
+                        return v === null ? '—' : brlMil(v)
+                      })()}
+                    </td>
+                    <td className="px-2 py-1.5 text-right tabular-nums">
+                      {(() => {
+                        const v = valoresMA[String(l.codemp)]
+                        const cur = detalhePorEmp[String(l.codemp)]?.valor
+                        if (v === null || v === undefined || !cur || !v) return '—'
+                        const p = ((cur - v) / Math.abs(v)) * 100
+                        return (
+                          <span style={{ color: p >= 0 ? '#047857' : '#b91c1c' }}>
+                            {(p >= 0 ? '+' : '') + p.toFixed(1).replace('.', ',') + '%'}
+                          </span>
+                        )
+                      })()}
+                    </td>
+                    <td className="px-2 py-1.5 text-right tabular-nums text-gray-700">
+                      {(() => {
+                        const v = (valoresAA[String(l.codemp)] ?? null) as number | null
+                        return v === null ? '—' : brlMil(v)
+                      })()}
+                    </td>
+                    <td className="px-2 py-1.5 text-right tabular-nums">
+                      {(() => {
+                        const v = valoresAA[String(l.codemp)]
+                        const cur = detalhePorEmp[String(l.codemp)]?.valor
+                        if (v === null || v === undefined || !cur || !v) return '—'
+                        const p = ((cur - v) / Math.abs(v)) * 100
+                        return (
+                          <span style={{ color: p >= 0 ? '#047857' : '#b91c1c' }}>
+                            {(p >= 0 ? '+' : '') + p.toFixed(1).replace('.', ',') + '%'}
+                          </span>
+                        )
+                      })()}
                     </td>
                   </tr>
                 ))}
@@ -1199,7 +1304,7 @@ function DetalheEstoque({
           style={{ borderColor: '#e5e7eb' }}
         >
           <span>
-            Fonte: Sankhya Casafruti · TGFCTE + TGFCAB/TGFITE · custo CFSA_GET_CUSTO_MEDIO_GER
+            Fonte: Sankhya Casafruti · TGFCTE + TGFCAB/TGFITE · custo CFSA_GET_CUS_MED_SEM_ICMS
           </span>
           <span>Giro: lojas 1154 (cupom) · CD 1150/1557/1109 (transferência e consumo)</span>
         </div>

@@ -305,20 +305,55 @@ routerAdd(
                             : 'NULL'
       const tabNormal = empUnica === 6 ? 3 : 2
 
+      /**
+       * FONTE DO SALDO: TGFCTE OU TGFEST — item l.a (05/12/2026)
+       * ======================================================
+       * O DONO: "somente quando 'saldo atual' está marcado, o Valor do
+       * Estoque no card não bate com o rodapé do nível 1 e o valor por loja
+       * do nível 1 está diferente do totalizador do nível 2. Ex: Rio 2 e
+       * Araruama."
+       *
+       * MEDIDO (emp8, nov/26):
+       *   card (saldo atual, TGFEST) ........ R$ -971.710,22
+       *   nível 1 (TGFEST, mesma fonte) ..... R$ -971.710,22  ✅ batem
+       *   nível 2 (TGFCTE, inventário) ...... R$  834.666,52  ❌ outra fonte
+       *
+       * CAUSA: o detalhe (nível 2) tinha `TGFCTE` FIXO — ignorava o
+       * `tipo_estoque` que o card mandava. Com "saldo atual" marcado, o card
+       * e o nível 1 mostravam TGFEST e o nível 2 mostrava inventário.
+       *
+       * CORREÇÃO: a fonte do saldo passa a seguir o parâmetro. Em `atual`, o
+       * B lê `TGFEST.ESTOQUE` (o saldo de hoje, com negativos como dado real);
+       * em `inventario`, continua `TGFCTE.QTDEST` na data da contagem.
+       *
+       * O custo é o mesmo dos dois lados: `CFSA_GET_CUS_MED_SEM_ICMS`.
+       */
+      const modoAtual = String(q.tipo_estoque || '') === 'atual'
+      const CTE_BASE = modoAtual
+        ? 'WITH B AS ( ' +
+          '  SELECT EST.CODEMP, TRUNC(SYSDATE) DTREF, EST.CODPROD, ' +
+          '         NVL(SUM(EST.ESTOQUE),0) QTDESTSD, NVL(SUM(EST.ESTOQUE),0) QTDINV ' +
+          '  FROM TGFEST EST ' +
+          '  WHERE EST.CODEMP = ' +
+          empUnica +
+          '  GROUP BY EST.CODEMP, EST.CODPROD ' +
+          '), '
+        : 'WITH B AS ( ' +
+          '  SELECT CTE.CODEMP, CTE.DTCONTAGEM DTREF, CTE.CODPROD, ' +
+          '         SUM(CASE WHEN CTE.SEQUENCIA = 1 THEN CTE.QTDEST ELSE 0 END) QTDESTSD, ' +
+          '         SUM(CASE WHEN CTE.SEQUENCIA = 2 THEN CTE.QTDEST ELSE 0 END) QTDINV ' +
+          '  FROM TGFCTE CTE ' +
+          '  WHERE CTE.CODEMP = ' +
+          empUnica +
+          '    AND CTE.SEQUENCIA IN (1,2) ' +
+          "    AND CTE.DTCONTAGEM = TO_DATE('" +
+          dRef +
+          "','DD/MM/YYYY') " +
+          '  GROUP BY CTE.CODEMP, CTE.DTCONTAGEM, CTE.CODPROD ' +
+          '), '
+
       const SQL =
-        'WITH B AS ( ' +
-        '  SELECT CTE.CODEMP, CTE.DTCONTAGEM DTREF, CTE.CODPROD, ' +
-        '         SUM(CASE WHEN CTE.SEQUENCIA = 1 THEN CTE.QTDEST ELSE 0 END) QTDESTSD, ' +
-        '         SUM(CASE WHEN CTE.SEQUENCIA = 2 THEN CTE.QTDEST ELSE 0 END) QTDINV ' +
-        '  FROM TGFCTE CTE ' +
-        '  WHERE CTE.CODEMP = ' +
-        empUnica +
-        '    AND CTE.SEQUENCIA IN (1,2) ' +
-        "    AND CTE.DTCONTAGEM = TO_DATE('" +
-        dRef +
-        "','DD/MM/YYYY') " +
-        '  GROUP BY CTE.CODEMP, CTE.DTCONTAGEM, CTE.CODPROD ' +
-        '), ' +
+        CTE_BASE +
         'AJ AS ( ' +
         '  SELECT ITE.CODPROD, ' +
         "         SUM(CASE CAB.TIPMOV WHEN 'C' THEN ITE.QTDNEG WHEN 'V' THEN ITE.QTDNEG * -1 ELSE 0 END) AJUSTE_QTD " +
@@ -995,6 +1030,12 @@ routerAdd(
       var_estoque_ma: varDe(vMes.total, vMA.total),
       var_estoque_aa: varDe(vMes.total, vAA.total),
       valor_estoque_por_empresa: vMes.mapa,
+      /**
+       * M.A E A.A POR LOJA — item i1 (05/12/2026)
+       * Mesmo recorte por empresa, com o custo da data de cada período.
+       */
+      valor_estoque_por_empresa_ma: vMA.mapa,
+      valor_estoque_por_empresa_aa: vAA.mapa,
       valor_estoque_por_empresa_detalhe: vMes.porEmp || {},
       valor_estoque_erro: vMes.erro,
       // parâmetros padrão: cobertura 0 (não corta nada) e janelas de 30 dias.

@@ -306,6 +306,20 @@ function custoMedioDe(p: any): number | null {
   return vm * (Number(cmv) / 100)
 }
 
+/**
+ * R$ de custo de um período (aa/ma) de uma linha do nível 3.
+ * Usa `custo_aa`/`custo_ma` quando a rota manda; senão reconstrói pelo
+ * percentual do período × faturamento do período. Item h (05/12/2026).
+ */
+function cmvReaisDePeriodo(p: any, per: 'aa' | 'ma'): number | null {
+  const direto = per === 'aa' ? p?.custo_aa : p?.custo_ma
+  if (direto !== undefined && direto !== null) return Number(direto)
+  const pct = per === 'aa' ? p?.cmv_aa : p?.cmv_ma
+  const fat = Number(per === 'aa' ? p?.faturamento_aa : p?.faturamento_ma) || 0
+  if (pct !== undefined && pct !== null && fat) return (Number(pct) / 100) * fat
+  return null
+}
+
 function cmvReaisDe(p: any): number | null {
   if (p.cmv_reais_mes !== undefined && p.cmv_reais_mes !== null) return p.cmv_reais_mes
   const cm = custoMedioDe(p)
@@ -1057,10 +1071,37 @@ export function DetalheGruposNovo({
        * que o nível 3 usa para o ticket do subgrupo.
        */
       const cup = arr.reduce((a, p) => a + (Number(p.cupons_mes) || 0), 0)
+      /**
+       * CMV DE A.A E M.A NO NÍVEL 3 — item h (05/12/2026)
+       * =================================================
+       * O DONO, com print: "no nível 3, % CMV A.A e % CMV M.A estão zerados".
+       *
+       * MEDIDO no print: `% CMV A.A` mostra "—" e abaixo R$ 60.867,55; o M.A
+       * mostra "—" e R$ 75.834,97. Ou seja: o R$ já vinha certo, faltava o
+       * PERCENTUAL.
+       *
+       * CAUSA: este objeto só calculava `cmvPct` (mês). A.A e M.A liam
+       * `totais.cmvAAPct`, que não existia aqui — virava `undefined`.
+       *
+       * Somo o custo de A.A e M.A das linhas (grandeza aditiva) e divido pelo
+       * faturamento do mesmo período — mesma regra do mês, nunca média de %.
+       */
+      const cAA = arr.reduce(
+        (a, p) =>
+          a + (Number(p.custo_aa) || 0 ? Number(p.custo_aa) : cmvReaisDePeriodo(p, 'aa') || 0),
+        0,
+      )
+      const cMA = arr.reduce(
+        (a, p) =>
+          a + (Number(p.custo_ma) || 0 ? Number(p.custo_ma) : cmvReaisDePeriodo(p, 'ma') || 0),
+        0,
+      )
       /* CMV médio = soma(R$ CMV) ÷ soma(R$ Mês) — nunca média dos percentuais */
       return {
         mes: m,
         cmv: c,
+        cmvAA: cAA,
+        cmvMA: cMA,
         qtd: q,
         cupons: cup,
         aa,
@@ -1068,6 +1109,8 @@ export function DetalheGruposNovo({
         varAA: aa ? ((m - aa) / aa) * 100 : null,
         varMA: ma ? ((m - ma) / ma) * 100 : null,
         cmvPct: m ? (c / m) * 100 : null,
+        cmvAAPct: aa ? (cAA / aa) * 100 : null,
+        cmvMAPct: ma ? (cMA / ma) * 100 : null,
       }
     }
     const arr = lista as LinhaGrupo[]
