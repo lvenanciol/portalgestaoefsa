@@ -5332,10 +5332,42 @@ routerAdd(
              * produtos vêm de `porDetalheProduto`, montado junto com a fonte
              * única do faturamento.
              */
-            /* custo do grupo: vem do Oracle (uma consulta feita antes do laço) */
+            /**
+             * CUSTO DO GRUPO — PRODUTO A PRODUTO PELA TABELA LOCAL
+             * ===================================================
+             * O DONO: "somar o custo de produto_metricas em vez de ler o
+             * gravado".
+             *
+             * `custoDoGrupo` nasce com o valor GRAVADO (`a.c1`) e só é
+             * substituído quando há como recalcular. A ordem é:
+             *   1. `mapaCustoOracle` (hoje desativado — a consulta com a
+             *      função de custo por linha devolve edge HTTP 504)
+             *   2. `mapaCustoMes[codprod] × qtd` das linhas do grupo, que é
+             *      exatamente o que o nível 3 faz
+             *   3. o gravado, quando nenhum dos dois cobre o produto
+             */
             let custoDoGrupo = a.c1
+            let itensComCusto = 0
             if (mapaCustoOracle && mapaCustoOracle[String(codStr)] !== undefined) {
               custoDoGrupo = mapaCustoOracle[String(codStr)]
+            } else {
+              const detC = porDetalheProduto[String(codStr)]
+              if (detC && detC.length) {
+                let somaC = 0
+                for (const dp of detC) {
+                  const cu = mapaCustoMes[String(dp.codprod)]
+                  if (cu !== undefined) {
+                    somaC += cu * (Number(dp.qtd) || 0)
+                    itensComCusto++
+                  } else {
+                    /* sem custo na tabela: usa o gravado daquela linha */
+                    somaC += Number(dp.custo) || 0
+                  }
+                }
+                if (itensComCusto > 0) {
+                  custoDoGrupo = Math.round(somaC * 100) / 100
+                }
+              }
             }
             const cmvMes = a.q1 ? a.c1 / a.q1 : null // custo unitário médio
             /**
