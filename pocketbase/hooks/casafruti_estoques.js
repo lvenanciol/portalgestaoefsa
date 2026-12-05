@@ -360,8 +360,12 @@ routerAdd(
           '  GROUP BY CTE.CODEMP, CTE.DTCONTAGEM, CTE.CODPROD ' +
           '), '
 
-      const SQL =
-        CTE_BASE +
+      /**
+       * `AJ` (ajuste de quantidade do dia do inventário) é usado pelo TOTAL
+       * agregado e pela grade. Fica em uma constante para os dois usarem o
+       * MESMO texto — se divergirem, o total deixa de bater com a lista.
+       */
+      const CTE_AJ =
         'AJ AS ( ' +
         '  SELECT ITE.CODPROD, ' +
         "         SUM(CASE CAB.TIPMOV WHEN 'C' THEN ITE.QTDNEG WHEN 'V' THEN ITE.QTDNEG * -1 ELSE 0 END) AJUSTE_QTD " +
@@ -374,7 +378,14 @@ routerAdd(
         '    AND CAB.CODTIPOPER IN (1500,1502) ' +
         "    AND CAB.TIPMOV IN ('C','V') AND ITE.CODPROD NOT IN (2002479) " +
         '  GROUP BY ITE.CODPROD ' +
-        '), ' +
+        '), '
+
+      /** CTE completo: B + AJ (usado pelo total agregado) */
+      const CTE_BASE_SO = CTE_BASE + CTE_AJ
+
+      const SQL =
+        CTE_BASE +
+        CTE_AJ +
         // ------------------------------------------------------------------
         // TOP DE VENDA — CORRIGIDO 27/11/2026
         //
@@ -630,6 +641,37 @@ routerAdd(
         }
       })
 
+      /**
+       * TOTAL REAL PELO ORACLE — item l.a (05/12/2026)
+       * =============================================
+       * O DONO: "o valor por loja no nível 1 está diferente do rodapé do
+       * nível 2 — EX: Rio 2 e Araruama".
+       *
+       * MEDIDO (emp8, saldo atual): card -971.803,21 × detalhe -1.072.746,02.
+       * Sobravam R$ 100.942,81 e 1.008 itens a menos.
+       *
+       * CAUSA: o gateway corta a resposta em 5.000 linhas. A loja tem 8.087
+       * itens; a lista soma só o que chega. Paginar por faixa de produto não
+       * resolveu porque o corte é por requisição, não por faixa.
+       *
+       * CORREÇÃO: o TOTAL não precisa da lista. Peço ao Oracle a soma
+       * agregada (`SUM(SALDO * CUSTO)`), que é uma linha só e nunca é
+       * cortada. A grade continua com a lista (necessária para os níveis 3 e
+       * 4), mas o rodapé e o resumo passam a usar o número do banco.
+       */
+      /* `CTE_BASE` já abre com `WITH` — não repetir o prefixo */
+      const sqlTotal =
+        CTE_BASE_SO +
+        'SELECT ROUND(SUM(X.SALDO * X.CUSTO), 2) VALOR, COUNT(*) QTD ' +
+        'FROM ( SELECT (B.QTDESTSD + NVL(AJ.AJUSTE_QTD,0)) SALDO, ' +
+        '       NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, B.CODEMP, NULL),0) CUSTO ' +
+        '       FROM B LEFT JOIN AJ ON AJ.CODPROD = B.CODPROD ) X'
+      const rTot = rodar(sqlTotal)
+      const totalOracle =
+        rTot && !rTot.erro && rTot.rows && rTot.rows.length
+          ? { valor: n(rTot.rows[0][0]), qtd: n(rTot.rows[0][1]) }
+          : null
+
       // consolidado por status
       let vRuptura = 0
       let vSemGiro = 0
@@ -675,8 +717,15 @@ routerAdd(
           codemp: alvo.codemp,
           empresa: alvo.empresa,
           data: dIso,
-          itens: itens.length,
-          valor_estoque: Math.round(vTotal * 100) / 100,
+          /**
+           * ITENS E VALOR DO ORACLE, NÃO DA LISTA — item l.a (05/12/2026)
+           * A lista vem truncada em 5.000 pelo gateway; somá-la dava menos
+           * que o real. O agregado do banco é uma linha e nunca é cortado.
+           */
+          itens: totalOracle ? totalOracle.qtd : itens.length,
+          valor_estoque: totalOracle
+            ? Math.round(totalOracle.valor * 100) / 100
+            : Math.round(vTotal * 100) / 100,
           ruptura: { itens: nRuptura, valor: Math.round(vRuptura * 100) / 100 },
           sem_giro: { itens: nSemGiro, valor: Math.round(vSemGiro * 100) / 100 },
           excesso: { itens: nExcesso, valor: Math.round(vExcesso * 100) / 100 },
