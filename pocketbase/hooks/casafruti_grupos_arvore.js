@@ -3975,7 +3975,7 @@ routerAdd(
      */
     // ------- cache -------
     const chave =
-      'casafruti_arv_v6_' +
+      'casafruti_arv_v7_' +
       nivel +
       '_' +
       ano +
@@ -4641,41 +4641,57 @@ routerAdd(
              * `-data_ref` garante que o registro mais recente (o do mês) seja
              * o escolhido; o do mês anterior só preenche o que faltou.
              */
-            const mesAnt = mes === 1 ? 12 : mes - 1
-            const anoAnt = mes === 1 ? ano - 1 : ano
-            const fC = encodeURIComponent(
-              "data_ref >= '" +
-                anoAnt +
-                '-' +
-                String(mesAnt).padStart(2, '0') +
-                "-01' && data_ref <= '" +
-                corteC +
-                "'",
-            )
-            let pgC = 1
-            while (pgC <= 400) {
-              const rC2 = $http.send({
-                url:
-                  urlC +
-                  '/api/collections/casafruti_custo/records?perPage=1000&page=' +
-                  pgC +
-                  '&sort=-data_ref&filter=' +
-                  fC,
-                method: 'GET',
-                headers: { Authorization: tokC },
-                timeout: 60,
-              })
-              const itensC = (rC2.json && rC2.json.items) || []
-              if (!itensC.length) break
-              for (const rc of itensC) {
-                const cp = String(rc.codprod)
-                /* o primeiro da ordem -data_ref é o mais recente até o corte */
-                if (mapaCustoMes[cp] === undefined) {
-                  mapaCustoMes[cp] = Number(rc.cussemicm) || 0
+            /**
+             * CONSULTA DIRIGIDA POR PRODUTO — A MESMA RÉGUA DO NÍVEL 3
+             * =======================================================
+             * O nível 3 (`carregarCustoDosProdutos` em `grupo-produtos`) busca
+             * o custo SÓ dos produtos do grupo, com `data_ref <= corte` — ou
+             * seja, aceita o custo de QUALQUER mês anterior, escolhendo o mais
+             * recente. É essa a regra que faz o número dele fechar.
+             *
+             * Eu tentava varrer por DATA (janela do mês, depois + mês
+             * anterior). Media 66% de cobertura e o custo saía diferente do
+             * nível 3 (R$ 74.583,68 × R$ 73.166,53 em SUÍNO).
+             *
+             * AGORA: os mesmos blocos de 40 produtos do nível 3, ordenados por
+             * `-data_ref`, guardando o primeiro registro de cada produto. Com
+             * ~8.900 produtos são ~223 blocos — cada um devolve < 500 linhas
+             * (40 produtos × poucos meses), então 1 página por bloco.
+             */
+            const codsLista = Object.keys(codsC)
+            for (let i2 = 0; i2 < codsLista.length; i2 += 40) {
+              const bloco = codsLista.slice(i2, i2 + 40)
+              const orC = bloco
+                .map(function (c) {
+                  return 'codprod = ' + c
+                })
+                .join(' || ')
+              const fC = encodeURIComponent('(' + orC + ") && data_ref <= '" + corteC + "'")
+              let pgC = 1
+              while (pgC <= 3) {
+                const rC2 = $http.send({
+                  url:
+                    urlC +
+                    '/api/collections/casafruti_custo/records?perPage=500&page=' +
+                    pgC +
+                    '&sort=-data_ref&filter=' +
+                    fC,
+                  method: 'GET',
+                  headers: { Authorization: tokC },
+                  timeout: 60,
+                })
+                const itensC = (rC2.json && rC2.json.items) || []
+                if (!itensC.length) break
+                for (const rc of itensC) {
+                  const cp = String(rc.codprod)
+                  /* o primeiro da ordem -data_ref é o mais recente até o corte */
+                  if (mapaCustoMes[cp] === undefined) {
+                    mapaCustoMes[cp] = Number(rc.cussemicm) || 0
+                  }
                 }
+                if (itensC.length < 500) break
+                pgC++
               }
-              if (itensC.length < 1000) break
-              pgC++
             }
             try {
               console.log(
