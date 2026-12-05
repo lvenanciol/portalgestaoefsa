@@ -287,19 +287,18 @@ routerAdd(
             '  GROUP BY CTE.CODEMP, CTE.DTCONTAGEM, CTE.CODPROD ' +
             '), '
 
+      /**
+       * `AJ` VAZIO — o `QTDEST` da contagem JÁ é o saldo
+       * ===============================================
+       * Mantido como CTE vazio (e não removido) para não mexer no resto do
+       * SQL que o referencia no LEFT JOIN. `AJUSTE_QTD` volta 0 sempre.
+       *
+       * Ver o bloco "SEM AJUSTE DE MOVIMENTO" abaixo para a medição que
+       * mostrou os R$ 733 mil de diferença.
+       */
       const CTE_AJ =
         'AJ AS ( ' +
-        '  SELECT ITE.CODPROD, ' +
-        "         SUM(CASE CAB.TIPMOV WHEN 'C' THEN ITE.QTDNEG WHEN 'V' THEN ITE.QTDNEG * -1 ELSE 0 END) AJUSTE_QTD " +
-        '  FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
-        '  WHERE CAB.CODEMP = ' +
-        empUnica +
-        "    AND CAB.DTNEG = TO_DATE('" +
-        dRef +
-        "','DD/MM/YYYY') " +
-        '    AND CAB.CODTIPOPER IN (1500,1502) ' +
-        "    AND CAB.TIPMOV IN ('C','V') AND ITE.CODPROD NOT IN (2002479) " +
-        '  GROUP BY ITE.CODPROD ' +
+        '  SELECT CAST(NULL AS NUMBER) CODPROD, CAST(0 AS NUMBER) AJUSTE_QTD FROM DUAL WHERE 1=0 ' +
         '), '
 
       /**
@@ -330,17 +329,21 @@ routerAdd(
       const colQtd = tipoEstoque === 'atual' ? 'E.ESTOQUE' : 'E.QTDEST'
       const colData = tipoEstoque === 'atual' ? 'TRUNC(SYSDATE)' : 'E.DTCONTAGEM'
       /**
-       * AJUSTE DO DIA — só na CONTAGEM (seq 2).
-       * A cópia (seq 1) já é o saldo congelado do fechamento: somar ajuste
-       * nela aplicaria o movimento duas vezes.
+       * SEM AJUSTE DE MOVIMENTO — o QTDEST do TGFCTE já é o saldo
+       * ========================================================
+       * MEDIDO (emp8, 13/10/2026, SEQUENCIA 2):
+       *   SUM(QTDEST × custo) .................. R$ 834.665,97  ← correto
+       *   com o ajuste do dia embutido ......... R$ 100.892,79  ← R$ 733 mil a menos
+       *
+       * O ajuste somava as notas de transferência/consumo do PRÓPRIO dia da
+       * contagem. Mas o `QTDEST` da contagem já é a quantidade física apurada
+       * — descontar o movimento do dia conta a mesma saída duas vezes.
+       *
+       * O nível 1 nunca aplicou esse ajuste (usa `valorRsPorEmpresa`, que é
+       * `SUM(QTDEST × custo)` puro). Era essa diferença que fazia N1 ≠ N2.
+       * Agora os dois usam a mesma fórmula.
        */
-      const ajusteInline =
-        tipoEstoque === 'atual' || seqRef === 1
-          ? '0'
-          : "NVL((SELECT SUM(CASE A.TIPMOV WHEN 'C' THEN I.QTDNEG WHEN 'V' THEN I.QTDNEG*-1 ELSE 0 END) " +
-            'FROM TGFCAB A JOIN TGFITE I ON I.NUNOTA=A.NUNOTA ' +
-            'WHERE A.CODEMP=E.CODEMP AND A.DTNEG=E.DTCONTAGEM ' +
-            "AND A.CODTIPOPER IN (1500,1502) AND A.TIPMOV IN ('C','V') AND I.CODPROD=E.CODPROD),0)"
+      const ajusteInline = '0'
       const sqlTotal =
         'SELECT ROUND(SUM(X.SALDO * X.CUSTO), 2) VALOR, COUNT(*) QTD FROM ( ' +
         'SELECT (' +
