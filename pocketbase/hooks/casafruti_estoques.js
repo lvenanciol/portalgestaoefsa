@@ -498,17 +498,27 @@ routerAdd(
          * Antes eu injetei no WHERE do CTE `GRUPO` — ali `PRO` já não está
          * no escopo e a consulta voltou vazia (nível 2 com 0 itens).
          */
+        /**
+         * O SQL termina com `) ORDER BY DIAS...` (o `)` fecha o WHERE de DIAS).
+         * A faixa tem de entrar ANTES desse `)`, e o alias do produto no nível
+         * final é `CODPROD` (já fora do CTE BASE, projetado pelo RES).
+         */
         const marcadorFaixa = ') ORDER BY DIAS ASC NULLS LAST, DESCRPROD'
         const sqlFaixa = SQL.includes(marcadorFaixa)
           ? SQL.replace(
               marcadorFaixa,
-              ' AND B.CODPROD >= ' +
+              ' AND CODPROD >= ' +
                 iniFaixa +
-                ' AND B.CODPROD < ' +
+                ' AND CODPROD < ' +
                 (iniFaixa + 4000) +
                 ') ORDER BY DIAS ASC NULLS LAST, DESCRPROD',
             )
           : SQL
+        if (!SQL.includes(marcadorFaixa)) {
+          try {
+            console.log('[estoques] marcador de faixa NAO encontrado — SQL inteiro')
+          } catch (_) {}
+        }
         const rF = rodar(sqlFaixa)
         if (rF.erro) {
           /* se a faixa falhar, cai no SQL inteiro (comportamento anterior) */
