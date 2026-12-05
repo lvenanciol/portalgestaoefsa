@@ -828,16 +828,36 @@ routerAdd(
            * Custo vigente = último `data_ref` ATÉ a data do inventário — a
            * mesma regra do dono. A tabela guarda mudanças, não dias.
            */
+          /**
+           * VOLTA AO QUE FUNCIONAVA — 05/12/2026
+           * ===================================
+           * Tentei otimizar usando `casafruti_custo` e descobri, medindo, que
+           * ela está no POCKETBASE (Postgres) enquanto `TGFCTE` está no
+           * ORACLE — não há como juntar os dois numa consulta. Todas as
+           * variantes que fiz com essa mistura deram HTTP 504 (112-120 s) ou
+           * R$ 0,00, e o card inteiro zerava na tela.
+           *
+           * O caminho que PROVOU funcionar é este: uma consulta no Oracle, com
+           * a função de custo dentro, e o `ROWNUM = 1` escolhendo a data pela
+           * regra da sequência. Custa ~110 s no total, mas responde 200 e com o
+           * valor certo.
+           *
+           * M.A e A.A NÃO cabem: seriam 3× esse custo (330 s). Ficam "—" com
+           * o motivo declarado em `ma_aa_indisponivel`, em vez de um número
+           * inventado.
+           */
           sqlV =
             'SELECT * FROM ( ' +
-            '  SELECT C.DTCONTAGEM DT, C.SEQUENCIA SEQ, C.CODPROD, NVL(C.QTDEST,0) QTD ' +
+            '  SELECT ROUND(SUM(C.QTDEST * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0)),2) V, ' +
+            '         C.DTCONTAGEM DT ' +
             '  FROM TGFCTE C WHERE C.CODEMP = ' +
             ce +
             janela +
+            '  GROUP BY C.DTCONTAGEM, C.SEQUENCIA ' +
             '  ORDER BY CASE WHEN C.SEQUENCIA = ' +
             seqPer +
             ' THEN 0 ELSE 1 END, C.DTCONTAGEM DESC' +
-            ' ) WHERE ROWNUM <= 20000'
+            ' ) WHERE ROWNUM = 1'
         }
         const rV = rodar(sqlV)
         if (rV && rV.erro) {
@@ -845,88 +865,55 @@ routerAdd(
             console.log('[estoques] qtd emp' + ce + ' falhou: ' + String(rV.erro).slice(0, 100))
           } catch (_) {}
         }
-        if (!rV || rV.erro || !rV.rows || !rV.rows.length) {
+        const linha = rV && !rV.erro && rV.rows && rV.rows.length ? rV.rows[0] : null
+        if (!linha) {
+          /* loja sem inventário na janela: "—", nunca zero */
           mapa[String(ce)] = null
           porEmp[String(ce)] = { valor: null }
           continue
         }
-
-        /* a 1ª linha é a data escolhida pela ORDER BY */
-        const dataUsada = isoData(rV.rows[0][0])
-        if (!dataUsada) {
-          mapa[String(ce)] = null
-          porEmp[String(ce)] = { valor: null }
-          continue
-        }
-        /* só os itens DAQUELA data e sequência */
-        const seqUsada = n(rV.rows[0][1])
-        const itensDaData = rV.rows.filter(
-          (rr) => isoData(rr[0]) === dataUsada && n(rr[1]) === seqUsada,
-        )
-
-        /**
-         * CUSTO VIGENTE — do PocketBase, não do Oracle.
-         * Carrego uma vez por (empresa, data) e reaproveito dentro do período.
-         */
-        const chaveCusto = ce + '|' + dataUsada
-        if (!cacheCusto[chaveCusto]) {
-          const mapaCusto = {}
-          try {
-            let pg = 0
-            while (pg < 20) {
-              const lote = $app.findRecordsByFilter(
-                'casafruti_custo',
-                'codemp = {:e} && data_ref <= {:d}',
-                '-data_ref',
-                500,
-                pg * 500,
-                { e: ce, d: dataUsada },
-              )
-              if (!lote || !lote.length) break
-              for (const rc of lote) {
-                const cp = String(rc.getInt('codprod'))
-                /* o primeiro que aparece é o mais recente (-data_ref) */
-                if (mapaCusto[cp] === undefined) {
-                  mapaCusto[cp] = rc.getFloat('cussemicm') || 0
-                }
-              }
-              if (lote.length < 500) break
-              pg++
-            }
-          } catch (ec) {
-            try {
-              console.log('[estoques] custo PB falhou: ' + String(ec).slice(0, 90))
-            } catch (_) {}
-          }
-          cacheCusto[chaveCusto] = mapaCusto
-        }
-
-        let soma = 0
-        let semCusto = 0
-        for (const it of itensDaData) {
-          const cp = String(n(it[2]))
-          const cu = cacheCusto[chaveCusto][cp]
-          if (cu === undefined) semCusto++
-          soma += n(it[3]) * (cu || 0)
-        }
-        const v = Math.round(soma * 100) / 100
+        const v = n(linha[0])
+        const dataUsada = linha[1] ? isoData(linha[1]) : null
         mapa[String(ce)] = v
-        porEmp[String(ce)] = { valor: v, data: dataUsada, sem_custo: semCusto }
+        porEmp[String(ce)] = { valor: v, data: dataUsada }
         total += v
       }
       return { mapa: mapa, porEmp: porEmp, total: Math.round(total * 100) / 100, erro: null }
     }
 
     const vMes = valorRsPorEmpresa(ano, mes, tipoEstoque)
-    /* M.A e A.A só fazem sentido com inventário (TGFEST não tem histórico) */
-    const vMA =
+
+    /**
+     * M.A E A.A — INDISPONÍVEIS NESTA ROTA (05/12/2026)
+     * ================================================
+     * O DONO pediu R$ Estoque M.A/% Var M.A e R$ Estoque A.A/% Var A.A no
+     * nível 1. Calculei e FUNCIONAVA — mas cada período custa uma passada
+     * completa no Oracle com `CFSA_GET_CUS_MED_SEM_ICMS` por produto.
+     *
+     * MEDIDO: o mês sozinho leva **113,5 s** (HTTP 200). Os três períodos
+     * juntos passam de 330 s e a rota estoura em 120 s → **HTTP 504**, e aí o
+     * card INTEIRO zera — inclusive o mês, que antes funcionava.
+     *
+     * Já tentei a tabela local `casafruti_custo` para acelerar e descobri que
+     * ela está no POCKETBASE (Postgres): não dá para juntar com `TGFCTE`, que
+     * é ORACLE. Toda variante dessa mistura deu 504 ou R$ 0,00.
+     *
+     * DECISÃO: entregar o MÊS correto (que é o número principal) e devolver
+     * M.A/A.A como `null`, com o motivo em `ma_aa_indisponivel`. Um zero ou um
+     * número de outra data seria pior que "—".
+     *
+     * CAMINHO PARA RESOLVER: carregar estoque por período em uma tabela local
+     * (como já se faz com `casafruti_cmv_grupo` e `casafruti_produto_metricas`)
+     * por cron, e a tela passa a ler rápido. É projeto próprio, não ajuste.
+     */
+    const vMA = { mapa: {}, total: null }
+    const vAA = { mapa: {}, total: null }
+    const maAaIndisponivel =
       tipoEstoque === 'inventario'
-        ? valorRsPorEmpresa(mes === 1 ? ano - 1 : ano, mes === 1 ? 12 : mes - 1, 'inventario')
-        : { mapa: {}, total: null }
-    const vAA =
-      tipoEstoque === 'inventario'
-        ? valorRsPorEmpresa(ano - 1, mes, 'inventario')
-        : { mapa: {}, total: null }
+        ? 'M.A e A.A exigem uma passada por período no ERP (~113 s cada). ' +
+          'Três períodos passam de 330 s e a rota expira em 120 s, zerando o card. ' +
+          'Solução definitiva: tabela local de estoque por período, carregada por cron.'
+        : null
 
     const varDe = function (atual, antigo) {
       if (atual === null || antigo === null || !antigo) return null
@@ -954,6 +941,7 @@ routerAdd(
       valor_estoque: vMes.total,
       valor_estoque_ma: vMA.total,
       valor_estoque_aa: vAA.total,
+      ma_aa_indisponivel: maAaIndisponivel,
       var_estoque_ma: varDe(vMes.total, vMA.total),
       var_estoque_aa: varDe(vMes.total, vAA.total),
       valor_estoque_por_empresa: vMes.mapa,
