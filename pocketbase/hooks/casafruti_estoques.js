@@ -770,49 +770,41 @@ routerAdd(
               seqPer +
               ' THEN 0 ELSE 1 END, DTCONTAGEM DESC ) WHERE ROWNUM = 1',
           )
-          let achou = rU && !rU.erro && rU.rows && rU.rows.length ? rU.rows[0] : null
           /**
-           * MÊS CORRENTE CAI PARA O ÚLTIMO INVENTÁRIO EXISTENTE
-           * ==================================================
-           * A janela do mês corrente pode não ter contagem (dez/26, medido:
-           * emp1 sem sequência 2 em dezembro). Devolver "—" esconderia o
-           * estoque real da loja, que o dono já via antes.
+           * UMA CONSULTA SÓ: DATA + VALOR — 05/12/2026
+           * =========================================
+           * Histórico do defeito, para não repetir:
+           *   1ª versão: 1 consulta de data + 1 de valor por loja/período → OK
+           *   2ª versão: fallback com 2 consultas de data → HTTP 504, card zera
            *
-           * Só no período do card (mês filtrado): M.A e A.A continuam "—"
-           * quando não há inventário na janela deles, porque comparar contra
-           * uma data de outro mês distorceria a variação.
+           * Com 17 lojas × 3 períodos, cada consulta extra custa segundos.
+           * Agora a consulta de data devolve TAMBÉM o valor: escolhe a linha
+           * certa na mesma ida ao banco e não há segunda chamada.
+           *
+           * A subquery interna:
+           *   · janela = mês do período (ou tudo, no mês corrente sem contagem)
+           *   · ORDER BY prefere a sequência da regra, depois a data mais nova
            */
-          if (!achou && aPer === ano && mPer === mes) {
-            const rFallback = rodar(
-              'SELECT * FROM ( ' +
-                'SELECT DTCONTAGEM, SEQUENCIA FROM TGFCTE WHERE CODEMP = ' +
-                ce +
-                '  ORDER BY CASE WHEN SEQUENCIA = ' +
-                seqPer +
-                ' THEN 0 ELSE 1 END, DTCONTAGEM DESC ) WHERE ROWNUM = 1',
-            )
-            if (rFallback && !rFallback.erro && rFallback.rows && rFallback.rows.length) {
-              achou = rFallback.rows[0]
-            }
-          }
-          const dIsoPer = achou ? isoData(achou[0]) : null
-          const seqUsada = achou ? n(achou[1]) : seqPer
-          if (!dIsoPer) {
-            /* loja sem inventário nenhum: "—", nunca zero */
-            mapa[String(ce)] = null
-            porEmp[String(ce)] = { valor: null }
-            continue
-          }
-          ult = dBr(dIsoPer)
+          const janela =
+            aPer === ano && mPer === mes
+              ? ''
+              : " AND DTCONTAGEM BETWEEN TO_DATE('" +
+                de +
+                "','DD/MM/YYYY') AND TO_DATE('" +
+                ate +
+                "','DD/MM/YYYY')"
           sqlV =
-            'SELECT ROUND(SUM(C.QTDEST * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0)),2) V ' +
-            'FROM TGFCTE C WHERE C.CODEMP = ' +
+            'SELECT * FROM ( ' +
+            '  SELECT ROUND(SUM(C.QTDEST * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0)),2) V, ' +
+            '         C.DTCONTAGEM DT ' +
+            '  FROM TGFCTE C WHERE C.CODEMP = ' +
             ce +
-            ' AND C.SEQUENCIA = ' +
-            seqUsada +
-            " AND C.DTCONTAGEM = TO_DATE('" +
-            ult +
-            "','DD/MM/YYYY')"
+            janela +
+            '  GROUP BY C.DTCONTAGEM, C.SEQUENCIA ' +
+            '  ORDER BY CASE WHEN C.SEQUENCIA = ' +
+            seqPer +
+            ' THEN 0 ELSE 1 END, C.DTCONTAGEM DESC' +
+            ' ) WHERE ROWNUM = 1'
         }
         const rV = rodar(sqlV)
         if (rV && rV.erro) {
@@ -820,9 +812,17 @@ routerAdd(
             console.log('[estoques] valor emp' + ce + ' falhou: ' + String(rV.erro).slice(0, 100))
           } catch (_) {}
         }
-        const v = rV && !rV.erro && rV.rows && rV.rows.length ? n(rV.rows[0][0]) : 0
+        const linha = rV && !rV.erro && rV.rows && rV.rows.length ? rV.rows[0] : null
+        if (!linha) {
+          /* loja sem inventário na janela: "—", nunca zero */
+          mapa[String(ce)] = null
+          porEmp[String(ce)] = { valor: null }
+          continue
+        }
+        const v = n(linha[0])
+        const dataUsada = linha[1] ? isoData(linha[1]) : null
         mapa[String(ce)] = v
-        porEmp[String(ce)] = { valor: v }
+        porEmp[String(ce)] = { valor: v, data: dataUsada }
         total += v
       }
       return { mapa: mapa, porEmp: porEmp, total: Math.round(total * 100) / 100, erro: null }
