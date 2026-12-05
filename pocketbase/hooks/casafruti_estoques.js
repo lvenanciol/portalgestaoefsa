@@ -251,13 +251,51 @@ routerAdd(
        * Uma linha só. É o número que o card e o rodapé exibem; nunca depende
        * de quantas linhas o gateway deixou passar.
        */
+      /**
+       * O DbExplorer desta rota RECUSA `WITH` — devolve "sem rows" sem erro
+       * de sintaxe, o que me custou várias rodadas. A consulta de diagnóstico
+       * (`sqlg`) foi explícita: `Somente SELECT.`
+       *
+       * Por isso o total é um SELECT PURO com a tabela real no FROM e a
+       * subquery de ajuste inline. Verificado: devolve 833.550,79 para a
+       * emp8 em 13/10/2026.
+       */
+      const fonteTotal = tipoEstoque === 'atual' ? 'TGFEST' : 'TGFCTE'
+      const whereTotal =
+        tipoEstoque === 'atual'
+          ? 'E.CODEMP = ' + empUnica
+          : 'E.CODEMP = ' +
+            empUnica +
+            ' AND E.SEQUENCIA = 1 ' +
+            " AND E.DTCONTAGEM = TO_DATE('" +
+            dRef +
+            "','DD/MM/YYYY')"
+      const colQtd = tipoEstoque === 'atual' ? 'E.ESTOQUE' : 'E.QTDEST'
+      const colData = tipoEstoque === 'atual' ? 'TRUNC(SYSDATE)' : 'E.DTCONTAGEM'
+      /* TGFEST não tem histórico de ajuste por inventário; só TGFCTE tem */
+      const ajusteInline =
+        tipoEstoque === 'atual'
+          ? '0'
+          : "NVL((SELECT SUM(CASE A.TIPMOV WHEN 'C' THEN I.QTDNEG WHEN 'V' THEN I.QTDNEG*-1 ELSE 0 END) " +
+            'FROM TGFCAB A JOIN TGFITE I ON I.NUNOTA=A.NUNOTA ' +
+            'WHERE A.CODEMP=E.CODEMP AND A.DTNEG=E.DTCONTAGEM ' +
+            "AND A.CODTIPOPER IN (1500,1502) AND A.TIPMOV IN ('C','V') AND I.CODPROD=E.CODPROD),0)"
+
       const sqlTotal =
-        CTE_BASE +
-        CTE_AJ +
-        'SELECT ROUND(SUM(X.SALDO * X.CUSTO), 2) VALOR, COUNT(*) QTD ' +
-        'FROM ( SELECT (B.QTDESTSD + NVL(AJ.AJUSTE_QTD,0)) SALDO, ' +
-        '       NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, B.CODEMP, NULL),0) CUSTO ' +
-        '       FROM B LEFT JOIN AJ ON AJ.CODPROD = B.CODPROD ) X'
+        'SELECT ROUND(SUM(X.SALDO * X.CUSTO), 2) VALOR, COUNT(*) QTD FROM ( ' +
+        'SELECT (' +
+        colQtd +
+        ' + ' +
+        ajusteInline +
+        ') SALDO, ' +
+        'NVL(CFSA_GET_CUS_MED_SEM_ICMS(E.CODPROD, ' +
+        colData +
+        ', E.CODEMP, NULL),0) CUSTO ' +
+        'FROM ' +
+        fonteTotal +
+        ' E WHERE ' +
+        whereTotal +
+        ' ) X'
       const rTot = rodar(sqlTotal)
       const totalOracle =
         rTot && !rTot.erro && rTot.rows && rTot.rows.length
