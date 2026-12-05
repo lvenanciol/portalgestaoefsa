@@ -5211,7 +5211,19 @@ routerAdd(
            * Roda UMA vez e o resultado serve todas as linhas do nível — rodar
            * dentro do laço seria uma consulta por grupo.
            */
-          if (mapaCustoOracle === null) {
+          /**
+           * CONSULTA DO ORACLE DESATIVADA — 05/12/2026
+           * =========================================
+           * `SUM(QTDNEG × CFSA_GET_CUS_MED_SEM_ICMS(...))` agrupado por grupo
+           * devolve **edge HTTP 504**: a função de custo por linha estoura o
+           * tempo do proxy mesmo numa consulta só (medido: 504 em todas as
+           * tentativas, sempre essa linha no log).
+           *
+           * O custo vem da tabela local `casafruti_custo` (5.870 dos 8.905
+           * produtos do período resolvidos em ~25 s). A consulta Oracle fica
+           * registrada aqui como tentativa e é pulada.
+           */
+          if (false) {
             mapaCustoOracle = {}
             try {
               const colG =
