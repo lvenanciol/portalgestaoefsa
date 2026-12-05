@@ -239,10 +239,18 @@ routerAdd(
 
       const dIso = alvo.ult_data
       const dRef = dBr(dIso)
+      /**
+       * TIPO DE ESTOQUE NA CHAVE DO CACHE — item l.a (05/12/2026)
+       * =======================================================
+       * A chave não distinguia `inventario` de `atual`. Com "saldo atual"
+       * marcado, o detalhe servia o cache do INVENTÁRIO — daí o valor da
+       * loja no nível 2 não bater com o card.
+       */
       const chaveCache =
         'casafruti_est_' +
         empUnica +
         '_' +
+        (String(q.tipo_estoque || '') === 'atual' ? 'atual_' : 'inv_') +
         dIso.replace(/-/g, '') +
         '_' +
         String(cobertura) +
