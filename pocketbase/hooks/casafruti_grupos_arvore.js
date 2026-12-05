@@ -4619,7 +4619,26 @@ routerAdd(
              * Uma passada cobre todos os grupos de uma vez, então o custo
              * aparece também nas outras linhas do nível 2.
              */
-            const fC = encodeURIComponent("data_ref <= '" + corteC + "'")
+            /**
+             * JANELA DO MÊS, NÃO A TABELA INTEIRA — 05/12/2026
+             * ==============================================
+             * `data_ref <= corte` dava **1.166.853 linhas** (1.167 páginas) e
+             * a rota morria em HTTP 504.
+             *
+             * O custo vigente do mês está no último `data_ref` DENTRO do mês;
+             * para o que não mudou no mês, cai no mês anterior. Por isso leio
+             * primeiro a janela do período (55.951 linhas em nov/26 = 56
+             * páginas × 0,3 s) e só busco os produtos que ficaram sem custo.
+             */
+            const fC = encodeURIComponent(
+              "data_ref >= '" +
+                ano +
+                '-' +
+                String(mes).padStart(2, '0') +
+                "-01' && data_ref <= '" +
+                corteC +
+                "'",
+            )
             let pgC = 1
             while (pgC <= 400) {
               const rC2 = $http.send({
