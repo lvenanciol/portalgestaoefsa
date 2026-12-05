@@ -770,11 +770,35 @@ routerAdd(
               seqPer +
               ' THEN 0 ELSE 1 END, DTCONTAGEM DESC ) WHERE ROWNUM = 1',
           )
-          const achou = rU && !rU.erro && rU.rows && rU.rows.length ? rU.rows[0] : null
+          let achou = rU && !rU.erro && rU.rows && rU.rows.length ? rU.rows[0] : null
+          /**
+           * MÊS CORRENTE CAI PARA O ÚLTIMO INVENTÁRIO EXISTENTE
+           * ==================================================
+           * A janela do mês corrente pode não ter contagem (dez/26, medido:
+           * emp1 sem sequência 2 em dezembro). Devolver "—" esconderia o
+           * estoque real da loja, que o dono já via antes.
+           *
+           * Só no período do card (mês filtrado): M.A e A.A continuam "—"
+           * quando não há inventário na janela deles, porque comparar contra
+           * uma data de outro mês distorceria a variação.
+           */
+          if (!achou && aPer === ano && mPer === mes) {
+            const rFallback = rodar(
+              'SELECT * FROM ( ' +
+                'SELECT DTCONTAGEM, SEQUENCIA FROM TGFCTE WHERE CODEMP = ' +
+                ce +
+                '  ORDER BY CASE WHEN SEQUENCIA = ' +
+                seqPer +
+                ' THEN 0 ELSE 1 END, DTCONTAGEM DESC ) WHERE ROWNUM = 1',
+            )
+            if (rFallback && !rFallback.erro && rFallback.rows && rFallback.rows.length) {
+              achou = rFallback.rows[0]
+            }
+          }
           const dIsoPer = achou ? isoData(achou[0]) : null
           const seqUsada = achou ? n(achou[1]) : seqPer
           if (!dIsoPer) {
-            /* loja sem inventário nenhum na janela: "—", nunca zero */
+            /* loja sem inventário nenhum: "—", nunca zero */
             mapa[String(ce)] = null
             porEmp[String(ce)] = { valor: null }
             continue
