@@ -744,27 +744,35 @@ routerAdd(
            * PRIMEIRA escolha; a outra só entra quando não há nada na janela.
            * É melhor mostrar a cópia existente do que "—".
            */
-          const buscarData = function (seq) {
-            const r = rodar(
-              'SELECT MAX(DTCONTAGEM) FROM TGFCTE WHERE CODEMP = ' +
-                ce +
-                ' AND SEQUENCIA = ' +
-                seq +
-                " AND DTCONTAGEM BETWEEN TO_DATE('" +
-                de +
-                "','DD/MM/YYYY') AND TO_DATE('" +
-                ate +
-                "','DD/MM/YYYY')",
-            )
-            return r && !r.erro && r.rows && r.rows.length ? isoData(r.rows[0][0]) : null
-          }
-          let seqUsada = seqPer
-          let dIsoPer = buscarData(seqPer)
-          if (!dIsoPer) {
-            const outra = seqPer === 1 ? 2 : 1
-            dIsoPer = buscarData(outra)
-            if (dIsoPer) seqUsada = outra
-          }
+          /**
+           * UMA CONSULTA POR LOJA/PERÍODO, NÃO DUAS — 05/12/2026
+           * ===================================================
+           * O fallback que eu acabei de escrever fazia DUAS consultas por
+           * loja (a da sequência do período e, se vazia, a outra). Com 12
+           * lojas × 3 períodos isso passou de 70 chamadas ao ERP e a rota
+           * começou a devolver **HTTP 504** — o card inteiro zerava.
+           *
+           * Agora é UMA consulta que prefere a sequência do período e aceita a
+           * outra como alternativa, na mesma ida ao banco:
+           *   ORDER BY CASE WHEN SEQUENCIA = <preferida> THEN 0 ELSE 1 END,
+           *            DTCONTAGEM DESC
+           */
+          const rU = rodar(
+            'SELECT * FROM ( ' +
+              'SELECT DTCONTAGEM, SEQUENCIA FROM TGFCTE WHERE CODEMP = ' +
+              ce +
+              "  AND DTCONTAGEM BETWEEN TO_DATE('" +
+              de +
+              "','DD/MM/YYYY') AND TO_DATE('" +
+              ate +
+              "','DD/MM/YYYY') " +
+              '  ORDER BY CASE WHEN SEQUENCIA = ' +
+              seqPer +
+              ' THEN 0 ELSE 1 END, DTCONTAGEM DESC ) WHERE ROWNUM = 1',
+          )
+          const achou = rU && !rU.erro && rU.rows && rU.rows.length ? rU.rows[0] : null
+          const dIsoPer = achou ? isoData(achou[0]) : null
+          const seqUsada = achou ? n(achou[1]) : seqPer
           if (!dIsoPer) {
             /* loja sem inventário nenhum na janela: "—", nunca zero */
             mapa[String(ce)] = null
