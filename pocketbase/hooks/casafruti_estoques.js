@@ -650,32 +650,81 @@ routerAdd(
       return { mapa: mapa, total: total, erro: null }
     }
 
-    // versão correta: valor em R$ = Σ(qtd do produto × custo na data)
+    /**
+     * VALOR EM R$ POR LOJA E POR PERÍODO — item i1 (05/12/2026)
+     * ========================================================
+     * O DONO: "incluir R$ Estoque M.A, % Var M.A, R$ Estoque A.A, % Var A.A".
+     *
+     * DEFEITO MEDIDO: M.A e A.A saíam IDÊNTICOS ao mês (+0,0% de variação em
+     * todas as lojas). Eu reaproveitava `x.ult_data` — que é a data do
+     * INVENTÁRIO DO PRÓPRIO MÊS — para todos os períodos. Resultado: os três
+     * liam a mesma contagem, com o mesmo custo.
+     *
+     * CORREÇÃO: cada período procura o SEU último inventário, dentro da janela
+     * dele e com a sequência daquele período (mês fechado → cópia 1; aberto →
+     * contagem 2). Sem inventário na janela, a loja fica `null` e a tela mostra
+     * "—" — nunca zero, que fingiria estoque vazio.
+     */
     const valorRsPorEmpresa = function (aPer, mPer, modo) {
       const mapa = {}
       const porEmp = {}
       let total = 0
+      const seqPer = sequenciaDoPeriodo(aPer, mPer)
+      const de = String(mPer).padStart(2, '0') + '/01/' + aPer
+      const ultDia = new Date(Date.UTC(aPer, mPer, 0)).getUTCDate()
+      const ate = String(mPer).padStart(2, '0') + '/' + ultDia + '/' + aPer
       for (const x of empresas) {
         const ce = x.codemp
+        let ult = null
         let sqlV
         if (modo === 'atual') {
+          /* TGFEST não tem histórico: M.A/A.A ficam sem base */
+          if (aPer !== ano || mPer !== mes) {
+            mapa[String(ce)] = null
+            porEmp[String(ce)] = { valor: null }
+            continue
+          }
           sqlV =
             'SELECT ROUND(SUM(NVL(E.ESTOQUE,0) * ' +
             'NVL(CFSA_GET_CUS_MED_SEM_ICMS(E.CODPROD, TRUNC(SYSDATE), E.CODEMP, NULL),0)),2) V ' +
             'FROM TGFEST E WHERE E.CODEMP = ' +
             ce
         } else {
-          const ult = x.ult_data ? dBr(x.ult_data) : null
-          if (!ult) {
-            mapa[String(ce)] = 0
+          /**
+           * O INVENTÁRIO DO PERÍODO PEDIDO — não o do mês corrente.
+           * Antes eu usava `x.ult_data` (a data do card) para TODOS os
+           * períodos: M.A e A.A liam a mesma contagem do mês e a variação
+           * saía +0,0% em todas as lojas.
+           *
+           * Agora cada período consulta o SEU último inventário, dentro da
+           * própria janela e com a sequência daquele período.
+           */
+          const rU = rodar(
+            'SELECT MAX(DTCONTAGEM) FROM TGFCTE WHERE CODEMP = ' +
+              ce +
+              ' AND SEQUENCIA = ' +
+              seqPer +
+              " AND DTCONTAGEM BETWEEN TO_DATE('" +
+              de +
+              "','DD/MM/YYYY') AND TO_DATE('" +
+              ate +
+              "','DD/MM/YYYY')",
+          )
+          const dIsoPer =
+            rU && !rU.erro && rU.rows && rU.rows.length ? isoData(rU.rows[0][0]) : null
+          if (!dIsoPer) {
+            /* loja sem inventário na janela: "—", nunca zero */
+            mapa[String(ce)] = null
+            porEmp[String(ce)] = { valor: null }
             continue
           }
+          ult = dBr(dIsoPer)
           sqlV =
             'SELECT ROUND(SUM(C.QTDEST * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0)),2) V ' +
             'FROM TGFCTE C WHERE C.CODEMP = ' +
             ce +
             ' AND C.SEQUENCIA = ' +
-            seqCard +
+            seqPer +
             " AND C.DTCONTAGEM = TO_DATE('" +
             ult +
             "','DD/MM/YYYY')"

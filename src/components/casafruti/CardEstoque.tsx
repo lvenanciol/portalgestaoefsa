@@ -33,7 +33,14 @@ import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfi
 interface LojaEst {
   codemp: number
   empresa: string
-  data: string | null
+  /**
+   * A ROTA MANDA `ult_data` — não `data`. O front lia `l.data`, que nunca
+   * existiu, então "Último inventário" saía vazio e o `data_ref` ia em branco
+   * (o detalhe então escolhia a data sozinho e divergia do card).
+   */
+  ult_data?: string | null
+  /** compatibilidade com o nome antigo */
+  data?: string | null
   itens: number
 }
 
@@ -216,7 +223,7 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
         ano: String(ano),
         mes: String(mes),
         tipo_estoque: tipoEstoque,
-        data_ref: String(l.data || ''),
+        data_ref: String(l.ult_data || l.data || ''),
       })
       const r = (await pb.send(`/backend/v1/casafruti/estoques?${qs.toString()}`, {
         method: 'GET',
@@ -609,7 +616,7 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
                     <td className="px-2 py-1.5 text-center text-gray-600 tabular-nums">
                       <span className="inline-flex items-center gap-1">
                         <CalendarDays className="h-3 w-3 text-gray-400" />
-                        {dtBr(l.data)}
+                        {dtBr(l.ult_data ?? l.data)}
                       </span>
                     </td>
                     <td className="px-3 py-1.5 text-right tabular-nums text-gray-700">
