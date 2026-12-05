@@ -97,6 +97,40 @@ routerAdd(
      * Agora os três formatos são reconhecidos, em ordem do mais específico:
      *   `DD/MM/YYYY`, `YYYY-MM-DD`, `DDMMYYYY`.
      */
+    /**
+     * SEQUÊNCIA DO INVENTÁRIO SEGUNDO O FECHAMENTO DO MÊS
+     * ===================================================
+     * REGRA DO DONO (05/12/2026), confirmada no dicionário do Sankhya:
+     *
+     *   SEQUENCIA = 1 → CÓPIA DE ESTOQUE. A rotina de fechamento "congela" o
+     *                   saldo contábil/virtual daquela data. É o número da
+     *                   apuração contábil.
+     *   SEQUENCIA = 2 → CONTAGEM DE ESTOQUE. A quantidade física contada no
+     *                   coletor/importação. É o número do inventário real.
+     *
+     * Portanto:
+     *   · mês FECHADO já teve a cópia → usar SEQUENCIA = 1 (contábil)
+     *   · mês ABERTO ainda não teve cópia, mas pode ter contagem
+     *     → usar SEQUENCIA = 2 (física, a última existente)
+     *
+     * Isso resolve a dupla contagem: somar 1 + 2 dava 12.099 registros para
+     * ~6.050 produtos e inflava o estoque de R$ 8,2 Mi para R$ 23,5 Mi (cada
+     * produto contado duas vezes, antes e depois da contagem).
+     *
+     * Só vale para `tipo_estoque = inventario`; em `atual` a fonte é TGFEST,
+     * que não tem sequência.
+     */
+    const mesFechadoEq = function (a, m) {
+      const ult = new Date(Date.UTC(a, m, 0))
+      const hoje = new Date()
+      const hj = new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth(), hoje.getUTCDate()))
+      return hj > ult
+    }
+    /** 1 quando o mês já fechou; 2 quando ainda está aberto */
+    const sequenciaDoPeriodo = function (a, m) {
+      return mesFechadoEq(a, m) ? 1 : 2
+    }
+
     const isoData = function (dt) {
       if (!dt) return null
       const s = String(dt).trim()
@@ -135,10 +169,21 @@ routerAdd(
       const cIni = String(q.compras_ini || '').trim() || '01/01/2000'
       const cFim = String(q.compras_fim || '').trim() || '31/12/2099'
 
-      // data de referência: último inventário da loja
-      const rUlt = rodar(
-        'SELECT MAX(DTCONTAGEM) FROM TGFCTE WHERE CODEMP = ' + empUnica + ' AND SEQUENCIA IN (1,2)',
-      )
+      /**
+       * DATA DE REFERÊNCIA — USANDO A SEQUÊNCIA DO PERÍODO
+       * Mês fechado busca a última CÓPIA (1); mês aberto, a última CONTAGEM (2).
+       * No modo `atual` a fonte é TGFEST e não há data de contagem.
+       */
+      const seqRef = sequenciaDoPeriodo(ano, mes)
+      const rUlt =
+        tipoEstoque === 'atual'
+          ? { rows: [] }
+          : rodar(
+              'SELECT MAX(DTCONTAGEM) FROM TGFCTE WHERE CODEMP = ' +
+                empUnica +
+                ' AND SEQUENCIA = ' +
+                seqRef,
+            )
       const ultIso = rUlt && rUlt.rows && rUlt.rows.length ? isoData(rUlt.rows[0][0]) : null
       const dRef = ultIso ? dBr(ultIso) : dBr(new Date().toISOString().slice(0, 10))
       const dIso = ultIso || new Date().toISOString().slice(0, 10)
@@ -220,11 +265,11 @@ routerAdd(
             '), '
           : 'WITH B AS ( ' +
             '  SELECT CTE.CODEMP, CTE.DTCONTAGEM DTREF, CTE.CODPROD, ' +
-            '         SUM(CASE WHEN CTE.SEQUENCIA = 1 THEN CTE.QTDEST ELSE 0 END) QTDESTSD, ' +
-            '         SUM(CASE WHEN CTE.SEQUENCIA = 2 THEN CTE.QTDEST ELSE 0 END) QTDINV ' +
+            '         NVL(SUM(CTE.QTDEST),0) QTDESTSD, NVL(SUM(CTE.QTDEST),0) QTDINV ' +
             '  FROM TGFCTE CTE WHERE CTE.CODEMP = ' +
             empUnica +
-            '    AND CTE.SEQUENCIA IN (1,2) ' +
+            '    AND CTE.SEQUENCIA = ' +
+            seqRef +
             "    AND CTE.DTCONTAGEM = TO_DATE('" +
             dRef +
             "','DD/MM/YYYY') " +
@@ -266,21 +311,25 @@ routerAdd(
           ? 'E.CODEMP = ' + empUnica
           : 'E.CODEMP = ' +
             empUnica +
-            ' AND E.SEQUENCIA = 1 ' +
+            ' AND E.SEQUENCIA = ' +
+            seqRef +
             " AND E.DTCONTAGEM = TO_DATE('" +
             dRef +
             "','DD/MM/YYYY')"
       const colQtd = tipoEstoque === 'atual' ? 'E.ESTOQUE' : 'E.QTDEST'
       const colData = tipoEstoque === 'atual' ? 'TRUNC(SYSDATE)' : 'E.DTCONTAGEM'
-      /* TGFEST não tem histórico de ajuste por inventário; só TGFCTE tem */
+      /**
+       * AJUSTE DO DIA — só na CONTAGEM (seq 2).
+       * A cópia (seq 1) já é o saldo congelado do fechamento: somar ajuste
+       * nela aplicaria o movimento duas vezes.
+       */
       const ajusteInline =
-        tipoEstoque === 'atual'
+        tipoEstoque === 'atual' || seqRef === 1
           ? '0'
           : "NVL((SELECT SUM(CASE A.TIPMOV WHEN 'C' THEN I.QTDNEG WHEN 'V' THEN I.QTDNEG*-1 ELSE 0 END) " +
             'FROM TGFCAB A JOIN TGFITE I ON I.NUNOTA=A.NUNOTA ' +
             'WHERE A.CODEMP=E.CODEMP AND A.DTNEG=E.DTCONTAGEM ' +
             "AND A.CODTIPOPER IN (1500,1502) AND A.TIPMOV IN ('C','V') AND I.CODPROD=E.CODPROD),0)"
-
       const sqlTotal =
         'SELECT ROUND(SUM(X.SALDO * X.CUSTO), 2) VALOR, COUNT(*) QTD FROM ( ' +
         'SELECT (' +
@@ -511,9 +560,16 @@ routerAdd(
       rEmp.rows = r2.rows
     }
 
+    /**
+     * ÚLTIMO INVENTÁRIO DE CADA LOJA — pela sequência do período.
+     * Mês fechado → última CÓPIA (1); mês aberto → última CONTAGEM (2).
+     */
+    const seqCard = sequenciaDoPeriodo(ano, mes)
     const rUlt = rodar(
       'SELECT CODEMP, MAX(DTCONTAGEM) ULT, COUNT(DISTINCT CODPROD) ITENS ' +
-        'FROM TGFCTE WHERE SEQUENCIA IN (1,2) GROUP BY CODEMP ORDER BY CODEMP',
+        'FROM TGFCTE WHERE SEQUENCIA = ' +
+        seqCard +
+        ' GROUP BY CODEMP ORDER BY CODEMP',
     )
     if (rUlt.erro) return e.json(502, { ok: false, erro: 'inventarios: ' + rUlt.erro })
 
@@ -604,7 +660,9 @@ routerAdd(
             'SELECT ROUND(SUM(C.QTDEST * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0)),2) V ' +
             'FROM TGFCTE C WHERE C.CODEMP = ' +
             ce +
-            " AND C.SEQUENCIA IN (1,2) AND C.DTCONTAGEM = TO_DATE('" +
+            ' AND C.SEQUENCIA = ' +
+            seqCard +
+            " AND C.DTCONTAGEM = TO_DATE('" +
             ult +
             "','DD/MM/YYYY')"
         }
