@@ -15,6 +15,7 @@ import {
 import pb from '@/lib/pocketbase/client'
 import { cn } from '@/lib/utils'
 import { NuvemCarregando } from '@/components/casafruti/NuvemCarregando'
+import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
 
 /**
  * CARD ESTOQUE — CASAFRUTI
@@ -335,6 +336,165 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
     return { saldo, valor, custoMedio: saldo ? custo / saldo : null, qtde: arr.length }
   }, [linhasAgrupadas, nivelInterno])
 
+  /**
+   * COLUNAS DO NÍVEL 4 — itens i.4e/f (05/12/2026)
+   * =============================================
+   * O DONO: "as colunas devem ser ordenáveis ao clique simples e poderão ser
+   * reorganizadas e redimensionadas por clique e arrasto; todas as
+   * personalizações devem ser persistidas por usuário".
+   *
+   * Uso o `GridConfiguravel`, que JÁ EXISTE no projeto e faz exatamente isso:
+   * ordena por clique, arrasta para reordenar, redimensiona pela borda e
+   * persiste em `localStorage` na chave `grid:<email>@<id>` — por usuário,
+   * como foi exigido. Criar grade nova duplicaria código e perderia essas
+   * garantias.
+   *
+   * O `id` inclui a empresa para a configuração de uma loja não vazar para
+   * outra.
+   */
+  const colunasProduto = useMemo<ColunaGrid<any>[]>(
+    () => [
+      {
+        key: 'codprod',
+        titulo: 'Cód',
+        largura: 78,
+        min: 60,
+        fixa: true,
+        render: (i: any) => (
+          <span className="tabular-nums text-[10.5px] text-gray-600">{i.codprod}</span>
+        ),
+        valorOrdenacao: (i: any) => Number(i.codprod) || 0,
+      },
+      {
+        key: 'descrprod',
+        titulo: 'Produto',
+        largura: 300,
+        min: 140,
+        fixa: true,
+        render: (i: any) => (
+          <span className="text-[10.5px] text-gray-900" title={i.descrprod}>
+            {i.descrprod}
+          </span>
+        ),
+        valorOrdenacao: (i: any) => String(i.descrprod || ''),
+      },
+      {
+        key: 'saldo',
+        titulo: 'Saldo',
+        largura: 96,
+        min: 70,
+        alinhamento: 'right',
+        render: (i: any) => (
+          <span className="tabular-nums text-[10.5px] text-gray-700">{num(i.saldo, 2)}</span>
+        ),
+        valorOrdenacao: (i: any) => Number(i.saldo) || 0,
+      },
+      {
+        key: 'qtd_vendas',
+        titulo: 'Vendido',
+        largura: 92,
+        min: 70,
+        alinhamento: 'right',
+        render: (i: any) => (
+          <span className="tabular-nums text-[10.5px] text-gray-500">{num(i.qtd_vendas, 0)}</span>
+        ),
+        valorOrdenacao: (i: any) => Number(i.qtd_vendas) || 0,
+      },
+      {
+        key: 'custo',
+        titulo: 'Custo',
+        largura: 100,
+        min: 70,
+        alinhamento: 'right',
+        render: (i: any) => <span className="tabular-nums text-[10.5px]">{brl(i.custo)}</span>,
+        valorOrdenacao: (i: any) => Number(i.custo) || 0,
+      },
+      {
+        key: 'preco',
+        titulo: 'Preço',
+        largura: 100,
+        min: 70,
+        alinhamento: 'right',
+        render: (i: any) => <span className="tabular-nums text-[10.5px]">{brl(i.preco)}</span>,
+        valorOrdenacao: (i: any) => Number(i.preco) || 0,
+      },
+      {
+        key: 'perc_cmv',
+        titulo: '% CMV',
+        largura: 84,
+        min: 60,
+        alinhamento: 'right',
+        render: (i: any) => (
+          <span className="tabular-nums text-[10.5px]">
+            {i.perc_cmv === null || i.perc_cmv === undefined ? '—' : pct(i.perc_cmv)}
+          </span>
+        ),
+        valorOrdenacao: (i: any) => Number(i.perc_cmv) || 0,
+      },
+      {
+        key: 'dias',
+        titulo: 'Dias',
+        largura: 74,
+        min: 50,
+        alinhamento: 'right',
+        render: (i: any) => (
+          <span className="tabular-nums text-[10.5px] text-gray-500">{num(i.dias, 0)}</span>
+        ),
+        valorOrdenacao: (i: any) => Number(i.dias) || 0,
+      },
+      {
+        key: 'status',
+        titulo: 'Status',
+        largura: 116,
+        min: 90,
+        render: (i: any) => {
+          const cfg = CORES[i.status] || CORES.NORMAL
+          return (
+            <span
+              className="inline-block px-1.5 py-0.5 rounded text-[9.5px] font-bold"
+              style={{ background: cfg.bg, color: cfg.fg }}
+            >
+              {cfg.label}
+            </span>
+          )
+        },
+        valorOrdenacao: (i: any) => String(i.status || ''),
+      },
+      {
+        key: 'valor_estoque',
+        titulo: 'Valor estoque',
+        largura: 130,
+        min: 90,
+        alinhamento: 'right',
+        render: (i: any) => (
+          <span className="tabular-nums text-[10.5px] font-semibold text-gray-900">
+            {brl(i.valor_estoque)}
+          </span>
+        ),
+        valorOrdenacao: (i: any) => Number(i.valor_estoque) || 0,
+      },
+    ],
+    [],
+  )
+
+  /** rodapé por coluna — sobrevive a ocultar/arrastar (item i.4c) */
+  const rodapeProduto = useMemo(
+    () =>
+      ({
+        codprod: 'TOTAL',
+        descrprod: `${totaisNivel.qtde} produto${totaisNivel.qtde === 1 ? '' : 's'}`,
+        saldo: num(totaisNivel.saldo, 2),
+        qtd_vendas: '',
+        custo: totaisNivel.custoMedio === null ? '—' : brl(totaisNivel.custoMedio),
+        preco: '',
+        perc_cmv: '',
+        dias: '',
+        status: '',
+        valor_estoque: brl(totaisNivel.valor),
+      }) as Record<string, any>,
+    [totaisNivel],
+  )
+
   return (
     <div className="fixed inset-0 z-[70] flex flex-col bg-white" role="dialog" aria-modal="true">
       <div className="w-full h-full flex flex-col bg-white overflow-hidden">
@@ -627,7 +787,8 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
                 </div>
               )}
 
-              {!carregandoItens && itens && (
+              {/* NÍVEIS 2 e 3 — tabela simples (agregação por grupo/subgrupo) */}
+              {!carregandoItens && itens && nivelInterno !== 4 && (
                 <div className="overflow-auto">
                   <table className="w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
                     <thead className="sticky top-0 bg-gray-50 z-10">
@@ -737,49 +898,7 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
                           </tr>
                         ))}
 
-                      {nivelInterno === 4 &&
-                        (linhasAgrupadas as any[]).map((i: any) => {
-                          const cfg = CORES[i.status] || CORES.NORMAL
-                          return (
-                            <tr key={i.codprod} style={{ borderBottom: '1px solid #f9fafb' }}>
-                              <td className="px-2 py-1 text-gray-500 tabular-nums">{i.codprod}</td>
-                              <td className="px-2 py-1 text-gray-900 truncate" title={i.descrprod}>
-                                {i.descrprod}
-                              </td>
-                              <td className="px-1 py-1 text-right tabular-nums text-gray-700">
-                                {num(i.saldo, 2)}
-                              </td>
-                              <td className="px-1 py-1 text-right tabular-nums text-gray-500">
-                                {num(i.qtd_vendas, 0)}
-                              </td>
-                              <td className="px-1 py-1 text-right tabular-nums text-gray-700">
-                                {brl(i.custo)}
-                              </td>
-                              <td className="px-1 py-1 text-right tabular-nums text-gray-700">
-                                {brl(i.preco)}
-                              </td>
-                              <td className="px-1 py-1 text-right tabular-nums text-gray-700">
-                                {i.perc_cmv === null || i.perc_cmv === undefined
-                                  ? '—'
-                                  : pct(i.perc_cmv)}
-                              </td>
-                              <td className="px-1 py-1 text-right tabular-nums text-gray-500">
-                                {num(i.dias, 0)}
-                              </td>
-                              <td className="px-2 py-1">
-                                <span
-                                  className="inline-block px-1.5 py-0.5 rounded text-[9.5px] font-bold"
-                                  style={{ background: cfg.bg, color: cfg.fg }}
-                                >
-                                  {cfg.label}
-                                </span>
-                              </td>
-                              <td className="px-2 py-1 text-right tabular-nums text-gray-800">
-                                {brl(i.valor_estoque)}
-                              </td>
-                            </tr>
-                          )
-                        })}
+                      {/* o nível 4 usa a grade configurável, fora desta tabela */}
                     </tbody>
                     <tfoot className="sticky bottom-0 bg-white shadow-[0_-1px_0_#e5e7eb]">
                       <tr>
@@ -815,6 +934,21 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
                       </tr>
                     </tfoot>
                   </table>
+                </div>
+              )}
+
+              {/* NÍVEL 4 — grade configurável: ordena, arrasta, redimensiona e persiste por usuário */}
+              {!carregandoItens && itens && nivelInterno === 4 && (
+                <div className="flex-1 overflow-hidden">
+                  <GridConfiguravel
+                    id={'casafruti-estoque-prod-' + String(sel?.codemp || 'x')}
+                    colunas={colunasProduto}
+                    linhas={linhasAgrupadas as any[]}
+                    chaveLinha={(i: any) => String(i.codprod)}
+                    rodapePorColuna={rodapeProduto}
+                    generico={null as any}
+                    vazio="Nenhum produto neste subgrupo."
+                  />
                 </div>
               )}
             </>
