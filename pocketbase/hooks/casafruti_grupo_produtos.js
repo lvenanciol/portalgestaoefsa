@@ -59,8 +59,31 @@ routerAdd(
       gid === -1 ? ' AND PRO.CODGRUPOPROD IS NULL ' : ' AND PRO.CODGRUPOPROD = ' + gid + ' '
     const filtroEmp = /^\d+$/.test(empFiltro) ? ' AND CAB.CODEMP = ' + empFiltro + ' ' : ''
 
+    /**
+     * VERSÃO NA CHAVE — 05/12/2026
+     * ===========================
+     * Sem isso, o cache do nível 3 continuava servindo o resultado calculado
+     * ANTES da mudança de fonte. Medi: a rota devolvia `cache.hit = true` com
+     * 5 minutos de idade e faturamento R$ 0,00 para a emp7, enquanto a tabela
+     * tinha R$ 65,39.
+     *
+     * Subir o `v` invalida o cache antigo de uma vez. Regra permanente: mudou
+     * o cálculo, sobe a chave na MESMA entrega.
+     */
+    const VERSAO_GP = 'v2'
     const chaveProd =
-      'casafruti_gp_' + ano + '_' + mes + '_g' + gid + '_' + tipo + '_' + (empFiltro || 'todas')
+      'casafruti_gp_' +
+      VERSAO_GP +
+      '_' +
+      ano +
+      '_' +
+      mes +
+      '_g' +
+      gid +
+      '_' +
+      tipo +
+      '_' +
+      (empFiltro || 'todas')
     const forcarProd = String(q.forcar || '') === '1'
 
     const edgeUrl = $secrets.get('PGE_EDGE_URL') || ''

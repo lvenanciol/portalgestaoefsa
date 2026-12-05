@@ -3963,9 +3963,19 @@ routerAdd(
     const iniMA = "TO_DATE('01/" + mmMA + '/' + anoMA + "','DD/MM/YYYY')"
     const fimMA = "TO_DATE('01/" + proxMAMA + '/' + anoFimMA + "','DD/MM/YYYY')"
 
+    /**
+     * VERSÃO NA CHAVE DO CACHE — 05/12/2026
+     * ====================================
+     * A fonte do faturamento mudou (agora é `produto_metricas`, fonte única).
+     * Sem subir a versão, o cache entregaria o resultado do cálculo ANTIGO —
+     * exatamente o que aconteceu: o log mostrou `[arv] fonte unica ... fat=`
+     * calculado certo, mas a tela continuava com R$ 147.812,41.
+     *
+     * Regra permanente: mudou o cálculo, sobe a chave na MESMA entrega.
+     */
     // ------- cache -------
     const chave =
-      'casafruti_arv_' +
+      'casafruti_arv_v2_' +
       nivel +
       '_' +
       ano +
