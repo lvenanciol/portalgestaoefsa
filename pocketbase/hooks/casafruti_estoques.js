@@ -265,7 +265,17 @@ routerAdd(
           : null
       if (rTot && rTot.erro) {
         try {
-          console.log('[estoques] total agregado falhou: ' + String(rTot.erro).slice(0, 90))
+          /**
+           * O `sqlg` de diagnóstico recusa `WITH` ("Somente SELECT"), mas o
+           * `rodar` desta rota usa o DbExplorer direto e aceita. Se voltar
+           * erro aqui, registra o SQL encurtado para localizar o ponto.
+           */
+          console.log(
+            '[estoques] total agregado falhou: ' +
+              String(rTot.erro).slice(0, 120) +
+              ' | sql=' +
+              String(sqlTotal).slice(0, 220),
+          )
         } catch (_) {}
       }
 
