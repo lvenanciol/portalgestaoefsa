@@ -746,6 +746,22 @@ routerAdd(
               preco_ma: round2(prMA),
               preco_var_aa: varPct(prM, prA),
               preco_var_ma: varPct(prM, prMA),
+              /**
+               * R$ DE CUSTO — item d (04/12/2026)
+               * ================================
+               * O DONO: "SUÍNO 50,98% no nível 2 e 51,22% no rodapé do nível
+               * 3 — como o N2 é o N3 agrupado, o valor correto é do N3?"
+               *
+               * A rota mandava só o PERCENTUAL. O rodapé do N3 reconstruía o
+               * R$ com `% (2 casas) × faturamento`, e esse arredondamento,
+               * somado em 63 produtos, deslocava o total para 51,22%.
+               *
+               * Agora o valor em R$ vai junto — `custo` é o custo total do
+               * produto no mês (já calculado acima), então o rodapé só SOMA.
+               */
+              custo_mes: round2(p.custo),
+              custo_aa: round2(p.custoAA),
+              custo_ma: round2(p.custoMA),
               // itens 1.1 / 2.1: custo e venda média por quantidade
               custo_medio_mes: p.qtd ? round2(p.custo / p.qtd) : null,
               venda_media_mes: p.qtd ? round2(p.fat / p.qtd) : null,
