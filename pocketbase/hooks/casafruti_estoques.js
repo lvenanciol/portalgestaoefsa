@@ -1530,7 +1530,14 @@ routerAdd(
         const urlL = String($secrets.get('PB_INSTANCE_URL') || '')
         const filtro = encodeURIComponent('periodo="' + per + '"')
         let pg = 1
-        while (pg <= 40) {
+        /**
+         * TETO DE 80 PÁGINAS — 06/12/2026
+         * ==============================
+         * A competência tem ~50 mil linhas (17 lojas × ~3-5 mil produtos).
+         * Com 40 páginas de 1.000 eu parava em 40 mil e o card via 9 lojas de
+         * 17 — caía no Oracle mesmo com a tabela carregada.
+         */
+        while (pg <= 80) {
           const rL = $http.send({
             url:
               urlL +
