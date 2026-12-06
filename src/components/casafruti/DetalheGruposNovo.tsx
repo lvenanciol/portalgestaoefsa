@@ -1200,10 +1200,38 @@ export function DetalheGruposNovo({
    * Isso é o que permite comparar SUÍNO nível 2 (50,98%) com o rodapé do
    * nível 3 (50,85%) — antes não havia o que comparar, o rodapé era vazio.
    */
+  /**
+   * TOTAIS DE A.A E M.A — DA LISTA DO NÍVEL ATUAL — item h (06/12/2026)
+   * ==================================================================
+   * DEFEITO REPORTADO (print): na caixa verde, `% CMV A.A` e `% CMV M.A`
+   * apareciam com "—" e, abaixo, **R$ 0,00**.
+   *
+   * CAUSA: estes dois agregados liam SEMPRE de `produtos`, que só é
+   * preenchido no nível 3. Nos níveis 1 e 2 a lista é vazia, então
+   * `fat = 0` e `cus = 0` — o formatador mostrava R$ 0,00 (e "—" no %,
+   * porque a base era zero).
+   *
+   * O R$ de A.A/M.A agora soma da **lista do nível atual**: no nível 1 são os
+   * grupos, no 2 os subgrupos, no 3 os produtos. É grandeza aditiva, então o
+   * total é confiável.
+   */
+  const arrPeriodo = useMemo(() => {
+    if (nivel === 3) return (produtos || []) as any[]
+    return (lista || []) as any[]
+  }, [nivel, lista, produtos])
+
   const totaisAA = useMemo(() => {
-    const arr = (produtos || []) as any[]
+    const arr = arrPeriodo
     const fat = arr.reduce((a, p) => a + (Number(p.faturamento_aa) || 0), 0)
-    const cus = arr.reduce((a, p) => a + (Number(p.custo_aa) || 0), 0)
+    /**
+     * Custo do período: prefere o valor já calculado (`custo_aa`); quando a
+     * linha só traz o percentual, reconstrói `faturamento × cmv% / 100`.
+     */
+    const cus = arr.reduce((a, p) => {
+      const direto = Number(p.custo_aa) || 0
+      if (direto) return a + direto
+      return a + (Number(p.faturamento_aa) || 0) * ((Number(p.cmv_aa) || 0) / 100)
+    }, 0)
     const qtd = arr.reduce((a, p) => a + (Number(p.qtd_aa) || 0), 0)
     return {
       mes: fat,
@@ -1211,12 +1239,16 @@ export function DetalheGruposNovo({
       qtd,
       cmvPctBase: fat ? (cus / fat) * 100 : null,
     }
-  }, [produtos])
+  }, [arrPeriodo])
 
   const totaisMA = useMemo(() => {
-    const arr = (produtos || []) as any[]
+    const arr = arrPeriodo
     const fat = arr.reduce((a, p) => a + (Number(p.faturamento_ma) || 0), 0)
-    const cus = arr.reduce((a, p) => a + (Number(p.custo_ma) || 0), 0)
+    const cus = arr.reduce((a, p) => {
+      const direto = Number(p.custo_ma) || 0
+      if (direto) return a + direto
+      return a + (Number(p.faturamento_ma) || 0) * ((Number(p.cmv_ma) || 0) / 100)
+    }, 0)
     const qtd = arr.reduce((a, p) => a + (Number(p.qtd_ma) || 0), 0)
     return {
       mes: fat,
@@ -1224,7 +1256,7 @@ export function DetalheGruposNovo({
       qtd,
       cmvPctBase: fat ? (cus / fat) * 100 : null,
     }
-  }, [produtos])
+  }, [arrPeriodo])
 
   const maxPart = useMemo(() => {
     const arr = lista as LinhaGrupo[]
@@ -2177,7 +2209,14 @@ export function DetalheGruposNovo({
                     % CMV A.A
                   </div>
                   <div className="text-[15px] font-bold tabular-nums mt-0.5">
-                    {pct(totais.cmvAAPct)}
+                    {/**
+                     * BASE DO PRÓPRIO PERÍODO — item h (06/12/2026)
+                     * O % vinha de `totais.cmvAAPct`, e o R$ de `totaisAA.cmv`
+                     * — duas fontes diferentes. Agora os dois saem do mesmo
+                     * agregado: `totaisAA` (faturamento e custo de A.A da
+                     * lista do nível atual).
+                     */}
+                    {pct(totaisAA.cmvPctBase)}
                   </div>
                   <div className="text-[9.5px] tabular-nums mt-0.5" style={{ color: '#5A7A68' }}>
                     {brl(totaisAA.cmv)}
@@ -2191,7 +2230,8 @@ export function DetalheGruposNovo({
                     % CMV M.A
                   </div>
                   <div className="text-[15px] font-bold tabular-nums mt-0.5">
-                    {pct(totais.cmvMAPct)}
+                    {/* mesmo agregado do R$ abaixo — item h (06/12/2026) */}
+                    {pct(totaisMA.cmvPctBase)}
                   </div>
                   <div className="text-[9.5px] tabular-nums mt-0.5" style={{ color: '#5A7A68' }}>
                     {brl(totaisMA.cmv)}
