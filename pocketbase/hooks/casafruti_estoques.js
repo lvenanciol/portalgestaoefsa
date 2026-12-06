@@ -1056,38 +1056,48 @@ routerAdd(
           const lista = Object.keys(qtdPorEmp[d.emp] || {})
           if (!lista.length) continue
           const mC = {}
-          for (let i = 0; i < lista.length; i += 20) {
-            const bloco = lista.slice(i, i + 20)
-            const orC = bloco
-              .map(function (c) {
-                return 'codprod = ' + c
-              })
-              .join(' || ')
-            const fC = encodeURIComponent(
-              'codemp = ' + d.emp + " && data_ref <= '" + d.iso + "' && (" + orC + ')',
-            )
-            let pg = 1
-            while (pg <= 12) {
-              const rE = $http.send({
-                url:
-                  urlE +
-                  '/api/collections/casafruti_custo/records?perPage=1000&page=' +
-                  pg +
-                  '&sort=codprod,-data_ref&filter=' +
-                  fC,
-                method: 'GET',
-                headers: { Authorization: tokE },
-                timeout: 45,
-              })
-              const itens = (rE.json && rE.json.items) || []
-              if (!itens.length) break
-              for (const rc of itens) {
-                const cp = String(rc.codprod)
-                if (mC[cp] === undefined) mC[cp] = Number(rc.cussemicm) || 0
-              }
-              if (itens.length < 1000) break
-              pg++
+          /**
+           * JANELA DE 3 MESES POR LOJA, NÃO BLOCO DE PRODUTO — 06/12/2026
+           * ===========================================================
+           * A versão anterior consultava em blocos de 20 produtos: com ~4.700
+           * produtos por loja davam 235 blocos × 17 lojas = ~4.000 chamadas.
+           * A rota passava de 120 s e devolvia HTTP 504.
+           *
+           * AGORA: uma varredura por loja, restrita a 3 meses antes da data da
+           * contagem (o custo vigente é o registro mais recente). São ~4-6 mil
+           * linhas por loja — cabe em poucas páginas.
+           *
+           * O `codemp` entra no filtro, então o mapa já vem da loja certa.
+           */
+          const deC = (function () {
+            const dt = new Date(d.iso + 'T00:00:00Z')
+            dt.setUTCMonth(dt.getUTCMonth() - 3)
+            return dt.toISOString().slice(0, 10)
+          })()
+          const fC = encodeURIComponent(
+            'codemp = ' + d.emp + " && data_ref >= '" + deC + "' && data_ref <= '" + d.iso + "'",
+          )
+          let pg = 1
+          while (pg <= 40) {
+            const rE = $http.send({
+              url:
+                urlE +
+                '/api/collections/casafruti_custo/records?perPage=1000&page=' +
+                pg +
+                '&sort=codprod,-data_ref&filter=' +
+                fC,
+              method: 'GET',
+              headers: { Authorization: tokE },
+              timeout: 45,
+            })
+            const itens = (rE.json && rE.json.items) || []
+            if (!itens.length) break
+            for (const rc of itens) {
+              const cp = String(rc.codprod)
+              if (mC[cp] === undefined) mC[cp] = Number(rc.cussemicm) || 0
             }
+            if (itens.length < 1000) break
+            pg++
           }
           custoPorEmp[d.emp] = mC
         }
