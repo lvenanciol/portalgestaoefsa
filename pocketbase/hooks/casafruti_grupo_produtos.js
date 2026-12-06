@@ -837,7 +837,22 @@ routerAdd(
 
           const porProd = {}
           for (const r of lidos) {
-            const cp = String(r.codprod || '')
+            /**
+             * `r` É UM RECORD DO JSVM, NÃO OBJETO JSON — 06/12/2026
+             * ===================================================
+             * DEFEITO DO ITEM (h): o nível 3 devolvia **1 produto** com
+             * R$ CMV = 0, quando a tabela tinha 305 linhas de 58 produtos.
+             *
+             * CAUSA: ao reverter a leitura de volta para `findRecordsByFilter`
+             * (que devolve Record com `getInt`/`getFloat`), eu deixei esta
+             * linha com acesso de OBJETO (`r.codprod`). Em Record isso é
+             * `undefined`, então `cp` virava `''` para TODAS as linhas — os 305
+             * registros colapsavam num único produto de código 0, sem custo.
+             *
+             * Era também o motivo de o % CMV do nível 3 nunca fechar com o
+             * nível 2.
+             */
+            const cp = String(r.getInt('codprod'))
             if (!porProd[cp]) {
               /**
                * GRUPO E SUBGRUPO DO PRODUTO — CORRIGIDO 03/12/2026
@@ -859,10 +874,10 @@ routerAdd(
                * nunca uma por produto.
                */
               porProd[cp] = {
-                codprod: Number(r.codprod) || 0,
-                produto: String(r.produto || '') || '(sem descricao)',
-                codgrupai: Number(r.codgrupai) || 0,
-                codgrupo: Number(r.codgrupo) || 0,
+                codprod: r.getInt('codprod'),
+                produto: r.getString('produto') || '(sem descricao)',
+                codgrupai: r.getInt('codgrupai'),
+                codgrupo: r.getInt('codgrupo'),
                 fat: 0,
                 custo: 0,
                 qtd: 0,
