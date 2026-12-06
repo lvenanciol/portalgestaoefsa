@@ -173,6 +173,17 @@ routerAdd(
     let erroGravacao = null
     const todasLinhas = []
     const LIMITE_PROXY = 5000
+    /**
+     * LARGURA DA FAIXA — 20.000 CÓDIGOS
+     * =================================
+     * MEDIDO: a empresa 13 não tem NENHUM produto entre 5.000 e 9.999 (a
+     * faixa voltava vazia) — o cadastro começa acima de 10.000. Com faixas de
+     * 5.000 o loop precisaria de muitas voltas começando do zero.
+     *
+     * 20.000 por faixa cobre os códigos usuais em poucas voltas e ainda cabe
+     * no corte de 5.000 linhas do proxy para as lojas (máx ~5.200 produtos).
+     */
+    const LARGURA = 20000
     let deProd = 0
     let volta = 0
     /**
@@ -237,7 +248,10 @@ routerAdd(
         deProd > 0
           ? sqlCarga.replace(
               'WHERE C.RN = 1',
-              'WHERE C.RN = 1 AND C.CODPROD >= ' + deProd + ' AND C.CODPROD <= ' + (deProd + 4999),
+              'WHERE C.RN = 1 AND C.CODPROD > ' +
+                deProd +
+                ' AND C.CODPROD <= ' +
+                (deProd + LARGURA),
             )
           : sqlCarga
       const rFaixa = rodarC(sqlFaixa)
@@ -268,7 +282,7 @@ routerAdd(
        * A parada é por ESPAÇO DE CÓDIGO: segue até passar do maior `CODPROD`
        * do período (`maxCod`), calculado uma vez antes do laço.
        */
-      deProd = deProd === 0 ? 5000 : deProd + 5000
+      deProd = deProd === 0 ? LARGURA : deProd + LARGURA
       if (deProd > maxCod) break
       volta++
     }
