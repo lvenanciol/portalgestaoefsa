@@ -1496,7 +1496,70 @@ routerAdd(
       return { mapa: mapa, porEmp: porEmp, total: Math.round(total * 100) / 100 }
     }
 
-    const vMes = valorTodasLojas(ano, mes, tipoEstoque)
+    /**
+     * LEITURA DA TABELA LOCAL PRIMEIRO — 06/12/2026
+     * ===========================================
+     * O DONO: "faça o custo de todas as telas vir de `casafruti_custo`".
+     *
+     * A tabela `casafruti_estoque_periodo` guarda o saldo JÁ valorizado, com o
+     * custo vindo da mesma função (`CFSA_GET_CUS_MED_SEM_ICMS`) que alimenta
+     * `casafruti_custo`. Se o período está carregado, a tela responde em
+     * milissegundos e usa UMA régua de custo.
+     *
+     * Só cai no Oracle quando o período não foi carregado — e aí o valor é o
+     * mesmo, apenas mais lento (22,7 s).
+     */
+    const valorDaTabelaLocal = function (aAlvo, mAlvo) {
+      const per = String(aAlvo) + String(mAlvo).padStart(2, '0')
+      const mapa = {}
+      const porEmp = {}
+      let total = 0
+      let achou = 0
+      try {
+        const tokL = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+        const urlL = String($secrets.get('PB_INSTANCE_URL') || '')
+        const filtro = encodeURIComponent('periodo="' + per + '"')
+        let pg = 1
+        while (pg <= 40) {
+          const rL = $http.send({
+            url:
+              urlL +
+              '/api/collections/casafruti_estoque_periodo/records?perPage=1000&page=' +
+              pg +
+              '&filter=' +
+              filtro,
+            method: 'GET',
+            headers: { Authorization: tokL },
+            timeout: 60,
+          })
+          const itens = (rL.json && rL.json.items) || []
+          if (!itens.length) break
+          for (const it of itens) {
+            const ce = String(it.codemp)
+            const v = Number(it.valor) || 0
+            mapa[ce] = (mapa[ce] || 0) + v
+            if (!porEmp[ce]) porEmp[ce] = { valor: 0, data: it.data_ref || null }
+            porEmp[ce].valor = mapa[ce]
+            total += v
+            achou++
+          }
+          if (itens.length < 1000) break
+          pg++
+        }
+      } catch (_) {}
+      return { mapa: mapa, porEmp: porEmp, total: achou ? Math.round(total * 100) / 100 : null }
+    }
+
+    const doLocal = valorDaTabelaLocal(ano, mes)
+    const vMes = doLocal.total !== null ? doLocal : valorTodasLojas(ano, mes, tipoEstoque)
+    try {
+      console.log(
+        '[estoques] fonte=' +
+          (doLocal.total !== null ? 'tabela local' : 'oracle') +
+          ' valor=' +
+          (vMes.total || 0).toFixed(2),
+      )
+    } catch (_) {}
 
     /**
      * M.A E A.A — INDISPONÍVEIS NESTA ROTA (05/12/2026)
@@ -1539,27 +1602,26 @@ routerAdd(
     let maAaIndisponivel = null
     if (tipoEstoque === 'inventario') {
       /**
-       * M.A/A.A SEGUEM "—" — 06/12/2026
-       * ===============================
-       * Cada período exige uma passada completa no Oracle com a função de
-       * custo (~110 s). Três períodos passam de 330 s e a rota expira em
-       * 120 s (HTTP 504), zerando o card INTEIRO — inclusive o mês, que está
-       * certo.
+       * M.A E A.A PELA TABELA LOCAL — 06/12/2026
+       * =======================================
+       * Antes ficavam "—": cada período exigia ~110 s no Oracle e três
+       * estouravam a rota (HTTP 504).
        *
-       * TENTATIVA DESCARTADA: trocar a função de custo por leitura de
-       * `casafruti_custo` em JS (o desenho que fez o CMV fechar). Aqui NÃO
-       * funciona: a loja tem ~4.700 produtos e o custo vive em ~80 mil linhas
-       * por loja/ano. Em 17 lojas a rota estoura; cortando páginas para caber,
-       * o total cai 69% (R$ 3,49 Mi contra R$ 11,24 Mi do caminho Oracle).
-       * Número errado é pior que "—".
-       *
-       * CAMINHO REAL: tabela local de SALDO POR PERÍODO, carregada por cron —
-       * o mesmo desenho que resolveu `casafruti_cmv_grupo`. Projeto próprio.
+       * Com `casafruti_estoque_periodo` carregada, cada período é uma leitura
+       * de tabela local (milissegundos). Se o período NÃO estiver carregado,
+       * devolvo `null` com o motivo — nunca zero inventado.
        */
-      maAaIndisponivel =
-        'M.A e A.A exigem uma passada por período no ERP (~110 s cada). ' +
-        'Três períodos passam de 330 s e a rota expira em 120 s, zerando o card. ' +
-        'Solução: tabela local de estoque por período, carregada por cron.'
+      const pAnoMA = mes === 1 ? ano - 1 : ano
+      const pMesMA = mes === 1 ? 12 : mes - 1
+      const lMA = valorDaTabelaLocal(pAnoMA, pMesMA)
+      const lAA = valorDaTabelaLocal(ano - 1, mes)
+      if (lMA.total !== null) vMA = lMA
+      if (lAA.total !== null) vAA = lAA
+      if (vMA.total === null || vAA.total === null) {
+        maAaIndisponivel =
+          'Período ainda não carregado para M.A/A.A. ' +
+          'A carga roda por competência (estoque-carga?ano=&mes=).'
+      }
     }
 
     const varDe = function (atual, antigo) {
