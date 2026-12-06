@@ -168,8 +168,17 @@ routerAdd(
     let deProd = 0
     let volta = 0
     while (volta < 40) {
+      /**
+       * O corte vai no WHERE da subconsulta (antes do agregado), não em
+       * HAVING: `CODPROD` está no GROUP BY, então filtrar dentro evita o erro
+       * 400 que o HAVING provocou.
+       */
       const sqlFaixa =
-        sqlCarga + (deProd > 0 ? ' HAVING C.CODPROD >= ' + deProd : '') + ' ORDER BY C.CODPROD'
+        'SELECT * FROM ( ' +
+        sqlCarga +
+        ' ) Z ' +
+        (deProd > 0 ? 'WHERE Z.CODPROD >= ' + deProd + ' ' : '') +
+        'ORDER BY Z.CODPROD'
       const rFaixa = rodarC(sqlFaixa)
       if (rFaixa.erro) return e.json(502, { ok: false, erro: 'carga: ' + rFaixa.erro })
       const lote = rFaixa.rows || []
