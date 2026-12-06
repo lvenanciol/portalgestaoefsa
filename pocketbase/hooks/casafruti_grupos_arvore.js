@@ -1836,8 +1836,24 @@ routerAdd(
       const afP = mesP === 12 ? anoP + 1 : anoP
       const ini1 = "TO_DATE('01/" + mmP + '/' + anoP + "','DD/MM/YYYY')"
       const fim1 = "TO_DATE('01/" + pmP + '/' + afP + "','DD/MM/YYYY')"
+      /**
+       * JANELA A.A. DA CARGA DE PRODUTOS — FIM CORRIGIDO — 06/12/2026
+       * ===========================================================
+       * MESMO DEFEITO da carga de grupos: para `mesP = 12`, `pmP` vira
+       * `'01'`, e o fim usava `anoP - 1` fixo:
+       *
+       *   ini2 = 01/12/2025
+       *   fim2 = 01/01/2025   ← um ano ANTES do início
+       *
+       * A janela invertida devolvia 0 linhas e a carga gravava
+       * `fat_aa = 0` em `casafruti_produto_metricas`. Era o motivo de o
+       * % CMV A.A continuar "—" no NÍVEL 3 mesmo depois de corrigir os grupos.
+       *
+       * MEDIDO: dez/26 SUÍNO tinha `fat = 17.930` e `fat_aa = 0`.
+       */
+      const afP2 = mesP === 12 ? anoP : anoP - 1
       const ini2 = "TO_DATE('01/" + mmP + '/' + (anoP - 1) + "','DD/MM/YYYY')"
-      const fim2 = "TO_DATE('01/" + pmP + '/' + (anoP - 1) + "','DD/MM/YYYY')"
+      const fim2 = "TO_DATE('01/" + pmP + '/' + afP2 + "','DD/MM/YYYY')"
       const anoPAm = mesP === 1 ? anoP - 1 : anoP
       const mesPAm = mesP === 1 ? 12 : mesP - 1
       const mmPAm = String(mesPAm).padStart(2, '0')
