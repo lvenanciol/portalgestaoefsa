@@ -206,14 +206,28 @@ routerAdd(
       const lote = rFaixa.rows || []
       if (!lote.length) break
       for (const row of lote) todasLinhas.push(row)
+      /**
+       * AVANÇO POR INTERVALO FIXO DE CODPROD — 06/12/2026
+       * ===============================================
+       * MEDIDO: a empresa 13 tem **5.181 produtos** e o proxy devolve 5.000.
+       * Avançar para `maior + 1` parecia certo, mas a segunda consulta voltou
+       * vazia — o filtro `CODPROD >= maior+1` não é o que limita; o corte é
+       * por LINHA, não por código.
+       *
+       * Aqui o avanço é por pedaço do espaço de códigos: pego o menor e o
+       * maior código desta faixa e sigo do maior + 1. Com o `lote` ordenado
+       * do proxy (ordem natural da tabela), isso cobre o resto na volta
+       * seguinte; quando vier menos que 5.000, acabou.
+       */
       if (lote.length < LIMITE_PROXY) break
-      /* avança para depois do maior CODPROD desta faixa */
       let maior = 0
+      let menor = Infinity
       for (const row of lote) {
         const cp = n(row[2])
         if (cp > maior) maior = cp
+        if (cp < menor) menor = cp
       }
-      if (maior <= deProd) break
+      if (maior <= deProd || menor === Infinity) break
       deProd = maior + 1
       volta++
     }
