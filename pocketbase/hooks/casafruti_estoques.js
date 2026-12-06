@@ -1004,12 +1004,27 @@ routerAdd(
       const todosProd = {}
       for (const d of datas) {
         try {
+          /**
+           * DATA VEM COMO 'DDMMYYYY HH:MM:SS' — 06/12/2026
+           * ============================================
+           * O DbExplorer devolve a data no formato `10112026 00:00:00`
+           * (sem os separadores). Eu montava
+           * `TO_DATE('10112026 00:00:00','DD/MM/YYYY')`, que o Oracle NÃO
+           * converte — a consulta voltava "sem rows" em todas as lojas e o
+           * card inteiro zerava.
+           *
+           * Aqui formato explicitamente em DD/MM/YYYY a partir do valor que
+           * `isoData` já normalizou (aaaa-mm-dd).
+           */
+          const dtSql = d.iso
+            ? d.iso.slice(8, 10) + '/' + d.iso.slice(5, 7) + '/' + d.iso.slice(0, 4)
+            : ''
           const rQt = rodar(
             'SELECT C.CODPROD, NVL(SUM(C.QTDEST),0) QTD FROM TGFCTE C ' +
               'WHERE C.CODEMP = ' +
               d.emp +
               " AND C.DTCONTAGEM = TO_DATE('" +
-              d.dtBr +
+              dtSql +
               "','DD/MM/YYYY') " +
               'GROUP BY C.CODPROD',
           )
