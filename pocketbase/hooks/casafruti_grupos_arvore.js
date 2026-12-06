@@ -4658,7 +4658,19 @@ routerAdd(
              * ~8.900 produtos são ~223 blocos — cada um devolve < 500 linhas
              * (40 produtos × poucos meses), então 1 página por bloco.
              */
-            const codsLista = Object.keys(codsC)
+            /**
+             * CUSTO POR PRODUTO DESATIVADO — 06/12/2026
+             * ========================================
+             * Esta varredura fazia ~223 blocos × páginas POR REQUISIÇÃO e o
+             * PocketBase passou a responder HTTP **400** — era a causa do
+             * "Something went wrong" no card CMV (medido no log).
+             *
+             * O custo volta a ser o gravado em `casafruti_cmv_grupo`, que a
+             * carga calcula com a regra certa. O recálculo por produto fica
+             * para um processo de carga próprio (cron), não para a requisição
+             * da tela.
+             */
+            const codsLista = []
             for (let i2 = 0; i2 < codsLista.length; i2 += 40) {
               const bloco = codsLista.slice(i2, i2 + 40)
               const orC = bloco

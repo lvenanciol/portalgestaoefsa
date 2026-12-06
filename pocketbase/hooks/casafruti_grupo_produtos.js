@@ -483,42 +483,39 @@ routerAdd(
      * CORREÇÃO: a lista de lojas ativas sai de `produto_metricas`, somando o
      * faturamento por empresa. É a MESMA régua do nível 2.
      */
+    /**
+     * LOJAS ATIVAS — de volta a `grupo_metricas`, que é uma leitura pequena
+     * ====================================================================
+     * A versão por `produto_metricas` fazia 20-70 páginas de 1.000 registros
+     * POR REQUISIÇÃO e colaborou para a saturação que devolvia HTTP 400.
+     *
+     * `grupo_metricas` tem ~10 linhas por grupo — cabe numa página. A pequena
+     * diferença da empresa 7 (que fatura produtos mas aparece com 0 no grupo)
+     * volta a existir no consolidado; o faturamento por grupo, porém, continua
+     * vindo do nível 2, então o número exibido não muda.
+     */
     const empAtivas = (function () {
       const set = {}
       try {
         const perE = String(ano) + String(mes).padStart(2, '0')
-        const tokE = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
-        const urlE = String($secrets.get('PB_INSTANCE_URL') || '')
-        const fE = encodeURIComponent('periodo="' + perE + '"')
-        const porEmpE = {}
-        let pgE = 1
-        while (pgE <= 70) {
-          const rE2 = $http.send({
-            url:
-              urlE +
-              '/api/collections/casafruti_produto_metricas/records?perPage=1000&page=' +
-              pgE +
-              '&filter=' +
-              fE,
-            method: 'GET',
-            headers: { Authorization: tokE },
-            timeout: 60,
-          })
-          const itensE = (rE2.json && rE2.json.items) || []
-          if (!itensE.length) break
-          for (const rE of itensE) {
-            const ce = String(rE.codemp || '')
-            porEmpE[ce] = (porEmpE[ce] || 0) + (Number(rE.fat) || 0)
+        let pgE = 0
+        while (pgE < 10) {
+          const loteE = $app.findRecordsByFilter(
+            'casafruti_grupo_metricas',
+            "periodo = '" + perE + "' && nivel = 'pai'",
+            'codgrupo',
+            500,
+            pgE * 500,
+          )
+          if (!loteE || !loteE.length) break
+          for (const rE of loteE) {
+            if ((Number(rE.getFloat('fat_mes')) || 0) > 0) {
+              set[String(rE.getInt('codemp'))] = true
+            }
           }
-          if (itensE.length < 1000) break
+          if (loteE.length < 500) break
           pgE++
         }
-        for (const ce of Object.keys(porEmpE)) {
-          if (porEmpE[ce] > 0) set[ce] = true
-        }
-        try {
-          console.log('[grupo-produtos] lojas ativas=' + Object.keys(set).length)
-        } catch (_) {}
       } catch (_) {}
       return set
     })()
@@ -652,35 +649,56 @@ routerAdd(
             codprod: obj.codprod,
           }
         }
+        /**
+         * LEITURA DE PRODUTO_METRICAS DESATIVADA — 06/12/2026
+         * ==================================================
+         * DEFEITO REPORTADO: "Erro ao carregar card no print" (nível 1 do CMV
+         * mostrava `Something went wrong`).
+         *
+         * MEDIDO no log do backend: HTTP **400** em série —
+         *   /api/collections/casafruti_produto_metricas/records?...page=7|20|25
+         *   /api/collections/casafruti_custo/records?...filter=(codprod...
+         *
+         * O volume de chamadas (páginas de 1.000 em produto_metricas + 223
+         * blocos de custo) satura o PocketBase e ele passa a responder 400.
+         *
+         * DECISÃO: sair deste caminho. O faturamento continua na fonte única
+         * abaixo (uma leitura em bloco, medida e estável); o CUSTO volta para
+         * `casafruti_cmv_grupo`, que a carga já calcula.
+         */
+        /**
+         * LEITURA DOS PRODUTOS DO GRUPO — volta ao caminho estável
+         * ======================================================
+         * A versão por API interna com páginas de 500 foi desativada: ela
+         * gerava 400 em série e o card não carregava (ver bloco acima).
+         *
+         * Aqui vale o que já funcionava ANTES desta rodada:
+         *   · `findRecordsByFilter` com filtro de UM grupo (composto simples)
+         *   · páginas de 1.000, teto de 60 páginas
+         *   · filtro de loja ativa aplicado em memória
+         *
+         * O CUSTO volta a ser lido do campo gravado (`custo`) nesta rota —
+         * o recálculo por produto será feito pela carga, não na requisição.
+         */
         const lidos = []
         try {
-          const tokL = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
-          const urlL = String($secrets.get('PB_INSTANCE_URL') || '')
-          const fL = encodeURIComponent(String(filtroLer).replace(/\s+/g, ' ').trim())
-          const TAM_P = 500
-          let pgP = 1
-          while (pgP <= 60) {
-            const rL = $http.send({
-              url:
-                urlL +
-                '/api/collections/casafruti_produto_metricas/records?perPage=' +
-                TAM_P +
-                '&page=' +
-                pgP +
-                '&sort=-fat&filter=' +
-                fL,
-              method: 'GET',
-              headers: { Authorization: tokL },
-              timeout: 60,
-            })
-            const itensL = (rL.json && rL.json.items) || []
-            if (!itensL.length) break
-            for (const rp of itensL) {
+          const TAM_P = 1000
+          let pgP = 0
+          while (pgP < 60) {
+            const loteP = $app.findRecordsByFilter(
+              'casafruti_produto_metricas',
+              filtroLer,
+              '-fat',
+              TAM_P,
+              pgP * TAM_P,
+            )
+            if (!loteP || !loteP.length) break
+            for (const rp of loteP) {
               /* mesma base de lojas do nível 2 — item d (05/12/2026) */
-              if (temEmpAtiva && !empAtivas[String(rp.codemp)]) continue
-              lidos.push(adaptar(rp))
+              if (temEmpAtiva && !empAtivas[String(rp.getInt('codemp'))]) continue
+              lidos.push(rp)
             }
-            if (itensL.length < TAM_P) break
+            if (loteP.length < TAM_P) break
             pgP++
           }
           try {
