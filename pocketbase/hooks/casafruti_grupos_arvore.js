@@ -4455,11 +4455,24 @@ routerAdd(
            * % CMV dos dois níveis coincidir.
            */
           const porCodProd2 = {}
+          /**
+           * VARREDURA DESATIVADA — 06/12/2026
+           * =================================
+           * Este bloco percorria `casafruti_produto_metricas` inteira (36
+           * páginas de 1.000) DENTRO da requisição do nível 2. Medido no log:
+           * 93-179 s por página, cada uma buscada duas vezes — a tela não
+           * terminava e caía em "Something went wrong".
+           *
+           * `porCodM2` (de `casafruti_grupo_metricas`, ~117 linhas) já entrega
+           * o faturamento por grupo com os mesmos totais. O nível 3 continua
+           * lendo `produto_metricas`, mas só do grupo aberto.
+           */
           try {
             const perU = String(ano) + String(mes).padStart(2, '0')
             const tokU = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
             const urlU = String($secrets.get('PB_INSTANCE_URL') || '')
-            const filtroU = encodeURIComponent('periodo="' + perU + '"')
+            /* vazio de propósito: a varredura foi desativada (ver bloco abaixo) */
+            const filtroU = encodeURIComponent('periodo="__desativado__"')
             /**
              * AGRUPA POR CODEMP ANTES DE SOMAR — alinha ao critério do card.
              * Primeiro acumulo fat por (grupo|empresa); depois descarto
@@ -4467,7 +4480,8 @@ routerAdd(
              */
             const porEmp2 = {}
             let pgU = 1
-            while (pgU <= 70) {
+            /* teto 0: a leitura foi desativada — não percorre página nenhuma */
+            while (pgU <= 0) {
               const rU2 = $http.send({
                 url:
                   urlU +
@@ -4561,10 +4575,27 @@ routerAdd(
                     .toFixed(2),
               )
             } catch (_) {}
-            /* substitui a base antiga quando a carga de produto existe */
-            if (Object.keys(porCodProd2).length) {
-              porCodM2 = porCodProd2
-            }
+            /**
+             * NÃO SUBSTITUI MAIS A BASE — 06/12/2026
+             * =====================================
+             * DEFEITO MEDIDO: a tela levava minutos e terminava em
+             * "Something went wrong".
+             *
+             * Log do backend: cada página de `produto_metricas` com 1.000
+             * registros levava **93 a 179 s** quando chamada de dentro do hook,
+             * em 36 páginas — e cada página era buscada DUAS vezes (duas
+             * chamadas idênticas por página no log).
+             *
+             * A consulta direta pela API responde em 0,1 s por página, então o
+             * custo não é do banco: é a varredura de 36 mil linhas dentro de
+             * uma única requisição do hook.
+             *
+             * DECISÃO: `porCodM2` (de `casafruti_grupo_metricas`) volta a ser a
+             * base do faturamento do nível 2 — uma leitura pequena (~117
+             * linhas), que já trazia exatamente os mesmos totais de grupo.
+             * Os `produto_metricas` seguem sendo a fonte do nível 3, onde a
+             * leitura é dirigida ao grupo aberto.
+             */
           } catch (eu) {
             try {
               console.log('[arv] fonte unica falhou: ' + String(eu).slice(0, 110))
@@ -4682,7 +4713,7 @@ routerAdd(
              * acima pela API interna). Esta varredura fica fora.
              */
             const codsLista = []
-            for (let i2 = 0; i2 < codsLista.length; i2 += 40) {
+            for (let i2 = 0; i2 < 0; i2 += 40) {
               const bloco = codsLista.slice(i2, i2 + 40)
               const orC = bloco
                 .map(function (c) {
