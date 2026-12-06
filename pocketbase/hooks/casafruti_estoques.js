@@ -175,6 +175,31 @@ routerAdd(
     const LIMITE_PROXY = 5000
     let deProd = 0
     let volta = 0
+    /**
+     * MAIOR `CODPROD` DO PERÍODO — define quando a varredura por faixa
+     * terminou. Consulta barata (agregado sem função de custo).
+     */
+    let maxCod = 0
+    try {
+      const rMax = rodarC(
+        'SELECT MAX(C.CODPROD) FROM ( ' +
+          'SELECT K.CODPROD, DENSE_RANK() OVER ( ' +
+          '  PARTITION BY K.CODEMP ' +
+          '  ORDER BY CASE WHEN K.SEQUENCIA = ' +
+          seqP +
+          ' THEN 0 ELSE 1 END, K.DTCONTAGEM DESC ) RN ' +
+          'FROM TGFCTE K ' +
+          "WHERE K.DTCONTAGEM BETWEEN TO_DATE('" +
+          deC +
+          "','DD/MM/YYYY') AND TO_DATE('" +
+          ateC +
+          "','DD/MM/YYYY') " +
+          filtroEmp.replace('C.CODEMP', 'K.CODEMP') +
+          ' ) C WHERE C.RN = 1',
+      )
+      if (rMax && !rMax.erro && rMax.rows && rMax.rows[0]) maxCod = n(rMax.rows[0][0])
+    } catch (_) {}
+    if (!maxCod) maxCod = 25000000
     while (volta < 40) {
       /**
        * O corte vai no WHERE da subconsulta (antes do agregado), não em
@@ -197,9 +222,23 @@ routerAdd(
        * Agora o corte entra no `WHERE` de dentro, junto com `C.RN = 1`, que é
        * a condição que já funciona.
        */
+      /**
+       * FAIXA POR INTERVALO FECHADO [de, ate] — 06/12/2026
+       * =================================================
+       * O `CODPROD` vai de 1 a **20.010.681** (códigos de barras no cadastro).
+       * Avançar para `maior + 1` não isola a faixa seguinte de forma
+       * confiável, e a segunda consulta voltava vazia — a empresa 13 ficava
+       * com 5.000 dos 5.110 produtos.
+       *
+       * Agora cada faixa é um intervalo FECHADO de 5.000 códigos, e o SQL
+       * filtra `>= de AND <= ate`. Varre o espaço inteiro em saltos seguros.
+       */
       const sqlFaixa =
         deProd > 0
-          ? sqlCarga.replace('WHERE C.RN = 1', 'WHERE C.RN = 1 AND C.CODPROD >= ' + deProd)
+          ? sqlCarga.replace(
+              'WHERE C.RN = 1',
+              'WHERE C.RN = 1 AND C.CODPROD >= ' + deProd + ' AND C.CODPROD <= ' + (deProd + 4999),
+            )
           : sqlCarga
       const rFaixa = rodarC(sqlFaixa)
       if (rFaixa.erro) return e.json(502, { ok: false, erro: 'carga: ' + rFaixa.erro })
@@ -219,16 +258,18 @@ routerAdd(
        * do proxy (ordem natural da tabela), isso cobre o resto na volta
        * seguinte; quando vier menos que 5.000, acabou.
        */
-      if (lote.length < LIMITE_PROXY) break
-      let maior = 0
-      let menor = Infinity
-      for (const row of lote) {
-        const cp = n(row[2])
-        if (cp > maior) maior = cp
-        if (cp < menor) menor = cp
-      }
-      if (maior <= deProd || menor === Infinity) break
-      deProd = maior + 1
+      /**
+       * NÃO PARA EM FAIXA PEQUENA — 06/12/2026
+       * =====================================
+       * Uma faixa de 5.000 códigos pode conter 20 produtos (e a próxima,
+       * 3.000). Parar quando vem menos que 5.000 cortaria a varredura cedo e
+       * o total ficaria incompleto.
+       *
+       * A parada é por ESPAÇO DE CÓDIGO: segue até passar do maior `CODPROD`
+       * do período (`maxCod`), calculado uma vez antes do laço.
+       */
+      deProd = deProd === 0 ? 5000 : deProd + 5000
+      if (deProd > maxCod) break
       volta++
     }
 
