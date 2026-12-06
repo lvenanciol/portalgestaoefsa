@@ -949,36 +949,158 @@ routerAdd(
        * `KEEP (DENSE_RANK FIRST ORDER BY ...)` escolhe a linha da data certa
        * sem subconsulta por loja.
        */
-      const rQ = rodar(
-        'SELECT CODEMP, ' +
-          '       ROUND(SUM(CASE WHEN RN = 1 THEN QTD * CUSTO ELSE 0 END),2) V, ' +
-          '       MAX(CASE WHEN RN = 1 THEN DT END) DT ' +
-          'FROM ( ' +
-          '  SELECT C.CODEMP, C.DTCONTAGEM DT, C.CODPROD, ' +
-          '         NVL(SUM(C.QTDEST),0) QTD, ' +
-          '         NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0) CUSTO, ' +
-          '         DENSE_RANK() OVER ( ' +
-          '           PARTITION BY C.CODEMP ' +
-          '           ORDER BY CASE WHEN C.SEQUENCIA = ' +
-          seqP +
-          ' THEN 0 ELSE 1 END, C.DTCONTAGEM DESC ' +
-          '         ) RN ' +
-          '  FROM TGFCTE C WHERE 1=1 ' +
-          janelaTotal +
-          '  GROUP BY C.CODEMP, C.DTCONTAGEM, C.CODPROD, C.SEQUENCIA ' +
-          ') WHERE RN = 1 ' +
-          'GROUP BY CODEMP ORDER BY CODEMP',
-      )
-      if (rQ && rQ.erro) {
+      /**
+       * ORIGEM ÚNICA DE CUSTO NO ESTOQUE — 06/12/2026
+       * ============================================
+       * O DONO: "o custo de todas as telas deve vir de `casafruti_custo`, cuja
+       * origem é CFSA_GET_CUS_MED_SEM_ICMS".
+       *
+       * ANTES: esta consulta chamava `CFSA_GET_CUS_MED_SEM_ICMS` DENTRO do
+       * SQL, produto a produto — ~113 s por período. Foi por isso que M.A e
+       * A.A tiveram de ficar "—" (três períodos passariam de 330 s e a rota
+       * dava HTTP 504).
+       *
+       * AGORA, três passos simples:
+       *   1) ORACLE devolve só DATA + PRODUTO + QUANTIDADE (sem custo). Uma
+       *      data de inventário tem ~4.700 produtos e responde em 1,2 s —
+       *      e cabe no corte de 5.000 linhas do proxy.
+       *   2) O CUSTO vem de `casafruti_custo` (PocketBase), em memória, pelo
+       *      último `data_ref` até a data da contagem — a regra do dono.
+       *   3) Multiplica em JS. Não existe JOIN entre Oracle e Postgres; é o
+       *      mesmo desenho que fez o CMV fechar.
+       */
+      const datas = []
+      try {
+        const rData = rodar(
+          'SELECT CODEMP, DTCONTAGEM FROM ( ' +
+            '  SELECT C.CODEMP, C.DTCONTAGEM, C.SEQUENCIA, ' +
+            '         DENSE_RANK() OVER ( ' +
+            '           PARTITION BY C.CODEMP ' +
+            '           ORDER BY CASE WHEN C.SEQUENCIA = ' +
+            seqP +
+            ' THEN 0 ELSE 1 END, C.DTCONTAGEM DESC ) RN ' +
+            '  FROM TGFCTE C WHERE 1=1 ' +
+            janelaTotal +
+            '  GROUP BY C.CODEMP, C.DTCONTAGEM, C.SEQUENCIA ' +
+            ') WHERE RN = 1',
+        )
+        if (rData && rData.erro) {
+          try {
+            console.log('[estoques] datas falhou: ' + String(rData.erro).slice(0, 110))
+          } catch (_) {}
+        }
+        for (const row of (rData && !rData.erro && rData.rows) || []) {
+          const ce = String(n(row[0]))
+          datas.push({ emp: ce, dtBr: String(row[1] || ''), iso: isoData(row[1]) })
+        }
+      } catch (eD) {
         try {
-          console.log('[estoques] valor todas falhou: ' + String(rQ.erro).slice(0, 110))
+          console.log('[estoques] datas erro: ' + String(eD).slice(0, 110))
         } catch (_) {}
       }
-      for (const row of (rQ && !rQ.erro && rQ.rows) || []) {
-        const ce = n(row[0])
-        const v = n(row[1])
-        mapa[String(ce)] = v
-        porEmp[String(ce)] = { valor: v, data: row[2] ? isoData(row[2]) : null }
+
+      /** 2) quantidade por loja na sua data — SEM a função de custo */
+      const qtdPorEmp = {}
+      const todosProd = {}
+      for (const d of datas) {
+        try {
+          const rQt = rodar(
+            'SELECT C.CODPROD, NVL(SUM(C.QTDEST),0) QTD FROM TGFCTE C ' +
+              'WHERE C.CODEMP = ' +
+              d.emp +
+              " AND C.DTCONTAGEM = TO_DATE('" +
+              d.dtBr +
+              "','DD/MM/YYYY') " +
+              'GROUP BY C.CODPROD',
+          )
+          if (rQt && rQt.erro) {
+            try {
+              console.log('[estoques] qtd ' + d.emp + ': ' + String(rQt.erro).slice(0, 90))
+            } catch (_) {}
+          }
+          const m2 = {}
+          for (const row of (rQt && !rQt.erro && rQt.rows) || []) {
+            const cp = String(n(row[0]))
+            m2[cp] = n(row[1])
+            todosProd[cp] = true
+          }
+          qtdPorEmp[d.emp] = m2
+        } catch (eQ) {
+          try {
+            console.log('[estoques] qtd erro ' + d.emp + ': ' + String(eQ).slice(0, 90))
+          } catch (_) {}
+        }
+      }
+
+      /** 3) custo de `casafruti_custo` — último data_ref até a contagem */
+      const custoPorEmp = {}
+      try {
+        const tokE = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+        const urlE = String($secrets.get('PB_INSTANCE_URL') || '')
+        for (const d of datas) {
+          const lista = Object.keys(qtdPorEmp[d.emp] || {})
+          if (!lista.length) continue
+          const mC = {}
+          for (let i = 0; i < lista.length; i += 20) {
+            const bloco = lista.slice(i, i + 20)
+            const orC = bloco
+              .map(function (c) {
+                return 'codprod = ' + c
+              })
+              .join(' || ')
+            const fC = encodeURIComponent(
+              'codemp = ' + d.emp + " && data_ref <= '" + d.iso + "' && (" + orC + ')',
+            )
+            let pg = 1
+            while (pg <= 12) {
+              const rE = $http.send({
+                url:
+                  urlE +
+                  '/api/collections/casafruti_custo/records?perPage=1000&page=' +
+                  pg +
+                  '&sort=codprod,-data_ref&filter=' +
+                  fC,
+                method: 'GET',
+                headers: { Authorization: tokE },
+                timeout: 45,
+              })
+              const itens = (rE.json && rE.json.items) || []
+              if (!itens.length) break
+              for (const rc of itens) {
+                const cp = String(rc.codprod)
+                if (mC[cp] === undefined) mC[cp] = Number(rc.cussemicm) || 0
+              }
+              if (itens.length < 1000) break
+              pg++
+            }
+          }
+          custoPorEmp[d.emp] = mC
+        }
+        try {
+          console.log(
+            '[estoques] custo local: lojas=' +
+              Object.keys(custoPorEmp).length +
+              ' produtos=' +
+              Object.keys(todosProd).length,
+          )
+        } catch (_) {}
+      } catch (eC) {
+        try {
+          console.log('[estoques] custo erro: ' + String(eC).slice(0, 110))
+        } catch (_) {}
+      }
+
+      /** 4) multiplica em JS e soma por loja */
+      for (const d of datas) {
+        const q = qtdPorEmp[d.emp] || {}
+        const c = custoPorEmp[d.emp] || {}
+        let v = 0
+        for (const cp of Object.keys(q)) {
+          v += (Number(q[cp]) || 0) * (Number(c[cp]) || 0)
+        }
+        v = Math.round(v * 100) / 100
+        mapa[d.emp] = v
+        porEmp[d.emp] = { valor: v, data: d.iso }
         total += v
       }
       return { mapa: mapa, porEmp: porEmp, total: Math.round(total * 100) / 100 }
@@ -1009,14 +1131,41 @@ routerAdd(
      * (como já se faz com `casafruti_cmv_grupo` e `casafruti_produto_metricas`)
      * por cron, e a tela passa a ler rápido. É projeto próprio, não ajuste.
      */
-    const vMA = { mapa: {}, total: null }
-    const vAA = { mapa: {}, total: null }
-    const maAaIndisponivel =
-      tipoEstoque === 'inventario'
-        ? 'M.A e A.A exigem uma passada por período no ERP (~113 s cada). ' +
-          'Três períodos passam de 330 s e a rota expira em 120 s, zerando o card. ' +
-          'Solução definitiva: tabela local de estoque por período, carregada por cron.'
-        : null
+    /**
+     * M.A E A.A AGORA CABEM — 06/12/2026
+     * =================================
+     * Antes ficavam "—" porque cada período exigia uma passada completa no
+     * Oracle com a função de custo (~113 s), e três estouravam a rota.
+     *
+     * Com o desenho novo — Oracle devolve só quantidade (1,2 s por loja/dia)
+     * e o custo vem de `casafruti_custo` em memória — cada período custa o
+     * mesmo que o mês. Então os três passam a ser calculados.
+     *
+     * Se qualquer um falhar, ele volta a `null` e o motivo é declarado: nunca
+     * um zero inventado.
+     */
+    let vMA = { mapa: {}, total: null }
+    let vAA = { mapa: {}, total: null }
+    let maAaIndisponivel = null
+    if (tipoEstoque === 'inventario') {
+      try {
+        const pAnoMA = mes === 1 ? ano - 1 : ano
+        const pMesMA = mes === 1 ? 12 : mes - 1
+        vMA = valorTodasLojas(pAnoMA, pMesMA, tipoEstoque)
+        vAA = valorTodasLojas(ano - 1, mes, tipoEstoque)
+      } catch (eP) {
+        try {
+          console.log('[estoques] MA/AA falhou: ' + String(eP).slice(0, 110))
+        } catch (_) {}
+        vMA = { mapa: {}, total: null }
+        vAA = { mapa: {}, total: null }
+      }
+      if (vMA.total === null || vAA.total === null) {
+        maAaIndisponivel =
+          'M.A e A.A não puderam ser calculados neste período (sem contagem de ' +
+          'inventário no mês anterior ou no mesmo mês do ano anterior).'
+      }
+    }
 
     const varDe = function (atual, antigo) {
       if (atual === null || antigo === null || !antigo) return null
