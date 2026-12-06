@@ -1069,9 +1069,24 @@ routerAdd(
            *
            * O `codemp` entra no filtro, então o mapa já vem da loja certa.
            */
+          /**
+           * JANELA DE 12 MESES, NÃO 3 — 06/12/2026
+           * =====================================
+           * Com 3 meses, MEDI que **1.081 de 4.709 produtos** (23%) da loja 1
+           * ficavam SEM custo — e o total saía 29% abaixo da referência do
+           * Oracle (R$ 1.167.592 × R$ 1.642.185).
+           *
+           * O custo de um produto que não teve entrada de nota nos últimos
+           * meses continua válido para o inventário; cortar em 3 meses
+           * descartava justamente os itens de giro lento, que costumam ser os
+           * de maior valor unitário.
+           *
+           * 12 meses dá cobertura para 79.656 linhas por loja — cabe no teto
+           * de 40 páginas de 1.000.
+           */
           const deC = (function () {
             const dt = new Date(d.iso + 'T00:00:00Z')
-            dt.setUTCMonth(dt.getUTCMonth() - 3)
+            dt.setUTCMonth(dt.getUTCMonth() - 12)
             return dt.toISOString().slice(0, 10)
           })()
           const fC = encodeURIComponent(
