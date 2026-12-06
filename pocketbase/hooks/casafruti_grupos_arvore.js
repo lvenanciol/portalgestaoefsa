@@ -2217,8 +2217,27 @@ routerAdd(
       const afM = mesM === 12 ? anoM + 1 : anoM
       const iniM1 = "TO_DATE('01/" + mM + '/' + anoM + "','DD/MM/YYYY')"
       const fimM1 = "TO_DATE('01/" + pmM + '/' + afM + "','DD/MM/YYYY')"
+      /**
+       * JANELA A.A. — FIM CORRIGIDO — 06/12/2026
+       * ======================================
+       * DEFEITO (item h): `% CMV A.A` saía "—" e R$ 0,00 em DEZEMBRO.
+       *
+       * CAUSA MEDIDA: para `mesM = 12`, `pmM` vira `'01'` (o mês seguinte é
+       * janeiro do ano SEGUINTE). A linha do fim usava `anoM - 1` fixo:
+       *
+       *   iniM2 = 01/12/2025   (correto: dezembro do ano anterior)
+       *   fimM2 = 01/01/2025   ← ERRADO: um ano ANTES do início
+       *
+       * Com `fim < ini` a consulta devolve 0 linhas e a carga grava
+       * `fat_aa = 0` — por isso o card mostrava "—" no percentual.
+       * Confirmei que o ERP TEM o dado: dez/2025 tem 38.674 notas.
+       *
+       * `afM2` acompanha o `afM` da janela do mês: quando o mês é dezembro, o
+       * fim cai em janeiro do ano seguinte.
+       */
+      const afM2 = mesM === 12 ? anoM : anoM - 1
       const iniM2 = "TO_DATE('01/" + mM + '/' + (anoM - 1) + "','DD/MM/YYYY')"
-      const fimM2 = "TO_DATE('01/" + pmM + '/' + (anoM - 1) + "','DD/MM/YYYY')"
+      const fimM2 = "TO_DATE('01/" + pmM + '/' + afM2 + "','DD/MM/YYYY')"
       const anoMAm = mesM === 1 ? anoM - 1 : anoM
       const mesMAm = mesM === 1 ? 12 : mesM - 1
       const mmMAm = String(mesMAm).padStart(2, '0')
