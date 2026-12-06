@@ -173,12 +173,13 @@ routerAdd(
        * HAVING: `CODPROD` está no GROUP BY, então filtrar dentro evita o erro
        * 400 que o HAVING provocou.
        */
+      /**
+       * SEM `ORDER BY` — o DbExplorer recusou (HTTP 400) a consulta com
+       * ordenação sobre a subconsulta agregada. A ordem não é necessária: o
+       * avanço usa o MAIOR `CODPROD` devolvido, não a posição.
+       */
       const sqlFaixa =
-        'SELECT * FROM ( ' +
-        sqlCarga +
-        ' ) Z ' +
-        (deProd > 0 ? 'WHERE Z.CODPROD >= ' + deProd + ' ' : '') +
-        'ORDER BY Z.CODPROD'
+        'SELECT * FROM ( ' + sqlCarga + ' ) Z ' + (deProd > 0 ? 'WHERE Z.CODPROD >= ' + deProd : '')
       const rFaixa = rodarC(sqlFaixa)
       if (rFaixa.erro) return e.json(502, { ok: false, erro: 'carga: ' + rFaixa.erro })
       const lote = rFaixa.rows || []
