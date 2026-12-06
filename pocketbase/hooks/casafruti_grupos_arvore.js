@@ -4670,6 +4670,17 @@ routerAdd(
              * para um processo de carga próprio (cron), não para a requisição
              * da tela.
              */
+            /**
+             * VARREDURA DE CUSTO LOCAL DESATIVADA — 06/12/2026
+             * ==============================================
+             * Log: `[arv] custo local: produtos=8905 comCusto=0` — a varredura
+             * percorria 8.905 produtos em 223 blocos, não achava custo e ainda
+             * custava dezenas de segundos por requisição (o nível 1 levava
+             * minutos para abrir).
+             *
+             * O custo vem do `casafruti_cmv_grupo` (leitura pequena, feita
+             * acima pela API interna). Esta varredura fica fora.
+             */
             const codsLista = []
             for (let i2 = 0; i2 < codsLista.length; i2 += 40) {
               const bloco = codsLista.slice(i2, i2 + 40)
@@ -4890,13 +4901,67 @@ routerAdd(
             if (testeC && testeC.length) filtroLer += ' && codgrupai = ' + pai
           } catch (_) {}
         }
-        const lidos = $app.findRecordsByFilter(
-          'casafruti_cmv_grupo',
-          filtroLer,
-          'codgrupo',
-          2000,
-          0,
-        )
+        /**
+         * LEITURA DO CUSTO PELA API INTERNA — 06/12/2026
+         * =============================================
+         * `$app.findRecordsByFilter` em `casafruti_cmv_grupo` falha neste JSVM:
+         *   [custo] leitura falhou: GoError: Invalid variable type: must be a
+         *   pointer
+         *
+         * O `catch` engolia e `lidos` saía vazio → só os 5 grupos que tinham
+         * custo em outro caminho apareciam com %, e os outros 87 ficavam em
+         * R$ 0,00 / 0% (era o "CMV zerado" da tela).
+         *
+         * A mesma consulta pela API interna responde em milissegundos. É uma
+         * leitura PEQUENA (875 linhas no nível filho, 117 no pai) — nada
+         * parecido com a varredura de produto a produto que causava os 400.
+         */
+        /** adaptador: objeto JSON da API → interface de Record usada abaixo */
+        const adaptarCg = function (o) {
+          return {
+            getInt: function (k) {
+              return Number(o[k]) || 0
+            },
+            getFloat: function (k) {
+              return Number(o[k]) || 0
+            },
+            getString: function (k) {
+              return o[k] === undefined || o[k] === null ? '' : String(o[k])
+            },
+          }
+        }
+        const lidos = []
+        try {
+          const tokCg = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+          const urlCg = String($secrets.get('PB_INSTANCE_URL') || '')
+          const fCg = encodeURIComponent(String(filtroLer).replace(/\s+/g, ' ').trim())
+          let pgCg = 1
+          while (pgCg <= 10) {
+            const rCg = $http.send({
+              url:
+                urlCg +
+                '/api/collections/casafruti_cmv_grupo/records?perPage=500&page=' +
+                pgCg +
+                '&sort=codgrupo&filter=' +
+                fCg,
+              method: 'GET',
+              headers: { Authorization: tokCg },
+              timeout: 45,
+            })
+            const itCg = (rCg.json && rCg.json.items) || []
+            if (!itCg.length) break
+            for (const rc of itCg) lidos.push(adaptarCg(rc))
+            if (itCg.length < 500) break
+            pgCg++
+          }
+          try {
+            console.log('[cmv] cmv_grupo lidos=' + lidos.length)
+          } catch (_) {}
+        } catch (ecg) {
+          try {
+            console.log('[cmv] cmv_grupo falhou: ' + String(ecg).slice(0, 110))
+          } catch (_) {}
+        }
         if (lidos && lidos.length) {
           /**
            * NOMES REAIS DOS GRUPOS — uma consulta ao TGFGRU (03/12/2026)
