@@ -160,9 +160,17 @@ routerAdd(
      * Aqui fatio por `CODPROD` até parar de voltar linha. Cada faixa cabe no
      * corte e o total fecha.
      */
-    const col = $app.findCollectionByNameOrId('casafruti_estoque_periodo')
+    let col = null
+    try {
+      col = $app.findCollectionByNameOrId('casafruti_estoque_periodo')
+    } catch (eCol) {
+      return e.json(500, { ok: false, erro: 'coleção: ' + String(eCol).slice(0, 120) })
+    }
+    if (!col)
+      return e.json(500, { ok: false, erro: 'coleção casafruti_estoque_periodo não existe' })
     let gravados = 0
     let valorTotal = 0
+    let erroGravacao = null
     const todasLinhas = []
     const LIMITE_PROXY = 5000
     let deProd = 0
@@ -240,8 +248,13 @@ routerAdd(
       ok: true,
       periodo: periodoC,
       empresa: empC || 'todas',
-      linhas: (rC.rows || []).length,
+      /* `todasLinhas` é o acumulado das faixas — `rC` deixou de existir
+         quando passei a paginar por CODPROD (era o ReferenceError que
+         devolvia HTTP 400 na rota inteira) */
+      linhas: todasLinhas.length,
+      faixas: volta + 1,
       gravados: gravados,
+      erro_gravacao: erroGravacao,
       valor_total: Math.round(valorTotal * 100) / 100,
     })
   },
