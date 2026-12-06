@@ -361,16 +361,38 @@ routerAdd(
        */
       const tokenInterno = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
       const baseUrl = String($secrets.get('PB_INSTANCE_URL') || '')
-      for (let i = 0; i < unic.length; i += 60) {
-        const bloco = unic.slice(i, i + 60)
+      /**
+       * BLOCO DE 20 PRODUTOS E JANELA DE 4 MESES — 06/12/2026
+       * ====================================================
+       * DEFEITO MEDIDO (item h): o nível 3 mostrava R$ CMV = 0 em todos os
+       * produtos. Ex.: LOMBO SUÍNO faturava R$ 43.933,46 com custo R$ 0,00.
+       *
+       * CAUSA: eu mandava 60 produtos por consulta com `perPage=1000` e
+       * teto de 4 páginas = 4.000 linhas. Mas `casafruti_custo` guarda uma
+       * linha por DIA em que o custo mudou: o produto 747 sozinho tem 485
+       * registros e o 749 tem 496. As 4 páginas cobriam ~8 dos 60 produtos —
+       * os outros 52 ficavam sem custo e o CMV saía 0.
+       *
+       * CORREÇÃO: blocos de 20 (≈10.000 linhas no pior caso, dentro do teto
+       * de 12 páginas) e janela de 4 meses, que é o intervalo em que o custo
+       * vigente é encontrado.
+       */
+      const janelaCusto = (function () {
+        const d = new Date(Date.UTC(aAlvo, mAlvo - 1, 1))
+        d.setUTCMonth(d.getUTCMonth() - 6)
+        return d.toISOString().slice(0, 10)
+      })()
+      const baseJanela = base + " && data_ref >= '" + janelaCusto + "'"
+      for (let i = 0; i < unic.length; i += 20) {
+        const bloco = unic.slice(i, i + 20)
         const expr = bloco
           .map(function (c) {
             return 'codprod = ' + c
           })
           .join(' || ')
-        const filtro = base + ' && (' + expr + ')'
+        const filtro = baseJanela + ' && (' + expr + ')'
         let pgB = 0
-        while (pgB < 4) {
+        while (pgB < 12) {
           const url =
             (baseUrl || '') +
             '/api/collections/casafruti_custo/records?perPage=1000&page=' +
