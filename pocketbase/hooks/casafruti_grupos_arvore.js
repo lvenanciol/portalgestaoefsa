@@ -3094,10 +3094,26 @@ routerAdd(
          */
         const tokenC = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
         const urlBaseC = String($secrets.get('PB_INSTANCE_URL') || '')
+        /**
+         * TETO DE PÁGINAS: 25 → 200 — CORRIGIDO 06/12/2026
+         * =============================================
+         * DEFEITO (item d do dono): o `% CMV` do nível 2 não fechava com o
+         * nível 3. MEDIDO em SUÍNO/nov-26: nível 2 **20,99%** × nível 3
+         * **50,89%**.
+         *
+         * CAUSA: esta carga lia no máximo **25 páginas × 1.000 = 25.000
+         * linhas**. Mas `casafruti_custo` tem **139.728 linhas por empresa**
+         * (medido na emp1). Ou seja, 82% dos produtos ficavam SEM custo — e
+         * como a ordem é `codprod`, os produtos de código mais alto (a maior
+         * parte do grupo) nunca eram alcançados. O custo do grupo despencava.
+         *
+         * O teto passa a 200 páginas (200.000 linhas), que cobre as ~140 mil
+         * de uma empresa. Cada página é uma chamada interna de ~0,1 s.
+         */
         const TAM_PAGINA_C = 1000
         let paginaC = 0
         let totalLidoC = 0
-        while (paginaC < 25) {
+        while (paginaC < 200) {
           let lote = null
           try {
             const resC = $http.send({
