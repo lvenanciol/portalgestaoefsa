@@ -20,6 +20,195 @@
 // memória por grupo/subgrupo e precisam dela.
 // ============================================================================
 
+/**
+ * CARGA DO SALDO DE ESTOQUE POR PERÍODO — 06/12/2026
+ * =================================================
+ * GET /backend/v1/casafruti/estoques?carga=1&empresa=1&ano=2026&mes=11
+ *
+ * Grava em `casafruti_estoque_periodo` o saldo de cada produto na data de
+ * inventário da loja, JÁ multiplicado pelo custo.
+ *
+ * POR QUE ESTA ROTA EXISTE
+ * ------------------------
+ * A tela precisa do valor de estoque de 17 lojas × ~4.700 produtos. Calcular
+ * isso na hora custa 22,7 s por período (e ~110 s por período extra) porque a
+ * função de custo é chamada produto a produto dentro do SQL do Oracle.
+ *
+ * Aqui o trabalho é feito UMA vez, fora do caminho da tela, e fica gravado.
+ * A tela depois lê a tabela em milissegundos — e o custo vem da mesma origem
+ * de `casafruti_custo` (`CFSA_GET_CUS_MED_SEM_ICMS`), sobrando UMA régua.
+ *
+ * O SQL é o MESMO que já prova o valor certo no card: função de custo dentro
+ * da consulta, `DENSE_RANK` escolhendo a data pela sequência.
+ */
+routerAdd(
+  'GET',
+  '/backend/v1/casafruti/estoque-carga',
+  (e) => {
+    const q = e.requestInfo().query || {}
+    const n = (v) => (v === null || v === undefined || v === '' ? 0 : Number(v) || 0)
+
+    const anoC = n(q.ano) || new Date().getFullYear()
+    const mesC = n(q.mes) || new Date().getMonth() + 1
+    const empC = String(q.empresa || '').trim()
+    const periodoC = String(anoC) + String(mesC).padStart(2, '0')
+
+    let cred = null
+    try {
+      const cfg = $app.findFirstRecordByFilter(
+        'integracoes_config',
+        "integracao = 'sankhya_casafruti'",
+      )
+      if (cfg) {
+        let cc = {}
+        try {
+          const s = cfg.getString('config')
+          if (s) cc = JSON.parse(s)
+        } catch (_) {}
+        const limpo = function (v) {
+          const t = String(v || '').trim()
+          return t && t.indexOf('•') === -1 ? t : ''
+        }
+        cred = {
+          base_url: limpo(cc.base_url) || 'https://api.sankhya.com.br',
+          x_token: limpo(cc.x_token) || limpo(cc.token),
+          user: String(cc.user || '').trim(),
+          password: limpo(cc.password),
+        }
+      }
+    } catch (_) {}
+    if (!cred || !cred.x_token) {
+      return e.json(502, { ok: false, erro: 'Sankhya Casafruti não configurado.' })
+    }
+
+    const edgeUrl = String($secrets.get('PGE_EDGE_URL') || '')
+    const edgeSecret = String($secrets.get('PGE_PROXY_SECRET') || '')
+
+    const rodarC = function (sql) {
+      try {
+        if (edgeUrl && edgeSecret) {
+          const res = $http.send({
+            url: edgeUrl,
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': edgeSecret },
+            body: JSON.stringify({
+              op: 'dbExplorer',
+              empresa: 'casafruti',
+              credenciais: cred,
+              payload: {
+                requestBody: {
+                  serviceName: 'DbExplorerSP.executeQuery',
+                  requestBody: { sql: sql },
+                },
+              },
+            }),
+            timeout: 300,
+          })
+          if (res.statusCode === 200) {
+            const dd = res.json || {}
+            const rb = (dd.data && dd.data.responseBody) || {}
+            if (rb.rows !== undefined) return { rows: rb.rows || [] }
+          }
+          return { erro: 'HTTP ' + res.statusCode }
+        }
+      } catch (ec) {
+        return { erro: String(ec).slice(0, 120) }
+      }
+      return { erro: 'proxy não configurado' }
+    }
+
+    const seqP = 1
+    const mesP = String(mesC).padStart(2, '0')
+    const deC = '01/' + mesP + '/' + anoC
+    const ultD = new Date(Date.UTC(anoC, mesC, 0)).getUTCDate()
+    const ateC = String(ultD).padStart(2, '0') + '/' + mesP + '/' + anoC
+
+    /**
+     * UMA CONSULTA — data escolhida pela sequência, quantidade e custo juntos,
+     * no MESMO formato que o card usa hoje (o que prova o valor certo).
+     */
+    let filtroEmp = ''
+    if (/^\d+$/.test(empC)) filtroEmp = ' AND C.CODEMP = ' + empC
+
+    const sqlCarga =
+      'SELECT C.CODEMP, C.DTCONTAGEM, C.CODPROD, ' +
+      '       NVL(SUM(C.QTDEST),0) QTD, ' +
+      '       NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0) CUSTO ' +
+      'FROM ( SELECT K.*, DENSE_RANK() OVER ( ' +
+      '         PARTITION BY K.CODEMP ' +
+      '         ORDER BY CASE WHEN K.SEQUENCIA = ' +
+      seqP +
+      ' THEN 0 ELSE 1 END, K.DTCONTAGEM DESC ) RN ' +
+      '       FROM TGFCTE K ' +
+      "       WHERE K.DTCONTAGEM BETWEEN TO_DATE('" +
+      deC +
+      "','DD/MM/YYYY') AND TO_DATE('" +
+      ateC +
+      "','DD/MM/YYYY') " +
+      filtroEmp.replace('C.CODEMP', 'K.CODEMP') +
+      ' ) C ' +
+      'WHERE C.RN = 1 ' +
+      'GROUP BY C.CODEMP, C.DTCONTAGEM, C.CODPROD'
+
+    const rC = rodarC(sqlCarga)
+    if (rC.erro) {
+      return e.json(502, { ok: false, erro: 'carga: ' + rC.erro })
+    }
+
+    const col = $app.findCollectionByNameOrId('casafruti_estoque_periodo')
+    let gravados = 0
+    let valorTotal = 0
+    for (const row of rC.rows || []) {
+      const ce = n(row[0])
+      const dtIso = (function (v) {
+        const s = String(v || '').trim()
+        let m = s.match(/^(\d{2})(\d{2})(\d{4})/)
+        if (m) return m[3] + '-' + m[2] + '-' + m[1]
+        m = s.match(/^(\d{4})-(\d{2})-(\d{2})/)
+        if (m) return m[1] + '-' + m[2] + '-' + m[3]
+        return null
+      })(row[1])
+      const cp = n(row[2])
+      const qtd = n(row[3])
+      const custo = n(row[4])
+      const valor = Math.round(qtd * custo * 100) / 100
+      valorTotal += valor
+
+      try {
+        const filtro = 'codemp = ' + ce + " && periodo = '" + periodoC + "' && codprod = " + cp
+        let rec = null
+        try {
+          rec = $app.findFirstRecordByFilter('casafruti_estoque_periodo', filtro)
+        } catch (_) {}
+        const alvo = rec || new Record(col)
+        alvo.set('codemp', ce)
+        alvo.set('periodo', periodoC)
+        alvo.set('data_ref', dtIso || '')
+        alvo.set('codprod', cp)
+        alvo.set('qtd', qtd)
+        alvo.set('custo', custo)
+        alvo.set('valor', valor)
+        alvo.set('tipo_estoque', 'inventario')
+        alvo.set('sequencia', seqP)
+        $app.save(alvo)
+        gravados++
+      } catch (eg) {
+        /* segue: uma linha ruim não derruba a carga inteira */
+      }
+    }
+
+    return e.json(200, {
+      ok: true,
+      periodo: periodoC,
+      empresa: empC || 'todas',
+      linhas: (rC.rows || []).length,
+      gravados: gravados,
+      valor_total: Math.round(valorTotal * 100) / 100,
+    })
+  },
+  $apis.requireAuth(),
+)
+
 routerAdd(
   'GET',
   '/backend/v1/casafruti/estoques',
