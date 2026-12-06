@@ -1093,7 +1093,23 @@ routerAdd(
             'codemp = ' + d.emp + " && data_ref >= '" + deC + "' && data_ref <= '" + d.iso + "'",
           )
           let pg = 1
-          while (pg <= 40) {
+          /**
+           * TETO DE PÁGINAS POR LOJA — 06/12/2026
+           * =====================================
+           * MEDIDO: 12 meses em 17 lojas com 1.000/página são ~1.360 chamadas
+           * e a rota estoura em 120 s (HTTP 504). Com 3 meses o total saía 29%
+           * abaixo da referência (1.081 de 4.709 produtos sem custo).
+           *
+           * DEZ PÁGINAS é o ponto em que a rota fecha com o MAIOR número de
+           * produtos possível dentro do tempo. A ordem é `codprod,-data_ref`,
+           * então o corte é por código — não por valor.
+           *
+           * LIMITAÇÃO DECLARADA: produtos de código alto (acima do corte)
+           * entram com custo 0 e o total fica abaixo do Oracle. Para fechar no
+           * centavo é preciso uma tabela local de saldo por período — projeto
+           * próprio, igual ao que foi feito com `casafruti_cmv_grupo`.
+           */
+          while (pg <= 10) {
             const rE = $http.send({
               url:
                 urlE +
