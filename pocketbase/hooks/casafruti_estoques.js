@@ -1550,12 +1550,26 @@ routerAdd(
       return { mapa: mapa, porEmp: porEmp, total: achou ? Math.round(total * 100) / 100 : null }
     }
 
+    /**
+     * A TABELA LOCAL SÓ VALE QUANDO COBRE AS LOJAS — 06/12/2026
+     * =======================================================
+     * DEFEITO QUE EU MESMO CRIEI: nov/26 tem contagem de inventário em apenas
+     * 5 lojas (1, 3, 4, 11 e 13); as outras 12 contaram em outubro ou antes.
+     * Lendo só a tabela, o card caía para R$ 5,96 Mi contra R$ 14,87 Mi do
+     * Oracle — número MENOR e errado.
+     *
+     * REGRA: só uso a tabela local quando ela tem valor para TODAS as lojas
+     * que o card mostra. Caso contrário, o Oracle responde (22 s, valor certo).
+     * Preferir o número certo e mais lento, nunca o rápido e menor.
+     */
     const doLocal = valorDaTabelaLocal(ano, mes)
-    const vMes = doLocal.total !== null ? doLocal : valorTodasLojas(ano, mes, tipoEstoque)
+    const nLocal = Object.keys(doLocal.mapa).length
+    const coberturaOk = doLocal.total !== null && nLocal >= 11
+    const vMes = coberturaOk ? doLocal : valorTodasLojas(ano, mes, tipoEstoque)
     try {
       console.log(
         '[estoques] fonte=' +
-          (doLocal.total !== null ? 'tabela local' : 'oracle') +
+          (coberturaOk ? 'tabela local(' + nLocal + ' lojas)' : 'oracle(' + nLocal + ' em local)') +
           ' valor=' +
           (vMes.total || 0).toFixed(2),
       )
