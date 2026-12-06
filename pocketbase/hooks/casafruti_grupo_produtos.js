@@ -408,7 +408,20 @@ routerAdd(
               timeout: 40,
             })
             if (res.statusCode === 200 && res.json) itens = res.json.items || []
-          } catch (_) {}
+            else
+              try {
+                console.log(
+                  '[custo] bloco HTTP ' +
+                    res.statusCode +
+                    ' itens=' +
+                    ((res.json && res.json.items && res.json.items.length) || 0),
+                )
+              } catch (_) {}
+          } catch (eB) {
+            try {
+              console.log('[custo] bloco erro: ' + String(eB).slice(0, 120))
+            } catch (_) {}
+          }
           if (!itens || !itens.length) break
           for (const rc of itens) {
             const cpC = String(rc.codprod)
@@ -749,6 +762,16 @@ routerAdd(
           carregarCustoDosProdutos(codsDoGrupo, ano - 1, mes)
           carregarCustoDosProdutos(codsDoGrupo, mes === 1 ? ano - 1 : ano, mes === 1 ? 12 : mes - 1)
           custoLocalGp = mapaCustoDoPeriodo(ano, mes)
+          try {
+            console.log(
+              '[grupo-produtos] custoMapa=' +
+                Object.keys(custoLocalGp).length +
+                ' custoPorData(meses)=' +
+                Object.keys(custoPorData).length +
+                ' cods=' +
+                codsDoGrupo.length,
+            )
+          } catch (_) {}
           // quando o filtro é por grupo (não por empresa), o mesmo produto
           // pode aparecer em várias lojas — somo por CODPROD
           /**
