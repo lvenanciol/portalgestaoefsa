@@ -186,8 +186,21 @@ routerAdd(
        * ordenação sobre a subconsulta agregada. A ordem não é necessária: o
        * avanço usa o MAIOR `CODPROD` devolvido, não a posição.
        */
+      /**
+       * FILTRO DENTRO DO SQL, NÃO NA SUBCONSULTA — 06/12/2026
+       * ==================================================
+       * `SELECT * FROM ( <agregado> ) Z WHERE Z.CODPROD >= X` devolvia sempre
+       * as MESMAS 5.000 linhas (o `faixas=2` com `linhas=5000` provou: a
+       * segunda faixa trouxe zero). O DbExplorer não aplica o predicado sobre
+       * o alias da subconsulta agregada.
+       *
+       * Agora o corte entra no `WHERE` de dentro, junto com `C.RN = 1`, que é
+       * a condição que já funciona.
+       */
       const sqlFaixa =
-        'SELECT * FROM ( ' + sqlCarga + ' ) Z ' + (deProd > 0 ? 'WHERE Z.CODPROD >= ' + deProd : '')
+        deProd > 0
+          ? sqlCarga.replace('WHERE C.RN = 1', 'WHERE C.RN = 1 AND C.CODPROD >= ' + deProd)
+          : sqlCarga
       const rFaixa = rodarC(sqlFaixa)
       if (rFaixa.erro) return e.json(502, { ok: false, erro: 'carga: ' + rFaixa.erro })
       const lote = rFaixa.rows || []
