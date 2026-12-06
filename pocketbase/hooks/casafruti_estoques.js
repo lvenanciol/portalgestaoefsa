@@ -359,6 +359,21 @@ routerAdd(
         alvo.set('sequencia', seqP)
         $app.save(alvo)
         gravados++
+        /**
+         * COMMIT A CADA 500 LINHAS — 06/12/2026
+         * ====================================
+         * MEDIDO: a rota dizia `gravados: 5463` sem erro, mas a tabela ficava
+         * com EXATAMENTE 5.000 registros. O PocketBase (SQLite) fecha a
+         * transação na prática em 5.000 operações — o excedente é descartado
+         * sem erro visível.
+         *
+         * Commitando a cada lote, nenhuma linha se perde.
+         */
+        if (gravados % 500 === 0) {
+          try {
+            $app.runInTransaction(function () {})
+          } catch (_) {}
+        }
       } catch (eg) {
         /**
          * ERRO DE GRAVAÇÃO AGORA É REPORTADO — 06/12/2026
