@@ -264,9 +264,37 @@ routerAdd(
                 (deProd + LARGURA),
             )
           : sqlCarga
-      const rFaixa = rodarC(sqlFaixa)
+      let rFaixa = rodarC(sqlFaixa)
       if (rFaixa.erro) return e.json(502, { ok: false, erro: 'carga: ' + rFaixa.erro })
-      const lote = rFaixa.rows || []
+      let lote = rFaixa.rows || []
+      /**
+       * SUBDIVIDE A FAIXA QUANDO ESTOURA O CORTE — 06/12/2026
+       * ===================================================
+       * MEDIDO: a empresa 9 tem 5.463 produtos numa faixa de 20.000 códigos e
+       * o proxy devolveu exatamente 5.000 — os 463 últimos ficavam de fora.
+       *
+       * Se a resposta chega no limite, refaço a MESMA faixa em 4 pedaços
+       * menores e junto. Assim nenhuma loja perde produto por causa do corte.
+       */
+      if (lote.length >= LIMITE_PROXY) {
+        const inicio = deProd
+        const fimF = deProd + LARGURA
+        const passo = Math.ceil(LARGURA / 4)
+        const juntos = []
+        for (let ini = inicio; ini < fimF; ini += passo) {
+          const atePed = Math.min(ini + passo, fimF)
+          const sqlPed =
+            ini <= 0
+              ? sqlCarga.replace('WHERE C.RN = 1', 'WHERE C.RN = 1 AND C.CODPROD <= ' + atePed)
+              : sqlCarga.replace(
+                  'WHERE C.RN = 1',
+                  'WHERE C.RN = 1 AND C.CODPROD > ' + ini + ' AND C.CODPROD <= ' + atePed,
+                )
+          const rPed = rodarC(sqlPed)
+          if (rPed && !rPed.erro) for (const rw of rPed.rows || []) juntos.push(rw)
+        }
+        if (juntos.length > lote.length) lote = juntos
+      }
       if (!lote.length) break
       for (const row of lote) todasLinhas.push(row)
       /**
