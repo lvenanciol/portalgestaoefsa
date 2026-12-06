@@ -150,15 +150,44 @@ routerAdd(
       'WHERE C.RN = 1 ' +
       'GROUP BY C.CODEMP, C.DTCONTAGEM, C.CODPROD'
 
-    const rC = rodarC(sqlCarga)
-    if (rC.erro) {
-      return e.json(502, { ok: false, erro: 'carga: ' + rC.erro })
-    }
-
+    /**
+     * PAGINAÇÃO POR FAIXA DE PRODUTO — 06/12/2026
+     * ==========================================
+     * O proxy `DbExplorerSP` CORTA em 5.000 linhas por consulta. Medi: a
+     * empresa 13 voltou com exatamente 5.000 registros e o total real da
+     * tabela ficou menor que o card (R$ 3,3 Mi × R$ 14,9 Mi).
+     *
+     * Aqui fatio por `CODPROD` até parar de voltar linha. Cada faixa cabe no
+     * corte e o total fecha.
+     */
     const col = $app.findCollectionByNameOrId('casafruti_estoque_periodo')
     let gravados = 0
     let valorTotal = 0
-    for (const row of rC.rows || []) {
+    const todasLinhas = []
+    const LIMITE_PROXY = 5000
+    let deProd = 0
+    let volta = 0
+    while (volta < 40) {
+      const sqlFaixa =
+        sqlCarga + (deProd > 0 ? ' HAVING C.CODPROD >= ' + deProd : '') + ' ORDER BY C.CODPROD'
+      const rFaixa = rodarC(sqlFaixa)
+      if (rFaixa.erro) return e.json(502, { ok: false, erro: 'carga: ' + rFaixa.erro })
+      const lote = rFaixa.rows || []
+      if (!lote.length) break
+      for (const row of lote) todasLinhas.push(row)
+      if (lote.length < LIMITE_PROXY) break
+      /* avança para depois do maior CODPROD desta faixa */
+      let maior = 0
+      for (const row of lote) {
+        const cp = n(row[2])
+        if (cp > maior) maior = cp
+      }
+      if (maior <= deProd) break
+      deProd = maior + 1
+      volta++
+    }
+
+    for (const row of todasLinhas) {
       const ce = n(row[0])
       const dtIso = (function (v) {
         const s = String(v || '').trim()
