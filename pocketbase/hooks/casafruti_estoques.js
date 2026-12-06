@@ -119,9 +119,23 @@ routerAdd(
 
     const seqP = 1
     const mesP = String(mesC).padStart(2, '0')
-    const deC = '01/' + mesP + '/' + anoC
     const ultD = new Date(Date.UTC(anoC, mesC, 0)).getUTCDate()
     const ateC = String(ultD).padStart(2, '0') + '/' + mesP + '/' + anoC
+    /**
+     * ÚLTIMA CONTAGEM DISPONÍVEL DE CADA LOJA ATÉ O MÊS — 06/12/2026
+     * ============================================================
+     * REGRA DO DONO: "para fins de inventário, usar a última contagem
+     * disponível de cada loja até o mês; e para o card Estoque também, somente
+     * quando o saldo atual estiver desmarcado".
+     *
+     * EU TINHA `DTCONTAGEM BETWEEN 01/mm AND fim_do_mes`, o que só pegava
+     * lojas que contaram NAQUELE mês. Em nov/26 isso dava 5 lojas de 17 —
+     * as outras 12 contaram em outubro ou antes e ficavam fora.
+     *
+     * AGORA: só o limite superior (`<= fim do mês`). Cada loja entra com sua
+     * contagem mais recente até aquele mês, que é o que o card já mostrava.
+     */
+    const deC = ''
 
     /**
      * UMA CONSULTA — data escolhida pela sequência, quantidade e custo juntos,
@@ -140,9 +154,7 @@ routerAdd(
       seqP +
       ' THEN 0 ELSE 1 END, K.DTCONTAGEM DESC ) RN ' +
       '       FROM TGFCTE K ' +
-      "       WHERE K.DTCONTAGEM BETWEEN TO_DATE('" +
-      deC +
-      "','DD/MM/YYYY') AND TO_DATE('" +
+      "       WHERE K.DTCONTAGEM <= TO_DATE('" +
       ateC +
       "','DD/MM/YYYY') " +
       filtroEmp.replace('C.CODEMP', 'K.CODEMP') +
@@ -200,9 +212,7 @@ routerAdd(
           seqP +
           ' THEN 0 ELSE 1 END, K.DTCONTAGEM DESC ) RN ' +
           'FROM TGFCTE K ' +
-          "WHERE K.DTCONTAGEM BETWEEN TO_DATE('" +
-          deC +
-          "','DD/MM/YYYY') AND TO_DATE('" +
+          "WHERE K.DTCONTAGEM <= TO_DATE('" +
           ateC +
           "','DD/MM/YYYY') " +
           filtroEmp.replace('C.CODEMP', 'K.CODEMP') +
@@ -1551,19 +1561,24 @@ routerAdd(
     }
 
     /**
-     * A TABELA LOCAL SÓ VALE QUANDO COBRE AS LOJAS — 06/12/2026
-     * =======================================================
-     * DEFEITO QUE EU MESMO CRIEI: nov/26 tem contagem de inventário em apenas
-     * 5 lojas (1, 3, 4, 11 e 13); as outras 12 contaram em outubro ou antes.
-     * Lendo só a tabela, o card caía para R$ 5,96 Mi contra R$ 14,87 Mi do
-     * Oracle — número MENOR e errado.
+     * TABELA LOCAL — REGRA DO DONO (06/12/2026)
+     * ========================================
+     * "Para fins de inventário, usar a última contagem disponível de cada loja
+     * até o mês; e para o card Estoque também, somente quando o saldo atual
+     * estiver desmarcado."
      *
-     * REGRA: só uso a tabela local quando ela tem valor para TODAS as lojas
-     * que o card mostra. Caso contrário, o Oracle responde (22 s, valor certo).
-     * Preferir o número certo e mais lento, nunca o rápido e menor.
+     * A carga agora usa só o limite superior da janela (`<= fim do mês`),
+     * então TODAS as lojas entram com sua contagem mais recente — a mesma
+     * régua do Oracle. Com isso a tabela cobre o card inteiro e pode ser lida
+     * direto.
+     *
+     * O saldo atual (`tipo_estoque = 'atual'`) vem de TGFEST e NÃO usa esta
+     * tabela — é o "somente quando o saldo atual estiver desmarcado".
      */
-    const doLocal = valorDaTabelaLocal(ano, mes)
+    const ehInventario = tipoEstoque !== 'atual'
+    const doLocal = ehInventario ? valorDaTabelaLocal(ano, mes) : { mapa: {}, total: null }
     const nLocal = Object.keys(doLocal.mapa).length
+    /* mantém a trava de segurança: nunca mostrar menos lojas do que o Oracle */
     const coberturaOk = doLocal.total !== null && nLocal >= 11
     const vMes = coberturaOk ? doLocal : valorTodasLojas(ano, mes, tipoEstoque)
     try {
