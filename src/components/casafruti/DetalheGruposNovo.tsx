@@ -2517,6 +2517,24 @@ export function DetalheGruposNovo({
               <NuvemCarregando
                 ativo={carregando}
                 alturaMin={230}
+                /**
+                 * ROTA LEVE DA NUVEM — item b (06/12/2026)
+                 * =======================================
+                 * "nuvem de palavras só começa a exibir depois de carregar
+                 * barra de progressão inteira".
+                 *
+                 * A nuvem usava a MESMA rota da tabela, então só desenhava no
+                 * fim. Esta URL busca só nomes e valores de grupo no cache
+                 * local (~117 linhas) — responde em milissegundos e a nuvem
+                 * aparece imediatamente, enquanto a grade continua carregando.
+                 */
+                urlLeve={
+                  nivel === 3
+                    ? undefined
+                    : nivel === 2
+                      ? `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=filho&pai=${pai?.codgrupo || ''}&tipo=${tipo}&nuvem=1`
+                      : `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=pai&tipo=${tipo}&nuvem=1`
+                }
                 fonte={{
                   url:
                     nivel === 3

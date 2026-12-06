@@ -3975,7 +3975,7 @@ routerAdd(
      */
     // ------- cache -------
     const chave =
-      'casafruti_arv_v7_' +
+      'casafruti_arv_v8_' +
       nivel +
       '_' +
       ano +
@@ -4264,6 +4264,55 @@ routerAdd(
      * do `try` interno, o bloco de CMV lançava
      * `ReferenceError: porDetalheProduto is not defined`.
      */
+    /**
+     * ROTA LEVE DA NUVEM — `?nuvem=1` — 06/12/2026
+     * ===========================================
+     * A nuvem de palavras é só NOME + VALOR por grupo. Antes ela esperava a
+     * rota pesada (que calcula custo, comparações e todos os níveis) e por
+     * isso só aparecia no fim da barra.
+     *
+     * Aqui devolvo direto de `casafruti_grupo_metricas`, que é uma leitura de
+     * ~117 linhas — responde em milissegundos e desenha a nuvem enquanto a
+     * tabela carrega. Não calcula custo nem compara período.
+     */
+    if (String(q.nuvem || '') === '1') {
+      const perNu = String(ano) + String(mes).padStart(2, '0')
+      const nivelNu = nivel === 'filho' ? 'filho' : 'pai'
+      const out = []
+      try {
+        let pgNu = 0
+        while (pgNu < 6) {
+          const loteNu = $app.findRecordsByFilter(
+            'casafruti_grupo_metricas',
+            "periodo = '" +
+              perNu +
+              "' && nivel = '" +
+              nivelNu +
+              "'" +
+              (nivelNu === 'filho' && !isNaN(pai) ? ' && codgrupai = ' + pai : ''),
+            'codgrupo',
+            500,
+            pgNu * 500,
+          )
+          if (!loteNu || !loteNu.length) break
+          for (const rn of loteNu) {
+            out.push({
+              codgrupo: rn.getInt('codgrupo'),
+              grupo: rn.getString('grupo'),
+              faturamento_mes: rn.getFloat('fat_mes'),
+            })
+          }
+          if (loteNu.length < 500) break
+          pgNu++
+        }
+      } catch (en) {
+        try {
+          console.log('[arv] nuvem falhou: ' + String(en).slice(0, 100))
+        } catch (_) {}
+      }
+      return e.json(200, { ok: true, nuvem: true, grupos: out })
+    }
+
     let porDetalheProduto = {}
     let mapaCustoMes = {}
     /**

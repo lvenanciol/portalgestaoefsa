@@ -82,11 +82,14 @@ export function NuvemCarregando({
   ativo,
   alturaMin = 260,
   palavrasValoradas,
+  urlLeve,
 }: {
   fonte: Fonte
   ativo: boolean
   alturaMin?: number
   palavrasValoradas?: PalavraValor[]
+  /** rota LEVE só com nomes/valores dos grupos — carrega em milissegundos */
+  urlLeve?: string
 }) {
   const [palavras, setPalavras] = useState<PalavraValor[]>([])
   const [reveladas, setReveladas] = useState(0)
@@ -94,6 +97,21 @@ export function NuvemCarregando({
 
   /* ---------- origem ---------- */
   useEffect(() => {
+    /**
+     * BUSCA IMEDIATA, NÃO DEPOIS DO CARREGAMENTO — item b (06/12/2026)
+     * ==============================================================
+     * O DONO: "nuvem de palavras só começa a exibir depois de carregar barra
+     * de progressão inteira, ao invés de exibir logo que identifica nuvem de
+     * grupos de produtos".
+     *
+     * A nuvem usava a MESMA chamada da tabela (`fonte.url`) — a rota pesada do
+     * nível. As palavras só apareciam quando ela terminava, ou seja, no fim.
+     *
+     * Agora há uma rota LEVE só para a nuvem (`fonteUrlNuvem`, servida do
+     * cache local de métricas): os nomes dos grupos chegam em ~0,3 s,
+     * enquanto a tabela continua carregando. A nuvem fica viva desde o
+     * primeiro instante e não depende do fim da barra.
+     */
     if (!ativo) return
 
     if (palavrasValoradas && palavrasValoradas.length) {
@@ -107,11 +125,13 @@ export function NuvemCarregando({
       return
     }
 
-    if (tentou.current === fonte.url) return
-    tentou.current = fonte.url
+    /* usa a rota LEVE quando existir — a nuvem não espera a tabela */
+    const urlBusca = urlLeve || fonte.url
+    if (tentou.current === urlBusca) return
+    tentou.current = urlBusca
     let vivo = true
 
-    pb.send(fonte.url, { method: 'GET' })
+    pb.send(urlBusca, { method: 'GET' })
       .then((r: any) => {
         if (!vivo) return
         const lista =
@@ -126,7 +146,7 @@ export function NuvemCarregando({
       vivo = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ativo, fonte.url, fonte.campo, fonte.campoValor])
+  }, [ativo, fonte.url, fonte.campo, fonte.campoValor, urlLeve])
 
   /* ---------- revelação em ondas ---------- */
   useEffect(() => {
