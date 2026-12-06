@@ -322,7 +322,13 @@ routerAdd(
         $app.save(alvo)
         gravados++
       } catch (eg) {
-        /* segue: uma linha ruim não derruba a carga inteira */
+        /**
+         * ERRO DE GRAVAÇÃO AGORA É REPORTADO — 06/12/2026
+         * =============================================
+         * O `catch` vazio escondia falhas: a rota dizia `gravados: 5079` e a
+         * tabela ficava com 4.644 linhas. Sem o motivo, não há como corrigir.
+         */
+        if (!erroGravacao) erroGravacao = String(eg).slice(0, 200)
       }
     }
 
