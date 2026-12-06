@@ -950,54 +950,59 @@ routerAdd(
        * sem subconsulta por loja.
        */
       /**
-       * ORIGEM ÚNICA DE CUSTO NO ESTOQUE — 06/12/2026
-       * ============================================
-       * O DONO: "o custo de todas as telas deve vir de `casafruti_custo`, cuja
-       * origem é CFSA_GET_CUS_MED_SEM_ICMS".
+       * CUSTO NO ESTOQUE — CAMINHO DO ORACLE (REVERTIDO 06/12/2026)
+       * ========================================================
+       * TENTATIVA QUE NÃO DEU CERTO: troquei a função de custo dentro do SQL
+       * por leitura de `casafruti_custo` em JS (o desenho que fez o CMV
+       * fechar). Não funcionou AQUI por dois motivos medidos:
        *
-       * ANTES: esta consulta chamava `CFSA_GET_CUS_MED_SEM_ICMS` DENTRO do
-       * SQL, produto a produto — ~113 s por período. Foi por isso que M.A e
-       * A.A tiveram de ficar "—" (três períodos passariam de 330 s e a rota
-       * dava HTTP 504).
+       *   1) a loja tem ~4.700 produtos por inventário e o custo vive em
+       *      ~80 mil linhas por loja/ano — em 17 lojas a rota estoura em
+       *      120 s (HTTP 504);
+       *   2) limitando as páginas para caber no tempo, o total CAÍA 69%
+       *      (R$ 3.494.170 × R$ 11.239.027 do caminho com o Oracle), porque
+       *      o corte é por `codprod` e deixa produtos de código alto sem custo.
        *
-       * AGORA, três passos simples:
-       *   1) ORACLE devolve só DATA + PRODUTO + QUANTIDADE (sem custo). Uma
-       *      data de inventário tem ~4.700 produtos e responde em 1,2 s —
-       *      e cabe no corte de 5.000 linhas do proxy.
-       *   2) O CUSTO vem de `casafruti_custo` (PocketBase), em memória, pelo
-       *      último `data_ref` até a data da contagem — a regra do dono.
-       *   3) Multiplica em JS. Não existe JOIN entre Oracle e Postgres; é o
-       *      mesmo desenho que fez o CMV fechar.
+       * DECISÃO: manter o caminho que PROVA o valor certo — a função de custo
+       * dentro do SQL, ~110 s, HTTP 200. Consolidar a origem exige uma tabela
+       * local de SALDO POR PERÍODO carregada por cron (como `cmv_grupo`), que
+       * é projeto próprio e não cabe num ajuste de rota.
+       *
+       * Isto está declarado ao dono em vez de entregar número menor.
        */
-      const datas = []
-      try {
-        const rData = rodar(
-          'SELECT CODEMP, DTCONTAGEM FROM ( ' +
-            '  SELECT C.CODEMP, C.DTCONTAGEM, C.SEQUENCIA, ' +
-            '         DENSE_RANK() OVER ( ' +
-            '           PARTITION BY C.CODEMP ' +
-            '           ORDER BY CASE WHEN C.SEQUENCIA = ' +
-            seqP +
-            ' THEN 0 ELSE 1 END, C.DTCONTAGEM DESC ) RN ' +
-            '  FROM TGFCTE C WHERE 1=1 ' +
-            janelaTotal +
-            '  GROUP BY C.CODEMP, C.DTCONTAGEM, C.SEQUENCIA ' +
-            ') WHERE RN = 1',
-        )
-        if (rData && rData.erro) {
-          try {
-            console.log('[estoques] datas falhou: ' + String(rData.erro).slice(0, 110))
-          } catch (_) {}
-        }
-        for (const row of (rData && !rData.erro && rData.rows) || []) {
-          const ce = String(n(row[0]))
-          datas.push({ emp: ce, dtBr: String(row[1] || ''), iso: isoData(row[1]) })
-        }
-      } catch (eD) {
+      const rQ = rodar(
+        'SELECT CODEMP, ' +
+          '       ROUND(SUM(CASE WHEN RN = 1 THEN QTD * CUSTO ELSE 0 END),2) V, ' +
+          '       MAX(CASE WHEN RN = 1 THEN DT END) DT ' +
+          'FROM ( ' +
+          '  SELECT C.CODEMP, C.DTCONTAGEM DT, C.CODPROD, ' +
+          '         NVL(SUM(C.QTDEST),0) QTD, ' +
+          '         NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0) CUSTO, ' +
+          '         DENSE_RANK() OVER ( ' +
+          '           PARTITION BY C.CODEMP ' +
+          '           ORDER BY CASE WHEN C.SEQUENCIA = ' +
+          seqP +
+          ' THEN 0 ELSE 1 END, C.DTCONTAGEM DESC ' +
+          '         ) RN ' +
+          '  FROM TGFCTE C WHERE 1=1 ' +
+          janelaTotal +
+          '  GROUP BY C.CODEMP, C.DTCONTAGEM, C.CODPROD, C.SEQUENCIA ' +
+          ') WHERE RN = 1 ' +
+          'GROUP BY CODEMP ORDER BY CODEMP',
+      )
+      if (rQ && rQ.erro) {
         try {
-          console.log('[estoques] datas erro: ' + String(eD).slice(0, 110))
+          console.log('[estoques] valor todas falhou: ' + String(rQ.erro).slice(0, 110))
         } catch (_) {}
       }
+      for (const row of (rQ && !rQ.erro && rQ.rows) || []) {
+        const ce = n(row[0])
+        const v = n(row[1])
+        mapa[String(ce)] = v
+        porEmp[String(ce)] = { valor: v, data: row[2] ? isoData(row[2]) : null }
+        total += v
+      }
+      return { mapa: mapa, porEmp: porEmp, total: Math.round(total * 100) / 100 }
 
       /** 2) quantidade por loja na sua data — SEM a função de custo */
       const qtdPorEmp = {}
@@ -1204,23 +1209,28 @@ routerAdd(
     let vAA = { mapa: {}, total: null }
     let maAaIndisponivel = null
     if (tipoEstoque === 'inventario') {
-      try {
-        const pAnoMA = mes === 1 ? ano - 1 : ano
-        const pMesMA = mes === 1 ? 12 : mes - 1
-        vMA = valorTodasLojas(pAnoMA, pMesMA, tipoEstoque)
-        vAA = valorTodasLojas(ano - 1, mes, tipoEstoque)
-      } catch (eP) {
-        try {
-          console.log('[estoques] MA/AA falhou: ' + String(eP).slice(0, 110))
-        } catch (_) {}
-        vMA = { mapa: {}, total: null }
-        vAA = { mapa: {}, total: null }
-      }
-      if (vMA.total === null || vAA.total === null) {
-        maAaIndisponivel =
-          'M.A e A.A não puderam ser calculados neste período (sem contagem de ' +
-          'inventário no mês anterior ou no mesmo mês do ano anterior).'
-      }
+      /**
+       * M.A/A.A SEGUEM "—" — 06/12/2026
+       * ===============================
+       * Cada período exige uma passada completa no Oracle com a função de
+       * custo (~110 s). Três períodos passam de 330 s e a rota expira em
+       * 120 s (HTTP 504), zerando o card INTEIRO — inclusive o mês, que está
+       * certo.
+       *
+       * TENTATIVA DESCARTADA: trocar a função de custo por leitura de
+       * `casafruti_custo` em JS (o desenho que fez o CMV fechar). Aqui NÃO
+       * funciona: a loja tem ~4.700 produtos e o custo vive em ~80 mil linhas
+       * por loja/ano. Em 17 lojas a rota estoura; cortando páginas para caber,
+       * o total cai 69% (R$ 3,49 Mi contra R$ 11,24 Mi do caminho Oracle).
+       * Número errado é pior que "—".
+       *
+       * CAMINHO REAL: tabela local de SALDO POR PERÍODO, carregada por cron —
+       * o mesmo desenho que resolveu `casafruti_cmv_grupo`. Projeto próprio.
+       */
+      maAaIndisponivel =
+        'M.A e A.A exigem uma passada por período no ERP (~110 s cada). ' +
+        'Três períodos passam de 330 s e a rota expira em 120 s, zerando o card. ' +
+        'Solução: tabela local de estoque por período, carregada por cron.'
     }
 
     const varDe = function (atual, antigo) {
