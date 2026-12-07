@@ -575,51 +575,72 @@ routerAdd(
      * Agora devolvo o objeto completo, como o front espera. Os valores por
      * loja saem de `porEmp` do resumo.
      */
-    const empresas = []
-    const admIgnoradas = []
+    /**
+     * NOMES E ITENS DAS LOJAS — 07/12/2026
+     * ===================================
+     * A primeira versão caía no fallback ("Loja 1", "Loja 3") porque a
+     * consulta ao ERP por `TSIEMP` estourava dentro deste caminho. Nome
+     * genérico e `itens: 0` deixam a tabela praticamente cega.
+     *
+     * Solução em duas partes:
+     *   · NOME: vem da coleção `empresas`, que a tela já usa em outros
+     *     lugares e não depende do Oracle no caminho da requisição.
+     *   · ITENS: contados de `casafruti_estoque_periodo` por loja, que é a
+     *     fonte do próprio valor.
+     */
+    const nomePorEmp = {}
     try {
-      const rEmp2 = rodar('SELECT CODEMP, RAZAOABREV FROM TSIEMP ORDER BY CODEMP')
-      const linhasEmp =
-        rEmp2 && !rEmp2.erro && (rEmp2.rows || []).length
-          ? rEmp2.rows
-          : (function () {
-              const r2 = rodar('SELECT CODEMP, RAZAOABREV FROM SANKHYA.TSIEMP ORDER BY CODEMP')
-              return r2 && !r2.erro ? r2.rows || [] : []
-            })()
-      for (const row of linhasEmp) {
-        const ce = n(row[0])
-        const nome = String(row[1] || '')
-        const up = nome.toUpperCase().trim()
-        if (up === 'ADM' || up.indexOf('ADM ') === 0 || up.indexOf('ADMINISTRAT') === 0) {
-          admIgnoradas.push(String(ce))
-          continue
-        }
-        /** só entra loja que tem valor no período carregado */
-        if (vMes.mapa[String(ce)] === undefined) continue
-        const d = (vMes.porEmp || {})[String(ce)] || {}
-        empresas.push({
-          codemp: ce,
-          empresa: nome,
-          ult_data: d.data || null,
-          itens: 0,
-          valor: vMes.mapa[String(ce)],
-        })
+      const tokNm = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+      const urlNm = String($secrets.get('PB_INSTANCE_URL') || '')
+      const rNm = $http.send({
+        url: urlNm + '/api/collections/empresas/records?perPage=200',
+        method: 'GET',
+        headers: { Authorization: tokNm },
+        timeout: 40,
+      })
+      for (const e2 of (rNm.json && rNm.json.items) || []) {
+        const ce2 = e2.codemp !== undefined ? e2.codemp : e2.codigo
+        if (ce2 !== undefined && ce2 !== null)
+          nomePorEmp[String(ce2)] = String(e2.nome || e2.empresa || '')
       }
     } catch (_) {}
 
-    /* fallback: se o ERP não respondeu a lista, usa o que o resumo tem */
-    if (!empresas.length) {
-      for (const k of Object.keys(vMes.mapa)) {
-        const d = (vMes.porEmp || {})[k] || {}
-        empresas.push({
-          codemp: Number(k),
-          empresa: 'Loja ' + k,
-          ult_data: d.data || null,
-          itens: 0,
-          valor: vMes.mapa[k],
+    /* itens por loja, contados da tabela do período */
+    const itensPorEmp = {}
+    try {
+      const tokIt = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+      const urlIt = String($secrets.get('PB_INSTANCE_URL') || '')
+      const perIt = String(ano) + String(mes).padStart(2, '0')
+      for (const emIt of [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]) {
+        const rIt = $http.send({
+          url:
+            urlIt +
+            '/api/collections/casafruti_estoque_periodo/records?perPage=1&fields=id&filter=' +
+            encodeURIComponent('periodo="' + perIt + '" && codemp=' + emIt),
+          method: 'GET',
+          headers: { Authorization: tokIt },
+          timeout: 40,
         })
+        const tot = (rIt.json && rIt.json.totalItems) || 0
+        if (tot) itensPorEmp[String(emIt)] = tot
       }
+    } catch (_) {}
+
+    const empresas = []
+    const admIgnoradas = []
+    for (const k of Object.keys(vMes.mapa)) {
+      const d = (vMes.porEmp || {})[k] || {}
+      empresas.push({
+        codemp: Number(k),
+        empresa: nomePorEmp[k] || 'Loja ' + k,
+        ult_data: d.data || null,
+        itens: itensPorEmp[k] || 0,
+        valor: vMes.mapa[k],
+      })
     }
+    empresas.sort(function (a, b) {
+      return a.codemp - b.codemp
+    })
 
     return e.json(200, {
       ok: true,

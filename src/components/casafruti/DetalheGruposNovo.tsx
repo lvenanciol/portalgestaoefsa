@@ -62,6 +62,24 @@ const pct = (v?: number | null, d = 2) =>
   v === null || v === undefined
     ? '—'
     : `${v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d })}%`
+
+/**
+ * VARIAÇÃO EM PONTOS PERCENTUAIS — 07/12/2026
+ * ==========================================
+ * O DONO (item 1a): "o rodapé das colunas 'Var a.a (p.p)' e 'Var M.A (p.p)'
+ * nos níveis 1 e 2 não estão exibindo a variação em p.p".
+ *
+ * CAUSA: o rodapé formatava esses dois valores com `pct()`, que SEMPRE
+ * acrescenta "%". No CMV a variação é uma DIFERENÇA entre duas taxas — 48,1%
+ * contra 49,99% dá -1,89 **pontos percentuais**, não -1,89 por cento.
+ *
+ * As células da tabela já usavam `VarChip ... sufixo=" pp"`; só o rodapé
+ * ficou com o símbolo errado. Aqui o sufixo acompanha o modo do card.
+ */
+const pp = (v?: number | null, d = 2) =>
+  v === null || v === undefined
+    ? '—'
+    : `${v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d })} pp`
 const sinal = (v?: number | null) => (v === null || v === undefined ? '—' : v > 0 ? '+' : '')
 
 /* ---------------------------------------------------------------- VISUAIS */
@@ -1185,10 +1203,37 @@ export function DetalheGruposNovo({
       cmvPct: m ? (custoMes / m) * 100 : null,
       cmvAAPct: aa ? (custoAA / aa) * 100 : null,
       cmvMAPct: ma ? (custoMA / ma) * 100 : null,
-      varAA: aa ? ((m - aa) / aa) * 100 : null,
-      varMA: ma ? ((m - ma) / ma) * 100 : null,
+      /**
+       * VARIAÇÃO EM P.P. PARA O CMV — 07/12/2026
+       * =======================================
+       * DEFEITO (item 1a do dono): no card CMV, o rodapé das colunas
+       * "Var A.A (p.p)" e "Var M.A (p.p)" não mostrava pontos percentuais.
+       *
+       * Duas coisas erradas de uma vez:
+       *   1. o cálculo era RELATIVO — `(mês − aa) ÷ aa` —, que é o critério de
+       *      FATURAMENTO (quanto cresceu), não de TAXA. Para taxa, a variação
+       *      é a DIFERENÇA: `CMV mês − CMV A.A`.
+       *   2. a formatação usava `pct()`, que sempre põe "%".
+       *
+       * Agora o CMV usa diferença de taxa e o sufixo " pp"; os demais cards
+       * seguem com a variação relativa em "%".
+       */
+      varAA: ehCmv
+        ? m && aa
+          ? (custoMes / m) * 100 - (custoAA / aa) * 100
+          : null
+        : aa
+          ? ((m - aa) / aa) * 100
+          : null,
+      varMA: ehCmv
+        ? m && ma
+          ? (custoMes / m) * 100 - (custoMA / ma) * 100
+          : null
+        : ma
+          ? ((m - ma) / ma) * 100
+          : null,
     }
-  }, [nivel, lista, produtos])
+  }, [nivel, lista, produtos, ehCmv])
 
   /**
    * TOTAIS DE A.A E M.A DO NÍVEL 3 — itens c e d (04/12/2026)
@@ -2826,7 +2871,9 @@ export function DetalheGruposNovo({
                         : ehTicket
                           ? brl(kpis?.ticket_aa)
                           : brl(kpis?.preco_aa),
-                  vaa: pct(totais.varAA),
+                  /* no CMV a variação é diferença de taxa → p.p.; nos
+                     demais cards é variação relativa → % */
+                  vaa: ehCmv ? pp(totais.varAA) : pct(totais.varAA),
                   ma: ehCmv
                     ? pct(totais.cmvMAPct)
                     : somavel
@@ -2836,7 +2883,7 @@ export function DetalheGruposNovo({
                         : ehTicket
                           ? brl(kpis?.ticket_ma)
                           : brl(kpis?.preco_ma),
-                  vma: pct(totais.varMA),
+                  vma: ehCmv ? pp(totais.varMA) : pct(totais.varMA),
                   delta: '',
                 }}
               />
