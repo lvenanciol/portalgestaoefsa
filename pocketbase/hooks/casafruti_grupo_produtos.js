@@ -1299,6 +1299,8 @@ routerAdd(
         p['custo_' + sufixo] = custoUn === undefined ? 0 : (n(row[4]) || 0) * custoUn
         p['qtd_' + sufixo] = n(row[4]) || 0
         p['cup_' + sufixo] = n(row[5]) || 0
+        /* guarda o unitário para o fallback do custo gravado */
+        if (custoUn !== undefined) p['un_' + sufixo] = custoUn
       }
     }
     absorver(j1, 'mes')
@@ -1319,6 +1321,88 @@ routerAdd(
         }
       }
     } catch (_) {}
+
+    /**
+     * CUSTO GRAVADO COMO REDE DE SEGURANÇA — 07/12/2026
+     * ===============================================
+     * O caminho ERP (`?forcar=1`) monta o custo pelo mapa lido de
+     * `casafruti_custo`, que sofre com o volume de registros diários. Quando o
+     * mapa não tem o produto, o R$ CMV sai 0 e o item cai na faixa 0% do
+     * filtro de CMV — exatamente o sintoma que o dono reportou no T1.
+     *
+     * `casafruti_produto_metricas` já traz `custo` calculado com a MESMA
+     * regra de data. Busco o unitário dele para os produtos que ficaram sem
+     * custo e preencho antes de montar a resposta.
+     */
+    const faltaCusto = []
+    for (const cp of Object.keys(mapa)) {
+      const p0 = mapa[cp]
+      if ((p0.custo_mes || 0) <= 0 && (p0.qtd_mes || 0) > 0) faltaCusto.push(cp)
+    }
+    if (faltaCusto.length) {
+      const unitGravado = {}
+      try {
+        const tokG = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+        const urlG = String($secrets.get('PB_INSTANCE_URL') || '')
+        const perG = String(ano) + String(mes).padStart(2, '0')
+        for (let i0 = 0; i0 < faltaCusto.length; i0 += 40) {
+          const bloco0 = faltaCusto.slice(i0, i0 + 40)
+          const expr0 = bloco0
+            .map(function (c0) {
+              return 'codprod = ' + c0
+            })
+            .join(' || ')
+          const fG =
+            "periodo = '" +
+            perG +
+            "' && (" +
+            expr0 +
+            ')' +
+            (/^\d+$/.test(empFiltro) ? ' && codemp = ' + empFiltro : '')
+          let pg0 = 1
+          while (pg0 <= 6) {
+            const rG = $http.send({
+              url:
+                urlG +
+                '/api/collections/casafruti_produto_metricas/records?perPage=500&page=' +
+                pg0 +
+                '&fields=codprod,qtd,custo,custo_aa,custo_ma,qtd_aa,qtd_ma&filter=' +
+                encodeURIComponent(fG),
+              method: 'GET',
+              headers: { Authorization: tokG },
+              timeout: 40,
+            })
+            const its0 = (rG.json && rG.json.items) || []
+            if (!its0.length) break
+            for (const it0 of its0) {
+              const k0 = String(it0.codprod)
+              const q0 = Number(it0.qtd) || 0
+              const c0 = Number(it0.custo) || 0
+              if (!unitGravado[k0] && q0 > 0 && c0 > 0) unitGravado[k0] = c0 / q0
+              const qa0 = Number(it0.qtd_aa) || 0
+              const ca0 = Number(it0.custo_aa) || 0
+              if (!unitGravado[k0 + '_aa'] && qa0 > 0 && ca0 > 0)
+                unitGravado[k0 + '_aa'] = ca0 / qa0
+              const qm0 = Number(it0.qtd_ma) || 0
+              const cm0 = Number(it0.custo_ma) || 0
+              if (!unitGravado[k0 + '_ma'] && qm0 > 0 && cm0 > 0)
+                unitGravado[k0 + '_ma'] = cm0 / qm0
+            }
+            if (its0.length < 500) break
+            pg0++
+          }
+        }
+      } catch (_) {}
+      for (const cp of faltaCusto) {
+        const p0 = mapa[cp]
+        const ug = unitGravado[String(cp)]
+        if (ug && (p0.qtd_mes || 0) > 0) p0.custo_mes = ug * p0.qtd_mes
+        const ua = unitGravado[String(cp) + '_aa']
+        if (ua && (p0.qtd_aa || 0) > 0 && (p0.custo_aa || 0) <= 0) p0.custo_aa = ua * p0.qtd_aa
+        const um = unitGravado[String(cp) + '_ma']
+        if (um && (p0.qtd_ma || 0) > 0 && (p0.custo_ma || 0) <= 0) p0.custo_ma = um * p0.qtd_ma
+      }
+    }
 
     const produtos = []
     for (const cp of Object.keys(mapa)) {
