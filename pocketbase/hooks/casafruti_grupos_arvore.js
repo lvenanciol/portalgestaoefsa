@@ -2077,14 +2077,32 @@ routerAdd(
       try {
         let pgC = 0
         let lidosC = 0
-        while (pgC < 40) {
+        /**
+         * A CONDIÇÃO DE PARADA ERA O DEFEITO — CORRIGIDO 07/12/2026
+         * =======================================================
+         * O `perPage` e o offset já eram 1.000 (corretos), mas a parada dizia
+         * `if (linhas.length < 5000) break`. Com páginas de 1.000, **a
+         * primeira página (1.000) já satisfazia `< 5000`** e o laço parava.
+         *
+         * Resultado medido: o mapa de custo trazia ~1.000 produtos de uma
+         * loja que tem 36-72 mil linhas de custo. Os outros ficavam com custo
+         * 0 — e foi isso que gravou `custo = 0` em 53.800 dos 54.476 produtos
+         * de nov/26 em `casafruti_produto_metricas`.
+         *
+         * Isso explica os três sintomas do T1 de uma vez: "custo médio"
+         * zerado, produto sumindo do filtro de faixa de CMV (0% é a faixa
+         * inferior) e o R$ CMV absurdo contra o R$ Mês.
+         *
+         * Agora a parada compara com o TAMANHO REAL da página.
+         */
+        const TAM_C = 1000
+        while (pgC < 200) {
           const linhas = $app.findRecordsByFilter(
             'casafruti_custo',
             'codemp = ' + empP,
             'codprod, -data_ref',
-            /* API corta em 1000: página e offset têm de andar juntos */
-            1000,
-            pgC * 1000,
+            TAM_C,
+            pgC * TAM_C,
           )
           if (!linhas || !linhas.length) break
           for (const r of linhas) {
@@ -2093,7 +2111,7 @@ routerAdd(
           }
           lidosC += linhas.length
           pgC++
-          if (linhas.length < 5000) break
+          if (linhas.length < TAM_C) break
         }
         try {
           console.log(
