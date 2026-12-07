@@ -94,10 +94,21 @@ routerAdd(
      * O custo entra pela tabela local — nunca por função do ERP no laço
      * (1,8 s por chamada × 5 mil produtos = 504).
      */
+    /**
+     * COLUNA CERTA: `ESTOQUE` — 07/12/2026
+     * ==================================
+     * Consultei `USER_TAB_COLUMNS` para TGFEST: as colunas de quantidade são
+     * `ESTOQUE`, `RESERVADO`, `ESTMIN`, `ESTMAX`, `QTDPEDPENDEST` e
+     * `WMSBLOQUEADO`. **`ESTATUAL` não existe** — foi o que fez a primeira
+     * tentativa devolver "sem rows".
+     *
+     * Como há `CODLOCAL`, somo por produto em todos os locais da empresa.
+     */
     const sqlEst =
-      'SELECT E.CODEMP, E.CODPROD, NVL(E.ESTATUAL,0) QTD ' +
+      'SELECT E.CODEMP, E.CODPROD, NVL(SUM(E.ESTOQUE),0) QTD ' +
       'FROM TGFEST E WHERE E.CODEMP = ' +
-      empC
+      empC +
+      ' GROUP BY E.CODEMP, E.CODPROD'
 
     const rEst = rodar(sqlEst)
     if (rEst.erro) return e.json(502, { ok: false, erro: 'TGFEST: ' + rEst.erro })
