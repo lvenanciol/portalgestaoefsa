@@ -1936,8 +1936,57 @@ routerAdd(
      * O saldo atual (`tipo_estoque = 'atual'`) vem de TGFEST e NÃO usa esta
      * tabela — é o "somente quando o saldo atual estiver desmarcado".
      */
+    /**
+     * RESUME DA TABELA DE RESULTADO — 07/12/2026
+     * =========================================
+     * Somar 52 mil linhas de detalhe a cada abertura truncava (o A.A saía
+     * R$ 1,8 Mi contra R$ 11,8 Mi reais). Agora existe
+     * `casafruti_estoque_resumo`, com UMA linha por empresa e período,
+     * alimentada pela rota `/casafruti/estoque-resumo`.
+     *
+     * São ~15 linhas: leitura instantânea e sem paginação, impossível de
+     * truncar.
+     */
+    const valorDoResumo = function (aAlvo, mAlvo) {
+      const per = String(aAlvo) + String(mAlvo).padStart(2, '0')
+      const mapa = {}
+      const porEmp = {}
+      let total = 0
+      let n = 0
+      try {
+        const tokR = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+        const urlR = String($secrets.get('PB_INSTANCE_URL') || '')
+        const r = $http.send({
+          url:
+            urlR +
+            '/api/collections/casafruti_estoque_resumo/records?perPage=200&filter=' +
+            encodeURIComponent('periodo="' + per + '"'),
+          method: 'GET',
+          headers: { Authorization: tokR },
+          timeout: 45,
+        })
+        const itens = (r.json && r.json.items) || []
+        for (const it of itens) {
+          const ce = String(it.codemp)
+          const v = Number(it.valor) || 0
+          mapa[ce] = v
+          porEmp[ce] = { valor: v, data: it.data_ref || null }
+          total += v
+          n++
+        }
+      } catch (_) {}
+      return { mapa: mapa, porEmp: porEmp, total: n ? Math.round(total * 100) / 100 : null }
+    }
+
     const ehInventario = tipoEstoque !== 'atual'
-    const doLocal = ehInventario ? valorDaTabelaLocal(ano, mes) : { mapa: {}, total: null }
+    const doResumo = ehInventario ? valorDoResumo(ano, mes) : { mapa: {}, total: null }
+    const nResumo = Object.keys(doResumo.mapa).length
+    const doLocal =
+      nResumo >= 11
+        ? doResumo
+        : ehInventario
+          ? valorDaTabelaLocal(ano, mes)
+          : { mapa: {}, total: null }
     const nLocal = Object.keys(doLocal.mapa).length
     /* mantém a trava de segurança: nunca mostrar menos lojas do que o Oracle */
     const coberturaOk = doLocal.total !== null && nLocal >= 11
@@ -2003,8 +2052,8 @@ routerAdd(
        */
       const pAnoMA = mes === 1 ? ano - 1 : ano
       const pMesMA = mes === 1 ? 12 : mes - 1
-      const lMA = valorDaTabelaLocal(pAnoMA, pMesMA)
-      const lAA = valorDaTabelaLocal(ano - 1, mes)
+      const lMA = valorDoResumo(pAnoMA, pMesMA)
+      const lAA = valorDoResumo(ano - 1, mes)
       if (lMA.total !== null) vMA = lMA
       if (lAA.total !== null) vAA = lAA
       if (vMA.total === null || vAA.total === null) {
