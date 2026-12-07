@@ -2108,3 +2108,124 @@ routerAdd(
   },
   $apis.requireAuth(),
 )
+
+/**
+ * CRON — CARGA MENSAL DO ESTOQUE POR PERÍODO — 07/12/2026
+ * ======================================================
+ * PEDIDO DO DONO: automatizar a carga, que hoje é manual.
+ *
+ * O QUE RODA (dia 2 de cada mês, 02:30 BRT = 05:30 UTC)
+ * ----------------------------------------------------
+ *   1) CÁLCULO — para cada loja e cada faixa de `CODPROD`, chama a própria
+ *      rota `/casafruti/estoque-carga`. Cada chamada fica abaixo do limite de
+ *      5.000 escritas por requisição (foi o defeito que travava a emp9).
+ *   2) RESUMO — remonta `casafruti_estoque_resumo` das TRÊS competências que o
+ *      card usa: mês, mês anterior (M.A) e mesmo mês do ano anterior (A.A).
+ *
+ * POR QUE DIA 2: o inventário de fechamento é consolidado no próprio mês;
+ * rodar no dia 2 dá um dia de folga para as contagens entrarem.
+ *
+ * POR QUE REMONTAR O RESUMO: ele é a fonte do card (~15 linhas em vez de 52
+ * mil). Se a carga roda e o resumo não é refeito, o card continua mostrando o
+ * valor antigo — foi um dos meus erros de hoje.
+ *
+ * HORÁRIO EM UTC: o agendador usa UTC. 02:30 BRT (GMT-3) = 05:30 UTC.
+ * Mantido ACIMA do horário comercial e depois da virada do dia no Sankhya.
+ */
+cronAdd('casafruti_estoque_mensal', '30 5 2 * *', () => {
+  const tokCron = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+  const baseCron = String($secrets.get('PB_INSTANCE_URL') || '')
+  if (!baseCron) {
+    try {
+      console.log('[estoque-cron] sem PB_INSTANCE_URL — nada a fazer')
+    } catch (_) {}
+    return
+  }
+
+  const agora = new Date()
+  const ano = agora.getUTCFullYear()
+  const mes = agora.getUTCMonth() + 1
+
+  /** as três competências que o card lê */
+  const anoMA = mes === 1 ? ano - 1 : ano
+  const mesMA = mes === 1 ? 12 : mes - 1
+  const competencias = [
+    { ano: ano, mes: mes, rotulo: 'mes' },
+    { ano: anoMA, mes: mesMA, rotulo: 'MA' },
+    { ano: ano - 1, mes: mes, rotulo: 'AA' },
+  ]
+
+  const EMPRESAS = [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+  const FAIXAS = [
+    [0, 5000],
+    [5000, 10000],
+    [10000, 15000],
+    [15000, 20000],
+    [20000, 30000],
+    [30000, 50000],
+    [50000, 100000],
+    [100000, 25000000],
+  ]
+
+  const chamar = function (caminho) {
+    try {
+      const r = $http.send({
+        url: baseCron + caminho,
+        method: 'GET',
+        headers: { Authorization: tokCron },
+        timeout: 300,
+      })
+      return r.statusCode === 200
+    } catch (_) {
+      return false
+    }
+  }
+
+  /**
+   * 1) CARGA — só das competências que o card mostra.
+   * Se o cron já rodou no mês, ele repete a carga do mês corrente (idempotente:
+   * a rota apaga a faixa antes de gravar).
+   */
+  let cargas = 0
+  for (const comp of competencias) {
+    for (const emp of EMPRESAS) {
+      for (const f of FAIXAS) {
+        const ok = chamar(
+          '/backend/v1/casafruti/estoque-carga?empresa=' +
+            emp +
+            '&ano=' +
+            comp.ano +
+            '&mes=' +
+            comp.mes +
+            '&de=' +
+            f[0] +
+            '&ate=' +
+            f[1],
+        )
+        if (ok) cargas++
+      }
+    }
+  }
+
+  /** 2) RESUMO — precisa vir DEPOIS da carga */
+  let resumos = 0
+  for (const comp of competencias) {
+    const ok = chamar('/backend/v1/casafruti/estoque-resumo?ano=' + comp.ano + '&mes=' + comp.mes)
+    if (ok) resumos++
+  }
+
+  try {
+    console.log(
+      '[estoque-cron] competencias=' +
+        competencias
+          .map(function (c) {
+            return c.ano + '-' + c.mes + '(' + c.rotulo + ')'
+          })
+          .join(',') +
+        ' cargas_ok=' +
+        cargas +
+        ' resumos_ok=' +
+        resumos,
+    )
+  } catch (_) {}
+})
