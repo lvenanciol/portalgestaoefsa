@@ -405,10 +405,20 @@ routerAdd(
               return c.rotulo === escopo
             })
 
+      /**
+       * UMA LOJA POR CHAMADA — `&emp=4`
+       * ==============================
+       * MEDIDO: uma competência inteira (12 lojas × 8 faixas = 96 chamadas)
+       * também dá HTTP 504. Com `emp`, cada requisição trata UMA loja (8
+       * faixas) e o chamador percorre as lojas.
+       */
+      const empSo = parseInt(String(q.emp || ''), 10) || 0
+      const EMP_FILTRADA = empSo ? [empSo] : EMP
+
       let cargasX = 0
       if (escopo !== 'resumo') {
         for (const cp of compsFiltradas) {
-          for (const em of EMP) {
+          for (const em of EMP_FILTRADA) {
             for (const fx of FX) {
               if (
                 chamarX(
