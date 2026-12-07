@@ -1860,8 +1860,20 @@ routerAdd(
             const fx =
               ' && codemp=' + empL + ' && codprod>' + deC + ' && codprod<=' + (deC + 500000)
             const fL = encodeURIComponent('periodo="' + per + '"' + fx)
+            /**
+             * TETO DE 20 PÁGINAS POR FAIXA — 07/12/2026
+             * ========================================
+             * DEFEITO MEDIDO: `% CMV A.A` de nov/26 vinha R$ 610 mil quando o
+             * valor real de nov/2025 é ~R$ 11,8 Mi.
+             *
+             * CAUSA: com `pgL <= 6` eu lia no máximo 6.000 linhas por faixa de
+             * empresa. Em nov/2025 várias lojas passam disso (emp4 6.172,
+             * emp12 6.698, emp13 6.197) e o excedente ficava fora da soma.
+             * Em nov/2026 as lojas estão abaixo de 6.000 — por isso o mês
+             * fechava e o A.A não.
+             */
             let pgL = 1
-            while (pgL <= 6) {
+            while (pgL <= 20) {
               const rL = $http.send({
                 url:
                   urlL +
