@@ -321,7 +321,31 @@ cronAdd('casafruti_desempenho_aquecer', '0 1 * * *', () => {
   let cfPulados = 0
   let cfFalhas = 0
 
-  for (const alvo of alvos) {
+  /**
+   * ⛔ BLOCO DE CMV DESATIVADO — 07/12/2026
+   * =====================================
+   * AUDITORIA DE FONTE DE CUSTO (regra do dono: só `casafruti_custo`, origem
+   * `CFSA_GET_CUS_MED_SEM_ICMS`). Este laço violava a regra em três frentes:
+   *
+   *  1. FONTE PROIBIDA: chamava `CFSA_GET_CUSTO_MEDIO_GER` — o custo COM ICMS.
+   *  2. RESULTADO ÓRFÃO: gravava em `sankhya_cache` na chave
+   *     `casafruti_cmv_<ano>_<mes>_<emp>`, que NINGUÉM lê desde 02/12 — o
+   *     hook de desempenho passou a ler a tabela `casafruti_cmv_grupo`.
+   *     Conferi: 34 registros nessa chave, zero leituras no código.
+   *  3. CUSTO DE ERP DIÁRIO: ~24 s × 11 empresas, todos os dias, para
+   *     produzir dado que ninguém consome.
+   *
+   * O custo do CMV é alimentado corretamente por
+   * `grupos-arvore?cmv=carga`, que grava `casafruti_cmv_grupo` com
+   * `fonte = 'CUSSEMICM (casafruti_custo)'`.
+   *
+   * Se um dia for reativar: use `CFSA_GET_CUS_MED_SEM_ICMS` e grave em
+   * `casafruti_cmv_grupo`, nunca no cache.
+   */
+  const CF_CMV_ATIVO = false
+  const alvosCmv = CF_CMV_ATIVO ? alvos : []
+
+  for (const alvo of alvosCmv) {
     const cfMM = String(alvo.mes).padStart(2, '0')
     const cfProx = alvo.mes === 12 ? '01' : String(alvo.mes + 1).padStart(2, '0')
     const cfAnoFim = alvo.mes === 12 ? alvo.ano + 1 : alvo.ano

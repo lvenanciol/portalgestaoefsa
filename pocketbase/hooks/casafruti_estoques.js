@@ -189,12 +189,26 @@ routerAdd(
       let gravFx = 0
       let valFx = 0
       let erroFx = null
+      let semCustoFx = 0
       for (const row of rFx.rows || []) {
         const ce = n(row[0])
         const dtIso = normalizarData(row[1])
         const cp = n(row[2])
         const qtd = n(row[3])
         const custo = n(row[4])
+        /**
+         * CUSTO ZERO NÃO É SILENCIOSO — 07/12/2026
+         * ======================================
+         * AUDITORIA: o SQL usa `NVL(CFSA_GET_CUS_MED_SEM_ICMS(...),0)`. Quando
+         * o produto não tem custo cadastrado, entra 0 e o R$ do card cai sem
+         * nenhum aviso — o dono vê o total menor e não sabe por quê.
+         *
+         * A regra dele: "nunca inventar número; dado indisponível → sinalizar".
+         * Então conto quantas linhas vieram sem custo e devolvo na resposta.
+         * O valor continua entrando (venda real não se descarta), mas o card
+         * fica sabendo que parte do R$ está subestimada.
+         */
+        if (qtd !== 0 && custo === 0) semCustoFx++
         const valor = Math.round(qtd * custo * 100) / 100
         valFx += valor
         try {
@@ -223,6 +237,7 @@ routerAdd(
         linhas: (rFx.rows || []).length,
         gravados: gravFx,
         valor_total: Math.round(valFx * 100) / 100,
+        linhas_sem_custo: semCustoFx,
         erro_gravacao: erroFx,
       })
     }
