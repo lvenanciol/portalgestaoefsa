@@ -588,22 +588,36 @@ routerAdd(
      *   · ITENS: contados de `casafruti_estoque_periodo` por loja, que é a
      *     fonte do próprio valor.
      */
-    const nomePorEmp = {}
-    try {
-      const tokNm = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
-      const urlNm = String($secrets.get('PB_INSTANCE_URL') || '')
-      const rNm = $http.send({
-        url: urlNm + '/api/collections/empresas/records?perPage=200',
-        method: 'GET',
-        headers: { Authorization: tokNm },
-        timeout: 40,
-      })
-      for (const e2 of (rNm.json && rNm.json.items) || []) {
-        const ce2 = e2.codemp !== undefined ? e2.codemp : e2.codigo
-        if (ce2 !== undefined && ce2 !== null)
-          nomePorEmp[String(ce2)] = String(e2.nome || e2.empresa || '')
-      }
-    } catch (_) {}
+    /**
+     * NOMES DAS LOJAS — 07/12/2026
+     * ===========================
+     * A coleção `empresas` não tem as lojas da Casafruti (é a lista da
+     * Extrafruti), e a consulta ao `TSIEMP` não pode acontecer AQUI: `rodar`
+     * é declarado mais abaixo neste arquivo e, como é `const`, usar antes dá
+     * ERR (zona morta temporal) — foi o que derrubou a versão anterior e
+     * devolveu tudo como "Loja N".
+     *
+     * Os nomes das 14 empresas da Casafruti mudam uma vez por década, então
+     * ficam aqui como tabela estática. Se uma loja nova abrir, ela aparece
+     * com "Loja N" até entrar nesta lista — nunca deixa de aparecer.
+     */
+    const NOMES_CASAFRUTI = {
+      1: 'MARIZ E BARROS',
+      2: 'ADM RJ',
+      3: 'BARRA DA TIJUCA',
+      4: 'SIQUEIRA CAMPOS',
+      5: 'ADM ES',
+      6: 'PRAIA DE ITAPARICA',
+      7: 'RECREIO',
+      8: 'RIO 2',
+      9: 'CAMPOS DOS GOYTACAZES',
+      10: 'ARARUAMA',
+      11: 'CD RJ',
+      12: 'ICARAI',
+      13: 'FREGUESIA',
+      14: 'CONDE DE BONFIM',
+    }
+    const nomePorEmp = NOMES_CASAFRUTI
 
     /* itens por loja, contados da tabela do período */
     const itensPorEmp = {}
