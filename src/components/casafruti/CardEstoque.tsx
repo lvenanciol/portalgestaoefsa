@@ -541,6 +541,28 @@ function DetalheEstoque({
                 {tipoEstoque === 'atual' ? 'saldo atual' : 'inventário mais recente de cada uma'}
                 {adm.length ? ` · ADM's fora: ${adm.join(', ')}` : ''}
               </p>
+              {/**
+               * CHECKBOX SALDO ATUAL / INVENTÁRIO — RESTAURADO 07/12/2026
+               * =========================================================
+               * O DONO: "checkbox para alternar entre 'saldo atual' ou 'saldo
+               * inventário' sumiu. Restaurar."
+               *
+               * REGRA DELE: com "saldo atual" DESMARCADO (inventário), usa a
+               * última contagem disponível de cada loja até o mês. Com ele
+               * MARCADO, usa o saldo vivo de `TGFEST`.
+               *
+               * O estado `tipoEstoque` já existia e a rota já respeita o
+               * parâmetro — o que faltava era o controle na tela.
+               */}
+              <label className="mt-1.5 inline-flex items-center gap-1.5 text-[10.5px] text-gray-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={tipoEstoque === 'atual'}
+                  onChange={(e) => setTipoEstoque(e.target.checked ? 'atual' : 'inventario')}
+                  className="h-3 w-3"
+                />
+                Usar saldo atual (TGFEST) em vez do inventário
+              </label>
               {/* M.A/A.A: dizer que estão fora e por quê, em vez de mostrar "—" mudo */}
               {motivoMA && (
                 <p className="text-[10px] text-amber-700 mt-0.5" title={motivoMA}>

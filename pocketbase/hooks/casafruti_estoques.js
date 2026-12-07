@@ -561,9 +561,65 @@ routerAdd(
       return Math.round(((atual - antigo) / Math.abs(antigo)) * 1000) / 10
     }
 
-    const empresas = Object.keys(vMes.mapa).map(function (k) {
-      return Number(k)
-    })
+    /**
+     * A LISTA DE LOJAS PARA A TABELA — CORRIGIDO 07/12/2026
+     * ====================================================
+     * DEFEITO (item l.a do dono: "Nível 1 está com tela em branco"): a tabela
+     * mostrava as 13 linhas com "—" em todas as colunas.
+     *
+     * CAUSA: ao trocar a fonte do valor para o resumo, eu devolvi
+     * `empresas` como uma lista de NÚMEROS. A tabela do front lê
+     * `l.codemp`, `l.empresa`, `l.ult_data` e `l.itens` de cada item — com
+     * número ali, todos os campos vinham `undefined` e a linha saía vazia.
+     *
+     * Agora devolvo o objeto completo, como o front espera. Os valores por
+     * loja saem de `porEmp` do resumo.
+     */
+    const empresas = []
+    const admIgnoradas = []
+    try {
+      const rEmp2 = rodar('SELECT CODEMP, RAZAOABREV FROM TSIEMP ORDER BY CODEMP')
+      const linhasEmp =
+        rEmp2 && !rEmp2.erro && (rEmp2.rows || []).length
+          ? rEmp2.rows
+          : (function () {
+              const r2 = rodar('SELECT CODEMP, RAZAOABREV FROM SANKHYA.TSIEMP ORDER BY CODEMP')
+              return r2 && !r2.erro ? r2.rows || [] : []
+            })()
+      for (const row of linhasEmp) {
+        const ce = n(row[0])
+        const nome = String(row[1] || '')
+        const up = nome.toUpperCase().trim()
+        if (up === 'ADM' || up.indexOf('ADM ') === 0 || up.indexOf('ADMINISTRAT') === 0) {
+          admIgnoradas.push(String(ce))
+          continue
+        }
+        /** só entra loja que tem valor no período carregado */
+        if (vMes.mapa[String(ce)] === undefined) continue
+        const d = (vMes.porEmp || {})[String(ce)] || {}
+        empresas.push({
+          codemp: ce,
+          empresa: nome,
+          ult_data: d.data || null,
+          itens: 0,
+          valor: vMes.mapa[String(ce)],
+        })
+      }
+    } catch (_) {}
+
+    /* fallback: se o ERP não respondeu a lista, usa o que o resumo tem */
+    if (!empresas.length) {
+      for (const k of Object.keys(vMes.mapa)) {
+        const d = (vMes.porEmp || {})[k] || {}
+        empresas.push({
+          codemp: Number(k),
+          empresa: 'Loja ' + k,
+          ult_data: d.data || null,
+          itens: 0,
+          valor: vMes.mapa[k],
+        })
+      }
+    }
 
     return e.json(200, {
       ok: true,
