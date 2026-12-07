@@ -405,6 +405,13 @@ routerAdd(
 
     const jaExiste = {}
 
+    /**
+     * APÓS APAGAR, TUDO É NOVO — 07/12/2026
+     * ====================================
+     * Depois de apagar a competência da empresa, não existe "atualizar": tudo
+     * é criação. Manter o caminho de update fazia a rota reportar
+     * `gravados: 0` (tudo caía em `atualizar` com id vazio inexistente).
+     */
     const novos = []
     const atualizar = []
     for (const row of todasLinhas) {
@@ -426,9 +433,8 @@ routerAdd(
         tipo_estoque: 'inventario',
         sequencia: seqP,
       }
-      const id = jaExiste[String(ce) + '|' + String(cp)]
-      if (id) atualizar.push({ id: id, dado: dado })
-      else novos.push(dado)
+      /* depois do DELETE da competência, toda linha é criação */
+      novos.push(dado)
     }
 
     /** cria em lotes de 400 — cada lote é uma transação própria */
