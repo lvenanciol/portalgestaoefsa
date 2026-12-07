@@ -199,14 +199,11 @@ routerAdd(
         /**
          * CUSTO ZERO NÃO É SILENCIOSO — 07/12/2026
          * ======================================
-         * AUDITORIA: o SQL usa `NVL(CFSA_GET_CUS_MED_SEM_ICMS(...),0)`. Quando
-         * o produto não tem custo cadastrado, entra 0 e o R$ do card cai sem
-         * nenhum aviso — o dono vê o total menor e não sabe por quê.
-         *
-         * A regra dele: "nunca inventar número; dado indisponível → sinalizar".
-         * Então conto quantas linhas vieram sem custo e devolvo na resposta.
-         * O valor continua entrando (venda real não se descarta), mas o card
-         * fica sabendo que parte do R$ está subestimada.
+         * O SQL usa `NVL(CFSA_GET_CUS_MED_SEM_ICMS(...),0)`. Quando o produto
+         * não tem custo cadastrado, entra 0 e o R$ do card cai sem aviso.
+         * A regra do dono: "nunca inventar número; dado indisponível →
+         * sinalizar". O valor continua entrando (estoque real não se
+         * descarta), mas a resposta conta quantas linhas vieram sem custo.
          */
         if (qtd !== 0 && custo === 0) semCustoFx++
         const valor = Math.round(qtd * custo * 100) / 100
@@ -350,19 +347,12 @@ routerAdd(
      * Executa a MESMA lógica do agendamento mensal. É a prova de que o cron
      * funciona, já que o agendamento só roda no dia 2.
      *
+     * MEDIDO: rodar o cron inteiro dentro da requisição dá HTTP 504 — são 288
+     * chamadas de carga. Com `&escopo=mes|MA|AA|resumo` e `&emp=N` eu disparo
+     * uma parte de cada vez e provo que cada etapa funciona.
+     *
      * A LÓGICA FICA INLINE: no JSVM do PocketBase os callbacks rodam em pool
      * separado e não enxergam funções/variáveis de topo (o QA bloqueia).
-     */
-    /**
-     * GATILHO MANUAL DO CRON — `?cron=1` — EM BACKGROUND
-     * ==================================================
-     * MEDIDO: rodar o cron inteiro dentro da requisição dá **HTTP 504** — são
-     * 288 chamadas de carga (~1 por loja/faixa/competência). Uma requisição
-     * HTTP não vive tanto.
-     *
-     * Aqui ele RESPONDE NA HORA e segue trabalhando em background
-     * (`setTimeout`), então dá para conferir o progresso pelo log do servidor
-     * sem esperar tudo terminar.
      */
     if (String(q.cron || '') === '1') {
       const tokCron = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
@@ -403,15 +393,6 @@ routerAdd(
           return false
         }
       }
-      /**
-       * ESCOPO PARCIAL — `&escopo=mes|MA|AA|resumo|tudo`
-       * ===============================================
-       * O cron completo são 288 chamadas e não cabe numa requisição (504
-       * medido). Com escopo eu disparo uma parte de cada vez e provo que cada
-       * etapa funciona.
-       *
-       * `escopo=resumo` remonta só os resumos — é o passo que o card lê.
-       */
       const escopo = String(q.escopo || 'tudo')
       const compsFiltradas =
         escopo === 'tudo' || escopo === 'resumo'
@@ -419,14 +400,6 @@ routerAdd(
           : comps.filter(function (c) {
               return c.rotulo === escopo
             })
-
-      /**
-       * UMA LOJA POR CHAMADA — `&emp=4`
-       * ==============================
-       * MEDIDO: uma competência inteira (12 lojas × 8 faixas = 96 chamadas)
-       * também dá HTTP 504. Com `emp`, cada requisição trata UMA loja (8
-       * faixas) e o chamador percorre as lojas.
-       */
       const empSo = parseInt(String(q.emp || ''), 10) || 0
       const EMP_FILTRADA = empSo ? [empSo] : EMP
 
@@ -506,70 +479,71 @@ routerAdd(
     const tipoEstoque = String(q.tipo_estoque || 'inventario') === 'atual' ? 'atual' : 'inventario'
 
     /**
-     * RESUMO — UMA LINHA POR EMPRESA E PERÍODO — 07/12/2026
-     * ===================================================
-     * DEFEITO MEDIDO: somar as 52 mil linhas de detalhe a cada abertura
-     * truncava (o A.A saía R$ 1,8 Mi contra R$ 11,8 Mi reais). Agora o card lê
-     * `casafruti_estoque_resumo`, alimentada por `/casafruti/estoque-resumo`.
-     */
-    /**
-     * SALDO ATUAL — TGFEST — 07/12/2026
+     * DUAS FONTES DISTINTAS — 07/12/2026
      * =================================
-     * AUDITORIA ACHOU: o checkbox "Usar saldo atual (TGFEST)" eu restaurei na
-     * tela hoje, mas o backend NUNCA leu `TGFEST` em lugar nenhum. Marcado ou
-     * não, o número vinha do inventário. A tela prometia algo que não existia.
+     * REGRA DO DONO: "para inventário usar a última contagem de cada loja até
+     * o mês; para o card Estoque também, SOMENTE quando 'saldo atual' estiver
+     * desmarcado".
      *
-     * Agora `tipo_estoque=atual` consulta `TGFEST` de verdade: quantidade em
-     * estoque × custo de `casafruti_custo` (o custo mais recente, que é a
-     * regra de mês aberto).
+     * Desmarcado (inventário) → `casafruti_estoque_resumo` (tipo inventario)
+     * Marcado    (saldo atual) → `casafruti_estoque_resumo` (tipo atual),
+     *                            que a carga alimenta a partir do TGFEST.
      *
-     * Em `TGFEST`, `ESTATUAL` é a quantidade disponível e `CODEMP`/`CODPROD`
-     * identificam a linha — um registro por produto por empresa.
+     * Antes o checkbox existia na tela e o backend nunca leu TGFEST: marcado
+     * ou não, o número era o do inventário.
      */
     const valorDoSaldoAtual = function () {
       const mapa = {}
       const porEmp = {}
       let total = 0
       let nq = 0
+      let semC = 0
+      let valNeg = 0
+      let qtdNeg = 0
       try {
         const tokA = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
         const urlA = String($secrets.get('PB_INSTANCE_URL') || '')
-        const hojeIso = new Date().toISOString().slice(0, 10)
-        for (const emA of [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]) {
-          let pgA = 1
-          let somaEmp = 0
-          while (pgA <= 12) {
-            const rA = $http.send({
-              url:
-                urlA +
-                '/api/collections/casafruti_estoque_atual/records?perPage=1000&page=' +
-                pgA +
-                '&fields=codemp,codprod,qtd,valor&filter=' +
-                encodeURIComponent('codemp=' + emA),
-              method: 'GET',
-              headers: { Authorization: tokA },
-              timeout: 40,
-            })
-            const itA = (rA.json && rA.json.items) || []
-            if (!itA.length) break
-            for (const a2 of itA) {
-              const v = Number(a2.valor) || 0
-              somaEmp += v
-              total += v
-              nq++
-            }
-            if (itA.length < 1000) break
-            pgA++
-          }
-          if (somaEmp > 0) {
-            mapa[String(emA)] = Math.round(somaEmp * 100) / 100
-            porEmp[String(emA)] = { valor: mapa[String(emA)], data: hojeIso }
-          }
+        const hoA = new Date()
+        const perA = String(hoA.getFullYear()) + String(hoA.getMonth() + 1).padStart(2, '0')
+        const rA = $http.send({
+          url:
+            urlA +
+            '/api/collections/casafruti_estoque_resumo/records?perPage=200&filter=' +
+            encodeURIComponent('periodo="' + perA + '" && tipo_estoque="atual"'),
+          method: 'GET',
+          headers: { Authorization: tokA },
+          timeout: 45,
+        })
+        const itA = (rA.json && rA.json.items) || []
+        for (const a2 of itA) {
+          const ce = String(a2.codemp)
+          const v = Number(a2.valor) || 0
+          mapa[ce] = Math.round(v * 100) / 100
+          porEmp[ce] = { valor: mapa[ce], data: a2.data_ref || null, itens: Number(a2.itens) || 0 }
+          semC += Number(a2.linhas_sem_custo) || 0
+          valNeg += Number(a2.valor_negativo) || 0
+          qtdNeg += Number(a2.qtd_negativa) || 0
+          total += v
+          nq++
         }
       } catch (_) {}
-      return { mapa: mapa, porEmp: porEmp, total: nq ? Math.round(total * 100) / 100 : null }
+      return {
+        mapa: mapa,
+        porEmp: porEmp,
+        total: nq ? Math.round(total * 100) / 100 : null,
+        sem_custo: semC,
+        valor_negativo: Math.round(valNeg * 100) / 100,
+        qtd_negativa: qtdNeg,
+      }
     }
 
+    /**
+     * RESUMO DO INVENTÁRIO — FILTRO DE TIPO OBRIGATÓRIO — 07/12/2026
+     * =============================================================
+     * A coleção passou a guardar DOIS tipos na mesma tabela: `inventario` e
+     * `atual`. Sem filtrar `tipo_estoque`, esta função somava os dois e o
+     * valor do inventário sairia quase o dobro.
+     */
     const valorDoResumo = function (aAlvo, mAlvo) {
       const per = String(aAlvo) + String(mAlvo).padStart(2, '0')
       const mapa = {}
@@ -583,7 +557,7 @@ routerAdd(
           url:
             urlR +
             '/api/collections/casafruti_estoque_resumo/records?perPage=200&filter=' +
-            encodeURIComponent('periodo="' + per + '"'),
+            encodeURIComponent('periodo="' + per + '" && tipo_estoque="inventario"'),
           method: 'GET',
           headers: { Authorization: tokR },
           timeout: 45,
@@ -593,7 +567,7 @@ routerAdd(
           const ce = String(it.codemp)
           const v = Number(it.valor) || 0
           mapa[ce] = v
-          porEmp[ce] = { valor: v, data: it.data_ref || null }
+          porEmp[ce] = { valor: v, data: it.data_ref || null, itens: Number(it.itens) || 0 }
           total += v
           nq++
         }
@@ -603,19 +577,6 @@ routerAdd(
 
     const ehInventario = tipoEstoque !== 'atual'
 
-    /**
-     * DUAS FONTES DISTINTAS — 07/12/2026
-     * =================================
-     * REGRA DO DONO: "para inventário usar a última contagem de cada loja até
-     * o mês; para o card Estoque também, SOMENTE quando 'saldo atual' estiver
-     * desmarcado".
-     *
-     * Desmarcado (inventário) → `casafruti_estoque_resumo`
-     * Marcado    (saldo atual) → `casafruti_estoque_atual` (TGFEST)
-     *
-     * Antes o checkbox existia na tela e o backend nunca leu TGFEST: marcado
-     * ou não, o número era o do inventário.
-     */
     const vMes = (function () {
       if (!ehInventario) {
         const doAtual = valorDoSaldoAtual()
@@ -648,46 +609,32 @@ routerAdd(
       }
     }
 
+    /**
+     * M.A E A.A DO SALDO ATUAL — 07/12/2026
+     * ====================================
+     * "Saldo atual" é o retrato de AGORA: não existe fotografia de mês
+     * anterior para comparar, então M.A/A.A ficam em "—" com motivo escrito
+     * (nunca um zero disfarçado de número).
+     */
+    if (!ehInventario) {
+      maAaIndisponivel =
+        'Saldo atual é o retrato de agora — não há fotografia de mês anterior ' +
+        'para comparar. Desmarque "Usar saldo atual" para ver M.A/A.A do inventário.'
+    }
+
     const varDe = function (atual, antigo) {
       if (atual === null || antigo === null || !antigo) return null
       return Math.round(((atual - antigo) / Math.abs(antigo)) * 1000) / 10
     }
 
     /**
-     * A LISTA DE LOJAS PARA A TABELA — CORRIGIDO 07/12/2026
-     * ====================================================
-     * DEFEITO (item l.a do dono: "Nível 1 está com tela em branco"): a tabela
-     * mostrava as 13 linhas com "—" em todas as colunas.
-     *
-     * CAUSA: ao trocar a fonte do valor para o resumo, eu devolvi
-     * `empresas` como uma lista de NÚMEROS. A tabela do front lê
-     * `l.codemp`, `l.empresa`, `l.ult_data` e `l.itens` de cada item — com
-     * número ali, todos os campos vinham `undefined` e a linha saía vazia.
-     *
-     * Agora devolvo o objeto completo, como o front espera. Os valores por
-     * loja saem de `porEmp` do resumo.
-     */
-    /**
-     * NOMES E ITENS DAS LOJAS — 07/12/2026
-     * ===================================
-     * A primeira versão caía no fallback ("Loja 1", "Loja 3") porque a
-     * consulta ao ERP por `TSIEMP` estourava dentro deste caminho. Nome
-     * genérico e `itens: 0` deixam a tabela praticamente cega.
-     *
-     * Solução em duas partes:
-     *   · NOME: vem da coleção `empresas`, que a tela já usa em outros
-     *     lugares e não depende do Oracle no caminho da requisição.
-     *   · ITENS: contados de `casafruti_estoque_periodo` por loja, que é a
-     *     fonte do próprio valor.
-     */
-    /**
      * NOMES DAS LOJAS — 07/12/2026
      * ===========================
      * A coleção `empresas` não tem as lojas da Casafruti (é a lista da
      * Extrafruti), e a consulta ao `TSIEMP` não pode acontecer AQUI: `rodar`
-     * é declarado mais abaixo neste arquivo e, como é `const`, usar antes dá
-     * ERR (zona morta temporal) — foi o que derrubou a versão anterior e
-     * devolveu tudo como "Loja N".
+     * é declarado mais abaixo e, como é `const`, usar antes dá ERR (zona
+     * morta temporal) — foi o que derrubou a versão anterior e devolveu tudo
+     * como "Loja N".
      *
      * Os nomes das 14 empresas da Casafruti mudam uma vez por década, então
      * ficam aqui como tabela estática. Se uma loja nova abrir, ela aparece
@@ -711,26 +658,34 @@ routerAdd(
     }
     const nomePorEmp = NOMES_CASAFRUTI
 
-    /* itens por loja, contados da tabela do período */
+    /**
+     * ITENS POR LOJA — 07/12/2026
+     * ==========================
+     * No inventário o número de itens vem da tabela do período. No modo
+     * "saldo atual" ele vem do resumo do TGFEST (uma linha por empresa,
+     * gravada pela própria carga) — contar TGFCTE ali seria outra base.
+     */
     const itensPorEmp = {}
-    try {
-      const tokIt = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
-      const urlIt = String($secrets.get('PB_INSTANCE_URL') || '')
-      const perIt = String(ano) + String(mes).padStart(2, '0')
-      for (const emIt of [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]) {
-        const rIt = $http.send({
-          url:
-            urlIt +
-            '/api/collections/casafruti_estoque_periodo/records?perPage=1&fields=id&filter=' +
-            encodeURIComponent('periodo="' + perIt + '" && codemp=' + emIt),
-          method: 'GET',
-          headers: { Authorization: tokIt },
-          timeout: 40,
-        })
-        const tot = (rIt.json && rIt.json.totalItems) || 0
-        if (tot) itensPorEmp[String(emIt)] = tot
-      }
-    } catch (_) {}
+    if (ehInventario) {
+      try {
+        const tokIt = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+        const urlIt = String($secrets.get('PB_INSTANCE_URL') || '')
+        const perIt = String(ano) + String(mes).padStart(2, '0')
+        for (const emIt of [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]) {
+          const rIt = $http.send({
+            url:
+              urlIt +
+              '/api/collections/casafruti_estoque_periodo/records?perPage=1&fields=id&filter=' +
+              encodeURIComponent('periodo="' + perIt + '" && codemp=' + emIt),
+            method: 'GET',
+            headers: { Authorization: tokIt },
+            timeout: 40,
+          })
+          const tot = (rIt.json && rIt.json.totalItems) || 0
+          if (tot) itensPorEmp[String(emIt)] = tot
+        }
+      } catch (_) {}
+    }
 
     const empresas = []
     const admIgnoradas = []
@@ -740,17 +695,9 @@ routerAdd(
         codemp: Number(k),
         empresa: nomePorEmp[k] || 'Loja ' + k,
         ult_data: d.data || null,
-        itens: itensPorEmp[k] || 0,
+        /* no saldo atual o item conta vem da própria carga (TGFEST) */
+        itens: itensPorEmp[k] || Number(d.itens) || 0,
         valor: vMes.mapa[k],
-        /**
-         * M.A E A.A POR LOJA — 07/12/2026
-         * ===============================
-         * A tabela mostrava "—" nas três colunas de período por loja, mesmo
-         * com os totais do card preenchidos. O front lê
-         * `detalhePorEmp[codemp].valor`, `valoresMA[codemp]` e
-         * `valoresAA[codemp]`; eu mandava o detalhe só com `data` e `valor`
-         * do mês, sem os períodos comparativos.
-         */
         valor_ma: (vMA.mapa || {})[k] !== undefined ? vMA.mapa[k] : null,
         valor_aa: (vAA.mapa || {})[k] !== undefined ? vAA.mapa[k] : null,
       })
@@ -776,7 +723,22 @@ routerAdd(
       valor_estoque_por_empresa_ma: vMA.mapa || {},
       valor_estoque_por_empresa_aa: vAA.mapa || {},
       valor_estoque_por_empresa_detalhe: vMes.porEmp || {},
-      fonte_estoque: 'casafruti_estoque_resumo',
+      fonte_estoque: ehInventario ? 'casafruti_estoque_resumo' : 'TGFEST (saldo atual)',
+      /**
+       * SINALIZAÇÃO — 07/12/2026
+       * =======================
+       * Regra do dono: "nunca esconder dado real para limpar a tela".
+       * Estes três contadores dizem POR QUE o total pode estar menor do que o
+       * esperado, em vez de eu descartar a loja ou o produto em silêncio:
+       *   · linhas_sem_custo — produto com quantidade e sem custo no cadastro;
+       *   · valor_negativo — R$ de estoque com quantidade negativa (no saldo
+       *     atual: transferência lançada na origem e não baixada no destino);
+       *   · linhas_qtd_negativa — quantas linhas estão nessa situação.
+       * Todos são 0 no inventário.
+       */
+      linhas_sem_custo: vMes.sem_custo || 0,
+      valor_negativo: vMes.valor_negativo || 0,
+      linhas_qtd_negativa: vMes.qtd_negativa || 0,
     })
   },
   $apis.requireAuth(),
@@ -789,13 +751,12 @@ routerAdd(
  *
  * Rodar no dia 2 dá folga para as contagens de fechamento entrarem.
  *
- * O QUE RODA: a carga das TRÊS competências que o card usa (mês, M.A e A.A) e
- * depois o RESUMO de cada uma — se a carga roda e o resumo não é refeito, o
- * card continua mostrando o valor antigo.
+ * O QUE RODA: a carga das TRÊS competências que o card usa (mês, M.A e A.A)
+ * e depois o RESUMO de cada uma — se a carga roda e o resumo não é refeito,
+ * o card continua mostrando o valor antigo.
  *
  * A LÓGICA ESTÁ INLINE porque callbacks do JSVM não enxergam declarações de
- * topo. O mesmo corpo existe em `?cron=1`, que é como eu provo o cron antes do
- * dia 2.
+ * topo. O mesmo corpo existe em `?cron=1`.
  */
 cronAdd('casafruti_estoque_mensal', '30 5 2 * *', () => {
   try {
