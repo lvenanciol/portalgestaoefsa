@@ -1828,9 +1828,22 @@ routerAdd(
          */
         const EMPRESAS = [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]
         for (const empL of EMPRESAS) {
+          /**
+           * FAIXAS DE 500 MIL CÓDIGOS, ATÉ 25 MILHÕES — 07/12/2026
+           * ====================================================
+           * DEFEITO MEDIDO: o card mostrava R$ 13,53 Mi contra R$ 14,87 Mi do
+           * Oracle.
+           *
+           * CAUSA: a leitura ia de 0 a 120.000 em 6 voltas de 20.000 — mas
+           * `CODPROD` vai até **20.010.681** (códigos de barras no cadastro).
+           * Tudo acima de 120.000 ficava fora da soma.
+           *
+           * Agora cada faixa cobre 500 mil códigos e o laço vai até 25
+           * milhões: 50 faixas, cada uma bem abaixo do corte de 5.000 linhas.
+           */
           let deC = 0
           let voltas = 0
-          while (voltas < 6) {
+          while (voltas < 60) {
             /**
              * O PRIMEIRO BLOCO TAMBÉM TEM LIMITE SUPERIOR — 07/12/2026
              * ======================================================
@@ -1844,7 +1857,8 @@ routerAdd(
              *
              * Agora TODA faixa tem `> de AND <= ate`, inclusive a primeira.
              */
-            const fx = ' && codemp=' + empL + ' && codprod>' + deC + ' && codprod<=' + (deC + 20000)
+            const fx =
+              ' && codemp=' + empL + ' && codprod>' + deC + ' && codprod<=' + (deC + 500000)
             const fL = encodeURIComponent('periodo="' + per + '"' + fx)
             let pgL = 1
             while (pgL <= 6) {
@@ -1873,7 +1887,7 @@ routerAdd(
               if (itens.length < 1000) break
               pgL++
             }
-            deC += 20000
+            deC += 500000
             if (deC > 25000000) break
             voltas++
           }
