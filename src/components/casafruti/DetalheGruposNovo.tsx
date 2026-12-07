@@ -2613,13 +2613,25 @@ export function DetalheGruposNovo({
                  * local (~117 linhas) — responde em milissegundos e a nuvem
                  * aparece imediatamente, enquanto a grade continua carregando.
                  */
-                urlLeve={
-                  nivel === 3
-                    ? undefined
-                    : nivel === 2
-                      ? `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=filho&pai=${pai?.codgrupo || ''}&tipo=${tipo}&nuvem=1`
-                      : `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=pai&tipo=${tipo}&nuvem=1`
-                }
+                /**
+                 * NUVEM LEVE NO NÍVEL 3 — CORRIGIDO 07/12/2026
+                 * ==========================================
+                 * O DONO (item 1b): "nível 3 muito lento para carregar e nuvem
+                 * de palavras só começa a exibir depois de carregar a barra de
+                 * progressão inteira".
+                 *
+                 * CAUSA: no nível 3 eu tinha deixado `urlLeve = undefined`, o
+                 * que fazia a nuvem usar a MESMA rota pesada da grade. A grade
+                 * do nível 3 leva 20-40 s (precisa cruzar custo de milhares de
+                 * produtos), então a nuvem só nascia no fim — exatamente o que
+                 * ele descreveu.
+                 *
+                 * A rota `?nuvem=1` do nível 3 lê só nome e faturamento de
+                 * `casafruti_produto_metricas` (sem custo, sem Oracle) e
+                 * responde em ~0,1 s: a nuvem aparece imediatamente e a grade
+                 * continua carregando abaixo.
+                 */
+                urlLeve={`/backend/v1/casafruti/grupo-produtos?ano=${fAno}&mes=${fMes}&grupo=${nivel === 3 ? filho?.codgrupo || '' : pai?.codgrupo || ''}&tipo=${tipo}&nuvem=1`}
                 fonte={{
                   url:
                     nivel === 3

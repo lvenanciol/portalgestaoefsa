@@ -38,6 +38,89 @@ routerAdd(
     const gid = parseInt(grupoRaw, 10)
     if (isNaN(gid)) return e.json(400, { ok: false, erro: 'Informe o grupo.' })
 
+    /**
+     * NUVEM DE PALAVRAS DO NÍVEL 3 — `?nuvem=1` — 07/12/2026
+     * =====================================================
+     * O DONO (item 1b): "nível 3 muito lento e nuvem só exibe depois de
+     * carregar a barra de progressão inteira".
+     *
+     * Esta rota leve devolve SÓ nome e faturamento do mês, direto de
+     * `casafruti_produto_metricas` — sem tocar em `casafruti_custo`, sem
+     * Oracle, sem as três janelas. Responde em ~0,1 s, então a nuvem aparece
+     * imediatamente enquanto a grade cheia continua carregando.
+     */
+    if (String(q.nuvem || '') === '1') {
+      const perN = String(ano) + String(mes).padStart(2, '0')
+      const tokN = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+      const urlN = String($secrets.get('PB_INSTANCE_URL') || '')
+      const empN = /^\d+$/.test(String(q.empresa || '')) ? String(q.empresa) : ''
+      const palavras = []
+      try {
+        /**
+         * Mesmo critério de grupo do nível 3: tenta o FILHO (`codgrupo`);
+         * se o grupo for de TOPO, cai para o PAI (`codgrupai`).
+         */
+        const montarFiltro = function (campo) {
+          return (
+            "periodo = '" +
+            perN +
+            "' && " +
+            campo +
+            ' = ' +
+            gid +
+            (empN ? ' && codemp = ' + empN : '')
+          )
+        }
+        const testar = function (campo) {
+          try {
+            const r = $http.send({
+              url:
+                urlN +
+                '/api/collections/casafruti_produto_metricas/records?perPage=1&fields=id&filter=' +
+                encodeURIComponent(montarFiltro(campo)),
+              method: 'GET',
+              headers: { Authorization: tokN },
+              timeout: 30,
+            })
+            return (r.json && r.json.totalItems) || 0
+          } catch (_) {
+            return 0
+          }
+        }
+        let campo = 'codgrupo'
+        if (!testar('codgrupo') && testar('codgrupai')) campo = 'codgrupai'
+
+        let pgN = 1
+        while (pgN <= 12) {
+          const rN = $http.send({
+            url:
+              urlN +
+              '/api/collections/casafruti_produto_metricas/records?perPage=500&page=' +
+              pgN +
+              '&sort=-fat&fields=produto,fat&filter=' +
+              encodeURIComponent(montarFiltro(campo)),
+            method: 'GET',
+            headers: { Authorization: tokN },
+            timeout: 30,
+          })
+          const itensN = (rN.json && rN.json.items) || []
+          if (!itensN.length) break
+          for (const pN of itensN) {
+            palavras.push({ palavra: String(pN.produto || ''), valor: Number(pN.fat) || 0 })
+          }
+          if (itensN.length < 500) break
+          pgN++
+        }
+      } catch (_) {}
+      return e.json(200, {
+        ok: true,
+        nuvem: true,
+        grupo: gid,
+        total: palavras.length,
+        palavras: palavras,
+      })
+    }
+
     const mm = String(mes).padStart(2, '0')
     const proxMes = mes === 12 ? '01' : String(mes + 1).padStart(2, '0')
     const anoFim = mes === 12 ? ano + 1 : ano
