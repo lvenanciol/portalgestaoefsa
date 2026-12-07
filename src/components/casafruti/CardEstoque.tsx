@@ -183,6 +183,22 @@ function DetalheEstoque({
   const [valoresAA, setValoresAA] = useState<Record<string, number | null>>({})
   /** por que M.A/A.A vêm "—" — mostrado no tooltip, nunca um número inventado */
   const [motivoMA, setMotivoMA] = useState<string>('')
+  /**
+   * SINALIZAÇÃO DO ESTOQUE — 07/12/2026
+   * ===================================
+   * REGRA DO DONO: "nunca esconder dado real para limpar a tela".
+   * O backend passou a devolver POR QUE o total pode estar menor do que o
+   * esperado. Sem exibir isso, eu só teria trocado um silêncio por outro:
+   *   · semCusto   — produtos com quantidade e SEM custo no cadastro
+   *                  (entram com valor 0 e puxam o total para baixo);
+   *   · valorNeg   — R$ de estoque com quantidade negativa (no saldo atual,
+   *                  é transferência lançada na origem e não baixada);
+   *   · linhasNeg  — quantas linhas estão nessa situação.
+   * Declarados ANTES do efeito que os alimenta (TDZ).
+   */
+  const [semCusto, setSemCusto] = useState(0)
+  const [valorNeg, setValorNeg] = useState(0)
+  const [linhasNeg, setLinhasNeg] = useState(0)
 
   useEffect(() => {
     let vivo = true
@@ -208,6 +224,9 @@ function DetalheEstoque({
         setEstoqueAA(typeof r?.valor_estoque_aa === 'number' ? r.valor_estoque_aa : null)
         setVarVarMA(typeof r?.var_estoque_ma === 'number' ? r.var_estoque_ma : null)
         setVarVarAA(typeof r?.var_estoque_aa === 'number' ? r.var_estoque_aa : null)
+        setSemCusto(Number(r?.linhas_sem_custo) || 0)
+        setValorNeg(Number(r?.valor_negativo) || 0)
+        setLinhasNeg(Number(r?.linhas_qtd_negativa) || 0)
       } catch (e: any) {
         if (vivo) setErro(e?.message || String(e))
       } finally {
@@ -580,6 +599,29 @@ function DetalheEstoque({
                 <p className="text-[10px] text-amber-700 mt-0.5" title={motivoMA}>
                   M.A e A.A indisponíveis nesta visão —{' '}
                   <span className="text-amber-600">passar o mouse para o motivo</span>
+                </p>
+              )}
+              {/*
+               * AVISO DE COMPOSICAO DO SALDO — 07/12/2026
+               * ========================================
+               * A regra do dono: nao esconder dado real para limpar a tela. O
+               * total continua aparecendo inteiro; aqui vai o que explica um
+               * numero menor do que o esperado — produto sem custo no cadastro
+               * (entra com 0) e quantidade negativa (transferencia nao baixada
+               * no destino). Sem isto eu teria trocado um silencio por outro.
+               */}
+              {(semCusto > 0 || linhasNeg > 0) && (
+                <p className="text-[10px] text-gray-600 mt-0.5">
+                  {semCusto > 0 && (
+                    <span className="mr-2">
+                      {semCusto} produto(s) sem custo no cadastro (valor 0)
+                    </span>
+                  )}
+                  {linhasNeg > 0 && (
+                    <span>
+                      {linhasNeg} linha(s) com quantidade negativa ({brl(valorNeg)})
+                    </span>
+                  )}
                 </p>
               )}
             </div>
