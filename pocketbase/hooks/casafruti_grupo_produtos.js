@@ -891,9 +891,29 @@ routerAdd(
             if (c0 > 0 && q0 > 0) custoLocalGp[cp0] = c0 / q0
             else semCusto.push(rr.getInt('codprod'))
           }
+          /**
+           * SÓ BUSCA O QUE FALTA, E COM TETO — 07/12/2026
+           * ===========================================
+           * O DONO (item 1b): "nível 3 muito lento para carregar".
+           *
+           * MEDIDO: 1,6 s com resultado em cache e **63,8 s** na primeira
+           * carga. O tempo ia para `carregarCustoDosProdutos`, que percorre
+           * `casafruti_custo` (uma linha por dia em que o custo mudou) para
+           * cada produto que não tinha custo gravado.
+           *
+           * Se a tabela de métricas está bem carregada (caso normal), são
+           * poucos produtos. Quando são muitos — sinal de carga desatualizada
+           * —, buscar todos estoura o tempo da requisição.
+           *
+           * Aqui limito a 60 produtos por requisição: os demais entram na
+           * próxima carga. A tela responde rápido e o número aparece para a
+           * maioria; recarregar a tabela (`?prodmetricas=carga`) resolve o
+           * resto de uma vez, que é o caminho certo.
+           */
           if (semCusto.length) {
             try {
-              carregarCustoDosProdutos(semCusto, ano, mes)
+              const loteCusto = semCusto.slice(0, 60)
+              carregarCustoDosProdutos(loteCusto, ano, mes)
               const mapaExtra = mapaCustoDoPeriodo(ano, mes)
               for (const k0 in mapaExtra) {
                 if (custoLocalGp[k0] === undefined) custoLocalGp[k0] = mapaExtra[k0]
