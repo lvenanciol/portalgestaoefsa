@@ -122,6 +122,18 @@ const brlMil = (v?: number | null) => {
   return `${sinal}R$ ${abs.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
+/**
+ * VARIAÇÃO PERCENTUAL ENTRE DOIS PERÍODOS — 07/12/2026
+ * ===================================================
+ * Usada nas colunas "Var M.A" e "Var A.A" da tabela de lojas. Devolve `null`
+ * quando falta um dos lados (nunca zero inventado).
+ */
+const varDe = (atual?: number | null, anterior?: number | null): number | null => {
+  if (atual === null || atual === undefined) return null
+  if (anterior === null || anterior === undefined || anterior === 0) return null
+  return ((atual - anterior) / Math.abs(anterior)) * 100
+}
+
 const CORES: Record<string, { bg: string; fg: string; icon: any; label: string }> = {
   RUPTURA: { bg: '#fef2f2', fg: '#b91c1c', icon: PackageX, label: 'Ruptura' },
   'SEM GIRO': { bg: '#fffbeb', fg: '#b45309', icon: PackageMinus, label: 'Sem giro' },
@@ -682,31 +694,69 @@ function DetalheEstoque({
                         return brlMil(d.valor)
                       })()}
                     </td>
-                    {/* M.A/A.A indisponíveis nesta rota — ver ma_aa_indisponivel */}
-                    <td
-                      className="px-2 py-1.5 text-right tabular-nums text-gray-400"
-                      title={motivoMA || undefined}
-                    >
-                      —
+                    {/**
+                     * M.A E A.A POR LOJA — 07/12/2026
+                     * ===============================
+                     * Estavam cravados como "—" no código, herança de quando os
+                     * períodos comparativos não existiam. A rota agora manda
+                     * `valor_ma` e `valor_aa` por loja; aqui só formata.
+                     */}
+                    <td className="px-2 py-1.5 text-right tabular-nums text-gray-700">
+                      {brlMil(valoresMA[String(l.codemp)])}
                     </td>
                     <td
-                      className="px-2 py-1.5 text-right text-gray-400"
-                      title={motivoMA || undefined}
+                      className="px-2 py-1.5 text-right tabular-nums"
+                      style={{
+                        color:
+                          varDe(
+                            valoresMA[String(l.codemp)],
+                            detalhePorEmp[String(l.codemp)]?.valor,
+                          ) === null
+                            ? '#9ca3af'
+                            : (varDe(
+                                  valoresMA[String(l.codemp)],
+                                  detalhePorEmp[String(l.codemp)]?.valor,
+                                ) as number) >= 0
+                              ? '#b91c1c'
+                              : '#047857',
+                      }}
                     >
-                      —
+                      {(() => {
+                        const v = varDe(
+                          valoresMA[String(l.codemp)],
+                          detalhePorEmp[String(l.codemp)]?.valor,
+                        )
+                        return v === null ? '—' : `${v.toFixed(2)}%`
+                      })()}
+                    </td>
+                    <td className="px-2 py-1.5 text-right tabular-nums text-gray-700">
+                      {brlMil(valoresAA[String(l.codemp)])}
                     </td>
                     <td
-                      className="px-2 py-1.5 text-right text-gray-400"
-                      title={motivoMA || undefined}
+                      className="px-2 py-1.5 text-right tabular-nums"
+                      style={{
+                        color:
+                          varDe(
+                            valoresAA[String(l.codemp)],
+                            detalhePorEmp[String(l.codemp)]?.valor,
+                          ) === null
+                            ? '#9ca3af'
+                            : (varDe(
+                                  valoresAA[String(l.codemp)],
+                                  detalhePorEmp[String(l.codemp)]?.valor,
+                                ) as number) >= 0
+                              ? '#b91c1c'
+                              : '#047857',
+                      }}
                     >
-                      —
-                    </td>
-                    <td
-                      className="px-2 py-1.5 text-right text-gray-400"
-                      title={motivoMA || undefined}
-                    >
-                      —
-                    </td>
+                      {(() => {
+                        const v = varDe(
+                          valoresAA[String(l.codemp)],
+                          detalhePorEmp[String(l.codemp)]?.valor,
+                        )
+                        return v === null ? '—' : `${v.toFixed(2)}%`
+                      })()}
+                    </td>{' '}
                   </tr>
                 ))}
               </tbody>

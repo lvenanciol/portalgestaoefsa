@@ -650,6 +650,17 @@ routerAdd(
         ult_data: d.data || null,
         itens: itensPorEmp[k] || 0,
         valor: vMes.mapa[k],
+        /**
+         * M.A E A.A POR LOJA — 07/12/2026
+         * ===============================
+         * A tabela mostrava "—" nas três colunas de período por loja, mesmo
+         * com os totais do card preenchidos. O front lê
+         * `detalhePorEmp[codemp].valor`, `valoresMA[codemp]` e
+         * `valoresAA[codemp]`; eu mandava o detalhe só com `data` e `valor`
+         * do mês, sem os períodos comparativos.
+         */
+        valor_ma: (vMA.mapa || {})[k] !== undefined ? vMA.mapa[k] : null,
+        valor_aa: (vAA.mapa || {})[k] !== undefined ? vAA.mapa[k] : null,
       })
     }
     empresas.sort(function (a, b) {
