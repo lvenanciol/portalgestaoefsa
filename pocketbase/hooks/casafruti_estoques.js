@@ -1831,10 +1831,20 @@ routerAdd(
           let deC = 0
           let voltas = 0
           while (voltas < 6) {
-            const fx =
-              deC > 0
-                ? ' && codemp=' + empL + ' && codprod>' + deC + ' && codprod<=' + (deC + 20000)
-                : ' && codemp=' + empL
+            /**
+             * O PRIMEIRO BLOCO TAMBÉM TEM LIMITE SUPERIOR — 07/12/2026
+             * ======================================================
+             * DEFEITO MEDIDO: o card mostrava R$ 15,59 Mi em nov/26 quando a
+             * soma das lojas dava R$ 14,49 Mi.
+             *
+             * CAUSA: o primeiro bloco filtrava só `codemp` — lia a loja
+             * INTEIRA (até 6.000 linhas) e depois os blocos de 20.000 a 40.000
+             * liam as MESMAS linhas de novo. Cada faixa depois da primeira
+             * somava produto já contado.
+             *
+             * Agora TODA faixa tem `> de AND <= ate`, inclusive a primeira.
+             */
+            const fx = ' && codemp=' + empL + ' && codprod>' + deC + ' && codprod<=' + (deC + 20000)
             const fL = encodeURIComponent('periodo="' + per + '"' + fx)
             let pgL = 1
             while (pgL <= 6) {
