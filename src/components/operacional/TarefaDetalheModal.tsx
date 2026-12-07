@@ -1601,8 +1601,8 @@ export function TarefaDetalheModal({
                 const reqTotal = requisitosTotal
                 const temEvid = evidenciaCount > 0
                 const faltamReq = Math.max(0, reqTotal - reqOk)
-                const bloqueada = ehConclusao && (faltamReq > 0 || !temEvid)
-                // motivo textual do bloqueio (mostrado na legenda da etapa)
+                const temEntregavel = reqTotal > 0
+                const bloqueada = ehConclusao && temEntregavel && (faltamReq > 0 || !temEvid)
                 const motivoBloqueio = !bloqueada
                   ? ''
                   : faltamReq > 0 && !temEvid
