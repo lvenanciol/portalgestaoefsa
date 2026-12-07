@@ -778,12 +778,45 @@ routerAdd(
            * Carrego as três janelas de uma vez porque o mesmo produto entra
            * em mês, A.A e M.A.
            */
-          const codsDoGrupo = []
-          for (const rr of lidos) codsDoGrupo.push(rr.getInt('codprod'))
-          carregarCustoDosProdutos(codsDoGrupo, ano, mes)
-          carregarCustoDosProdutos(codsDoGrupo, ano - 1, mes)
-          carregarCustoDosProdutos(codsDoGrupo, mes === 1 ? ano - 1 : ano, mes === 1 ? 12 : mes - 1)
-          custoLocalGp = mapaCustoDoPeriodo(ano, mes)
+          /**
+           * CUSTO: USA O GRAVADO, NÃO RECONSTRÓI — 07/12/2026
+           * ===============================================
+           * DEFEITO (T1 e TCMV do dono): o nível 3 mostrava `custo méd.` zero
+           * e R$ CMV desproporcional.
+           *
+           * O `carregarCustoDosProdutos` percorre `casafruti_custo` produto a
+           * produto — cada um tem ~500 registros diários. Um grupo de 178
+           * produtos dá ~90 mil linhas e a rota estoura em 504. Antes ela
+           * "funcionava" porque parava na 12ª página e devolvia custo zero
+           * para quase tudo.
+           *
+           * CAMINHO CERTO: `casafruti_produto_metricas` JÁ GUARDA o custo
+           * calculado na carga (`qtd × cussemicm`), com a regra de data
+           * aplicada na hora da carga. Ler o campo `custo` do registro é
+           * exato e instantâneo — não precisa reconstruir nada.
+           *
+           * Recarregar a tabela (`?prodmetricas=carga`) é o que atualiza o
+           * custo; a leitura não recalcula.
+           */
+          /* `custoLocalGp` é o `let` declarado no topo do handler */
+          custoLocalGp = {}
+          const semCusto = []
+          for (const rr of lidos) {
+            const cp0 = String(rr.getInt('codprod'))
+            const c0 = Number(rr.getFloat('custo')) || 0
+            const q0 = Number(rr.getFloat('qtd')) || 0
+            if (c0 > 0 && q0 > 0) custoLocalGp[cp0] = c0 / q0
+            else semCusto.push(rr.getInt('codprod'))
+          }
+          if (semCusto.length) {
+            try {
+              carregarCustoDosProdutos(semCusto, ano, mes)
+              const mapaExtra = mapaCustoDoPeriodo(ano, mes)
+              for (const k0 in mapaExtra) {
+                if (custoLocalGp[k0] === undefined) custoLocalGp[k0] = mapaExtra[k0]
+              }
+            } catch (_) {}
+          }
           try {
             console.log(
               '[grupo-produtos] custoMapa=' +
