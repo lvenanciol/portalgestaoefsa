@@ -627,6 +627,24 @@ routerAdd(
     const q = e.requestInfo().query || {}
     const n = (v) => (v === null || v === undefined || v === '' ? 0 : Number(v) || 0)
 
+    /**
+     * GATILHO MANUAL DO CRON — `?cron=1`
+     * ==================================
+     * Executa EXATAMENTE a mesma função que o agendamento mensal chama. É a
+     * prova de que o cron funciona: o agendamento só roda no dia 2, então sem
+     * este gatilho eu não teria como verificar hoje.
+     *
+     * GET /backend/v1/casafruti/estoques?cron=1
+     */
+    if (String(q.cron || '') === '1') {
+      try {
+        const r = rodarCronEstoqueImpl('manual')
+        return e.json(200, r)
+      } catch (err) {
+        return e.json(500, { ok: false, erro: String(err).slice(0, 200) })
+      }
+    }
+
     let cred = null
     try {
       const cfg = $app.findFirstRecordByFilter(
@@ -2132,14 +2150,24 @@ routerAdd(
  * HORÁRIO EM UTC: o agendador usa UTC. 02:30 BRT (GMT-3) = 05:30 UTC.
  * Mantido ACIMA do horário comercial e depois da virada do dia no Sankhya.
  */
-cronAdd('casafruti_estoque_mensal', '30 5 2 * *', () => {
+/**
+ * CORPO DO CRON — reaproveitado pelo gatilho manual
+ * ================================================
+ * O gatilho `?cron=1` na rota `/casafruti/estoques` executa exatamente esta
+ * função. É como eu PROVO que o cron funciona: o agendamento só roda no dia 2,
+ * então sem gatilho eu não teria como verificar antes.
+ *
+ * Já me custou rodadas um cron novo que nunca disparou (registro criado depois
+ * de um ponto do arquivo não é lido). Ter o gatilho elimina essa dúvida.
+ */
+function rodarCronEstoqueImpl(escopo) {
   const tokCron = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
   const baseCron = String($secrets.get('PB_INSTANCE_URL') || '')
   if (!baseCron) {
     try {
       console.log('[estoque-cron] sem PB_INSTANCE_URL — nada a fazer')
     } catch (_) {}
-    return
+    return { ok: false, erro: 'PB_INSTANCE_URL ausente' }
   }
 
   const agora = new Date()
@@ -2228,4 +2256,20 @@ cronAdd('casafruti_estoque_mensal', '30 5 2 * *', () => {
         resumos,
     )
   } catch (_) {}
+
+  return { ok: true, cargas: cargas, resumos: resumos, competencias: competencias }
+}
+
+/** AGENDAMENTO — dia 2 de cada mês, 05:30 UTC = 02:30 BRT */
+cronAdd('casafruti_estoque_mensal', '30 5 2 * *', () => {
+  try {
+    const r = rodarCronEstoqueImpl('agenda')
+    try {
+      console.log('[estoque-cron] fim: ' + JSON.stringify(r))
+    } catch (_) {}
+  } catch (err) {
+    try {
+      console.log('[estoque-cron] erro: ' + String(err).slice(0, 150))
+    } catch (_) {}
+  }
 })
