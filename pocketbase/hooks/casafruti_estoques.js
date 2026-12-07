@@ -437,14 +437,28 @@ routerAdd(
       novos.push(dado)
     }
 
-    /** cria em lotes de 400 — cada lote é uma transação própria */
+    /**
+     * GRAVAÇÃO EM LOTES COM `$app.runInTransaction` — 07/12/2026
+     * =========================================================
+     * `$app.createBatch` NÃO EXISTE neste runtime (erro medido:
+     * `TypeError: Object has no member 'createBatch'`). O caminho é agrupar
+     * `$app.save` dentro de uma transação por lote de 400.
+     *
+     * O motivo de agrupar continua: uma transação única de 5.400 `save`
+     * estoura o limite de 5.000 do SQLite e o excedente some sem erro (foi o
+     * R$ 508 mil que faltavam no card).
+     */
     const TAM_LOTE = 400
     for (let i = 0; i < novos.length; i += TAM_LOTE) {
       const lote = novos.slice(i, i + TAM_LOTE)
       try {
-        const batch = $app.createBatch()
-        for (const d of lote) batch.collection(col).create(d)
-        batch.send()
+        $app.runInTransaction(function (txApp) {
+          for (const d of lote) {
+            const rec = new Record(col)
+            for (const k in d) rec.set(k, d[k])
+            txApp.save(rec)
+          }
+        })
         gravados += lote.length
       } catch (eb) {
         /** um lote pode falhar inteiro: então vai um a um e reporta o motivo */
