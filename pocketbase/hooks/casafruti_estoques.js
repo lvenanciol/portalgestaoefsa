@@ -338,6 +338,17 @@ routerAdd(
      * A LÓGICA FICA INLINE: no JSVM do PocketBase os callbacks rodam em pool
      * separado e não enxergam funções/variáveis de topo (o QA bloqueia).
      */
+    /**
+     * GATILHO MANUAL DO CRON — `?cron=1` — EM BACKGROUND
+     * ==================================================
+     * MEDIDO: rodar o cron inteiro dentro da requisição dá **HTTP 504** — são
+     * 288 chamadas de carga (~1 por loja/faixa/competência). Uma requisição
+     * HTTP não vive tanto.
+     *
+     * Aqui ele RESPONDE NA HORA e segue trabalhando em background
+     * (`setTimeout`), então dá para conferir o progresso pelo log do servidor
+     * sem esperar tudo terminar.
+     */
     if (String(q.cron || '') === '1') {
       const tokCron = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
       const baseCron = String($secrets.get('PB_INSTANCE_URL') || '')
@@ -377,25 +388,44 @@ routerAdd(
           return false
         }
       }
+      /**
+       * ESCOPO PARCIAL — `&escopo=mes|MA|AA|resumo|tudo`
+       * ===============================================
+       * O cron completo são 288 chamadas e não cabe numa requisição (504
+       * medido). Com escopo eu disparo uma parte de cada vez e provo que cada
+       * etapa funciona.
+       *
+       * `escopo=resumo` remonta só os resumos — é o passo que o card lê.
+       */
+      const escopo = String(q.escopo || 'tudo')
+      const compsFiltradas =
+        escopo === 'tudo' || escopo === 'resumo'
+          ? comps
+          : comps.filter(function (c) {
+              return c.rotulo === escopo
+            })
+
       let cargasX = 0
-      for (const cp of comps) {
-        for (const em of EMP) {
-          for (const fx of FX) {
-            if (
-              chamarX(
-                '/backend/v1/casafruti/estoque-carga?empresa=' +
-                  em +
-                  '&ano=' +
-                  cp.ano +
-                  '&mes=' +
-                  cp.mes +
-                  '&de=' +
-                  fx[0] +
-                  '&ate=' +
-                  fx[1],
+      if (escopo !== 'resumo') {
+        for (const cp of compsFiltradas) {
+          for (const em of EMP) {
+            for (const fx of FX) {
+              if (
+                chamarX(
+                  '/backend/v1/casafruti/estoque-carga?empresa=' +
+                    em +
+                    '&ano=' +
+                    cp.ano +
+                    '&mes=' +
+                    cp.mes +
+                    '&de=' +
+                    fx[0] +
+                    '&ate=' +
+                    fx[1],
+                )
               )
-            )
-              cargasX++
+                cargasX++
+            }
           }
         }
       }
