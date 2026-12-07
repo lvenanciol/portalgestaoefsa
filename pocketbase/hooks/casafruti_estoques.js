@@ -369,34 +369,36 @@ routerAdd(
      * A carga é idempotente: rodar duas vezes dá o mesmo resultado, sem
      * duplicar. É mais seguro que tentar reconcilhar o que já existe.
      */
+    let apagados = 0
     try {
-      const tokD = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
-      const urlD = String($secrets.get('PB_INSTANCE_URL') || '')
-      const fD = encodeURIComponent(
-        'periodo="' + periodoC + '"' + (/^\d+$/.test(empC) ? ' && codemp=' + empC : ''),
-      )
-      let apagados = 0
-      for (let voltaD = 0; voltaD < 400; voltaD++) {
-        const rD = $http.send({
-          url:
-            urlD +
-            '/api/collections/casafruti_estoque_periodo/records?perPage=200&fields=id&filter=' +
-            fD,
-          method: 'GET',
-          headers: { Authorization: tokD },
-          timeout: 60,
-        })
-        const itD = (rD.json && rD.json.items) || []
-        if (!itD.length) break
-        const batchD = $app.createBatch()
-        for (const it of itD) batchD.collection('casafruti_estoque_periodo').delete(it.id)
+      const fD = "periodo = '" + periodoC + "'" + (/^\d+$/.test(empC) ? ' && codemp = ' + empC : '')
+      /**
+       * DELETE PELO `$app`, EM LOTES — 07/12/2026
+       * =======================================
+       * A versão anterior apagava via `$http.send` e `createBatch` (que não
+       * existe): sobrou a competência inteira e o INSERT batia no índice
+       * único (`codemp/codprod/periodo must be unique`), gravando ZERO.
+       *
+       * Aqui leio os ids com `findRecordsByFilter` (limit 500 por vez) e
+       * apago cada um com `$app.delete`, em transações pequenas.
+       */
+      for (let voltas = 0; voltas < 40; voltas++) {
+        let lote = []
         try {
-          batchD.send()
-          apagados += itD.length
+          lote = $app.findRecordsByFilter('casafruti_estoque_periodo', fD, '', 500, 0)
         } catch (_) {
-          /* um id ruim não pode travar: segue para o próximo lote */
           break
         }
+        if (!lote || !lote.length) break
+        let apagouLote = 0
+        for (const rec of lote) {
+          try {
+            $app.delete(rec)
+            apagouLote++
+            apagados++
+          } catch (_) {}
+        }
+        if (!apagouLote) break
       }
       try {
         console.log('[estoque-carga] apagados antes de gravar: ' + apagados)
