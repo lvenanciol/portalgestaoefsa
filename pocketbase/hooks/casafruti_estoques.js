@@ -141,6 +141,22 @@ routerAdd(
      * UMA CONSULTA — data escolhida pela sequência, quantidade e custo juntos,
      * no MESMO formato que o card usa hoje (o que prova o valor certo).
      */
+    /**
+     * FAIXA DE `CODPROD` OPCIONAL — 07/12/2026
+     * =======================================
+     * O PocketBase descarta escritas acima de **5.000 por requisição** —
+     * medido: a empresa 9 tem 5.463 produtos, gravou 5.000 e o resto sumiu
+     * com erro de índice único no excedente.
+     *
+     * Com `de`/`ate`, cada chamada trata uma faixa pequena: apaga só aquela
+     * faixa e grava de novo, sempre abaixo do limite. O chamador percorre as
+     * faixas em requisições separadas.
+     */
+    const deFx = n(q.de) || 0
+    const ateFx = n(q.ate) || 0
+    let faixaSql = ''
+    if (ateFx > 0) faixaSql = ' AND K.CODPROD > ' + deFx + ' AND K.CODPROD <= ' + ateFx
+
     let filtroEmp = ''
     if (/^\d+$/.test(empC)) filtroEmp = ' AND C.CODEMP = ' + empC
 
@@ -158,6 +174,7 @@ routerAdd(
       ateC +
       "','DD/MM/YYYY') " +
       filtroEmp.replace('C.CODEMP', 'K.CODEMP') +
+      faixaSql +
       ' ) C ' +
       'WHERE C.RN = 1 ' +
       'GROUP BY C.CODEMP, C.DTCONTAGEM, C.CODPROD'
@@ -221,6 +238,94 @@ routerAdd(
       if (rMax && !rMax.erro && rMax.rows && rMax.rows[0]) maxCod = n(rMax.rows[0][0])
     } catch (_) {}
     if (!maxCod) maxCod = 25000000
+
+    /**
+     * MODO FAIXA — 07/12/2026
+     * ======================
+     * Quando `de`/`ate` vêm na URL, a rota trata SÓ aquela faixa:
+     *   1) apaga as linhas da faixa nesta competência
+     *   2) lê do Oracle só a faixa
+     *   3) grava (sempre abaixo dos 5.000 por requisição)
+     *
+     * O chamador percorre as faixas. É o que permite passar de 5.000 sem
+     * perder linha — o limite é POR REQUISIÇÃO, não por loja.
+     */
+    if (ateFx > 0) {
+      let apagadosFx = 0
+      try {
+        const fDel =
+          "periodo = '" +
+          periodoC +
+          "'" +
+          (/^\d+$/.test(empC) ? ' && codemp = ' + empC : '') +
+          ' && codprod > ' +
+          deFx +
+          ' && codprod <= ' +
+          ateFx
+        for (let v = 0; v < 20; v++) {
+          let lote = []
+          try {
+            lote = $app.findRecordsByFilter('casafruti_estoque_periodo', fDel, '', 500, 0)
+          } catch (_) {
+            break
+          }
+          if (!lote || !lote.length) break
+          let ap = 0
+          for (const rec of lote) {
+            try {
+              $app.delete(rec)
+              ap++
+              apagadosFx++
+            } catch (_) {}
+          }
+          if (!ap) break
+        }
+      } catch (_) {}
+
+      const rFx = rodarC(sqlCarga)
+      if (rFx.erro) return e.json(502, { ok: false, erro: 'carga: ' + rFx.erro })
+      const colFx = $app.findCollectionByNameOrId('casafruti_estoque_periodo')
+      let gravFx = 0
+      let valFx = 0
+      let erroFx = null
+      for (const row of rFx.rows || []) {
+        const ce = n(row[0])
+        const dtIso = normalizarData(row[1])
+        const cp = n(row[2])
+        const qtd = n(row[3])
+        const custo = n(row[4])
+        const valor = Math.round(qtd * custo * 100) / 100
+        valFx += valor
+        try {
+          const rec = new Record(colFx)
+          rec.set('codemp', ce)
+          rec.set('periodo', periodoC)
+          rec.set('data_ref', dtIso || '')
+          rec.set('codprod', cp)
+          rec.set('qtd', qtd)
+          rec.set('custo', custo)
+          rec.set('valor', valor)
+          rec.set('tipo_estoque', 'inventario')
+          rec.set('sequencia', seqP)
+          $app.save(rec)
+          gravFx++
+        } catch (ef) {
+          if (!erroFx) erroFx = String(ef).slice(0, 160)
+        }
+      }
+      return e.json(200, {
+        ok: true,
+        periodo: periodoC,
+        empresa: empC,
+        faixa: deFx + '-' + ateFx,
+        apagados: apagadosFx,
+        linhas: (rFx.rows || []).length,
+        gravados: gravFx,
+        valor_total: Math.round(valFx * 100) / 100,
+        erro_gravacao: erroFx,
+      })
+    }
+
     while (volta < 40) {
       /**
        * O corte vai no WHERE da subconsulta (antes do agregado), não em
