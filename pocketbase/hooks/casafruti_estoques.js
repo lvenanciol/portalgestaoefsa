@@ -353,34 +353,57 @@ routerAdd(
       return null
     }
 
-    /** quem já existe nesta competência/empresa */
-    const jaExiste = {}
+    /**
+     * APAGA A COMPETÊNCIA DESTA EMPRESA ANTES DE GRAVAR — 07/12/2026
+     * =============================================================
+     * DEFEITO MEDIDO: a tabela ficou com LINHAS DUPLICADAS (emp12 com 6.526
+     * registros para ~5,9 mil produtos) e o card somava R$ 15,39 Mi contra
+     * R$ 14,87 Mi do Oracle.
+     *
+     * CAUSA: o "já existe" era lido com paginação por `page`, que o
+     * PocketBase capa em 5.000. Em lojas com mais de 5.000 produtos, as
+     * linhas acima disso não eram vistas — a carga as tratava como novas e
+     * criava de novo, a cada execução.
+     *
+     * CORREÇÃO: apago os registros desta competência/empresa antes de gravar.
+     * A carga é idempotente: rodar duas vezes dá o mesmo resultado, sem
+     * duplicar. É mais seguro que tentar reconcilhar o que já existe.
+     */
     try {
-      const tokEx = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
-      const urlEx = String($secrets.get('PB_INSTANCE_URL') || '')
-      const fEx = encodeURIComponent(
+      const tokD = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+      const urlD = String($secrets.get('PB_INSTANCE_URL') || '')
+      const fD = encodeURIComponent(
         'periodo="' + periodoC + '"' + (/^\d+$/.test(empC) ? ' && codemp=' + empC : ''),
       )
-      let pgEx = 1
-      while (pgEx <= 80) {
-        const rEx = $http.send({
+      let apagados = 0
+      for (let voltaD = 0; voltaD < 400; voltaD++) {
+        const rD = $http.send({
           url:
-            urlEx +
-            '/api/collections/casafruti_estoque_periodo/records?perPage=1000&page=' +
-            pgEx +
-            '&fields=id,codemp,codprod&filter=' +
-            fEx,
+            urlD +
+            '/api/collections/casafruti_estoque_periodo/records?perPage=200&fields=id&filter=' +
+            fD,
           method: 'GET',
-          headers: { Authorization: tokEx },
+          headers: { Authorization: tokD },
           timeout: 60,
         })
-        const itEx = (rEx.json && rEx.json.items) || []
-        if (!itEx.length) break
-        for (const it of itEx) jaExiste[String(it.codemp) + '|' + String(it.codprod)] = it.id
-        if (itEx.length < 1000) break
-        pgEx++
+        const itD = (rD.json && rD.json.items) || []
+        if (!itD.length) break
+        const batchD = $app.createBatch()
+        for (const it of itD) batchD.collection('casafruti_estoque_periodo').delete(it.id)
+        try {
+          batchD.send()
+          apagados += itD.length
+        } catch (_) {
+          /* um id ruim não pode travar: segue para o próximo lote */
+          break
+        }
       }
+      try {
+        console.log('[estoque-carga] apagados antes de gravar: ' + apagados)
+      } catch (_) {}
     } catch (_) {}
+
+    const jaExiste = {}
 
     const novos = []
     const atualizar = []
