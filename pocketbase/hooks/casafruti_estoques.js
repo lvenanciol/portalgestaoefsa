@@ -1649,46 +1649,66 @@ routerAdd(
          * lido por empresa e sigo até a coleção acabar.
          */
         /**
-         * DEDUPLICA POR `id` — 07/12/2026
-         * =================================
-         * Com `skip`, o resultado dobrou (R$ 28 Mi × R$ 14,9 Mi): o PocketBase
-         * não garante ordem estável nessa paginação e o mesmo registro vinha
-         * em mais de uma página.
+         * UMA LEITURA POR EMPRESA — 07/12/2026
+         * ===================================
+         * DUAS TENTATIVAS FALHARAM, medidas:
+         *   · `page`  → o PocketBase devolve `totalItems` capado em 5.000 e a
+         *                página 6 em diante vem vazia. Lojas com 5.287
+         *                produtos perdiam as linhas acima de 5.000
+         *                (R$ 508 mil a menos no card).
+         *   · `skip`  → sem ordem estável, a paginação repetiu linhas
+         *                (R$ 28 Mi, dobrado) e, com `sort=id`, pulou registros
+         *                (R$ 233 mil).
          *
-         * Guardo o `id` de cada linha lida; se já passou, ignoro. Assim cada
-         * produto entra UMA vez, independente de repetição na paginação.
+         * A SOLUÇÃO: o filtro por EMPRESA. Cada loja tem no máximo ~6 mil
+         * linhas, e o corte de 5.000 ainda a atinge — mas agora eu posso
+         * quebrar a loja em FAIXAS DE `codprod`, que é um filtro real (o mesmo
+         * truque que já funciona na GRAVAÇÃO).
+         *
+         * Leio empresa por empresa, em faixas de 20 mil códigos, com `page`
+         * normal. Nenhuma loja passa de 5.000 linhas numa faixa.
          */
-        const vistos = {}
-        let skip = 0
-        let semFim = 0
-        while (semFim < 120) {
-          const rL = $http.send({
-            url:
-              urlL +
-              '/api/collections/casafruti_estoque_periodo/records?perPage=1000&skip=' +
-              skip +
-              '&sort=id&fields=id,codemp,valor,data_ref&filter=' +
-              filtro,
-            method: 'GET',
-            headers: { Authorization: tokL },
-            timeout: 60,
-          })
-          const itens = (rL.json && rL.json.items) || []
-          if (!itens.length) break
-          for (const it of itens) {
-            if (vistos[it.id]) continue
-            vistos[it.id] = true
-            const ce = String(it.codemp)
-            const v = Number(it.valor) || 0
-            mapa[ce] = (mapa[ce] || 0) + v
-            if (!porEmp[ce]) porEmp[ce] = { valor: 0, data: it.data_ref || null }
-            porEmp[ce].valor = mapa[ce]
-            total += v
-            achou++
+        const EMPRESAS = [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        for (const empL of EMPRESAS) {
+          let deC = 0
+          let voltas = 0
+          while (voltas < 6) {
+            const fx =
+              deC > 0
+                ? ' && codemp=' + empL + ' && codprod>' + deC + ' && codprod<=' + (deC + 20000)
+                : ' && codemp=' + empL
+            const fL = encodeURIComponent('periodo="' + per + '"' + fx)
+            let pgL = 1
+            while (pgL <= 6) {
+              const rL = $http.send({
+                url:
+                  urlL +
+                  '/api/collections/casafruti_estoque_periodo/records?perPage=1000&page=' +
+                  pgL +
+                  '&fields=codemp,valor,data_ref&filter=' +
+                  fL,
+                method: 'GET',
+                headers: { Authorization: tokL },
+                timeout: 60,
+              })
+              const itens = (rL.json && rL.json.items) || []
+              if (!itens.length) break
+              for (const it of itens) {
+                const ce = String(it.codemp)
+                const v = Number(it.valor) || 0
+                mapa[ce] = (mapa[ce] || 0) + v
+                if (!porEmp[ce]) porEmp[ce] = { valor: 0, data: it.data_ref || null }
+                porEmp[ce].valor = mapa[ce]
+                total += v
+                achou++
+              }
+              if (itens.length < 1000) break
+              pgL++
+            }
+            deC += 20000
+            if (deC > 25000000) break
+            voltas++
           }
-          skip += itens.length
-          if (itens.length < 1000) break
-          semFim++
         }
       } catch (_) {}
       return { mapa: mapa, porEmp: porEmp, total: achou ? Math.round(total * 100) / 100 : null }
