@@ -391,8 +391,30 @@ routerAdd(
           })
           .join(' || ')
         const filtro = baseJanela + ' && (' + expr + ')'
+        /**
+         * TETO DE PÁGINAS POR BLOCO — 12 → 60 — CORRIGIDO 07/12/2026
+         * ========================================================
+         * DEFEITO MEDIDO (T1 e TCMV do dono): o nível 3 do card de faturamento
+         * mostrava `custo méd.` ZERADO em quase todos os produtos, e o mesmo
+         * produto divergia do Sankhya.
+         *
+         * CAUSA: cada bloco de 20 produtos tinha teto de **12 páginas** de
+         * 1.000 = 12.000 linhas. Mas `casafruti_custo` guarda uma linha por DIA
+         * em que o custo mudou: produtos de hortifruti têm ~485 registros cada
+         * (o 747 tinha 485, o 749 tinha 496). Vinte produtos passam fácil de
+         * 12 mil linhas, então os últimos do bloco — e às vezes o bloco todo —
+         * ficavam SEM custo.
+         *
+         * Consequência em cadeia: custo 0 → `custo_medio_mes = 0` → o produto
+         * cai na faixa 0% do filtro de CMV (por isso "não aparece" quando o
+         * filtro é marcado) e o R$ CMV fica desproporcional ao R$ Mês.
+         *
+         * 60 páginas cobrem 60 mil linhas por bloco de 20 produtos — mais que
+         * o pior caso (20 × 500 = 10.000), com folga para produtos de giro
+         * alto.
+         */
         let pgB = 0
-        while (pgB < 12) {
+        while (pgB < 60) {
           const url =
             (baseUrl || '') +
             '/api/collections/casafruti_custo/records?perPage=1000&page=' +
