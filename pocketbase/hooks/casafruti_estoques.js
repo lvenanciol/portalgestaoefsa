@@ -1826,8 +1826,22 @@ routerAdd(
          * Leio empresa por empresa, em faixas de 20 mil códigos, com `page`
          * normal. Nenhuma loja passa de 5.000 linhas numa faixa.
          */
-        const EMPRESAS = [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]
-        for (const empL of EMPRESAS) {
+        /**
+         * UMA FAIXA POR VEZ, TODAS AS LOJAS JUNTAS — 07/12/2026
+         * =====================================================
+         * DEFEITO MEDIDO: o A.A de nov/26 saía R$ 1,8 Mi contra os R$ 11,8 Mi
+         * que a TABELA realmente tem. Confirmei na fonte: emp4 tem 6.172
+         * linhas e a paginação simples responde 1.000 por página sem erro.
+         *
+         * CAUSA: a leitura era EMPRESA × FAIXA × PÁGINA — até 432 chamadas
+         * numa única requisição. Passado um limite da instância, as chamadas
+         * seguintes voltam vazias e a soma para. O mês (nov/2026) fechava
+         * porque tem menos linhas por loja; o A.A não.
+         *
+         * AGORA: uma faixa de `CODPROD` sem filtrar empresa — cada faixa cobre
+         * as 12 lojas de uma vez. São ~50 chamadas em vez de 432.
+         */
+        {
           /**
            * FAIXAS DE 500 MIL CÓDIGOS, ATÉ 25 MILHÕES — 07/12/2026
            * ====================================================
@@ -1857,8 +1871,7 @@ routerAdd(
              *
              * Agora TODA faixa tem `> de AND <= ate`, inclusive a primeira.
              */
-            const fx =
-              ' && codemp=' + empL + ' && codprod>' + deC + ' && codprod<=' + (deC + 500000)
+            const fx = ' && codprod>' + deC + ' && codprod<=' + (deC + 500000)
             const fL = encodeURIComponent('periodo="' + per + '"' + fx)
             /**
              * TETO DE 20 PÁGINAS POR FAIXA — 07/12/2026
