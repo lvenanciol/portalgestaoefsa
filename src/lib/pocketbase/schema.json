@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-07T13:30:13.304Z",
+  "generatedAt": "2026-12-07T19:08:21.936Z",
   "collections": [
     {
       "name": "users",
@@ -7767,6 +7767,59 @@
       "indexes": [
         "CREATE UNIQUE INDEX idx_cfsa_est_resumo_unico ON casafruti_estoque_resumo (codemp, periodo, tipo_estoque)",
         "CREATE INDEX idx_cfsa_est_resumo_busca ON casafruti_estoque_resumo (periodo)"
+      ]
+    },
+    {
+      "name": "casafruti_estoque_atual",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "codemp",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "codprod",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "qtd",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "custo",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_ref",
+          "type": "text",
+          "required": false,
+          "system": false
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_cfsa_est_atual_unico ON casafruti_estoque_atual (codemp, codprod)",
+        "CREATE INDEX idx_cfsa_est_atual_emp ON casafruti_estoque_atual (codemp)"
       ]
     }
   ]

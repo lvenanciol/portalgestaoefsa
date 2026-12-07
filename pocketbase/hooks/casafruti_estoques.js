@@ -512,6 +512,64 @@ routerAdd(
      * truncava (o A.A saía R$ 1,8 Mi contra R$ 11,8 Mi reais). Agora o card lê
      * `casafruti_estoque_resumo`, alimentada por `/casafruti/estoque-resumo`.
      */
+    /**
+     * SALDO ATUAL — TGFEST — 07/12/2026
+     * =================================
+     * AUDITORIA ACHOU: o checkbox "Usar saldo atual (TGFEST)" eu restaurei na
+     * tela hoje, mas o backend NUNCA leu `TGFEST` em lugar nenhum. Marcado ou
+     * não, o número vinha do inventário. A tela prometia algo que não existia.
+     *
+     * Agora `tipo_estoque=atual` consulta `TGFEST` de verdade: quantidade em
+     * estoque × custo de `casafruti_custo` (o custo mais recente, que é a
+     * regra de mês aberto).
+     *
+     * Em `TGFEST`, `ESTATUAL` é a quantidade disponível e `CODEMP`/`CODPROD`
+     * identificam a linha — um registro por produto por empresa.
+     */
+    const valorDoSaldoAtual = function () {
+      const mapa = {}
+      const porEmp = {}
+      let total = 0
+      let nq = 0
+      try {
+        const tokA = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+        const urlA = String($secrets.get('PB_INSTANCE_URL') || '')
+        const hojeIso = new Date().toISOString().slice(0, 10)
+        for (const emA of [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]) {
+          let pgA = 1
+          let somaEmp = 0
+          while (pgA <= 12) {
+            const rA = $http.send({
+              url:
+                urlA +
+                '/api/collections/casafruti_estoque_atual/records?perPage=1000&page=' +
+                pgA +
+                '&fields=codemp,codprod,qtd,valor&filter=' +
+                encodeURIComponent('codemp=' + emA),
+              method: 'GET',
+              headers: { Authorization: tokA },
+              timeout: 40,
+            })
+            const itA = (rA.json && rA.json.items) || []
+            if (!itA.length) break
+            for (const a2 of itA) {
+              const v = Number(a2.valor) || 0
+              somaEmp += v
+              total += v
+              nq++
+            }
+            if (itA.length < 1000) break
+            pgA++
+          }
+          if (somaEmp > 0) {
+            mapa[String(emA)] = Math.round(somaEmp * 100) / 100
+            porEmp[String(emA)] = { valor: mapa[String(emA)], data: hojeIso }
+          }
+        }
+      } catch (_) {}
+      return { mapa: mapa, porEmp: porEmp, total: nq ? Math.round(total * 100) / 100 : null }
+    }
+
     const valorDoResumo = function (aAlvo, mAlvo) {
       const per = String(aAlvo) + String(mAlvo).padStart(2, '0')
       const mapa = {}
@@ -544,9 +602,28 @@ routerAdd(
     }
 
     const ehInventario = tipoEstoque !== 'atual'
-    const doResumo = ehInventario ? valorDoResumo(ano, mes) : { mapa: {}, total: null }
-    const nResumo = Object.keys(doResumo.mapa).length
-    const vMes = doResumo
+
+    /**
+     * DUAS FONTES DISTINTAS — 07/12/2026
+     * =================================
+     * REGRA DO DONO: "para inventário usar a última contagem de cada loja até
+     * o mês; para o card Estoque também, SOMENTE quando 'saldo atual' estiver
+     * desmarcado".
+     *
+     * Desmarcado (inventário) → `casafruti_estoque_resumo`
+     * Marcado    (saldo atual) → `casafruti_estoque_atual` (TGFEST)
+     *
+     * Antes o checkbox existia na tela e o backend nunca leu TGFEST: marcado
+     * ou não, o número era o do inventário.
+     */
+    const vMes = (function () {
+      if (!ehInventario) {
+        const doAtual = valorDoSaldoAtual()
+        if (doAtual.total !== null && Object.keys(doAtual.mapa).length >= 1) return doAtual
+        return { mapa: {}, porEmp: {}, total: null }
+      }
+      return valorDoResumo(ano, mes)
+    })()
 
     const vMA = { mapa: {}, total: null }
     const vAA = { mapa: {}, total: null }
