@@ -240,6 +240,23 @@ routerAdd(
     if (!maxCod) maxCod = 25000000
 
     /**
+     * NORMALIZA A DATA DO ORACLE — precisa vir ANTES do modo faixa
+     * ==========================================================
+     * `DbExplorer` devolve `10112026 00:00:00` (DDMMYYYY + hora). Esta função
+     * já existia mais abaixo no arquivo — e o modo faixa a usava antes da
+     * declaração (`const`, zona morta temporal) → **HTTP 400** em toda
+     * chamada por faixa.
+     */
+    const normalizarData = function (v) {
+      const s = String(v || '').trim()
+      let m = s.match(/^(\d{2})(\d{2})(\d{4})/)
+      if (m) return m[3] + '-' + m[2] + '-' + m[1]
+      m = s.match(/^(\d{4})-(\d{2})-(\d{2})/)
+      if (m) return m[1] + '-' + m[2] + '-' + m[3]
+      return null
+    }
+
+    /**
      * MODO FAIXA — 07/12/2026
      * ======================
      * Quando `de`/`ate` vêm na URL, a rota trata SÓ aquela faixa:
@@ -449,15 +466,6 @@ routerAdd(
      * existem para o período/empresa e só crio os que faltam — os existentes
      * são atualizados um a um (poucos, quando a carga é repetida).
      */
-    const normalizarData = function (v) {
-      const s = String(v || '').trim()
-      let m = s.match(/^(\d{2})(\d{2})(\d{4})/)
-      if (m) return m[3] + '-' + m[2] + '-' + m[1]
-      m = s.match(/^(\d{4})-(\d{2})-(\d{2})/)
-      if (m) return m[1] + '-' + m[2] + '-' + m[3]
-      return null
-    }
-
     /**
      * APAGA A COMPETÊNCIA DESTA EMPRESA ANTES DE GRAVAR — 07/12/2026
      * =============================================================
