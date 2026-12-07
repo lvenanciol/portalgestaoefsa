@@ -930,20 +930,44 @@ routerAdd(
              * regra do mês). O faturamento e a quantidade continuam vindo do
              * registro — só o custo é recalculado.
              */
+            /**
+             * CUSTO: MAPA LOCAL OU O GRAVADO — 07/12/2026
+             * ==========================================
+             * O mapa vem de `carregarCustoDosProdutos`. Quando ele NÃO tem o
+             * produto, antes eu usava o custo gravado — que agora está correto
+             * (a carga deixou de gravar zero após a correção da parada de
+             * paginação). Mas quando o mapa TEM o produto com custo 0, isso
+             * ainda zerava o R$ CMV.
+             *
+             * REGRA: usa o mapa quando ele trouxer um valor > 0; caso
+             * contrário, usa o custo gravado no registro. Nunca os dois
+             * zerados por falta de tentativa.
+             */
             const custoAgora = custoLocalGp[cp]
-            p.custo +=
-              custoAgora === undefined
-                ? Number(r.getFloat('custo')) || 0
-                : custoAgora * (Number(r.getFloat('qtd')) || 0)
+            const custoGravado = Number(r.getFloat('custo')) || 0
+            const qtdReg = Number(r.getFloat('qtd')) || 0
+            const unitarioUsado =
+              custoAgora !== undefined && custoAgora > 0
+                ? custoAgora
+                : qtdReg > 0
+                  ? custoGravado / qtdReg
+                  : custoAgora || 0
+            p.custo += unitarioUsado * qtdReg
             p.qtd += Number(r.getFloat('qtd')) || 0
             p.cup += Number(r.getInt('cup')) || 0
             p.fatAA += Number(r.getFloat('fat_aa')) || 0
             /** custo de A.A com a mesma regra: custo na data do mês A.A */
+            /** mesmo critério do mês: mapa > 0, senão o custo gravado */
             const custoAAagora = custoLocalGPorPeriodo(ano - 1, mes)[cp]
-            p.custoAA +=
-              custoAAagora === undefined
-                ? Number(r.getFloat('custo_aa')) || 0
-                : custoAAagora * (Number(r.getFloat('qtd_aa')) || 0)
+            const qtdAAreg = Number(r.getFloat('qtd_aa')) || 0
+            const custoAAgrav = Number(r.getFloat('custo_aa')) || 0
+            const unitAA =
+              custoAAagora !== undefined && custoAAagora > 0
+                ? custoAAagora
+                : qtdAAreg > 0
+                  ? custoAAgrav / qtdAAreg
+                  : custoAAagora || 0
+            p.custoAA += unitAA * qtdAAreg
             p.qtdAA += Number(r.getFloat('qtd_aa')) || 0
             p.cupAA += Number(r.getInt('cup_aa')) || 0
             p.fatMA += Number(r.getFloat('fat_ma')) || 0
@@ -952,10 +976,15 @@ routerAdd(
               mes === 1 ? ano - 1 : ano,
               mes === 1 ? 12 : mes - 1,
             )[cp]
-            p.custoMA +=
-              custoMAagora === undefined
-                ? Number(r.getFloat('custo_ma')) || 0
-                : custoMAagora * (Number(r.getFloat('qtd_ma')) || 0)
+            const qtdMAreg = Number(r.getFloat('qtd_ma')) || 0
+            const custoMAgrav = Number(r.getFloat('custo_ma')) || 0
+            const unitMA =
+              custoMAagora !== undefined && custoMAagora > 0
+                ? custoMAagora
+                : qtdMAreg > 0
+                  ? custoMAgrav / qtdMAreg
+                  : custoMAagora || 0
+            p.custoMA += unitMA * qtdMAreg
             p.qtdMA += Number(r.getFloat('qtd_ma')) || 0
             p.cupMA += Number(r.getInt('cup_ma')) || 0
           }
