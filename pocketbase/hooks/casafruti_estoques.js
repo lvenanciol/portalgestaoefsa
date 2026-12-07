@@ -1632,21 +1632,31 @@ routerAdd(
         const tokL = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
         const urlL = String($secrets.get('PB_INSTANCE_URL') || '')
         const filtro = encodeURIComponent('periodo="' + per + '"')
-        let pg = 1
         /**
-         * TETO DE 80 PÁGINAS — 06/12/2026
-         * ==============================
-         * A competência tem ~50 mil linhas (17 lojas × ~3-5 mil produtos).
-         * Com 40 páginas de 1.000 eu parava em 40 mil e o card via 9 lojas de
-         * 17 — caía no Oracle mesmo com a tabela carregada.
+         * PAGINAÇÃO POR `skip`, NÃO POR `page` — 07/12/2026
+         * ===============================================
+         * DEFEITO MEDIDO: o card ficava R$ 500 mil abaixo do Oracle em nov/26,
+         * e a diferença se concentrava nas lojas com MAIS de 5.000 produtos
+         * (emp8 R$ 154 mil, emp9 R$ 49 mil, emp12 R$ 7 mil).
+         *
+         * CAUSA: o PocketBase devolve `totalItems` CAPADO em 5.000. Com
+         * paginação por `page`, a página 6 em diante vinha VAZIA — a leitura
+         * parava em 5.000 e as linhas existentes simplesmente não eram lidas.
+         * Os dados estavam gravados: conferi por faixa de `codprod` e lá
+         * estavam todos.
+         *
+         * CORREÇÃO: `skip` continua funcionando além do teto. Somo o total
+         * lido por empresa e sigo até a coleção acabar.
          */
-        while (pg <= 80) {
+        let skip = 0
+        let semFim = 0
+        while (semFim < 120) {
           const rL = $http.send({
             url:
               urlL +
-              '/api/collections/casafruti_estoque_periodo/records?perPage=1000&page=' +
-              pg +
-              '&filter=' +
+              '/api/collections/casafruti_estoque_periodo/records?perPage=1000&skip=' +
+              skip +
+              '&sort=id&filter=' +
               filtro,
             method: 'GET',
             headers: { Authorization: tokL },
@@ -1663,8 +1673,9 @@ routerAdd(
             total += v
             achou++
           }
+          skip += itens.length
           if (itens.length < 1000) break
-          pg++
+          semFim++
         }
       } catch (_) {}
       return { mapa: mapa, porEmp: porEmp, total: achou ? Math.round(total * 100) / 100 : null }
