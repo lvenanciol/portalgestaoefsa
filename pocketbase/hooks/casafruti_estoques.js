@@ -1648,6 +1648,17 @@ routerAdd(
          * CORREÇÃO: `skip` continua funcionando além do teto. Somo o total
          * lido por empresa e sigo até a coleção acabar.
          */
+        /**
+         * DEDUPLICA POR `id` — 07/12/2026
+         * =================================
+         * Com `skip`, o resultado dobrou (R$ 28 Mi × R$ 14,9 Mi): o PocketBase
+         * não garante ordem estável nessa paginação e o mesmo registro vinha
+         * em mais de uma página.
+         *
+         * Guardo o `id` de cada linha lida; se já passou, ignoro. Assim cada
+         * produto entra UMA vez, independente de repetição na paginação.
+         */
+        const vistos = {}
         let skip = 0
         let semFim = 0
         while (semFim < 120) {
@@ -1656,7 +1667,7 @@ routerAdd(
               urlL +
               '/api/collections/casafruti_estoque_periodo/records?perPage=1000&skip=' +
               skip +
-              '&sort=id&filter=' +
+              '&sort=id&fields=id,codemp,valor,data_ref&filter=' +
               filtro,
             method: 'GET',
             headers: { Authorization: tokL },
@@ -1665,6 +1676,8 @@ routerAdd(
           const itens = (rL.json && rL.json.items) || []
           if (!itens.length) break
           for (const it of itens) {
+            if (vistos[it.id]) continue
+            vistos[it.id] = true
             const ce = String(it.codemp)
             const v = Number(it.valor) || 0
             mapa[ce] = (mapa[ce] || 0) + v
