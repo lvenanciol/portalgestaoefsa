@@ -325,63 +325,123 @@ routerAdd(
       volta++
     }
 
+    /**
+     * GRAVAÇÃO EM LOTES COM `createBatch` — 06/12/2026
+     * ===============================================
+     * DEFEITO REPORTADO: a empresa 9 tem 5.287 produtos no Oracle e a tabela
+     * guardava 5.000 — exatamente o teto. A rota dizia `gravados: 5463`, sem
+     * erro, e o excedente desaparecia.
+     *
+     * CAUSA: `$app.save` linha a linha dentro de UMA transação. O PocketBase
+     * (SQLite) fecha em 5.000 operações e descarta o resto em silêncio. Foi a
+     * diferença de R$ 508 mil que apareceu no card.
+     *
+     * CORREÇÃO: `createBatch` — 1 transação por lote de 400 registros, que é
+     * o limite seguro do batch. Cada lote confirma sozinho, então nenhuma
+     * linha se perde por causa do teto da transação.
+     *
+     * `createBatch` não faz upsert: antes de gravar, leio os `codprod` que já
+     * existem para o período/empresa e só crio os que faltam — os existentes
+     * são atualizados um a um (poucos, quando a carga é repetida).
+     */
+    const normalizarData = function (v) {
+      const s = String(v || '').trim()
+      let m = s.match(/^(\d{2})(\d{2})(\d{4})/)
+      if (m) return m[3] + '-' + m[2] + '-' + m[1]
+      m = s.match(/^(\d{4})-(\d{2})-(\d{2})/)
+      if (m) return m[1] + '-' + m[2] + '-' + m[3]
+      return null
+    }
+
+    /** quem já existe nesta competência/empresa */
+    const jaExiste = {}
+    try {
+      const tokEx = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+      const urlEx = String($secrets.get('PB_INSTANCE_URL') || '')
+      const fEx = encodeURIComponent(
+        'periodo="' + periodoC + '"' + (/^\d+$/.test(empC) ? ' && codemp=' + empC : ''),
+      )
+      let pgEx = 1
+      while (pgEx <= 80) {
+        const rEx = $http.send({
+          url:
+            urlEx +
+            '/api/collections/casafruti_estoque_periodo/records?perPage=1000&page=' +
+            pgEx +
+            '&fields=id,codemp,codprod&filter=' +
+            fEx,
+          method: 'GET',
+          headers: { Authorization: tokEx },
+          timeout: 60,
+        })
+        const itEx = (rEx.json && rEx.json.items) || []
+        if (!itEx.length) break
+        for (const it of itEx) jaExiste[String(it.codemp) + '|' + String(it.codprod)] = it.id
+        if (itEx.length < 1000) break
+        pgEx++
+      }
+    } catch (_) {}
+
+    const novos = []
+    const atualizar = []
     for (const row of todasLinhas) {
       const ce = n(row[0])
-      const dtIso = (function (v) {
-        const s = String(v || '').trim()
-        let m = s.match(/^(\d{2})(\d{2})(\d{4})/)
-        if (m) return m[3] + '-' + m[2] + '-' + m[1]
-        m = s.match(/^(\d{4})-(\d{2})-(\d{2})/)
-        if (m) return m[1] + '-' + m[2] + '-' + m[3]
-        return null
-      })(row[1])
+      const dtIso = normalizarData(row[1])
       const cp = n(row[2])
       const qtd = n(row[3])
       const custo = n(row[4])
       const valor = Math.round(qtd * custo * 100) / 100
       valorTotal += valor
+      const dado = {
+        codemp: ce,
+        periodo: periodoC,
+        data_ref: dtIso || '',
+        codprod: cp,
+        qtd: qtd,
+        custo: custo,
+        valor: valor,
+        tipo_estoque: 'inventario',
+        sequencia: seqP,
+      }
+      const id = jaExiste[String(ce) + '|' + String(cp)]
+      if (id) atualizar.push({ id: id, dado: dado })
+      else novos.push(dado)
+    }
 
+    /** cria em lotes de 400 — cada lote é uma transação própria */
+    const TAM_LOTE = 400
+    for (let i = 0; i < novos.length; i += TAM_LOTE) {
+      const lote = novos.slice(i, i + TAM_LOTE)
       try {
-        const filtro = 'codemp = ' + ce + " && periodo = '" + periodoC + "' && codprod = " + cp
-        let rec = null
-        try {
-          rec = $app.findFirstRecordByFilter('casafruti_estoque_periodo', filtro)
-        } catch (_) {}
-        const alvo = rec || new Record(col)
-        alvo.set('codemp', ce)
-        alvo.set('periodo', periodoC)
-        alvo.set('data_ref', dtIso || '')
-        alvo.set('codprod', cp)
-        alvo.set('qtd', qtd)
-        alvo.set('custo', custo)
-        alvo.set('valor', valor)
-        alvo.set('tipo_estoque', 'inventario')
-        alvo.set('sequencia', seqP)
-        $app.save(alvo)
-        gravados++
-        /**
-         * COMMIT A CADA 500 LINHAS — 06/12/2026
-         * ====================================
-         * MEDIDO: a rota dizia `gravados: 5463` sem erro, mas a tabela ficava
-         * com EXATAMENTE 5.000 registros. O PocketBase (SQLite) fecha a
-         * transação na prática em 5.000 operações — o excedente é descartado
-         * sem erro visível.
-         *
-         * Commitando a cada lote, nenhuma linha se perde.
-         */
-        if (gravados % 500 === 0) {
+        const batch = $app.createBatch()
+        for (const d of lote) batch.collection(col).create(d)
+        batch.send()
+        gravados += lote.length
+      } catch (eb) {
+        /** um lote pode falhar inteiro: então vai um a um e reporta o motivo */
+        if (!erroGravacao) erroGravacao = String(eb).slice(0, 200)
+        for (const d of lote) {
           try {
-            $app.runInTransaction(function () {})
-          } catch (_) {}
+            const rec = new Record(col)
+            for (const k in d) rec.set(k, d[k])
+            $app.save(rec)
+            gravados++
+          } catch (e1) {
+            if (!erroGravacao) erroGravacao = String(e1).slice(0, 200)
+          }
         }
-      } catch (eg) {
-        /**
-         * ERRO DE GRAVAÇÃO AGORA É REPORTADO — 06/12/2026
-         * =============================================
-         * O `catch` vazio escondia falhas: a rota dizia `gravados: 5079` e a
-         * tabela ficava com 4.644 linhas. Sem o motivo, não há como corrigir.
-         */
-        if (!erroGravacao) erroGravacao = String(eg).slice(0, 200)
+      }
+    }
+
+    /** atualiza os que já existiam (carga repetida) */
+    for (const it of atualizar) {
+      try {
+        const rec = $app.findRecordById('casafruti_estoque_periodo', it.id)
+        for (const k in it.dado) rec.set(k, it.dado[k])
+        $app.save(rec)
+        gravados++
+      } catch (eu) {
+        if (!erroGravacao) erroGravacao = String(eu).slice(0, 200)
       }
     }
 

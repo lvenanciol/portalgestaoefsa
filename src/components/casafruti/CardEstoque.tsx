@@ -129,13 +129,34 @@ const CORES: Record<string, { bg: string; fg: string; icon: any; label: string }
   NORMAL: { bg: '#f0fdf4', fg: '#047857', icon: PackageCheck, label: 'Normal' },
 }
 
-export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number }) {
+/**
+ * DETALHE EM TELA CHEIA — aberto SÓ pelo clique no card
+ * ====================================================
+ * REGRESSÃO REINCIDENTE (corrigida 05/12 e de novo em 06/12): esta função já
+ * foi o próprio `CardEstoqueCasafruti` e devolvia SEMPRE `fixed inset-0`.
+ * Assim, ao abrir "Casafruti Gestão", o card de Estoques ocupava a tela toda
+ * e escondia os outros 11 cards e a grade de lojas — o dono reportou duas
+ * vezes, e a segunda vez aconteceu porque uma carga do arquivo desfez a
+ * separação.
+ *
+ * REGRA PERMANENTE: um card da grade é SEMPRE um componente compacto. A tela
+ * cheia é outro componente, renderizado só quando `aberto` é true. Este é o
+ * padrão de `CardDespesas` (DetalheDespesas + botão).
+ */
+function DetalheEstoque({
+  ano,
+  mes,
+  onFechar,
+}: {
+  ano: number
+  mes: number
+  onFechar: () => void
+}) {
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
   const [lojas, setLojas] = useState<LojaEst[]>([])
   const [ultima, setUltima] = useState<string | null>(null)
   const [adm, setAdm] = useState<string[]>([])
-  const [aberto, setAberto] = useState(false)
   const [telaCheia, setTelaCheia] = useState(false)
   const [tipoEstoque, setTipoEstoque] = useState<'inventario' | 'atual'>('inventario')
   const [estoqueFallback, setEstoqueFallback] = useState<{ ano: number; mes: number } | null>(null)
@@ -539,7 +560,7 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
               </button>
               <button
                 type="button"
-                onClick={() => setAberto(false)}
+                onClick={onFechar}
                 className="p-1.5 rounded hover:bg-gray-100 text-gray-500"
                 title="Fechar"
               >
@@ -958,6 +979,138 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
         </div>
       </div>
     </div>
+  )
+}
+
+/**
+ * CARD DE ESTOQUES — a visão compacta da grade de 12 cards
+ * =======================================================
+ * É ESTE componente que a grade usa. Mostra o valor de estoque e as variações
+ * M.A/A.A e abre o detalhe ao clique — padrão dos outros cards.
+ *
+ * A tela cheia (`DetalheEstoque`) só aparece DEPOIS do clique.
+ */
+export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number }) {
+  const [aberto, setAberto] = useState(false)
+  const [carregando, setCarregando] = useState(true)
+  const [erro, setErro] = useState('')
+  const [valor, setValor] = useState<number | null>(null)
+  const [valorMA, setValorMA] = useState<number | null>(null)
+  const [valorAA, setValorAA] = useState<number | null>(null)
+  const [varMA, setVarMA] = useState<number | null>(null)
+  const [varAA, setVarAA] = useState<number | null>(null)
+  const [nLojas, setNLojas] = useState(0)
+
+  useEffect(() => {
+    let vivo = true
+    ;(async () => {
+      setCarregando(true)
+      setErro('')
+      try {
+        const r = (await pb.send(
+          `/backend/v1/casafruti/estoques?ano=${ano}&mes=${mes}&tipo_estoque=inventario`,
+          { method: 'GET' },
+        )) as any
+        if (!vivo) return
+        setValor(typeof r?.valor_estoque === 'number' ? r.valor_estoque : null)
+        setValorMA(typeof r?.valor_estoque_ma === 'number' ? r.valor_estoque_ma : null)
+        setValorAA(typeof r?.valor_estoque_aa === 'number' ? r.valor_estoque_aa : null)
+        setVarMA(typeof r?.var_estoque_ma === 'number' ? r.var_estoque_ma : null)
+        setVarAA(typeof r?.var_estoque_aa === 'number' ? r.var_estoque_aa : null)
+        setNLojas((r?.empresas || []).length)
+      } catch (e: any) {
+        if (vivo) setErro(e?.message || String(e))
+      } finally {
+        if (vivo) setCarregando(false)
+      }
+    })()
+    return () => {
+      vivo = false
+    }
+  }, [ano, mes])
+
+  const COR = '#1d4ed8'
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setAberto(true)}
+        disabled={carregando}
+        className="w-full text-left bg-white rounded-xl border p-2.5 h-full min-h-[104px] flex flex-col hover:shadow-md transition-shadow disabled:opacity-60"
+        style={{ borderColor: '#e5e7eb' }}
+      >
+        <div className="flex items-start gap-1.5 min-w-0">
+          <span
+            className="inline-flex items-center justify-center h-6 w-6 rounded-md shrink-0"
+            style={{ background: COR + '18', color: COR }}
+          >
+            <Boxes className="h-3 w-3" />
+          </span>
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold text-gray-900 leading-tight">Estoques</div>
+            <div className="text-[8.5px] text-gray-500 leading-tight">
+              TGFCTE · último inventário · {nLojas} lojas
+            </div>
+          </div>
+        </div>
+
+        {carregando ? (
+          <div className="flex-1 flex items-center mt-1">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-gray-400" />
+          </div>
+        ) : erro ? (
+          <div className="flex-1 flex items-center mt-1">
+            <div className="text-[9px] text-red-600 leading-tight">{erro.slice(0, 60)}</div>
+          </div>
+        ) : (
+          <div className="flex-1 flex items-center mt-1">
+            <div
+              className="text-[13px] font-bold tabular-nums leading-tight"
+              style={{ color: COR }}
+            >
+              {brlMil(valor)}
+            </div>
+          </div>
+        )}
+
+        <div
+          className="mt-1 pt-1 border-t grid grid-cols-2 gap-x-1.5 text-[8.5px] leading-tight"
+          style={{ borderColor: '#f3f4f6' }}
+        >
+          <div className="text-left min-w-0">
+            <div className="text-gray-400 uppercase tracking-wide text-[7px] font-semibold leading-none">
+              M.A
+            </div>
+            <div className="tabular-nums font-semibold text-gray-700 truncate mt-0.5">
+              {valorMA === null ? '—' : brlMil(valorMA)}
+            </div>
+            <div
+              className="tabular-nums font-semibold whitespace-nowrap leading-none"
+              style={{ color: (varMA ?? 0) >= 0 ? '#b91c1c' : '#047857' }}
+            >
+              {varMA === null ? '—' : pct(varMA)}
+            </div>
+          </div>
+          <div className="text-right min-w-0">
+            <div className="text-gray-400 uppercase tracking-wide text-[7px] font-semibold leading-none">
+              A.A
+            </div>
+            <div className="tabular-nums font-semibold text-gray-700 truncate mt-0.5">
+              {valorAA === null ? '—' : brlMil(valorAA)}
+            </div>
+            <div
+              className="tabular-nums font-semibold whitespace-nowrap leading-none"
+              style={{ color: (varAA ?? 0) >= 0 ? '#b91c1c' : '#047857' }}
+            >
+              {varAA === null ? '—' : pct(varAA)}
+            </div>
+          </div>
+        </div>
+      </button>
+
+      {aberto && <DetalheEstoque ano={ano} mes={mes} onFechar={() => setAberto(false)} />}
+    </>
   )
 }
 
