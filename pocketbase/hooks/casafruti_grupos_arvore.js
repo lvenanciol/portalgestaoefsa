@@ -4117,6 +4117,56 @@ routerAdd(
         if (rC.length < limiteBloco || !ultima) terminou = true
       }
 
+      /**
+       * INVALIDA O CACHE DA LISTA "SEM CUSTO" — 08/12/2026
+       * ================================================
+       * Decisão do dono: "invalidar na carga de custo".
+       *
+       * A lista `semCusto=lista` fica em `sankhya_cache` (chave
+       * `casafruti_semcusto_*`) com TTL de 12 h, porque cruza vendas do mês
+       * com entradas de 6 meses (27-44 s). Mas ela responde "quais produtos
+       * NÃO têm custo" — e a carga de custo é exatamente o que muda essa
+       * resposta.
+       *
+       * Aqui as chaves são apagadas ao fim da carga, para a próxima abertura
+       * recalcular com o cadastro novo em vez de servir uma lista velha por
+       * até 12 h.
+       *
+       * SÓ NA ÚLTIMA ETAPA (`terminou`): a carga é feita em BLOCOS por
+       * empresa, e cada bloco é uma requisição. Apagar no primeiro bloco
+       * jogaria fora o cache no meio da carga, sem necessidade — quem
+       * invalida no fim tem a garantia de que o custo já entrou.
+       */
+      let cacheInvalidado = 0
+      if (terminou && gravadas > 0) {
+        try {
+          for (let v = 0; v < 40; v++) {
+            let loteSC = []
+            try {
+              loteSC = $app.findRecordsByFilter(
+                'sankhya_cache',
+                'chave ~ "casafruti_semcusto_"',
+                '',
+                200,
+                0,
+              )
+            } catch (_) {
+              break
+            }
+            if (!loteSC || !loteSC.length) break
+            let ap = 0
+            for (const recSC of loteSC) {
+              try {
+                $app.delete(recSC)
+                ap++
+                cacheInvalidado++
+              } catch (_) {}
+            }
+            if (!ap) break
+          }
+        } catch (_) {}
+      }
+
       return e.json(200, {
         ok: true,
         empresa: empAlvo,
@@ -4124,6 +4174,7 @@ routerAdd(
         lidas: lidas,
         gravadas: gravadas,
         terminou: terminou,
+        cache_sem_custo_invalidado: cacheInvalidado,
         segundos: Math.round((Date.now() - iniciou) / 100) / 10,
       })
     }
