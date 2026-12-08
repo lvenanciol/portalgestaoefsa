@@ -5580,7 +5580,17 @@ routerAdd(
                 'JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
                 'JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
                 'JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
-                'JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
+                /**
+                 * GRUPO DE TOPO NÃO TEM PAI — 07/12/2026
+                 * ======================================
+                 * Os grupos de TOPO em TGFGRU têm `CODGRUPAI = -999999999`
+                 * (medi: 15 grupos). Um `JOIN` exige que esse código exista
+                 * como `CODGRUPOPROD` — ele não existe — e o produto é
+                 * descartado. Resultado: grupos de topo devolviam zero.
+                 *
+                 * `LEFT JOIN` mantém todos os produtos.
+                 */
+                'LEFT JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
                 'WHERE CAB.DTNEG >= ' +
                 ini +
                 ' AND CAB.DTNEG < ' +
