@@ -1300,6 +1300,110 @@ export default function TarefasKanbanPage() {
     }
   }
 
+  /**
+   * DUPLICAR TAREFA — item b (08/12/2026)
+   * =====================================
+   * O DONO: "incluir ação no ícone '…' para duplicar uma tarefa de qualquer
+   * etapa atual, solicitando recorrência, data de início e término".
+   *
+   * O diálogo pede os três dados e cria a cópia com:
+   *   · mesmo título/responsável/descrição/prioridade/empresa da original;
+   *   · a MESMA etapa (status_kanban) — "de qualquer etapa atual";
+   *   · prazo = data de INÍCIO informada;
+   *   · recorrência informada;
+   *   · sem anexos, sem requisitos confirmados, sem histórico — é uma tarefa
+   *     NOVA, não um clone do que já foi executado.
+   *
+   * Quando a recorrência é semanal/mensal e há data de término, as ocorrências
+   * são criadas em sequência (uma por período), cada uma em aberto.
+   */
+  const [duplicando, setDuplicando] = useState<any | null>(null)
+  const [dupRec, setDupRec] = useState('Nenhuma')
+  const [dupIni, setDupIni] = useState('')
+  const [dupFim, setDupFim] = useState('')
+  const [dupSalvando, setDupSalvando] = useState(false)
+  const [dupErro, setDupErro] = useState('')
+
+  const abrirDuplicar = (t: any) => {
+    setDupErro('')
+    setDuplicando(t)
+    setDupRec(t.recorrencia || 'Nenhuma')
+    const hoje = new Date()
+    const p = (n: number) => String(n).padStart(2, '0')
+    setDupIni(hoje.getFullYear() + '-' + p(hoje.getMonth() + 1) + '-' + p(hoje.getDate()))
+    setDupFim('')
+  }
+
+  /** datas das ocorrências entre início e fim, conforme a recorrência */
+  const ocorrenciasDuplicar = (): string[] => {
+    if (!dupIni) return []
+    const soData = (s: string) => s.slice(0, 10)
+    const ini = soData(dupIni)
+    const fim = dupFim ? soData(dupFim) : ini
+    const lista: string[] = []
+    const d = new Date(ini + 'T12:00:00')
+    const limite = new Date(fim + 'T12:00:00')
+    if (isNaN(d.getTime()) || isNaN(limite.getTime())) return [ini]
+    let guarda = 0
+    while (d <= limite && guarda < 120) {
+      const p = (n: number) => String(n).padStart(2, '0')
+      lista.push(d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()))
+      if (dupRec === 'Diária') d.setDate(d.getDate() + 1)
+      else if (dupRec === 'Semanal') d.setDate(d.getDate() + 7)
+      else if (dupRec === 'Mensal') d.setMonth(d.getMonth() + 1)
+      else if (dupRec === 'Anual') d.setFullYear(d.getFullYear() + 1)
+      else break
+      guarda++
+    }
+    return lista.length ? lista : [ini]
+  }
+
+  const confirmarDuplicar = async () => {
+    if (!duplicando) return
+    setDupErro('')
+    if (!dupIni) {
+      setDupErro('Informe a data de início.')
+      return
+    }
+    if (dupFim && dupFim < dupIni) {
+      setDupErro('A data de término não pode ser anterior à de início.')
+      return
+    }
+    setDupSalvando(true)
+    try {
+      const datas = ocorrenciasDuplicar()
+      for (const data of datas) {
+        await pb.collection('tarefas').create({
+          titulo: duplicando.titulo,
+          descricao: duplicando.descricao || '',
+          responsavel: duplicando.responsavel || '',
+          /* mesma etapa da original — "de qualquer etapa atual" */
+          status_kanban: duplicando.status_kanban || 'a_fazer',
+          status:
+            duplicando.status_kanban === 'concluido'
+              ? 'concluida'
+              : duplicando.status_kanban === 'em_andamento'
+                ? 'em_andamento'
+                : 'pendente',
+          prioridade: duplicando.prioridade || 'media',
+          prioridade_p: duplicando.prioridade_p || 'P2',
+          empresa: duplicando.empresa || '',
+          recorrencia: dupRec,
+          /* `prazo` guarda instante: ao meio-dia evita virada de dia por fuso */
+          prazo: data + 'T12:00:00.000Z',
+          parceiros: duplicando.parceiros || [],
+        })
+      }
+      setDuplicando(null)
+      await carregar()
+      setDupErro('')
+    } catch (e: any) {
+      setDupErro(String(e?.message || e))
+    } finally {
+      setDupSalvando(false)
+    }
+  }
+
   // T2c: compartilhar tarefa com parceiro
   const [compartilhar, setCompartilhar] = useState<any | null>(null) // {tarefa, parceiros[]}
   const compartilharTarefa = async (tarefa: any, canal: string) => {
@@ -2166,6 +2270,7 @@ export default function TarefasKanbanPage() {
           obterIconeEmpresa={obterIconeEmpresa}
           onVincularProjeto={abrirVincularProjeto}
           onDesvincularProjeto={abrirDesvincularProjeto}
+          onDuplicar={abrirDuplicar}
           usuarioKey={String((user as any)?.id || (user as any)?.email || '')}
           podeEditarTarefa={podeEditarTarefa}
           podeExcluirTarefa={podeExcluirTarefa}
@@ -2971,6 +3076,105 @@ export default function TarefasKanbanPage() {
               </p>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/**
+       * DIÁLOGO DE DUPLICAR — item b (08/12/2026)
+       * =========================================
+       * Pede os três dados do pedido do dono: recorrência, data de início e
+       * data de término. A duplicata nasce na MESMA etapa da original.
+       */}
+      <Dialog open={!!duplicando} onOpenChange={(o) => !o && setDuplicando(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base">Duplicar tarefa</DialogTitle>
+            <DialogDescription className="text-xs text-gray-500">
+              A cópia entra na etapa{' '}
+              <strong className="text-gray-800">
+                {duplicando?.status_kanban === 'concluido'
+                  ? 'Concluído'
+                  : duplicando?.status_kanban === 'em_andamento'
+                    ? 'Em Andamento'
+                    : duplicando?.status_kanban === 'bloqueado'
+                      ? 'Bloqueado'
+                      : duplicando?.status_kanban === 'triagem'
+                        ? 'Triagem'
+                        : 'A Fazer'}
+              </strong>{' '}
+              com o mesmo título e responsável. Anexos e histórico não vão junto.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-1">
+            <div>
+              <label className="text-[11px] font-semibold text-gray-600 block mb-1">
+                Recorrência
+              </label>
+              <select
+                value={dupRec}
+                onChange={(e) => setDupRec(e.target.value)}
+                className="h-9 w-full rounded-md border border-gray-200 bg-gray-50 px-2 text-xs"
+              >
+                {['Nenhuma', 'Diária', 'Semanal', 'Mensal', 'Anual'].map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-[11px] font-semibold text-gray-600 block mb-1">
+                  Data de início
+                </label>
+                <input
+                  type="date"
+                  value={dupIni}
+                  onChange={(e) => setDupIni(e.target.value)}
+                  className="h-9 w-full rounded-md border border-gray-200 bg-gray-50 px-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold text-gray-600 block mb-1">
+                  Data de término
+                </label>
+                <input
+                  type="date"
+                  value={dupFim}
+                  onChange={(e) => setDupFim(e.target.value)}
+                  className="h-9 w-full rounded-md border border-gray-200 bg-gray-50 px-2 text-xs"
+                />
+              </div>
+            </div>
+            {dupRec !== 'Nenhuma' && dupFim && (
+              <p className="text-[10.5px] text-emerald-700">
+                Serão criadas {ocorrenciasDuplicar().length} tarefa(s), uma por período, entre as
+                duas datas.
+              </p>
+            )}
+            {dupErro && <p className="text-[11px] text-red-600">{dupErro}</p>}
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDuplicando(null)}
+              disabled={dupSalvando}
+              className="h-9 text-xs"
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void confirmarDuplicar()}
+              disabled={dupSalvando}
+              className="h-9 text-xs bg-[#1B5E20] hover:bg-[#0F3D13] text-white"
+            >
+              {dupSalvando ? 'Duplicando…' : 'Duplicar'}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

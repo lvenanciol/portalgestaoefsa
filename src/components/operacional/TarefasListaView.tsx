@@ -8,6 +8,7 @@ import {
   ChevronRight,
   PlusCircle,
   Pencil,
+  Copy,
   Trash2,
   Inbox,
   Check,
@@ -63,6 +64,8 @@ export interface TarefasListaViewProps {
   obterIconeEmpresa?: (nome: string) => React.ReactNode
   onVincularProjeto?: (t: any) => void
   onDesvincularProjeto?: (t: any) => void
+  /** DUPLICAR TAREFA — abre o diálogo de recorrência e período (08/12/2026) */
+  onDuplicar?: (t: any) => void
   usuarioKey?: string
   /** 18/11/2026 — permissão por linha: admin edita/exclui tudo; usuário só as
    *  suas e nunca exclui. Quando não informadas, tudo é permitido (compat). */
@@ -165,6 +168,7 @@ export function TarefasListaView({
   onAbrirNova,
   onVincularProjeto,
   onDesvincularProjeto,
+  onDuplicar,
   usuarioKey,
   podeEditarTarefa,
   podeExcluirTarefa,
@@ -843,6 +847,31 @@ export function TarefasListaView({
                                             Vincular a projeto
                                           </DropdownMenuItem>
                                         )}
+                                        {/**
+                                         * DUPLICAR — item b das Tarefas (08/12/2026)
+                                         * ==========================================
+                                         * O DONO: "incluir ação no ícone '…' para
+                                         * duplicar uma tarefa de qualquer etapa
+                                         * atual, solicitando recorrência, data de
+                                         * início e término".
+                                         *
+                                         * A ação aparece em qualquer etapa — a
+                                         * duplicata nasce na MESMA etapa da original
+                                         * e o diálogo pergunta recorrência e período.
+                                         * Respeita a mesma permissão de edição.
+                                         */}
+                                        <DropdownMenuItem
+                                          disabled={!podeEditar(t)}
+                                          onClick={() => {
+                                            if (!podeEditar(t)) return
+                                            if (onDuplicar) onDuplicar(t)
+                                          }}
+                                          className="flex cursor-pointer items-center gap-2 text-xs disabled:cursor-not-allowed disabled:opacity-40"
+                                          title="Duplicar esta tarefa"
+                                        >
+                                          <Copy className="h-3.5 w-3.5 text-gray-500" />
+                                          Duplicar
+                                        </DropdownMenuItem>
                                         <DropdownMenuSeparator />
                                         {/* 18/11/2026 — excluir é EXCLUSIVO do
                                             Admin (diretiva do dono, item b) */}
