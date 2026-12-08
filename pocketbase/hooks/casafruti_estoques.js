@@ -908,12 +908,149 @@ routerAdd(
     const ano = n(q.ano) || new Date().getFullYear()
     const mes = n(q.mes) || new Date().getMonth() + 1
     const per = String(ano) + String(mes).padStart(2, '0')
-
     let col = null
     try {
       col = $app.findCollectionByNameOrId('casafruti_estoque_resumo')
     } catch (_) {}
     if (!col) return e.json(500, { ok: false, erro: 'colecao de resumo ausente' })
+
+    /**
+     * RESUMO CALCULADO NO ERP, NÃO NA TABELA LOCAL — 08/12/2026
+     * =======================================================
+     * O DONO comparou RIO 2: nível 1 R$ 1,13 Mi × nível 2 R$ 1,74 Mi.
+     *
+     * CAUSA: o resumo somava `casafruti_estoque_periodo`, que está
+     * INCOMPLETA — 3.652 produtos para RIO 2, contra 6.044 no TGFCTE da
+     * mesma contagem (13/10/2026). Somando no ERP com a MESMA fórmula da
+     * carga (`QTDEST × CFSA_GET_CUS_MED_SEM_ICMS(produto, DTCONTAGEM,
+     * empresa)`), RIO 2 vale **R$ 1.568.439,16**.
+     *
+     * Ou seja: o número do nível 2 estava certo e o do nível 1 estava
+     * subestimado. Agora o resumo vem do ERP, uma consulta agregada por
+     * loja — o mesmo caminho que o nível 2 usa, então os dois fecham.
+     */
+    const credR = (function () {
+      try {
+        const cfg = $app.findFirstRecordByFilter(
+          'integracoes_config',
+          "integracao = 'sankhya_casafruti'",
+        )
+        if (!cfg) return null
+        let cc = {}
+        try {
+          const s = cfg.getString('config')
+          if (s) cc = JSON.parse(s)
+        } catch (_) {}
+        const limpo = function (v) {
+          const t = String(v || '').trim()
+          return t && t.indexOf('\u2022') === -1 ? t : ''
+        }
+        const c = {
+          x_token: limpo(cc.x_token) || limpo(cc.token),
+          base_url: limpo(cc.base_url) || 'https://api.sankhya.com.br',
+          user: String(cc.user || '').trim(),
+          password: limpo(cc.password),
+        }
+        return c && c.x_token ? c : null
+      } catch (_) {
+        return null
+      }
+    })()
+    const edgeUrlR = String($secrets.get('PGE_EDGE_URL') || '')
+    const edgeSecretR = String($secrets.get('PGE_PROXY_SECRET') || '')
+    const rodarR = function (sql) {
+      try {
+        if (!edgeUrlR || !edgeSecretR || !credR) return { erro: 'sem credencial' }
+        const res = $http.send({
+          url: edgeUrlR,
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': edgeSecretR },
+          body: JSON.stringify({
+            op: 'dbExplorer',
+            empresa: 'casafruti',
+            credenciais: credR,
+            payload: {
+              requestBody: {
+                serviceName: 'DbExplorerSP.executeQuery',
+                requestBody: { sql: sql },
+              },
+            },
+          }),
+          timeout: 120,
+        })
+        if (res.statusCode !== 200) return { erro: 'HTTP ' + res.statusCode }
+        const d = res.json || {}
+        const rb = (d.data && d.data.responseBody) || {}
+        if (rb.rows === undefined) return { erro: 'sem rows' }
+        return { rows: rb.rows || [] }
+      } catch (err) {
+        return { erro: String(err).slice(0, 120) }
+      }
+    }
+
+    /**
+     * Uma linha por loja: a contagem mais recente até o fim do mês
+     * (`SEQUENCIA = 1`, que é a cópia de apuração) × custo NA DATA.
+     */
+    const mmR = String(mes).padStart(2, '0')
+    const ultR = new Date(Date.UTC(ano, mes, 0)).getUTCDate()
+    const ateR = String(ultR).padStart(2, '0') + '/' + mmR + '/' + ano
+    const sqlResumo =
+      'SELECT C.CODEMP, C.DTCONTAGEM, COUNT(*) ITENS, ' +
+      '  ROUND(SUM(NVL(C.QTDEST,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0)),2) VALOR ' +
+      'FROM ( SELECT K.*, DENSE_RANK() OVER ( PARTITION BY K.CODEMP ' +
+      '    ORDER BY CASE WHEN K.SEQUENCIA = 1 THEN 0 ELSE 1 END, K.DTCONTAGEM DESC ) RN ' +
+      "  FROM TGFCTE K WHERE K.DTCONTAGEM <= TO_DATE('" +
+      ateR +
+      "','DD/MM/YYYY') " +
+      '    AND K.CODEMP IN (1,3,4,6,7,8,9,10,11,12,13,14) ) C ' +
+      'WHERE C.RN = 1 GROUP BY C.CODEMP, C.DTCONTAGEM ORDER BY C.CODEMP'
+
+    const rResumo = rodarR(sqlResumo)
+    if (!rResumo.erro && (rResumo.rows || []).length) {
+      let gravadosERP = 0
+      let totalERP = 0
+      for (const row of rResumo.rows) {
+        const em = Number(row[0]) || 0
+        if (!em) continue
+        const dtIsoR = (function (v) {
+          const s = String(v || '').trim()
+          let m = s.match(/^(\d{2})(\d{2})(\d{4})/)
+          if (m) return m[3] + '-' + m[2] + '-' + m[1]
+          m = s.match(/^(\d{4})-(\d{2})-(\d{2})/)
+          if (m) return m[1] + '-' + m[2] + '-' + m[3]
+          return ''
+        })(row[1])
+        const itensR = Number(row[2]) || 0
+        const valorR = r2(row[3])
+        totalERP += valorR
+        try {
+          const filtroR =
+            "periodo = '" + per + "' && codemp = " + em + " && tipo_estoque = 'inventario'"
+          let recR = null
+          try {
+            recR = $app.findFirstRecordByFilter('casafruti_estoque_resumo', filtroR)
+          } catch (_) {}
+          const alvoR = recR || new Record(col)
+          alvoR.set('codemp', em)
+          alvoR.set('periodo', per)
+          alvoR.set('data_ref', dtIsoR)
+          alvoR.set('valor', valorR)
+          alvoR.set('itens', itensR)
+          alvoR.set('tipo_estoque', 'inventario')
+          $app.save(alvoR)
+          gravadosERP++
+        } catch (_) {}
+      }
+      return e.json(200, {
+        ok: true,
+        periodo: per,
+        fonte: 'ERP (TGFCTE × CFSA_GET_CUS_MED_SEM_ICMS na data)',
+        empresas: rResumo.rows.length,
+        gravados: gravadosERP,
+        valor_total: r2(totalERP),
+      })
+    }
 
     const tok = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
     const url = String($secrets.get('PB_INSTANCE_URL') || '')
