@@ -1308,9 +1308,21 @@ function DetalheEstoque({
                      * total a partir de linhas parciais seria mentir sobre o
                      * estoque da loja.
                      */
-                    valor_estoque: brl(
-                      (resumo as any)?.truncada ? (resumo as any)?.valor : totaisNivel.valor,
-                    ),
+                    /**
+                     * RODAPÉ = SOMA DAS LINHAS DO NÍVEL, SEMPRE — 08/12/2026
+                     * =====================================================
+                     * O DONO mandou dois prints com o mesmo defeito:
+                     *   N2 · MERCEARIA = R$ 397.707,43
+                     *   N3 · rodapé dos 30 subgrupos = R$ 1.568.439,16 (total da LOJA)
+                     *
+                     * CAUSA (minha): eu mostrava `resumo.valor` quando a lista
+                     * vinha truncada — mas esse é o total da LOJA inteira, não do
+                     * grupo aberto. Em qualquer nível o rodapé repetia o nível 1.
+                     *
+                     * Agora soma o que está na tela: no N2 os grupos, no N3 os
+                     * subgrupos daquele grupo.
+                     */
+                    valor_estoque: brl(totaisNivel.valor),
                   }}
                 />
               )}
@@ -1326,13 +1338,24 @@ function DetalheEstoque({
                * Enquanto o número for o total real, o aviso diz o que está
                * acontecendo — sem esconder o dado nem inventar um total.
                */}
-              {!carregandoItens && itens && nivelInterno !== 4 && (resumo as any)?.truncada && (
-                <p className="px-4 pb-2 text-[10px] text-amber-700">
-                  Rodapé = total da loja ({(resumo as any)?.itens} itens). A grade mostra{' '}
-                  {(resumo as any)?.linhas_lista} e soma {brl(totaisNivel.valor)} — os itens fora da
-                  lista concentram os valores negativos.
-                </p>
-              )}
+              {/**
+               * AVISO DE LISTA PARCIAL — só quando faz diferença
+               * ================================================
+               * O aviso anterior falava em "total da loja" no rodapé, o que
+               * confundia: o rodapé agora soma o nível. Ele fica apenas quando
+               * a quantidade de itens lidos é menor que a da loja, para o dono
+               * saber que a grade pode não conter todos os produtos.
+               */}
+              {!carregandoItens &&
+                itens &&
+                nivelInterno !== 4 &&
+                (resumo as any)?.truncada &&
+                Number((resumo as any)?.itens) > Number((resumo as any)?.linhas_lista) && (
+                  <p className="px-4 pb-2 text-[10px] text-gray-500">
+                    Grade parcial: {(resumo as any)?.linhas_lista} de {(resumo as any)?.itens} itens
+                    da loja neste nível.
+                  </p>
+                )}
 
               {!carregandoItens && itens && nivelInterno === 4 && (
                 <div className="px-4 pb-4">
