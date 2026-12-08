@@ -5607,6 +5607,57 @@ routerAdd(
           try {
             console.log('[cmv] cmv_grupo lidos=' + lidos.length)
           } catch (_) {}
+          /**
+           * SEM CUSTO POR GRUPO NO RAMO CMV — CFAT/CMV b (08/12/2026)
+           * ======================================================
+           * `a` no laço abaixo é um acumulador simples (`porCodCmv`), NÃO um
+           * registro do PocketBase — por isso `a.getFloat` estourava com
+           * "Object has no member 'getFloat'".
+           *
+           * O contador é montado aqui, uma vez, a partir dos PRODUTOS
+           * (`casafruti_produto_metricas`, campo `custo`), que é a origem que
+           * o dono definiu.
+           */
+          const semCustoCmv = {}
+          try {
+            const tokSCm = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+            const urlSCm = String($secrets.get('PB_INSTANCE_URL') || '')
+            const perSCm = String(periodoM2 || String(ano) + String(mes).padStart(2, '0'))
+            let pgSCm = 1
+            while (pgSCm <= 30) {
+              const rSCm = $http.send({
+                url:
+                  urlSCm +
+                  '/api/collections/casafruti_produto_metricas/records?perPage=1000&page=' +
+                  pgSCm +
+                  '&fields=codgrupai,codgrupo,custo&filter=' +
+                  encodeURIComponent('periodo="' + perSCm + '"'),
+                method: 'GET',
+                headers: { Authorization: tokSCm },
+                timeout: 60,
+              })
+              const itSCm = (rSCm.json && rSCm.json.items) || []
+              if (!itSCm.length) break
+              for (const xs2 of itSCm) {
+                if (Number(xs2.custo) > 0) continue
+                const kp3 = String(xs2.codgrupai)
+                const kf3 = String(xs2.codgrupo)
+                if (kp3 !== 'null') semCustoCmv[kp3] = (semCustoCmv[kp3] || 0) + 1
+                if (kf3 !== 'null') semCustoCmv[kf3] = (semCustoCmv[kf3] || 0) + 1
+              }
+              if (itSCm.length < 1000) break
+              pgSCm++
+            }
+            try {
+              console.log(
+                '[cmv] sem custo por grupo: ' + Object.keys(semCustoCmv).length + ' chaves',
+              )
+            } catch (_) {}
+          } catch (eSCm) {
+            try {
+              console.log('[cmv] sem custo falhou: ' + String(eSCm).slice(0, 120))
+            } catch (_) {}
+          }
         } catch (ecg) {
           try {
             console.log('[cmv] cmv_grupo falhou: ' + String(ecg).slice(0, 110))
@@ -6302,7 +6353,7 @@ routerAdd(
                * linha já adaptada por `adaptarCg`, que expõe qualquer campo
                * por `getFloat`. Não há mapa intermediário: leio direto.
                */
-              produtos_sem_custo: Number(a.getFloat('sem_custo')) || 0,
+              produtos_sem_custo: Number(semCustoCmv[String(codStr)] || 0),
             })
           }
           return e.json(200, {
