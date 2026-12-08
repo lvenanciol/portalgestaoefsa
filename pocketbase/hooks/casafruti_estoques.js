@@ -764,17 +764,82 @@ routerAdd(
      * POR QUE NÃO UM LOOP AQUI: duas faixas na mesma requisição passavam do
      * limite do gateway (HTTP 502 medido). Uma por chamada cabe no tempo.
      */
-    const FAIXA_TAM = 4900
+    /**
+     * FAIXA POR POSIÇÃO, NÃO POR INTERVALO FIXO — 08/12/2026
+     * =====================================================
+     * ERRO ANTERIOR: eu usava faixas de 4.900 em 4.900 no CODPROD. Mas os
+     * códigos da Casafruti vão de 1 a 20.010.680 — a faixa 0–4.899 pega só
+     * 729 dos 4.890 produtos de RIO 2, e o front parava ali (452 linhas).
+     *
+     * AGORA: o backend resolve a LISTA DE CODPROD da loja (barata, sem custo
+     * por função), fatia em pedaços de 4.800 e busca só os códigos do
+     * pedaço. `de`/`ate` viram ÍNDICES da lista, não valores de código.
+     */
+    const FAIXA_TAM = 4800
+    /** lista de CODPROD da loja, na ordem — cacheada por requisição */
+    const sqlCodigos =
+      tipo === 'atual'
+        ? 'SELECT CODPROD FROM TGFEST WHERE CODEMP = ' + emp + ' ORDER BY CODPROD'
+        : 'SELECT CODPROD FROM ( SELECT K.*, DENSE_RANK() OVER ( PARTITION BY K.CODEMP ' +
+          '    ORDER BY CASE WHEN K.SEQUENCIA = 1 THEN 0 ELSE 1 END, K.DTCONTAGEM DESC ) RN ' +
+          '  FROM TGFCTE K WHERE K.CODEMP = ' +
+          emp +
+          '    AND K.SEQUENCIA = 1 ' +
+          (dataPedida
+            ? "    AND K.DTCONTAGEM = TO_DATE('" + dataPedida + "','DD/MM/YYYY') "
+            : '    AND K.DTCONTAGEM = ( SELECT MAX(C2.DTCONTAGEM) FROM TGFCTE C2 ' +
+              '      WHERE C2.CODEMP = ' +
+              emp +
+              '        AND C2.SEQUENCIA = 1 ' +
+              "        AND C2.DTCONTAGEM < TO_DATE('01/" +
+              proxM +
+              '/' +
+              anoFim +
+              "','DD/MM/YYYY') )") +
+          '  ) WHERE RN = 1 ORDER BY CODPROD'
+    let listaCodigos = []
+    try {
+      const rCod = rodar(sqlCodigos)
+      if (!rCod.erro) {
+        for (const row of rCod.rows || []) listaCodigos.push(Number(row[0]))
+      }
+    } catch (_) {}
+
     const usarFaixa = /^\d+$/.test(String(faixaDe))
-    const deAtual = usarFaixa ? faixaDe : 0
-    const ateAtual =
-      usarFaixa && /^\d+$/.test(String(faixaAte)) ? faixaAte : deAtual + FAIXA_TAM - 1
+    const idxDe = usarFaixa ? faixaDe : 0
+    const idxAte =
+      usarFaixa && /^\d+$/.test(String(faixaAte))
+        ? faixaAte
+        : Math.min(listaCodigos.length, idxDe + FAIXA_TAM) - 1
+    const deAtual = listaCodigos.length ? listaCodigos[Math.min(idxDe, listaCodigos.length - 1)] : 0
+    const ateAtual = listaCodigos.length
+      ? listaCodigos[Math.min(idxAte, listaCodigos.length - 1)]
+      : 0
 
     let rIt = rodar(aplicarFaixa(SQL, deAtual, ateAtual))
     if (rIt.erro) return e.json(502, { ok: false, erro: rIt.erro })
     const linhasEsta = (rIt.rows || []).length
-    const temMais = linhasEsta >= FAIXA_TAM
+    /**
+     * `tem_mais` compara ÍNDICES com o tamanho da lista de códigos — não o
+     * número de linhas devolvidas, que pode vir menor por produto sem
+     * movimento no período.
+     */
+    const temMais = idxAte < listaCodigos.length - 1
     rIt = { rows: rIt.rows || [] }
+    try {
+      console.log(
+        '[estoque] faixaidx ' +
+          idxDe +
+          '-' +
+          idxAte +
+          '/' +
+          listaCodigos.length +
+          ' linhas=' +
+          linhasEsta +
+          ' tem_mais=' +
+          temMais,
+      )
+    } catch (_) {}
 
     /** total do ERP (uma linha) — é o número que o rodapé deve mostrar */
     let totalOracle = null
@@ -1063,7 +1128,13 @@ routerAdd(
         /* paginação: `tem_mais` diz se há faixa seguinte para o front pedir */
         truncada: temMais || (totalOracle !== null && itensOracle > itens.length),
         tem_mais: temMais,
-        faixa: { de: deAtual, ate: ateAtual, proxima: temMais ? ateAtual + 1 : null },
+        /** `de`/`ate` são ÍNDICES da lista de códigos, não valores de CODPROD */
+        faixa: {
+          de: idxDe,
+          ate: idxAte,
+          total_codigos: listaCodigos.length,
+          proxima: temMais ? idxAte + 1 : null,
+        },
         sem_custo: semCusto,
         ruptura: { itens: nR, valor: r2(vR) },
         sem_giro: { itens: nS, valor: r2(vS) },

@@ -274,8 +274,36 @@ function DetalheEstoque({
       const r = (await pb.send(`/backend/v1/casafruti/estoques?${qs.toString()}`, {
         method: 'GET',
       })) as any
-      setResumo(r?.resumo || null)
-      setItens(r?.itens || [])
+      /**
+       * ACUMULA AS FAIXAS ATÉ TRAZER 100% — 08/12/2026
+       * =============================================
+       * O DONO: "exibir 100% dos itens".
+       *
+       * O gateway corta em 5.000 linhas por requisição, então o backend
+       * devolve UMA faixa por chamada (uma fatia da lista de códigos da loja)
+       * e diz se há mais. Aqui eu chamo em sequência e junto tudo — a lista
+       * final é a loja inteira, não um pedaço que esconde os negativos.
+       */
+      let acumulado: any[] = (r?.itens || []) as any[]
+      let resumoFinal: any = r?.resumo || null
+      let proxima = r?.resumo?.faixa?.proxima
+      let voltas = 0
+      while (r?.resumo?.tem_mais && proxima !== null && proxima !== undefined && voltas < 12) {
+        const qsF = new URLSearchParams(qs.toString())
+        qsF.set('de', String(proxima))
+        qsF.set('ate', String(Number(proxima) + 4799))
+        const rF = (await pb.send(`/backend/v1/casafruti/estoques?${qsF.toString()}`, {
+          method: 'GET',
+        })) as any
+        acumulado = acumulado.concat(rF?.itens || [])
+        setItens(acumulado)
+        proxima = rF?.resumo?.faixa?.proxima
+        const temMaisAgora = rF?.resumo?.tem_mais
+        voltas++
+        if (!temMaisAgora) break
+      }
+      setResumo(resumoFinal)
+      setItens(acumulado)
     } catch (e: any) {
       setErroItens(e?.message || String(e))
     } finally {
