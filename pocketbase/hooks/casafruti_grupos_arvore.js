@@ -4794,6 +4794,44 @@ routerAdd(
           }
           const listaM2 = Object.keys(accM2).map((k2) => accM2[k2])
           listaM2.sort((a2, b2) => (b2.f[0] || 0) - (a2.f[0] || 0))
+
+          /**
+           * CONTADOR DE PRODUTOS SEM CUSTO POR GRUPO — compartilhado
+           * ========================================================
+           * Usado pelos DOIS ramos (faturamento e CMV). O custo nasce no
+           * produto; o subgrupo e o grupo apenas agrupam — então o contador é
+           * feito uma vez aqui, a partir de `casafruti_produto_metricas`.
+           */
+          const semCustoPorGrupo = {}
+          try {
+            const tokSC = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+            const urlSC = String($secrets.get('PB_INSTANCE_URL') || '')
+            let pgSC = 1
+            while (pgSC <= 30) {
+              const rSC = $http.send({
+                url:
+                  urlSC +
+                  '/api/collections/casafruti_produto_metricas/records?perPage=1000&page=' +
+                  pgSC +
+                  '&fields=codgrupai,codgrupo,custo_mes&filter=' +
+                  encodeURIComponent('periodo="' + periodoM2 + '"'),
+                method: 'GET',
+                headers: { Authorization: tokSC },
+                timeout: 60,
+              })
+              const itSC = (rSC.json && rSC.json.items) || []
+              if (!itSC.length) break
+              for (const xs of itSC) {
+                if (Number(xs.custo_mes) > 0) continue
+                const kp2 = String(xs.codgrupai)
+                const kf2 = String(xs.codgrupo)
+                if (kp2 !== 'null') semCustoPorGrupo[kp2] = (semCustoPorGrupo[kp2] || 0) + 1
+                if (kf2 !== 'null') semCustoPorGrupo[kf2] = (semCustoPorGrupo[kf2] || 0) + 1
+              }
+              if (itSC.length < 1000) break
+              pgSC++
+            }
+          } catch (_) {}
           /**
            * CUSTO POR GRUPO VINDO DE `casafruti_cmv_grupo` — 08/12/2026
            * =========================================================
@@ -4860,6 +4898,50 @@ routerAdd(
               if (itCm.length < 500) break
               pgCm++
             }
+            /**
+             * PRODUTOS SEM CUSTO POR GRUPO — CFAT/CMV a,b (08/12/2026)
+             * ======================================================
+             * O dono ditou a direção do dado: o custo (e a falta dele) NASCE
+             * no produto, em `casafruti_custo`; o subgrupo soma os produtos e
+             * o grupo soma os subgrupos.
+             *
+             * O filtro do front testava `custo_medio_mes`, que é MÉDIA: um
+             * grupo com 60 produtos sem custo e 2.000 com custo dá médio > 0 e
+             * ficava de fora. Aqui o contador nasce no produto.
+             */
+            try {
+              const tokPs = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+              const urlPs = String($secrets.get('PB_INSTANCE_URL') || '')
+              const mapaSem = {}
+              let pgPs = 1
+              while (pgPs <= 30) {
+                const rPs = $http.send({
+                  url:
+                    urlPs +
+                    '/api/collections/casafruti_produto_metricas/records?perPage=1000&page=' +
+                    pgPs +
+                    '&fields=codgrupai,codgrupo,custo_mes&filter=' +
+                    encodeURIComponent('periodo="' + perCm + '"'),
+                  method: 'GET',
+                  headers: { Authorization: tokPs },
+                  timeout: 60,
+                })
+                const itPs = (rPs.json && rPs.json.items) || []
+                if (!itPs.length) break
+                for (const xp of itPs) {
+                  if (Number(xp.custo_mes) > 0) continue
+                  const kp = String(xp.codgrupai)
+                  const kf = String(xp.codgrupo)
+                  if (kp !== 'null') mapaSem[kp] = (mapaSem[kp] || 0) + 1
+                  if (kf !== 'null') mapaSem[kf] = (mapaSem[kf] || 0) + 1
+                }
+                if (itPs.length < 1000) break
+                pgPs++
+              }
+              for (const a2 of listaM2) {
+                a2.semCusto = semCustoPorGrupo[String(a2.codgrupo)] || 0
+              }
+            } catch (_) {}
             try {
               console.log(
                 '[arv] custo grupo per=' +
@@ -4867,6 +4949,10 @@ routerAdd(
                   ' anexados=' +
                   listaM2.filter(function (x) {
                     return x.c > 0
+                  }).length +
+                  ' semCusto>0=' +
+                  listaM2.filter(function (x) {
+                    return x.semCusto > 0
                   }).length,
               )
             } catch (_) {}
@@ -5301,6 +5387,21 @@ routerAdd(
               custo_medio_mes:
                 a2.qd && a2.qd[0] ? Math.round((a2.c / a2.qd[0]) * 100000) / 100000 : null,
               qtd_mes: round2(a2.qd && a2.qd[0] ? a2.qd[0] : 0),
+              /**
+               * PRODUTOS SEM CUSTO DESTE GRUPO — CFAT/CMV a,b (08/12/2026)
+               * ======================================================
+               * O DONO: "o filtro está exibindo grupos com custo > 0".
+               *
+               * CAUSA: o front filtrava por `custo_medio_mes`. Mas custo médio
+               * do GRUPO é uma MÉDIA: um grupo pode ter 60 produtos sem custo e
+               * 2.000 com custo, e o médio dá > 0 — então o grupo com produto
+               * sem custo ficava de fora.
+               *
+               * A regra do dono é: mostrar os grupos que TÊM produto sem custo.
+               * Por isso o contador vem calculado do nível de produto, e o
+               * filtro passa a usá-lo.
+               */
+              produtos_sem_custo: Number(a2.semCusto !== undefined ? a2.semCusto : 0),
               /**
                * CUPONS NÃO SE SOMAM ENTRE GRUPOS — item 3 (04/12/2026)
                * ====================================================
@@ -6162,6 +6263,15 @@ routerAdd(
                   ? Math.round((custoDoGrupo / m.qd[0]) * 100000) / 100000
                   : null,
               qtd_mes: m && m.qd[0] ? round2(m.qd[0]) : null,
+              /**
+               * PRODUTOS SEM CUSTO — CFAT/CMV b (08/12/2026)
+               * ===========================================
+               * Mesmo contador do ramo de faturamento: vem do nível de produto
+               * (`casafruti_produto_metricas`), montado em `semCustoPorGrupo`
+               * antes deste laço. O filtro do front usa este número, não a
+               * média do grupo.
+               */
+              produtos_sem_custo: Number(semCustoPorGrupo[String(codStr)] || 0),
             })
           }
           return e.json(200, {

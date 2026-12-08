@@ -1163,12 +1163,32 @@ export function DetalheGruposNovo({
        * lista completa de produtos. Agora filtra igual aos outros — mantém só
        * a linha cujo custo médio é zero, nulo ou inexistente.
        */
+      /**
+       * "SEM CUSTO" USA O CONTADOR DE PRODUTOS — CFAT/CMV a,b,c (08/12/2026)
+       * ===================================================================
+       * O DONO, nos dois cards e nos três níveis: "o filtro está exibindo
+       * produtos com custo > 0".
+       *
+       * CAUSA: eu filtrava por `custo_medio_mes`, que é MÉDIA. Um grupo com 60
+       * produtos sem custo entre 2.000 com custo tem médio > 0 — então o grupo
+       * ficava de fora, e a tela mostrava justamente quem tem custo.
+       *
+       * A regra dele: mostrar o agrupamento que TEM produto sem custo. O
+       * backend agora manda `produtos_sem_custo` por grupo/subgrupo, contado
+       * no nível de produto. No nível 3, a linha é o próprio produto, então
+       * basta ver o custo médio dela.
+       */
       if (fSemCusto) {
-        const cm = (g as any).custo_medio_mes
-        const cmv = cmvPctDe(g)
-        const semCustoLinha =
-          cm === undefined || cm === null || Number(cm) === 0 || (cmv !== null && Number(cmv) === 0)
-        if (!semCustoLinha) return false
+        if (nivel === 3) {
+          const cm = (g as any).custo_medio_mes
+          const cmv = cmvPctDe(g)
+          const semCustoProduto =
+            (cm !== undefined && cm !== null && Number(cm) === 0) ||
+            (cmv !== null && Number(cmv) === 0)
+          if (!semCustoProduto) return false
+        } else {
+          if (!(Number((g as any).produtos_sem_custo) > 0)) return false
+        }
       }
 
       /* variação contra o mês anterior */
