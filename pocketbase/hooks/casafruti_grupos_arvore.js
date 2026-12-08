@@ -4669,6 +4669,13 @@ routerAdd(
      * Preenchido antes do laço de grupos e reaproveitado em cada linha.
      */
     let mapaCustoOracle = null
+    /**
+     * CONTADOR DE PRODUTOS SEM CUSTO POR GRUPO (ramo CMV)
+     * Declarado no ESCOPO DO HANDLER porque o laço do CMV roda num bloco
+     * interno: declarado lá dentro, o uso estourava
+     * "semCustoCmv is not defined".
+     */
+    let semCustoCmv = {}
     /** arredonda percentual de CMV em 2 casas; null quando não há base */
     const cmvPct2 = function (v) {
       return v === null || v === undefined || isNaN(v) ? null : Math.round(v * 100) / 100
@@ -5618,11 +5625,13 @@ routerAdd(
            * (`casafruti_produto_metricas`, campo `custo`), que é a origem que
            * o dono definiu.
            */
-          const semCustoCmv = {}
+          semCustoCmv = {}
           try {
             const tokSCm = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
             const urlSCm = String($secrets.get('PB_INSTANCE_URL') || '')
-            const perSCm = String(periodoM2 || String(ano) + String(mes).padStart(2, '0'))
+            /* `ano` e `mes` vivem no escopo do handler — `periodoM2` só existe
+               no ramo de faturamento, por isso o ReferenceError anterior. */
+            const perSCm = String(ano) + String(mes).padStart(2, '0')
             let pgSCm = 1
             while (pgSCm <= 30) {
               const rSCm = $http.send({
