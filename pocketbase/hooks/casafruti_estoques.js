@@ -646,6 +646,15 @@ routerAdd(
       'BASE AS ( SELECT B.CODEMP, B.DTREF, B.CODPROD, PR.DESCRPROD, ' +
       '  PR.CODGRUPAI, PR.DESCRGRUPAI, PR.CODGRUPOPROD, PR.DESCRGRUPOPROD, ' +
       '  B.QTDESTSD, B.QTDINV, B.QTDESTSD SALDO, ' +
+      /**
+       * CUSTO NA DATA DA CONTAGEM — item l.d (08/12/2026)
+       * =================================================
+       * É a MESMA expressão da carga do nível 1:
+       * `CFSA_GET_CUS_MED_SEM_ICMS(produto, DTCONTAGEM, empresa)`. Trazê-la
+       * para o nível 2 é o que faz o rodapé fechar com o card. A alternativa
+       * (tabela local) só cobre 3.652 dos 4.807 produtos de RIO 2.
+       */
+      '  NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, B.CODEMP, NULL),0) CUSTO_ORA, ' +
       '  NVL(VD.QTD_VENDAS,0) QTD_VENDAS, NVL(CP.QTD_COMPRAS,0) QTD_COMPRAS ' +
       '  FROM B JOIN PR ON PR.CODPROD = B.CODPROD ' +
       '  LEFT JOIN VD ON VD.CODPROD = B.CODPROD ' +
@@ -658,7 +667,8 @@ routerAdd(
       '  QTD_VENDAS, QTD_COMPRAS, DIAS, ' +
       "  CASE WHEN SALDO = 0 AND QTD_VENDAS > 0 THEN 'RUPTURA' " +
       "       WHEN SALDO > 0 AND QTD_VENDAS = 0 THEN 'SEM GIRO' " +
-      "       WHEN DIAS > 31 THEN 'EXCESSO' ELSE 'NORMAL' END STATUS " +
+      "       WHEN DIAS > 31 THEN 'EXCESSO' ELSE 'NORMAL' END STATUS, " +
+      '  CUSTO_ORA ' +
       'FROM RES WHERE (DIAS IS NULL OR DIAS >= ' +
       cobertura +
       ') ORDER BY DIAS ASC NULLS LAST, DESCRPROD'
@@ -776,16 +786,43 @@ routerAdd(
        * exatamente a régua do nível 1. Quando o produto está lá, o valor vem
        * pronto e os dois níveis fecham no centavo.
        */
+      /**
+       * USAR A TABELA LOCAL SÓ QUANDO ELA COBRE O SALDO — l.d
+       * ====================================================
+       * MEDIDO em RIO 2 (emp8, contagem 13/10/2026):
+       *   `casafruti_estoque_periodo` ... 3.652 produtos
+       *   TGFCTE (o que o detalhe traz) . 4.807 produtos
+       *
+       * Faltam 1.155. Usar o valor da tabela para 3.652 e ZERO para os
+       * outros 1.155 subestimava o total — e quando o produto estava na
+       * tabela mas com preço de outra data, inflava. Nos dois casos o
+       * rodapé não fechava com o nível 1.
+       *
+       * REGRA: a tabela local só manda quando a QUANTIDADE bate com a do
+       * inventário. Fora disso, cai para o custo do Oracle na data
+       * (`CFSA_GET_CUS_MED_SEM_ICMS(produto, DTCONTAGEM, empresa)`) — a
+       * MESMA régua que o nível 1 usa.
+       */
+      /**
+       * ORDEM DE PREFERÊNCIA DO CUSTO — item l.d
+       * ---------------------------------------
+       * 1º) `CUSTO_ORA` — o custo do ERP NA DATA DA CONTAGEM, a mesma
+       *     expressão que gerou o número do nível 1. É o que faz os dois
+       *     fecharem.
+       * 2º) tabela local (`casafruti_estoque_periodo`) quando a quantidade
+       *     bate — serve de reserva se o Oracle não devolver o custo.
+       * 3º) `casafruti_custo` na data — última reserva.
+       * Nenhum dos três → 0 e a linha marcada como `sem_custo`.
+       */
+      const custoOra = n(row[15])
       const naData = valorNaData[String(cp)]
-      const temNaData = naData && naData.qtd !== 0
+      const qtdBate = naData && Math.abs((Number(naData.qtd) || 0) - saldo) < 0.001 && saldo !== 0
       const cu = mapaCusto[String(cp)]
-      const semC = !temNaData && cu === undefined
+      const semC = custoOra === 0 && !qtdBate && cu === undefined
       if (semC && saldo !== 0) semCusto++
-      let custo = temNaData ? naData.valor / naData.qtd : semC ? 0 : cu
+      let custo = custoOra > 0 ? custoOra : qtdBate ? naData.valor / naData.qtd : semC ? 0 : cu
       custo = Math.round(custo * 100000) / 100000
-      const valorItem = temNaData
-        ? Math.round(naData.valor * 100) / 100
-        : Math.round(saldo * custo * 100) / 100
+      const valorItem = Math.round(saldo * custo * 100) / 100
       itens.push({
         codemp: n(row[0]),
         data: isoData(row[1]),
