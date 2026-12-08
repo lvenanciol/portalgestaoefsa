@@ -336,7 +336,57 @@ onRecordAfterCreateSuccess(function (e) {
     var status = normalizarStatus(t.getString('status_kanban') || t.getString('status'))
     var resp = (t.getString('responsavel') || '').trim()
     var parceiros = parseParceiroIds(t.getString('parceiros'))
-    var autor = obterAutorInfo(e)
+    /**
+     * AUTOR RESOLVIDO AQUI, DENTRO DO CALLBACK — 08/12/2026
+     * ====================================================
+     * MEDIDO no log de produção, no MESMO request:
+     *   [audit] autor: fonte=e.auth id=kejly4gui45ztxj nome=Leonardo Lourenço
+     *   [chat-autor] fonte=nenhuma id= nome= ev.auth=nao
+     *
+     * Ou seja: `e.auth` funciona no hook, mas a função aninhada
+     * `obterAutorInfo(e)` não enxergava o `e` do callback — no JSVM cada
+     * callback roda no próprio escopo e a função de fora recebe o objeto
+     * errado (ou undefined). O `try/catch` escondia isso.
+     *
+     * CORREÇÃO: resolver o autor AQUI, com o `e` do próprio callback, e
+     * passar o resultado adiante. Sem função compartilhada.
+     */
+    var autor = { id: '', email: '', nome: '' }
+    try {
+      if (e && e.auth) {
+        autor.id = String(e.auth.id || '')
+        autor.email = String(e.auth.getString('email') || '')
+        autor.nome =
+          String(e.auth.getString('name') || '') ||
+          String(e.auth.getString('nome') || '') ||
+          autor.email
+      }
+    } catch (_ae) {}
+    if (!autor.id) {
+      try {
+        var riA = e && e.requestInfo ? e.requestInfo() : null
+        var regA = riA ? riA.auth || riA.authRecord : null
+        if (regA) {
+          autor.id = String(regA.id || '')
+          autor.email = String(regA.getString('email') || '')
+          autor.nome =
+            String(regA.getString('name') || '') ||
+            String(regA.getString('nome') || '') ||
+            autor.email
+        }
+      } catch (_ae2) {}
+    }
+    if (!autor.nome) autor.nome = 'Sistema'
+    try {
+      console.log(
+        '[chat-autor] id=' +
+          autor.id +
+          ' nome=' +
+          autor.nome +
+          ' ev.auth=' +
+          (e && e.auth ? 'sim' : 'nao'),
+      )
+    } catch (_ae3) {}
 
     var estaNaTriagem = status === 'triagem'
     var temAtribuicao = resp.length > 0 || parceiros.length > 0
@@ -809,7 +859,44 @@ onRecordAfterUpdateSuccess(function (e) {
       return e.next()
     }
 
-    var autor = obterAutorInfo(e)
+    /* AUTOR RESOLVIDO NO PRÓPRIO CALLBACK — mesmo motivo do ramo de criação */
+    var autor = { id: '', email: '', nome: '' }
+    try {
+      if (e && e.auth) {
+        autor.id = String(e.auth.id || '')
+        autor.email = String(e.auth.getString('email') || '')
+        autor.nome =
+          String(e.auth.getString('name') || '') ||
+          String(e.auth.getString('nome') || '') ||
+          autor.email
+      }
+    } catch (_au) {}
+    if (!autor.id) {
+      try {
+        var riU2 = e && e.requestInfo ? e.requestInfo() : null
+        var regU = riU2 ? riU2.auth || riU2.authRecord : null
+        if (regU) {
+          autor.id = String(regU.id || '')
+          autor.email = String(regU.getString('email') || '')
+          autor.nome =
+            String(regU.getString('name') || '') ||
+            String(regU.getString('nome') || '') ||
+            autor.email
+        }
+      } catch (_au2) {}
+    }
+    if (!autor.nome) autor.nome = 'Sistema'
+    try {
+      console.log(
+        '[chat-autor-u] id=' +
+          autor.id +
+          ' nome=' +
+          autor.nome +
+          ' ev.auth=' +
+          (e && e.auth ? 'sim' : 'nao'),
+      )
+    } catch (_au3) {}
+
     var tituloTarefa = t.getString('titulo') || 'Sem título'
 
     var saiuDaTriagem = statusAntigo === 'triagem' && statusNovo !== 'triagem'
