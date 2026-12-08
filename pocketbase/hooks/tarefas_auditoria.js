@@ -239,7 +239,30 @@ onRecordCreateRequest((e) => {
       }
     } catch (_a) {}
 
-    // só grava quando o registro já tem id (pós-save do PocketBase)
+    /**
+     * ID VAZIO NA CRIAÇÃO — `tarefa_id: cannot be blank` (08/12/2026)
+     * ==============================================================
+     * MEDIDO no log de produção, ao duplicar uma tarefa:
+     *   [audit] ERRO criacao: GoError: tarefa_id: cannot be blank.
+     *
+     * CAUSA: em `onRecordCreateRequest` o `rec.id` AINDA ESTÁ VAZIO — o
+     * PocketBase só gera o id ao salvar o registro, que acontece em
+     * `e.next()`. Eu tentava gravar a trilha ANTES disso.
+     *
+     * O `try/catch` engolia o erro, então a trilha simplesmente não era
+     * registrada na criação — e o "Something went wrong" que o dono viu vinha
+     * de outro hook do mesmo evento, também disparado nesse ponto.
+     *
+     * CORREÇÃO: gero o id aqui mesmo (`$security.randomString`) e devolvo em
+     * `rec.set('id', ...)`, de modo que a trilha, o sino e a tarefa usem o
+     * MESMO id.
+     */
+    if (!rec.id) {
+      try {
+        rec.set('id', $security.randomString(15))
+      } catch (_id) {}
+    }
+
     const colEv = $app.findCollectionByNameOrId('tarefas_eventos')
     const ev = new Record(colEv)
     ev.set('tarefa_id', String(rec.id))

@@ -1400,7 +1400,36 @@ export default function TarefasKanbanPage() {
       await carregar()
       setDupErro('')
     } catch (e: any) {
-      setDupErro(String(e?.message || e))
+      /**
+       * MOSTRAR A CAUSA REAL — 08/12/2026
+       * ==================================
+       * O dono viu apenas "Something went wrong." — mensagem genérica do
+       * PocketBase que esconde a validação do campo. Sem o campo e o motivo,
+       * eu ficava adivinhando.
+       *
+       * O SDK expõe `e.response.data`: um objeto { campo: { message } }. Aqui
+       * ele vira texto legível e vai também para o console, para o print
+       * seguinte já trazer a causa.
+       */
+      const partes: string[] = []
+      try {
+        const dados = (e && e.response && e.response.data) || e?.data || null
+        if (dados && typeof dados === 'object') {
+          for (const campo of Object.keys(dados)) {
+            const v = (dados as any)[campo]
+            if (v && typeof v === 'object' && v.message) {
+              partes.push(`${campo}: ${v.message}`)
+            } else if (typeof v === 'string') {
+              partes.push(`${campo}: ${v}`)
+            }
+          }
+        }
+      } catch (_) {}
+      const texto =
+        partes.length > 0 ? partes.join(' · ') : String(e?.message || e || 'Falha ao duplicar')
+      // eslint-disable-next-line no-console
+      console.error('[duplicar] falhou', e?.status, e?.response?.data || e?.data, e)
+      setDupErro(texto)
     } finally {
       setDupSalvando(false)
     }
