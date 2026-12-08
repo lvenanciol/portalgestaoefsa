@@ -15,6 +15,7 @@ import {
   Trash2,
   Leaf,
   Pencil,
+  Copy,
   List,
   Users as UsersIcon,
   FilterX,
@@ -2553,6 +2554,29 @@ export default function TarefasKanbanPage() {
                                   >
                                     <Pencil className="h-3.5 w-3.5 text-gray-500" />
                                     <span>Editar tarefa</span>
+                                  </DropdownMenuItem>
+                                )}
+
+                                {/**
+                                 * DUPLICAR NO CARD DO KANBAN — item b (08/12/2026)
+                                 * ================================================
+                                 * O DONO: "duplicar não aparece em '...'".
+                                 *
+                                 * CAUSA: eu havia colocado a ação apenas no menu da
+                                 * vista LISTA (`TarefasListaView`). Este é o menu do
+                                 * CARD do Board, que tem o seu próprio
+                                 * `DropdownMenuItem` — e é este que o dono abre ao
+                                 * clicar no "…" da tarefa.
+                                 *
+                                 * Agora existe nos dois lugares.
+                                 */}
+                                {podeEditarTarefa(t) && (
+                                  <DropdownMenuItem
+                                    onClick={() => abrirDuplicar(t)}
+                                    className="text-xs font-medium cursor-pointer flex items-center gap-2 text-gray-700"
+                                  >
+                                    <Copy className="h-3.5 w-3.5 text-gray-500" />
+                                    <span>Duplicar tarefa</span>
                                   </DropdownMenuItem>
                                 )}
 

@@ -118,6 +118,26 @@ function fmtDataCurta(d?: string): string {
   return p[2] + '/' + p[1]
 }
 
+/**
+ * PRAZO COM DATA E HORA — 08/12/2026
+ * ==================================
+ * Mostra "dd/mm/aaaa HH:mm" quando existe horário gravado de verdade.
+ * Meia-noite UTC é convenção de "dia inteiro", não hora marcada — nesse caso
+ * mostra só a data (senão apareceria "21:00 do dia anterior" por fuso).
+ */
+function fmtDataHora(d?: string): string {
+  if (!d) return '—'
+  const bruto = String(d)
+  const dOnly = bruto.slice(0, 10).split('-')
+  const dataBR = dOnly.length === 3 ? `${dOnly[2]}/${dOnly[1]}/${dOnly[0]}` : bruto
+  const somenteData = bruto.length === 10 || /[T ]00:00(:00)?(\.0+)?Z?$/.test(bruto)
+  if (somenteData) return dataBR
+  const dt = new Date(bruto.includes('T') ? bruto : bruto.replace(' ', 'T'))
+  if (isNaN(dt.getTime())) return dataBR
+  const p = (n: number) => String(n).padStart(2, '0')
+  return dataBR + ' ' + p(dt.getHours()) + ':' + p(dt.getMinutes())
+}
+
 function fmtDataCompleta(d?: string): string {
   if (!d) return 'Sem prazo'
   const s = String(d).slice(0, 10)
@@ -449,7 +469,36 @@ export function TarefaDetalheModal({
     setCampos({
       titulo: String(detalhe?.titulo || ''),
       descricao: String(detalhe?.descricao || ''),
-      prazo: detalhe?.prazo ? String(detalhe.prazo).slice(0, 10) : '',
+      /**
+       * PRAZO PARA `datetime-local` — item 2a (08/12/2026)
+       * ==================================================
+       * Antes cortava em 10 caracteres (`slice(0, 10)`) e a HORA sumia ao
+       * entrar em edição — o campo abria como só-data e, ao salvar, gravava
+       * meia-noite. Agora devolve "AAAA-MM-DDTHH:mm", que é o formato do
+       * `datetime-local`, convertido para o fuso do usuário.
+       */
+      prazo: (() => {
+        const bruto = detalhe?.prazo ? String(detalhe.prazo) : ''
+        if (!bruto) return ''
+        /* meia-noite UTC = dia inteiro: entra só com a data */
+        if (bruto.length === 10 || /[T ]00:00(:00)?(\.0+)?Z?$/.test(bruto)) {
+          return bruto.slice(0, 10)
+        }
+        const dt = new Date(bruto.includes('T') ? bruto : bruto.replace(' ', 'T'))
+        if (isNaN(dt.getTime())) return bruto.slice(0, 10)
+        const p = (n: number) => String(n).padStart(2, '0')
+        return (
+          dt.getFullYear() +
+          '-' +
+          p(dt.getMonth() + 1) +
+          '-' +
+          p(dt.getDate()) +
+          'T' +
+          p(dt.getHours()) +
+          ':' +
+          p(dt.getMinutes())
+        )
+      })(),
       responsavel: String(detalhe?.responsavel || ''),
       prioridade_p: String(detalhe?.prioridade_p || 'P2'),
       status_kanban: String(detalhe?.status_kanban || 'a_fazer'),
@@ -2118,10 +2167,24 @@ export function TarefaDetalheModal({
                 >
                   Prazo
                 </p>
-                {/* ITEM 2a — prazo como calendário nativo no modo edição */}
+                {/**
+                 * PRAZO COM DATA **E HORA** NESTE PAINEL — item 2a (08/12/2026)
+                 * ============================================================
+                 * O DONO: "não exibe data/hora ao editar uma tarefa" (print com
+                 * Prazo = 30/11/2026, sem horário).
+                 *
+                 * CAUSA: este painel de detalhe ficou para trás. O formulário
+                 * (`TarefaFormDialog`) já usa `datetime-local`, mas AQUI o campo
+                 * era `type="date"` — só o dia — e a leitura usava
+                 * `fmtDataCompleta`, que corta a hora com `slice(0, 10)`.
+                 *
+                 * Como é o painel que abre ao clicar na tarefa (e o do print),
+                 * era ele que precisava mudar.
+                 */}
                 {editandoInline ? (
                   <input
-                    type="date"
+                    type="datetime-local"
+                    step={300}
                     value={campos.prazo}
                     onChange={(e) => setCampos({ ...campos, prazo: e.target.value })}
                     aria-label="Prazo da tarefa"
@@ -2136,7 +2199,7 @@ export function TarefaDetalheModal({
                     className="text-[12px] font-bold tabular-nums"
                     style={{ color: diasAtraso > 0 ? '#C92A2A' : '#1C1B1A' }}
                   >
-                    {fmtDataCompleta(detalhe.prazo)}
+                    {fmtDataHora(detalhe.prazo)}
                   </p>
                 )}
               </div>
