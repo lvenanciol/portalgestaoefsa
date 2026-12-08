@@ -134,6 +134,27 @@ export function NuvemCarregando({
     pb.send(urlBusca, { method: 'GET' })
       .then((r: any) => {
         if (!vivo) return
+        /**
+         * ROTA LEVE PODE DEVOLVER `palavras` PRONTAS — 08/12/2026
+         * ======================================================
+         * `?nuvem=1` já entrega `[{ palavra, valor }]` calculado no servidor
+         * (nome + valor por grupo, lido das tabelas locais em ~0,6 s). Sem
+         * este ramo, a nuvem ficava vazia com essa rota — ela só sabia contar
+         * campos de uma lista de registros.
+         */
+        if (Array.isArray(r?.palavras) && r.palavras.length) {
+          setPalavras(
+            r.palavras
+              .filter((p: any) => p && String(p.palavra || p.texto || '').trim().length >= 3)
+              .map((p: any) => ({
+                texto: String(p.palavra || p.texto || '').trim(),
+                valor: Math.abs(Number(p.valor) || 0),
+              }))
+              .sort((a: any, b: any) => b.valor - a.valor)
+              .slice(0, 34),
+          )
+          return
+        }
         const lista =
           r?.grupos || r?.produtos || r?.itens || r?.linhas || r?.lojas || r?.empresas || []
         if (Array.isArray(lista) && lista.length) {

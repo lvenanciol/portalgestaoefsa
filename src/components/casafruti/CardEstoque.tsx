@@ -918,10 +918,28 @@ function DetalheEstoque({
                   <NuvemCarregando
                     ativo={carregandoItens}
                     alturaMin={200}
+                    /**
+                     * ROTA LEVE DA NUVEM NO NÍVEL 2 — item l.c (08/12/2026)
+                     * =================================================
+                     * "Exibir imediatamente nuvem de grupos ao clicar numa loja
+                     * do nível 1 para abrir o nível 2."
+                     *
+                     * A nuvem usava a MESMA rota do detalhe (20-40 s, porque
+                     * cruza vendas, compras, preço e custo). Agora usa
+                     * `?nuvem=1`, que lê duas tabelas locais e devolve nome +
+                     * valor por grupo — medido em 0,6 s. A nuvem nasce
+                     * enquanto a grade continua carregando.
+                     */
+                    urlLeve={
+                      nivelInterno === 2
+                        ? `/backend/v1/casafruti/estoques?empresa=${sel.codemp}&ano=${ano}&mes=${mes}&nuvem=1`
+                        : undefined
+                    }
                     fonte={{
-                      url: `/backend/v1/casafruti/estoques?empresa=${sel.codemp}&ano=0&mes=0`,
-                      campo: 'empresa',
-                      rotulo: 'Estoques · lojas em carregamento',
+                      url: `/backend/v1/casafruti/estoques?empresa=${sel.codemp}&ano=${ano}&mes=${mes}&nuvem=1`,
+                      campo: 'palavra',
+                      campoValor: 'valor',
+                      rotulo: 'Grupos de produtos',
                     }}
                     palavrasValoradas={
                       nivelInterno === 2 && !filtroGrupo
