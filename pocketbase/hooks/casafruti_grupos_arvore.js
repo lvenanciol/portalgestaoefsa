@@ -4808,7 +4808,8 @@ routerAdd(
           try {
             const tokCm = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
             const urlCm = String($secrets.get('PB_INSTANCE_URL') || '')
-            const perCm = String(ano) + String(mm).padStart(2, '0')
+            /* usa o MESMO período já resolvido acima (`periodoM2`) */
+            const perCm = String(periodoM2)
             let pgCm = 1
             while (pgCm <= 6) {
               const rCm = $http.send({
