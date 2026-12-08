@@ -749,35 +749,32 @@ routerAdd(
       return base + ' AND RES.CODPROD >= ' + de + ' AND RES.CODPROD <= ' + ate + ' ORDER BY CODPROD'
     }
 
-    let rIt = null
-    let juntou = 0
-    if (/^\d+$/.test(String(faixaDe)) && /^\d+$/.test(String(faixaAte))) {
-      rIt = rodar(aplicarFaixa(SQL, faixaDe, faixaAte))
-      if (rIt.erro) return e.json(502, { ok: false, erro: rIt.erro })
-      juntou = (rIt.rows || []).length
-    } else {
-      const acumulado = []
-      let deFaixa = 0
-      let voltas = 0
-      while (voltas < 40) {
-        const rF = rodar(aplicarFaixa(SQL, deFaixa, deFaixa + 4999))
-        if (rF.erro) return e.json(502, { ok: false, erro: rF.erro })
-        const linhas = rF.rows || []
-        for (const l of linhas) acumulado.push(l)
-        juntou += linhas.length
-        /**
-         * PARA QUANDO A FAIXA VEM INCOMPLETA. Se voltou menos que a faixa
-         * inteira, não há mais produto acima — é o fim.
-         */
-        if (linhas.length < 4999) break
-        deFaixa += 5000
-        voltas++
-      }
-      rIt = { rows: acumulado }
-      try {
-        console.log('[estoque] detalhe paginado: linhas=' + juntou + ' faixas=' + (voltas + 1))
-      } catch (_) {}
-    }
+    /**
+     * UMA FAIXA DE 4.900 POR REQUISIÇÃO — 08/12/2026
+     * ==============================================
+     * O DONO: "exibir 100% dos itens".
+     *
+     * O `DbExplorerSP` corta em 5.000 linhas por requisição, então RIO 2
+     * devolvia 4.123 de 4.860 itens e os negativos grandes ficavam fora.
+     *
+     * Aqui cada requisição traz UMA faixa de 4.900 CODPROD. O front chama em
+     * sequência com `de`/`ate` enquanto `tem_mais` for true, e junta tudo —
+     * a lista final é a loja inteira.
+     *
+     * POR QUE NÃO UM LOOP AQUI: duas faixas na mesma requisição passavam do
+     * limite do gateway (HTTP 502 medido). Uma por chamada cabe no tempo.
+     */
+    const FAIXA_TAM = 4900
+    const usarFaixa = /^\d+$/.test(String(faixaDe))
+    const deAtual = usarFaixa ? faixaDe : 0
+    const ateAtual =
+      usarFaixa && /^\d+$/.test(String(faixaAte)) ? faixaAte : deAtual + FAIXA_TAM - 1
+
+    let rIt = rodar(aplicarFaixa(SQL, deAtual, ateAtual))
+    if (rIt.erro) return e.json(502, { ok: false, erro: rIt.erro })
+    const linhasEsta = (rIt.rows || []).length
+    const temMais = linhasEsta >= FAIXA_TAM
+    rIt = { rows: rIt.rows || [] }
 
     /** total do ERP (uma linha) — é o número que o rodapé deve mostrar */
     let totalOracle = null
@@ -1063,7 +1060,10 @@ routerAdd(
         valor: totalOracle !== null ? r2(totalOracle) : r2(totalValor),
         valor_lista: r2(totalValor),
         linhas_lista: itens.length,
-        truncada: totalOracle !== null && itensOracle > itens.length,
+        /* paginação: `tem_mais` diz se há faixa seguinte para o front pedir */
+        truncada: temMais || (totalOracle !== null && itensOracle > itens.length),
+        tem_mais: temMais,
+        faixa: { de: deAtual, ate: ateAtual, proxima: temMais ? ateAtual + 1 : null },
         sem_custo: semCusto,
         ruptura: { itens: nR, valor: r2(vR) },
         sem_giro: { itens: nS, valor: r2(vS) },
