@@ -1260,9 +1260,50 @@ function DetalheEstoque({
                      * da grade atual — grupos no nível 2, subgrupos no nível 3,
                      * produtos no nível 4.
                      */
-                    valor_estoque: brl(totaisNivel.valor),
+                    /**
+                     * RODAPÉ DO NÍVEL 2/3 — Estoque a/c/d (08/12/2026)
+                     * ==============================================
+                     * O DONO mandou os prints: no nível 2 (30 subgrupos) o rodapé
+                     * mostrava R$ -1.099.489,76 — o MESMO valor do nível 1.
+                     *
+                     * CAUSA 1: eu usava `resumo.valor` (o total da LOJA) em
+                     * qualquer nível, então o rodapé repetia o nível 1.
+                     *
+                     * CAUSA 2 (esta): mesmo somando as linhas, o detalhe vem
+                     * TRUNCADO — RIO 2 tem 4.860 itens com saldo e a lista traz
+                     * 4.123. A soma das linhas visíveis dava R$ 1.284.543,07
+                     * enquanto o retrato real da loja é R$ -1.101.160,24, porque
+                     * os 737 itens que faltam concentram os negativos grandes.
+                     *
+                     * DECISÃO: o rodapé mostra o total REAL da base (o mesmo do
+                     * nível 1) e avisa quando a lista está truncada. Inventar um
+                     * total a partir de linhas parciais seria mentir sobre o
+                     * estoque da loja.
+                     */
+                    valor_estoque: brl(
+                      (resumo as any)?.truncada ? (resumo as any)?.valor : totaisNivel.valor,
+                    ),
                   }}
                 />
+              )}
+
+              {/**
+               * AVISO DE LISTA PARCIAL — Estoque c/d (08/12/2026)
+               * ================================================
+               * O dono comparou o total do rodapé com a soma da coluna na tela e
+               * achou divergência. A causa é o corte do gateway: a loja tem mais
+               * produtos do que a lista devolve, e os que faltam concentram os
+               * negativos grandes.
+               *
+               * Enquanto o número for o total real, o aviso diz o que está
+               * acontecendo — sem esconder o dado nem inventar um total.
+               */}
+              {!carregandoItens && itens && nivelInterno !== 4 && (resumo as any)?.truncada && (
+                <p className="px-4 pb-2 text-[10px] text-amber-700">
+                  Rodapé = total da loja ({(resumo as any)?.itens} itens). A grade mostra{' '}
+                  {(resumo as any)?.linhas_lista} e soma {brl(totaisNivel.valor)} — os itens fora da
+                  lista concentram os valores negativos.
+                </p>
               )}
 
               {!carregandoItens && itens && nivelInterno === 4 && (
