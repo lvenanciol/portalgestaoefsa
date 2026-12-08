@@ -683,24 +683,18 @@ routerAdd(
      * Aqui o detalhe é lido em faixas de CODPROD até esgotar. Foi a mesma
      * solução usada na carga (`estoque-carga`) e no nível 3.
      */
-    const lerFaixa = function (de, ate) {
-      const sqlFaixa = SQL.replace(
-        'ORDER BY DIAS ASC NULLS LAST, DESCRPROD',
-        'AND CODPROD > ' + de + ' AND CODPROD <= ' + ate + ' ORDER BY CODPROD',
-      )
-      return rodar(sqlFaixa)
-    }
-
     /**
-     * UMA FAIXA SÓ (até 5.000) + AGREGADO DO RESTO NO ORACLE — 08/12/2026
-     * ==================================================================
-     * Paginar 6.044 linhas em duas idas ao ERP estourou o gateway (HTTP 504
-     * em 60 s). Então:
-     *  · a faixa 0..5.000 vem detalhada (é o que a tela mostra);
-     *  · o restante NÃO é perdido: entra no total por uma consulta agregada
-     *    no Oracle, para o rodapé fechar com o nível 1.
+     * FAIXA ÚNICA, SEM `ORDER BY DIAS` — 08/12/2026
+     * ============================================
+     * Paginar por CODPROD estourou o gateway (HTTP 504). Agora o detalhe vem
+     * numa consulta só, ordenado por CODPROD (que é o que a faixa precisa) e
+     * o TOTAL vem do agregado do ERP logo abaixo — assim o rodapé fecha com
+     * o nível 1 mesmo quando a loja passa do corte de 5.000 linhas.
+     *
+     * MEDIDO em RIO 2: 6.044 produtos · R$ 1.568.439,16 no ERP.
      */
-    let rIt = lerFaixa(0, 6000)
+    const SQL_PAGINA = SQL.replace('ORDER BY DIAS ASC NULLS LAST, DESCRPROD', 'ORDER BY CODPROD')
+    let rIt = rodar(SQL_PAGINA)
     if (rIt.erro) return e.json(502, { ok: false, erro: rIt.erro })
     rIt = { rows: rIt.rows || [] }
 
