@@ -4791,10 +4791,52 @@ routerAdd(
             accM2[cod].cu[0] += Number(r.getInt('cup_mes')) || 0
             accM2[cod].cu[1] += Number(r.getInt('cup_aa')) || 0
             accM2[cod].cu[2] += Number(r.getInt('cup_ma')) || 0
-            accM2[cod].c += Number(r.getFloat('custo_mes')) || 0
           }
           const listaM2 = Object.keys(accM2).map((k2) => accM2[k2])
           listaM2.sort((a2, b2) => (b2.f[0] || 0) - (a2.f[0] || 0))
+          /**
+           * CUSTO POR GRUPO VINDO DE `casafruti_cmv_grupo` — 08/12/2026
+           * =========================================================
+           * `casafruti_grupo_metricas` NÃO TEM campo de custo (conferi os
+           * campos da coleção: só faturamento, quantidade e cupons). Por isso
+           * `custo_medio_mes` saía 0 no caminho do card de Faturamento e o
+           * filtro "sem custo" não mudava nada.
+           *
+           * O custo do grupo está em `casafruti_cmv_grupo` — a mesma tabela que
+           * o card de CMV lê. Trago daqui e anexo em `listaM2`.
+           */
+          try {
+            const tokCm = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+            const urlCm = String($secrets.get('PB_INSTANCE_URL') || '')
+            const perCm = String(ano) + String(mm).padStart(2, '0')
+            let pgCm = 1
+            while (pgCm <= 6) {
+              const rCm = $http.send({
+                url:
+                  urlCm +
+                  '/api/collections/casafruti_cmv_grupo/records?perPage=500&page=' +
+                  pgCm +
+                  '&fields=codgrupo,custo_mes,qtd_mes&filter=' +
+                  encodeURIComponent('periodo="' + perCm + '" && nivel="pai"'),
+                method: 'GET',
+                headers: { Authorization: tokCm },
+                timeout: 45,
+              })
+              const itCm = (rCm.json && rCm.json.items) || []
+              if (!itCm.length) break
+              for (const x of itCm) {
+                const k = String(x.codgrupo)
+                for (const a2 of listaM2) {
+                  if (String(a2.codgrupo) === k) {
+                    a2.c = Number(x.custo_mes) || 0
+                    if (!a2.qd[0]) a2.qd[0] = Number(x.qtd_mes) || 0
+                  }
+                }
+              }
+              if (itCm.length < 500) break
+              pgCm++
+            }
+          } catch (_) {}
           /**
            * MESMO CRITÉRIO DE LOJA DO CARD — 02/12/2026 (item R$ A.A)
            * =======================================================
