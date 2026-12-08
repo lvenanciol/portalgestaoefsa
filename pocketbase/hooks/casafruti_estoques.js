@@ -569,6 +569,33 @@ routerAdd(
           "','DD/MM/YYYY') + 0.99999 "
         : ''
 
+    /**
+     * DATA DO INVENTÁRIO DA LOJA — item l.d (08/12/2026)
+     * =================================================
+     * O DONO comparou RIO 2: nível 1 R$ 1,13 Mi × nível 2 R$ 1,76 Mi.
+     *
+     * CAUSA ENCONTRADA: cada loja tem a SUA data de contagem, e as duas eram
+     * diferentes entre os níveis:
+     *   emp8 RIO 2 ...... 13/10/2026  (a contagem mais recente da loja)
+     *   nível 2 usava ... 30/11/2026  (a MAIOR data do mês, na verdade de
+     *                                  outra loja — não desta)
+     *
+     * Como o custo de novembro é maior que o de outubro, a mesma quantidade
+     * valia 56% mais no nível 2. Não era erro de soma: era data trocada.
+     *
+     * CORREÇÃO: quando `data_ref` vem na requisição, o nível 2 usa EXATAMENTE
+     * aquela contagem — a mesma que o nível 1 somou. Sem `data_ref`, ela é
+     * resolvida abaixo consultando TGFCTE.
+     */
+    const dataPedida = (function () {
+      const d = String(q.data_ref || '').slice(0, 10)
+      if (/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+        const p = d.split('-')
+        return p[2] + '/' + p[1] + '/' + p[0]
+      }
+      return ''
+    })()
+
     const CTE_BASE =
       tipo === 'atual'
         ? 'WITH B AS ( SELECT EST.CODEMP, TRUNC(SYSDATE) DTREF, EST.CODPROD, ' +
@@ -581,15 +608,17 @@ routerAdd(
           '  FROM TGFCTE CTE WHERE CTE.CODEMP = ' +
           emp +
           '    AND CTE.SEQUENCIA = 1 ' +
-          '    AND CTE.DTCONTAGEM = ( SELECT MAX(C2.DTCONTAGEM) FROM TGFCTE C2 ' +
-          '      WHERE C2.CODEMP = ' +
-          emp +
-          '        AND C2.SEQUENCIA = 1 ' +
-          "        AND C2.DTCONTAGEM < TO_DATE('01/" +
-          proxM +
-          '/' +
-          anoFim +
-          "','DD/MM/YYYY') ) " +
+          (dataPedida
+            ? "    AND CTE.DTCONTAGEM = TO_DATE('" + dataPedida + "','DD/MM/YYYY') "
+            : '    AND CTE.DTCONTAGEM = ( SELECT MAX(C2.DTCONTAGEM) FROM TGFCTE C2 ' +
+              '      WHERE C2.CODEMP = ' +
+              emp +
+              '        AND C2.SEQUENCIA = 1 ' +
+              "        AND C2.DTCONTAGEM < TO_DATE('01/" +
+              proxM +
+              '/' +
+              anoFim +
+              "','DD/MM/YYYY') ) ") +
           '  GROUP BY CTE.CODEMP, CTE.DTCONTAGEM, CTE.CODPROD ), '
 
     const SQL =
