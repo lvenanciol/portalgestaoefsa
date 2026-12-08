@@ -708,9 +708,20 @@ routerAdd(
       "       WHEN SALDO > 0 AND QTD_VENDAS = 0 THEN 'SEM GIRO' " +
       "       WHEN DIAS > 31 THEN 'EXCESSO' ELSE 'NORMAL' END STATUS, " +
       '  CUSTO_ORA ' +
-      'FROM RES WHERE (DIAS IS NULL OR DIAS >= ' +
-      cobertura +
-      ') ORDER BY DIAS ASC NULLS LAST, DESCRPROD'
+      /**
+       * COBERTURA 0 = MOSTRAR TUDO — decisão do dono (08/12/2026)
+       * =======================================================
+       * MEDIDO em RIO 2: TGFEST tem 4.892 produtos e a lista trazia 4.123.
+       * O que faltava não era produto sem grupo (esse já entrou com o LEFT
+       * JOIN) e sim o filtro de cobertura: `DIAS >= cobertura` descarta todo
+       * produto que gira mais rápido que o mínimo pedido.
+       *
+       * O DONO: "cobertura 0 deve mostrar tudo". Com cobertura 0 o filtro
+       * simplesmente não é aplicado — a lista é a loja inteira.
+       */
+      'FROM RES' +
+      (cobertura > 0 ? ' WHERE (DIAS IS NULL OR DIAS >= ' + cobertura + ')' : '') +
+      ' ORDER BY DIAS ASC NULLS LAST, DESCRPROD'
 
     /**
      * PAGINAÇÃO POR FAIXA DE CODPROD — item l.d (08/12/2026)
@@ -762,7 +773,20 @@ routerAdd(
     const aplicarFaixa = function (sql, de, ate) {
       const corte = ' ORDER BY DIAS ASC NULLS LAST, DESCRPROD'
       const base = sql.split(corte)[0]
-      return base + ' AND RES.CODPROD >= ' + de + ' AND RES.CODPROD <= ' + ate + ' ORDER BY CODPROD'
+      /**
+       * COM COBERTURA 0 O `WHERE` NÃO EXISTE mais — então não posso emendar
+       * `AND`. Uso `WHERE` ou `AND` conforme a base já tenha filtro.
+       */
+      const temWhere = /FROM RES WHERE/i.test(base)
+      return (
+        base +
+        (temWhere ? ' AND ' : ' WHERE ') +
+        'RES.CODPROD >= ' +
+        de +
+        ' AND RES.CODPROD <= ' +
+        ate +
+        ' ORDER BY CODPROD'
+      )
     }
 
     /**
