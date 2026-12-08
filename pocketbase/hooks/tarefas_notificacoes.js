@@ -671,6 +671,28 @@ onRecordAfterUpdateSuccess(function (e) {
       reg.set('autor_tipo', 'portal')
       reg.set('texto', texto)
       $app.save(reg)
+      /**
+       * PROVA DO QUE FOI GRAVADO — 08/12/2026
+       * =====================================
+       * O log anterior mostrou `autorRecebido=Leonardo Lourenço` e o banco
+       * guardou "Sistema". Preciso ver o valor NO REGISTRO SALVO, não no
+       * objeto em memória: se aqui vier "Sistema", algo reescreveu.
+       */
+      try {
+        console.log(
+          '[chat-grava] SALVO id=' +
+            String(reg.id) +
+            ' autor=' +
+            String(reg.getString('autor')) +
+            ' autor_tipo=' +
+            String(reg.getString('autor_tipo')),
+        )
+      } catch (_lg2) {}
+      /* releitura do banco — a única prova que vale */
+      try {
+        const conf = $app.findRecordById('tarefas_chat', String(reg.id))
+        console.log('[chat-grava] RELIDO autor=' + String(conf.getString('autor')))
+      } catch (_lg3) {}
     } catch (err) {
       console.warn('Erro ao registrar histórico no tarefas_chat:', err)
     }
