@@ -613,10 +613,14 @@ routerAdd(
   $apis.requireAuth(),
 )
 
-// RESUMO POR LOJA
+// RESUMO POR LOJA — VIVE EM `casafruti_estoque_resumo.js`
+// Removido daqui em 08/12/2026: registrar a mesma rota em dois arquivos derruba
+// o boot do backend ("route conflicts with an existing route in hook
+// 'casafruti_estoque_resumo'"). O cron abaixo continua chamando a rota, que já
+// existe naquele arquivo.
 routerAdd(
   'GET',
-  '/backend/v1/casafruti/estoque-resumo',
+  '/backend/v1/casafruti/estoque-resumo-v2',
   (e) => {
     const q = e.requestInfo().query || {}
     const n = (v) => (v === null || v === undefined || v === '' ? 0 : Number(v) || 0)
