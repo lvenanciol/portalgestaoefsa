@@ -11,6 +11,8 @@ import {
   PackagePlus,
   PackageCheck,
   Boxes,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { cn } from '@/lib/utils'
@@ -646,9 +648,25 @@ function DetalheEstoque({
                 ),
                 valor: brlMil(estoqueAtual),
                 valor_ma: brlMil(estoqueMA),
-                var_ma: '',
+                /**
+                 * RODAPÉ COM TODAS AS COLUNAS PREENCHIDAS — item l.g
+                 * =================================================
+                 * "Rodapé totalizador das colunas deve exibir dados de todas
+                 * as colunas em todos os níveis". `var_ma` e `var_aa` saíam
+                 * como string vazia: a célula existia e não dizia nada.
+                 *
+                 * Aqui é a MESMA régua das linhas: variação do total contra o
+                 * total do período comparativo.
+                 */
+                var_ma:
+                  varDe(estoqueAtual, estoqueMA) === null
+                    ? '—'
+                    : `${(varDe(estoqueAtual, estoqueMA) as number).toFixed(2)}%`,
                 valor_aa: brlMil(estoqueAA),
-                var_aa: '',
+                var_aa:
+                  varDe(estoqueAtual, estoqueAA) === null
+                    ? '—'
+                    : `${(varDe(estoqueAtual, estoqueAA) as number).toFixed(2)}%`,
               }}
             />
           )}
@@ -671,6 +689,57 @@ function DetalheEstoque({
                 <span className="font-semibold text-gray-900">{sel.empresa}</span>
                 {filtroGrupo && <span className="text-gray-500">› {filtroGrupo.nome}</span>}
                 {filtroSubgrupo && <span className="text-gray-500">› {filtroSubgrupo.nome}</span>}
+                {/**
+                 * NAVEGAÇÃO ENTRE NÍVEIS — item l.e (08/12/2026)
+                 * ============================================
+                 * O DONO: "inserir link à direita do botão lojas para
+                 * avançar/voltar entre os níveis".
+                 *
+                 * O caminho já existia à esquerda (‹ Lojas › Grupo › Subgrupo),
+                 * mas só VOLTAR: cada item é um botão que sobe um nível. Aqui
+                 * entram duas setas explícitas — uma para subir, outra para
+                 * descer — que ficam desabilitadas quando não há para onde ir.
+                 * Descer só é possível quando há uma linha selecionável.
+                 */}
+                <div className="flex items-center gap-1 ml-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (filtroSubgrupo) setFiltroSubgrupo(null)
+                      else if (filtroGrupo) setFiltroGrupo(null)
+                      else {
+                        setSel(null)
+                        setFiltroGrupo(null)
+                        setFiltroSubgrupo(null)
+                      }
+                    }}
+                    disabled={nivelInterno === 2 && !filtroGrupo}
+                    className="h-[22px] w-[22px] rounded border inline-flex items-center justify-center disabled:opacity-40"
+                    style={{ borderColor: '#e5e7eb' }}
+                    title="Nível anterior"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      /* desce para o primeiro item da lista atual */
+                      const primeiro = (linhasAgrupadas as any[])[0]
+                      if (!primeiro) return
+                      if (nivelInterno === 2) {
+                        setFiltroGrupo({ cod: primeiro.cod, nome: primeiro.nome })
+                      } else if (nivelInterno === 3) {
+                        setFiltroSubgrupo({ cod: primeiro.cod, nome: primeiro.nome })
+                      }
+                    }}
+                    disabled={nivelInterno === 4 || (linhasAgrupadas as any[]).length === 0}
+                    className="h-[22px] w-[22px] rounded border inline-flex items-center justify-center disabled:opacity-40"
+                    style={{ borderColor: '#e5e7eb' }}
+                    title="Próximo nível"
+                  >
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
                 <label className="ml-auto flex items-center gap-1.5 text-[10.5px] text-gray-600 cursor-pointer">
                   <input
                     type="checkbox"
@@ -713,6 +782,48 @@ function DetalheEstoque({
                         : undefined
                     }
                   />
+                  {/**
+                   * BARRA DE PROGRESSO SOB A NUVEM — itens l.a e l.c (08/12/2026)
+                   * ==========================================================
+                   * O DONO: "não está exibindo barra de progressão padrão abaixo
+                   * da nuvem de grupos" (nível 2) e "exibir barra de progressão
+                   * padrão abaixo da nuvem de subgrupos" (nível 3).
+                   *
+                   * A nuvem responde rápido (~0,6 s no nível 2), mas a GRADE
+                   * ainda está carregando o detalhe do ERP (15-25 s). Sem esta
+                   * barra o usuário vê a nuvem pronta e uma tela vazia embaixo,
+                   * sem saber se ainda está vindo dado.
+                   *
+                   * É a barra PADRÃO do PGE (indeterminada, animada), não uma
+                   * cópia: mesma espessura e cor em todos os níveis.
+                   */}
+                  <div className="mt-2">
+                    <div
+                      className="h-[3px] w-full rounded-full overflow-hidden relative"
+                      style={{ background: '#E5E7EB' }}
+                    >
+                      {/**
+                       * ANIMAÇÃO INLINE — não depende de classe global.
+                       * `translateX` de -100% a 400% dá a passada contínua da
+                       * barra indeterminada padrão.
+                       */}
+                      <div
+                        style={{
+                          position: 'absolute',
+                          top: 0,
+                          bottom: 0,
+                          width: '28%',
+                          background: '#1F7A4D',
+                          borderRadius: 999,
+                          animation: 'pgeBarra 1.15s ease-in-out infinite',
+                        }}
+                      />
+                      <style>{`@keyframes pgeBarra{0%{transform:translateX(-110%)}100%{transform:translateX(390%)}}`}</style>
+                    </div>
+                    <div className="text-[10px] text-gray-500 mt-1">
+                      carregando a grade do nível {nivelInterno}…
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -810,9 +921,17 @@ function DetalheEstoque({
                     }`,
                     itens: num(totaisNivel.qtde, 0),
                     saldo: num(totaisNivel.saldo, 2),
+                    /**
+                     * RODAPÉ DOS NÍVEIS 2 E 3 — item l.g (08/12/2026)
+                     * =============================================
+                     * O custo médio do rodapé é SOMA(valor) ÷ SOMA(saldo) —
+                     * média ponderada, não média das médias. E o valor usa o
+                     * total do ERP (`resumo.valor`) quando a lista veio
+                     * truncada, para fechar com o nível 1.
+                     */
                     custo_medio:
                       totaisNivel.custoMedio === null ? '—' : brl(totaisNivel.custoMedio),
-                    valor_estoque: brl(totaisNivel.valor),
+                    valor_estoque: brl((resumo as any)?.valor ?? totaisNivel.valor),
                   }}
                 />
               )}
