@@ -2679,6 +2679,65 @@ routerAdd(
       const grupoSemCusto = String(q.filho || q.pai || '').trim()
       const nivelSemCusto = String(q.filho || '') !== '' ? 'filho' : 'pai'
 
+      /**
+       * CACHE DA LISTA "SEM CUSTO" POR (ANO, MÊS, GRUPO) — 08/12/2026
+       * ============================================================
+       * O DONO: "cachear essa lista por (ano, mês, grupo)".
+       *
+       * POR QUE VALE: a consulta cruza as vendas do mês com as ENTRADAS de 6
+       * meses para achar maior/menor/média de preço — 27 s medidos. Esse dado
+       * só muda quando muda o cadastro de custo no ERP ou entra nota nova,
+       * e não muda a cada clique.
+       *
+       * CHAVE: inclui o recorte, senão a lista de um grupo vazaria para outro
+       * (foi o defeito do filtro que o dono reportou antes).
+       *
+       * `&forcar=1` ignora o cache — é o gatilho de conferência.
+       */
+      const chaveSemCusto =
+        'casafruti_semcusto_' +
+        anoS +
+        '_' +
+        mesS +
+        '_' +
+        (grupoSemCusto || 'todas') +
+        '_' +
+        nivelSemCusto
+
+      if (String(q.forcar || '') !== '1') {
+        try {
+          const cSC = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+            c: chaveSemCusto,
+          })
+          if (cSC) {
+            /**
+             * TTL DE 12 HORAS — o custo cadastrado muda raramente, mas não
+             * pode ficar congelado para sempre: 12 h cobre o dia de trabalho e
+             * a lista se refaz de madrugada. `&forcar=1` ignora o prazo.
+             */
+            const ger = String(cSC.getString('gerado_em') || '')
+            const idadeMs = ger ? Date.now() - new Date(ger).getTime() : Infinity
+            const dentroDoPrazo = isFinite(idadeMs) && idadeMs >= 0 && idadeMs < 12 * 3600 * 1000
+            const bruto = cSC.getString('payload')
+            if (dentroDoPrazo && bruto) {
+              const g = JSON.parse(bruto)
+              if (g && g.produtos) {
+                return e.json(200, {
+                  ok: true,
+                  produtos: g.produtos,
+                  cache: {
+                    hit: true,
+                    chave: chaveSemCusto,
+                    gerado_em: ger,
+                    idade_horas: Math.round(idadeMs / 3600000),
+                  },
+                })
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
       const proxS = mesS === 12 ? 1 : mesS + 1
       const anoProxS = mesS === 12 ? anoS + 1 : anoS
       const iniS = "TO_DATE('01/" + String(mesS).padStart(2, '0') + '/' + anoS + "','DD/MM/YYYY')"
@@ -2819,11 +2878,36 @@ routerAdd(
         p.media_entrada = f.media_entrada === undefined ? null : f.media_entrada
       }
 
+      /**
+       * GRAVA NO CACHE — 08/12/2026
+       * ==========================
+       * Guarda o resultado completo (com as três faixas de preço) para que a
+       * próxima abertura do mesmo (ano, mês, grupo) responda sem ir ao ERP.
+       * O TTL é aplicado na LEITURA: o registro guarda `gerado_em`.
+       */
+      try {
+        let recSC = null
+        try {
+          recSC = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+            c: chaveSemCusto,
+          })
+        } catch (_) {}
+        if (!recSC) {
+          const colSC = $app.findCollectionByNameOrId('sankhya_cache')
+          recSC = new Record(colSC)
+          recSC.set('chave', chaveSemCusto)
+        }
+        recSC.set('payload', JSON.stringify({ produtos: produtos }))
+        recSC.set('gerado_em', new Date().toISOString())
+        $app.save(recSC)
+      } catch (_) {}
+
       return e.json(200, {
         ok: true,
         periodo: String(mesS).padStart(2, '0') + '/' + anoS,
         total: produtos.length,
         produtos: produtos,
+        cache: { hit: false, chave: chaveSemCusto },
       })
     }
 
