@@ -33,7 +33,7 @@ import { fmtDataBRT } from '@/lib/brt'
 export interface CampoDef {
   name: string
   label: string
-  tipo: 'text' | 'textarea' | 'number' | 'date' | 'select'
+  tipo: 'text' | 'textarea' | 'number' | 'date' | 'datetime-local' | 'select'
   options?: string[]
   required?: boolean
   largura?: string
@@ -462,6 +462,21 @@ export default function CrudPage({ config }: { config: CrudConfig }) {
                   <Input
                     type="date"
                     value={(form[c.name] || '').slice(0, 10)}
+                    onChange={(e) => setForm({ ...form, [c.name]: e.target.value })}
+                    className="h-10 bg-gray-50"
+                  />
+                ) : c.tipo === 'datetime-local' ? (
+                  /**
+                   * DATA + HORA NO CRUD GENÉRICO — Tarefas c (08/12/2026)
+                   * O campo `date` só aceita o dia; `prazo` guarda o instante,
+                   * então precisa de `datetime-local`. O valor vem do banco em
+                   * ISO ("AAAA-MM-DDTHH:mm:ssZ") e o input quer
+                   * "AAAA-MM-DDTHH:mm" — os 16 primeiros caracteres.
+                   */
+                  <Input
+                    type="datetime-local"
+                    step={300}
+                    value={String(form[c.name] || '').slice(0, 16)}
                     onChange={(e) => setForm({ ...form, [c.name]: e.target.value })}
                     className="h-10 bg-gray-50"
                   />

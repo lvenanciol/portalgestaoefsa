@@ -26,7 +26,18 @@ export const CONFIG_TAREFAS: CrudConfig = {
       options: ['baixa', 'media', 'alta'],
     },
     { name: 'responsavel', label: 'Responsável', tipo: 'text' },
-    { name: 'prazo', label: 'Prazo', tipo: 'date' },
+    /**
+     * PRAZO COM DATA E HORA — Tarefas c (08/12/2026)
+     * =============================================
+     * O DONO: "incluir data/hora no campo 'prazo' da tarefa".
+     *
+     * Aqui o campo era `tipo: 'date'` — só o dia. O modal (`TarefaFormDialog`)
+     * já usa `datetime-local`, mas o CRUD genérico desta página recriava o
+     * campo como data pura e a hora se perdia. `datetime-local` devolve
+     * "AAAA-MM-DDTHH:mm" e o campo `prazo` no banco é do tipo `date`, que
+     * guarda o instante.
+     */
+    { name: 'prazo', label: 'Prazo', tipo: 'datetime-local' },
   ],
   colunas: [
     { name: 'titulo', label: 'Tarefa' },

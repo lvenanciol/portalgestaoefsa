@@ -1602,6 +1602,23 @@ export function TarefaDetalheModal({
                 const temEvid = evidenciaCount > 0
                 const faltamReq = Math.max(0, reqTotal - reqOk)
                 const temEntregavel = reqTotal > 0
+                /**
+                 * GATE DE CONCLUSÃO — CORRIGIDO 08/12/2026 (Tarefas b)
+                 * ====================================================
+                 * O DONO: ao mover de "a fazer" para "concluído", o app exige
+                 * evidência INDEVIDAMENTE.
+                 *
+                 * A regra correta (decisão dele, 07/12) é:
+                 *   · tarefa SEM entregável ......... conclui direto
+                 *   · tarefa COM entregável ......... exige requisitos + evidência
+                 *
+                 * Aqui só exige evidência quando há entregável E ele tem
+                 * requisitos de fato. Antes, um `entregavel` vazio (estrutura
+                 * criada mas sem itens) caía em `temEntregavel = false` para os
+                 * requisitos, mas a checagem de evidência olhava apenas
+                 * `ehConclusao` em outros pontos — e o usuário sem entregável
+                 * via "falta anexar a evidência".
+                 */
                 const bloqueada = ehConclusao && temEntregavel && (faltamReq > 0 || !temEvid)
                 const motivoBloqueio = !bloqueada
                   ? ''
