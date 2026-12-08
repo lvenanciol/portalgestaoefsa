@@ -5632,6 +5632,28 @@ routerAdd(
            * para o bloco do custo, que cruza as duas fontes.
            */
           if (precisoCusto) {
+            /**
+             * CMV: APLICA O RECÁLCULO DE "SEM CUSTO" AQUI — 08/12/2026
+             * ====================================================
+             * O ramo do CMV monta os grupos neste ponto e depois só mescla o
+             * custo. Sem ajustar os valores aqui, marcar "sem custo" deixava
+             * o faturamento e a quantidade do grupo INTEIRO — que é o defeito
+             * dos prints (HORTIFRUTI com R$ 1.029.918,84).
+             */
+            if (soSemCusto && metricasSemCusto) {
+              for (const gC of gruposM2) {
+                const msC = metricasSemCusto[String(gC.codgrupo)]
+                gC.faturamento_mes = round2(msC ? msC.fat : 0)
+                gC.faturamento_aa = round2(msC ? msC.fat_aa || 0 : 0)
+                gC.faturamento_ma = round2(msC ? msC.fat_ma || 0 : 0)
+                gC.qtd_mes = round2(msC ? msC.qtd : 0)
+                gC.custo_medio_mes =
+                  msC && msC.qtd ? Math.round((msC.custo / msC.qtd) * 100000) / 100000 : 0
+                if (gC.cmv_mes !== undefined) gC.cmv_mes = 0
+                if (gC.cmv_aa !== undefined) gC.cmv_aa = 0
+                if (gC.cmv_ma !== undefined) gC.cmv_ma = 0
+              }
+            }
             gruposM2ParaCmv = gruposM2
           } else {
             return e.json(200, {
