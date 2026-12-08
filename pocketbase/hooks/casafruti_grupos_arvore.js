@@ -6271,7 +6271,23 @@ routerAdd(
                * antes deste laço. O filtro do front usa este número, não a
                * média do grupo.
                */
-              produtos_sem_custo: Number(semCustoPorGrupo[String(codStr)] || 0),
+              /**
+               * O ramo CMV roda em OUTRO escopo (não enxerga
+               * `semCustoPorGrupo`) — era o `ReferenceError` do log. Aqui o
+               * contador vem dos produtos do próprio grupo, em `porDetalheProduto`,
+               * que já está carregado neste laço.
+               */
+              produtos_sem_custo: (function () {
+                const det = porDetalheProduto[String(codStr)]
+                if (!det || !det.length) return 0
+                let semC = 0
+                for (const dp of det) {
+                  const cu = mapaCustoMes[String(dp.codprod)]
+                  const v = cu === undefined ? Number(dp.custo) || 0 : cu
+                  if (!(v > 0)) semC++
+                }
+                return semC
+              })(),
             })
           }
           return e.json(200, {
