@@ -1067,9 +1067,20 @@ routerAdd(
     const mmR = String(mes).padStart(2, '0')
     const ultR = new Date(Date.UTC(ano, mes, 0)).getUTCDate()
     const ateR = String(ultR).padStart(2, '0') + '/' + mmR + '/' + ano
+    /**
+     * `SEM_CUSTO` NA CONSULTA DO RESUMO — item l.b (08/12/2026)
+     * ========================================================
+     * O filtro "Só sem custo" do Estoque usa `linhas_sem_custo` do resumo por
+     * loja. A versão anterior do resumo (somando a tabela local) gravava esse
+     * número; esta, calculada no ERP, não gravava — e o filtro não tinha o que
+     * usar no nível 1 (todas as lojas davam 0).
+     *
+     * Conta os produtos com quantidade e custo 0: é o que o filtro precisa.
+     */
     const sqlResumo =
       'SELECT C.CODEMP, C.DTCONTAGEM, COUNT(*) ITENS, ' +
-      '  ROUND(SUM(NVL(C.QTDEST,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0)),2) VALOR ' +
+      '  ROUND(SUM(NVL(C.QTDEST,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0)),2) VALOR, ' +
+      '  SUM(CASE WHEN NVL(C.QTDEST,0) <> 0 AND NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0) = 0 THEN 1 ELSE 0 END) SEM_CUSTO ' +
       'FROM ( SELECT K.*, DENSE_RANK() OVER ( PARTITION BY K.CODEMP ' +
       '    ORDER BY CASE WHEN K.SEQUENCIA = 1 THEN 0 ELSE 1 END, K.DTCONTAGEM DESC ) RN ' +
       "  FROM TGFCTE K WHERE K.DTCONTAGEM <= TO_DATE('" +
@@ -1110,6 +1121,8 @@ routerAdd(
           alvoR.set('valor', valorR)
           alvoR.set('itens', itensR)
           alvoR.set('tipo_estoque', 'inventario')
+          /* contador de produtos sem custo — alimenta o filtro l.b */
+          alvoR.set('linhas_sem_custo', Number(row[4]) || 0)
           $app.save(alvoR)
           gravadosERP++
         } catch (_) {}
