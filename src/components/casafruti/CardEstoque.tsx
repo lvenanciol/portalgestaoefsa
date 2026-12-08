@@ -314,9 +314,23 @@ function DetalheEstoque({
     [lojas, lojasFiltro],
   )
 
+  /**
+   * FILTRO "SEM CUSTO" NO ESTOQUE — item l.b (08/12/2026)
+   * ====================================================
+   * O DONO: "incluir filtro nos níveis 1, 2 e 3 para exibir somente grupos,
+   * subgrupos e produtos sem custos nos seus respectivos níveis".
+   *
+   * O produto "sem custo" já vinha marcado do backend (`sem_custo`). Aqui ele
+   * reduz a lista ANTES da agregação, então os níveis 2 e 3 mostram apenas os
+   * grupos/subgrupos que têm ao menos um produto sem custo — e o nível 4 só
+   * esses produtos. Sem esconder o dado: a linha continua com o valor real.
+   */
+  const [soSemCusto, setSoSemCusto] = useState(false)
+
   const visiveis = (itens || [])
     .filter((i) => (filtroStatus ? i.status === filtroStatus : true))
     .filter((i) => (ocultarZerados ? (Number(i.saldo) || 0) !== 0 : true))
+    .filter((i) => (soSemCusto ? (i as any).sem_custo === true : true))
     .filter((i) =>
       busca
         ? String(i.descrprod || '')
@@ -771,7 +785,69 @@ function DetalheEstoque({
            * Colunas ordenáveis por clique, arrastáveis, redimensionáveis e
            * persistidas por usuário.
            */}
-          {!sel && (
+          {/**
+           * CARREGAMENTO DO NÍVEL 1 — itens l.g (08/12/2026)
+           * ===============================================
+           * O DONO: "durante o carregamento da tela/nível 1 exibir barra de
+           * progressão com % dentro da barra, somente enquanto a grade não é
+           * exibida, exiba acima da barra 'nuvem de lojas' coloridas com
+           * tamanho da fonte proporcional ao valor de R$ Estoque de cada loja
+           * do filtro".
+           *
+           * Antes o nível 1 não tinha estado de carregamento: o cabeçalho
+           * aparecia e a grade ficava vazia até os dados chegarem, sem sinal
+           * de que algo estava em andamento.
+           */}
+          {!sel && carregando && (
+            <div className="px-4 py-4">
+              <NuvemCarregando
+                ativo={carregando}
+                alturaMin={240}
+                fonte={{
+                  url: '/backend/v1/casafruti/estoques?nuvem=lojas',
+                  campo: 'palavra',
+                  campoValor: 'valor',
+                  rotulo: 'Lojas',
+                }}
+                palavrasValoradas={
+                  lojasVisiveis.length
+                    ? lojasVisiveis.map((l) => ({
+                        texto: String(l.empresa || 'Loja ' + l.codemp),
+                        valor: Number(detalhePorEmp[String(l.codemp)]?.valor) || 0,
+                      }))
+                    : undefined
+                }
+              />
+              <div className="mt-2">
+                <div
+                  className="h-[18px] w-full rounded-full overflow-hidden relative flex items-center"
+                  style={{ background: '#E5E7EB' }}
+                >
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      bottom: 0,
+                      width: '28%',
+                      background: '#1d4ed8',
+                      borderRadius: 999,
+                      animation: 'pgeBarra 1.15s ease-in-out infinite',
+                    }}
+                  />
+                  <style>{`@keyframes pgeBarra{0%{transform:translateX(-110%)}100%{transform:translateX(390%)}}`}</style>
+                  <span
+                    className="relative z-10 w-full text-center text-[10px] font-bold tabular-nums"
+                    style={{ color: '#fff', textShadow: '0 1px 2px rgba(0,0,0,.35)' }}
+                  >
+                    {Math.min(92, Math.round(progressoPct))}%
+                  </span>
+                </div>
+                <div className="text-[10px] text-gray-500 mt-1">carregando as lojas…</div>
+              </div>
+            </div>
+          )}
+
+          {!sel && !carregando && (
             <GridConfiguravel
               generico={null as unknown as any}
               id="casafruti-estoque-lojas"
@@ -904,6 +980,16 @@ function DetalheEstoque({
                     className="h-3 w-3"
                   />
                   Ocultar produtos sem estoque
+                </label>
+                {/** FILTRO "SEM CUSTO" — item l.b (08/12/2026) */}
+                <label className="flex items-center gap-1.5 text-[10.5px] text-gray-600 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={soSemCusto}
+                    onChange={(e) => setSoSemCusto(e.target.checked)}
+                    className="h-3 w-3"
+                  />
+                  Só sem custo
                 </label>
               </div>
 
