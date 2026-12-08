@@ -272,7 +272,8 @@ routerAdd(
       let vMA = { mapa: {}, total: null }
       let vAA = { mapa: {}, total: null }
       let motivo = null
-      if (t === undefined && tipo === 'inventario') {
+      /* `t` não existe — o parâmetro é `tipo`. Era ReferenceError -> HTTP 400. */
+      if (tipo === 'inventario') {
         const anoMA = mes === 1 ? ano - 1 : ano
         const mesMA = mes === 1 ? 12 : mes - 1
         const lMA = lerResumo(anoMA, mesMA, 'inventario')
