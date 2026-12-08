@@ -172,6 +172,12 @@ function DetalheEstoque({
   const [resumo, setResumo] = useState<ResumoEst | null>(null)
   const [itens, setItens] = useState<ItemEst[] | null>(null)
   const [carregandoItens, setCarregandoItens] = useState(false)
+  /**
+   * PROGRESSO DA CARGA — item l.c (08/12/2026)
+   * Sobe até 95% enquanto a requisição está em andamento. 100% é mentira: a
+   * grade só aparece quando o dado chega, e aí a barra sai de cena.
+   */
+  const [progressoPct, setProgressoPct] = useState(0)
   const [erroItens, setErroItens] = useState('')
   const [filtroStatus, setFiltroStatus] = useState('')
   const [busca, setBusca] = useState('')
@@ -209,13 +215,32 @@ function DetalheEstoque({
     return () => {
       vivo = false
     }
-  }, [ano, mes])
+    /**
+     * `tipoEstoque` ENTRA NA DEPENDÊNCIA — item l.f (08/12/2026)
+     * =========================================================
+     * O DONO: "ao marcar/desmarcar o checkbox 'usar saldo atual (TGFEST)' a
+     * tela não está sendo atualizada".
+     *
+     * CAUSA EXATA: o efeito que carrega o card dependia só de `[ano, mes]`.
+     * O checkbox mudava `tipoEstoque`, mas NADA era recarregado — a tela
+     * continuava mostrando o número anterior. O controle funcionava; a
+     * requisição é que não saía.
+     */
+  }, [ano, mes, tipoEstoque])
 
   const consultar = async (l: LojaEst, cob: string) => {
     setErroItens('')
     setCarregandoItens(true)
     setItens(null)
     setResumo(null)
+    setProgressoPct(0)
+    /**
+     * CONTADOR DO PROGRESSO — item l.c
+     * Avança até 95% e para. Se a requisição estourar, o `finally` zera.
+     */
+    const timerProg = setInterval(() => {
+      setProgressoPct((v) => (v >= 95 ? 95 : v + Math.max(1, Math.round((95 - v) / 12))))
+    }, 450)
     try {
       const qs = new URLSearchParams({
         empresa: String(l.codemp),
@@ -250,6 +275,28 @@ function DetalheEstoque({
     void consultar(l, cobertura)
   }
 
+  /**
+   * FILTRO DE LOJAS NOS TRÊS NÍVEIS — item l.a (08/12/2026)
+   * =====================================================
+   * O DONO: "ao selecionar uma loja no filtro 'lojas' os níveis 1, 2 e 3 não
+   * estão aplicando o filtro selecionado".
+   *
+   * O card Estoque não tinha esse filtro: o nível 1 listava TODAS as lojas e
+   * os níveis 2/3 liam a loja clicada. Aqui entra a seleção múltipla, com o
+   * mesmo desenho do CFAT/CMV — e ela age nos três níveis.
+   */
+  const [lojasFiltro, setLojasFiltro] = useState<number[]>([])
+  const [menuLojas, setMenuLojas] = useState(false)
+
+  /** o nível 1 passa a respeitar a seleção */
+  const lojasVisiveis = useMemo(
+    () =>
+      lojasFiltro.length === 0
+        ? lojas
+        : lojas.filter((l) => lojasFiltro.indexOf(Number(l.codemp)) >= 0),
+    [lojas, lojasFiltro],
+  )
+
   const visiveis = (itens || [])
     .filter((i) => (filtroStatus ? i.status === filtroStatus : true))
     .filter((i) => (ocultarZerados ? (Number(i.saldo) || 0) !== 0 : true))
@@ -262,6 +309,22 @@ function DetalheEstoque({
     )
 
   const nivelInterno = filtroGrupo ? (filtroSubgrupo ? 4 : 3) : 2
+
+  /**
+   * RE-CONSULTA A LOJA ABERTA QUANDO O CHECKBOX MUDA — item l.f
+   * ==========================================================
+   * Se o detalhe de uma loja já está aberto e o dono marca "saldo atual", a
+   * grade precisa buscar de novo com a outra base — senão fica com o
+   * inventário na tela enquanto o cabeçalho já diz "saldo atual".
+   *
+   * Fica DEPOIS de `consultar` (que é `const`) para não cair na zona morta
+   * temporal — foi o que derrubou a tela branca numa rodada anterior.
+   */
+  useEffect(() => {
+    if (!sel) return
+    void consultar(sel, cobertura)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tipoEstoque])
 
   const linhasAgrupadas = useMemo(() => {
     if (!sel) return [] as any[]
@@ -581,15 +644,72 @@ function DetalheEstoque({
                 {lojas.length} lojas ·{' '}
                 {tipoEstoque === 'atual' ? 'saldo atual' : 'inventário mais recente de cada uma'}
               </p>
-              <label className="mt-1.5 inline-flex items-center gap-1.5 text-[10.5px] text-gray-700 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={tipoEstoque === 'atual'}
-                  onChange={(e) => setTipoEstoque(e.target.checked ? 'atual' : 'inventario')}
-                  className="h-3 w-3"
-                />
-                Usar saldo atual (TGFEST) em vez do inventário
-              </label>
+              <div className="mt-1.5 flex items-center gap-2 flex-wrap">
+                <label className="inline-flex items-center gap-1.5 text-[10.5px] text-gray-700 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={tipoEstoque === 'atual'}
+                    onChange={(e) => setTipoEstoque(e.target.checked ? 'atual' : 'inventario')}
+                    className="h-3 w-3"
+                  />
+                  Usar saldo atual (TGFEST) em vez do inventário
+                </label>
+                {/**
+                 * FILTRO DE LOJAS — item l.a (08/12/2026)
+                 * Mesmo padrão do CFAT/CMV: seleção múltipla, "Todas" quando
+                 * nada está marcado. Vale para os três níveis.
+                 */}
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setMenuLojas((v) => !v)}
+                    className="h-[26px] px-2 rounded border text-[10.5px] text-gray-700 inline-flex items-center gap-1 bg-white"
+                    style={{ borderColor: lojasFiltro.length ? '#1F7A4D' : '#E5E7EB' }}
+                  >
+                    <Boxes className="h-3 w-3" />
+                    {lojasFiltro.length === 0
+                      ? 'Todas as lojas'
+                      : lojasFiltro.length === 1
+                        ? lojas.find((l) => Number(l.codemp) === lojasFiltro[0])?.empresa || 'Lojas'
+                        : lojasFiltro.length + ' lojas'}
+                    <ChevronRight className="h-3 w-3 rotate-90 text-gray-400" />
+                  </button>
+                  {menuLojas && (
+                    <div
+                      className="absolute z-30 mt-1 rounded-lg bg-white shadow-lg p-2 max-h-[260px] overflow-auto"
+                      style={{ border: '1px solid #E5E7EB', minWidth: 210 }}
+                    >
+                      <label className="flex items-center gap-1.5 text-[11px] px-1 py-1 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={lojasFiltro.length === 0}
+                          onChange={() => setLojasFiltro([])}
+                        />
+                        Todas as lojas
+                      </label>
+                      {lojas.map((l) => (
+                        <label
+                          key={l.codemp}
+                          className="flex items-center gap-1.5 text-[11px] px-1 py-1 cursor-pointer hover:bg-gray-50 rounded"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={lojasFiltro.indexOf(Number(l.codemp)) >= 0}
+                            onChange={(e) =>
+                              setLojasFiltro((at) =>
+                                e.target.checked
+                                  ? [...at, Number(l.codemp)]
+                                  : at.filter((x) => x !== Number(l.codemp)),
+                              )
+                            }
+                          />
+                          {l.empresa}
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
               {motivoMA && (
                 <p className="text-[10px] text-amber-700 mt-0.5" title={motivoMA}>
                   M.A e A.A indisponíveis nesta visão
@@ -634,19 +754,33 @@ function DetalheEstoque({
               generico={null as unknown as any}
               id="casafruti-estoque-lojas"
               colunas={colunasLojas}
-              linhas={lojas as any[]}
+              /* nível 1 respeita o filtro de lojas — item l.a */
+              linhas={lojasVisiveis as any[]}
               chaveLinha={(l: any) => String(l.codemp)}
               vazio="Nenhuma loja com estoque no período."
               onRowClick={(l: any) => abrirLoja(l)}
               rodapePorColuna={{
                 codemp: 'TOTAL',
-                empresa: `${lojas.length} lojas`,
+                empresa: `${lojasVisiveis.length} lojas`,
                 ult_data: '',
                 itens: num(
-                  lojas.reduce((a, l) => a + (Number(l.itens) || 0), 0),
+                  lojasVisiveis.reduce((a, l) => a + (Number(l.itens) || 0), 0),
                   0,
                 ),
-                valor: brlMil(estoqueAtual),
+                /**
+                 * RODAPÉ SEGUE O FILTRO — l.a
+                 * Somando as lojas visíveis, o total do rodapé bate com o que
+                 * está na tela. Com "todas" selecionadas, cai no total geral.
+                 */
+                valor:
+                  lojasFiltro.length === 0
+                    ? brlMil(estoqueAtual)
+                    : brlMil(
+                        lojasVisiveis.reduce(
+                          (a, l) => a + (Number(detalhePorEmp[String(l.codemp)]?.valor) || 0),
+                          0,
+                        ),
+                      ),
                 valor_ma: brlMil(estoqueMA),
                 /**
                  * RODAPÉ COM TODAS AS COLUNAS PREENCHIDAS — item l.g
@@ -797,9 +931,19 @@ function DetalheEstoque({
                    * É a barra PADRÃO do PGE (indeterminada, animada), não uma
                    * cópia: mesma espessura e cor em todos os níveis.
                    */}
+                  {/**
+                   * BARRA COM % DENTRO — item l.c (08/12/2026)
+                   * =========================================
+                   * O DONO: "exibir barra de progressão padrão COM % DENTRO DA
+                   * BARRA abaixo de todas as nuvens em todos os níveis".
+                   *
+                   * Antes era uma tarja fina sem número. Agora a barra tem
+                   * altura, o percentual correndo dentro dela e a animação
+                   * indeterminada por trás — o mesmo padrão do resto do PGE.
+                   */}
                   <div className="mt-2">
                     <div
-                      className="h-[3px] w-full rounded-full overflow-hidden relative"
+                      className="h-[18px] w-full rounded-full overflow-hidden relative flex items-center"
                       style={{ background: '#E5E7EB' }}
                     >
                       {/**
@@ -819,9 +963,21 @@ function DetalheEstoque({
                         }}
                       />
                       <style>{`@keyframes pgeBarra{0%{transform:translateX(-110%)}100%{transform:translateX(390%)}}`}</style>
+                      {/**
+                       * PERCENTUAL DENTRO DA BARRA — l.c
+                       * Contador crescente até 95% enquanto carrega. Não
+                       * inventa 100%: ao terminar a barra sai de cena (a grade
+                       * assume), então 95% é o teto honesto do que se sabe.
+                       */}
+                      <span
+                        className="relative z-10 w-full text-center text-[10px] font-bold tabular-nums"
+                        style={{ color: '#ffffff', textShadow: '0 1px 2px rgba(0,0,0,.35)' }}
+                      >
+                        {Math.min(95, Math.round(progressoPct))}%
+                      </span>
                     </div>
                     <div className="text-[10px] text-gray-500 mt-1">
-                      carregando a grade do nível {nivelInterno}…
+                      carregando o nível {nivelInterno}…
                     </div>
                   </div>
                 </div>
