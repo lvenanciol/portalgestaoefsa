@@ -305,14 +305,30 @@ function DetalheEstoque({
   const [lojasFiltro, setLojasFiltro] = useState<number[]>([])
   const [menuLojas, setMenuLojas] = useState(false)
 
+  /**
+   * Declarado ANTES de `lojasVisiveis` que o usa — `const` abaixo daria
+   * "Cannot access before initialization" (TDZ) e a tela ficaria branca.
+   */
+  const [soSemCusto, setSoSemCusto] = useState(false)
+
   /** o nível 1 passa a respeitar a seleção */
-  const lojasVisiveis = useMemo(
-    () =>
-      lojasFiltro.length === 0
-        ? lojas
-        : lojas.filter((l) => lojasFiltro.indexOf(Number(l.codemp)) >= 0),
-    [lojas, lojasFiltro],
-  )
+  const lojasVisiveis = useMemo(() => {
+    let base = lojas
+    if (lojasFiltro.length > 0) {
+      base = base.filter((l) => lojasFiltro.indexOf(Number(l.codemp)) >= 0)
+    }
+    /**
+     * "SÓ SEM CUSTO" NO NÍVEL 1 — item l.b (08/12/2026)
+     * ================================================
+     * O DONO pediu o filtro nos níveis 1, 2 e 3. No nível 1 a linha é uma
+     * LOJA, então o que faz sentido é mostrar as lojas que têm ao menos um
+     * produto sem custo — o contador vem do resumo por loja.
+     */
+    if (soSemCusto) {
+      base = base.filter((l: any) => Number(l.sem_custo) > 0)
+    }
+    return base
+  }, [lojas, lojasFiltro, soSemCusto])
 
   /**
    * FILTRO "SEM CUSTO" NO ESTOQUE — item l.b (08/12/2026)
@@ -325,8 +341,6 @@ function DetalheEstoque({
    * grupos/subgrupos que têm ao menos um produto sem custo — e o nível 4 só
    * esses produtos. Sem esconder o dado: a linha continua com o valor real.
    */
-  const [soSemCusto, setSoSemCusto] = useState(false)
-
   const visiveis = (itens || [])
     .filter((i) => (filtroStatus ? i.status === filtroStatus : true))
     .filter((i) => (ocultarZerados ? (Number(i.saldo) || 0) !== 0 : true))

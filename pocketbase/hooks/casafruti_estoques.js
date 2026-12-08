@@ -251,6 +251,14 @@ routerAdd(
               valor: v,
               data: it.data_ref || null,
               itens: Number(it.itens) || 0,
+              /**
+               * PRODUTOS SEM CUSTO POR LOJA — item l.b (08/12/2026)
+               * =================================================
+               * O filtro "Só sem custo" precisa agir também no NÍVEL 1, onde a
+               * linha é uma LOJA. Sem esse contador, não há como saber quais
+               * lojas têm produto sem custo — e o filtro não teria o que fazer.
+               */
+              sem_custo: Number(it.linhas_sem_custo) || 0,
             }
             total += v
             nq++
@@ -321,6 +329,8 @@ routerAdd(
           valor: vMes.mapa[k],
           valor_ma: vMA.mapa[k] !== undefined ? vMA.mapa[k] : null,
           valor_aa: vAA.mapa[k] !== undefined ? vAA.mapa[k] : null,
+          /** quantos produtos desta loja estão sem custo — item l.b */
+          sem_custo: Number(d.sem_custo) || 0,
         })
       }
       return e.json(200, {
