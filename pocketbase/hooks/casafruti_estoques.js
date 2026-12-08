@@ -742,11 +742,34 @@ routerAdd(
           ? 'SELECT ROUND(SUM(NVL(EST.ESTOQUE,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(EST.CODPROD, TRUNC(SYSDATE), EST.CODEMP, NULL),0)),2), COUNT(*) ' +
             'FROM TGFEST EST WHERE EST.CODEMP = ' +
             emp
-          : 'SELECT ROUND(SUM(NVL(C.QTDEST,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0)),2), COUNT(*) ' +
+          : /**
+             * SEM `data_ref`, RESOLVE A ÚLTIMA CONTAGEM — Estoque c/d (08/12/2026)
+             * ==================================================================
+             * MEDIDO em RIO 2: a lista somava R$ 1.790.676,93 e o rodapé dizia
+             * R$ 39.297.886,20 — 25 vezes maior.
+             *
+             * CAUSA: sem `data_ref` este agregado não filtrava data nenhuma e
+             * somava `SEQUENCIA = 1` de TODOS os meses da loja. O detalhe
+             * (CTE_BASE) sempre resolveu a contagem mais recente; o total não.
+             *
+             * Agora usa a MESMA subquery do detalhe: a contagem mais recente
+             * até o fim do mês pedido. Rodapé e lista falam do mesmo retrato.
+             */
+            'SELECT ROUND(SUM(NVL(C.QTDEST,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0)),2), COUNT(*) ' +
             'FROM TGFCTE C WHERE C.CODEMP = ' +
             emp +
             ' AND C.SEQUENCIA = 1 ' +
-            (dataPedida ? "AND C.DTCONTAGEM = TO_DATE('" + dataPedida + "','DD/MM/YYYY')" : '')
+            (dataPedida
+              ? "AND C.DTCONTAGEM = TO_DATE('" + dataPedida + "','DD/MM/YYYY')"
+              : 'AND C.DTCONTAGEM = ( SELECT MAX(C2.DTCONTAGEM) FROM TGFCTE C2 ' +
+                '  WHERE C2.CODEMP = ' +
+                emp +
+                '    AND C2.SEQUENCIA = 1 ' +
+                "    AND C2.DTCONTAGEM < TO_DATE('01/" +
+                proxM +
+                '/' +
+                anoFim +
+                "','DD/MM/YYYY') )")
       const rT = rodar(sqlTot)
       if (rT && !rT.erro && rT.rows && rT.rows[0]) {
         totalOracle = n(rT.rows[0][0])
