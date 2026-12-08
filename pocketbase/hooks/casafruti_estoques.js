@@ -268,7 +268,21 @@ routerAdd(
           qtd_negativa: qtdNeg,
         }
       }
-      const vMes = lerResumo(ano, mes, tipo)
+      /**
+       * SALDO ATUAL NÃO TEM PERÍODO — item l.b (08/12/2026)
+       * =================================================
+       * O DONO: "Saldo atual está vazio" (print). O card pedia o período do
+       * filtro (202611) também para o saldo atual, mas o TGFEST é o retrato de
+       * AGORA: a carga grava na competência CORRENTE (202612).
+       *
+       * Resultado: `tipo_estoque=atual` devolvia `null` e o card mostrava "—".
+       * Aqui, quando o tipo é `atual`, consultamos a competência de HOJE.
+       */
+      const hojeC = new Date()
+      const vMes =
+        tipo === 'atual'
+          ? lerResumo(hojeC.getFullYear(), hojeC.getMonth() + 1, 'atual')
+          : lerResumo(ano, mes, tipo)
       let vMA = { mapa: {}, total: null }
       let vAA = { mapa: {}, total: null }
       let motivo = null
@@ -623,10 +637,81 @@ routerAdd(
     const rIt = rodar(SQL)
     if (rIt.erro) return e.json(502, { ok: false, erro: rIt.erro })
 
+    /**
+     * CUSTO NA DATA DO INVENTÁRIO — item l.d (08/12/2026)
+     * ==================================================
+     * O DONO comparou RIO 2 no nível 1 (R$ 1,13 Mi) com o rodapé do nível 2
+     * (R$ 1,76 Mi) e perguntou qual estava certo. MEDIDO: os dois números
+     * vinham de custos de DATAS DIFERENTES.
+     *
+     *  · nível 1 lê `casafruti_estoque_resumo`, alimentado pela carga com
+     *    `CFSA_GET_CUS_MED_SEM_ICMS(produto, DTCONTAGEM, empresa)` — o custo
+     *    NA DATA DO INVENTÁRIO (regra do dono).
+     *  · nível 2 lia `casafruti_custo` com `sort=-data_ref` — o custo MAIS
+     *    RECENTE, de dezembro, aplicado a quantidades de 13/11.
+     *
+     * Em novembro o custo subiu; por isso o nível 2 saía ~56% maior.
+     *
+     * CORREÇÃO: o nível 2 passa a usar o VALOR JÁ GRAVADO em
+     * `casafruti_estoque_periodo` (que é qtd × custo na data, feito pela
+     * carga). Só cai para `casafruti_custo` quando o produto não estiver
+     * naquela tabela — e aí usa o registro ANTERIOR OU IGUAL à data do
+     * inventário, nunca o mais recente.
+     */
+    const dataRefInv = (function () {
+      const d = String(q.data_ref || '').slice(0, 10)
+      if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d
+      /* sem data no pedido: usa a data da própria linha do detalhe */
+      let achou = null
+      for (const row of rIt.rows || []) {
+        const iso = isoData(row[1])
+        if (iso && (!achou || iso > achou)) achou = iso
+      }
+      return achou
+    })()
+
+    /** valor por produto JÁ calculado na data do inventário */
+    const valorNaData = {}
+    try {
+      const tokV = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+      const urlV = String($secrets.get('PB_INSTANCE_URL') || '')
+      const perV = String(ano) + String(mes).padStart(2, '0')
+      let pgV = 1
+      while (pgV <= 12) {
+        const rV = $http.send({
+          url:
+            urlV +
+            '/api/collections/casafruti_estoque_periodo/records?perPage=1000&page=' +
+            pgV +
+            '&fields=codprod,qtd,valor&filter=' +
+            encodeURIComponent('periodo="' + perV + '" && codemp=' + emp),
+          method: 'GET',
+          headers: { Authorization: tokV },
+          timeout: 60,
+        })
+        const itV = (rV.json && rV.json.items) || []
+        if (!itV.length) break
+        for (const x of itV) {
+          valorNaData[String(x.codprod)] = {
+            qtd: Number(x.qtd) || 0,
+            valor: Number(x.valor) || 0,
+          }
+        }
+        if (itV.length < 1000) break
+        pgV++
+      }
+    } catch (_) {}
+
+    /**
+     * Custo unitário de reserva: o registro com `data_ref` MAIS RECENTE que
+     * NÃO ultrapasse a data do inventário (`<=`). Antes era `sort=-data_ref`
+     * puro, que pegava o custo de hoje.
+     */
     const mapaCusto = {}
     try {
       const tokC = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
       const urlC = String($secrets.get('PB_INSTANCE_URL') || '')
+      const filtroData = dataRefInv ? ' && data_ref <= "' + dataRefInv + '"' : ''
       let pg = 1
       while (pg <= 80) {
         const rC = $http.send({
@@ -634,8 +719,8 @@ routerAdd(
             urlC +
             '/api/collections/casafruti_custo/records?perPage=1000&page=' +
             pg +
-            '&sort=-data_ref&fields=codprod,cussemicm&filter=' +
-            encodeURIComponent('codemp = ' + emp),
+            '&sort=-data_ref&fields=codprod,cussemicm,data_ref&filter=' +
+            encodeURIComponent('codemp = ' + emp + filtroData),
           method: 'GET',
           headers: { Authorization: tokC },
           timeout: 60,
@@ -656,10 +741,22 @@ routerAdd(
     for (const row of rIt.rows || []) {
       const cp = n(row[2])
       const saldo = n(row[10])
+      /**
+       * VALOR NA DATA DO INVENTÁRIO tem precedência — item l.d.
+       * `casafruti_estoque_periodo` guarda qtd × custo na DTCONTAGEM, que é
+       * exatamente a régua do nível 1. Quando o produto está lá, o valor vem
+       * pronto e os dois níveis fecham no centavo.
+       */
+      const naData = valorNaData[String(cp)]
+      const temNaData = naData && naData.qtd !== 0
       const cu = mapaCusto[String(cp)]
-      const semC = cu === undefined
+      const semC = !temNaData && cu === undefined
       if (semC && saldo !== 0) semCusto++
-      const custo = semC ? 0 : cu
+      let custo = temNaData ? naData.valor / naData.qtd : semC ? 0 : cu
+      custo = Math.round(custo * 100000) / 100000
+      const valorItem = temNaData
+        ? Math.round(naData.valor * 100) / 100
+        : Math.round(saldo * custo * 100) / 100
       itens.push({
         codemp: n(row[0]),
         data: isoData(row[1]),
@@ -678,7 +775,7 @@ routerAdd(
         qtd_compras: n(row[12]),
         dias: row[13] === null ? null : n(row[13]),
         status: row[14] ? String(row[14]) : 'NORMAL',
-        valor_estoque: Math.round(saldo * custo * 100) / 100,
+        valor_estoque: valorItem,
         perc_cmv: null,
       })
     }
