@@ -601,6 +601,37 @@ function DetalheEstoque({
                   <span className="text-amber-600">passar o mouse para o motivo</span>
                 </p>
               )}
+              {/**
+               * AVISO DE ESTOQUE NEGATIVO — 08/12/2026
+               * =====================================
+               * O dono mandou investigar o saldo negativo. Conclusão: o
+               * cálculo está certo, o DADO do ERP está errado.
+               *
+               * Medido: R$ 5,75 Mi negativos em 11 lojas. Causa provada no
+               * produto 12342 (COPO 200ML) — transferência lançada na origem
+               * (+9.997 na emp7) e não baixada nos destinos (-9.995 emp8,
+               * -7.492 emp10).
+               *
+               * Regra do dono: não esconder dado real. O valor continua como
+               * está, mas o card avisa que parte dele é negativo para ninguém
+               * tomar decisão sobre um total que não existe de fato.
+               */}
+              {valorNegativo !== null && valorNegativo < 0 && (
+                <p
+                  className="text-[10px] mt-0.5 font-semibold"
+                  style={{ color: '#b45309' }}
+                  title={
+                    'Estoque negativo no ERP: ' +
+                    brl(valorNegativo) +
+                    ' em ' +
+                    qtdNegativa +
+                    ' produtos. O valor do card está correto; o dado de origem é que está errado ' +
+                    '(transferência lançada na origem e não baixada nos destinos).'
+                  }
+                >
+                  ⚠ {brl(valorNegativo)} em estoque negativo ({qtdNegativa} produtos)
+                </p>
+              )}
               {/*
                * AVISO DE COMPOSICAO DO SALDO — 07/12/2026
                * ========================================
@@ -1123,6 +1154,9 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
    * tem sua leitura.
    */
   const [saldoAtual, setSaldoAtual] = useState<number | null>(null)
+  /** tamanho do estoque negativo no ERP — sinalizado no cabeçalho */
+  const [valorNegativo, setValorNegativo] = useState<number | null>(null)
+  const [qtdNegativa, setQtdNegativa] = useState(0)
 
   useEffect(() => {
     let vivo = true
@@ -1147,7 +1181,11 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
             `/backend/v1/casafruti/estoques?ano=${ano}&mes=${mes}&tipo_estoque=atual`,
             { method: 'GET' },
           )) as any
-          if (vivo) setSaldoAtual(typeof r2?.valor_estoque === 'number' ? r2.valor_estoque : null)
+          if (vivo) {
+            setSaldoAtual(typeof r2?.valor_estoque === 'number' ? r2.valor_estoque : null)
+            setValorNegativo(typeof r2?.valor_negativo === 'number' ? r2.valor_negativo : null)
+            setQtdNegativa(Number(r2?.qtd_negativa) || 0)
+          }
         } catch (_) {
           if (vivo) setSaldoAtual(null)
         }

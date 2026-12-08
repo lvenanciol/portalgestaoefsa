@@ -714,6 +714,32 @@ routerAdd(
       empresas: empresas,
       tipo_estoque: tipoEstoque,
       valor_estoque: vMes.total,
+      /**
+       * ESTOQUE NEGATIVO — 08/12/2026
+       * ============================
+       * O DONO pediu a investigação do saldo negativo. O número do card está
+       * CERTO; o dado de ORIGEM é que está errado.
+       *
+       * MEDIDO no ERP (TGFEST):
+       *   R$ 5,75 Mi de estoque negativo em 11 lojas — 63% do próprio saldo
+       *   atual de R$ 9,27 Mi.
+       *
+       * CAUSA PROVADA (produto 12342, COPO 200ML BRA CRISTAL):
+       *   emp7 RECREIO ....... +9.997   (recebeu)
+       *   emp8 RIO 2 ......... -9.995   (não baixou)
+       *   emp10 ARARUAMA ..... -7.492   (não baixou)
+       *   Σ das 9 lojas ...... +1.519
+       * É transferência lançada na origem e não baixada nos destinos.
+       * Conferi o histórico de movimentos: só entradas, sem saídas
+       * correspondentes. Não é erro de cálculo do app.
+       *
+       * A regra do dono é não esconder dado real: o valor entra como está, e
+       * aqui vai o tamanho do negativo para a tela sinalizar em vez de exibir
+       * um total limpo que não existe.
+       */
+      valor_negativo: vMes.valor_negativo || 0,
+      qtd_negativa: vMes.qtd_negativa || 0,
+      linhas_sem_custo: vMes.sem_custo || 0,
       valor_estoque_ma: vMA.total,
       valor_estoque_aa: vAA.total,
       ma_aa_indisponivel: maAaIndisponivel,
