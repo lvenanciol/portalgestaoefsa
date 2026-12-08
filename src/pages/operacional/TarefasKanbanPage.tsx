@@ -1424,7 +1424,9 @@ export default function TarefasKanbanPage() {
             }
           }
         }
-      } catch (_) {}
+      } catch (_e2) {
+        /* o corpo do erro pode não ter o formato esperado — cai no texto abaixo */
+      }
       const texto =
         partes.length > 0 ? partes.join(' · ') : String(e?.message || e || 'Falha ao duplicar')
       // eslint-disable-next-line no-console
