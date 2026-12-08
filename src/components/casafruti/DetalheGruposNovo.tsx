@@ -914,21 +914,73 @@ export function DetalheGruposNovo({
   }, [carregando])
 
   /* nível 1 — grupos pai */
+  /**
+   * BUSCA DE GRUPOS RESPEITANDO O FILTRO DE LOJA — 08/12/2026
+   * =======================================================
+   * O DONO reportou DUAS VEZES (CFAT a e CMV a): "o filtro lojas nao esta
+   * filtrando". A causa nunca foi o controle: nos niveis 1 e 2 a linha e um
+   * GRUPO agregado, sem `codemp`, entao o filtro local (`g.codemp`) nunca
+   * casava e era ignorado em silencio.
+   *
+   * MEDIDO no backend: `grupos-arvore?...&empresa=13` devolve R$ 1.772.090,79
+   * enquanto sem o parametro devolve R$ 17.871.539,55 — o filtro funciona do
+   * lado do servidor, o front e que nao mandava.
+   *
+   * Aqui: sem loja marcada -> uma chamada (todas). Com lojas marcadas -> uma
+   * chamada por loja e SOMA por grupo, porque as metricas sao aditivas.
+   * `%` e ticket NAO somam; para eles o rodape ja usa o agregado do card.
+   */
+  const buscarGrupos = async (nivelAlvo: 1 | 2, paiAlvo?: any) => {
+    const base =
+      nivelAlvo === 2
+        ? `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=filho&pai=${paiAlvo.codgrupo}&tipo=${tipo}`
+        : `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=pai&tipo=${tipo}`
+    if (fLoja.length === 0) {
+      const r = await buscar(base)
+      return (r?.grupos || []) as LinhaGrupo[]
+    }
+    const respostas = await Promise.all(
+      fLoja.map((codemp) =>
+        buscar(base + '&empresa=' + codemp)
+          .then((r) => (r?.grupos || []) as any[])
+          .catch(() => [] as any[]),
+      ),
+    )
+    const acc: Record<string, any> = {}
+    for (const lista of respostas) {
+      for (const g of lista) {
+        const k = String(g.codgrupo ?? g.grupo)
+        if (!acc[k]) {
+          acc[k] = { ...g, faturamento_mes: 0, faturamento_aa: 0, faturamento_ma: 0 }
+        }
+        acc[k].faturamento_mes += Number(g.faturamento_mes) || 0
+        acc[k].faturamento_aa += Number(g.faturamento_aa) || 0
+        acc[k].faturamento_ma += Number(g.faturamento_ma) || 0
+      }
+    }
+    const soma = Object.values(acc)
+    const totalFat = soma.reduce((a, g: any) => a + (g.faturamento_mes || 0), 0)
+    for (const g of soma as any[]) {
+      g.partic_mes = totalFat ? (g.faturamento_mes / totalFat) * 100 : 0
+    }
+    return soma as LinhaGrupo[]
+  }
+
   useEffect(() => {
     let vivo = true
     setCarregando(true)
     setErro('')
-    buscar(`/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=pai&tipo=${tipo}`)
-      .then((r) => {
-        if (!vivo) return
-        setPais((r?.grupos || []) as LinhaGrupo[])
+    buscarGrupos(1)
+      .then((l) => {
+        if (vivo) setPais(l)
       })
       .catch((e) => vivo && setErro(e?.message || String(e)))
       .finally(() => vivo && setCarregando(false))
     return () => {
       vivo = false
     }
-  }, [fAno, fMes, tipo])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fAno, fMes, tipo, fLoja.join(',')])
 
   /* nível 2 — subgrupos do pai */
   const abrirPai = async (g: LinhaGrupo) => {
@@ -938,10 +990,9 @@ export function DetalheGruposNovo({
     setCarregando(true)
     setErro('')
     try {
-      const r = await buscar(
-        `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=filho&pai=${g.codgrupo}&tipo=${tipo}`,
-      )
-      setFilhos((r?.grupos || []) as LinhaGrupo[])
+      /* nível 2 também respeita o filtro de loja — mesma régua do nível 1 */
+      const lista = await buscarGrupos(2, g)
+      setFilhos(lista)
     } catch (e: any) {
       setErro(e?.message || String(e))
     } finally {
