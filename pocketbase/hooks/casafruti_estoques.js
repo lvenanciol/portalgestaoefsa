@@ -734,10 +734,19 @@ routerAdd(
      */
     const faixaDe = parseInt(String(q.de || ''), 10)
     const faixaAte = parseInt(String(q.ate || ''), 10)
+    /**
+     * A FAIXA ENTRA NO `WHERE` FINAL, QUE É SOBRE `RES` — 08/12/2026
+     * =============================================================
+     * ERRO DA VERSÃO ANTERIOR: eu filtrava `B.CODPROD`, mas o `WHERE` final
+     * da consulta age sobre `RES` (o CTE que já tem os cálculos). O Oracle
+     * recusava a coluna e a rota devolvia 502 em ~1,2 s.
+     *
+     * Agora o filtro usa `RES.CODPROD`, que é o que o `WHERE` enxerga.
+     */
     const aplicarFaixa = function (sql, de, ate) {
       const corte = ' ORDER BY DIAS ASC NULLS LAST, DESCRPROD'
       const base = sql.split(corte)[0]
-      return base + ' AND B.CODPROD >= ' + de + ' AND B.CODPROD <= ' + ate + ' ORDER BY CODPROD'
+      return base + ' AND RES.CODPROD >= ' + de + ' AND RES.CODPROD <= ' + ate + ' ORDER BY CODPROD'
     }
 
     let rIt = null
