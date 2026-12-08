@@ -40,19 +40,90 @@ onRecordUpdateRequest((e) => {
     }
 
     // ================= 2. autor do evento =================
+    /**
+     * AUTOR DA ALTERAÇÃO NA TRILHA — 08/12/2026
+     * =========================================
+     * O DONO: "a trilha mostra 'por Sistema' em vez de quem alterou".
+     *
+     * `e.auth` era a única fonte tentada e vinha VAZIO, então tudo caía no
+     * fallback 'Sistema'. Aqui ponho três fontes em ordem, da mais direta
+     * para a mais indireta, e registro no log qual delas respondeu — para eu
+     * parar de adivinhar:
+     *
+     *   1. `e.auth`                      — o esperado
+     *   2. `e.requestInfo().auth`        — o que o runtime expõe no request
+     *   3. cabeçalho Authorization       — o token cru da própria chamada
+     */
     let autorId = ''
     let autorNome = ''
     let autorArea = ''
-    try {
-      const auth = e.auth
-      if (auth) {
-        autorId = String(auth.id || '')
-        autorNome = String(
-          auth.getString('name') || auth.getString('nome') || auth.getString('email') || '',
-        )
-        autorArea = String(auth.getString('area') || '')
+    let fonteAutor = 'nenhuma'
+    const lerDe = function (reg) {
+      if (!reg) return false
+      let id = ''
+      try {
+        id = String(reg.id || '')
+      } catch (_i) {}
+      if (!id) return false
+      let nome = ''
+      let area = ''
+      try {
+        nome = String(reg.getString('name') || '')
+      } catch (_n) {}
+      if (!nome) {
+        try {
+          nome = String(reg.getString('nome') || '')
+        } catch (_n2) {}
       }
-    } catch (_a) {}
+      if (!nome) {
+        try {
+          nome = String(reg.getString('email') || '')
+        } catch (_n3) {}
+      }
+      try {
+        area = String(reg.getString('area') || '')
+      } catch (_a) {}
+      autorId = id
+      autorNome = nome
+      autorArea = area
+      return true
+    }
+    try {
+      if (lerDe(e.auth)) fonteAutor = 'e.auth'
+    } catch (_a1) {}
+    if (!autorId) {
+      try {
+        const info = e.requestInfo()
+        if (info && lerDe(info.auth)) fonteAutor = 'requestInfo.auth'
+      } catch (_a2) {}
+    }
+    if (!autorId) {
+      /**
+       * ÚLTIMO RECURSO: o id do usuário vem no `sub` do JWT do próprio
+       * request. Leio sem depender de o runtime repassar o evento.
+       */
+      try {
+        const info = e.requestInfo()
+        const hdr = (info && info.headers) || {}
+        const raw = String(hdr.authorization || hdr.Authorization || '')
+        const tok = raw.replace(/^Bearer\s+/i, '').trim()
+        if (tok) {
+          const corpo = tok.split('.')[1]
+          if (corpo) {
+            let b64 = corpo.replace(/-/g, '+').replace(/_/g, '/')
+            while (b64.length % 4) b64 += '='
+            const json = JSON.parse(atob(b64))
+            if (json && json.id) {
+              const u = $app.findRecordById('users', String(json.id))
+              if (lerDe(u)) fonteAutor = 'jwt'
+            }
+          }
+        }
+      } catch (_a3) {}
+    }
+    try {
+      console.log('[audit] autor: fonte=' + fonteAutor + ' id=' + autorId + ' nome=' + autorNome)
+    } catch (_l2) {}
     if (!autorNome) {
       autorNome = String(rec.getString('responsavel') || 'Sistema')
       autorId = ''
@@ -225,19 +296,74 @@ onRecordUpdateRequest((e) => {
 onRecordCreateRequest((e) => {
   try {
     const rec = e.record
-    let autorNome = String(rec.getString('responsavel') || 'Sistema')
+    /**
+     * AUTOR NA CRIAÇÃO — mesmo resolvedor do update (08/12/2026)
+     * =========================================================
+     * `e.auth` vinha vazio e a trilha saía como "Sistema". Uso as mesmas três
+     * fontes: `e.auth`, `requestInfo().auth` e, por último, o id do JWT.
+     */
     let autorId = ''
+    let autorNome = ''
     let autorArea = ''
-    try {
-      const auth = e.auth
-      if (auth) {
-        autorId = String(auth.id || '')
-        autorNome = String(
-          auth.getString('name') || auth.getString('nome') || auth.getString('email') || autorNome,
-        )
-        autorArea = String(auth.getString('area') || '')
+    const lerDeC = function (reg) {
+      if (!reg) return false
+      let id = ''
+      try {
+        id = String(reg.id || '')
+      } catch (_i) {}
+      if (!id) return false
+      let nome = ''
+      let area = ''
+      try {
+        nome = String(reg.getString('name') || '')
+      } catch (_n) {}
+      if (!nome) {
+        try {
+          nome = String(reg.getString('nome') || '')
+        } catch (_n2) {}
       }
-    } catch (_a) {}
+      if (!nome) {
+        try {
+          nome = String(reg.getString('email') || '')
+        } catch (_n3) {}
+      }
+      try {
+        area = String(reg.getString('area') || '')
+      } catch (_a) {}
+      autorId = id
+      autorNome = nome
+      autorArea = area
+      return true
+    }
+    try {
+      lerDeC(e.auth)
+    } catch (_a1) {}
+    if (!autorId) {
+      try {
+        const infoC = e.requestInfo()
+        if (infoC) lerDeC(infoC.auth)
+      } catch (_a2) {}
+    }
+    if (!autorId) {
+      try {
+        const infoC2 = e.requestInfo()
+        const hdrC = (infoC2 && infoC2.headers) || {}
+        const rawC = String(hdrC.authorization || hdrC.Authorization || '')
+        const tokC = rawC.replace(/^Bearer\s+/i, '').trim()
+        if (tokC) {
+          const corpoC = tokC.split('.')[1]
+          if (corpoC) {
+            let b64C = corpoC.replace(/-/g, '+').replace(/_/g, '/')
+            while (b64C.length % 4) b64C += '='
+            const jsonC = JSON.parse(atob(b64C))
+            if (jsonC && jsonC.id) {
+              lerDeC($app.findRecordById('users', String(jsonC.id)))
+            }
+          }
+        }
+      } catch (_a3) {}
+    }
+    if (!autorNome) autorNome = String(rec.getString('responsavel') || 'Sistema')
 
     /**
      * ID VAZIO NA CRIAÇÃO — `tarefa_id: cannot be blank` (08/12/2026)
@@ -312,19 +438,69 @@ onRecordCreateRequest((e) => {
 onRecordDeleteRequest((e) => {
   try {
     const rec = e.record
-    let autorNome = 'Sistema'
+    /** AUTOR NA EXCLUSÃO — mesmo resolvedor (08/12/2026) */
     let autorId = ''
+    let autorNome = ''
     let autorArea = ''
-    try {
-      const auth = e.auth
-      if (auth) {
-        autorId = String(auth.id || '')
-        autorNome = String(
-          auth.getString('name') || auth.getString('nome') || auth.getString('email') || autorNome,
-        )
-        autorArea = String(auth.getString('area') || '')
+    const lerDeD = function (reg) {
+      if (!reg) return false
+      let id = ''
+      try {
+        id = String(reg.id || '')
+      } catch (_i) {}
+      if (!id) return false
+      let nome = ''
+      let area = ''
+      try {
+        nome = String(reg.getString('name') || '')
+      } catch (_n) {}
+      if (!nome) {
+        try {
+          nome = String(reg.getString('nome') || '')
+        } catch (_n2) {}
       }
-    } catch (_a) {}
+      if (!nome) {
+        try {
+          nome = String(reg.getString('email') || '')
+        } catch (_n3) {}
+      }
+      try {
+        area = String(reg.getString('area') || '')
+      } catch (_a) {}
+      autorId = id
+      autorNome = nome
+      autorArea = area
+      return true
+    }
+    try {
+      lerDeD(e.auth)
+    } catch (_a1) {}
+    if (!autorId) {
+      try {
+        const infoD = e.requestInfo()
+        if (infoD) lerDeD(infoD.auth)
+      } catch (_a2) {}
+    }
+    if (!autorId) {
+      try {
+        const infoD2 = e.requestInfo()
+        const hdrD = (infoD2 && infoD2.headers) || {}
+        const rawD = String(hdrD.authorization || hdrD.Authorization || '')
+        const tokD = rawD.replace(/^Bearer\s+/i, '').trim()
+        if (tokD) {
+          const corpoD = tokD.split('.')[1]
+          if (corpoD) {
+            let b64D = corpoD.replace(/-/g, '+').replace(/_/g, '/')
+            while (b64D.length % 4) b64D += '='
+            const jsonD = JSON.parse(atob(b64D))
+            if (jsonD && jsonD.id) {
+              lerDeD($app.findRecordById('users', String(jsonD.id)))
+            }
+          }
+        }
+      } catch (_a3) {}
+    }
+    if (!autorNome) autorNome = 'Sistema'
 
     const colEv = $app.findCollectionByNameOrId('tarefas_eventos')
     const ev = new Record(colEv)
