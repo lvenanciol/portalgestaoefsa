@@ -562,6 +562,131 @@ function DetalheEstoque({
     [totaisNivel],
   )
 
+  /**
+   * COLUNAS DO NÍVEL 1 (LOJAS) — item l.e (08/12/2026)
+   * =================================================
+   * Ordenáveis por clique (`valorOrdenacao`), redimensionáveis e reorganizáveis
+   * por arrasto, e a configuração fica salva por usuário no `GridConfiguravel`
+   * (chave `grid:<email>@casafruti-estoque-lojas`).
+   * As colunas de variação (%) não são ordenáveis: ordenar por percentual de
+   * variação mistura lojas de tamanhos diferentes e não diz nada.
+   */
+  const colunasLojas: ColunaGrid<any>[] = useMemo(
+    () => [
+      {
+        key: 'codemp',
+        titulo: 'Cód',
+        largura: 62,
+        min: 50,
+        alinhamento: 'center',
+        render: (l: any) => <span className="tabular-nums text-gray-500">{l.codemp}</span>,
+        valorOrdenacao: (l: any) => Number(l.codemp) || 0,
+      },
+      {
+        key: 'empresa',
+        titulo: 'Loja',
+        largura: 230,
+        min: 140,
+        fixa: true,
+        render: (l: any) => (
+          <span className="text-gray-900 font-medium truncate block">{l.empresa}</span>
+        ),
+        valorOrdenacao: (l: any) => String(l.empresa || ''),
+      },
+      {
+        key: 'ult_data',
+        titulo: 'Último inventário',
+        largura: 130,
+        min: 100,
+        alinhamento: 'center',
+        render: (l: any) => (
+          <span className="inline-flex items-center gap-1 text-gray-600 tabular-nums">
+            <CalendarDays className="h-3 w-3 text-gray-400" />
+            {dtBr(l.ult_data ?? l.data)}
+          </span>
+        ),
+        valorOrdenacao: (l: any) => String(l.ult_data ?? l.data ?? ''),
+      },
+      {
+        key: 'itens',
+        titulo: 'Itens',
+        largura: 88,
+        min: 60,
+        alinhamento: 'right',
+        render: (l: any) => <span className="tabular-nums text-gray-700">{num(l.itens, 0)}</span>,
+        valorOrdenacao: (l: any) => Number(l.itens) || 0,
+      },
+      {
+        key: 'valor',
+        titulo: 'R$ Estoque',
+        largura: 118,
+        min: 90,
+        alinhamento: 'right',
+        render: (l: any) => {
+          const d = detalhePorEmp[String(l.codemp)]
+          if (!d || d.valor === null || d.valor === undefined) return '—'
+          return <span className="tabular-nums font-semibold text-gray-900">{brlMil(d.valor)}</span>
+        },
+        valorOrdenacao: (l: any) => Number(detalhePorEmp[String(l.codemp)]?.valor) || 0,
+      },
+      {
+        key: 'valor_ma',
+        titulo: 'R$ Estoque M.A',
+        largura: 124,
+        min: 95,
+        alinhamento: 'right',
+        render: (l: any) => (
+          <span className="tabular-nums text-gray-700">{brlMil(valoresMA[String(l.codemp)])}</span>
+        ),
+        valorOrdenacao: (l: any) => Number(valoresMA[String(l.codemp)]) || 0,
+      },
+      {
+        key: 'var_ma',
+        titulo: '% Var M.A',
+        largura: 96,
+        min: 80,
+        alinhamento: 'right',
+        render: (l: any) => {
+          const v = varDe(valoresMA[String(l.codemp)], detalhePorEmp[String(l.codemp)]?.valor)
+          if (v === null) return <span style={{ color: '#9ca3af' }}>—</span>
+          return (
+            <span className="tabular-nums" style={{ color: v >= 0 ? '#b91c1c' : '#047857' }}>
+              {v.toFixed(2)}%
+            </span>
+          )
+        },
+      },
+      {
+        key: 'valor_aa',
+        titulo: 'R$ Estoque A.A',
+        largura: 124,
+        min: 95,
+        alinhamento: 'right',
+        render: (l: any) => (
+          <span className="tabular-nums text-gray-700">{brlMil(valoresAA[String(l.codemp)])}</span>
+        ),
+        valorOrdenacao: (l: any) => Number(valoresAA[String(l.codemp)]) || 0,
+      },
+      {
+        key: 'var_aa',
+        titulo: '% Var A.A',
+        largura: 96,
+        min: 80,
+        alinhamento: 'right',
+        render: (l: any) => {
+          const v = varDe(valoresAA[String(l.codemp)], detalhePorEmp[String(l.codemp)]?.valor)
+          if (v === null) return <span style={{ color: '#9ca3af' }}>—</span>
+          return (
+            <span className="tabular-nums" style={{ color: v >= 0 ? '#b91c1c' : '#047857' }}>
+              {v.toFixed(2)}%
+            </span>
+          )
+        },
+      },
+    ],
+    [detalhePorEmp, valoresMA, valoresAA],
+  )
+
   return (
     <div className="fixed inset-0 z-[70] flex flex-col bg-white" role="dialog" aria-modal="true">
       <div className="w-full h-full flex flex-col bg-white overflow-hidden">
@@ -683,7 +808,47 @@ function DetalheEstoque({
         </div>
 
         <div className="flex-1 overflow-auto">
+          {/**
+           * NÍVEL 1 EM GridConfiguravel — item l.e (08/12/2026)
+           * ==================================================
+           * O DONO: "as colunas da tabela/grade nos níveis 1 e 2 devem ser
+           * ordenáveis ao clique simples, reorganizadas e redimensionadas por
+           * arrasto, e memorizadas por usuário".
+           *
+           * Era um `<table>` fixo: cabeçalho sem clique, largura em `%` e
+           * nenhuma persistência. O `GridConfiguravel` — que o nível 4 já usa —
+           * faz as três coisas: ordena por `valorOrdenacao`, redimensiona e
+           * reorganiza por arrasto, e salva a configuração por usuário
+           * (chave `grid:<email>@casafruti-estoque-lojas`).
+           */}
           {!sel && (
+            <GridConfiguravel
+              generico={null as unknown as any}
+              id="casafruti-estoque-lojas"
+              colunas={colunasLojas}
+              linhas={lojas as any[]}
+              chaveLinha={(l: any) => String(l.codemp)}
+              vazio="Nenhuma loja com estoque no período."
+              onRowClick={(l: any) => abrirLoja(l)}
+              rodapePorColuna={{
+                codemp: () => 'TOTAL',
+                empresa: () => `${lojas.length} lojas`,
+                ult_data: () => '',
+                itens: () =>
+                  num(
+                    lojas.reduce((a, l) => a + (Number(l.itens) || 0), 0),
+                    0,
+                  ),
+                valor: () => brlMil(estoqueAtual),
+                valor_ma: () => brlMil(estoqueMA),
+                var_ma: () => '',
+                valor_aa: () => brlMil(estoqueAA),
+                var_aa: () => '',
+              }}
+            />
+          )}
+
+          {false && (
             <table className="w-full text-[11.5px]" style={{ tableLayout: 'fixed' }}>
               <thead className="sticky top-0 bg-gray-50 z-10">
                 <tr style={{ borderBottom: '1px solid #e5e7eb' }}>
