@@ -654,6 +654,19 @@ routerAdd(
        * para o nível 2 é o que faz o rodapé fechar com o card. A alternativa
        * (tabela local) só cobre 3.652 dos 4.807 produtos de RIO 2.
        */
+      /**
+       * REGRA DO CUSTO CONFORME O CHECKBOX — item l.f (08/12/2026)
+       * =========================================================
+       * O DONO definiu:
+       *  · checkbox DESMARCADO → saldo do ÚLTIMO INVENTÁRIO e
+       *    `CFSA_GET_CUS_MED_SEM_ICMS` na DATA DAQUELE INVENTÁRIO.
+       *  · checkbox MARCADO → saldo ATUAL (TGFEST) e o ÚLTIMO
+       *    `CFSA_GET_CUS_MED_SEM_ICMS` até a data do filtro da tela.
+       *
+       * As duas expressões usam `B.DTREF`, que já é a data certa em cada
+       * caso: `TRUNC(SYSDATE)` quando é saldo atual e `DTCONTAGEM` quando é
+       * inventário. Assim a regra fica numa só expressão.
+       */
       '  NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, B.CODEMP, NULL),0) CUSTO_ORA, ' +
       '  NVL(VD.QTD_VENDAS,0) QTD_VENDAS, NVL(CP.QTD_COMPRAS,0) QTD_COMPRAS ' +
       '  FROM B JOIN PR ON PR.CODPROD = B.CODPROD ' +

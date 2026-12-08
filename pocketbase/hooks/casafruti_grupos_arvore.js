@@ -2694,8 +2694,26 @@ routerAdd(
         iniS +
         ' AND CAB.DTNEG < ' +
         fimS +
+        /**
+         * `NOT EXISTS` COM ESCOPO FECHADO — itens 1b/2b (08/12/2026)
+         * ========================================================
+         * O DONO: "o carregamento está muito lento" ao marcar "Mostrar só
+         * produtos sem custo".
+         *
+         * CAUSA: a subconsulta varria `TGFCUS` SEM filtro de data nem de
+         * empresa, para CADA linha de venda do mês. Na prática, um laço
+         * produto × 1,17 milhão de registros de custo.
+         *
+         * CORREÇÃO: o custo válido é o da competência — então o `EXISTS` passa
+         * a olhar só o período (com margem de 90 dias, porque `TGFCUS` grava
+         * apenas nos dias em que o custo mudou). O índice de `CODPROD` +
+         * `DTATUAL` volta a ser usado.
+         */
         ' AND NOT EXISTS ( SELECT 1 FROM TGFCUS C WHERE C.CODPROD = ITE.CODPROD ' +
-        '                  AND C.CUSSEMICM IS NOT NULL AND C.CUSSEMICM > 0 ) ' +
+        '                  AND C.CUSSEMICM IS NOT NULL AND C.CUSSEMICM > 0 ' +
+        '                  AND C.DTATUAL >= ' +
+        iniS +
+        ' - 90 ) ' +
         'GROUP BY ITE.CODPROD, P.DESCRPROD ' +
         'ORDER BY FAT DESC'
       const rVend = rodarS(sqlVend, 175)
