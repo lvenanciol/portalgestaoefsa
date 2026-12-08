@@ -67,6 +67,84 @@ routerAdd(
     const fGrupo = String(q.tipogrupo || q.bandeira || '')
     const fLoja = String(q.loja || '')
     const fTipoLoja = String(q.tipoloja || '')
+    const filtroBandeira =
+      fGrupo === 'carone'
+        ? " AND P.NOMEPARC LIKE '%-CR -%' "
+        : fGrupo === 'sempre_tem'
+          ? " AND P.NOMEPARC LIKE '%-ST -%' "
+          : fGrupo === 'extrabom'
+            ? " AND P.NOMEPARC LIKE '%-EB -%' "
+            : fGrupo === 'atacado'
+              ? " AND P.NOMEPARC LIKE '%-ATV -%' "
+              : ''
+    const filtroRede =
+      fRede === 'carone'
+        ? ' AND PAR.AD_CODCENCUS >= 10106000 '
+        : fRede === 'extrabom'
+          ? ' AND PAR.AD_CODCENCUS >= 10105000 AND PAR.AD_CODCENCUS < 10106000 '
+          : ''
+    const filtroLoja = fLoja ? ' AND PAR.CODPARC = ' + Number(fLoja) + ' ' : ''
+    const filtroTipoLoja =
+      fTipoLoja === 'nova'
+        ? " AND NVL(PAR.AD_LOJANOVA,'N') = 'S' "
+        : fTipoLoja === 'existente'
+          ? " AND NVL(PAR.AD_LOJANOVA,'N') <> 'S' "
+          : ''
+    const filtroVarejo = filtroRede + filtroBandeira + filtroLoja + filtroTipoLoja
+    const filtroVarejoP = filtroVarejo.replace(/PAR\./g, 'P.')
+    const temFiltro = !!(fRede || fGrupo || fLoja || fTipoLoja)
+
+    const mm = String(mes).padStart(2, '0')
+    const iniMes = "TO_DATE('01/" + mm + '/' + ano + "','DD/MM/YYYY')"
+    const fimMesNum = new Date(Date.UTC(ano, mes, 0)).getUTCDate()
+    const proxMesNum = mes === 12 ? 1 : mes + 1
+    const proxAnoNum = mes === 12 ? ano + 1 : ano
+    const proxMM = String(proxMesNum).padStart(2, '0')
+    const fimMes = "TO_DATE('01/" + proxMM + '/' + proxAnoNum + "','DD/MM/YYYY')"
+    const iniAA = "TO_DATE('01/" + mm + '/' + (ano - 1) + "','DD/MM/YYYY')"
+    const fimAA = "TO_DATE('01/" + proxMM + '/' + (ano - 1) + "','DD/MM/YYYY')"
+
+    const edgeUrl = $secrets.get('PGE_EDGE_URL') || ''
+    const edgeSecret = $secrets.get('PGE_PROXY_SECRET') || ''
+    if (!edgeUrl || !edgeSecret) {
+      return e.json(502, { ok: false, erro: 'Proxy Sankhya não configurado.' })
+    }
+
+    const rodar = function (sql) {
+      try {
+        const res = $http.send({
+          url: edgeUrl,
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': edgeSecret },
+          body: JSON.stringify({
+            op: 'dbExplorer',
+            payload: {
+              requestBody: { serviceName: 'DbExplorerSP.executeQuery', requestBody: { sql: sql } },
+            },
+          }),
+          timeout: 120,
+        })
+        if (res.statusCode !== 200) return { erro: 'edge HTTP ' + res.statusCode }
+        const d = res.json || {}
+        const rb = (d.data && d.data.responseBody) || {}
+        return { rows: rb.rows || [] }
+      } catch (err) {
+        return { erro: 'excecao: ' + String(err).slice(0, 150) }
+      }
+    }
+
+    const n = function (v) {
+      if (v === null || v === undefined || v === '') return null
+      const x = Number(v)
+      return isNaN(x) ? null : x
+    }
+    const v = function (row, i) {
+      return row && row[i] !== undefined ? row[i] : undefined
+    }
+
+    const campoValor = metrica === 'cmv' ? 'NVL(I.VLRCUS,0)' : 'NVL(C.VLRNOTA,0)'
+    const campoValorItem = metrica === 'cmv' ? 'NVL(I.VLRCUS,0)' : 'NVL(I.VLRTOT,0)'
+    const cmvIndisponivel = metrica === 'cmv'
     const precisaJoinItem = metrica === 'cmv'
 
     const sqlEmpresas = function (filtroEmp, filtroRedes, porItem) {
@@ -487,6 +565,19 @@ routerAdd(
         metaPorLoja[String(n(v(r, 0)))] = n(v(r, 1)) || 0
       }
       const iniMesAA = "TO_DATE('01/" + mm + '/' + (ano - 1) + "','DD/MM/YYYY')"
+      const fimMesAA =
+        "TO_DATE('01/" +
+        String(proxMesNum).padStart(2, '0') +
+        '/' +
+        proxAnoNum * 0 +
+        ano +
+        "','DD/MM/YYYY')"
+      const fimMesAAok =
+        "TO_DATE('01/" +
+        String(proxMesNum).padStart(2, '0') +
+        '/' +
+        (mes === 12 ? ano : ano) +
+        "','DD/MM/YYYY')"
       const hvAA = rodar(
         'SELECT PLV.CODPARC, ROUND(SUM(PLV.VLRTOT),2) VLR, ' +
           ' ROUND(SUM(PLV.QTDNEG),3) QTD ' +
@@ -548,6 +639,18 @@ routerAdd(
           ')' +
           '  AND P.AD_SELECIONADO IN (1,2) AND P.CODPARC NOT IN (36,37,6959)',
       )
+      for (const r of crc.rows || []) {
+        const cp = String(n(v(r, 0)))
+        const cmv = n(v(r, 1)) || 0
+        const vnd = n(v(r, 2)) || 0
+        if (String(n(v(r, 3))) === String(ano)) {
+          cmvPorLoja[cp] = (cmvPorLoja[cp] || 0) + cmv
+          cmvVendaPorLoja[cp] = (cmvVendaPorLoja[cp] || 0) + vnd
+        } else {
+          cmvAntPorLoja[cp] = (cmvAntPorLoja[cp] || 0) + cmv
+          cmvVendaAntPorLoja[cp] = (cmvVendaAntPorLoja[cp] || 0) + vnd
+        }
+      }
       const anteriorPorLoja = {}
       const qtdAnteriorPorLoja = {}
       for (const r of hvAA.rows || []) {
