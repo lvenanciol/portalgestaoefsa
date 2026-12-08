@@ -257,9 +257,26 @@ onRecordCreateRequest((e) => {
      * `rec.set('id', ...)`, de modo que a trilha, o sino e a tarefa usem o
      * MESMO id.
      */
+    /**
+     * ID NO FORMATO DO POCKETBASE — 08/12/2026
+     * ========================================
+     * MEDIDO: `$security.randomString(15)` gera letras MAIÚSCULAS e alguns
+     * caracteres que o PocketBase recusa como id. O resultado era
+     *   HTTP 400 · data.id = { code: "validation_invalid_format" }
+     * ou seja, o MEU hook derrubava a criação da tarefa — era ESTE o
+     * "Something went wrong" que o dono viu ao duplicar.
+     *
+     * O id padrão do PocketBase é 15 caracteres de `a-z0-9` no alfabeto
+     * `abcdefghijklmnopqrstuvwxyz0123456789`. Gero com esse alfabeto.
+     */
     if (!rec.id) {
       try {
-        rec.set('id', $security.randomString(15))
+        const ALFA = 'abcdefghijklmnopqrstuvwxyz0123456789'
+        let novoId = ''
+        for (let k = 0; k < 15; k++) {
+          novoId += ALFA.charAt(Math.floor(Math.random() * ALFA.length))
+        }
+        rec.set('id', novoId)
       } catch (_id) {}
     }
 
