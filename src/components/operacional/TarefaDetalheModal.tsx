@@ -538,8 +538,39 @@ export function TarefaDetalheModal({
         status_kanban: campos.status_kanban,
         recorrencia: campos.recorrencia || 'Nenhuma',
       }
-      if (campos.prazo) {
-        dados.prazo = campos.prazo + 'T12:00:00.000Z'
+      /**
+       * PRAZO: ENVIAR O INSTANTE INTEIRO — 08/12/2026
+       * =============================================
+       * O DONO: "ao editar tarefa e alterar data/hora não está gravando a
+       * edição". O histórico da tarefa registrava
+       *   "Título alterado; prazo removido"
+       * — ou seja, o PATCH chegava com o prazo VAZIO.
+       *
+       * DUAS CAUSAS AQUI:
+       *
+       * 1) CONCATENAÇÃO DUPLA. `campos.prazo` vem do `datetime-local` como
+       *    "AAAA-MM-DDTHH:mm". O código somava `+ 'T12:00:00.000Z'`, gerando
+       *    "2026-12-16T19:30T12:00:00.000Z" — string inválida, que o
+       *    PocketBase recusa ou grava como vazio.
+       *
+       * 2) CAMPO VAZIO NÃO ERA ENVIADO. Se o usuário limpasse a data, o
+       *    `if` pulava a chave e o valor antigo permanecia no banco.
+       *
+       * Agora: valor com hora vira ISO válido; data pura (dia inteiro) vira
+       * meia-noite UTC, que é a convenção do sistema; vazio é enviado como
+       * vazio (limpa de verdade).
+       */
+      const pz = String(campos.prazo || '').trim()
+      if (!pz) {
+        dados.prazo = ''
+      } else if (/^\d{4}-\d{2}-\d{2}$/.test(pz)) {
+        /* só a data: dia inteiro na convenção do sistema */
+        dados.prazo = pz + 'T00:00:00.000Z'
+      } else {
+        /* "AAAA-MM-DDTHH:mm" (ou com segundos): converte para UTC real,
+           considerando o fuso do navegador — sem concatenar nada */
+        const d = new Date(pz)
+        dados.prazo = isNaN(d.getTime()) ? pz : d.toISOString()
       }
       dados.empresa = campos.empresa.trim()
       // item 3c: grava os parceiros quando o usuário alterou a lista
