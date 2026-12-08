@@ -64,6 +64,23 @@ const dtBr = (iso?: string | null) => {
   return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : '—'
 }
 
+/** data de hoje em DD/MM/AAAA, no fuso local (não UTC) */
+const hojeBr = () => {
+  const d = new Date()
+  const dd = String(d.getDate()).padStart(2, '0')
+  const mm = String(d.getMonth() + 1).padStart(2, '0')
+  return `${dd}/${mm}/${d.getFullYear()}`
+}
+
+/** N dias atrás em DD/MM/AAAA */
+const menosDiasBr = (dias: number) => {
+  const d = new Date()
+  d.setDate(d.getDate() - dias)
+  const dd = String(d.getDate()).padStart(2, '0')
+  const mm = String(d.getMonth() + 1).padStart(2, '0')
+  return `${dd}/${mm}/${d.getFullYear()}`
+}
+
 const CORES: Record<string, { bg: string; fg: string; label: string }> = {
   RUPTURA: { bg: '#fef2f2', fg: '#b91c1c', label: 'Ruptura' },
   'SEM GIRO': { bg: '#fffbeb', fg: '#b45309', label: 'Sem giro' },
@@ -133,10 +150,18 @@ function DetalheEstoque({
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
   const [cobertura, setCobertura] = useState('0')
-  const [vIni, setVIni] = useState('')
-  const [vFim, setVFim] = useState('')
-  const [cIni, setCIni] = useState('')
-  const [cFim, setCFim] = useState('')
+  /**
+   * DATAS PRÉ-PREENCHIDAS — 08/12/2026
+   * =================================
+   * Vindas vazias (`''`), o `consultar` montava `vendas_ini=` em branco e a
+   * URLSearchParams mandava vazio: a rota então não filtrava janela e o
+   * detalhe estourava ("Something went wrong" no nível 2). O padrão do dono é
+   * os ÚLTIMOS 30 DIAS, pré-preenchido e editável.
+   */
+  const [vIni, setVIni] = useState(menosDiasBr(30))
+  const [vFim, setVFim] = useState(hojeBr())
+  const [cIni, setCIni] = useState(menosDiasBr(30))
+  const [cFim, setCFim] = useState(hojeBr())
   const [erroParam, setErroParam] = useState('')
   const [sel, setSel] = useState<LojaEst | null>(null)
   const [filtroGrupo, setFiltroGrupo] = useState<{ cod: any; nome: string } | null>(null)
