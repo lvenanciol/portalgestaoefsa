@@ -581,6 +581,20 @@ onRecordAfterUpdateSuccess(function (e) {
       } catch (_a3) {}
     }
 
+    /* DIAGNÓSTICO: qual fonte respondeu (remover depois de estabilizar) */
+    try {
+      console.log(
+        '[chat-autor] fonte=' +
+          (id ? 'ok' : 'nenhuma') +
+          ' id=' +
+          id +
+          ' nome=' +
+          nome +
+          ' ev.auth=' +
+          (ev && ev.auth ? 'sim' : 'nao'),
+      )
+    } catch (_lz) {}
+
     return { id: id, email: email, nome: nome || 'Sistema' }
   }
 
