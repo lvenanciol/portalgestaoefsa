@@ -146,18 +146,85 @@ onRecordAfterCreateSuccess(function (e) {
     return envolvidos
   }
 
+  /**
+   * AUTOR DA MENSAGEM NO CHAT — 08/12/2026
+   * ======================================
+   * O DONO mandou o print: as mensagens automáticas do painel "Mensagens"
+   * saíam como "Sistema" em vez do nome de quem alterou.
+   *
+   * CAUSA: aqui eu lia `reqInfo.authRecord`, que vem VAZIO neste runtime.
+   * O `e.auth` (usado na trilha) funciona — era só este arquivo que
+   * consultava a fonte errada.
+   *
+   * Mesmas três fontes da auditoria, da direta para a indireta:
+   *   1. `ev.auth`
+   *   2. `reqInfo.auth`
+   *   3. id do JWT no cabeçalho Authorization
+   */
   function obterAutorInfo(ev) {
-    var authRecord = null
+    var id = ''
+    var email = ''
+    var nome = ''
+
+    function absorver(reg) {
+      if (!reg) return false
+      var rid = ''
+      try {
+        rid = String(reg.id || '')
+      } catch (_i) {}
+      if (!rid) return false
+      var mail = ''
+      var nm = ''
+      try {
+        mail = String(reg.getString('email') || '')
+      } catch (_e) {}
+      try {
+        nm = String(reg.getString('name') || '')
+      } catch (_n) {}
+      if (!nm) {
+        try {
+          nm = String(reg.getString('nome') || '')
+        } catch (_n2) {}
+      }
+      id = rid
+      email = mail
+      nome = nm || mail
+      return true
+    }
+
     try {
-      var reqInfo = ev.requestInfo ? ev.requestInfo() : null
-      authRecord = reqInfo && reqInfo.authRecord ? reqInfo.authRecord : null
-    } catch (_) {}
+      absorver(ev.auth)
+    } catch (_a1) {}
+    if (!id) {
+      try {
+        var reqInfo = ev.requestInfo ? ev.requestInfo() : null
+        if (reqInfo) {
+          absorver(reqInfo.auth)
+          if (!id && reqInfo.authRecord) absorver(reqInfo.authRecord)
+        }
+      } catch (_a2) {}
+    }
+    if (!id) {
+      try {
+        var ri2 = ev.requestInfo ? ev.requestInfo() : null
+        var hdr = (ri2 && ri2.headers) || {}
+        var raw = String(hdr.authorization || hdr.Authorization || '')
+        var tok = raw.replace(/^Bearer\s+/i, '').trim()
+        if (tok) {
+          var partes = tok.split('.')
+          if (partes.length > 1) {
+            var b64 = partes[1].replace(/-/g, '+').replace(/_/g, '/')
+            while (b64.length % 4) b64 += '='
+            var payload = JSON.parse(atob(b64))
+            if (payload && payload.id) {
+              absorver($app.findRecordById('users', String(payload.id)))
+            }
+          }
+        }
+      } catch (_a3) {}
+    }
 
-    var id = authRecord ? authRecord.id : ''
-    var email = authRecord ? authRecord.getString('email') : ''
-    var nome = authRecord ? authRecord.getString('name') || email : 'Sistema'
-
-    return { id: id, email: email, nome: nome }
+    return { id: id, email: email, nome: nome || 'Sistema' }
   }
 
   function registrarNoChat(tarefaId, texto, autorNome) {
@@ -450,18 +517,71 @@ onRecordAfterUpdateSuccess(function (e) {
     return envolvidos
   }
 
+  /** AUTOR NO CHAT (ramo de UPDATE) — mesmo resolvedor do ramo de CREATE */
   function obterAutorInfo(ev) {
-    var authRecord = null
+    var id = ''
+    var email = ''
+    var nome = ''
+
+    function absorverU(reg) {
+      if (!reg) return false
+      var rid = ''
+      try {
+        rid = String(reg.id || '')
+      } catch (_i) {}
+      if (!rid) return false
+      var mail = ''
+      var nm = ''
+      try {
+        mail = String(reg.getString('email') || '')
+      } catch (_e) {}
+      try {
+        nm = String(reg.getString('name') || '')
+      } catch (_n) {}
+      if (!nm) {
+        try {
+          nm = String(reg.getString('nome') || '')
+        } catch (_n2) {}
+      }
+      id = rid
+      email = mail
+      nome = nm || mail
+      return true
+    }
+
     try {
-      var reqInfo = ev.requestInfo ? ev.requestInfo() : null
-      authRecord = reqInfo && reqInfo.authRecord ? reqInfo.authRecord : null
-    } catch (_) {}
+      absorverU(ev.auth)
+    } catch (_a1) {}
+    if (!id) {
+      try {
+        var reqInfoU = ev.requestInfo ? ev.requestInfo() : null
+        if (reqInfoU) {
+          absorverU(reqInfoU.auth)
+          if (!id && reqInfoU.authRecord) absorverU(reqInfoU.authRecord)
+        }
+      } catch (_a2) {}
+    }
+    if (!id) {
+      try {
+        var riU = ev.requestInfo ? ev.requestInfo() : null
+        var hdrU = (riU && riU.headers) || {}
+        var rawU = String(hdrU.authorization || hdrU.Authorization || '')
+        var tokU = rawU.replace(/^Bearer\s+/i, '').trim()
+        if (tokU) {
+          var partesU = tokU.split('.')
+          if (partesU.length > 1) {
+            var b64U = partesU[1].replace(/-/g, '+').replace(/_/g, '/')
+            while (b64U.length % 4) b64U += '='
+            var payloadU = JSON.parse(atob(b64U))
+            if (payloadU && payloadU.id) {
+              absorverU($app.findRecordById('users', String(payloadU.id)))
+            }
+          }
+        }
+      } catch (_a3) {}
+    }
 
-    var id = authRecord ? authRecord.id : ''
-    var email = authRecord ? authRecord.getString('email') : ''
-    var nome = authRecord ? authRecord.getString('name') || email : 'Sistema'
-
-    return { id: id, email: email, nome: nome }
+    return { id: id, email: email, nome: nome || 'Sistema' }
   }
 
   function registrarNoChat(tarefaId, texto, autorNome) {
