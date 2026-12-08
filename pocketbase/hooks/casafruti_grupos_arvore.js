@@ -4813,7 +4813,7 @@ routerAdd(
                   urlSC +
                   '/api/collections/casafruti_produto_metricas/records?perPage=1000&page=' +
                   pgSC +
-                  '&fields=codgrupai,codgrupo,custo_mes&filter=' +
+                  '&fields=codgrupai,codgrupo,custo&filter=' +
                   encodeURIComponent('periodo="' + periodoM2 + '"'),
                 method: 'GET',
                 headers: { Authorization: tokSC },
@@ -4822,7 +4822,13 @@ routerAdd(
               const itSC = (rSC.json && rSC.json.items) || []
               if (!itSC.length) break
               for (const xs of itSC) {
-                if (Number(xs.custo_mes) > 0) continue
+                /**
+                 * NOME REAL DO CAMPO: `custo`, não `custo_mes`.
+                 * A coleção `casafruti_produto_metricas` guarda `custo`,
+                 * `qtd` e `fat` (sem sufixo `_mes`). Eu lia `custo_mes`, que
+                 * não existe — daí TODO produto cair como "sem custo" no CMV.
+                 */
+                if (Number(xs.custo) > 0) continue
                 const kp2 = String(xs.codgrupai)
                 const kf2 = String(xs.codgrupo)
                 if (kp2 !== 'null') semCustoPorGrupo[kp2] = (semCustoPorGrupo[kp2] || 0) + 1
@@ -6277,17 +6283,7 @@ routerAdd(
                * contador vem dos produtos do próprio grupo, em `porDetalheProduto`,
                * que já está carregado neste laço.
                */
-              produtos_sem_custo: (function () {
-                const det = porDetalheProduto[String(codStr)]
-                if (!det || !det.length) return 0
-                let semC = 0
-                for (const dp of det) {
-                  const cu = mapaCustoMes[String(dp.codprod)]
-                  const v = cu === undefined ? Number(dp.custo) || 0 : cu
-                  if (!(v > 0)) semC++
-                }
-                return semC
-              })(),
+              produtos_sem_custo: Number(semCustoPorGrupo[String(codStr)] || 0),
             })
           }
           return e.json(200, {
