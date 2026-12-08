@@ -689,6 +689,22 @@ function DetalheEstoque({
                 {lojas.length} lojas ·{' '}
                 {tipoEstoque === 'atual' ? 'saldo atual' : 'inventário mais recente de cada uma'}
               </p>
+              {/**
+               * "SÓ SEM CUSTO" JÁ NO NÍVEL 1 — item l.b (08/12/2026)
+               * ==================================================
+               * O filtro existia só dentro do bloco de detalhe (`sel &&`), então
+               * na lista de lojas ele não aparecia. Aqui ele fica visível desde
+               * a primeira tela e reduz as lojas às que têm produto sem custo.
+               */}
+              <label className="mt-1.5 inline-flex items-center gap-1.5 text-[10.5px] text-gray-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={soSemCusto}
+                  onChange={(e) => setSoSemCusto(e.target.checked)}
+                  className="h-3 w-3"
+                />
+                Só lojas com produto sem custo
+              </label>
               <div className="mt-1.5 flex items-center gap-2 flex-wrap">
                 <label className="inline-flex items-center gap-1.5 text-[10.5px] text-gray-700 cursor-pointer select-none">
                   <input
