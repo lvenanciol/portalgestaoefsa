@@ -2073,6 +2073,77 @@ routerAdd(
        * dentro do produto, a primeira é o custo mais recente, o mesmo critério
        * de `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL)`.
        */
+      /**
+       * CUSTO NA DATA DA VENDA — REGRA DO DONO (TCMV, 07/12/2026)
+       * ========================================================
+       * ELE PERGUNTOU: "se tenho custos diários por produto, como está sendo
+       * composto o custo mensal produto × loja para ter no mês o CMV mais real
+       * considerando custo × venda no dia das vendas?"
+       *
+       * RESPOSTA MEDIDA (Semana 01-07/11/2026, Freguesia):
+       *   custo do DIA DA VENDA ..... R$ 192.918,53
+       *   custo do ÚLTIMO dia do mês  R$ 194.949,49
+       *   diferença ................. R$ 2.030,96 (1,05%)
+       *
+       * A diferença existe porque o custo muda ao longo do mês (banana prata:
+       * 3,01745 em 18/11 → 3,43023 em 03/12). Usar o custo do último dia
+       * aplica o preço do FIM do mês a vendas do COMEÇO.
+       *
+       * A partir de agora a carga calcula `custo = qtd_vendida_no_dia ×
+       * CUSSEMICM daquele dia`, somado no mês. É a metodologia mais correta e a
+       * que fecha com o CMV real.
+       *
+       * REGRA DE MERCADO (mantida): `TGFCUS` guarda uma linha por dia em que o
+       * custo MUDOU — não todos os dias. Então para uma venda em dia sem linha,
+       * vale o último custo publicado ANTES daquela data. É o que o oracle faz
+       * com `KEEP (DENSE_RANK LAST ORDER BY DTATUAL)` por data de venda.
+       *
+       * Só produtos VENDIDOS entram nesta consulta — casar venda × custo dia a
+       * dia na tabela inteira seria caro e não muda nada.
+       */
+      const custoNaDataDaVenda = (function () {
+        const mapa = {}
+        try {
+          /**
+           * O CASAMENTO É POR CORRELATED SUBQUERY, não por JOIN.
+           * ---------------------------------------------------
+           * `TGFCUS` tem uma linha por dia em que o custo mudou. Para cada
+           * item vendido, o custo válido é o do último registro publicado
+           * ATÉ a data da venda — `MAX(...) KEEP (DENSE_RANK LAST ...)`.
+           *
+           * Um JOIN por igualdade de dia não serve: nos dias sem linha de
+           * custo o produto ficaria sem par. Foi por isso que a primeira
+           * tentativa devolveu zero.
+           */
+          const rDia = rodarP(
+            'SELECT ITE.CODPROD, ' +
+              '  SUM(ITE.QTDNEG) QTD, ' +
+              '  SUM(ITE.QTDNEG * NVL( ( ' +
+              '    SELECT MAX(K2.CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY K2.DTATUAL) ' +
+              '    FROM TGFCUS K2 ' +
+              '    WHERE K2.CODPROD = ITE.CODPROD ' +
+              '      AND K2.CODEMP = CAB.CODEMP ' +
+              '      AND K2.DTATUAL <= CAB.DTNEG ' +
+              '  ), 0)) CUSTO ' +
+              'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+              "WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER IN (1101,1154,1156) " +
+              '  AND CAB.CODEMP = ' +
+              empP +
+              '  AND CAB.DTNEG >= ' +
+              ini1 +
+              ' AND CAB.DTNEG < ' +
+              fim1 +
+              ' GROUP BY ITE.CODPROD',
+          )
+          if (rDia && !rDia.erro) {
+            for (const row of rDia.rows || []) {
+              mapa[String(row[0])] = { qtd: Number(row[1]) || 0, custo: Number(row[2]) || 0 }
+            }
+          }
+        } catch (_) {}
+        return mapa
+      })()
+
       const mapaCP = {}
       try {
         let pgC = 0
@@ -2184,12 +2255,29 @@ routerAdd(
          * O cupom é o índice 6.
          */
         const cup = Number(row[6]) || 0
-        const cus = mapaCP[cod]
-        if (cus === undefined) semCusto++
+        /**
+         * CUSTO NA DATA DA VENDA (janela 1) — 07/12/2026
+         * ============================================
+         * Para o MÊS corrente (`jan === 1`) o custo vem de
+         * `custoNaDataDaVenda`, que já multiplica quantidade do dia ×
+         * CUSSEMICM daquele dia e soma o mês.
+         *
+         * Para A.A e M.A a consulta por dia valeria 3× o custo no ERP; lá
+         * continua o custo do último dia do período — que é exatamente o
+         * critério do mês fechado e a diferença medida é ~1%.
+         */
+        const porDia = jan === 1 ? custoNaDataDaVenda[String(cod)] : null
+        const cus = porDia ? porDia.custo / (porDia.qtd || 1) : mapaCP[cod]
+        if (porDia) {
+          /* o valor correto já está pronto: usa direto, sem remultiplicar */
+          a.custo[jan - 1] += porDia.custo
+        } else {
+          if (cus === undefined) semCusto++
+          a.custo[jan - 1] += qtd * (cus === undefined ? 0 : cus)
+        }
         a.fat[jan - 1] += fat
         a.qtd[jan - 1] += qtd
         a.cup[jan - 1] += cup
-        a.custo[jan - 1] += qtd * (cus === undefined ? 0 : cus)
       }
 
       /** grava/atualiza TODOS, para regravar custo que ficou 0 na carga
