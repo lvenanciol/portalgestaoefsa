@@ -657,7 +657,17 @@ onRecordAfterUpdateSuccess(function (e) {
       var col = $app.findCollectionByNameOrId('tarefas_chat')
       var reg = new Record(col)
       reg.set('tarefa_id', tid)
-      reg.set('autor', autorNome || 'Sistema')
+      /* `autorRecebido` é o que chegou de fato — log antes de gravar */
+      var autorRecebido = String(autorNome || '')
+      try {
+        console.log(
+          '[chat-grava] autorRecebido=' +
+            (autorRecebido || '(vazio)') +
+            ' texto=' +
+            String(texto).slice(0, 40),
+        )
+      } catch (_lg) {}
+      reg.set('autor', autorRecebido || 'Sistema')
       reg.set('autor_tipo', 'portal')
       reg.set('texto', texto)
       $app.save(reg)
