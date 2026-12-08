@@ -646,13 +646,29 @@ routerAdd(
       fC +
       "    AND CAB.TIPMOV = 'C' GROUP BY ITE.CODPROD ), " +
       'PR AS ( SELECT PRO.CODPROD, PRO.DESCRPROD, ' +
-      '  GRU.CODGRUPOPROD CODGRUPOPROD, GRU.DESCRGRUPOPROD DESCRGRUPOPROD, ' +
+      '  GRU.CODGRUPOPROD CODGRUPOPROD, ' +
+      "  NVL(GRU.DESCRGRUPOPROD, '(sem grupo)') DESCRGRUPOPROD, " +
       '  NVL(GRUPAI.CODGRUPOPROD, GRU.CODGRUPOPROD) CODGRUPAI, ' +
-      '  NVL(GRUPAI.DESCRGRUPOPROD, GRU.DESCRGRUPOPROD) DESCRGRUPAI ' +
+      "  NVL(GRUPAI.DESCRGRUPOPROD, NVL(GRU.DESCRGRUPOPROD, '(sem grupo)')) DESCRGRUPAI " +
       '  FROM TGFPRO PRO ' +
-      '  JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
+      /**
+       * LEFT JOIN: PRODUTO SEM GRUPO ENTRA COMO "(sem grupo)"
+       * =====================================================
+       * DECISÃO DO DONO (08/12/2026): "esses 771 produtos entram na tela como
+       * (sem grupo)".
+       *
+       * O `JOIN TGFGRU` era INNER: produto cujo `CODGRUPOPROD` não existe no
+       * cadastro de grupos era DESCARTADO. Em RIO 2 isso escondia 771 dos
+       * 4.892 itens — e como esses produtos tendem a ser os de cadastro
+       * velho, com saldo negativo, o rodapé nunca fechava com a loja.
+       *
+       * Agora é LEFT JOIN e o `NVL` abaixo rotula o que não tem grupo. Só a
+       * exclusão intencional dos grupos 130300/150800 continua valendo — ela
+       * é regra de negócio, não falha de cadastro.
+       */
+      '  LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
       '  LEFT JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
-      '  WHERE GRU.CODGRUPOPROD NOT IN (130300, 150800) ), ' +
+      '  WHERE (GRU.CODGRUPOPROD IS NULL OR GRU.CODGRUPOPROD NOT IN (130300, 150800)) ), ' +
       'BASE AS ( SELECT B.CODEMP, B.DTREF, B.CODPROD, PR.DESCRPROD, ' +
       '  PR.CODGRUPAI, PR.DESCRGRUPAI, PR.CODGRUPOPROD, PR.DESCRGRUPOPROD, ' +
       '  B.QTDESTSD, B.QTDINV, B.QTDESTSD SALDO, ' +
