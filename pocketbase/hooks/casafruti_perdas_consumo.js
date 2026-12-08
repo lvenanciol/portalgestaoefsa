@@ -671,7 +671,14 @@ routerAdd(
         // R$ NF = preço da NOTA FISCAL, que pode diferir do cussemicm
         nf_valor: nfIt,
         nf_unit: nfUnit,
-        sem_custo: !temCusto,
+        /**
+         * "SEM CUSTO" = CUSTO UNITÁRIO ≤ R$ 0,01 — decisão do dono (08/12/2026)
+         * ===================================================================
+         * Antes era só `!temCusto` (ausente). O dono definiu que custo de até
+         * um centavo também é cadastro incompleto, e o critério precisa ser o
+         * MESMO em todos os cards que usam custo.
+         */
+        sem_custo: !(Number(custoUnit) > 0.01),
         notas: n(row[7]) || 0,
         // data da primeira e da última nota do produto no período
         data_ini: row[8] ? String(row[8]) : '',

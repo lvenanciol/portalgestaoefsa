@@ -420,6 +420,17 @@ routerAdd(
           val_estoque_antes: n(row[12]),
           div_qtd: n(row[13]),
           div_valor: n(row[14]),
+          /**
+           * "SEM CUSTO" NO INVENTÁRIO — decisão do dono (08/12/2026)
+           * ======================================================
+           * O critério é o MESMO dos outros cards: "sem custo ≤ R$ 0,01".
+           * Custo de até um centavo é cadastro incompleto; acima disso é custo
+           * real (embalagem de 0,03 é valor de verdade).
+           *
+           * O dono pediu para aplicar em TODOS os cards/telas que usam custo —
+           * aqui é o Inventário, que não tinha essa marcação.
+           */
+          sem_custo: !(Number(n(row[11])) > 0.01),
         }
       })
 
