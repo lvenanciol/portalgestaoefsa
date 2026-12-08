@@ -130,13 +130,19 @@ interface ResumoEst {
 function DetalheEstoque({
   ano,
   mes,
+  tipoEstoqueInicial = 'inventario',
+  onTipoEstoque,
   onFechar,
 }: {
   ano: number
   mes: number
+  /** base vinda do card, para os dois ficarem coerentes — item l.f */
+  tipoEstoqueInicial?: 'inventario' | 'atual'
+  /** avisa o card quando o checkbox muda, para o resumo acompanhar */
+  onTipoEstoque?: (t: 'inventario' | 'atual') => void
   onFechar: () => void
 }) {
-  const [tipoEstoque, setTipoEstoque] = useState<'inventario' | 'atual'>('inventario')
+  const [tipoEstoque, setTipoEstoque] = useState<'inventario' | 'atual'>(tipoEstoqueInicial)
   const [lojas, setLojas] = useState<LojaEst[]>([])
   const [detalhePorEmp, setDetalhePorEmp] = useState<Record<string, any>>({})
   const [valoresMA, setValoresMA] = useState<Record<string, number | null>>({})
@@ -189,8 +195,19 @@ function DetalheEstoque({
       setCarregando(true)
       setErro('')
       try {
+        /**
+         * `tipoEstoque` NA URL — item l.f (08/12/2026)
+         * ===========================================
+         * O DONO: "ao marcar/desmarcar o checkbox 'usar saldo atual (TGFEST)'
+         * a coluna 'valor estoque' não está sendo atualizada".
+         *
+         * CAUSA EXATA: a URL tinha `tipo_estoque=inventario` CRAVADO no código.
+         * O checkbox mudava o estado e o efeito disparava de novo — mas pedia
+         * inventário outra vez. A tela recarregava o MESMO dado, e o defeito
+         * parecia um controle que não responde.
+         */
         const r = (await pb.send(
-          `/backend/v1/casafruti/estoques?ano=${ano}&mes=${mes}&tipo_estoque=inventario`,
+          `/backend/v1/casafruti/estoques?ano=${ano}&mes=${mes}&tipo_estoque=${tipoEstoque}`,
           { method: 'GET' },
         )) as any
         if (!vivo) return
@@ -649,7 +666,12 @@ function DetalheEstoque({
                   <input
                     type="checkbox"
                     checked={tipoEstoque === 'atual'}
-                    onChange={(e) => setTipoEstoque(e.target.checked ? 'atual' : 'inventario')}
+                    onChange={(e) => {
+                      const novo = e.target.checked ? 'atual' : 'inventario'
+                      setTipoEstoque(novo)
+                      /* avisa o card para o resumo também acompanhar — l.f */
+                      if (onTipoEstoque) onTipoEstoque(novo)
+                    }}
                     className="h-3 w-3"
                   />
                   Usar saldo atual (TGFEST) em vez do inventário
@@ -1121,6 +1143,15 @@ function DetalheEstoque({
  */
 export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number }) {
   const [aberto, setAberto] = useState(false)
+  /**
+   * O CARD COMPACTO TAMBÉM PRECISA SABER A BASE — item l.f (08/12/2026)
+   * ==================================================================
+   * O card resumido buscava SEMPRE `tipo_estoque=inventario`. Quando o dono
+   * marcava o checkbox no detalhe, ele recarregava, mas o card da grade
+   * continuava exibindo o inventário — e ao fechar o detalhe o número
+   * reaparecia errado.
+   */
+  const [tipoEstoque, setTipoEstoque] = useState<'inventario' | 'atual'>('inventario')
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
   const [valor, setValor] = useState<number | null>(null)
@@ -1140,7 +1171,7 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
       setErro('')
       try {
         const r = (await pb.send(
-          `/backend/v1/casafruti/estoques?ano=${ano}&mes=${mes}&tipo_estoque=inventario`,
+          `/backend/v1/casafruti/estoques?ano=${ano}&mes=${mes}&tipo_estoque=${tipoEstoque}`,
           { method: 'GET' },
         )) as any
         if (!vivo) return
@@ -1271,7 +1302,15 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
         )}
       </button>
 
-      {aberto && <DetalheEstoque ano={ano} mes={mes} onFechar={() => setAberto(false)} />}
+      {aberto && (
+        <DetalheEstoque
+          ano={ano}
+          mes={mes}
+          tipoEstoqueInicial={tipoEstoque}
+          onTipoEstoque={(t) => setTipoEstoque(t)}
+          onFechar={() => setAberto(false)}
+        />
+      )}
     </>
   )
 }

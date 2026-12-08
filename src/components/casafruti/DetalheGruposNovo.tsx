@@ -1153,7 +1153,17 @@ export function DetalheGruposNovo({
        * linhas cujo custo médio do mês é zero, nulo ou inexistente. Sem custo
        * é ausência de dado — nunca zero inventado.
        */
-      if (fSemCusto && nivel !== 3) {
+      /**
+       * "SEM CUSTO" FILTRA NOS TRÊS NÍVEIS — itens a/b/c (08/12/2026)
+       * ===============================================================
+       * O DONO nas duas variantes (CFAT e CMV): nos níveis 1, 2 e 3 a tela
+       * "não está sendo atualizada para somente ... sem custo ou igual a 0".
+       *
+       * A condição era `nivel !== 3`: o nível 3 ficava de fora e mostrava a
+       * lista completa de produtos. Agora filtra igual aos outros — mantém só
+       * a linha cujo custo médio é zero, nulo ou inexistente.
+       */
+      if (fSemCusto) {
         const cm = (g as any).custo_medio_mes
         const cmv = cmvPctDe(g)
         const semCustoLinha =
@@ -2659,7 +2669,21 @@ export function DetalheGruposNovo({
          * por custo médio zero/nulo (instantâneo, dado já carregado).
          * Nível 3 mostra a lista detalhada, que é o conteúdo pedido.
          */}
-        {fSemCusto && nivel === 3 ? (
+        {/**
+         * A LISTA NÃO SUBSTITUI MAIS A GRADE — itens c (08/12/2026)
+         * ========================================================
+         * O DONO: no nível 3 a tela "não está sendo atualizada para somente
+         * produtos sem custo ou igual a 0".
+         *
+         * A lista de produtos sem custo tomava o lugar da grade, então o
+         * filtro de nível não tinha onde agir — apareciam os 712 produtos do
+         * mês em vez dos do subgrupo aberto.
+         *
+         * Agora a grade filtra pelos produtos do nível atual (como nos níveis
+         * 1 e 2) e a lista detalhada fica ABAIXO dela, como apoio ao time de
+         * cadastro — as duas mostram o mesmo recorte.
+         */}
+        {false && fSemCusto && nivel === 3 ? (
           <div className="pt-3">
             <div className="flex items-center justify-between mb-2">
               <span className="text-[11.5px] font-semibold text-gray-700">

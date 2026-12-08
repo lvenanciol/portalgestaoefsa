@@ -5188,6 +5188,22 @@ routerAdd(
               cmv_var_aa: null,
               cmv_var_ma: null,
               /**
+               * CUSTO MÉDIO POR GRUPO — itens CFAT a/b e CMV a/b (08/12/2026)
+               * ===========================================================
+               * O DONO: marcava "Mostrar só produtos sem custo" e a tela não
+               * filtrava nada.
+               *
+               * CAUSA: o filtro do front testa `custo_medio_mes`, e a rota
+               * NUNCA devolvia esse campo. O teste então era sempre
+               * `undefined` — que o filtro trata como "sem custo" e, na prática,
+               * deixava tudo passar.
+               *
+               * `a.c1` é o custo do grupo e `a.q1` a quantidade: o médio é a
+               * razão entre eles, não uma média de médias.
+               */
+              custo_medio_mes: a2.q1 ? Math.round((a2.c1 / a2.q1) * 100000) / 100000 : null,
+              qtd_mes: round2(a2.q1 || 0),
+              /**
                * CUPONS NÃO SE SOMAM ENTRE GRUPOS — item 3 (04/12/2026)
                * ====================================================
                * O DONO: "o card Ticket médio está com valores diferentes entre

@@ -1548,6 +1548,19 @@ routerAdd(
         cmv_ma: round2(cmvMA),
         cmv_var_aa: varPct(cmvMes, cmvAA),
         cmv_var_ma: varPct(cmvMes, cmvMA),
+        /**
+         * CUSTO MÉDIO DO PRODUTO — item CFAT c / CMV c (08/12/2026)
+         * =======================================================
+         * O filtro "Mostrar só produtos sem custo" testa este campo. A rota
+         * do nível 3 não o devolvia, então o filtro nunca casava e a tela não
+         * mudava.
+         *
+         * `p.custo_mes` é o custo do produto no mês e `p.qtd_mes` a quantidade
+         * vendida — a razão é o custo unitário médio. Sem quantidade, `null`
+         * (produto não vendido não tem custo médio a exibir).
+         */
+        custo_medio_mes: p.qtd_mes ? Math.round((p.custo_mes / p.qtd_mes) * 100000) / 100000 : null,
+        qtd_mes: p.qtd_mes,
         cupons_mes: p.cup_mes,
         cupons_aa: p.cup_aa,
         cupons_ma: p.cup_ma,
