@@ -885,6 +885,36 @@ onRecordAfterUpdateSuccess(function (e) {
         }
       } catch (_au2) {}
     }
+    /**
+     * AUTOR VEM DO EVENTO DE AUDITORIA — 08/12/2026
+     * =============================================
+     * MEDIDO: neste hook (`onRecordAfterUpdateSuccess`) o `e.auth` NÃO é
+     * populado — `ev.auth=nao` no log, enquanto o hook de auditoria
+     * (`onRecordUpdateRequest`) recebia `fonte=e.auth`.
+     *
+     * A auditoria roda ANTES e grava o evento com o autor correto. Então, se
+     * aqui não houver usuário, leio o evento mais recente desta tarefa e uso
+     * o nome dele. É a fonte que existe de fato neste ponto do ciclo.
+     */
+    if (!autor.nome || autor.nome === 'Sistema') {
+      try {
+        const evs = $app.findRecordsByFilter(
+          'tarefas_eventos',
+          'tarefa_id = "' + String(t.id) + '"',
+          '-created',
+          1,
+          0,
+        )
+        if (evs && evs.length) {
+          const nomeEv = String(evs[0].getString('autor_nome') || '')
+          const idEv = String(evs[0].getString('autor_id') || '')
+          if (nomeEv && nomeEv !== 'Sistema') {
+            autor.nome = nomeEv
+            if (!autor.id) autor.id = idEv
+          }
+        }
+      } catch (_auEv) {}
+    }
     if (!autor.nome) autor.nome = 'Sistema'
     try {
       console.log(
