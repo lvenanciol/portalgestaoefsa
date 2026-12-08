@@ -6049,6 +6049,21 @@ routerAdd(
                 m && m.qd[0] && m.qd[2]
                   ? Math.round((fatM / m.qd[0] / (fatMa / m.qd[2]) - 1) * 1000) / 10
                   : null,
+              /**
+               * CUSTO MÉDIO NO RAMO DO CMV — itens CFAT b / CMV b (08/12/2026)
+               * ===========================================================
+               * Este bloco monta a grade quando `tipo=cmv` (o caminho que o
+               * card CMV usa) e ficou sem o campo. O filtro do front testa
+               * `custo_medio_mes`, recebia `undefined` e não filtrava nada —
+               * era por isso que marcar "sem custo" não mudava a tela.
+               *
+               * Custo médio do grupo = custo do grupo ÷ quantidade vendida.
+               */
+              custo_medio_mes:
+                m && m.qd[0] && Number(m.qd[0]) !== 0
+                  ? Math.round((custoDoGrupo / m.qd[0]) * 100000) / 100000
+                  : null,
+              qtd_mes: m && m.qd[0] ? round2(m.qd[0]) : null,
             })
           }
           return e.json(200, {
