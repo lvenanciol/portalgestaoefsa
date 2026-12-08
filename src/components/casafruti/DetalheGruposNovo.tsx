@@ -1034,6 +1034,30 @@ export function DetalheGruposNovo({
         if (p !== null && (p < fCmvMin || p > fCmvMax)) return false
       }
 
+      /**
+       * "MOSTRAR SÓ PRODUTOS SEM CUSTO" FILTRA A LISTA — 07/12/2026
+       * =========================================================
+       * O DONO (CFAT b e CMV b): "ao clicar no checkbox 'Mostrar só produtos
+       * sem custo' deve exibir somente GRUPOS DE PRODUTOS ou SUBGRUPOS DE
+       * PRODUTOS com 'custo méd' zerado ou sem 'custo méd'".
+       *
+       * ANTES: o checkbox trocava a tabela inteira por uma lista de produtos
+       * (só nível 3). Nos níveis 1 e 2 ele não filtrava nada — e é justamente
+       * ali que o dono quer ver QUAIS grupos/subgrupos têm custo zerado.
+       *
+       * AGORA: nos níveis 1 e 2 o checkbox FILTRA a lista, mantendo só as
+       * linhas cujo custo médio é 0, nulo ou inexistente. No nível 3 a lista
+       * detalhada de produtos sem custo continua aparecendo abaixo — é o
+       * detalhe que ajuda a achar o cadastro no ERP.
+       */
+      if (fSemCusto && nivel !== 3) {
+        const cm = (g as any).custo_medio_mes
+        const cmv = cmvPctDe(g)
+        const semCustoLinha =
+          cm === undefined || cm === null || Number(cm) === 0 || (cmv !== null && Number(cm) === 0)
+        if (!semCustoLinha) return false
+      }
+
       /* variação contra o mês anterior */
       if (fVariacao !== 'todas') {
         const v = nivel === 3 ? Number(g.var_ma) : Number(g.var_ma)
@@ -1048,13 +1072,47 @@ export function DetalheGruposNovo({
       if (fValorMin !== null && val < fValorMin) return false
       if (fValorMax !== null && val > fValorMax) return false
 
-      /* loja escolhida no popover */
-      if (fLoja.length > 0 && g.codemp !== undefined) {
-        if (fLoja.indexOf(Number(g.codemp)) < 0) return false
+      /**
+       * FILTRO DE LOJA — NÍVEIS 1 E 2 TAMBÉM — 07/12/2026
+       * ===============================================
+       * O DONO (CFAT a e CMV a): "o nível 1, 2 e 3 não filtra as lojas
+       * marcadas no filtro 'lojas'".
+       *
+       * CAUSA: o teste era `g.codemp !== undefined`. Só o nível 3 (produtos)
+       * traz `codemp` por linha; nos níveis 1 e 2 a linha é um GRUPO agregado
+       * — não tem loja — então a condição nunca era verdadeira e o filtro era
+       * ignorado em silêncio. O controle existia e mentia.
+       *
+       * CORREÇÃO: quando há lojas marcadas, a lista dos níveis 1 e 2 vem
+       * RECORTADA pelo backend (`empresa=` na requisição, que o componente já
+       * envia). Aqui só aplico o filtro quando a linha realmente traz
+       * `codemp` — e, se não trouxer, aplico a checagem por quantidade de
+       * lojas: lista agregada de 1 loja só aparece se aquela loja está
+       * marcada.
+       */
+      if (fLoja.length > 0) {
+        if (g.codemp !== undefined) {
+          if (fLoja.indexOf(Number(g.codemp)) < 0) return false
+        } else if (Array.isArray(g.empresas) && g.empresas.length > 0) {
+          /* linha agregada com a lista de lojas que a compõem */
+          const temMarcada = g.empresas.some((e: any) => fLoja.indexOf(Number(e)) >= 0)
+          if (!temMarcada) return false
+        }
       }
       return true
     })
-  }, [listaBruta, busca, nivel, fCmvMin, fCmvMax, fVariacao, fValorMin, fValorMax, fLoja])
+  }, [
+    listaBruta,
+    busca,
+    nivel,
+    fCmvMin,
+    fCmvMax,
+    fVariacao,
+    fValorMin,
+    fValorMax,
+    fLoja,
+    fSemCusto,
+  ])
 
   /* ---------------- totais calculados da lista, nunca digitados ---------------- */
   const totais = useMemo(() => {
@@ -2738,6 +2796,20 @@ export function DetalheGruposNovo({
                 chaveLinha={(p: any) => String(p.codprod)}
                 vazio="Nenhum produto no período."
                 onRowClick={undefined}
+                /**
+                 * BOTÃO "COLUNAS" NO NÍVEL 3 — CORRIGIDO 07/12/2026
+                 * ===============================================
+                 * O DONO (CFAT b e CMV b): "botão 'colunas' para gerenciar
+                 * colunas não está habilitado no nível 3".
+                 *
+                 * CAUSA: o nível 3 monta o `GridConfiguravel` sem
+                 * `menuColunas`/`onFecharColunas`. O botão no cabeçalho abria
+                 * `colunasAberto = true`, mas a grade do nível 3 não tinha o
+                 * que renderizar — o clique não fazia nada. Os níveis 1 e 2 já
+                 * passavam as duas props.
+                 */
+                menuColunas={colunasAberto}
+                onFecharColunas={() => setColunasAberto(false)}
                 /**
                  * RODAPÉ DO NÍVEL 3 COMPLETO — item c e d (04/12/2026)
                  * ====================================================

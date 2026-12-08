@@ -759,7 +759,29 @@ export function GridConfiguravel<T>({
         `<colgroup>` com as MESMAS larguras de `colunasVisiveis` — se uma
         coluna for ocultada ou arrastada, os dois lados acompanham.
       */}
-      <div style={alturaMax ? { maxHeight: alturaMax, overflow: 'auto' } : undefined}>
+      {/**
+       * CABEÇALHO FIXO EM TODOS OS NÍVEIS — 07/12/2026
+       * =============================================
+       * O DONO (item c): "em todos os cards, fixar o cabeçalho das telas no
+       * nível 1, 2 e 3 para não mover quando a tela/grade/tabela é rolada".
+       *
+       * CAUSA: o `sticky top-0` do `<thead>` já existia, mas o `div` só ganha
+       * `overflow: auto` quando alguém passa `alturaMax` — e NINGUÉM passava.
+       * Sem scroll próprio, o `sticky` se ancora no container externo e o
+       * cabeçalho sobe junto com as linhas.
+       *
+       * CORREÇÃO: dar ao wrapper uma altura máxima própria, derivada da
+       * altura da tela, para que a grade role DENTRO dele e o `<thead>` fique
+       * preso no topo — em qualquer tela que use `GridConfiguravel`.
+       * O rodapé (`<tfoot>`) continua fora, num `<table>` separado, então
+       * também não se move.
+       */}
+      <div
+        style={{
+          maxHeight: alturaMax || 'calc(100vh - 320px)',
+          overflow: 'auto',
+        }}
+      >
         <table className="w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
           <colgroup>
             {colunasVisiveis.map((c) => (
