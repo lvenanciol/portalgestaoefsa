@@ -174,6 +174,9 @@ function DetalheEstoque({
   const [estoqueFallback, setEstoqueFallback] = useState<{ ano: number; mes: number } | null>(null)
   const [detalhePorEmp, setDetalhePorEmp] = useState<Record<string, any>>({})
   const [estoqueAtual, setEstoqueAtual] = useState<number | null>(null)
+  /** tamanho do estoque negativo no ERP — sinalizado no cabeçalho do detalhe */
+  const [valorNegativo, setValorNegativo] = useState<number | null>(null)
+  const [qtdNegativa, setQtdNegativa] = useState(0)
   const [estoqueMA, setEstoqueMA] = useState<number | null>(null)
   const [estoqueAA, setEstoqueAA] = useState<number | null>(null)
   const [varVarMA, setVarVarMA] = useState<number | null>(null)
@@ -220,6 +223,8 @@ function DetalheEstoque({
         setAdm(r?.adm_ignoradas || [])
         setEstoqueFallback(r?.estoque_fallback || null)
         setEstoqueAtual(typeof r?.valor_estoque === 'number' ? r.valor_estoque : null)
+        setValorNegativo(typeof r?.valor_negativo === 'number' ? r.valor_negativo : null)
+        setQtdNegativa(Number(r?.qtd_negativa) || 0)
         setEstoqueMA(typeof r?.valor_estoque_ma === 'number' ? r.valor_estoque_ma : null)
         setEstoqueAA(typeof r?.valor_estoque_aa === 'number' ? r.valor_estoque_aa : null)
         setVarVarMA(typeof r?.var_estoque_ma === 'number' ? r.var_estoque_ma : null)
