@@ -4837,7 +4837,21 @@ routerAdd(
               if (itCm.length < 500) break
               pgCm++
             }
-          } catch (_) {}
+            try {
+              console.log(
+                '[arv] custo grupo per=' +
+                  perCm +
+                  ' anexados=' +
+                  listaM2.filter(function (x) {
+                    return x.c > 0
+                  }).length,
+              )
+            } catch (_) {}
+          } catch (eCm) {
+            try {
+              console.log('[arv] custo grupo FALHOU: ' + String(eCm).slice(0, 140))
+            } catch (_) {}
+          }
           /**
            * MESMO CRITÉRIO DE LOJA DO CARD — 02/12/2026 (item R$ A.A)
            * =======================================================
