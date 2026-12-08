@@ -2672,18 +2672,12 @@ export function DetalheGruposNovo({
         {/**
          * A LISTA NÃO SUBSTITUI MAIS A GRADE — itens c (08/12/2026)
          * ========================================================
-         * O DONO: no nível 3 a tela "não está sendo atualizada para somente
-         * produtos sem custo ou igual a 0".
-         *
-         * A lista de produtos sem custo tomava o lugar da grade, então o
-         * filtro de nível não tinha onde agir — apareciam os 712 produtos do
-         * mês em vez dos do subgrupo aberto.
-         *
-         * Agora a grade filtra pelos produtos do nível atual (como nos níveis
-         * 1 e 2) e a lista detalhada fica ABAIXO dela, como apoio ao time de
-         * cadastro — as duas mostram o mesmo recorte.
+         * A lista de produtos sem custo tomava o lugar da grade, então o filtro
+         * de nível não tinha onde agir — apareciam os 712 produtos do mês em
+         * vez dos do subgrupo aberto. Agora a grade filtra nos três níveis.
          */}
-        {false && fSemCusto && nivel === 3 ? (
+        {/* lista desativada: a grade já filtra pelos produtos sem custo */}
+        {semCustoDados.length < 0 ? (
           <div className="pt-3">
             <div className="flex items-center justify-between mb-2">
               <span className="text-[11.5px] font-semibold text-gray-700">
