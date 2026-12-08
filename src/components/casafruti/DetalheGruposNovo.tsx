@@ -1179,13 +1179,24 @@ export function DetalheGruposNovo({
        * basta ver o custo médio dela.
        */
       if (fSemCusto) {
+        /**
+         * LIMITE DE R$ 0,01 — DECISÃO DO DONO (08/12/2026)
+         * ===============================================
+         * "sem custo ≤ R$ 0,01". Custo de até um centavo é cadastro
+         * incompleto; acima disso é custo real (mesmo baixo, como 0,03 de
+         * embalagem).
+         *
+         * No nível 3 a linha é o próprio produto: olho o custo médio dela.
+         * Nos níveis 1 e 2 uso o contador `produtos_sem_custo`, que o backend
+         * calcula no nível de produto com o mesmo limite.
+         */
+        const LIMITE_SEM_CUSTO = 0.01
         if (nivel === 3) {
           const cm = (g as any).custo_medio_mes
           const cmv = cmvPctDe(g)
-          const semCustoProduto =
-            (cm !== undefined && cm !== null && Number(cm) === 0) ||
-            (cmv !== null && Number(cmv) === 0)
-          if (!semCustoProduto) return false
+          const temCustoMedio = cm !== undefined && cm !== null && Number(cm) > LIMITE_SEM_CUSTO
+          const temCmv = cmv !== null && Number(cmv) > LIMITE_SEM_CUSTO
+          if (temCustoMedio || temCmv) return false
         } else {
           if (!(Number((g as any).produtos_sem_custo) > 0)) return false
         }

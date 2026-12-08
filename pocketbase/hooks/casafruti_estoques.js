@@ -920,23 +920,21 @@ routerAdd(
       const qtdBate = naData && Math.abs((Number(naData.qtd) || 0) - saldo) < 0.001 && saldo !== 0
       const cu = mapaCusto[String(cp)]
       /**
-       * "SEM CUSTO" = CUSTO FINAL ZERO OU AUSENTE — Estoque b/c (08/12/2026)
-       * ==================================================================
-       * O DONO mandou os prints: com "Só sem custo" marcado a grade mostrava
-       * produtos com custo 0,03 / 0,08 / 0,13 — todos > 0.
+       * "SEM CUSTO" = CUSTO <= R$ 0,01 — Estoque b/c (08/12/2026)
+       * ======================================================
+       * DECISÃO DO DONO: "sem custo <= R$ 0,01".
        *
-       * CAUSA: a marcação exigia `custoOra === 0 && !qtdBate && cu ===
-       * undefined` — isto é, só marcava quando NENHUMA das fontes tinha
-       * valor. Produto com custo zero GRAVADO (`cu = 0` em `casafruti_custo`)
-       * tem `cu !== undefined`, logo não era marcado, e o filtro não o
-       * mostrava. Mas custo zero é exatamente "sem custo" na regra dele.
+       * Antes a marcação só valia para custo AUSENTE, e depois passou a valer
+       * só para ZERO exato. Os prints mostravam produtos de 0,03 / 0,08 / 0,13
+       * aparecendo com o filtro ligado — e eles ficavam de fora justamente por
+       * serem > 0.
        *
-       * Agora: calculo o custo efetivo primeiro e marco se ele NÃO for > 0.
-       * Assim o que a grade exibe (0,00) é o que o filtro seleciona.
+       * Agora o limite é explícito: até um centavo é cadastro incompleto.
        */
+      const LIMITE_SEM_CUSTO = 0.01
       const custoEfetivo =
         custoOra > 0 ? custoOra : qtdBate ? naData.valor / naData.qtd : cu === undefined ? 0 : cu
-      const semC = !(Number(custoEfetivo) > 0)
+      const semC = !(Number(custoEfetivo) > LIMITE_SEM_CUSTO)
       if (semC && saldo !== 0) semCusto++
       let custo = custoEfetivo
       custo = Math.round(custo * 100000) / 100000
@@ -1135,7 +1133,7 @@ routerAdd(
     const sqlResumo =
       'SELECT C.CODEMP, C.DTCONTAGEM, COUNT(*) ITENS, ' +
       '  ROUND(SUM(NVL(C.QTDEST,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0)),2) VALOR, ' +
-      '  SUM(CASE WHEN NVL(C.QTDEST,0) <> 0 AND NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0) = 0 THEN 1 ELSE 0 END) SEM_CUSTO ' +
+      '  SUM(CASE WHEN NVL(C.QTDEST,0) <> 0 AND NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0) <= 0.01 THEN 1 ELSE 0 END) SEM_CUSTO ' +
       'FROM ( SELECT K.*, DENSE_RANK() OVER ( PARTITION BY K.CODEMP ' +
       '    ORDER BY CASE WHEN K.SEQUENCIA = 1 THEN 0 ELSE 1 END, K.DTCONTAGEM DESC ) RN ' +
       "  FROM TGFCTE K WHERE K.DTCONTAGEM <= TO_DATE('" +
@@ -1162,7 +1160,7 @@ routerAdd(
     const sqlAtual =
       'SELECT EST.CODEMP, TRUNC(SYSDATE), COUNT(*) ITENS, ' +
       '  ROUND(SUM(NVL(EST.ESTOQUE,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(EST.CODPROD, TRUNC(SYSDATE), EST.CODEMP, NULL),0)),2) VALOR, ' +
-      '  SUM(CASE WHEN NVL(EST.ESTOQUE,0) <> 0 AND NVL(CFSA_GET_CUS_MED_SEM_ICMS(EST.CODPROD, TRUNC(SYSDATE), EST.CODEMP, NULL),0) = 0 THEN 1 ELSE 0 END) SEM_CUSTO ' +
+      '  SUM(CASE WHEN NVL(EST.ESTOQUE,0) <> 0 AND NVL(CFSA_GET_CUS_MED_SEM_ICMS(EST.CODPROD, TRUNC(SYSDATE), EST.CODEMP, NULL),0) <= 0.01 THEN 1 ELSE 0 END) SEM_CUSTO ' +
       'FROM TGFEST EST WHERE EST.CODEMP IN (1,3,4,6,7,8,9,10,11,12,13,14) ' +
       'GROUP BY EST.CODEMP ORDER BY EST.CODEMP'
     const rAtual = rodarR(sqlAtual)

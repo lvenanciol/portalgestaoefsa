@@ -4835,7 +4835,9 @@ routerAdd(
                  * `qtd` e `fat` (sem sufixo `_mes`). Eu lia `custo_mes`, que
                  * não existe — daí TODO produto cair como "sem custo" no CMV.
                  */
-                if (Number(xs.custo) > 0) continue
+                /* DECISÃO DO DONO: "sem custo <= R$ 0,01". Custo de até um
+                   centavo é cadastro incompleto e entra no filtro. */
+                if (Number(xs.custo) > 0.01) continue
                 const kp2 = String(xs.codgrupai)
                 const kf2 = String(xs.codgrupo)
                 if (kp2 !== 'null') semCustoPorGrupo[kp2] = (semCustoPorGrupo[kp2] || 0) + 1
@@ -5648,7 +5650,7 @@ routerAdd(
               const itSCm = (rSCm.json && rSCm.json.items) || []
               if (!itSCm.length) break
               for (const xs2 of itSCm) {
-                if (Number(xs2.custo) > 0) continue
+                if (Number(xs2.custo) > 0.01) continue
                 const kp3 = String(xs2.codgrupai)
                 const kf3 = String(xs2.codgrupo)
                 if (kp3 !== 'null') semCustoCmv[kp3] = (semCustoCmv[kp3] || 0) + 1
