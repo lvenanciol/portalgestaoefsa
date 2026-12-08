@@ -787,7 +787,26 @@ export function DetalheGruposNovo({
    * no mês sem custo + maior/menor/média das entradas dos últimos 6 meses.
    */
   useEffect(() => {
-    if (!fSemCusto) return
+    /**
+     * A CONSULTA PESADA SÓ RODA NO NÍVEL 3 — 08/12/2026
+     * ================================================
+     * O DONO (CFAT a/b/c e CMV a/b/c): nos níveis 1 e 2 marcava "sem custo" e
+     * ficava MUITO lento, sem nuvem e sem o recorte do nível atual.
+     *
+     * CAUSA: esta consulta (vendas do mês + entradas de 6 meses, 27 s) rodava
+     * em QUALQUER nível, para os 712 produtos. Mas nos níveis 1 e 2 o que o
+     * dono quer é VER OS GRUPOS com custo médio zerado — e isso o filtro local
+     * faz na hora, com o dado que a grade já trouxe.
+     *
+     * Aqui a lista detalhada passa a ser exclusiva do nível 3, onde ela é o
+     * conteúdo pedido. Níveis 1 e 2: filtro instantâneo, nuvem e barra
+     * continuam aparecendo.
+     */
+    if (!fSemCusto || nivel !== 3) {
+      setSemCustoDados([])
+      setSemCustoCarregando(false)
+      return
+    }
     let vivo = true
     setSemCustoCarregando(true)
     ;(async () => {
@@ -812,8 +831,8 @@ export function DetalheGruposNovo({
         if (nivel >= 2 && pai?.codgrupo) {
           qp.set('pai', String(pai.codgrupo))
         }
-        if (nivel >= 3 && pai?.codgrupo) {
-          qp.set('filho', String(pai.codgrupo))
+        if (nivel >= 3 && (filho?.codgrupo || pai?.codgrupo)) {
+          qp.set('filho', String(filho?.codgrupo || pai?.codgrupo))
         }
         const r = (await pb.send(`/backend/v1/casafruti/grupos-arvore?${qp.toString()}`, {
           method: 'GET',
@@ -1123,11 +1142,22 @@ export function DetalheGruposNovo({
        * detalhada de produtos sem custo continua aparecendo abaixo — é o
        * detalhe que ajuda a achar o cadastro no ERP.
        */
+      /**
+       * "SEM CUSTO" NOS NÍVEIS 1 E 2 FILTRA A GRADE — 08/12/2026
+       * =======================================================
+       * O DONO (CFAT a/b, CMV a/b): "não está calculando/exibindo somente o
+       * agrupamento de produtos do nível atual, com 'custo méd' zerado ou sem
+       * 'custo méd'".
+       *
+       * Aqui é o filtro LOCAL, sobre a lista que a grade já tem: mantém só as
+       * linhas cujo custo médio do mês é zero, nulo ou inexistente. Sem custo
+       * é ausência de dado — nunca zero inventado.
+       */
       if (fSemCusto && nivel !== 3) {
         const cm = (g as any).custo_medio_mes
         const cmv = cmvPctDe(g)
         const semCustoLinha =
-          cm === undefined || cm === null || Number(cm) === 0 || (cmv !== null && Number(cm) === 0)
+          cm === undefined || cm === null || Number(cm) === 0 || (cmv !== null && Number(cmv) === 0)
         if (!semCustoLinha) return false
       }
 
@@ -2615,7 +2645,21 @@ export function DetalheGruposNovo({
          * últimos 6 meses — insumo para o time de cadastro definir o custo
          * que falta no ERP.
          */}
-        {fSemCusto ? (
+        {/**
+         * A LISTA SÓ TOMA O LUGAR DA GRADE NO NÍVEL 3 — 08/12/2026
+         * =====================================================
+         * Antes o teste era só `fSemCusto`: marcando o checkbox em QUALQUER
+         * nível, a tela inteira virava a lista de produtos. Consequências que
+         * o dono reportou:
+         *  · a NUVEM desaparecia (ela mora no ramo de carregamento);
+         *  · nos níveis 1 e 2 o recorte do nível atual era ignorado — aparecia
+         *    produto onde devia aparecer grupo/subgrupo.
+         *
+         * Agora: níveis 1 e 2 mantêm grade + nuvem e apenas FILTRAM as linhas
+         * por custo médio zero/nulo (instantâneo, dado já carregado).
+         * Nível 3 mostra a lista detalhada, que é o conteúdo pedido.
+         */}
+        {fSemCusto && nivel === 3 ? (
           <div className="pt-3">
             <div className="flex items-center justify-between mb-2">
               <span className="text-[11.5px] font-semibold text-gray-700">
