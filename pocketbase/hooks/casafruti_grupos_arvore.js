@@ -79,6 +79,12 @@ routerAdd(
     const tipo = String(q.tipo || 'faturamento').trim()
     const empFiltro = String(q.empresa || '').trim()
     const forcar = String(q.forcar || '') === '1'
+    /**
+     * `sem_custo=1` — devolve as métricas SÓ dos produtos com custo ≤ R$ 0,01
+     * (decisão do dono, 08/12/2026). Sem isso o filtro da tela esconde linhas
+     * mas mostra o valor do grupo inteiro.
+     */
+    const soSemCusto = String(q.sem_custo || '') === '1'
 
     // ======================================================================
     // CARGA DO CUSTO SOB DEMANDA — 29/11/2026
@@ -4676,6 +4682,23 @@ routerAdd(
      * "semCustoCmv is not defined".
      */
     let semCustoCmv = {}
+    /**
+     * MÉTRICAS SÓ DOS PRODUTOS SEM CUSTO — CFAT/CMV a,b (08/12/2026)
+     * ==============================================================
+     * O DONO mandou três prints com o MESMO defeito nos três níveis: com
+     * "Mostrar só produtos sem custo" marcado, o grupo continuava mostrando
+     * R$ 1.029.918,84 — o valor do grupo INTEIRO.
+     *
+     * CAUSA: o filtro só ESCONDIA linhas. Os valores exibidos (R$ Mês, CMV,
+     * quantidade) seguiam sendo os do grupo completo, porque a agregação nunca
+     * olhava quais produtos não têm custo.
+     *
+     * Aqui, quando o pedido traz `sem_custo=1`, recalculo as métricas do grupo
+     * somando APENAS os produtos cujo custo é ≤ R$ 0,01 — a mesma régua que o
+     * dono definiu. Sem isso, o filtro nunca vai fechar por dentro.
+     */
+    let metricasSemCusto = null
+    let mapaCustoPorProduto = null
     /** arredonda percentual de CMV em 2 casas; null quando não há base */
     const cmvPct2 = function (v) {
       return v === null || v === undefined || isNaN(v) ? null : Math.round(v * 100) / 100
@@ -4955,6 +4978,75 @@ routerAdd(
               }
               for (const a2 of listaM2) {
                 a2.semCusto = semCustoPorGrupo[String(a2.codgrupo)] || 0
+              }
+
+              /**
+               * MÉTRICAS RECALCULADAS SÓ COM PRODUTOS SEM CUSTO
+               * ================================================
+               * Percorro `casafruti_produto_metricas` do período e somo
+               * faturamento, custo e quantidade APENAS dos produtos com
+               * custo ≤ R$ 0,01 — a régua do dono.
+               *
+               * O resultado vai em `metricasSemCusto[codgrupo]` e substitui os
+               * valores do grupo quando o pedido traz `sem_custo=1`.
+               */
+              metricasSemCusto = {}
+              try {
+                let pgMs = 1
+                while (pgMs <= 30) {
+                  const rMs = $http.send({
+                    url:
+                      urlSC +
+                      '/api/collections/casafruti_produto_metricas/records?perPage=1000&page=' +
+                      pgMs +
+                      '&fields=codgrupai,codgrupo,custo,fat,qtd,cup,produto&filter=' +
+                      encodeURIComponent('periodo="' + periodoM2 + '"'),
+                    method: 'GET',
+                    headers: { Authorization: tokSC },
+                    timeout: 60,
+                  })
+                  const itMs = (rMs.json && rMs.json.items) || []
+                  if (!itMs.length) break
+                  for (const xm of itMs) {
+                    const custoM = Number(xm.custo) || 0
+                    if (custoM > 0.01) continue
+                    const kpM = String(xm.codgrupai)
+                    const kfM = String(xm.codgrupo)
+                    const alvosM = []
+                    if (kpM !== 'null' && kpM !== 'undefined') alvosM.push(kpM)
+                    if (kfM !== 'null' && kfM !== 'undefined' && kfM !== kpM) alvosM.push(kfM)
+                    for (const kAlvo of alvosM) {
+                      if (!metricasSemCusto[kAlvo]) {
+                        metricasSemCusto[kAlvo] = {
+                          fat: 0,
+                          qtd: 0,
+                          custo: 0,
+                          cup: 0,
+                          produtos: 0,
+                          fat_aa: 0,
+                          fat_ma: 0,
+                        }
+                      }
+                      const mm = metricasSemCusto[kAlvo]
+                      mm.fat += Number(xm.fat) || 0
+                      mm.qtd += Number(xm.qtd) || 0
+                      mm.custo += custoM * (Number(xm.qtd) || 0)
+                      mm.cup += Number(xm.cup) || 0
+                      mm.produtos += 1
+                    }
+                  }
+                  if (itMs.length < 1000) break
+                  pgMs++
+                }
+                try {
+                  console.log(
+                    '[arv] sem_custo metricas: grupos=' + Object.keys(metricasSemCusto).length,
+                  )
+                } catch (_) {}
+              } catch (_msErr) {
+                try {
+                  console.log('[arv] sem_custo metricas falhou: ' + String(_msErr).slice(0, 120))
+                } catch (_) {}
               }
             } catch (_) {}
             try {
@@ -5399,9 +5491,42 @@ routerAdd(
                * A versão anterior usava `a2.q1`/`a2.c1`, que NÃO existem neste
                * objeto — daí sair `null` sempre.
                */
-              custo_medio_mes:
-                a2.qd && a2.qd[0] ? Math.round((a2.c / a2.qd[0]) * 100000) / 100000 : null,
-              qtd_mes: round2(a2.qd && a2.qd[0] ? a2.qd[0] : 0),
+              /**
+               * VALORES DO GRUPO — ou SÓ dos produtos sem custo
+               * ===============================================
+               * Com `sem_custo=1`, substituo faturamento, quantidade e custo
+               * pelos acumulados dos produtos de custo ≤ R$ 0,01. Sem isso o
+               * filtro esconderia linhas mas mostraria o valor do grupo
+               * inteiro — que foi exatamente o que o dono viu nos prints.
+               */
+              faturamento_mes: (function () {
+                if (!soSemCusto) return round2(a2.f[0] || 0)
+                const ms = metricasSemCusto && metricasSemCusto[String(a2.codgrupo)]
+                return round2(ms ? ms.fat : 0)
+              })(),
+              faturamento_aa: (function () {
+                if (!soSemCusto) return round2(a2.f[1] || 0)
+                const ms = metricasSemCusto && metricasSemCusto[String(a2.codgrupo)]
+                return round2(ms ? ms.fat_aa || 0 : 0)
+              })(),
+              faturamento_ma: (function () {
+                if (!soSemCusto) return round2(a2.f[2] || 0)
+                const ms = metricasSemCusto && metricasSemCusto[String(a2.codgrupo)]
+                return round2(ms ? ms.fat_ma || 0 : 0)
+              })(),
+              custo_medio_mes: (function () {
+                if (soSemCusto) {
+                  const ms = metricasSemCusto && metricasSemCusto[String(a2.codgrupo)]
+                  if (!ms || !ms.qtd) return 0
+                  return Math.round((ms.custo / ms.qtd) * 100000) / 100000
+                }
+                return a2.qd && a2.qd[0] ? Math.round((a2.c / a2.qd[0]) * 100000) / 100000 : null
+              })(),
+              qtd_mes: (function () {
+                if (!soSemCusto) return round2(a2.qd && a2.qd[0] ? a2.qd[0] : 0)
+                const ms = metricasSemCusto && metricasSemCusto[String(a2.codgrupo)]
+                return round2(ms ? ms.qtd : 0)
+              })(),
               /**
                * PRODUTOS SEM CUSTO DESTE GRUPO — CFAT/CMV a,b (08/12/2026)
                * ======================================================

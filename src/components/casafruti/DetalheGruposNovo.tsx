@@ -737,6 +737,20 @@ export function DetalheGruposNovo({
    * mês sem custo cadastrado no ERP, com a faixa de preço das entradas.
    */
   const [fSemCusto, setFSemCusto] = useState<boolean>(false)
+  /**
+   * PARÂMETRO `sem_custo=1` NA ROTA — CFAT/CMV a,b,c (08/12/2026)
+   * ============================================================
+   * O DONO mandou três prints: com o filtro marcado, o grupo continuava
+   * exibindo R$ 1.029.918,84 (o grupo inteiro).
+   *
+   * CAUSA: o filtro só escondia linhas no front. Os VALORES vinham da rota,
+   * que agregava todos os produtos do grupo — o filtro não tinha como
+   * "refazer a conta" só com os sem custo.
+   *
+   * Agora o front avisa a rota (`sem_custo=1`) e o backend devolve as
+   * métricas calculadas apenas com os produtos de custo ≤ R$ 0,01.
+   */
+  const semCustoQ = fSemCusto ? '&sem_custo=1' : ''
   const [semCustoDados, setSemCustoDados] = useState<any[]>([])
   const [semCustoCarregando, setSemCustoCarregando] = useState(false)
   const [fCmvMax, setFCmvMax] = useState<number>(salvo.fCmvMax ?? 100)
@@ -974,8 +988,8 @@ export function DetalheGruposNovo({
   const buscarGrupos = async (nivelAlvo: 1 | 2, paiAlvo?: any) => {
     const base =
       nivelAlvo === 2
-        ? `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=filho&pai=${paiAlvo.codgrupo}&tipo=${tipo}`
-        : `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=pai&tipo=${tipo}`
+        ? `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=filho&pai=${paiAlvo.codgrupo}&tipo=${tipo}${semCustoQ}`
+        : `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=pai&tipo=${tipo}${semCustoQ}`
     if (fLoja.length === 0) {
       const r = await buscar(base)
       return (r?.grupos || []) as LinhaGrupo[]
@@ -1021,7 +1035,29 @@ export function DetalheGruposNovo({
       vivo = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fAno, fMes, tipo, fLoja.join(',')])
+  }, [fAno, fMes, tipo, fLoja.join(','), fSemCusto])
+
+  /**
+   * RECARREGAR O NÍVEL 2 QUANDO O FILTRO MUDA — 08/12/2026
+   * =====================================================
+   * Sem isto, marcar "sem custo" no nível 2 mantinha os valores do grupo
+   * inteiro até sair e voltar. O nível 1 já recarregava pelo efeito acima.
+   */
+  useEffect(() => {
+    if (nivel !== 2 || !pai) return
+    let vivo = true
+    setCarregando(true)
+    buscarGrupos(2, pai)
+      .then((l) => {
+        if (vivo) setFilhos(l)
+      })
+      .catch((e) => vivo && setErro(e?.message || String(e)))
+      .finally(() => vivo && setCarregando(false))
+    return () => {
+      vivo = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fSemCusto, nivel, pai?.codgrupo, fLoja.join(',')])
 
   /* nível 2 — subgrupos do pai */
   const abrirPai = async (g: LinhaGrupo) => {
