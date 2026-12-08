@@ -6283,17 +6283,26 @@ routerAdd(
                * contador vem dos produtos do próprio grupo, em `porDetalheProduto`,
                * que já está carregado neste laço.
                */
-              produtos_sem_custo: (function () {
-                const det = porDetalheProduto[String(codStr)]
-                if (!det || !det.length) return 0
-                let semC = 0
-                for (const dp of det) {
-                  const cu = mapaCustoMes[String(dp.codprod)]
-                  const v = cu === undefined ? Number(dp.custo) || 0 : cu
-                  if (!(v > 0)) semC++
-                }
-                return semC
-              })(),
+              /**
+               * CONTADOR POR GRUPO DO CMV — vem de `casafruti_cmv_grupo`
+               * =====================================================
+               * Esta coleção já guarda `sem_custo` por grupo, calculado na
+               * carga a partir dos PRODUTOS — exatamente a direção que o dono
+               * definiu (o custo nasce no produto e é agrupado).
+               *
+               * Antes eu tentava derivar de `porDetalheProduto`, que neste
+               * caminho está vazio: o contador saía 0 e o filtro não achava
+               * nenhum grupo.
+               */
+              /**
+               * `sem_custo` JÁ VEM em `casafruti_cmv_grupo`
+               * ==========================================
+               * A coleção guarda o contador por grupo, calculado na carga a
+               * partir dos PRODUTOS — a direção que o dono definiu. `a` é a
+               * linha já adaptada por `adaptarCg`, que expõe qualquer campo
+               * por `getFloat`. Não há mapa intermediário: leio direto.
+               */
+              produtos_sem_custo: Number(a.getFloat('sem_custo')) || 0,
             })
           }
           return e.json(200, {
