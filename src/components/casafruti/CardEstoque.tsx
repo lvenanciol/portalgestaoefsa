@@ -331,6 +331,27 @@ function DetalheEstoque({
   }, [lojas, lojasFiltro, soSemCusto])
 
   /**
+   * SOMA DAS LOJAS VISÍVEIS — Estoque a/b (08/12/2026)
+   * =================================================
+   * O rodapé do nível 1 precisa somar o que está NA TELA. Antes ele usava o
+   * total geral do card e repetia o valor de todas as lojas mesmo quando o
+   * filtro deixava só algumas.
+   */
+  const somaLinhasLojas = useMemo(() => {
+    let valor = 0
+    let valorMA = 0
+    let valorAA = 0
+    let itens = 0
+    for (const l of lojasVisiveis as any[]) {
+      valor += Number((detalhePorEmp as any)[String(l.codemp)]?.valor) || 0
+      valorMA += Number((valoresMA as any)[String(l.codemp)]) || 0
+      valorAA += Number((valoresAA as any)[String(l.codemp)]) || 0
+      itens += Number(l.itens) || 0
+    }
+    return { valor, valorMA, valorAA, itens }
+  }, [lojasVisiveis, detalhePorEmp, valoresMA, valoresAA])
+
+  /**
    * FILTRO "SEM CUSTO" NO ESTOQUE — item l.b (08/12/2026)
    * ====================================================
    * O DONO: "incluir filtro nos níveis 1, 2 e 3 para exibir somente grupos,
@@ -891,25 +912,25 @@ function DetalheEstoque({
                 codemp: 'TOTAL',
                 empresa: `${lojasVisiveis.length} lojas`,
                 ult_data: '',
-                itens: num(
-                  lojasVisiveis.reduce((a, l) => a + (Number(l.itens) || 0), 0),
-                  0,
-                ),
+                itens: num(somaLinhasLojas.itens, 0),
                 /**
                  * RODAPÉ SEGUE O FILTRO — l.a
                  * Somando as lojas visíveis, o total do rodapé bate com o que
                  * está na tela. Com "todas" selecionadas, cai no total geral.
                  */
-                valor:
-                  lojasFiltro.length === 0
-                    ? brlMil(estoqueAtual)
-                    : brlMil(
-                        lojasVisiveis.reduce(
-                          (a, l) => a + (Number(detalhePorEmp[String(l.codemp)]?.valor) || 0),
-                          0,
-                        ),
-                      ),
-                valor_ma: brlMil(estoqueMA),
+                /**
+                 * SOMA AS LINHAS VISÍVEIS, SEMPRE — Estoque a/b (08/12/2026)
+                 * =========================================================
+                 * Antes: sem filtro de loja, o rodapé usava o total geral
+                 * (`estoqueAtual`). Com o filtro "Só lojas com produto sem
+                 * custo" marcado, as linhas encolhiam e o rodapé continuava
+                 * mostrando o valor de todas — exatamente o que o dono viu.
+                 *
+                 * Agora o rodapé é sempre a soma das linhas que estão na tela,
+                 * venha o recorte de onde vier.
+                 */
+                valor: brlMil(somaLinhasLojas.valor),
+                valor_ma: brlMil(somaLinhasLojas.valorMA),
                 /**
                  * RODAPÉ COM TODAS AS COLUNAS PREENCHIDAS — item l.g
                  * =================================================
@@ -1225,7 +1246,21 @@ function DetalheEstoque({
                      */
                     custo_medio:
                       totaisNivel.custoMedio === null ? '—' : brl(totaisNivel.custoMedio),
-                    valor_estoque: brl((resumo as any)?.valor ?? totaisNivel.valor),
+                    /**
+                     * RODAPÉ SOMA AS LINHAS DO NÍVEL — Estoque a (08/12/2026)
+                     * =====================================================
+                     * O DONO mandou os prints: no nível 2 (30 subgrupos) o rodapé
+                     * mostrava R$ -1.099.489,76 — o MESMO valor do nível 1.
+                     *
+                     * CAUSA: aqui eu usava `resumo.valor`, que é o total da LOJA
+                     * inteira. Então o rodapé repetia o nível 1 em qualquer nível,
+                     * ignorando a soma das linhas exibidas.
+                     *
+                     * Agora usa `totaisNivel.valor`, que soma exatamente as linhas
+                     * da grade atual — grupos no nível 2, subgrupos no nível 3,
+                     * produtos no nível 4.
+                     */
+                    valor_estoque: brl(totaisNivel.valor),
                   }}
                 />
               )}
