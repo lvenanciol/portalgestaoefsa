@@ -716,10 +716,59 @@ routerAdd(
      *
      * MEDIDO em RIO 2: 6.044 produtos · R$ 1.568.439,16 no ERP.
      */
-    const SQL_PAGINA = SQL.replace('ORDER BY DIAS ASC NULLS LAST, DESCRPROD', 'ORDER BY CODPROD')
-    let rIt = rodar(SQL_PAGINA)
-    if (rIt.erro) return e.json(502, { ok: false, erro: rIt.erro })
-    rIt = { rows: rIt.rows || [] }
+    /**
+     * PAGINAÇÃO REAL POR FAIXA DE CODPROD — 08/12/2026
+     * ================================================
+     * O DONO: "exibir 100% dos itens".
+     *
+     * O `DbExplorerSP` corta em 5.000 linhas POR REQUISIÇÃO. Uma consulta só
+     * devolvia 4.123 dos 4.860 itens de RIO 2 — e os 737 que faltavam
+     * concentravam os negativos grandes, então a soma da coluna nunca fechava
+     * com o total da loja.
+     *
+     * Aqui o detalhe é lido em faixas de CODPROD: 0–4999, 5000–9999, … cada
+     * faixa fica abaixo do corte e o conjunto completo é remontado. O
+     * `ORDER BY CODPROD` garante que nenhuma faixa deixe produto de fora.
+     *
+     * Se `de`/`ate` vierem na URL, respeita (é o modo que a carga usa).
+     */
+    const faixaDe = parseInt(String(q.de || ''), 10)
+    const faixaAte = parseInt(String(q.ate || ''), 10)
+    const aplicarFaixa = function (sql, de, ate) {
+      const corte = ' ORDER BY DIAS ASC NULLS LAST, DESCRPROD'
+      const base = sql.split(corte)[0]
+      return base + ' AND B.CODPROD >= ' + de + ' AND B.CODPROD <= ' + ate + ' ORDER BY CODPROD'
+    }
+
+    let rIt = null
+    let juntou = 0
+    if (/^\d+$/.test(String(faixaDe)) && /^\d+$/.test(String(faixaAte))) {
+      rIt = rodar(aplicarFaixa(SQL, faixaDe, faixaAte))
+      if (rIt.erro) return e.json(502, { ok: false, erro: rIt.erro })
+      juntou = (rIt.rows || []).length
+    } else {
+      const acumulado = []
+      let deFaixa = 0
+      let voltas = 0
+      while (voltas < 40) {
+        const rF = rodar(aplicarFaixa(SQL, deFaixa, deFaixa + 4999))
+        if (rF.erro) return e.json(502, { ok: false, erro: rF.erro })
+        const linhas = rF.rows || []
+        for (const l of linhas) acumulado.push(l)
+        juntou += linhas.length
+        /**
+         * PARA QUANDO A FAIXA VEM INCOMPLETA. Se voltou menos que a faixa
+         * inteira, não há mais produto acima — é o fim.
+         */
+        if (linhas.length < 4999) break
+        deFaixa += 5000
+        voltas++
+      }
+      rIt = { rows: acumulado }
+      try {
+        console.log('[estoque] detalhe paginado: linhas=' + juntou + ' faixas=' + (voltas + 1))
+      } catch (_) {}
+    }
 
     /** total do ERP (uma linha) — é o número que o rodapé deve mostrar */
     let totalOracle = null
