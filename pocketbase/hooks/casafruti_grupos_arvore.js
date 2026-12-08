@@ -2671,6 +2671,14 @@ routerAdd(
         }
       }
 
+      /**
+       * RECORTE POR GRUPO — 08/12/2026
+       * `pai` recebe o CODGRUPOPROD quando o nível 2 está aberto (grupo) e
+       * `filho` quando o nível 3 está aberto (subgrupo).
+       */
+      const grupoSemCusto = String(q.filho || q.pai || '').trim()
+      const nivelSemCusto = String(q.filho || '') !== '' ? 'filho' : 'pai'
+
       const proxS = mesS === 12 ? 1 : mesS + 1
       const anoProxS = mesS === 12 ? anoS + 1 : anoS
       const iniS = "TO_DATE('01/" + String(mesS).padStart(2, '0') + '/' + anoS + "','DD/MM/YYYY')"
@@ -2714,6 +2722,30 @@ routerAdd(
         '                  AND C.DTATUAL >= ' +
         iniS +
         ' - 90 ) ' +
+        /**
+         * RECORTE PELO GRUPO ABERTO — 08/12/2026
+         * =====================================
+         * O DONO: "não está exibindo somente os produtos do nível atual, ou
+         * seja, do grupo de produtos ou do subgrupo com custo médio zerado".
+         *
+         * `pai`   → grupo de produtos (nível 2 da tela)
+         * `filho` → subgrupo (nível 3)
+         *
+         * Sem o parâmetro, a lista vem global — é o comportamento do nível 1,
+         * onde não há grupo aberto.
+         */
+        (grupoSemCusto
+          ? ' AND ITE.CODPROD IN ( SELECT G.CODPROD FROM TGFPRO P2 ' +
+            'JOIN TGFGRU G2 ON G2.CODGRUPOPROD = P2.CODGRUPOPROD ' +
+            (nivelSemCusto === 'filho'
+              ? 'WHERE G2.CODGRUPOPROD = ' + grupoSemCusto + ' '
+              : 'WHERE G2.CODGRUPAI = ' +
+                grupoSemCusto +
+                ' OR G2.CODGRUPOPROD = ' +
+                grupoSemCusto +
+                ' ') +
+            ') '
+          : '') +
         'GROUP BY ITE.CODPROD, P.DESCRPROD ' +
         'ORDER BY FAT DESC'
       const rVend = rodarS(sqlVend, 175)

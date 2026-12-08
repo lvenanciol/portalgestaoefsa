@@ -792,10 +792,32 @@ export function DetalheGruposNovo({
     setSemCustoCarregando(true)
     ;(async () => {
       try {
-        const r = (await pb.send(
-          `/backend/v1/casafruti/grupos-arvore?semCusto=lista&ano=${fAno}&mes=${fMes}`,
-          { method: 'GET' },
-        )) as any
+        /**
+         * LISTA FILTRADA PELO GRUPO ABERTO — 08/12/2026
+         * ============================================
+         * O DONO: "não está exibindo somente os produtos do nível atual, ou
+         * seja, do grupo de produtos ou do subgrupo com custo médio zerado".
+         *
+         * A rota devolvia SEMPRE a lista global dos 712 produtos sem custo,
+         * não importa em que grupo estivesse. Agora manda o recorte:
+         *  · nível 2 → `pai`  (o grupo de produtos aberto)
+         *  · nível 3 → `filho` (o subgrupo aberto)
+         * No nível 1 não há grupo aberto, aí a lista vem completa.
+         */
+        const qp = new URLSearchParams({
+          semCusto: 'lista',
+          ano: String(fAno),
+          mes: String(fMes),
+        })
+        if (nivel >= 2 && pai?.codgrupo) {
+          qp.set('pai', String(pai.codgrupo))
+        }
+        if (nivel >= 3 && pai?.codgrupo) {
+          qp.set('filho', String(pai.codgrupo))
+        }
+        const r = (await pb.send(`/backend/v1/casafruti/grupos-arvore?${qp.toString()}`, {
+          method: 'GET',
+        })) as any
         if (vivo) setSemCustoDados(r?.produtos || [])
       } catch (_) {
         if (vivo) setSemCustoDados([])
@@ -806,7 +828,7 @@ export function DetalheGruposNovo({
     return () => {
       vivo = false
     }
-  }, [fSemCusto, fAno, fMes])
+  }, [fSemCusto, fAno, fMes, nivel, pai])
   const [busca, setBusca] = useState('')
   /** 'tabela' | 'grafico' — item 0d */
   const [modo, setModo] = useState<'tabela' | 'grafico'>('tabela')
