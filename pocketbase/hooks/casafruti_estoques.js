@@ -673,8 +673,41 @@ routerAdd(
       cobertura +
       ') ORDER BY DIAS ASC NULLS LAST, DESCRPROD'
 
-    const rIt = rodar(SQL)
+    /**
+     * PAGINAÇÃO POR FAIXA DE CODPROD — item l.d (08/12/2026)
+     * =====================================================
+     * MEDIDO: o `DbExplorerSP` devolve no máximo **5.000 linhas** por
+     * requisição. RIO 2 (emp8, contagem 13/10) tem **6.044** produtos — o
+     * nível 2 recebia 4.807 e o total saía R$ 224 mil abaixo do nível 1.
+     *
+     * Aqui o detalhe é lido em faixas de CODPROD até esgotar. Foi a mesma
+     * solução usada na carga (`estoque-carga`) e no nível 3.
+     */
+    const lerFaixa = function (de, ate) {
+      const sqlFaixa = SQL.replace(
+        'ORDER BY DIAS ASC NULLS LAST, DESCRPROD',
+        'AND CODPROD > ' + de + ' AND CODPROD <= ' + ate + ' ORDER BY CODPROD',
+      )
+      return rodar(sqlFaixa)
+    }
+
+    let rIt = lerFaixa(0, 5000)
     if (rIt.erro) return e.json(502, { ok: false, erro: rIt.erro })
+    const linhasTodas = (rIt.rows || []).slice()
+    if (linhasTodas.length >= 4900) {
+      /* há mais: continua em faixas de 5.000 até esgotar */
+      let deF = 5000
+      let voltas = 0
+      while (voltas < 40) {
+        const rF = lerFaixa(deF, deF + 5000)
+        const lote = rF.rows || []
+        for (const x of lote) linhasTodas.push(x)
+        if (lote.length < 4900) break
+        deF += 5000
+        voltas++
+      }
+      rIt = { rows: linhasTodas }
+    }
 
     /**
      * CUSTO NA DATA DO INVENTÁRIO — item l.d (08/12/2026)
