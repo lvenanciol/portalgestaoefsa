@@ -4992,17 +4992,24 @@ routerAdd(
                */
               metricasSemCusto = {}
               try {
+                /**
+                 * `urlSC`/`tokSC` NÃO EXISTEM NESTE ESCOPO — ReferenceError
+                 * medido em produção (`[arv] sem_custo metricas falhou`).
+                 * Leio os segredos de novo aqui; são baratos.
+                 */
+                const urlMS = String($secrets.get('PB_INSTANCE_URL') || '')
+                const tokMS = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
                 let pgMs = 1
                 while (pgMs <= 30) {
                   const rMs = $http.send({
                     url:
-                      urlSC +
+                      urlMS +
                       '/api/collections/casafruti_produto_metricas/records?perPage=1000&page=' +
                       pgMs +
                       '&fields=codgrupai,codgrupo,custo,fat,qtd,cup,produto&filter=' +
                       encodeURIComponent('periodo="' + periodoM2 + '"'),
                     method: 'GET',
-                    headers: { Authorization: tokSC },
+                    headers: { Authorization: tokMS },
                     timeout: 60,
                   })
                   const itMs = (rMs.json && rMs.json.items) || []
