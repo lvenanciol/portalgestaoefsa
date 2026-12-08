@@ -1114,6 +1114,15 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
   const [varMA, setVarMA] = useState<number | null>(null)
   const [varAA, setVarAA] = useState<number | null>(null)
   const [nLojas, setNLojas] = useState(0)
+  /**
+   * SALDO ATUAL NO PRÓPRIO CARD — item l.a (07/12/2026)
+   * ==================================================
+   * O dono pediu os dois valores lado a lado: inventário à esquerda (como
+   * já era) e saldo atual à direita. São DUAS fontes distintas
+   * (`casafruti_estoque_resumo` e `casafruti_estoque_atual`), então cada uma
+   * tem sua leitura.
+   */
+  const [saldoAtual, setSaldoAtual] = useState<number | null>(null)
 
   useEffect(() => {
     let vivo = true
@@ -1132,6 +1141,16 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
         setVarMA(typeof r?.var_estoque_ma === 'number' ? r.var_estoque_ma : null)
         setVarAA(typeof r?.var_estoque_aa === 'number' ? r.var_estoque_aa : null)
         setNLojas((r?.empresas || []).length)
+        /* segunda leitura: saldo vivo do TGFEST */
+        try {
+          const r2 = (await pb.send(
+            `/backend/v1/casafruti/estoques?ano=${ano}&mes=${mes}&tipo_estoque=atual`,
+            { method: 'GET' },
+          )) as any
+          if (vivo) setSaldoAtual(typeof r2?.valor_estoque === 'number' ? r2.valor_estoque : null)
+        } catch (_) {
+          if (vivo) setSaldoAtual(null)
+        }
       } catch (e: any) {
         if (vivo) setErro(e?.message || String(e))
       } finally {
@@ -1178,12 +1197,40 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
             <div className="text-[9px] text-red-600 leading-tight">{erro.slice(0, 60)}</div>
           </div>
         ) : (
-          <div className="flex-1 flex items-center mt-1">
-            <div
-              className="text-[13px] font-bold tabular-nums leading-tight"
-              style={{ color: COR }}
-            >
-              {brlMil(valor)}
+          /**
+           * INVENTÁRIO À ESQUERDA, SALDO ATUAL À DIREITA — item l.a
+           * ======================================================
+           * "Exibir à esquerda do card valor do estoque conforme último
+           * inventário (manter exibição atual) e à direita valor conforme
+           * saldo atual."
+           *
+           * Antes era UM valor só, que trocava de fonte conforme o checkbox.
+           * Agora os dois aparecem juntos: a diferença entre o inventário e o
+           * saldo vivo fica visível sem precisar alternar.
+           */
+          <div className="flex-1 flex items-end justify-between gap-1 mt-1">
+            <div className="min-w-0">
+              <div className="text-[6.5px] text-gray-400 uppercase tracking-wide font-semibold leading-none">
+                inventário
+              </div>
+              <div
+                className="text-[12px] font-bold tabular-nums leading-tight truncate"
+                style={{ color: COR }}
+              >
+                {brlMil(valor)}
+              </div>
+            </div>
+            <div className="w-px self-stretch" style={{ background: '#E5E7EB' }} />
+            <div className="min-w-0 text-right">
+              <div className="text-[6.5px] text-gray-400 uppercase tracking-wide font-semibold leading-none">
+                saldo atual
+              </div>
+              <div
+                className="text-[12px] font-bold tabular-nums leading-tight truncate"
+                style={{ color: '#B45309' }}
+              >
+                {brlMil(saldoAtual)}
+              </div>
             </div>
           </div>
         )}
