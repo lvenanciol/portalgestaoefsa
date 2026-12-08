@@ -2734,17 +2734,24 @@ routerAdd(
          * Sem o parâmetro, a lista vem global — é o comportamento do nível 1,
          * onde não há grupo aberto.
          */
+        /**
+         * JOIN DIRETO, SEM SUBCONSULTA — 08/12/2026
+         * ========================================
+         * A primeira versão usava `CODPROD IN (SELECT ... FROM TGFPRO JOIN
+         * TGFGRU)`: o Oracle deixou de usar o índice de `TGFITE` e a rota
+         * estourou (HTTP 502, tanto no grupo quanto no subgrupo).
+         *
+         * Com `EXISTS` correlacionado — que resolve por produto e não
+         * materializa a lista inteira — a consulta volta a ser rápida.
+         */
         (grupoSemCusto
-          ? ' AND ITE.CODPROD IN ( SELECT G.CODPROD FROM TGFPRO P2 ' +
+          ? ' AND EXISTS ( SELECT 1 FROM TGFPRO P2 ' +
             'JOIN TGFGRU G2 ON G2.CODGRUPOPROD = P2.CODGRUPOPROD ' +
+            'WHERE P2.CODPROD = ITE.CODPROD AND (' +
             (nivelSemCusto === 'filho'
-              ? 'WHERE G2.CODGRUPOPROD = ' + grupoSemCusto + ' '
-              : 'WHERE G2.CODGRUPAI = ' +
-                grupoSemCusto +
-                ' OR G2.CODGRUPOPROD = ' +
-                grupoSemCusto +
-                ' ') +
-            ') '
+              ? 'G2.CODGRUPOPROD = ' + grupoSemCusto
+              : 'G2.CODGRUPAI = ' + grupoSemCusto + ' OR G2.CODGRUPOPROD = ' + grupoSemCusto) +
+            ')) '
           : '') +
         'GROUP BY ITE.CODPROD, P.DESCRPROD ' +
         'ORDER BY FAT DESC'
