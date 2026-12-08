@@ -569,6 +569,34 @@ routerAdd(
           cmv_valor: n(v(r, 7)) || 0,
         })
       }
+      const hd = rodar(
+        'SELECT NVL(P.AD_SELPARDIR,9) COD_REDE, ' +
+          ' NVL((SELECT C2.SELECAO FROM SANKHYA.AD_CABSELPARDIR C2 ' +
+          '      WHERE C2.CODIGO=P.AD_SELPARDIR), ' +
+          "      'SEM REDE') NOME_REDE, " +
+          ' P.CODPARC, P.NOMEPARC LOJA, ' +
+          ' ROUND(SUM(I.VLRTOT),2) VLR, ' +
+          ' ROUND(SUM(I.QTDNEG),3) QTD, ' +
+          ' COUNT(DISTINCT C.NUMNOTA) CUPONS, ' +
+          ' CAST(NULL AS NUMBER) CMV ' +
+          'FROM SANKHYA.TGFCAB C ' +
+          'JOIN SANKHYA.TGFITE I ON I.NUNOTA=C.NUNOTA ' +
+          'JOIN SANKHYA.TGFPAR P ON P.CODPARC=C.CODPARC ' +
+          'WHERE C.DTNEG >= ' +
+          iniMes +
+          ' AND C.DTNEG < ' +
+          fimMes +
+          "  AND C.STATUSNOTA='L' AND NVL(C.PENDENTE,'N')='N' " +
+          '  AND C.CODEMP IN (4,10) ' +
+          '  AND P.AD_SELPARDIR IS NOT NULL ' +
+          "  AND P.NOMEPARC NOT LIKE 'EXTRAFRUTI%' " +
+          '  AND NVL(P.AD_SELECIONADO,0) NOT IN (1,2) ' +
+          '  AND EXISTS (SELECT 1 FROM SANKHYA.TGFTOP TP2 WHERE TP2.CODTIPOPER=C.CODTIPOPER ' +
+          "   AND C.DHTIPOPER=TP2.DHALTER AND TP2.TIPMOV='V') " +
+          '  AND C.CODTIPOPER NOT IN (1150,1105,1111) ' +
+          '  AND NVL(C.CODNAT,0) <> 4020101 ' +
+          'GROUP BY NVL(P.AD_SELPARDIR,9), P.AD_SELPARDIR, P.CODPARC, P.NOMEPARC',
+      )
       const distrib = []
       for (const r of hd.rows || []) {
         distrib.push({
@@ -1068,7 +1096,6 @@ routerAdd(
           return e
         }),
       }
-      // @@A@@
 
       for (let i = 0; i < (out.canais || []).length; i++) {
         const c = out.canais[i]
