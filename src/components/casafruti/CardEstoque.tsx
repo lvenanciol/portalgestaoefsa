@@ -17,4 +17,963 @@ import { cn } from '@/lib/utils'
 import { NuvemCarregando } from '@/components/casafruti/NuvemCarregando'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
 
-// @@X2@@
+/**
+ * CARD ESTOQUE — CASAFRUTI
+ * ========================
+ * Níveis: 1 = loja | 2 = grupo | 3 = subgrupo | 4 = produtos
+ * O card é compacto; a tela cheia (`DetalheEstoque`) só abre no clique.
+ *
+ * CUSTO: sempre de `casafruti_custo` (CFSA_GET_CUS_MED_SEM_ICMS).
+ * SEM CUSTO: a linha vem marcada, nunca com número inventado.
+ */
+
+const num = (v?: number | null, d = 0) =>
+  v === null || v === undefined
+    ? '—'
+    : v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d })
+
+const brl = (v?: number | null) =>
+  v === null || v === undefined
+    ? '—'
+    : `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
+const brlMil = (v?: number | null) => {
+  if (v === null || v === undefined) return '—'
+  const abs = Math.abs(v)
+  const sinal = v < 0 ? '-' : ''
+  if (abs >= 1_000_000)
+    return `${sinal}R$ ${(abs / 1_000_000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} Mi`
+  if (abs >= 1_000)
+    return `${sinal}R$ ${(abs / 1_000).toLocaleString('pt-BR', { maximumFractionDigits: 0 })} mil`
+  return `${sinal}R$ ${abs.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
+/**
+ * VARIAÇÃO PERCENTUAL entre dois períodos. `null` quando falta um dos lados —
+ * nunca zero inventado.
+ */
+const varDe = (atual?: number | null, anterior?: number | null): number | null => {
+  if (atual === null || atual === undefined) return null
+  if (anterior === null || anterior === undefined || anterior === 0) return null
+  return ((atual - anterior) / Math.abs(anterior)) * 100
+}
+
+const dtBr = (iso?: string | null) => {
+  if (!iso) return '—'
+  const p = String(iso).slice(0, 10).split('-')
+  return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : '—'
+}
+
+const CORES: Record<string, { bg: string; fg: string; label: string }> = {
+  RUPTURA: { bg: '#fef2f2', fg: '#b91c1c', label: 'Ruptura' },
+  'SEM GIRO': { bg: '#fffbeb', fg: '#b45309', label: 'Sem giro' },
+  EXCESSO: { bg: '#eff6ff', fg: '#1d4ed8', label: 'Excesso' },
+  NORMAL: { bg: '#f0fdf4', fg: '#15803d', label: 'Normal' },
+}
+
+interface LojaEst {
+  codemp: number
+  empresa: string
+  ult_data?: string | null
+  data?: string | null
+  itens: number
+}
+
+interface ItemEst {
+  codprod: number
+  descrprod: string
+  codgrupai: number | null
+  descrgrupai: string
+  codgrupo: number | null
+  descrgrupo: string
+  saldo: number
+  custo: number
+  sem_custo?: boolean
+  qtd_vendas: number
+  qtd_compras: number
+  dias: number | null
+  status: string
+  valor_estoque: number
+  perc_cmv: number | null
+}
+
+interface ResumoEst {
+  itens: number
+  valor: number
+  sem_custo?: number
+  ruptura: { itens: number; valor: number }
+  sem_giro: { itens: number; valor: number }
+  excesso: { itens: number; valor: number }
+  normal: { itens: number; valor: number }
+}
+
+/* ===================== DETALHE (tela cheia) ===================== */
+function DetalheEstoque({
+  ano,
+  mes,
+  onFechar,
+}: {
+  ano: number
+  mes: number
+  onFechar: () => void
+}) {
+  const [tipoEstoque, setTipoEstoque] = useState<'inventario' | 'atual'>('inventario')
+  const [lojas, setLojas] = useState<LojaEst[]>([])
+  const [detalhePorEmp, setDetalhePorEmp] = useState<Record<string, any>>({})
+  const [valoresMA, setValoresMA] = useState<Record<string, number | null>>({})
+  const [valoresAA, setValoresAA] = useState<Record<string, number | null>>({})
+  const [motivoMA, setMotivoMA] = useState('')
+  const [estoqueAtual, setEstoqueAtual] = useState<number | null>(null)
+  const [valorNegativo, setValorNegativo] = useState<number | null>(null)
+  const [qtdNegativa, setQtdNegativa] = useState(0)
+  const [estoqueMA, setEstoqueMA] = useState<number | null>(null)
+  const [estoqueAA, setEstoqueAA] = useState<number | null>(null)
+  const [valorVarMA, setValorVarMA] = useState<number | null>(null)
+  const [valorVarAA, setValorVarAA] = useState<number | null>(null)
+  const [carregando, setCarregando] = useState(true)
+  const [erro, setErro] = useState('')
+  const [cobertura, setCobertura] = useState('0')
+  const [vIni, setVIni] = useState('')
+  const [vFim, setVFim] = useState('')
+  const [cIni, setCIni] = useState('')
+  const [cFim, setCFim] = useState('')
+  const [erroParam, setErroParam] = useState('')
+  const [sel, setSel] = useState<LojaEst | null>(null)
+  const [filtroGrupo, setFiltroGrupo] = useState<{ cod: any; nome: string } | null>(null)
+  const [filtroSubgrupo, setFiltroSubgrupo] = useState<{ cod: any; nome: string } | null>(null)
+  const [ocultarZerados, setOcultarZerados] = useState(false)
+  const [resumo, setResumo] = useState<ResumoEst | null>(null)
+  const [itens, setItens] = useState<ItemEst[] | null>(null)
+  const [carregandoItens, setCarregandoItens] = useState(false)
+  const [erroItens, setErroItens] = useState('')
+  const [filtroStatus, setFiltroStatus] = useState('')
+  const [busca, setBusca] = useState('')
+
+  /* card: totais por loja + saldo atual (TGFEST) */
+  useEffect(() => {
+    let vivo = true
+    ;(async () => {
+      setCarregando(true)
+      setErro('')
+      try {
+        const r = (await pb.send(
+          `/backend/v1/casafruti/estoques?ano=${ano}&mes=${mes}&tipo_estoque=inventario`,
+          { method: 'GET' },
+        )) as any
+        if (!vivo) return
+        setLojas((r?.empresas || []) as LojaEst[])
+        setDetalhePorEmp(r?.valor_estoque_por_empresa_detalhe || {})
+        setValoresMA(r?.valor_estoque_por_empresa_ma || {})
+        setValoresAA(r?.valor_estoque_por_empresa_aa || {})
+        setMotivoMA(String(r?.ma_aa_indisponivel || ''))
+        setEstoqueAtual(typeof r?.valor_estoque === 'number' ? r.valor_estoque : null)
+        setEstoqueMA(typeof r?.valor_estoque_ma === 'number' ? r.valor_estoque_ma : null)
+        setEstoqueAA(typeof r?.valor_estoque_aa === 'number' ? r.valor_estoque_aa : null)
+        setValorVarMA(typeof r?.var_estoque_ma === 'number' ? r.var_estoque_ma : null)
+        setValorVarAA(typeof r?.var_estoque_aa === 'number' ? r.var_estoque_aa : null)
+        setValorNegativo(typeof r?.valor_negativo === 'number' ? r.valor_negativo : null)
+        setQtdNegativa(Number(r?.qtd_negativa) || 0)
+      } catch (e: any) {
+        if (vivo) setErro(e?.message || String(e))
+      } finally {
+        if (vivo) setCarregando(false)
+      }
+    })()
+    return () => {
+      vivo = false
+    }
+  }, [ano, mes])
+
+  const consultar = async (l: LojaEst, cob: string) => {
+    setErroItens('')
+    setCarregandoItens(true)
+    setItens(null)
+    setResumo(null)
+    try {
+      const qs = new URLSearchParams({
+        empresa: String(l.codemp),
+        cobertura: cob,
+        vendas_ini: vIni,
+        vendas_fim: vFim,
+        compras_ini: cIni,
+        compras_fim: cFim,
+        ano: String(ano),
+        mes: String(mes),
+        tipo_estoque: tipoEstoque,
+        data_ref: String(l.ult_data || l.data || ''),
+      })
+      const r = (await pb.send(`/backend/v1/casafruti/estoques?${qs.toString()}`, {
+        method: 'GET',
+      })) as any
+      setResumo(r?.resumo || null)
+      setItens(r?.itens || [])
+    } catch (e: any) {
+      setErroItens(e?.message || String(e))
+    } finally {
+      setCarregandoItens(false)
+    }
+  }
+
+  const abrirLoja = (l: LojaEst) => {
+    setFiltroStatus('')
+    setBusca('')
+    setFiltroGrupo(null)
+    setFiltroSubgrupo(null)
+    setSel(l)
+    void consultar(l, cobertura)
+  }
+
+  const visiveis = (itens || [])
+    .filter((i) => (filtroStatus ? i.status === filtroStatus : true))
+    .filter((i) => (ocultarZerados ? (Number(i.saldo) || 0) !== 0 : true))
+    .filter((i) =>
+      busca
+        ? String(i.descrprod || '')
+            .toLowerCase()
+            .includes(busca.toLowerCase())
+        : true,
+    )
+
+  const nivelInterno = filtroGrupo ? (filtroSubgrupo ? 4 : 3) : 2
+
+  const linhasAgrupadas = useMemo(() => {
+    if (!sel) return [] as any[]
+    if (nivelInterno === 4) {
+      return (visiveis as any[]).filter(
+        (it: any) => !filtroSubgrupo || String(it.codgrupo) === String(filtroSubgrupo.cod),
+      )
+    }
+    const porGrupai = nivelInterno === 2
+    const acc: Record<string, any> = {}
+    for (const it of visiveis) {
+      if (nivelInterno === 3 && filtroGrupo && String(it.codgrupai) !== String(filtroGrupo.cod)) {
+        continue
+      }
+      const cod = porGrupai ? it.codgrupai : it.codgrupo
+      const nome = porGrupai ? it.descrgrupai : it.descrgrupo
+      const k = String(cod ?? 'sem')
+      if (!acc[k]) {
+        acc[k] = {
+          chave: k,
+          cod,
+          nome: nome || '(sem grupo)',
+          itens: 0,
+          saldo: 0,
+          valor_estoque: 0,
+          custoTotal: 0,
+          qtd_vendas: 0,
+        }
+      }
+      const a = acc[k]
+      a.itens += 1
+      a.saldo += Number(it.saldo) || 0
+      a.valor_estoque += Number(it.valor_estoque) || 0
+      a.custoTotal += (Number(it.custo) || 0) * (Number(it.saldo) || 0)
+      a.qtd_vendas += Number(it.qtd_vendas) || 0
+    }
+    const out = Object.keys(acc).map((k) => {
+      const a = acc[k]
+      return {
+        ...a,
+        custo_medio: a.saldo ? a.custoTotal / a.saldo : null,
+      }
+    })
+    out.sort((x, y) => y.valor_estoque - x.valor_estoque)
+    return out
+  }, [sel, visiveis, nivelInterno, filtroGrupo, filtroSubgrupo])
+
+  const totaisNivel = useMemo(() => {
+    const arr = (nivelInterno === 4 ? linhasAgrupadas : linhasAgrupadas) as any[]
+    let saldo = 0
+    let valor = 0
+    let itens = 0
+    for (const x of arr) {
+      saldo += Number(x.saldo) || 0
+      valor += Number(x.valor_estoque) || 0
+      itens += Number(x.itens) || 1
+    }
+    return { saldo, valor, qtde: itens, custoMedio: saldo ? valor / saldo : null }
+  }, [linhasAgrupadas])
+
+  const colunasProduto: ColunaGrid<any>[] = useMemo(
+    () => [
+      {
+        key: 'codprod',
+        titulo: 'Cód',
+        largura: 72,
+        min: 55,
+        alinhamento: 'left',
+        render: (i: any) => <span className="tabular-nums text-gray-500">{i.codprod}</span>,
+        valorOrdenacao: (i: any) => Number(i.codprod) || 0,
+      },
+      {
+        key: 'descrprod',
+        titulo: 'Produto',
+        largura: 300,
+        min: 160,
+        fixa: true,
+        render: (i: any) => (
+          <span className="text-gray-900 truncate block" title={i.descrprod}>
+            {i.descrprod}
+          </span>
+        ),
+        valorOrdenacao: (i: any) => String(i.descrprod || ''),
+      },
+      {
+        key: 'saldo',
+        titulo: 'Saldo',
+        largura: 92,
+        min: 70,
+        alinhamento: 'right',
+        render: (i: any) => <span className="tabular-nums text-gray-700">{num(i.saldo, 2)}</span>,
+        valorOrdenacao: (i: any) => Number(i.saldo) || 0,
+      },
+      {
+        key: 'custo',
+        titulo: 'Custo méd.',
+        largura: 96,
+        min: 75,
+        alinhamento: 'right',
+        render: (i: any) =>
+          i.sem_custo ? (
+            <span
+              className="text-[9.5px] font-bold"
+              style={{ color: '#b45309' }}
+              title="Produto vendido sem custo cadastrado no ERP"
+            >
+              sem custo
+            </span>
+          ) : (
+            <span className="tabular-nums text-gray-700">{brl(i.custo)}</span>
+          ),
+        valorOrdenacao: (i: any) => Number(i.custo) || 0,
+      },
+      {
+        key: 'qtd_vendas',
+        titulo: 'Vendido',
+        largura: 90,
+        min: 70,
+        alinhamento: 'right',
+        render: (i: any) => (
+          <span className="tabular-nums text-gray-600">{num(i.qtd_vendas, 2)}</span>
+        ),
+        valorOrdenacao: (i: any) => Number(i.qtd_vendas) || 0,
+      },
+      {
+        key: 'dias',
+        titulo: 'Dias',
+        largura: 74,
+        min: 50,
+        alinhamento: 'right',
+        render: (i: any) => <span className="tabular-nums text-gray-500">{num(i.dias, 0)}</span>,
+        valorOrdenacao: (i: any) => Number(i.dias) || 0,
+      },
+      {
+        key: 'status',
+        titulo: 'Status',
+        largura: 110,
+        min: 85,
+        render: (i: any) => {
+          const cfg = CORES[i.status] || CORES.NORMAL
+          return (
+            <span
+              className="inline-block px-1.5 py-0.5 rounded text-[9.5px] font-bold"
+              style={{ background: cfg.bg, color: cfg.fg }}
+            >
+              {cfg.label}
+            </span>
+          )
+        },
+        valorOrdenacao: (i: any) => String(i.status || ''),
+      },
+      {
+        key: 'valor_estoque',
+        titulo: 'Valor estoque',
+        largura: 118,
+        min: 90,
+        alinhamento: 'right',
+        render: (i: any) => (
+          <span className="tabular-nums font-semibold text-gray-900">{brl(i.valor_estoque)}</span>
+        ),
+        valorOrdenacao: (i: any) => Number(i.valor_estoque) || 0,
+      },
+    ],
+    [],
+  )
+
+  /** rodapé por coluna — sobrevive a ocultar/arrastar */
+  const rodapeProduto = useMemo(
+    () =>
+      ({
+        codprod: 'TOTAL',
+        descrprod: `${totaisNivel.qtde} produto${totaisNivel.qtde === 1 ? '' : 's'}`,
+        saldo: num(totaisNivel.saldo, 2),
+        custo: totaisNivel.custoMedio === null ? '—' : brl(totaisNivel.custoMedio),
+        qtd_vendas: '',
+        dias: '',
+        status: '',
+        valor_estoque: brl(totaisNivel.valor),
+      }) as Record<string, any>,
+    [totaisNivel],
+  )
+
+  /**
+   * COLUNAS DO NÍVEL 1 (LOJAS) — item l.e (08/12/2026)
+   * =================================================
+   * Ordenáveis por clique, redimensionáveis e reorganizáveis por arrasto, com
+   * a configuração salva por usuário pelo `GridConfiguravel`
+   * (chave `grid:<email>@casafruti-estoque-lojas`).
+   */
+  const colunasLojas: ColunaGrid<any>[] = useMemo(
+    () => [
+      {
+        key: 'codemp',
+        titulo: 'Cód',
+        largura: 62,
+        min: 50,
+        alinhamento: 'center',
+        render: (l: any) => <span className="tabular-nums text-gray-500">{l.codemp}</span>,
+        valorOrdenacao: (l: any) => Number(l.codemp) || 0,
+      },
+      {
+        key: 'empresa',
+        titulo: 'Loja',
+        largura: 230,
+        min: 140,
+        fixa: true,
+        render: (l: any) => (
+          <span className="text-gray-900 font-medium truncate block">{l.empresa}</span>
+        ),
+        valorOrdenacao: (l: any) => String(l.empresa || ''),
+      },
+      {
+        key: 'ult_data',
+        titulo: 'Último inventário',
+        largura: 130,
+        min: 100,
+        alinhamento: 'center',
+        render: (l: any) => (
+          <span className="inline-flex items-center gap-1 text-gray-600 tabular-nums">
+            <CalendarDays className="h-3 w-3 text-gray-400" />
+            {dtBr(l.ult_data ?? l.data)}
+          </span>
+        ),
+        valorOrdenacao: (l: any) => String(l.ult_data ?? l.data ?? ''),
+      },
+      {
+        key: 'itens',
+        titulo: 'Itens',
+        largura: 88,
+        min: 60,
+        alinhamento: 'right',
+        render: (l: any) => <span className="tabular-nums text-gray-700">{num(l.itens, 0)}</span>,
+        valorOrdenacao: (l: any) => Number(l.itens) || 0,
+      },
+      {
+        key: 'valor',
+        titulo: 'R$ Estoque',
+        largura: 118,
+        min: 90,
+        alinhamento: 'right',
+        render: (l: any) => {
+          const d = detalhePorEmp[String(l.codemp)]
+          if (!d || d.valor === null || d.valor === undefined) return '—'
+          return <span className="tabular-nums font-semibold text-gray-900">{brlMil(d.valor)}</span>
+        },
+        valorOrdenacao: (l: any) => Number(detalhePorEmp[String(l.codemp)]?.valor) || 0,
+      },
+      {
+        key: 'valor_ma',
+        titulo: 'R$ Estoque M.A',
+        largura: 124,
+        min: 95,
+        alinhamento: 'right',
+        render: (l: any) => (
+          <span className="tabular-nums text-gray-700">{brlMil(valoresMA[String(l.codemp)])}</span>
+        ),
+        valorOrdenacao: (l: any) => Number(valoresMA[String(l.codemp)]) || 0,
+      },
+      {
+        key: 'var_ma',
+        titulo: '% Var M.A',
+        largura: 96,
+        min: 80,
+        alinhamento: 'right',
+        render: (l: any) => {
+          const v = varDe(valoresMA[String(l.codemp)], detalhePorEmp[String(l.codemp)]?.valor)
+          if (v === null) return <span style={{ color: '#9ca3af' }}>—</span>
+          return (
+            <span className="tabular-nums" style={{ color: v >= 0 ? '#b91c1c' : '#047857' }}>
+              {v.toFixed(2)}%
+            </span>
+          )
+        },
+      },
+      {
+        key: 'valor_aa',
+        titulo: 'R$ Estoque A.A',
+        largura: 124,
+        min: 95,
+        alinhamento: 'right',
+        render: (l: any) => (
+          <span className="tabular-nums text-gray-700">{brlMil(valoresAA[String(l.codemp)])}</span>
+        ),
+        valorOrdenacao: (l: any) => Number(valoresAA[String(l.codemp)]) || 0,
+      },
+      {
+        key: 'var_aa',
+        titulo: '% Var A.A',
+        largura: 96,
+        min: 80,
+        alinhamento: 'right',
+        render: (l: any) => {
+          const v = varDe(valoresAA[String(l.codemp)], detalhePorEmp[String(l.codemp)]?.valor)
+          if (v === null) return <span style={{ color: '#9ca3af' }}>—</span>
+          return (
+            <span className="tabular-nums" style={{ color: v >= 0 ? '#b91c1c' : '#047857' }}>
+              {v.toFixed(2)}%
+            </span>
+          )
+        },
+      },
+    ],
+    [detalhePorEmp, valoresMA, valoresAA],
+  )
+
+  return (
+    <div className="fixed inset-0 z-[70] flex flex-col bg-white" role="dialog" aria-modal="true">
+      <div className="w-full h-full flex flex-col bg-white overflow-hidden">
+        <div className="px-4 py-3 border-b shrink-0" style={{ borderColor: '#e5e7eb' }}>
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <h3 className="text-[15px] font-bold text-gray-900 flex items-center gap-2">
+                <Boxes className="h-4 w-4" style={{ color: '#1d4ed8' }} />
+                Estoques — Casafruti
+              </h3>
+              <p className="text-[11px] text-gray-500 mt-0.5">
+                {lojas.length} lojas ·{' '}
+                {tipoEstoque === 'atual' ? 'saldo atual' : 'inventário mais recente de cada uma'}
+              </p>
+              <label className="mt-1.5 inline-flex items-center gap-1.5 text-[10.5px] text-gray-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={tipoEstoque === 'atual'}
+                  onChange={(e) => setTipoEstoque(e.target.checked ? 'atual' : 'inventario')}
+                  className="h-3 w-3"
+                />
+                Usar saldo atual (TGFEST) em vez do inventário
+              </label>
+              {motivoMA && (
+                <p className="text-[10px] text-amber-700 mt-0.5" title={motivoMA}>
+                  M.A e A.A indisponíveis nesta visão
+                </p>
+              )}
+              {valorNegativo !== null && valorNegativo < 0 && (
+                <p
+                  className="text-[10px] mt-0.5 font-semibold"
+                  style={{ color: '#b45309' }}
+                  title={
+                    'Estoque negativo no ERP: ' +
+                    brl(valorNegativo) +
+                    ' em ' +
+                    qtdNegativa +
+                    ' produtos. O valor do card está correto; o dado de origem é que está errado ' +
+                    '(transferência lançada na origem e não baixada nos destinos).'
+                  }
+                >
+                  ⚠ {brl(valorNegativo)} em estoque negativo ({qtdNegativa} produtos)
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={onFechar}
+              className="p-1.5 rounded hover:bg-gray-100 text-gray-500"
+              title="Fechar"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-auto">
+          {/**
+           * NÍVEL 1 EM GridConfiguravel — item l.e (08/12/2026)
+           * Colunas ordenáveis por clique, arrastáveis, redimensionáveis e
+           * persistidas por usuário.
+           */}
+          {!sel && (
+            <GridConfiguravel
+              generico={null as unknown as any}
+              id="casafruti-estoque-lojas"
+              colunas={colunasLojas}
+              linhas={lojas as any[]}
+              chaveLinha={(l: any) => String(l.codemp)}
+              vazio="Nenhuma loja com estoque no período."
+              onRowClick={(l: any) => abrirLoja(l)}
+              rodapePorColuna={{
+                codemp: 'TOTAL',
+                empresa: `${lojas.length} lojas`,
+                ult_data: '',
+                itens: num(
+                  lojas.reduce((a, l) => a + (Number(l.itens) || 0), 0),
+                  0,
+                ),
+                valor: brlMil(estoqueAtual),
+                valor_ma: brlMil(estoqueMA),
+                var_ma: '',
+                valor_aa: brlMil(estoqueAA),
+                var_aa: '',
+              }}
+            />
+          )}
+
+          {sel && (
+            <>
+              <div className="flex items-center gap-2 flex-wrap text-[11px] mb-2 px-4 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSel(null)
+                    setFiltroGrupo(null)
+                    setFiltroSubgrupo(null)
+                  }}
+                  className="px-2 py-1 rounded border text-gray-700"
+                  style={{ borderColor: '#e5e7eb' }}
+                >
+                  ‹ Lojas
+                </button>
+                <span className="font-semibold text-gray-900">{sel.empresa}</span>
+                {filtroGrupo && <span className="text-gray-500">› {filtroGrupo.nome}</span>}
+                {filtroSubgrupo && <span className="text-gray-500">› {filtroSubgrupo.nome}</span>}
+                <label className="ml-auto flex items-center gap-1.5 text-[10.5px] text-gray-600 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={ocultarZerados}
+                    onChange={(e) => setOcultarZerados(e.target.checked)}
+                    className="h-3 w-3"
+                  />
+                  Ocultar produtos sem estoque
+                </label>
+              </div>
+
+              {carregandoItens && (
+                <div className="px-4 py-2">
+                  <NuvemCarregando
+                    ativo={carregandoItens}
+                    alturaMin={200}
+                    /**
+                     * NUVEM IMEDIATA NO NÍVEL 2 — item l.c (08/12/2026)
+                     * `?nuvem=1` lê tabelas locais e devolve nome + valor por
+                     * grupo em ~0,6 s. Antes usava a rota do detalhe (20-40 s)
+                     * e só aparecia no fim da barra.
+                     */
+                    urlLeve={
+                      nivelInterno === 2
+                        ? `/backend/v1/casafruti/estoques?empresa=${sel.codemp}&ano=${ano}&mes=${mes}&nuvem=1`
+                        : undefined
+                    }
+                    fonte={{
+                      url: `/backend/v1/casafruti/estoques?empresa=${sel.codemp}&ano=${ano}&mes=${mes}&nuvem=1`,
+                      campo: 'palavra',
+                      campoValor: 'valor',
+                      rotulo: 'Grupos de produtos',
+                    }}
+                    palavrasValoradas={
+                      nivelInterno !== 2
+                        ? (linhasAgrupadas as any[]).map((g) => ({
+                            texto: String(g.nome || ''),
+                            valor: Number(g.valor_estoque) || 0,
+                          }))
+                        : undefined
+                    }
+                  />
+                </div>
+              )}
+
+              {erroItens && <div className="px-4 py-2 text-[11px] text-red-600">{erroItens}</div>}
+
+              {!carregandoItens && itens && nivelInterno !== 4 && (
+                <GridConfiguravel
+                  generico={null as unknown as any}
+                  id={'casafruti-estoque-nivel-' + nivelInterno}
+                  colunas={[
+                    {
+                      key: 'cod',
+                      titulo: 'Cód',
+                      largura: 76,
+                      min: 55,
+                      render: (g: any) => (
+                        <span className="tabular-nums text-gray-500">{g.cod ?? '—'}</span>
+                      ),
+                      valorOrdenacao: (g: any) => Number(g.cod) || 0,
+                    },
+                    {
+                      key: 'nome',
+                      titulo: nivelInterno === 2 ? 'Grupo' : 'Subgrupo',
+                      largura: 320,
+                      min: 160,
+                      fixa: true,
+                      render: (g: any) => (
+                        <span className="text-gray-900 font-medium truncate block">{g.nome}</span>
+                      ),
+                      valorOrdenacao: (g: any) => String(g.nome || ''),
+                    },
+                    {
+                      key: 'itens',
+                      titulo: 'Itens',
+                      largura: 86,
+                      min: 60,
+                      alinhamento: 'right',
+                      render: (g: any) => (
+                        <span className="tabular-nums text-gray-700">{num(g.itens, 0)}</span>
+                      ),
+                      valorOrdenacao: (g: any) => Number(g.itens) || 0,
+                    },
+                    {
+                      key: 'saldo',
+                      titulo: 'Saldo',
+                      largura: 96,
+                      min: 70,
+                      alinhamento: 'right',
+                      render: (g: any) => (
+                        <span className="tabular-nums text-gray-700">{num(g.saldo, 2)}</span>
+                      ),
+                      valorOrdenacao: (g: any) => Number(g.saldo) || 0,
+                    },
+                    {
+                      key: 'custo_medio',
+                      titulo: 'Custo méd.',
+                      largura: 100,
+                      min: 78,
+                      alinhamento: 'right',
+                      render: (g: any) => (
+                        <span className="tabular-nums text-gray-700">
+                          {g.custo_medio === null ? '—' : brl(g.custo_medio)}
+                        </span>
+                      ),
+                      valorOrdenacao: (g: any) => Number(g.custo_medio) || 0,
+                    },
+                    {
+                      key: 'valor_estoque',
+                      titulo: 'Valor estoque',
+                      largura: 130,
+                      min: 95,
+                      alinhamento: 'right',
+                      render: (g: any) => (
+                        <span className="tabular-nums font-semibold text-gray-900">
+                          {brl(g.valor_estoque)}
+                        </span>
+                      ),
+                      valorOrdenacao: (g: any) => Number(g.valor_estoque) || 0,
+                    },
+                  ]}
+                  linhas={linhasAgrupadas as any[]}
+                  chaveLinha={(g: any) => String(g.chave)}
+                  vazio="Nenhum grupo com movimento."
+                  onRowClick={(g: any) => {
+                    if (nivelInterno === 2) {
+                      setFiltroGrupo({ cod: g.cod, nome: g.nome })
+                    } else if (nivelInterno === 3) {
+                      setFiltroSubgrupo({ cod: g.cod, nome: g.nome })
+                    }
+                  }}
+                  rodapePorColuna={{
+                    cod: 'TOTAL',
+                    nome: `${linhasAgrupadas.length} ${
+                      nivelInterno === 2 ? 'grupos' : 'subgrupos'
+                    }`,
+                    itens: num(totaisNivel.qtde, 0),
+                    saldo: num(totaisNivel.saldo, 2),
+                    custo_medio:
+                      totaisNivel.custoMedio === null ? '—' : brl(totaisNivel.custoMedio),
+                    valor_estoque: brl(totaisNivel.valor),
+                  }}
+                />
+              )}
+
+              {!carregandoItens && itens && nivelInterno === 4 && (
+                <div className="px-4 pb-4">
+                  <GridConfiguravel
+                    generico={null as unknown as any}
+                    id={'casafruti-estoque-produtos-' + (filtroSubgrupo?.cod || '')}
+                    colunas={colunasProduto}
+                    linhas={linhasAgrupadas as any[]}
+                    chaveLinha={(i: any) => String(i.codprod)}
+                    vazio="Nenhum produto neste subgrupo."
+                    rodapePorColuna={rodapeProduto}
+                  />
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * CARD COMPACTO — a visão da grade de 12 cards
+ * ============================================
+ * Inventário à esquerda, saldo atual à direita (item l.a). A tela cheia só
+ * aparece depois do clique — nunca `fixed inset-0` sem a condição `aberto`.
+ */
+export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number }) {
+  const [aberto, setAberto] = useState(false)
+  const [carregando, setCarregando] = useState(true)
+  const [erro, setErro] = useState('')
+  const [valor, setValor] = useState<number | null>(null)
+  const [valorMA, setValorMA] = useState<number | null>(null)
+  const [valorAA, setValorAA] = useState<number | null>(null)
+  const [varMA, setVarMA] = useState<number | null>(null)
+  const [varAA, setVarAA] = useState<number | null>(null)
+  const [nLojas, setNLojas] = useState(0)
+  const [saldoAtual, setSaldoAtual] = useState<number | null>(null)
+  const [valorNegativo, setValorNegativo] = useState<number | null>(null)
+  const [qtdNegativa, setQtdNegativa] = useState(0)
+
+  useEffect(() => {
+    let vivo = true
+    ;(async () => {
+      setCarregando(true)
+      setErro('')
+      try {
+        const r = (await pb.send(
+          `/backend/v1/casafruti/estoques?ano=${ano}&mes=${mes}&tipo_estoque=inventario`,
+          { method: 'GET' },
+        )) as any
+        if (!vivo) return
+        setValor(typeof r?.valor_estoque === 'number' ? r.valor_estoque : null)
+        setValorMA(typeof r?.valor_estoque_ma === 'number' ? r.valor_estoque_ma : null)
+        setValorAA(typeof r?.valor_estoque_aa === 'number' ? r.valor_estoque_aa : null)
+        setVarMA(typeof r?.var_estoque_ma === 'number' ? r.var_estoque_ma : null)
+        setVarAA(typeof r?.var_estoque_aa === 'number' ? r.var_estoque_aa : null)
+        setNLojas((r?.empresas || []).length)
+        try {
+          const r2 = (await pb.send(
+            `/backend/v1/casafruti/estoques?ano=${ano}&mes=${mes}&tipo_estoque=atual`,
+            { method: 'GET' },
+          )) as any
+          if (vivo) {
+            setSaldoAtual(typeof r2?.valor_estoque === 'number' ? r2.valor_estoque : null)
+            setValorNegativo(typeof r2?.valor_negativo === 'number' ? r2.valor_negativo : null)
+            setQtdNegativa(Number(r2?.qtd_negativa) || 0)
+          }
+        } catch (_) {
+          if (vivo) setSaldoAtual(null)
+        }
+      } catch (e: any) {
+        if (vivo) setErro(e?.message || String(e))
+      } finally {
+        if (vivo) setCarregando(false)
+      }
+    })()
+    return () => {
+      vivo = false
+    }
+  }, [ano, mes])
+
+  const COR = '#1d4ed8'
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setAberto(true)}
+        className="w-full h-full text-left rounded-xl bg-white p-3 flex flex-col"
+        style={{ border: '1px solid #E5E7EB', boxShadow: '0 1px 2px rgba(15,23,42,.06)' }}
+      >
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Boxes className="h-3.5 w-3.5 shrink-0" style={{ color: COR }} />
+            <span className="text-[10px] font-bold uppercase tracking-wide text-gray-600 truncate">
+              Estoque
+            </span>
+          </div>
+          <span className="text-[9px] text-gray-400 tabular-nums shrink-0">{nLojas} lojas</span>
+        </div>
+
+        {carregando ? (
+          <div className="flex-1 flex items-center mt-1">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-gray-400" />
+          </div>
+        ) : erro ? (
+          <div className="flex-1 flex items-center mt-1">
+            <div className="text-[9px] text-red-600 leading-tight">{erro.slice(0, 60)}</div>
+          </div>
+        ) : (
+          <div className="flex-1 flex items-end justify-between gap-1 mt-1">
+            <div className="min-w-0">
+              <div className="text-[6.5px] text-gray-400 uppercase tracking-wide font-semibold leading-none">
+                inventário
+              </div>
+              <div
+                className="text-[12px] font-bold tabular-nums leading-tight truncate"
+                style={{ color: COR }}
+              >
+                {brlMil(valor)}
+              </div>
+            </div>
+            <div className="w-px self-stretch" style={{ background: '#E5E7EB' }} />
+            <div className="min-w-0 text-right">
+              <div className="text-[6.5px] text-gray-400 uppercase tracking-wide font-semibold leading-none">
+                saldo atual
+              </div>
+              <div
+                className="text-[12px] font-bold tabular-nums leading-tight truncate"
+                style={{ color: '#B45309' }}
+              >
+                {brlMil(saldoAtual)}
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div
+          className="mt-1 pt-1 border-t grid grid-cols-2 gap-x-1.5 text-[8.5px] leading-tight"
+          style={{ borderColor: '#f3f4f6' }}
+        >
+          <div className="text-left min-w-0">
+            <div className="text-gray-400 uppercase tracking-wide text-[7px] font-semibold leading-none">
+              M.A
+            </div>
+            <div className="tabular-nums font-semibold text-gray-700 truncate mt-0.5">
+              {valorMA === null ? '—' : brlMil(valorMA)}
+            </div>
+            <div
+              className="tabular-nums font-semibold whitespace-nowrap leading-none"
+              style={{ color: (varMA ?? 0) >= 0 ? '#b91c1c' : '#047857' }}
+            >
+              {varMA === null ? '—' : `${varMA.toFixed(2)}%`}
+            </div>
+          </div>
+          <div className="text-right min-w-0">
+            <div className="text-gray-400 uppercase tracking-wide text-[7px] font-semibold leading-none">
+              A.A
+            </div>
+            <div className="tabular-nums font-semibold text-gray-700 truncate mt-0.5">
+              {valorAA === null ? '—' : brlMil(valorAA)}
+            </div>
+            <div
+              className="tabular-nums font-semibold whitespace-nowrap leading-none"
+              style={{ color: (varAA ?? 0) >= 0 ? '#b91c1c' : '#047857' }}
+            >
+              {varAA === null ? '—' : `${varAA.toFixed(2)}%`}
+            </div>
+          </div>
+        </div>
+
+        {valorNegativo !== null && valorNegativo < 0 && (
+          <div className="mt-1 text-[7px] font-semibold" style={{ color: '#b45309' }}>
+            ⚠ {brlMil(valorNegativo)} negativo no ERP
+          </div>
+        )}
+      </button>
+
+      {aberto && <DetalheEstoque ano={ano} mes={mes} onFechar={() => setAberto(false)} />}
+    </>
+  )
+}
+
+export default CardEstoqueCasafruti
