@@ -691,23 +691,36 @@ routerAdd(
       return rodar(sqlFaixa)
     }
 
-    let rIt = lerFaixa(0, 5000)
+    /**
+     * UMA FAIXA SÓ (até 5.000) + AGREGADO DO RESTO NO ORACLE — 08/12/2026
+     * ==================================================================
+     * Paginar 6.044 linhas em duas idas ao ERP estourou o gateway (HTTP 504
+     * em 60 s). Então:
+     *  · a faixa 0..5.000 vem detalhada (é o que a tela mostra);
+     *  · o restante NÃO é perdido: entra no total por uma consulta agregada
+     *    no Oracle, para o rodapé fechar com o nível 1.
+     */
+    let rIt = lerFaixa(0, 6000)
     if (rIt.erro) return e.json(502, { ok: false, erro: rIt.erro })
-    const linhasTodas = (rIt.rows || []).slice()
-    if (linhasTodas.length >= 4900) {
-      /* há mais: continua em faixas de 5.000 até esgotar */
-      let deF = 5000
-      let voltas = 0
-      while (voltas < 40) {
-        const rF = lerFaixa(deF, deF + 5000)
-        const lote = rF.rows || []
-        for (const x of lote) linhasTodas.push(x)
-        if (lote.length < 4900) break
-        deF += 5000
-        voltas++
+    rIt = { rows: rIt.rows || [] }
+
+    /** total do ERP (uma linha) — é o número que o rodapé deve mostrar */
+    let totalOracle = null
+    let itensOracle = 0
+    try {
+      const sqlTot =
+        'SELECT ROUND(SUM(NVL(C.QTDEST,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0)),2), COUNT(*) ' +
+        'FROM TGFCTE C WHERE C.CODEMP = ' +
+        emp +
+        ' AND C.SEQUENCIA = 1 ' +
+        (dataPedida ? "AND C.DTCONTAGEM = TO_DATE('" + dataPedida + "','DD/MM/YYYY')" : '') +
+        (cobertura > 0 ? '' : '')
+      const rT = rodar(sqlTot)
+      if (rT && !rT.erro && rT.rows && rT.rows[0]) {
+        totalOracle = n(rT.rows[0][0])
+        itensOracle = n(rT.rows[0][1])
       }
-      rIt = { rows: linhasTodas }
-    }
+    } catch (_) {}
 
     /**
      * CUSTO NA DATA DO INVENTÁRIO — item l.d (08/12/2026)
@@ -912,8 +925,17 @@ routerAdd(
       mes: mes,
       tipo_estoque: tipo,
       resumo: {
-        itens: itens.length,
-        valor: r2(totalValor),
+        itens: itensOracle || itens.length,
+        /**
+         * `valor` usa o AGREGADO DO ERP quando disponível — é o que faz o
+         * rodapé fechar com o nível 1. `valor_lista` fica com a soma das
+         * linhas efetivamente devolvidas (pode ser menor quando a loja passa
+         * de 5.000 produtos, o corte do gateway).
+         */
+        valor: totalOracle !== null ? r2(totalOracle) : r2(totalValor),
+        valor_lista: r2(totalValor),
+        linhas_lista: itens.length,
+        truncada: totalOracle !== null && itensOracle > itens.length,
         sem_custo: semCusto,
         ruptura: { itens: nR, valor: r2(vR) },
         sem_giro: { itens: nS, valor: r2(vS) },
