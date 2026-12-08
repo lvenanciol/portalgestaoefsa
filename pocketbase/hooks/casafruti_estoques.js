@@ -896,9 +896,26 @@ routerAdd(
       const naData = valorNaData[String(cp)]
       const qtdBate = naData && Math.abs((Number(naData.qtd) || 0) - saldo) < 0.001 && saldo !== 0
       const cu = mapaCusto[String(cp)]
-      const semC = custoOra === 0 && !qtdBate && cu === undefined
+      /**
+       * "SEM CUSTO" = CUSTO FINAL ZERO OU AUSENTE — Estoque b/c (08/12/2026)
+       * ==================================================================
+       * O DONO mandou os prints: com "Só sem custo" marcado a grade mostrava
+       * produtos com custo 0,03 / 0,08 / 0,13 — todos > 0.
+       *
+       * CAUSA: a marcação exigia `custoOra === 0 && !qtdBate && cu ===
+       * undefined` — isto é, só marcava quando NENHUMA das fontes tinha
+       * valor. Produto com custo zero GRAVADO (`cu = 0` em `casafruti_custo`)
+       * tem `cu !== undefined`, logo não era marcado, e o filtro não o
+       * mostrava. Mas custo zero é exatamente "sem custo" na regra dele.
+       *
+       * Agora: calculo o custo efetivo primeiro e marco se ele NÃO for > 0.
+       * Assim o que a grade exibe (0,00) é o que o filtro seleciona.
+       */
+      const custoEfetivo =
+        custoOra > 0 ? custoOra : qtdBate ? naData.valor / naData.qtd : cu === undefined ? 0 : cu
+      const semC = !(Number(custoEfetivo) > 0)
       if (semC && saldo !== 0) semCusto++
-      let custo = custoOra > 0 ? custoOra : qtdBate ? naData.valor / naData.qtd : semC ? 0 : cu
+      let custo = custoEfetivo
       custo = Math.round(custo * 100000) / 100000
       const valorItem = Math.round(saldo * custo * 100) / 100
       itens.push({
