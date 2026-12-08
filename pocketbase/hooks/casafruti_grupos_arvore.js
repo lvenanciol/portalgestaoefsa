@@ -4769,6 +4769,17 @@ routerAdd(
                 f: [0, 0, 0],
                 qd: [0, 0, 0],
                 cu: [0, 0, 0],
+                /**
+                 * CUSTO ACUMULADO DO GRUPO — itens CFAT a/b (08/12/2026)
+                 * =====================================================
+                 * O filtro "Mostrar só produtos sem custo" testa
+                 * `custo_medio_mes`. Sem acumular o custo aqui, o campo saía
+                 * `null` em TODOS os grupos e o filtro considerava tudo sem
+                 * custo — a tela não mudava.
+                 *
+                 * `custo_mes` já existe em `casafruti_grupo_metricas`.
+                 */
+                c: 0,
               }
             }
             accM2[cod].f[0] += Number(r.getFloat('fat_mes')) || 0
@@ -4780,6 +4791,7 @@ routerAdd(
             accM2[cod].cu[0] += Number(r.getInt('cup_mes')) || 0
             accM2[cod].cu[1] += Number(r.getInt('cup_aa')) || 0
             accM2[cod].cu[2] += Number(r.getInt('cup_ma')) || 0
+            accM2[cod].c += Number(r.getFloat('custo_mes')) || 0
           }
           const listaM2 = Object.keys(accM2).map((k2) => accM2[k2])
           listaM2.sort((a2, b2) => (b2.f[0] || 0) - (a2.f[0] || 0))
@@ -5201,8 +5213,14 @@ routerAdd(
                * `a.c1` é o custo do grupo e `a.q1` a quantidade: o médio é a
                * razão entre eles, não uma média de médias.
                */
-              custo_medio_mes: a2.q1 ? Math.round((a2.c1 / a2.q1) * 100000) / 100000 : null,
-              qtd_mes: round2(a2.q1 || 0),
+              /**
+               * `a2.c` (custo acumulado) ÷ `a2.qd[0]` (quantidade vendida).
+               * A versão anterior usava `a2.q1`/`a2.c1`, que NÃO existem neste
+               * objeto — daí sair `null` sempre.
+               */
+              custo_medio_mes:
+                a2.qd && a2.qd[0] ? Math.round((a2.c / a2.qd[0]) * 100000) / 100000 : null,
+              qtd_mes: round2(a2.qd && a2.qd[0] ? a2.qd[0] : 0),
               /**
                * CUPONS NÃO SE SOMAM ENTRE GRUPOS — item 3 (04/12/2026)
                * ====================================================
