@@ -376,6 +376,35 @@ onRecordAfterCreateSuccess(function (e) {
         }
       } catch (_ae2) {}
     }
+    /**
+     * AUTOR VEM DO EVENTO DE AUDITORIA — 08/12/2026
+     * =============================================
+     * MEDIDO: no `onRecordAfterCreateSuccess` o `e.auth` NÃO é populado
+     * (`[chat-autor] id= nome=Sistema ev.auth=nao`), e a mensagem de chat
+     * saía como "Sistema".
+     *
+     * A auditoria roda no `...CreateRequest`, onde o `e.auth` funciona e já
+     * gravou o autor. Uso o evento mais recente desta tarefa como fonte.
+     */
+    if (!autor.nome || autor.nome === 'Sistema') {
+      try {
+        const evsC = $app.findRecordsByFilter(
+          'tarefas_eventos',
+          'tarefa_id = "' + String(t.id) + '"',
+          '-created',
+          1,
+          0,
+        )
+        if (evsC && evsC.length) {
+          const nomeC = String(evsC[0].getString('autor_nome') || '')
+          const idC = String(evsC[0].getString('autor_id') || '')
+          if (nomeC && nomeC !== 'Sistema') {
+            autor.nome = nomeC
+            if (!autor.id) autor.id = idC
+          }
+        }
+      } catch (_acEv) {}
+    }
     if (!autor.nome) autor.nome = 'Sistema'
     try {
       console.log(
