@@ -1,179 +1,439 @@
-// ============================================================================
-// CASAFRUTI — ESTOQUES: CARGA + CARD + DETALHE POR LOJA + CRON
-// ============================================================================
-// Rotas:
-//   GET /backend/v1/casafruti/estoque-carga  -> grava o saldo por produto
-//   GET /backend/v1/casafruti/estoques       -> CARD (sem `empresa`)
-//   GET /backend/v1/casafruti/estoques?...&empresa=N -> DETALHE (níveis 2/3/4)
-//   cron casafruti_estoque_mensal            -> automatiza a carga
+// CASAFRUTI — ESTOQUES: CARGA + CARD + DETALHE + CRON
 //
-// REGRA DE CUSTO (dono): sempre `casafruti_custo` (origem
-// CFSA_GET_CUS_MED_SEM_ICMS). Nunca AVG(CUSMED) de TGFCUS.
-// REGRA DE DATA (dono): inventário usa a ÚLTIMA contagem de cada loja até o mês.
+// Rotas deste arquivo:
+//   GET /backend/v1/casafruti/estoque-carga   -> grava o saldo por produto
+//   GET /backend/v1/casafruti/estoques        -> CARD (sem `empresa`) e
+//                                                DETALHE por loja (com `empresa`),
+//                                                que alimenta os níveis 2/3/4
+//   GET /backend/v1/casafruti/estoque-resumo  -> uma linha por loja/período
+//   cron casafruti_estoque_mensal             -> automatiza a carga
+//
+// REGRAS DO DONO
+//  · Custo SEMPRE de `casafruti_custo` (origem CFSA_GET_CUS_MED_SEM_ICMS).
+//    Nunca `AVG(CUSMED)` de TGFCUS — é média de lotes, não custo médio.
+//  · Inventário usa a ÚLTIMA contagem de cada loja até o mês.
+//  · Cada EMPRESA (CODEMP) é uma loja; excluir só as ADM's, CD participa.
+//  · Nunca esconder dado real: produto sem custo entra com 0 e é SINALIZADO.
 //
 // RECONSTRUÇÃO DE 08/12/2026
-// --------------------------
-// Uma reescrita anterior apagou a rota de DETALHE: o nível 2 do card Estoque
-// passou a abrir vazio (0 grupos, R$ 0,00). Este arquivo reúne as três rotas
-// de novo, com o detalhe reconstruído e o custo vindo da tabela local.
-// ============================================================================
+// Uma reescrita anterior apagou a rota de DETALHE e o nível 2 do card Estoque
+// passou a abrir vazio (0 grupos, R$ 0,00) — exatamente o defeito reportado.
+// Aqui as quatro partes voltaram. NENHUMA declaração de topo: o JSVM do
+// PocketBase executa callbacks em pool separado e não enxerga funções/vars de
+// topo (o QA bloqueia com "top-level declaration is referenced inside a
+// callback").
 
-const EMPRESAS_CASA = [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]
-const NOMES_CASA = {
-  1: 'MARIZ E BARROS',
-  2: 'ADM RJ',
-  3: 'BARRA DA TIJUCA',
-  4: 'SIQUEIRA CAMPOS',
-  5: 'ADM ES',
-  6: 'PRAIA DE ITAPARICA',
-  7: 'RECREIO',
-  8: 'RIO 2',
-  9: 'CAMPOS DOS GOYTACAZES',
-  10: 'ARARUAMA',
-  11: 'CD RJ',
-  12: 'ICARAI',
-  13: 'FREGUESIA',
-  14: 'CONDE DE BONFIM',
-}
+// ===== 1) CARGA DO SALDO POR PERÍODO ======================================
+routerAdd(
+  'GET',
+  '/backend/v1/casafruti/estoque-carga',
+  (e) => {
+    const q = e.requestInfo().query || {}
+    const n = (v) => (v === null || v === undefined || v === '' ? 0 : Number(v) || 0)
 
-/** CREDENCIAIS DO SANKHya CASAFRUTI, lidas de `integracoes_config`. */
-function credenciaisCasa() {
-  try {
-    const cfg = $app.findFirstRecordByFilter(
-      'integracoes_config',
-      "integracao = 'sankhya_casafruti'",
-    )
-    if (!cfg) return null
-    let cc = {}
+    const anoC = n(q.ano) || new Date().getFullYear()
+    const mesC = n(q.mes) || new Date().getMonth() + 1
+    const empC = String(q.empresa || '').trim()
+    const periodoC = String(anoC) + String(mesC).padStart(2, '0')
+
+    let cred = null
     try {
-      const s = cfg.getString('config')
-      if (s) cc = JSON.parse(s)
+      const cfg = $app.findFirstRecordByFilter(
+        'integracoes_config',
+        "integracao = 'sankhya_casafruti'",
+      )
+      if (cfg) {
+        let cc = {}
+        try {
+          const s = cfg.getString('config')
+          if (s) cc = JSON.parse(s)
+        } catch (_) {}
+        const limpo = function (v) {
+          const t = String(v || '').trim()
+          return t && t.indexOf('•') === -1 ? t : ''
+        }
+        cred = {
+          base_url: limpo(cc.base_url) || 'https://api.sankhya.com.br',
+          x_token: limpo(cc.x_token) || limpo(cc.token),
+          user: String(cc.user || '').trim(),
+          password: limpo(cc.password),
+        }
+      }
     } catch (_) {}
-    const limpo = function (v) {
-      const t = String(v || '').trim()
-      return t && t.indexOf('•') === -1 ? t : ''
+    if (!cred || !cred.x_token) {
+      return e.json(502, { ok: false, erro: 'Sankhya Casafruti não configurado.' })
     }
-    const c = {
-      base_url: limpo(cc.base_url) || 'https://api.sankhya.com.br',
-      x_token: limpo(cc.x_token) || limpo(cc.token),
-      user: String(cc.user || '').trim(),
-      password: limpo(cc.password),
-    }
-    return c && c.x_token ? c : null
-  } catch (_) {
-    return null
-  }
-}
 
-/** Executa SQL no Oracle via edge proxy. */
-function rodarSqlCasa(sql, cred) {
-  const edgeUrl = String($secrets.get('PGE_EDGE_URL') || '')
-  const edgeSecret = String($secrets.get('PGE_PROXY_SECRET') || '')
-  if (!edgeUrl || !edgeSecret) return { erro: 'proxy nao configurado' }
-  try {
-    const res = $http.send({
-      url: edgeUrl,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': edgeSecret },
-      body: JSON.stringify({
-        op: 'dbExplorer',
-        empresa: 'casafruti',
-        credenciais: cred,
-        payload: {
-          requestBody: {
-            serviceName: 'DbExplorerSP.executeQuery',
-            requestBody: { sql: sql },
-          },
-        },
-      }),
-      timeout: 300,
+    const edgeUrl = String($secrets.get('PGE_EDGE_URL') || '')
+    const edgeSecret = String($secrets.get('PGE_PROXY_SECRET') || '')
+
+    const rodarC = function (sql) {
+      try {
+        if (edgeUrl && edgeSecret) {
+          const res = $http.send({
+            url: edgeUrl,
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': edgeSecret },
+            body: JSON.stringify({
+              op: 'dbExplorer',
+              empresa: 'casafruti',
+              credenciais: cred,
+              payload: {
+                requestBody: {
+                  serviceName: 'DbExplorerSP.executeQuery',
+                  requestBody: { sql: sql },
+                },
+              },
+            }),
+            timeout: 300,
+          })
+          if (res.statusCode === 200) {
+            const dd = res.json || {}
+            const rb = (dd.data && dd.data.responseBody) || {}
+            if (rb.rows !== undefined) return { rows: rb.rows || [] }
+          }
+          return { erro: 'HTTP ' + res.statusCode }
+        }
+      } catch (ec) {
+        return { erro: String(ec).slice(0, 120) }
+      }
+      return { erro: 'proxy não configurado' }
+    }
+
+    const seqP = 1
+    const mesP = String(mesC).padStart(2, '0')
+    const ultD = new Date(Date.UTC(anoC, mesC, 0)).getUTCDate()
+    const ateC = String(ultD).padStart(2, '0') + '/' + mesP + '/' + anoC
+
+    const normalizarData = function (v) {
+      const s = String(v || '').trim()
+      let m = s.match(/^(\d{2})(\d{2})(\d{4})/)
+      if (m) return m[3] + '-' + m[2] + '-' + m[1]
+      m = s.match(/^(\d{4})-(\d{2})-(\d{2})/)
+      if (m) return m[1] + '-' + m[2] + '-' + m[3]
+      return null
+    }
+
+    const deFx = n(q.de)
+    const ateFx = n(q.ate)
+    const filtroEmp = /^\d+$/.test(empC) ? ' AND K.CODEMP = ' + empC : ''
+    const faixaSql = ateFx > 0 ? ' AND K.CODPROD > ' + deFx + ' AND K.CODPROD <= ' + ateFx : ''
+
+    const sqlCarga =
+      'SELECT C.CODEMP, C.DTCONTAGEM, C.CODPROD, ' +
+      '       NVL(SUM(C.QTDEST),0) QTD, ' +
+      '       NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0) CUSTO ' +
+      'FROM ( SELECT K.*, DENSE_RANK() OVER ( ' +
+      '         PARTITION BY K.CODEMP ' +
+      '         ORDER BY CASE WHEN K.SEQUENCIA = ' +
+      seqP +
+      ' THEN 0 ELSE 1 END, K.DTCONTAGEM DESC ) RN ' +
+      '       FROM TGFCTE K ' +
+      "       WHERE K.DTCONTAGEM <= TO_DATE('" +
+      ateC +
+      "','DD/MM/YYYY') " +
+      filtroEmp +
+      faixaSql +
+      ' ) C ' +
+      'WHERE C.RN = 1 ' +
+      'GROUP BY C.CODEMP, C.DTCONTAGEM, C.CODPROD'
+
+    if (ateFx > 0) {
+      let apagadosFx = 0
+      try {
+        const fDel =
+          "periodo = '" +
+          periodoC +
+          "'" +
+          (/^\d+$/.test(empC) ? ' && codemp = ' + empC : '') +
+          ' && codprod > ' +
+          deFx +
+          ' && codprod <= ' +
+          ateFx
+        for (let v = 0; v < 20; v++) {
+          let lote = []
+          try {
+            lote = $app.findRecordsByFilter('casafruti_estoque_periodo', fDel, '', 500, 0)
+          } catch (_) {
+            break
+          }
+          if (!lote || !lote.length) break
+          let ap = 0
+          for (const rec of lote) {
+            try {
+              $app.delete(rec)
+              ap++
+              apagadosFx++
+            } catch (_) {}
+          }
+          if (!ap) break
+        }
+      } catch (_) {}
+
+      const rFx = rodarC(sqlCarga)
+      if (rFx.erro) return e.json(502, { ok: false, erro: 'carga: ' + rFx.erro })
+      const colFx = $app.findCollectionByNameOrId('casafruti_estoque_periodo')
+      let gravFx = 0
+      let valFx = 0
+      let semCustoFx = 0
+      let erroFx = null
+      for (const row of rFx.rows || []) {
+        const ce = n(row[0])
+        const dtIso = normalizarData(row[1])
+        const cp = n(row[2])
+        const qtd = n(row[3])
+        const custo = n(row[4])
+        if (qtd !== 0 && custo === 0) semCustoFx++
+        const valor = Math.round(qtd * custo * 100) / 100
+        valFx += valor
+        try {
+          const rec = new Record(colFx)
+          rec.set('codemp', ce)
+          rec.set('periodo', periodoC)
+          rec.set('data_ref', dtIso || '')
+          rec.set('codprod', cp)
+          rec.set('qtd', qtd)
+          rec.set('custo', custo)
+          rec.set('valor', valor)
+          rec.set('tipo_estoque', 'inventario')
+          rec.set('sequencia', seqP)
+          $app.save(rec)
+          gravFx++
+        } catch (ef) {
+          if (!erroFx) erroFx = String(ef).slice(0, 160)
+        }
+      }
+      return e.json(200, {
+        ok: true,
+        periodo: periodoC,
+        empresa: empC,
+        faixa: deFx + '-' + ateFx,
+        apagados: apagadosFx,
+        linhas: (rFx.rows || []).length,
+        gravados: gravFx,
+        linhas_sem_custo: semCustoFx,
+        valor_total: Math.round(valFx * 100) / 100,
+        erro_gravacao: erroFx,
+      })
+    }
+
+    const LARGURA = 20000
+    let maxCod = 0
+    try {
+      const rMax = rodarC(
+        'SELECT MAX(C.CODPROD) FROM ( ' +
+          'SELECT K.CODPROD, DENSE_RANK() OVER ( ' +
+          '  PARTITION BY K.CODEMP ' +
+          '  ORDER BY CASE WHEN K.SEQUENCIA = ' +
+          seqP +
+          ' THEN 0 ELSE 1 END, K.DTCONTAGEM DESC ) RN ' +
+          'FROM TGFCTE K ' +
+          "WHERE K.DTCONTAGEM <= TO_DATE('" +
+          ateC +
+          "','DD/MM/YYYY') " +
+          filtroEmp +
+          ' ) C WHERE C.RN = 1',
+      )
+      if (rMax && !rMax.erro && rMax.rows && rMax.rows[0]) maxCod = n(rMax.rows[0][0])
+    } catch (_) {}
+    if (!maxCod) maxCod = 25000000
+
+    const col = $app.findCollectionByNameOrId('casafruti_estoque_periodo')
+    let gravados = 0
+    let valorTotal = 0
+    let semCusto = 0
+    let erroGravacao = null
+    let deProd = 0
+    let volta = 0
+    while (volta < 60) {
+      const sqlFaixa =
+        deProd > 0
+          ? sqlCarga.replace(
+              'WHERE C.RN = 1',
+              'WHERE C.RN = 1 AND C.CODPROD > ' +
+                deProd +
+                ' AND C.CODPROD <= ' +
+                (deProd + LARGURA),
+            )
+          : sqlCarga
+      const rFaixa = rodarC(sqlFaixa)
+      if (rFaixa.erro) return e.json(502, { ok: false, erro: 'carga: ' + rFaixa.erro })
+      const lote = rFaixa.rows || []
+      if (!lote.length) {
+        deProd = deProd === 0 ? LARGURA : deProd + LARGURA
+        if (deProd > maxCod) break
+        volta++
+        continue
+      }
+      for (const row of lote) {
+        const ce = n(row[0])
+        const dtIso = normalizarData(row[1])
+        const cp = n(row[2])
+        const qtd = n(row[3])
+        const custo = n(row[4])
+        if (qtd !== 0 && custo === 0) semCusto++
+        const valor = Math.round(qtd * custo * 100) / 100
+        valorTotal += valor
+        try {
+          const filtro = 'codemp = ' + ce + " && periodo = '" + periodoC + "' && codprod = " + cp
+          let rec = null
+          try {
+            rec = $app.findFirstRecordByFilter('casafruti_estoque_periodo', filtro)
+          } catch (_) {}
+          const alvo = rec || new Record(col)
+          alvo.set('codemp', ce)
+          alvo.set('periodo', periodoC)
+          alvo.set('data_ref', dtIso || '')
+          alvo.set('codprod', cp)
+          alvo.set('qtd', qtd)
+          alvo.set('custo', custo)
+          alvo.set('valor', valor)
+          alvo.set('tipo_estoque', 'inventario')
+          alvo.set('sequencia', seqP)
+          $app.save(alvo)
+          gravados++
+        } catch (eg) {
+          if (!erroGravacao) erroGravacao = String(eg).slice(0, 200)
+        }
+      }
+      deProd = deProd === 0 ? LARGURA : deProd + LARGURA
+      if (deProd > maxCod) break
+      volta++
+    }
+
+    return e.json(200, {
+      ok: true,
+      periodo: periodoC,
+      empresa: empC || 'todas',
+      gravados: gravados,
+      linhas_sem_custo: semCusto,
+      valor_total: Math.round(valorTotal * 100) / 100,
+      erro_gravacao: erroGravacao,
     })
-    if (res.statusCode !== 200) return { erro: 'HTTP ' + res.statusCode }
-    const d = res.json || {}
-    const rb = (d.data && d.data.responseBody) || {}
-    if (rb.rows === undefined) return { erro: 'sem rows' }
-    return { rows: rb.rows || [] }
-  } catch (err) {
-    return { erro: String(err).slice(0, 130) }
-  }
-}
+  },
+  $apis.requireAuth(),
+)
 
-/** `10112026 00:00:00` -> `2026-11-10` */
-function isoDataCasa(v) {
-  const s = String(v || '').trim()
-  let m = s.match(/^(\d{2})(\d{2})(\d{4})/)
-  if (m) return m[3] + '-' + m[2] + '-' + m[1]
-  m = s.match(/^(\d{4})-(\d{2})-(\d{2})/)
-  if (m) return m[1] + '-' + m[2] + '-' + m[3]
-  return null
-}
-
-const numCasa = (v) => (v === null || v === undefined || v === '' ? 0 : Number(v) || 0)
-const round2Casa = (v) => Math.round((Number(v) || 0) * 100) / 100
-
-/**
- * DETALHE DE UMA LOJA — alimenta os níveis 2, 3 e 4 do card Estoque
- * =================================================================
- * GET /backend/v1/casafruti/estoques?empresa=13&cobertura=0&ano=2026&mes=11
- *     &vendas_ini=2026-11-01&vendas_fim=2026-11-30&tipo_estoque=inventario
- *
- * POR QUE ESTA ROTA EXISTE
- * ------------------------
- * Ao reescrever o arquivo eu apaguei esta rota, e o nível 2 do card passou a
- * abrir vazio (0 grupos, R$ 0,00) — o defeito que o dono reportou no print.
- *
- * Devolve por produto: grupo e grupo-pai COM NOME, saldo, custo, vendas,
- * compras, preço, dias de cobertura, status e valor em R$. O front agrega em
- * memória por `codgrupai` (nível 2) e `codgrupo` (nível 3).
- *
- * GRUPO DE TOPO
- * -------------
- * 15 grupos do cadastro têm `CODGRUPAI = -999999999`. Um `JOIN` em GRUPAI
- * descarta esses produtos (o código do pai não existe) e o grupo de topo abre
- * sem nenhuma linha. Aqui é `LEFT JOIN` com `NVL`: sem pai, o próprio grupo se
- * identifica como tal.
- *
- * CUSTO
- * -----
- * Vem de `casafruti_custo` (regra do dono). Quando o produto não tem custo
- * cadastrado, `custo` sai 0 e `sem_custo` marca a linha — sem número inventado.
- */
+// ===== 2) DETALHE DE UMA LOJA (níveis 2, 3 e 4) ============================
+// Sem esta rota o nível 2 abre vazio. É o que devolve, por produto: grupo e
+// grupo-pai COM NOME, saldo, custo, vendas, compras, dias e status.
+// Custo de `casafruti_custo`; grupo de topo (CODGRUPAI=-999999999) entra por
+// LEFT JOIN + NVL, senão o produto era descartado e o grupo abria sem linhas.
 routerAdd(
   'GET',
   '/backend/v1/casafruti/estoques',
   (e) => {
     const q = e.requestInfo().query || {}
+    const n = (v) => (v === null || v === undefined || v === '' ? 0 : Number(v) || 0)
     const empRaw = String(q.empresa || '').trim()
-    const ano = numCasa(q.ano) || new Date().getFullYear()
-    const mes = numCasa(q.mes) || new Date().getMonth() + 1
-    const tipoEstoque = String(q.tipo_estoque || 'inventario') === 'atual' ? 'atual' : 'inventario'
-    const cobertura = numCasa(q.cobertura)
-
     if (!/^\d+$/.test(empRaw)) return e.next()
     const emp = Number(empRaw)
 
-    const cred = credenciaisCasa()
-    if (!cred) return e.json(502, { ok: false, erro: 'Sankhya Casafruti nao configurado.' })
+    const ano = n(q.ano) || new Date().getFullYear()
+    const mes = n(q.mes) || new Date().getMonth() + 1
+    const tipoEstoque = String(q.tipo_estoque || 'inventario') === 'atual' ? 'atual' : 'inventario'
+    const cobertura = n(q.cobertura)
+
+    let cred = null
+    try {
+      const cfg = $app.findFirstRecordByFilter(
+        'integracoes_config',
+        "integracao = 'sankhya_casafruti'",
+      )
+      if (cfg) {
+        let cc = {}
+        try {
+          const s = cfg.getString('config')
+          if (s) cc = JSON.parse(s)
+        } catch (_) {}
+        const limpo = function (v) {
+          const t = String(v || '').trim()
+          return t && t.indexOf('•') === -1 ? t : ''
+        }
+        cred = {
+          base_url: limpo(cc.base_url) || 'https://api.sankhya.com.br',
+          x_token: limpo(cc.x_token) || limpo(cc.token),
+          user: String(cc.user || '').trim(),
+          password: limpo(cc.password),
+        }
+      }
+    } catch (_) {}
+    if (!cred || !cred.x_token) {
+      return e.json(502, { ok: false, erro: 'Sankhya Casafruti não configurado.' })
+    }
+
+    const edgeUrl = String($secrets.get('PGE_EDGE_URL') || '')
+    const edgeSecret = String($secrets.get('PGE_PROXY_SECRET') || '')
+    const rodar = function (sql) {
+      try {
+        if (!edgeUrl || !edgeSecret) return { erro: 'proxy não configurado' }
+        const res = $http.send({
+          url: edgeUrl,
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': edgeSecret },
+          body: JSON.stringify({
+            op: 'dbExplorer',
+            empresa: 'casafruti',
+            credenciais: cred,
+            payload: {
+              requestBody: {
+                serviceName: 'DbExplorerSP.executeQuery',
+                requestBody: { sql: sql },
+              },
+            },
+          }),
+          timeout: 300,
+        })
+        if (res.statusCode !== 200) return { erro: 'HTTP ' + res.statusCode }
+        const d = res.json || {}
+        const rb = (d.data && d.data.responseBody) || {}
+        if (rb.rows === undefined) return { erro: 'sem rows' }
+        return { rows: rb.rows || [] }
+      } catch (err) {
+        return { erro: String(err).slice(0, 130) }
+      }
+    }
+
+    const isoData = function (v) {
+      const s = String(v || '').trim()
+      let m = s.match(/^(\d{2})(\d{2})(\d{4})/)
+      if (m) return m[3] + '-' + m[2] + '-' + m[1]
+      m = s.match(/^(\d{4})-(\d{2})-(\d{2})/)
+      if (m) return m[1] + '-' + m[2] + '-' + m[3]
+      return null
+    }
+    const br = function (d) {
+      const p = String(d || '')
+        .slice(0, 10)
+        .split('-')
+      return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : ''
+    }
 
     const mm = String(mes).padStart(2, '0')
     const proxM = mes === 12 ? '01' : String(mes + 1).padStart(2, '0')
     const anoFim = mes === 12 ? ano + 1 : ano
-    const iniMes = "TO_DATE('01/" + mm + '/' + ano + "','DD/MM/YYYY')"
-    const fimMes = "TO_DATE('01/" + proxM + '/' + anoFim + "','DD/MM/YYYY')"
 
-    const vIni = String(q.vendas_ini || '').slice(0, 10)
-    const vFim = String(q.vendas_fim || '').slice(0, 10)
-    const cIni = String(q.compras_ini || '').slice(0, 10)
-    const cFim = String(q.compras_fim || '').slice(0, 10)
-    const br = function (d) {
-      const p = String(d || '').split('-')
-      return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : ''
-    }
+    const vIni = br(q.vendas_ini)
+    const vFim = br(q.vendas_fim)
+    const cIni = br(q.compras_ini)
+    const cFim = br(q.compras_fim)
+    const fV =
+      vIni && vFim
+        ? " AND CAB.DTNEG BETWEEN TO_DATE('" +
+          vIni +
+          "','DD/MM/YYYY') AND TO_DATE('" +
+          vFim +
+          "','DD/MM/YYYY') + 0.99999 "
+        : ''
+    const fC =
+      cIni && cFim
+        ? " AND CAB.DTNEG BETWEEN TO_DATE('" +
+          cIni +
+          "','DD/MM/YYYY') AND TO_DATE('" +
+          cFim +
+          "','DD/MM/YYYY') + 0.99999 "
+        : ''
 
-    /**
-     * BASE: uma linha por produto com o saldo do inventário da loja.
-     * `tipo_estoque=atual` usa TGFEST (saldo vivo); senão TGFCTE (contagem).
-     */
     const CTE_BASE =
       tipoEstoque === 'atual'
         ? 'WITH B AS ( ' +
@@ -189,8 +449,7 @@ routerAdd(
           '  FROM TGFCTE CTE WHERE CTE.CODEMP = ' +
           emp +
           '    AND CTE.SEQUENCIA = 1 ' +
-          '    AND CTE.DTCONTAGEM = ( ' +
-          '      SELECT MAX(C2.DTCONTAGEM) FROM TGFCTE C2 ' +
+          '    AND CTE.DTCONTAGEM = ( SELECT MAX(C2.DTCONTAGEM) FROM TGFCTE C2 ' +
           '      WHERE C2.CODEMP = ' +
           emp +
           '        AND C2.SEQUENCIA = 1 ' +
@@ -204,40 +463,19 @@ routerAdd(
 
     const SQL =
       CTE_BASE +
-      'VD AS ( ' +
-      '  SELECT ITE.CODPROD, SUM(ITE.QTDNEG) QTD_VENDAS ' +
+      'VD AS ( SELECT ITE.CODPROD, SUM(ITE.QTDNEG) QTD_VENDAS ' +
       '  FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
       '  WHERE CAB.CODEMP = ' +
       emp +
-      (br(vIni) && br(vFim)
-        ? "    AND CAB.DTNEG BETWEEN TO_DATE('" +
-          br(vIni) +
-          "','DD/MM/YYYY') AND TO_DATE('" +
-          br(vFim) +
-          "','DD/MM/YYYY') + 0.99999 "
-        : '') +
-      '  GROUP BY ITE.CODPROD ' +
-      '), ' +
-      'CP AS ( ' +
-      '  SELECT ITE.CODPROD, SUM(ITE.QTDNEG) QTD_COMPRAS ' +
+      fV +
+      '  GROUP BY ITE.CODPROD ), ' +
+      'CP AS ( SELECT ITE.CODPROD, SUM(ITE.QTDNEG) QTD_COMPRAS ' +
       '  FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
       '  WHERE CAB.CODEMP = ' +
       emp +
-      (br(cIni) && br(cFim)
-        ? "    AND CAB.DTNEG BETWEEN TO_DATE('" +
-          br(cIni) +
-          "','DD/MM/YYYY') AND TO_DATE('" +
-          br(cFim) +
-          "','DD/MM/YYYY') + 0.99999 "
-        : '') +
+      fC +
       "    AND CAB.TIPMOV = 'C' " +
-      '  GROUP BY ITE.CODPROD ' +
-      '), ' +
-      /**
-       * GRUPO PAI: `LEFT JOIN` + `NVL`. Grupo de topo tem CODGRUPAI
-       * -999999999, que não existe como CODGRUPOPROD — com JOIN normal o
-       * produto sumia e o nível 2 abria vazio.
-       */
+      '  GROUP BY ITE.CODPROD ), ' +
       'PR AS ( ' +
       '  SELECT PRO.CODPROD, PRO.DESCRPROD, ' +
       '         GRU.CODGRUPOPROD CODGRUPOPROD, GRU.DESCRGRUPOPROD DESCRGRUPOPROD, ' +
@@ -246,25 +484,21 @@ routerAdd(
       '  FROM TGFPRO PRO ' +
       '  JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
       '  LEFT JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
-      '  WHERE GRU.CODGRUPOPROD NOT IN (130300, 150800) ' +
-      '), ' +
+      '  WHERE GRU.CODGRUPOPROD NOT IN (130300, 150800) ), ' +
       'BASE AS ( ' +
       '  SELECT B.CODEMP, B.DTREF, B.CODPROD, PR.DESCRPROD, ' +
       '         PR.CODGRUPAI, PR.DESCRGRUPAI, PR.CODGRUPOPROD, PR.DESCRGRUPOPROD, ' +
       '         B.QTDESTSD, B.QTDINV, B.QTDESTSD SALDO, ' +
       '         NVL(VD.QTD_VENDAS,0) QTD_VENDAS, NVL(CP.QTD_COMPRAS,0) QTD_COMPRAS ' +
-      '  FROM B ' +
-      '  JOIN PR ON PR.CODPROD = B.CODPROD ' +
+      '  FROM B JOIN PR ON PR.CODPROD = B.CODPROD ' +
       '  LEFT JOIN VD ON VD.CODPROD = B.CODPROD ' +
-      '  LEFT JOIN CP ON CP.CODPROD = B.CODPROD ' +
-      '), ' +
+      '  LEFT JOIN CP ON CP.CODPROD = B.CODPROD ), ' +
       'RES AS ( ' +
       '  SELECT BASE.*, ' +
       '    CASE WHEN QTD_VENDAS = 0 AND SALDO > 0 THEN 999 ' +
       '         WHEN QTD_VENDAS = 0 THEN NULL ' +
       '         ELSE ROUND(SALDO / (QTD_VENDAS / 30), 1) END DIAS ' +
-      '  FROM BASE ' +
-      ') ' +
+      '  FROM BASE ) ' +
       'SELECT CODEMP, DTREF, CODPROD, DESCRPROD, CODGRUPAI, DESCRGRUPAI, ' +
       '       CODGRUPOPROD, DESCRGRUPOPROD, QTDESTSD, QTDINV, SALDO, ' +
       '       QTD_VENDAS, QTD_COMPRAS, DIAS, ' +
@@ -277,14 +511,9 @@ routerAdd(
       cobertura +
       ') ORDER BY DIAS ASC NULLS LAST, DESCRPROD'
 
-    const rIt = rodarSqlCasa(SQL, cred)
+    const rIt = rodar(SQL)
     if (rIt.erro) return e.json(502, { ok: false, erro: rIt.erro })
 
-    /**
-     * CUSTO DA TABELA LOCAL — regra do dono.
-     * Lê `casafruti_custo` só dos produtos da loja, em blocos, pegando o
-     * registro mais recente de cada um (ordem `-data_ref`).
-     */
     const mapaCusto = {}
     try {
       const tokC = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
@@ -316,41 +545,39 @@ routerAdd(
     const itens = []
     let semCusto = 0
     for (const row of rIt.rows || []) {
-      const cp = numCasa(row[2])
-      const saldo = numCasa(row[10])
+      const cp = n(row[2])
+      const saldo = n(row[10])
       const cu = mapaCusto[String(cp)]
       const semC = cu === undefined
       if (semC && saldo !== 0) semCusto++
       const custo = semC ? 0 : cu
-      const valorEstoque = round2Casa(saldo * custo)
       itens.push({
-        codemp: numCasa(row[0]),
-        data: isoDataCasa(row[1]),
+        codemp: n(row[0]),
+        data: isoData(row[1]),
         codprod: cp,
         descrprod: row[3] ? String(row[3]) : '',
-        codgrupai: row[4] === null ? null : numCasa(row[4]),
+        codgrupai: row[4] === null ? null : n(row[4]),
         descrgrupai: row[5] ? String(row[5]) : '',
-        codgrupo: row[6] === null ? null : numCasa(row[6]),
+        codgrupo: row[6] === null ? null : n(row[6]),
         descrgrupo: row[7] ? String(row[7]) : '',
-        qtd_sistema: numCasa(row[8]),
-        qtd_inventario: numCasa(row[9]),
+        qtd_sistema: n(row[8]),
+        qtd_inventario: n(row[9]),
         saldo: saldo,
         custo: custo,
         sem_custo: semC,
-        qtd_vendas: numCasa(row[11]),
-        qtd_compras: numCasa(row[12]),
-        dias: row[13] === null ? null : numCasa(row[13]),
+        qtd_vendas: n(row[11]),
+        qtd_compras: n(row[12]),
+        dias: row[13] === null ? null : n(row[13]),
         status: row[14] ? String(row[14]) : 'NORMAL',
-        valor_estoque: valorEstoque,
+        valor_estoque: Math.round(saldo * custo * 100) / 100,
         perc_cmv: null,
       })
     }
 
-    /** totais por status, sobre a lista devolvida */
-    let vRuptura = 0
-    let vSemGiro = 0
-    let vExcesso = 0
-    let vNormal = 0
+    let vR = 0
+    let vS = 0
+    let vE = 0
+    let vN = 0
     let nR = 0
     let nS = 0
     let nE = 0
@@ -359,35 +586,35 @@ routerAdd(
     for (const it of itens) {
       totalValor += it.valor_estoque
       if (it.status === 'RUPTURA') {
-        vRuptura += it.valor_estoque
+        vR += it.valor_estoque
         nR++
       } else if (it.status === 'SEM GIRO') {
-        vSemGiro += it.valor_estoque
+        vS += it.valor_estoque
         nS++
       } else if (it.status === 'EXCESSO') {
-        vExcesso += it.valor_estoque
+        vE += it.valor_estoque
         nE++
       } else {
-        vNormal += it.valor_estoque
+        vN += it.valor_estoque
         nN++
       }
     }
+    const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100
 
     return e.json(200, {
       ok: true,
       empresa: emp,
-      empresa_nome: NOMES_CASA[emp] || 'Loja ' + emp,
       ano: ano,
       mes: mes,
       tipo_estoque: tipoEstoque,
       resumo: {
         itens: itens.length,
-        valor: round2Casa(totalValor),
+        valor: r2(totalValor),
         sem_custo: semCusto,
-        ruptura: { itens: nR, valor: round2Casa(vRuptura) },
-        sem_giro: { itens: nS, valor: round2Casa(vSemGiro) },
-        excesso: { itens: nE, valor: round2Casa(vExcesso) },
-        normal: { itens: nN, valor: round2Casa(vNormal) },
+        ruptura: { itens: nR, valor: r2(vR) },
+        sem_giro: { itens: nS, valor: r2(vS) },
+        excesso: { itens: nE, valor: r2(vE) },
+        normal: { itens: nN, valor: r2(vN) },
       },
       itens: itens,
     })
@@ -395,24 +622,37 @@ routerAdd(
   $apis.requireAuth(),
 )
 
-/**
- * CARD DE ESTOQUE — totais por loja, com inventário e saldo atual
- * ==============================================================
- * GET /backend/v1/casafruti/estoques?ano=2026&mes=11&tipo_estoque=inventario
- *
- * Lê `casafruti_estoque_resumo` (~15 linhas por competência), nunca as 52 mil
- * linhas de detalhe — era isso que truncava e fazia o A.A sair R$ 1,8 Mi
- * contra R$ 11,8 Mi reais.
- */
+// ===== 3) CARD DE ESTOQUE ==================================================
+// Lê `casafruti_estoque_resumo` (~15 linhas por competência), nunca as 52 mil
+// de detalhe: somar o detalhe a cada abertura truncava e fazia o A.A sair
+// R$ 1,8 Mi contra R$ 11,8 Mi reais.
 routerAdd(
   'GET',
   '/backend/v1/casafruti/estoques',
   (e) => {
     const q = e.requestInfo().query || {}
-    const ano = numCasa(q.ano) || new Date().getFullYear()
-    const mes = numCasa(q.mes) || new Date().getMonth() + 1
-    const tipoEstoque = String(q.tipo_estoque || 'inventario') === 'atual' ? 'atual' : 'inventario'
+    const n = (v) => (v === null || v === undefined || v === '' ? 0 : Number(v) || 0)
     if (/^\d+$/.test(String(q.empresa || '').trim())) return e.next()
+
+    const ano = n(q.ano) || new Date().getFullYear()
+    const mes = n(q.mes) || new Date().getMonth() + 1
+    const tipoEstoque = String(q.tipo_estoque || 'inventario') === 'atual' ? 'atual' : 'inventario'
+    const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100
+
+    const NOMES = {
+      1: 'MARIZ E BARROS',
+      3: 'BARRA DA TIJUCA',
+      4: 'SIQUEIRA CAMPOS',
+      6: 'PRAIA DE ITAPARICA',
+      7: 'RECREIO',
+      8: 'RIO 2',
+      9: 'CAMPOS DOS GOYTACAZES',
+      10: 'ARARUAMA',
+      11: 'CD RJ',
+      12: 'ICARAI',
+      13: 'FREGUESIA',
+      14: 'CONDE DE BONFIM',
+    }
 
     const lerResumo = function (aAlvo, mAlvo, tipo) {
       const per = String(aAlvo) + String(mAlvo).padStart(2, '0')
@@ -450,9 +690,9 @@ routerAdd(
       return {
         mapa: mapa,
         porEmp: porEmp,
-        total: nq ? round2Casa(total) : null,
+        total: nq ? r2(total) : null,
         sem_custo: semC,
-        valor_negativo: round2Casa(valNeg),
+        valor_negativo: r2(valNeg),
         qtd_negativa: qtdNeg,
       }
     }
@@ -460,7 +700,7 @@ routerAdd(
     const vMes = lerResumo(ano, mes, tipoEstoque)
     let vMA = { mapa: {}, total: null }
     let vAA = { mapa: {}, total: null }
-    let maAaIndisponivel = null
+    let motivo = null
     if (tipoEstoque === 'inventario') {
       const anoMA = mes === 1 ? ano - 1 : ano
       const mesMA = mes === 1 ? 12 : mes - 1
@@ -469,10 +709,10 @@ routerAdd(
       if (lMA.total !== null) vMA = lMA
       if (lAA.total !== null) vAA = lAA
       if (vMA.total === null || vAA.total === null) {
-        maAaIndisponivel = 'Período ainda não carregado para M.A/A.A. A carga roda por competência.'
+        motivo = 'Período ainda não carregado para M.A/A.A. A carga roda por competência.'
       }
     } else {
-      maAaIndisponivel =
+      motivo =
         'Saldo atual é o retrato de agora — não há fotografia de mês anterior. ' +
         'Desmarque "Usar saldo atual" para ver M.A/A.A do inventário.'
     }
@@ -491,7 +731,7 @@ routerAdd(
       const d = vMes.porEmp[k] || {}
       empresas.push({
         codemp: Number(k),
-        empresa: NOMES_CASA[k] || 'Loja ' + k,
+        empresa: NOMES[k] || 'Loja ' + k,
         ult_data: d.data || null,
         itens: Number(d.itens) || 0,
         valor: vMes.mapa[k],
@@ -510,23 +750,13 @@ routerAdd(
       valor_estoque: vMes.total,
       valor_estoque_ma: vMA.total,
       valor_estoque_aa: vAA.total,
-      ma_aa_indisponivel: maAaIndisponivel,
+      ma_aa_indisponivel: motivo,
       var_estoque_ma: varDe(vMes.total, vMA.total),
       var_estoque_aa: varDe(vMes.total, vAA.total),
       valor_estoque_por_empresa: vMes.mapa,
       valor_estoque_por_empresa_ma: vMA.mapa || {},
       valor_estoque_por_empresa_aa: vAA.mapa || {},
       valor_estoque_por_empresa_detalhe: vMes.porEmp || {},
-      /**
-       * ESTOQUE NEGATIVO — 08/12/2026
-       * ============================
-       * O número do card está CERTO; o dado de ORIGEM é que está errado.
-       * Medido no ERP: R$ 5,75 Mi negativos em 11 lojas — 62% do saldo atual.
-       * Causa provada (produto 12342, COPO 200ML): transferência lançada na
-       * origem (+9.997 emp7) e não baixada nos destinos (-9.995 emp8, -7.492
-       * emp10). Regra do dono: não esconder dado real — o valor entra como
-       * está e o tamanho do negativo vai junto para a tela sinalizar.
-       */
       valor_negativo: vMes.valor_negativo || 0,
       qtd_negativa: vMes.qtd_negativa || 0,
       linhas_sem_custo: vMes.sem_custo || 0,
@@ -536,124 +766,16 @@ routerAdd(
   $apis.requireAuth(),
 )
 
-/**
- * CARGA DO SALDO POR PERÍODO — grava em `casafruti_estoque_periodo`
- * =================================================================
- * GET /backend/v1/casafruti/estoque-carga?empresa=4&ano=2026&mes=11&de=0&ate=5000
- *
- * Sem `de`/`ate` trata a empresa inteira; com eles trata UMA faixa de CODPROD
- * — necessário porque o PocketBase corta a escrita em 5.000 por requisição.
- *
- * REGRA DE DATA (dono): a última contagem de cada loja ATÉ o mês, sem exigir
- * contagem dentro dele. É a mesma régua do inventário do card.
- */
-routerAdd(
-  'GET',
-  '/backend/v1/casafruti/estoque-carga',
-  (e) => {
-    const q = e.requestInfo().query || {}
-    const ano = numCasa(q.ano) || new Date().getFullYear()
-    const mes = numCasa(q.mes) || new Date().getMonth() + 1
-    const empC = String(q.empresa || '').trim()
-    const periodo = String(ano) + String(mes).padStart(2, '0')
-    const cred = credenciaisCasa()
-    if (!cred) return e.json(502, { ok: false, erro: 'Sankhya Casafruti nao configurado.' })
-
-    const mm = String(mes).padStart(2, '0')
-    const ultDia = new Date(Date.UTC(ano, mes, 0)).getUTCDate()
-    const ate = String(ultDia).padStart(2, '0') + '/' + mm + '/' + ano
-    const deFx = numCasa(q.de)
-    const ateFx = numCasa(q.ate)
-    const filtroEmp = /^\d+$/.test(empC) ? ' AND K.CODEMP = ' + empC : ''
-    const faixa = ateFx > 0 ? ' AND K.CODPROD > ' + deFx + ' AND K.CODPROD <= ' + ateFx : ''
-
-    const SQL =
-      'SELECT C.CODEMP, C.DTCONTAGEM, C.CODPROD, NVL(SUM(C.QTDEST),0) QTD, ' +
-      '  NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0) CUSTO ' +
-      'FROM ( SELECT K.*, DENSE_RANK() OVER ( ' +
-      '   PARTITION BY K.CODEMP ' +
-      '   ORDER BY CASE WHEN K.SEQUENCIA = 1 THEN 0 ELSE 1 END, K.DTCONTAGEM DESC ) RN ' +
-      '  FROM TGFCTE K ' +
-      "  WHERE K.DTCONTAGEM <= TO_DATE('" +
-      ate +
-      "','DD/MM/YYYY') " +
-      filtroEmp +
-      faixa +
-      ' ) C WHERE C.RN = 1 GROUP BY C.CODEMP, C.DTCONTAGEM, C.CODPROD'
-
-    const r = rodarSqlCasa(SQL, cred)
-    if (r.erro) return e.json(502, { ok: false, erro: 'carga: ' + r.erro })
-
-    const col = $app.findCollectionByNameOrId('casafruti_estoque_periodo')
-    let gravados = 0
-    let valorTotal = 0
-    let semCusto = 0
-    let primeiroErro = null
-    for (const row of r.rows || []) {
-      const ce = numCasa(row[0])
-      const dt = isoDataCasa(row[1])
-      const cp = numCasa(row[2])
-      const qtd = numCasa(row[3])
-      const custo = numCasa(row[4])
-      if (qtd !== 0 && custo === 0) semCusto++
-      const valor = round2Casa(qtd * custo)
-      valorTotal += valor
-      try {
-        const filtro = 'codemp = ' + ce + " && periodo = '" + periodo + "' && codprod = " + cp
-        let rec = null
-        try {
-          rec = $app.findFirstRecordByFilter('casafruti_estoque_periodo', filtro)
-        } catch (_) {}
-        const alvo = rec || new Record(col)
-        alvo.set('codemp', ce)
-        alvo.set('periodo', periodo)
-        alvo.set('data_ref', dt || '')
-        alvo.set('codprod', cp)
-        alvo.set('qtd', qtd)
-        alvo.set('custo', custo)
-        alvo.set('valor', valor)
-        alvo.set('tipo_estoque', 'inventario')
-        alvo.set('sequencia', 1)
-        $app.save(alvo)
-        gravados++
-      } catch (eg) {
-        if (!primeiroErro) primeiroErro = String(eg).slice(0, 160)
-      }
-    }
-
-    return e.json(200, {
-      ok: true,
-      periodo: periodo,
-      empresa: empC || 'todas',
-      faixa: ateFx > 0 ? deFx + '-' + ateFx : 'todas',
-      linhas: (r.rows || []).length,
-      gravados: gravados,
-      linhas_sem_custo: semCusto,
-      valor_total: round2Casa(valorTotal),
-      erro_gravacao: primeiroErro,
-    })
-  },
-  $apis.requireAuth(),
-)
-
-/**
- * RESUMO POR LOJA — uma linha por (empresa, período)
- * =================================================
- * GET /backend/v1/casafruti/estoque-resumo?ano=2026&mes=11
- *
- * Soma `casafruti_estoque_periodo` e grava em `casafruti_estoque_resumo`. É o
- * que o card lê: ~15 linhas em vez de 52 mil. Somar o detalhe a cada abertura
- * truncava e fazia o A.A sair R$ 1,8 Mi contra R$ 11,8 Mi reais.
- *
- * Grava também `valor_negativo` e `linhas_sem_custo` para a tela sinalizar.
- */
+// ===== 4) RESUMO POR LOJA (uma linha por empresa/período) ==================
 routerAdd(
   'GET',
   '/backend/v1/casafruti/estoque-resumo',
   (e) => {
     const q = e.requestInfo().query || {}
-    const ano = numCasa(q.ano) || new Date().getFullYear()
-    const mes = numCasa(q.mes) || new Date().getMonth() + 1
+    const n = (v) => (v === null || v === undefined || v === '' ? 0 : Number(v) || 0)
+    const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100
+    const ano = n(q.ano) || new Date().getFullYear()
+    const mes = n(q.mes) || new Date().getMonth() + 1
     const per = String(ano) + String(mes).padStart(2, '0')
 
     let col = null
@@ -664,9 +786,10 @@ routerAdd(
 
     const tok = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
     const url = String($secrets.get('PB_INSTANCE_URL') || '')
+    const EMPS = [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]
     const porEmp = {}
     let lidas = 0
-    for (const em of EMPRESAS_CASA) {
+    for (const em of EMPS) {
       let pg = 1
       while (pg <= 12) {
         const r = $http.send({
@@ -702,7 +825,7 @@ routerAdd(
     let total = 0
     for (const em of Object.keys(porEmp)) {
       const d = porEmp[em]
-      const valor = round2Casa(d.valor)
+      const valor = r2(d.valor)
       total += valor
       try {
         const filtro =
@@ -718,7 +841,7 @@ routerAdd(
         alvo.set('valor', valor)
         alvo.set('itens', d.itens)
         alvo.set('tipo_estoque', 'inventario')
-        alvo.set('valor_negativo', round2Casa(d.neg))
+        alvo.set('valor_negativo', r2(d.neg))
         alvo.set('linhas_sem_custo', d.semC)
         $app.save(alvo)
         gravados++
@@ -731,29 +854,16 @@ routerAdd(
       empresas: Object.keys(porEmp).length,
       linhas_lidas: lidas,
       gravados: gravados,
-      valor_total: round2Casa(total),
+      valor_total: r2(total),
     })
   },
   $apis.requireAuth(),
 )
 
-/**
- * CRON — CARGA MENSAL DO ESTOQUE
- * ==============================
- * Dia 2 de cada mês, 05:30 UTC = 02:30 BRT.
- *
- * Carrega as três competências que o card usa (mês, M.A e A.A) e REMONTA o
- * resumo de cada uma. Sem remontar o resumo, o card continua mostrando o valor
- * antigo — foi um erro meu numa rodada anterior.
- *
- * A lógica está INLINE porque callbacks do JSVM rodam em pool separado e não
- * enxergam funções de topo (o QA bloqueia com "top-level declaration is
- * referenced inside a callback").
- *
- * PROVA: o gatilho `?cron=1` na rota do card executa o mesmo trecho, com
- * `&escopo=` e `&emp=` para rodar por partes. O cron inteiro são ~288 chamadas
- * e não cabe numa requisição (HTTP 504 medido).
- */
+// ===== 5) CRON MENSAL =====================================================
+// Dia 2, 05:30 UTC (02:30 BRT). Carrega as três competências do card e REMONTA
+// o resumo de cada uma — sem remontar, o card segura o valor antigo.
+// Lógica INLINE: callbacks do JSVM não enxergam declarações de topo.
 cronAdd('casafruti_estoque_mensal', '30 5 2 * *', () => {
   try {
     const tok = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
@@ -769,6 +879,7 @@ cronAdd('casafruti_estoque_mensal', '30 5 2 * *', () => {
       { ano: anoMA, mes: mesMA },
       { ano: ano - 1, mes: mes },
     ]
+    const EMPS = [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]
     const FAIXAS = [
       [0, 5000],
       [5000, 10000],
@@ -794,7 +905,7 @@ cronAdd('casafruti_estoque_mensal', '30 5 2 * *', () => {
     }
     let cargas = 0
     for (const c of comps) {
-      for (const em of EMPRESAS_CASA) {
+      for (const em of EMPS) {
         for (const f of FAIXAS) {
           if (
             chamar(
