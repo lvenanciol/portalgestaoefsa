@@ -725,13 +725,28 @@ routerAdd(
     let totalOracle = null
     let itensOracle = 0
     try {
+      /**
+       * TOTAL CONFORME A BASE — Estoque b1 (08/12/2026)
+       * ==============================================
+       * Com "usar saldo atual" marcado, o total do nível 1 divergia do "valor
+       * estoque" do nível 2.
+       *
+       * CAUSA: este agregado lia TGFCTE (CONTAGENS) em qualquer caso. Sem
+       * `dataPedida` (saldo atual), somava SEQUENCIA=1 de TODOS os meses da
+       * loja — R$ 29,1 Mi onde o nível 2 mostrava R$ 795 mil.
+       *
+       * `atual` soma TGFEST; `inventario` soma TGFCTE na data pedida.
+       */
       const sqlTot =
-        'SELECT ROUND(SUM(NVL(C.QTDEST,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0)),2), COUNT(*) ' +
-        'FROM TGFCTE C WHERE C.CODEMP = ' +
-        emp +
-        ' AND C.SEQUENCIA = 1 ' +
-        (dataPedida ? "AND C.DTCONTAGEM = TO_DATE('" + dataPedida + "','DD/MM/YYYY')" : '') +
-        (cobertura > 0 ? '' : '')
+        tipo === 'atual'
+          ? 'SELECT ROUND(SUM(NVL(EST.ESTOQUE,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(EST.CODPROD, TRUNC(SYSDATE), EST.CODEMP, NULL),0)),2), COUNT(*) ' +
+            'FROM TGFEST EST WHERE EST.CODEMP = ' +
+            emp
+          : 'SELECT ROUND(SUM(NVL(C.QTDEST,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0)),2), COUNT(*) ' +
+            'FROM TGFCTE C WHERE C.CODEMP = ' +
+            emp +
+            ' AND C.SEQUENCIA = 1 ' +
+            (dataPedida ? "AND C.DTCONTAGEM = TO_DATE('" + dataPedida + "','DD/MM/YYYY')" : '')
       const rT = rodar(sqlTot)
       if (rT && !rT.erro && rT.rows && rT.rows[0]) {
         totalOracle = n(rT.rows[0][0])
