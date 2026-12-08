@@ -340,6 +340,122 @@ routerAdd(
     const tipo = String(q.tipo_estoque || 'inventario') === 'atual' ? 'atual' : 'inventario'
     const cobertura = n(q.cobertura)
 
+    /**
+     * NUVEM DE GRUPOS DO NÍVEL 2 — `?nuvem=1` — 08/12/2026
+     * ===================================================
+     * O DONO (l.c): "exibir imediatamente nuvem de grupos ao clicar numa loja
+     * do nível 1 para abrir o nível 2".
+     *
+     * A nuvem usava a MESMA rota do detalhe (20-40 s: cruza vendas, compras,
+     * preço e custo). Então ela só nascia quando a tabela terminava.
+     *
+     * Esta rota devolve só NOME e VALOR por grupo, lendo duas tabelas LOCAIS
+     * (`casafruti_estoque_periodo` para o valor e `casafruti_produto_metricas`
+     * para o grupo de cada produto) + uma consulta minúscula de nomes em
+     * TGFGRU. Responde em poucos segundos, então a nuvem aparece enquanto a
+     * grade continua carregando.
+     */
+    if (String(q.nuvem || '') === '1') {
+      const per = String(ano) + String(mes).padStart(2, '0')
+      const tok = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+      const url = String($secrets.get('PB_INSTANCE_URL') || '')
+
+      /* 1) grupo de cada produto, da tabela local */
+      const grupoDoProd = {}
+      try {
+        let pg = 1
+        while (pg <= 8) {
+          const r = $http.send({
+            url:
+              url +
+              '/api/collections/casafruti_produto_metricas/records?perPage=1000&page=' +
+              pg +
+              '&fields=codprod,codgrupai&filter=' +
+              encodeURIComponent('periodo="' + per + '" && codemp=' + emp),
+            method: 'GET',
+            headers: { Authorization: tok },
+            timeout: 45,
+          })
+          const it = (r.json && r.json.items) || []
+          if (!it.length) break
+          for (const x of it) {
+            if (x.codgrupai !== null && x.codgrupai !== undefined) {
+              grupoDoProd[String(x.codprod)] = Number(x.codgrupai)
+            }
+          }
+          if (it.length < 1000) break
+          pg++
+        }
+      } catch (_) {}
+
+      /* 2) valor por produto do período */
+      const valorPorGrupo = {}
+      try {
+        let pg = 1
+        while (pg <= 10) {
+          const r = $http.send({
+            url:
+              url +
+              '/api/collections/casafruti_estoque_periodo/records?perPage=1000&page=' +
+              pg +
+              '&fields=codprod,valor&filter=' +
+              encodeURIComponent('periodo="' + per + '" && codemp=' + emp),
+            method: 'GET',
+            headers: { Authorization: tok },
+            timeout: 45,
+          })
+          const it = (r.json && r.json.items) || []
+          if (!it.length) break
+          for (const x of it) {
+            const g = grupoDoProd[String(x.codprod)]
+            const k = g === undefined ? 'sem' : String(g)
+            valorPorGrupo[k] = (valorPorGrupo[k] || 0) + (Number(x.valor) || 0)
+          }
+          if (it.length < 1000) break
+          pg++
+        }
+      } catch (_) {}
+
+      /* 3) nomes dos grupos: uma consulta pequena no cadastro */
+      const nomes = {}
+      try {
+        const rG = $http.send({
+          url:
+            String($secrets.get('PB_INSTANCE_URL') || '') +
+            '/api/collections/casafruti_grupo_metricas/records?perPage=300&fields=codgrupo,grupo&filter=' +
+            encodeURIComponent('periodo="' + per + '" && nivel="pai"'),
+          method: 'GET',
+          headers: { Authorization: tok },
+          timeout: 45,
+        })
+        for (const x of (rG.json && rG.json.items) || []) {
+          if (x.codgrupo !== null && x.codgrupo !== undefined) {
+            nomes[String(x.codgrupo)] = String(x.grupo || '')
+          }
+        }
+      } catch (_) {}
+
+      const palavras = Object.keys(valorPorGrupo)
+        .map(function (k) {
+          return {
+            palavra: nomes[k] || (k === 'sem' ? 'SEM GRUPO' : 'Grupo ' + k),
+            valor: Math.round(valorPorGrupo[k] * 100) / 100,
+          }
+        })
+        .sort(function (a, b) {
+          return b.valor - a.valor
+        })
+
+      return e.json(200, {
+        ok: true,
+        nuvem: true,
+        empresa: emp,
+        periodo: per,
+        total: palavras.length,
+        palavras: palavras,
+      })
+    }
+
     let cred = null
     try {
       const cfg = $app.findFirstRecordByFilter(
