@@ -4812,18 +4812,41 @@ routerAdd(
             const perCm = String(periodoM2)
             let pgCm = 1
             while (pgCm <= 6) {
-              const rCm = $http.send({
-                url:
-                  urlCm +
-                  '/api/collections/casafruti_cmv_grupo/records?perPage=500&page=' +
-                  pgCm +
-                  '&fields=codgrupo,custo_mes,qtd_mes&filter=' +
-                  encodeURIComponent('periodo="' + perCm + '" && nivel="pai"'),
-                method: 'GET',
-                headers: { Authorization: tokCm },
-                timeout: 45,
-              })
-              const itCm = (rCm.json && rCm.json.items) || []
+              /**
+               * `findRecordsByFilter` COM FILTRO SIMPLES — 08/12/2026
+               * ===================================================
+               * O LOG DEU A CAUSA: `[custo] leitura falhou: GoError: Invalid
+               * variable type: must be a pointer`. O filtro composto
+               * (`periodo="..." && nivel="pai"`) não é aceito por este
+               * runtime quando vai pela URL do `$http.send` — e o `catch`
+               * engolia o erro, deixando `anexados=0` silenciosamente.
+               *
+               * Filtrando só por `periodo` — que é campo único, aceito — e
+               * descartando o nível em memória.
+               */
+              let itCm = []
+              try {
+                const loteCg = $app.findRecordsByFilter(
+                  'casafruti_cmv_grupo',
+                  "periodo = '" + perCm + "'",
+                  '',
+                  500,
+                  pgCm * 500 - 500,
+                )
+                itCm = (loteCg || [])
+                  .filter(function (rcg) {
+                    return String(rcg.getString('nivel')) === 'pai'
+                  })
+                  .map(function (rcg) {
+                    return {
+                      codgrupo: rcg.getInt('codgrupo'),
+                      custo_mes: rcg.getFloat('custo_mes'),
+                      qtd_mes: rcg.getFloat('qtd_mes'),
+                    }
+                  })
+              } catch (_) {
+                break
+              }
               if (!itCm.length) break
               for (const x of itCm) {
                 const k = String(x.codgrupo)
