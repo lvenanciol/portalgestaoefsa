@@ -1089,6 +1089,57 @@ routerAdd(
       '    AND K.CODEMP IN (1,3,4,6,7,8,9,10,11,12,13,14) ) C ' +
       'WHERE C.RN = 1 GROUP BY C.CODEMP, C.DTCONTAGEM ORDER BY C.CODEMP'
 
+    /**
+     * RESUMO DO SALDO ATUAL (TGFEST) — Estoque b1 (08/12/2026)
+     * =======================================================
+     * O DONO: com "usar saldo atual" marcado, o total do nível 1 divergia do
+     * "valor estoque" do nível 2.
+     *
+     * CAUSA: `estoque-resumo-v2` só recalculava o INVENTÁRIO. O resumo de
+     * "atual" ficava com o que a carga antiga deixou (competência e valores
+     * de outro momento), enquanto o nível 2 calculava TGFEST na hora.
+     *
+     * Aqui o saldo atual é recalculado com a mesma régua do nível 2:
+     * `TGFEST.ESTOQUE × CFSA_GET_CUS_MED_SEM_ICMS(produto, hoje, empresa)`.
+     */
+    const hojeA = new Date()
+    const perA = String(hojeA.getFullYear()) + String(hojeA.getMonth() + 1).padStart(2, '0')
+    const sqlAtual =
+      'SELECT EST.CODEMP, TRUNC(SYSDATE), COUNT(*) ITENS, ' +
+      '  ROUND(SUM(NVL(EST.ESTOQUE,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(EST.CODPROD, TRUNC(SYSDATE), EST.CODEMP, NULL),0)),2) VALOR, ' +
+      '  SUM(CASE WHEN NVL(EST.ESTOQUE,0) <> 0 AND NVL(CFSA_GET_CUS_MED_SEM_ICMS(EST.CODPROD, TRUNC(SYSDATE), EST.CODEMP, NULL),0) = 0 THEN 1 ELSE 0 END) SEM_CUSTO ' +
+      'FROM TGFEST EST WHERE EST.CODEMP IN (1,3,4,6,7,8,9,10,11,12,13,14) ' +
+      'GROUP BY EST.CODEMP ORDER BY EST.CODEMP'
+    const rAtual = rodarR(sqlAtual)
+    if (!rAtual.erro && (rAtual.rows || []).length) {
+      let gravA = 0
+      for (const rowA of rAtual.rows) {
+        const emA = Number(rowA[0]) || 0
+        if (!emA) continue
+        try {
+          const filtroA =
+            "periodo = '" + perA + "' && codemp = " + emA + " && tipo_estoque = 'atual'"
+          let recA = null
+          try {
+            recA = $app.findFirstRecordByFilter('casafruti_estoque_resumo', filtroA)
+          } catch (_) {}
+          const alvoA = recA || new Record(col)
+          alvoA.set('codemp', emA)
+          alvoA.set('periodo', perA)
+          alvoA.set('data_ref', String(new Date().toISOString()).slice(0, 10))
+          alvoA.set('valor', r2(rowA[3]))
+          alvoA.set('itens', Number(rowA[2]) || 0)
+          alvoA.set('tipo_estoque', 'atual')
+          alvoA.set('linhas_sem_custo', Number(rowA[4]) || 0)
+          $app.save(alvoA)
+          gravA++
+        } catch (_) {}
+      }
+      try {
+        console.log('[resumo] atual gravado=' + gravA + ' per=' + perA)
+      } catch (_) {}
+    }
+
     const rResumo = rodarR(sqlResumo)
     if (!rResumo.erro && (rResumo.rows || []).length) {
       let gravadosERP = 0
