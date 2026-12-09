@@ -292,7 +292,12 @@ function DetalheEstoque({
       while (r?.resumo?.tem_mais && proxima !== null && proxima !== undefined && voltas < 12) {
         const qsF = new URLSearchParams(qs.toString())
         qsF.set('de', String(proxima))
-        qsF.set('ate', String(Number(proxima) + 4799))
+        /**
+         * FAIXA DE 2.400 — o backend usa `FAIXA_TAM = 2400`. Pedir 4.800
+         * fazia a soma estourar o corte de 5.000 do gateway e a última faixa
+         * vinha truncada em silêncio (medido: 4.800 + 200 = 5.000 exatos).
+         */
+        qsF.set('ate', String(Number(proxima) + 2399))
         const rF = (await pb.send(`/backend/v1/casafruti/estoques?${qsF.toString()}`, {
           method: 'GET',
         })) as any

@@ -815,7 +815,22 @@ routerAdd(
      * por função), fatia em pedaços de 4.800 e busca só os códigos do
      * pedaço. `de`/`ate` viram ÍNDICES da lista, não valores de código.
      */
-    const FAIXA_TAM = 4800
+    /**
+     * FAIXA DE 2.400 — CAUSA DO "5.000 ITENS" (09/12/2026)
+     * ===================================================
+     * MEDIDO em RIO 2: a paginação devolvia 4.800 + 200 = **5.000** itens,
+     * exatamente o corte do `DbExplorerSP`.
+     *
+     * CAUSA: eu pedia 4.800 códigos por faixa, mas cada código pode render
+     * MAIS DE UMA LINHA na consulta detalhada (produto com movimento em
+     * empresas diferentes). A primeira faixa já chegava perto do teto e a
+     * segunda era cortada em silêncio — o `tem_mais` virava false e a lista
+     * parava em 5.000.
+     *
+     * Com 2.400 metade do teto sobra para a multiplicação, e o front faz mais
+     * chamadas. O `ate` acompanha: o front soma FAIXA_TAM - 1.
+     */
+    const FAIXA_TAM = 2400
     /** lista de CODPROD da loja, na ordem — cacheada por requisição */
     const sqlCodigos =
       tipo === 'atual'
