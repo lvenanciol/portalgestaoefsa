@@ -675,7 +675,14 @@ function DetalheEstoque({
       },
       {
         key: 'valor_ma',
-        titulo: 'R$ Estoque M.A',
+        /**
+         * RÓTULO DIZ CONTRA O QUE COMPARA — decisão do dono 09/12/2026
+         * ========================================================
+         * Com "saldo atual" marcado, M.A compara a posição de HOJE contra o
+         * INVENTÁRIO do mês anterior. Sem o rótulo, o número parece dois
+         * retratos na mesma data — e não é.
+         */
+        titulo: tipoEstoque === 'atual' ? 'R$ Estoque M.A (inv.)' : 'R$ Estoque M.A',
         largura: 124,
         min: 95,
         alinhamento: 'right',
@@ -702,7 +709,8 @@ function DetalheEstoque({
       },
       {
         key: 'valor_aa',
-        titulo: 'R$ Estoque A.A',
+        /** idem A.A: compara com o inventário do mesmo mês do ano anterior */
+        titulo: tipoEstoque === 'atual' ? 'R$ Estoque A.A (inv.)' : 'R$ Estoque A.A',
         largura: 124,
         min: 95,
         alinhamento: 'right',
@@ -728,7 +736,14 @@ function DetalheEstoque({
         },
       },
     ],
-    [detalhePorEmp, valoresMA, valoresAA],
+    /**
+     * `tipoEstoque` ENTRA NAS DEPENDÊNCIAS — 09/12/2026
+     * ================================================
+     * O título das colunas agora muda com o checkbox ("M.A (inv.)"). Sem a
+     * dependência, o `useMemo` devolveria a lista de colunas antiga e o
+     * rótulo ficaria congelado no que estava ao abrir a tela.
+     */
+    [detalhePorEmp, valoresMA, valoresAA, tipoEstoque],
   )
 
   return (

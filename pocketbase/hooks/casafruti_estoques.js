@@ -324,14 +324,45 @@ routerAdd(
          * anterior, ambos com `tipo = 'atual'`. Se a competência não estiver
          * carregada, continua `null` com motivo — nunca zero inventado.
          */
+        /**
+         * M.A E A.A DO SALDO ATUAL VÊM DO INVENTÁRIO — decisão do dono 09/12/2026
+         * =======================================================================
+         * O DONO: "Opção A — M.A = saldo atual de hoje × inventário do mês
+         * anterior e também aplicar que A.A = inventário do mesmo mês no ano
+         * anterior".
+         *
+         * POR QUE ISSO É O CORRETO AQUI
+         * -----------------------------
+         * `TGFEST` (saldo atual) NÃO tem histórico: é a posição de agora e
+         * ponto. Pedir "TGFEST de outubro" é pedir uma foto que nunca foi
+         * tirada — foi por isso que o M.A saía vazio e a tela dizia
+         * "indisponível", mesmo com out/26 tendo estoque.
+         *
+         * A base que TEM histórico datado é o inventário (`TGFCTE`, com
+         * `DTCONTAGEM`). Então a comparação usa:
+         *   M.A = saldo atual de AGORA  ×  inventário do mês anterior
+         *   A.A = saldo atual de AGORA  ×  inventário do mesmo mês do ano anterior
+         *
+         * RESSALVA DECLARADA NA TELA: são bases diferentes (posição de hoje
+         * contra contagem fechada). O rótulo dos cards diz "(inv.)" para o
+         * dono não ler como dois retratos na mesma data.
+         */
         const anoMAt = mes === 1 ? ano - 1 : ano
         const mesMAt = mes === 1 ? 12 : mes - 1
-        const lMAt = lerResumo(anoMAt, mesMAt, 'atual')
-        const lAAt = lerResumo(ano - 1, mes, 'atual')
+        const lMAt = lerResumo(anoMAt, mesMAt, 'inventario')
+        const lAAt = lerResumo(ano - 1, mes, 'inventario')
         if (lMAt.total !== null) vMA = lMAt
         if (lAAt.total !== null) vAA = lAAt
         if (vMA.total === null || vAA.total === null) {
-          motivo = 'Competencia de M.A/A.A ainda nao carregada para saldo atual.'
+          /*
+           * Motivo específico: o que falta é a COMPETÊNCIA DE INVENTÁRIO, não
+           * o saldo atual. A mensagem antiga mandava procurar no lugar errado.
+           */
+          motivo =
+            'M.A/A.A comparam com o inventario: ' +
+            (vMA.total === null ? String(mesMAt).padStart(2, '0') + '/' + anoMAt + ' ' : '') +
+            (vAA.total === null ? String(mes).padStart(2, '0') + '/' + (ano - 1) : '') +
+            ' sem inventario carregado.'
         }
       }
       const varDe = function (a, b) {
