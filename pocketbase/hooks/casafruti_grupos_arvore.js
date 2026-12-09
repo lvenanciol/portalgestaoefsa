@@ -2627,6 +2627,15 @@ routerAdd(
      * ROTA: `?semCusto=lista&ano=2026&mes=11`
      */
     if (String(q.semCusto || '') === 'lista') {
+      /**
+       * CACHE INVALIDADO PELA MUDANÇA DE CAMPOS — 09/12/2026
+       * ===================================================
+       * A lista passou a expor `faturamento_mes`/`qtd_mes` (item b). O cache
+       * antigo continuava devolvendo `faturamento` sem esse campo, então a
+       * tela seguia vendo `None` — a resposta velha vencia o código novo.
+       *
+       * A chave do cache ganha versão: `v2` a partir daqui.
+       */
       const anoS = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
       const mesS = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
       const edgeS = $secrets.get('PGE_EDGE_URL') || ''
@@ -2710,8 +2719,18 @@ routerAdd(
        *
        * `&forcar=1` ignora o cache — é o gatilho de conferência.
        */
+      /**
+       * CHAVE `v2` — 09/12/2026
+       * ======================
+       * A versão `v1` guardava a lista SEM `faturamento_mes`, e o cache
+       * vencia o código novo: a tela continuava recebendo `None` e o filtro
+       * "só se R$ Mês > 0" esconderia tudo.
+       *
+       * Mudou o FORMATO da resposta ⇒ muda a chave. Sem isso, o defeito
+       * "corrigi e não mudou" volta sempre.
+       */
       const chaveSemCusto =
-        'casafruti_semcusto_' +
+        'casafruti_semcusto_v2_' +
         anoS +
         '_' +
         mesS +
