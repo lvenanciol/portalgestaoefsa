@@ -1221,6 +1221,26 @@ routerAdd(
             return (b.faturamento_mes || 0) - (a.faturamento_mes || 0)
           })
 
+          /**
+           * NÍVEL 3 · SEM CUSTO AQUI É O CAMINHO REAL — 09/12/2026
+           * =====================================================
+           * Este é o retorno que a tela consome (fonte local
+           * `casafruti_produto_metricas`). O filtro que eu havia colocado no
+           * fim do handler nunca rodava — o fluxo sai por aqui.
+           *
+           * Régua do dono: custo médio ≤ R$ 0,01 conta como sem custo.
+           * Produto sem quantidade vendida (custo médio nulo) ENTRA: é
+           * exatamente o caso de cadastro incompleto que ele quer ver.
+           */
+          const semCustoN3 = String(q.sem_custo || '') === '1'
+          const listaN3 = semCustoN3
+            ? produtosLocais.filter(function (x) {
+                const cm = x && x.custo_medio_mes
+                if (cm === null || cm === undefined) return true
+                return !(Number(cm) > 0.01)
+              })
+            : produtosLocais
+
           return e.json(200, {
             ok: true,
             empresa: 'Casafruti',
@@ -1228,8 +1248,9 @@ routerAdd(
             tipo: tipo,
             periodo: 'Mês ' + mm + '/' + ano,
             comparativos: { aa: 'mesmo mês de ' + (ano - 1), ma: mmMA + '/' + anoMA },
-            total: produtosLocais.length,
-            produtos: produtosLocais,
+            total: listaN3.length,
+            produtos: listaN3,
+            sem_custo: semCustoN3,
             cache: { hit: false, fonte: 'casafruti_produto_metricas' },
           })
         }
