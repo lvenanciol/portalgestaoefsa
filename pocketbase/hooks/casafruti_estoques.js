@@ -240,9 +240,33 @@ routerAdd(
         try {
           const tokE = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
           const edgeE = String($secrets.get('PGE_EDGE_URL') || '')
-          const secE = String($secrets.get('PGE_EDGE_SECRET') || '')
+          /**
+           * SECRET DO PROXY — o nome é `PGE_PROXY_SECRET`
+           * ===========================================
+           * As outras rotas deste arquivo usam esse nome; eu havia escrito
+           * `PGE_EDGE_SECRET`, que não existe — a chamada sairia com header
+           * vazio e o proxy recusaria.
+           */
+          const secE = String($secrets.get('PGE_PROXY_SECRET') || '')
+          /**
+           * CREDENCIAL DO SANKHUA — LIDA COMO STRING JSON
+           * =============================================
+           * MEDIDO em produção: `[estoque] ERP nao chamado: edge=ok cred=ok
+           * xtoken=FALTA`.
+           *
+           * CAUSA: o campo `config` desta coleção é TEXTO com JSON dentro; o
+           * `.get('config')` devolve o wrapper do Go, e `cred.x_token` vinha
+           * `undefined`. As outras rotas deste arquivo já faziam o parse
+           * correto (`getString` + `JSON.parse`) — esta, não.
+           *
+           * Também removo a máscara (`•`): token salvo mascarado não é token.
+           */
           const credE = (function () {
             try {
+              const limpoE = function (v) {
+                const t = String(v || '').trim()
+                return t && t.indexOf('\u2022') === -1 ? t : ''
+              }
               const rr = $app.findRecordsByFilter(
                 'integracoes_config',
                 'integracao = "sankhya_casafruti"',
@@ -250,7 +274,18 @@ routerAdd(
                 1,
                 0,
               )
-              return rr && rr.length ? rr[0].get('config') || null : null
+              if (!rr || !rr.length) return null
+              let cc = {}
+              try {
+                const s = rr[0].getString('config')
+                if (s) cc = JSON.parse(s)
+              } catch (_) {}
+              return {
+                base_url: limpoE(cc.base_url) || 'https://api.sankhya.com.br',
+                x_token: limpoE(cc.x_token) || limpoE(cc.token),
+                user: String(cc.user || '').trim(),
+                password: limpoE(cc.password),
+              }
             } catch (_) {
               return null
             }
