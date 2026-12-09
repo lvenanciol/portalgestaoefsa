@@ -5666,6 +5666,44 @@ routerAdd(
                 if (gC.cmv_ma !== undefined) gC.cmv_ma = 0
               }
             }
+            /**
+             * CMV COM `sem_custo` RETORNA AQUI — 08/12/2026
+             * =============================================
+             * MEDIDO no log: `precisoCusto=true soSemCusto=true mapa=94
+             * gruposM2=12` — o recálculo rodava, mas este bloco só atribuía
+             * `gruposM2ParaCmv` e seguia para o caminho do custo, que
+             * SOBRESCREVIA os valores com os de `casafruti_cmv_grupo`.
+             *
+             * Com `sem_custo=1` a resposta é só esta: faturamento, quantidade
+             * e custo médio já recalculados com os produtos de custo ≤ R$ 0,01.
+             * O % CMV não faz sentido nesse recorte (o custo É zero por
+             * definição), então vai nulo em vez de inventar percentual.
+             */
+            if (soSemCusto) {
+              const limpos = gruposM2.map(function (gC) {
+                return Object.assign({}, gC, {
+                  cmv_mes: null,
+                  cmv_aa: null,
+                  cmv_ma: null,
+                  cmv_var_aa: null,
+                  cmv_var_ma: null,
+                })
+              })
+              return e.json(200, {
+                ok: true,
+                empresa: 'Casafruti',
+                nivel: nivel,
+                pai: nivel === 'filho' ? pai : null,
+                tipo: tipo,
+                periodo: 'Mês ' + mm + '/' + ano,
+                comparativos: { aa: 'mesmo mês de ' + (ano - 1), ma: mmMA + '/' + anoMA },
+                total: limpos.length,
+                grupos: limpos,
+                sem_custo: true,
+                metricas_local: true,
+                cache: { hit: false, fonte: 'casafruti_produto_metricas' },
+              })
+            }
             gruposM2ParaCmv = gruposM2
           } else {
             return e.json(200, {
