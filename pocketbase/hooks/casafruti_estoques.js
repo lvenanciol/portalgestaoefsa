@@ -460,6 +460,9 @@ routerAdd(
        */
       const hojeC = new Date()
       let vMes = null
+      /* hora da leitura do saldo atual e TTL usado — vão na resposta */
+      let lidoEm = null
+      let ttlMinAtual = null
       /**
        * CACHE DE 10 MIN DO SALDO ATUAL — decisão do dono 09/12/2026
        * ==========================================================
@@ -479,7 +482,23 @@ routerAdd(
        */
       if (tipo === 'atual') {
         const CHAVE_CACHE_ATUAL = 'casafruti_estoque_atual_v1'
-        const TTL_MS = 10 * 60 * 1000
+        /**
+         * TTL CONFIGURÁVEL — decisão do dono 09/12/2026
+         * ============================================
+         * O DONO: "quero 2 min para dado mais fresco, 30 min para menos idas
+         * ao ERP — é uma linha".
+         *
+         * Então o TTL vem da tela: `&ttl=2` (padrão) ou `&ttl=30`. A faixa
+         * aceita é 1..60 minutos. O cache é UM só; o TTL só decide se a cópia
+         * existente ainda serve ou se vale pagar o ERP de novo.
+         */
+        const ttlMin = (function () {
+          const vT = parseInt(String(q.ttl || '2'), 10)
+          if (isNaN(vT) || vT < 1) return 2
+          return Math.min(60, vT)
+        })()
+        const TTL_MS = ttlMin * 60 * 1000
+        ttlMinAtual = ttlMin
         let doCache = null
         if (String(q.forcar || '') !== '1') {
           try {
@@ -493,6 +512,7 @@ routerAdd(
                 const quandoC = Date.parse(String(objC && objC.quando))
                 if (quandoC && Date.now() - quandoC < TTL_MS) {
                   doCache = objC.dados || null
+                  lidoEm = String(objC.quando)
                 }
               }
             }
@@ -503,7 +523,17 @@ routerAdd(
         } else {
           vMes = lerSaldoAtualErp()
           if (vMes) {
-            /* grava para as próximas aberturas dentro dos 10 minutos */
+            /**
+             * HORA DA LEITURA vai junto — pedido do dono 09/12/2026
+             * ===================================================
+             * "colocar um aviso discreto na tela dizendo a hora em que o dado
+             * foi lido ('saldo de 20:03'), para ninguém achar que é deste
+             * segundo".
+             *
+             * Gravo `quando` no cache e devolvo `lido_em` na resposta. A tela
+             * exibe formatado em BRT. Nunca é a hora do relógio do navegador.
+             */
+            lidoEm = new Date().toISOString()
             try {
               let recG = null
               try {
@@ -516,8 +546,8 @@ routerAdd(
                 recG = new Record(colG)
                 recG.set('chave', CHAVE_CACHE_ATUAL)
               }
-              recG.set('payload', JSON.stringify({ quando: new Date().toISOString(), dados: vMes }))
-              recG.set('gerado_em', new Date().toISOString())
+              recG.set('payload', JSON.stringify({ quando: lidoEm, dados: vMes }))
+              recG.set('gerado_em', lidoEm)
               $app.save(recG)
             } catch (_) {}
           } else {
@@ -694,6 +724,15 @@ routerAdd(
          */
         fonte_ma: fonteMA,
         fonte_aa: fonteAA,
+        /**
+         * HORA DA LEITURA DO SALDO — pedido do dono 09/12/2026
+         * ===================================================
+         * ISO de quando o dado foi lido do ERP. A tela mostra "saldo de HH:MM"
+         * em BRT. Quando o valor vem do cache, é a hora da leitura original,
+         * não a de agora — é exatamente o que o aviso precisa dizer.
+         */
+        lido_em: tipo === 'atual' ? lidoEm : null,
+        ttl_min: tipo === 'atual' ? ttlMinAtual : null,
         var_estoque_ma: varDe(vMes.total, vMA.total),
         var_estoque_aa: varDe(vMes.total, vAA.total),
         valor_estoque_por_empresa: vMes.mapa,

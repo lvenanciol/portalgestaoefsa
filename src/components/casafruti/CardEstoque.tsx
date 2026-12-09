@@ -156,6 +156,25 @@ function DetalheEstoque({
    */
   const [fonteMA, setFonteMA] = useState<string | null>(null)
   const [fonteAA, setFonteAA] = useState<string | null>(null)
+  /**
+   * HORA DA LEITURA E TTL DO CACHE — pedido do dono 09/12/2026
+   * =========================================================
+   * O DONO: "colocar um aviso discreto na tela dizendo a hora em que o dado
+   * foi lido ('saldo de 20:03'), para ninguém achar que é deste segundo" e
+   * "quero 2 min para dado mais fresco, 30 min para menos idas ao ERP".
+   *
+   * `lidoEm` é a hora REAL da leitura no ERP (não o relógio do navegador).
+   * `ttlMin` é escolhido pelo usuário e fica salvo no navegador.
+   */
+  const [lidoEm, setLidoEm] = useState<string | null>(null)
+  const [ttlMin, setTtlMin] = useState<number>(() => {
+    try {
+      const v = parseInt(localStorage.getItem('casafruti_estoque_ttl') || '', 10)
+      return v === 30 || v === 2 ? v : 2
+    } catch (_) {
+      return 2
+    }
+  })
   const [estoqueAtual, setEstoqueAtual] = useState<number | null>(null)
   const [valorNegativo, setValorNegativo] = useState<number | null>(null)
   const [qtdNegativa, setQtdNegativa] = useState(0)
@@ -215,7 +234,11 @@ function DetalheEstoque({
          * parecia um controle que não responde.
          */
         const r = (await pb.send(
-          `/backend/v1/casafruti/estoques?ano=${ano}&mes=${mes}&tipo_estoque=${tipoEstoque}`,
+          /**
+           * `ttl` NA URL — o backend decide se a cópia do cache ainda serve.
+           * 2 min = dado mais fresco; 30 min = menos idas ao ERP.
+           */
+          `/backend/v1/casafruti/estoques?ano=${ano}&mes=${mes}&tipo_estoque=${tipoEstoque}&ttl=${ttlMin}`,
           { method: 'GET' },
         )) as any
         if (!vivo) return
@@ -227,6 +250,8 @@ function DetalheEstoque({
         /* fonte de cada comparativo — rotula a coluna (09/12/2026) */
         setFonteMA(r?.fonte_ma ? String(r.fonte_ma) : null)
         setFonteAA(r?.fonte_aa ? String(r.fonte_aa) : null)
+        /* hora REAL da leitura no ERP — aviso "saldo de HH:MM" (09/12/2026) */
+        setLidoEm(r?.lido_em ? String(r.lido_em) : null)
         setEstoqueAtual(typeof r?.valor_estoque === 'number' ? r.valor_estoque : null)
         setEstoqueMA(typeof r?.valor_estoque_ma === 'number' ? r.valor_estoque_ma : null)
         setEstoqueAA(typeof r?.valor_estoque_aa === 'number' ? r.valor_estoque_aa : null)
@@ -254,7 +279,8 @@ function DetalheEstoque({
      * continuava mostrando o número anterior. O controle funcionava; a
      * requisição é que não saía.
      */
-  }, [ano, mes, tipoEstoque])
+    /* `ttlMin` entra: trocar 2↔30 min precisa refazer o pedido com o novo TTL */
+  }, [ano, mes, tipoEstoque, ttlMin])
 
   const consultar = async (l: LojaEst, cob: string) => {
     setErroItens('')
@@ -776,6 +802,38 @@ function DetalheEstoque({
               <p className="text-[11px] text-gray-500 mt-0.5">
                 {lojas.length} lojas ·{' '}
                 {tipoEstoque === 'atual' ? 'saldo atual' : 'inventário mais recente de cada uma'}
+                {/**
+                 * AVISO DA HORA DA LEITURA — pedido do dono 09/12/2026
+                 * ==================================================
+                 * "para ninguém achar que é deste segundo". Mostra a hora em
+                 * que o ERP foi lido, em BRT. Com cache de 2 ou 30 minutos,
+                 * o número na tela NÃO é deste instante — e agora está dito.
+                 *
+                 * Discreto: 9,5px, cinza claro, à direita do resumo.
+                 */}
+                {tipoEstoque === 'atual' &&
+                  lidoEm &&
+                  (() => {
+                    const d = new Date(lidoEm)
+                    const hh = String(d.getHours()).padStart(2, '0')
+                    const mmi = String(d.getMinutes()).padStart(2, '0')
+                    const idadeMin = Math.floor((Date.now() - d.getTime()) / 60000)
+                    return (
+                      <span
+                        className="ml-2 text-[9.5px] text-gray-400"
+                        title={
+                          'Leitura do ERP em ' +
+                          hh +
+                          ':' +
+                          mmi +
+                          (idadeMin > 0 ? ' — há ' + idadeMin + ' min' : ' — agora')
+                        }
+                      >
+                        · saldo de {hh}:{mmi}
+                        {idadeMin > 0 ? ' (há ' + idadeMin + ' min)' : ''}
+                      </span>
+                    )
+                  })()}
               </p>
               {/**
                * "SÓ SEM CUSTO" JÁ NO NÍVEL 1 — item l.b (08/12/2026)
@@ -808,6 +866,35 @@ function DetalheEstoque({
                   />
                   Usar saldo atual (TGFEST) em vez do inventário
                 </label>
+                {/**
+                 * SELETOR DE FRESCOR DO CACHE — pedido do dono 09/12/2026
+                 * =====================================================
+                 * "quero 2 min para dado mais fresco, 30 min para menos idas
+                 * ao ERP". Só aparece com o saldo atual marcado, porque é a
+                 * única visão que consulta o ERP ao vivo.
+                 */}
+                {tipoEstoque === 'atual' && (
+                  <label
+                    className="ml-1 inline-flex items-center gap-1 text-[10px] text-gray-500"
+                    title="Quanto tempo a leitura do ERP pode ser reaproveitada antes de consultar de novo"
+                  >
+                    atualizar a cada
+                    <select
+                      value={ttlMin}
+                      onChange={(e) => {
+                        const v = parseInt(e.target.value, 10) === 30 ? 30 : 2
+                        setTtlMin(v)
+                        try {
+                          localStorage.setItem('casafruti_estoque_ttl', String(v))
+                        } catch (_) {}
+                      }}
+                      className="h-[22px] rounded border border-gray-200 bg-white px-1 text-[10px]"
+                    >
+                      <option value={2}>2 min</option>
+                      <option value={30}>30 min</option>
+                    </select>
+                  </label>
+                )}
                 {/**
                  * FILTRO DE LOJAS — item l.a (08/12/2026)
                  * Mesmo padrão do CFAT/CMV: seleção múltipla, "Todas" quando
