@@ -4,6 +4,7 @@ import {
   ArrowUp,
   ChevronDown,
   Columns3,
+  FileDown,
   GripVertical,
   Pin,
   PinOff,
@@ -13,6 +14,7 @@ import {
   X,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { exportarGrade, type FormatoExport } from '@/lib/exportar-grade'
 
 /**
  * GRADE CONFIGURÁVEL — componente reutilizável (27/11/2026)
@@ -225,6 +227,9 @@ export function GridConfiguravel<T>({
   generico,
   menuColunas,
   onFecharColunas,
+  exportar,
+  tituloExport,
+  cabecalhoExport,
 }: {
   /**
    * Só para FIXAR o tipo genérico sem usar `<Componente<Tipo>` na tag.
@@ -257,6 +262,22 @@ export function GridConfiguravel<T>({
    * `onFecharColunas`; sem eles, o comportamento antigo continua valendo.
    */
   menuColunas?: boolean
+  /**
+   * EXPORTAR — itens a / a1 (09/12/2026)
+   * ====================================
+   * O DONO: "dropdown menu no topo direito acima da grade com opções para
+   * exportar a grade/tela filtrada com dados do cabeçalho filtrado nos
+   * formatos .xlsx, .csv, .pdf e .docx".
+   *
+   * Ligado (`exportar`), a grade mostra o botão acima dela e exporta o que
+   * está NA TELA — já ordenado, filtrado e agrupado. Desligado por padrão
+   * para não aparecer em grade que não pediu.
+   */
+  exportar?: boolean
+  /** nome do arquivo e título do cabeçalho; default: id da grade */
+  tituloExport?: string
+  /** linhas do cabeçalho filtrado (empresa, período, filtros aplicados) */
+  cabecalhoExport?: Array<{ rotulo: string; valor: string }>
   onFecharColunas?: () => void
   /** conteúdo do <tfoot> — normalmente a linha de total (formato antigo) */
   rodape?: ReactNode
@@ -375,6 +396,7 @@ export function GridConfiguravel<T>({
    * `agruparPor` guarda a chave da coluna de agrupamento (uma só: agrupar por
    * duas dimensões numa grade de análise só complica a leitura).
    */
+  const [menuExport, setMenuExport] = useState(false)
   const [menuColuna, setMenuColuna] = useState<string | null>(null)
   const [filtrosCol, setFiltrosCol] = useState<Record<string, string>>({})
   const [colunasFixas, setColunasFixas] = useState<string[]>([])
@@ -728,6 +750,45 @@ export function GridConfiguravel<T>({
     return Object.keys(set).sort((a, b) => a.localeCompare(b, 'pt-BR'))
   }
 
+  /**
+   * EXPORTA A GRADE NO FORMATO ESCOLHIDO — itens a / a1 (09/12/2026)
+   * ===============================================================
+   * Monta as colunas e os valores como TEXTO (o `render` devolve ReactNode,
+   * não serve para arquivo) e entrega ao utilitário `exportar-grade`.
+   *
+   * O cabeçalho que vai no arquivo é o `cabecalhoExport` da tela: empresa,
+   * período, lojas e filtros aplicados — o "cabeçalho filtrado" pedido.
+   */
+  const fazerExport = async (fmt: FormatoExport) => {
+    try {
+      const cols = colunasVisiveis.map((c) => ({
+        titulo: tituloDe(c),
+        numerica: c.alinhamento === 'right',
+        valor: (row: any) => {
+          if (c.valorTexto) return String(c.valorTexto(row) ?? '')
+          if (c.valorOrdenacao) {
+            const v = c.valorOrdenacao(row)
+            return v === null || v === undefined ? '' : String(v)
+          }
+          return ''
+        },
+      }))
+      const cab = (cabecalhoExport || []).concat([
+        { rotulo: 'Emitido em', valor: new Date().toLocaleString('pt-BR') },
+      ])
+      await exportarGrade(fmt, {
+        titulo: tituloExport || 'Grade',
+        cabecalho: cab,
+        colunas: cols,
+        linhas: linhasComFiltroCol as any[],
+      })
+    } catch (e: any) {
+      // eslint-disable-next-line no-console
+      console.error('[exportar] falhou', fmt, e)
+      alert('Não foi possível exportar: ' + String(e?.message || e))
+    }
+  }
+
   const tituloSalvo = (c: ColunaGrid<T>) => {
     const r: any = rotulos[c.key]
     if (r === undefined || r === null || r === '') return null
@@ -907,6 +968,58 @@ export function GridConfiguravel<T>({
        * O rodapé (`<tfoot>`) continua fora, num `<table>` separado, então
        * também não se move.
        */}
+      {/**
+       * BARRA DE EXPORTAÇÃO — itens a / a1 (09/12/2026)
+       * ==============================================
+       * O DONO: "dropdown menu no topo direito acima da grade com opções para
+       * exportar a grade filtrada com dados do cabeçalho filtrado nos
+       * formatos .xlsx, .csv, .pdf e .docx".
+       *
+       * Exporta o que está NA TELA: `linhasComFiltroCol` (já com busca,
+       * ordenação e filtro de coluna aplicados).
+       */}
+      {exportar && (
+        <div className="flex items-center justify-end gap-1.5 px-1 pb-1.5">
+          <span className="text-[10px] text-gray-400 mr-auto">
+            {linhasComFiltroCol.length} linha(s) prontas para exportar
+          </span>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setMenuExport((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-md border border-gray-200 bg-white px-2 py-1 text-[10.5px] font-semibold text-gray-700 hover:bg-gray-50"
+              title="Exportar a grade"
+            >
+              <FileDown className="h-3 w-3" />
+              Exportar
+              <ChevronDown className="h-2.5 w-2.5 text-gray-400" />
+            </button>
+            {menuExport && (
+              <div className="absolute right-0 z-50 mt-1 w-40 rounded-lg border border-gray-200 bg-white shadow-xl">
+                {[
+                  { f: 'xlsx' as const, label: 'Excel (.xlsx)' },
+                  { f: 'csv' as const, label: 'CSV (.csv)' },
+                  { f: 'pdf' as const, label: 'PDF (.pdf)' },
+                  { f: 'docx' as const, label: 'Word (.doc)' },
+                ].map((o) => (
+                  <button
+                    key={o.f}
+                    type="button"
+                    onClick={() => {
+                      setMenuExport(false)
+                      void fazerExport(o.f)
+                    }}
+                    className="w-full px-3 py-1.5 text-[11px] text-gray-700 hover:bg-gray-50 text-left"
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       <div
         style={{
           maxHeight: alturaMax || 'calc(100vh - 320px)',
