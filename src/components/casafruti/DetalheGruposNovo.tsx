@@ -3041,20 +3041,14 @@ export function DetalheGruposNovo({
                 exportar
                 tituloExport={
                   (tipo === 'cmv' ? 'CMV' : 'Faturamento') +
-                  ' · ' +
-                  (nivel === 1 ? 'Grupos' : nivel === 2 ? 'Subgrupos' : 'Produtos') +
-                  ' · ' +
+                  ' · Produtos · ' +
                   String(fMes).padStart(2, '0') +
                   '/' +
                   fAno
                 }
                 cabecalhoExport={[
                   { rotulo: 'Visão', valor: tipo === 'cmv' ? 'CMV' : 'Faturamento' },
-                  {
-                    rotulo: 'Nível',
-                    valor:
-                      nivel === 1 ? 'Grupos de produtos' : nivel === 2 ? 'Subgrupos' : 'Produtos',
-                  },
+                  { rotulo: 'Nível', valor: 'Produtos' },
                   { rotulo: 'Período', valor: String(fMes).padStart(2, '0') + '/' + fAno },
                   {
                     rotulo: 'Lojas',
