@@ -936,6 +936,19 @@ function DetalheEstoque({
               chaveLinha={(l: any) => String(l.codemp)}
               vazio="Nenhuma loja com estoque no período."
               onRowClick={(l: any) => abrirLoja(l)}
+              /** EXPORTAR A GRADE DAS LOJAS — itens a0/a1 (09/12/2026) */
+              exportar
+              tituloExport={'Estoque · Lojas · Nível 1'}
+              cabecalhoExport={[
+                { rotulo: 'Visão', valor: 'Estoque' },
+                { rotulo: 'Nível', valor: 'Lojas' },
+                {
+                  rotulo: 'Base',
+                  valor: tipoEstoque === 'atual' ? 'Saldo atual (TGFEST)' : 'Inventário',
+                },
+                { rotulo: 'Lojas', valor: lojasVisiveis.length + ' selecionada(s)' },
+                { rotulo: 'Só sem custo', valor: soSemCusto ? 'Sim' : 'Não' },
+              ]}
               rodapePorColuna={{
                 codemp: 'TOTAL',
                 empresa: `${lojasVisiveis.length} lojas`,
@@ -1197,6 +1210,8 @@ function DetalheEstoque({
                         <span className="text-gray-900 font-medium truncate block">{g.nome}</span>
                       ),
                       valorOrdenacao: (g: any) => String(g.nome || ''),
+                      /* habilita filtrar/agrupar na coluna — item a0 */
+                      valorTexto: (g: any) => String(g.nome || ''),
                     },
                     {
                       key: 'itens',
@@ -1257,6 +1272,28 @@ function DetalheEstoque({
                       setFiltroSubgrupo({ cod: g.cod, nome: g.nome })
                     }
                   }}
+                  /** EXPORTAR OS GRUPOS/SUBGRUPOS — itens a0/a1 (09/12/2026) */
+                  exportar
+                  tituloExport={
+                    'Estoque · ' +
+                    (nivelInterno === 2 ? 'Grupos' : 'Subgrupos') +
+                    ' · ' +
+                    (sel?.empresa || '')
+                  }
+                  cabecalhoExport={[
+                    { rotulo: 'Visão', valor: 'Estoque' },
+                    { rotulo: 'Nível', valor: nivelInterno === 2 ? 'Grupos' : 'Subgrupos' },
+                    {
+                      rotulo: 'Base',
+                      valor: tipoEstoque === 'atual' ? 'Saldo atual (TGFEST)' : 'Inventário',
+                    },
+                    { rotulo: 'Loja', valor: sel?.empresa || '' },
+                    {
+                      rotulo: 'Grupo aberto',
+                      valor: nivelInterno === 3 ? filtroGrupo?.nome || '' : '—',
+                    },
+                    { rotulo: 'Só sem custo', valor: soSemCusto ? 'Sim' : 'Não' },
+                  ]}
                   rodapePorColuna={{
                     cod: 'TOTAL',
                     nome: `${linhasAgrupadas.length} ${
@@ -1367,6 +1404,19 @@ function DetalheEstoque({
                     chaveLinha={(i: any) => String(i.codprod)}
                     vazio="Nenhum produto neste subgrupo."
                     rodapePorColuna={rodapeProduto}
+                    /** EXPORTAR OS PRODUTOS — itens a0/a1 (09/12/2026) */
+                    exportar
+                    tituloExport={'Estoque · Produtos · Nível 3'}
+                    cabecalhoExport={[
+                      { rotulo: 'Visão', valor: 'Estoque' },
+                      { rotulo: 'Nível', valor: 'Produtos' },
+                      {
+                        rotulo: 'Base',
+                        valor: tipoEstoque === 'atual' ? 'Saldo atual (TGFEST)' : 'Inventário',
+                      },
+                      { rotulo: 'Loja', valor: sel?.empresa || '' },
+                      { rotulo: 'Só sem custo', valor: soSemCusto ? 'Sim' : 'Não' },
+                    ]}
                   />
                 </div>
               )}

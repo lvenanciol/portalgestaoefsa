@@ -1588,6 +1588,13 @@ export function DetalheGruposNovo({
         </span>
       ),
       valorOrdenacao: (g) => g.grupo,
+      /**
+       * `valorTexto` HABILITA FILTRAR E AGRUPAR NA COLUNA — item a0 (09/12/2026)
+       * ====================================================================
+       * O menu do cabeçalho oferece "filtrar" e "agrupar" só quando a coluna
+       * sabe devolver o valor em texto (o `render` devolve ReactNode).
+       */
+      valorTexto: (g) => String(g.grupo || ''),
     },
     {
       key: 'partic',
@@ -3024,6 +3031,37 @@ export function DetalheGruposNovo({
                  * passavam as duas props.
                  */
                 menuColunas={colunasAberto}
+                /**
+                 * EXPORTAR A GRADE — itens a/a1 (09/12/2026)
+                 * ==========================================
+                 * Liga o botão "Exportar" acima da grade com os quatro
+                 * formatos. O cabeçalho que vai no arquivo é o filtro da tela:
+                 * período, tipo (faturamento/CMV/ticket…), lojas e nível.
+                 */
+                exportar
+                tituloExport={
+                  (tipo === 'cmv' ? 'CMV' : 'Faturamento') +
+                  ' · ' +
+                  (nivel === 1 ? 'Grupos' : nivel === 2 ? 'Subgrupos' : 'Produtos') +
+                  ' · ' +
+                  String(fMes).padStart(2, '0') +
+                  '/' +
+                  fAno
+                }
+                cabecalhoExport={[
+                  { rotulo: 'Visão', valor: tipo === 'cmv' ? 'CMV' : 'Faturamento' },
+                  {
+                    rotulo: 'Nível',
+                    valor:
+                      nivel === 1 ? 'Grupos de produtos' : nivel === 2 ? 'Subgrupos' : 'Produtos',
+                  },
+                  { rotulo: 'Período', valor: String(fMes).padStart(2, '0') + '/' + fAno },
+                  {
+                    rotulo: 'Lojas',
+                    valor: fLoja.length === 0 ? 'Todas' : fLoja.join(', '),
+                  },
+                  { rotulo: 'Só sem custo', valor: fSemCusto ? 'Sim' : 'Não' },
+                ]}
                 onFecharColunas={() => setColunasAberto(false)}
                 /**
                  * RODAPÉ DO NÍVEL 3 COMPLETO — item c e d (04/12/2026)
@@ -3130,6 +3168,24 @@ export function DetalheGruposNovo({
                 linhas={lista as LinhaGrupo[]}
                 menuColunas={colunasAberto}
                 onFecharColunas={() => setColunasAberto(false)}
+                /** EXPORTAR A GRADE DOS NÍVEIS 1 E 2 — itens a/a1 (09/12/2026) */
+                exportar
+                tituloExport={
+                  (tipo === 'cmv' ? 'CMV' : 'Faturamento') +
+                  ' · ' +
+                  (nivel === 1 ? 'Grupos' : 'Subgrupos') +
+                  ' · ' +
+                  String(fMes).padStart(2, '0') +
+                  '/' +
+                  fAno
+                }
+                cabecalhoExport={[
+                  { rotulo: 'Visão', valor: tipo === 'cmv' ? 'CMV' : 'Faturamento' },
+                  { rotulo: 'Nível', valor: nivel === 1 ? 'Grupos de produtos' : 'Subgrupos' },
+                  { rotulo: 'Período', valor: String(fMes).padStart(2, '0') + '/' + fAno },
+                  { rotulo: 'Lojas', valor: fLoja.length === 0 ? 'Todas' : fLoja.join(', ') },
+                  { rotulo: 'Só sem custo', valor: fSemCusto ? 'Sim' : 'Não' },
+                ]}
                 chaveLinha={(g) => String(g.codgrupo)}
                 vazio="Nenhum grupo com movimento no período."
                 onRowClick={(g) => {
