@@ -5,8 +5,11 @@ import {
   ChevronDown,
   Columns3,
   GripVertical,
+  Pin,
+  PinOff,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   X,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -55,6 +58,21 @@ export interface ColunaGrid<T> {
   /** não pode ser ocultada (ex.: nome da loja) */
   fixa?: boolean
   className?: string
+  /**
+   * MENU DE COLUNA DO CABEÇALHO — item a0 (09/12/2026)
+   * ==================================================
+   * O DONO pediu o menu do Sankhya no canto direito do título da coluna:
+   * classificar, filtrar, agrupar e fixar no início da grade.
+   *
+   * Para FILTRAR e AGRUPAR a grade precisa saber o valor da célula como
+   * texto (o `render` devolve ReactNode, não serve para comparar). Quando a
+   * coluna quer oferecer filtro/agrupamento, informa aqui.
+   */
+  valorTexto?: (row: T) => string
+  /** permite filtrar esta coluna (default: só se `valorTexto` existir) */
+  filtravel?: boolean
+  /** permite agrupar por esta coluna */
+  agrupavel?: boolean
 }
 
 interface ConfigSalva {
@@ -345,6 +363,23 @@ export function GridConfiguravel<T>({
     () => carregar(id).ordemAtiva || null,
   )
 
+  /**
+   * MENU DE COLUNA — FILTRO, AGRUPAMENTO E FIXAR (item a0, 09/12/2026)
+   * =================================================================
+   * O DONO pediu, no cabeçalho de cada coluna, o menu do Sankhya:
+   * classificar · filtrar · agrupar · fixar no início.
+   *
+   * `menuColuna` guarda QUAL coluna tem o menu aberto (só um por vez).
+   * `filtrosCol` guarda o valor selecionado por coluna.
+   * `colunasFixas` guarda as chaves fixadas, na ordem em que foram fixadas.
+   * `agruparPor` guarda a chave da coluna de agrupamento (uma só: agrupar por
+   * duas dimensões numa grade de análise só complica a leitura).
+   */
+  const [menuColuna, setMenuColuna] = useState<string | null>(null)
+  const [filtrosCol, setFiltrosCol] = useState<Record<string, string>>({})
+  const [colunasFixas, setColunasFixas] = useState<string[]>([])
+  const [agruparPor, setAgruparPor] = useState<string | null>(null)
+
   const [menuAberto, setMenuAberto] = useState(false)
   const [arrastando, setArrastando] = useState<string | null>(null)
   const [sobreAlvo, setSobreAlvo] = useState<string | null>(null)
@@ -482,11 +517,22 @@ export function GridConfiguravel<T>({
     })
   }
 
+  /**
+   * COLUNAS VISÍVEIS, COM AS FIXADAS NO INÍCIO — item a0 (09/12/2026)
+   * =================================================================
+   * A ordem vem do usuário (arrasto) e as ocultas saem. Depois as colunas
+   * FIXADAS são trazidas para a frente, na ordem em que foram fixadas —
+   * é o "fixar no início da grade" do menu de coluna do Sankhya.
+   */
   const colunasVisiveis = useMemo(() => {
-    return ordem
+    const base = ordem
       .map((k) => colunas.filter((c) => c.key === k)[0])
       .filter((c) => !!c && ocultas.indexOf(c.key) < 0)
-  }, [ordem, colunas, ocultas])
+    if (!colunasFixas.length) return base
+    const fixas = colunasFixas.map((k) => base.filter((c) => c.key === k)[0]).filter((c) => !!c)
+    const resto = base.filter((c) => colunasFixas.indexOf(c.key) < 0)
+    return fixas.concat(resto)
+  }, [ordem, colunas, ocultas, colunasFixas])
 
   /** texto comparável: sem acento, minúsculo, espaços normalizados */
   const norm = (s: unknown) =>
@@ -597,6 +643,91 @@ export function GridConfiguravel<T>({
    * pertence a OUTRO nível e é ignorado — o cabeçalho volta ao título da
    * definição, nunca fica em branco.
    */
+  /**
+   * FILTRO POR COLUNA — item a0 (09/12/2026)
+   * =======================================
+   * Cada coluna pode ter um valor escolhido no menu do cabeçalho. A linha
+   * passa se TODOS os filtros ativos casarem. Sem filtro, nada muda.
+   */
+  const linhasComFiltroCol = useMemo(() => {
+    const ativos = Object.keys(filtrosCol).filter((k) => !!filtrosCol[k])
+    if (!ativos.length) return linhasOrdenadas
+    return linhasOrdenadas.filter((row) => {
+      for (const k of ativos) {
+        const col = colunas.filter((c) => c.key === k)[0]
+        if (!col || !col.valorTexto) continue
+        let txt = ''
+        try {
+          txt = String(col.valorTexto(row) || '')
+        } catch (_e) {
+          txt = ''
+        }
+        if (norm(txt) !== norm(filtrosCol[k])) return false
+      }
+      return true
+    })
+  }, [linhasOrdenadas, filtrosCol, colunas])
+
+  /**
+   * AGRUPAMENTO POR COLUNA — item a0 (09/12/2026)
+   * ============================================
+   * Quando o usuário escolhe "Agrupar por" no menu de uma coluna, a grade
+   * passa a exibir uma linha de TÍTULO por valor distinto, seguida das
+   * linhas daquele grupo. Mantém todas as colunas e o rodapé intactos.
+   */
+  const linhasExibidas = useMemo(() => {
+    if (!agruparPor) return linhasComFiltroCol.map((r) => ({ tipo: 'linha' as const, row: r }))
+    const col = colunas.filter((c) => c.key === agruparPor)[0]
+    if (!col || !col.valorTexto) {
+      return linhasComFiltroCol.map((r) => ({ tipo: 'linha' as const, row: r }))
+    }
+    const saida: Array<{ tipo: 'grupo'; rotulo: string; qtd: number } | { tipo: 'linha'; row: T }> =
+      []
+    const vistos: Record<string, number> = {}
+    const porChave: Record<string, T[]> = {}
+    const ordemChaves: string[] = []
+    for (const row of linhasComFiltroCol) {
+      let k = ''
+      try {
+        k = String(col.valorTexto(row) || '')
+      } catch (_e) {
+        k = ''
+      }
+      if (!porChave[k]) {
+        porChave[k] = []
+        ordemChaves.push(k)
+      }
+      porChave[k].push(row)
+      vistos[k] = (vistos[k] || 0) + 1
+    }
+    for (const k of ordemChaves) {
+      saida.push({ tipo: 'grupo', rotulo: k || '(vazio)', qtd: vistos[k] || 0 })
+      for (const row of porChave[k]) saida.push({ tipo: 'linha', row })
+    }
+    return saida
+  }, [linhasComFiltroCol, agruparPor, colunas])
+
+  /**
+   * VALORES DISTINTOS de uma coluna, para o menu de filtro.
+   * Limitado para não travar em coluna com centenas de valores únicos.
+   */
+  const valoresDe = (key: string): string[] => {
+    const col = colunas.filter((c) => c.key === key)[0]
+    if (!col || !col.valorTexto) return []
+    const set: Record<string, true> = {}
+    for (const row of linhas) {
+      let t = ''
+      try {
+        t = String(col.valorTexto(row) || '')
+      } catch (_e) {
+        t = ''
+      }
+      if (t) set[t] = true
+      if (Object.keys(set).length > 200) break
+    }
+    return Object.keys(set).sort((a, b) => a.localeCompare(b, 'pt-BR'))
+  }
+
   const tituloSalvo = (c: ColunaGrid<T>) => {
     const r: any = rotulos[c.key]
     if (r === undefined || r === null || r === '') return null
@@ -836,6 +967,150 @@ export function GridConfiguravel<T>({
                         ))}
                     </span>
 
+                    {/**
+                     * MENU DA COLUNA — item a0 (09/12/2026)
+                     * ======================================
+                     * O DONO pediu o menu do Sankhya no canto direito do
+                     * título: classificar · filtrar · agrupar · fixar.
+                     */}
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setMenuColuna((v) => (v === c.key ? null : c.key))
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.stopPropagation()
+                          setMenuColuna((v) => (v === c.key ? null : c.key))
+                        }
+                      }}
+                      className={cn(
+                        'absolute top-1/2 -translate-y-1/2 right-2 inline-flex items-center justify-center h-4 w-4 rounded',
+                        'hover:bg-gray-200 cursor-pointer',
+                        menuColuna === c.key
+                          ? 'opacity-100 bg-gray-200'
+                          : 'opacity-0 group-hover:opacity-100',
+                      )}
+                      title="Opções da coluna"
+                    >
+                      <ChevronDown className="h-3 w-3 text-gray-500" />
+                    </span>
+
+                    {menuColuna === c.key && (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="absolute z-40 mt-6 right-0 w-56 rounded-lg border border-gray-200 bg-white shadow-xl text-left font-normal"
+                      >
+                        <div className="px-3 py-2 text-[10px] font-bold uppercase tracking-wide text-gray-400 border-b border-gray-100">
+                          {tituloDe(c)}
+                        </div>
+
+                        {/* CLASSIFICAR */}
+                        {c.valorOrdenacao && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOrdemAtiva({ key: c.key, dir: 'asc' })
+                                setMenuColuna(null)
+                              }}
+                              className="w-full px-3 py-1.5 text-[11px] text-gray-700 hover:bg-gray-50 text-left flex items-center gap-2"
+                            >
+                              <ArrowUp className="h-3 w-3 text-gray-500" /> Classificar crescente
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOrdemAtiva({ key: c.key, dir: 'desc' })
+                                setMenuColuna(null)
+                              }}
+                              className="w-full px-3 py-1.5 text-[11px] text-gray-700 hover:bg-gray-50 text-left flex items-center gap-2"
+                            >
+                              <ArrowDown className="h-3 w-3 text-gray-500" /> Classificar
+                              decrescente
+                            </button>
+                          </>
+                        )}
+
+                        {/* FILTRAR */}
+                        {c.valorTexto && c.filtravel !== false && (
+                          <>
+                            <div className="border-t border-gray-100 my-1" />
+                            <div className="px-3 py-1 text-[9.5px] font-bold uppercase tracking-wide text-gray-400 flex items-center gap-1">
+                              <SlidersHorizontal className="h-3 w-3" /> Filtrar
+                            </div>
+                            <div className="px-2 pb-1">
+                              <select
+                                value={filtrosCol[c.key] || ''}
+                                onChange={(e) => {
+                                  const v = e.target.value
+                                  setFiltrosCol((l) => {
+                                    const novo = { ...l }
+                                    if (!v) delete novo[c.key]
+                                    else novo[c.key] = v
+                                    return novo
+                                  })
+                                }}
+                                className="w-full h-7 rounded border border-gray-200 bg-gray-50 px-1 text-[11px]"
+                              >
+                                <option value="">(todos)</option>
+                                {valoresDe(c.key).map((v) => (
+                                  <option key={v} value={v}>
+                                    {v}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </>
+                        )}
+
+                        {/* AGRUPAR */}
+                        {c.valorTexto && c.agrupavel !== false && (
+                          <>
+                            <div className="border-t border-gray-100 my-1" />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAgruparPor((v) => (v === c.key ? null : c.key))
+                                setMenuColuna(null)
+                              }}
+                              className="w-full px-3 py-1.5 text-[11px] text-gray-700 hover:bg-gray-50 text-left flex items-center gap-2"
+                            >
+                              <Columns3 className="h-3 w-3 text-gray-500" />
+                              {agruparPor === c.key ? 'Desagrupar' : 'Agrupar por esta coluna'}
+                            </button>
+                          </>
+                        )}
+
+                        {/* FIXAR */}
+                        <div className="border-t border-gray-100 my-1" />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setColunasFixas((l) =>
+                              l.indexOf(c.key) >= 0
+                                ? l.filter((x) => x !== c.key)
+                                : l.concat([c.key]),
+                            )
+                            setMenuColuna(null)
+                          }}
+                          className="w-full px-3 py-1.5 text-[11px] text-gray-700 hover:bg-gray-50 text-left flex items-center gap-2"
+                        >
+                          {colunasFixas.indexOf(c.key) >= 0 ? (
+                            <>
+                              <PinOff className="h-3 w-3 text-gray-500" /> Liberar coluna
+                            </>
+                          ) : (
+                            <>
+                              <Pin className="h-3 w-3 text-gray-500" /> Fixar no início
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    )}
+
                     {/* alça de redimensionamento */}
                     <span
                       onMouseDown={(e) => iniciarRedimensao(e, c.key)}
@@ -849,28 +1124,49 @@ export function GridConfiguravel<T>({
             </tr>
           </thead>
           <tbody>
-            {linhasOrdenadas.map((row, i) => (
-              <tr
-                key={chaveLinha(row, i)}
-                style={{ borderBottom: '1px solid #f3f4f6' }}
-                /*
-                  item 0e: clique simples desce de nível. `onRowClick` herda
-                  `onDoubleClickLinha` quando não é passado explicitamente.
-                */
-                onClick={acaoLinha ? () => acaoLinha(row, i) : undefined}
-                onDoubleClick={acaoLinha ? () => acaoLinha(row, i) : undefined}
-                className={acaoLinha ? 'cursor-pointer hover:bg-blue-50/60' : undefined}
-              >
-                {colunasVisiveis.map((c) => (
+            {/**
+             * LINHAS COM AGRUPAMENTO E FILTRO DE COLUNA — item a0 (09/12/2026)
+             * ==============================================================
+             * `linhasExibidas` já vem ordenada, filtrada por coluna e, quando
+             * o usuário agrupa, com uma faixa de título por valor distinto.
+             */}
+            {linhasExibidas.map((item, i) =>
+              item.tipo === 'grupo' ? (
+                <tr key={'grp-' + item.rotulo + '-' + i} className="bg-gray-50">
                   <td
-                    key={c.key}
-                    className={cn('px-2 py-1.5 overflow-hidden', alinh(c), c.className)}
+                    colSpan={colunasVisiveis.length}
+                    className="px-2 py-1.5 text-[11px] font-bold text-gray-700"
+                    style={{ borderBottom: '1px solid #e5e7eb' }}
                   >
-                    {c.render(row, i)}
+                    {item.rotulo}
+                    <span className="ml-1.5 font-normal text-gray-400">
+                      ({item.qtd} {item.qtd === 1 ? 'linha' : 'linhas'})
+                    </span>
                   </td>
-                ))}
-              </tr>
-            ))}
+                </tr>
+              ) : (
+                <tr
+                  key={chaveLinha(item.row, i)}
+                  style={{ borderBottom: '1px solid #f3f4f6' }}
+                  /*
+                    item 0e: clique simples desce de nível. `onRowClick` herda
+                    `onDoubleClickLinha` quando não é passado explicitamente.
+                  */
+                  onClick={acaoLinha ? () => acaoLinha(item.row, i) : undefined}
+                  onDoubleClick={acaoLinha ? () => acaoLinha(item.row, i) : undefined}
+                  className={acaoLinha ? 'cursor-pointer hover:bg-blue-50/60' : undefined}
+                >
+                  {colunasVisiveis.map((c) => (
+                    <td
+                      key={c.key}
+                      className={cn('px-2 py-1.5 overflow-hidden', alinh(c), c.className)}
+                    >
+                      {c.render(item.row, i)}
+                    </td>
+                  ))}
+                </tr>
+              ),
+            )}
             {linhas.length === 0 && (
               <tr>
                 <td
