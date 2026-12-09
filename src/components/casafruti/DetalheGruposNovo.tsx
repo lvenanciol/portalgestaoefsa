@@ -1334,7 +1334,28 @@ export function DetalheGruposNovo({
   /* ---------------- totais calculados da lista, nunca digitados ---------------- */
   const totais = useMemo(() => {
     if (nivel === 3) {
-      const arr = (produtos || []) as any[]
+      /**
+       * RODAPÉ DO NÍVEL 3 RESPEITA "SEM CUSTO" — item c (09/12/2026)
+       * ===========================================================
+       * O DONO mandou print: com "Mostrar só produtos sem custo" marcado, a
+       * grade mostrava 34 produtos mas o RODAPÉ dizia custo médio R$ 5,71 e
+       * R$ 1.505.309,21 de CMV — os números da lista COMPLETA.
+       *
+       * CAUSA: `totais` somava `produtos` (a lista crua que veio da rota),
+       * enquanto a grade exibia a lista já filtrada. Rodapé e grade falavam
+       * de conjuntos diferentes.
+       *
+       * Agora, com o filtro ligado, o rodapé soma exatamente as linhas que
+       * estão na tela — as de custo ≤ R$ 0,01.
+       */
+      const arrBruto = (produtos || []) as any[]
+      const arr = fSemCusto
+        ? arrBruto.filter((p: any) => {
+            const cm = custoMedioDe(p)
+            if (cm === null || cm === undefined) return true
+            return !(Number(cm) > 0.01)
+          })
+        : arrBruto
       const m = arr.reduce((a, p) => a + (Number(p.faturamento_mes) || 0), 0)
       /**
        * R$ DE CUSTO VEM DO BACKEND — item d (04/12/2026)
@@ -1508,7 +1529,7 @@ export function DetalheGruposNovo({
           ? ((m - ma) / ma) * 100
           : null,
     }
-  }, [nivel, lista, produtos, ehCmv])
+  }, [nivel, lista, produtos, ehCmv, fSemCusto])
 
   /**
    * TOTAIS DE A.A E M.A DO NÍVEL 3 — itens c e d (04/12/2026)

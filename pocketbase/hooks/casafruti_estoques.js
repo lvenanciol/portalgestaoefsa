@@ -854,12 +854,70 @@ routerAdd(
               anoFim +
               "','DD/MM/YYYY') )") +
           '  ) WHERE RN = 1 ORDER BY CODPROD'
+    /**
+     * LISTA DE CÓDIGOS PAGINADA — item l.a2 (09/12/2026)
+     * ================================================
+     * O DONO: "R$ Estoque nível 1 = 1,6MM e Valor estoque no rodapé do nível 2
+     * = 1,1MM, valores devem bater e não batem".
+     *
+     * MEDIDO em RIO 2: o nível 1 (card, tabela local) diz R$ 1.568.439,16 com
+     * 6.044 produtos. O nível 2 lia `total_codigos = 5000` — a LISTA DE
+     * CÓDIGOS em si era cortada pelo gateway em 5.000 linhas, ANTES de eu
+     * paginar os detalhes. Paginar por faixa sobre uma lista já truncada não
+     * traz de volta os 1.044 que ficaram de fora.
+     *
+     * CORREÇÃO: a lista é lida em sub-faixas de CODPROD até esgotar. Cada
+     * sub-faixa é leve (só CODPROD + ORDER BY, com índice) e responde rápido,
+     * diferente da consulta detalhada que estourava em 504.
+     */
     let listaCodigos = []
     try {
-      const rCod = rodar(sqlCodigos)
-      if (!rCod.erro) {
-        for (const row of rCod.rows || []) listaCodigos.push(Number(row[0]))
+      /**
+       * Faixa de 3.000 em CODPROD: a lista tem 6.044 códigos em RIO 2 e os
+       * códigos vão de 1 a 20 milhões, então a faixa é por valor com salto
+       * grande. O laço para quando uma faixa vem incompleta.
+       */
+      const PASSOS_LISTA = 3000
+      let deC = 0
+      let voltasC = 0
+      while (voltasC < 40) {
+        /**
+         * Sobre a subconsulta, filtro pelo MAIOR código da faixa. Uso
+         * `MIN(CODPROD)` do lote anterior como ponto de partida para não
+         * repetir.
+         */
+        /**
+         * `ROWNUM <= 4000`: o gateway corta em 5.000 linhas por requisição,
+         * então cada lote pede MENOS que isso. Assim o corte nunca acontece
+         * no meio do lote e o `deC` (último código lido) é confiável.
+         */
+        const sqlFaixaC =
+          'SELECT CODPROD FROM (' +
+          sqlCodigos +
+          ') WHERE CODPROD > ' +
+          deC +
+          ' AND ROWNUM <= 4000 ORDER BY CODPROD'
+        const rC = rodar(sqlFaixaC)
+        if (rC.erro) break
+        const linhasC = rC.rows || []
+        for (const row of linhasC) listaCodigos.push(Number(row[0]))
+        if (!linhasC.length) break
+        /* avança para depois do último código lido */
+        const ultimoC = Number(linhasC[linhasC.length - 1][0])
+        if (ultimoC === deC) break
+        deC = ultimoC
+        if (linhasC.length < 4000) break
+        voltasC++
       }
+      try {
+        console.log(
+          '[estoque] lista de codigos: ' +
+            listaCodigos.length +
+            ' em ' +
+            (voltasC + 1) +
+            ' faixa(s)',
+        )
+      } catch (_) {}
     } catch (_) {}
 
     const usarFaixa = /^\d+$/.test(String(faixaDe))
