@@ -294,6 +294,15 @@ routerAdd(
       let vMA = { mapa: {}, total: null }
       let vAA = { mapa: {}, total: null }
       let motivo = null
+      /**
+       * DE ONDE VEIO CADA COMPARATIVO — 09/12/2026
+       * 'cron' = cópia do saldo atual gravada pelo cron (fonte preferida)
+       * 'inventario' = contagem fechada da competência (recurso)
+       * null = não há comparativo
+       * Vai na resposta para a tela poder rotular a coluna corretamente.
+       */
+      let fonteMA = null
+      let fonteAA = null
       /* `t` não existe — o parâmetro é `tipo`. Era ReferenceError -> HTTP 400. */
       if (tipo === 'inventario') {
         const anoMA = mes === 1 ? ano - 1 : ano
@@ -347,22 +356,63 @@ routerAdd(
          * contra contagem fechada). O rótulo dos cards diz "(inv.)" para o
          * dono não ler como dois retratos na mesma data.
          */
+        /**
+         * M.A/A.A — CRON PRIMEIRO, INVENTÁRIO COMO RECURSO
+         * ================================================
+         * O DONO: "Opção A — M.A = saldo atual de hoje × inventário do mês
+         * anterior e também aplicar que A.A = inventário do mesmo mês no ano
+         * anterior SOMENTE QUANDO NÃO EXISTIR M.A e A.A guardados do cron".
+         *
+         * ORDEM DE FONTE, da preferida para o recurso:
+         *
+         *   1. CÓPIA DO PRÓPRIO DIA (cron `casafruti_estoque_atual_diario`)
+         *      =  mesma base, mesma régua, mesma data de referência. É a
+         *         comparação limpa: saldo atual contra saldo atual.
+         *
+         *   2. INVENTÁRIO da competência — só se a cópia do cron não existir.
+         *      Mistura bases (posição de hoje × contagem fechada), por isso
+         *      nunca deve vencer o cron quando ambos existem.
+         *
+         * Cada lado escolhe a fonte INDEPENDENTEMENTE: é possível M.A vir do
+         * cron e A.A do inventário em qualquer combinação.
+         */
         const anoMAt = mes === 1 ? ano - 1 : ano
         const mesMAt = mes === 1 ? 12 : mes - 1
-        const lMAt = lerResumo(anoMAt, mesMAt, 'inventario')
-        const lAAt = lerResumo(ano - 1, mes, 'inventario')
-        if (lMAt.total !== null) vMA = lMAt
-        if (lAAt.total !== null) vAA = lAAt
+
+        /* 1ª tentativa: cópia gravada pelo cron, na base 'atual' */
+        const cronMA = lerResumo(anoMAt, mesMAt, 'atual')
+        const cronAA = lerResumo(ano - 1, mes, 'atual')
+
+        /* 2ª tentativa: inventário da competência */
+        const invMA = lerResumo(anoMAt, mesMAt, 'inventario')
+        const invAA = lerResumo(ano - 1, mes, 'inventario')
+
+        if (cronMA.total !== null) {
+          vMA = cronMA
+          fonteMA = 'cron'
+        } else if (invMA.total !== null) {
+          vMA = invMA
+          fonteMA = 'inventario'
+        }
+
+        if (cronAA.total !== null) {
+          vAA = cronAA
+          fonteAA = 'cron'
+        } else if (invAA.total !== null) {
+          vAA = invAA
+          fonteAA = 'inventario'
+        }
+
         if (vMA.total === null || vAA.total === null) {
           /*
-           * Motivo específico: o que falta é a COMPETÊNCIA DE INVENTÁRIO, não
-           * o saldo atual. A mensagem antiga mandava procurar no lugar errado.
+           * Motivo específico: diz qual competência faltou em cada lado e em
+           * que fontes foram procuradas — cron e inventário.
            */
           motivo =
-            'M.A/A.A comparam com o inventario: ' +
-            (vMA.total === null ? String(mesMAt).padStart(2, '0') + '/' + anoMAt + ' ' : '') +
-            (vAA.total === null ? String(mes).padStart(2, '0') + '/' + (ano - 1) : '') +
-            ' sem inventario carregado.'
+            'Sem comparativo de ' +
+            (vMA.total === null ? String(mesMAt).padStart(2, '0') + '/' + anoMAt + ' (M.A) ' : '') +
+            (vAA.total === null ? String(mes).padStart(2, '0') + '/' + (ano - 1) + ' (A.A)' : '') +
+            ': nem copia do cron nem inventario carregados.'
         }
       }
       const varDe = function (a, b) {
@@ -399,6 +449,14 @@ routerAdd(
         valor_estoque_ma: vMA.total,
         valor_estoque_aa: vAA.total,
         ma_aa_indisponivel: motivo,
+        /**
+         * DE ONDE VEIO M.A E A.A — 09/12/2026
+         * A tela usa isto para rotular a coluna: "(cron)" quando é a cópia do
+         * próprio saldo atual, "(inv.)" quando é a contagem de inventário.
+         * Assim o dono vê na hora qual comparação está sendo feita.
+         */
+        fonte_ma: fonteMA,
+        fonte_aa: fonteAA,
         var_estoque_ma: varDe(vMes.total, vMA.total),
         var_estoque_aa: varDe(vMes.total, vAA.total),
         valor_estoque_por_empresa: vMes.mapa,

@@ -149,6 +149,13 @@ function DetalheEstoque({
   const [valoresMA, setValoresMA] = useState<Record<string, number | null>>({})
   const [valoresAA, setValoresAA] = useState<Record<string, number | null>>({})
   const [motivoMA, setMotivoMA] = useState('')
+  /**
+   * FONTE DO M.A E DO A.A — decisão do dono 09/12/2026
+   * 'cron' = cópia do saldo atual do mês anterior (preferida)
+   * 'inventario' = contagem fechada, usada só quando falta a do cron
+   */
+  const [fonteMA, setFonteMA] = useState<string | null>(null)
+  const [fonteAA, setFonteAA] = useState<string | null>(null)
   const [estoqueAtual, setEstoqueAtual] = useState<number | null>(null)
   const [valorNegativo, setValorNegativo] = useState<number | null>(null)
   const [qtdNegativa, setQtdNegativa] = useState(0)
@@ -217,6 +224,9 @@ function DetalheEstoque({
         setValoresMA(r?.valor_estoque_por_empresa_ma || {})
         setValoresAA(r?.valor_estoque_por_empresa_aa || {})
         setMotivoMA(String(r?.ma_aa_indisponivel || ''))
+        /* fonte de cada comparativo — rotula a coluna (09/12/2026) */
+        setFonteMA(r?.fonte_ma ? String(r.fonte_ma) : null)
+        setFonteAA(r?.fonte_aa ? String(r.fonte_aa) : null)
         setEstoqueAtual(typeof r?.valor_estoque === 'number' ? r.valor_estoque : null)
         setEstoqueMA(typeof r?.valor_estoque_ma === 'number' ? r.valor_estoque_ma : null)
         setEstoqueAA(typeof r?.valor_estoque_aa === 'number' ? r.valor_estoque_aa : null)
@@ -678,11 +688,15 @@ function DetalheEstoque({
         /**
          * RÓTULO DIZ CONTRA O QUE COMPARA — decisão do dono 09/12/2026
          * ========================================================
-         * Com "saldo atual" marcado, M.A compara a posição de HOJE contra o
-         * INVENTÁRIO do mês anterior. Sem o rótulo, o número parece dois
-         * retratos na mesma data — e não é.
+         * Com "saldo atual" marcado, M.A pode vir de duas fontes:
+         *  · cópia do cron = mesmo saldo atual do mês anterior → "(cron)"
+         *  · inventário da competência, só quando faltar a do cron → "(inv.)"
+         * O rótulo muda junto para o dono saber o que está vendo.
          */
-        titulo: tipoEstoque === 'atual' ? 'R$ Estoque M.A (inv.)' : 'R$ Estoque M.A',
+        titulo:
+          tipoEstoque === 'atual'
+            ? 'R$ Estoque M.A ' + (fonteMA === 'cron' ? '(cron)' : '(inv.)')
+            : 'R$ Estoque M.A',
         largura: 124,
         min: 95,
         alinhamento: 'right',
@@ -709,8 +723,11 @@ function DetalheEstoque({
       },
       {
         key: 'valor_aa',
-        /** idem A.A: compara com o inventário do mesmo mês do ano anterior */
-        titulo: tipoEstoque === 'atual' ? 'R$ Estoque A.A (inv.)' : 'R$ Estoque A.A',
+        /** idem A.A: cron primeiro, inventário só quando não houver */
+        titulo:
+          tipoEstoque === 'atual'
+            ? 'R$ Estoque A.A ' + (fonteAA === 'cron' ? '(cron)' : '(inv.)')
+            : 'R$ Estoque A.A',
         largura: 124,
         min: 95,
         alinhamento: 'right',
@@ -743,7 +760,7 @@ function DetalheEstoque({
      * dependência, o `useMemo` devolveria a lista de colunas antiga e o
      * rótulo ficaria congelado no que estava ao abrir a tela.
      */
-    [detalhePorEmp, valoresMA, valoresAA, tipoEstoque],
+    [detalhePorEmp, valoresMA, valoresAA, tipoEstoque, fonteMA, fonteAA],
   )
 
   return (
