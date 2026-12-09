@@ -2901,6 +2901,19 @@ routerAdd(
         p.maior_entrada = f.maior_entrada === undefined ? null : f.maior_entrada
         p.menor_entrada = f.menor_entrada === undefined ? null : f.menor_entrada
         p.media_entrada = f.media_entrada === undefined ? null : f.media_entrada
+        /**
+         * NOMES QUE A GRADE LÊ — item b (09/12/2026)
+         * =========================================
+         * A consulta devolve `faturamento` e `qtd`; a grade do nível 3 lê
+         * `faturamento_mes` e `qtd_mes` (é o padrão dos outros níveis).
+         *
+         * MEDIDO: sem este espelho, `faturamento_mes` vinha `None` em TODOS os
+         * produtos — e o filtro novo "só se R$ Mês > 0" esconderia a lista
+         * inteira. Exponho os dois nomes, com o mesmo valor.
+         */
+        p.faturamento_mes = p.faturamento
+        p.qtd_mes = p.qtd
+        p.custo_medio_mes = null
       }
 
       /**

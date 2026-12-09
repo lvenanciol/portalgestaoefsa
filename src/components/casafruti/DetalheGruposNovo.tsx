@@ -1185,7 +1185,10 @@ export function DetalheGruposNovo({
         ? filhos || []
         : nivel === 3 && fSemCusto
           ? semCustoDados.length
-            ? semCustoDados
+            ? /* só produto que VENDEU no mês — item b (09/12/2026) */
+              semCustoDados.filter(
+                (p: any) => (Number(p.faturamento_mes ?? p.faturamento) || 0) > 0,
+              )
             : produtos || []
           : produtos || []
 
