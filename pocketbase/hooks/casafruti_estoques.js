@@ -222,6 +222,116 @@ routerAdd(
       const ano = n(q.ano) || new Date().getFullYear()
       const mes = n(q.mes) || new Date().getMonth() + 1
       const tipo = String(q.tipo_estoque || 'inventario') === 'atual' ? 'atual' : 'inventario'
+      /**
+       * SALDO ATUAL DIRETO DO ERP — 09/12/2026
+       * ======================================
+       * Lê `TGFEST` online, na hora, com a MESMA régua do nível 2:
+       *   valor = ESTOQUE × CFSA_GET_CUS_MED_SEM_ICMS(produto, hoje, empresa)
+       *
+       * Devolve o MESMO formato do resumo local (`mapa`, `porEmp`, `total`,
+       * `sem_custo`…) para o resto da rota não precisar saber de onde veio.
+       * `null` quando o ERP não responde — aí a rota cai na cópia gravada.
+       *
+       * Exclusão dos grupos que não compõem estoque aplicada aqui também:
+       * 140000 (SERVICOS), 150000 (DEPESAS) e 160000 (ATIVO FIXO) e seus
+       * filhos — ordem do dono no item c.
+       */
+      const lerSaldoAtualErp = function () {
+        try {
+          const tokE = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+          const edgeE = String($secrets.get('PGE_EDGE_URL') || '')
+          const secE = String($secrets.get('PGE_EDGE_SECRET') || '')
+          const credE = (function () {
+            try {
+              const rr = $app.findRecordsByFilter(
+                'integracoes_config',
+                'integracao = "sankhya_casafruti"',
+                '',
+                1,
+                0,
+              )
+              return rr && rr.length ? rr[0].get('config') || null : null
+            } catch (_) {
+              return null
+            }
+          })()
+          void tokE
+          if (!edgeE || !credE || !credE.x_token) return null
+          const sqlE =
+            'SELECT E.CODEMP, ' +
+            '  ROUND(SUM(NVL(E.ESTOQUE,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(' +
+            'E.CODPROD, TRUNC(SYSDATE), E.CODEMP, NULL),0)),2) VALOR, ' +
+            '  COUNT(*) ITENS, ' +
+            '  SUM(CASE WHEN NVL(E.ESTOQUE,0) <> 0 ' +
+            '    AND NVL(CFSA_GET_CUS_MED_SEM_ICMS(E.CODPROD, TRUNC(SYSDATE), E.CODEMP, NULL),0) <= 0.01 ' +
+            '    THEN 1 ELSE 0 END) SEM_CUSTO ' +
+            'FROM TGFEST E ' +
+            'JOIN TGFPRO P ON P.CODPROD = E.CODPROD ' +
+            'LEFT JOIN TGFGRU G ON G.CODGRUPOPROD = P.CODGRUPOPROD ' +
+            'WHERE E.CODEMP IN (1,3,4,6,7,8,9,10,11,12,13,14) ' +
+            '  AND (G.CODGRUPOPROD IS NULL OR G.CODGRUPOPROD NOT IN ' +
+            '       (130300, 140000, 150000, 160000)) ' +
+            '  AND (G.CODGRUPAI IS NULL OR G.CODGRUPAI NOT IN (140000, 150000, 160000)) ' +
+            'GROUP BY E.CODEMP ORDER BY E.CODEMP'
+          const resE = $http.send({
+            url: edgeE,
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': secE },
+            body: JSON.stringify({
+              op: 'dbExplorer',
+              empresa: 'casafruti',
+              credenciais: credE,
+              payload: {
+                requestBody: {
+                  serviceName: 'DbExplorerSP.executeQuery',
+                  requestBody: { sql: sqlE },
+                },
+              },
+            }),
+            timeout: 180,
+          })
+          if (resE.statusCode !== 200) return null
+          const corpoE = resE.json || {}
+          const rbE = (corpoE.data && corpoE.data.responseBody) || {}
+          const linhasE = rbE.rows || []
+          if (!linhasE.length) return null
+          const mapaE = {}
+          const porEmpE = {}
+          let totalE = 0
+          let semCE = 0
+          let nE = 0
+          const dataHoje = new Date().toISOString().slice(0, 10)
+          for (const lE of linhasE) {
+            const ceE = String(Number(lE[0]) || 0)
+            if (ceE === '0') continue
+            const vE = Number(lE[1]) || 0
+            mapaE[ceE] = vE
+            porEmpE[ceE] = {
+              valor: vE,
+              data: dataHoje,
+              itens: Number(lE[2]) || 0,
+              sem_custo: Number(lE[3]) || 0,
+            }
+            totalE += vE
+            semCE += Number(lE[3]) || 0
+            nE++
+          }
+          return {
+            mapa: mapaE,
+            porEmp: porEmpE,
+            total: nE ? r2(totalE) : null,
+            sem_custo: semCE,
+            valor_negativo: 0,
+            qtd_negativa: 0,
+            fonte: 'erp',
+          }
+        } catch (errE) {
+          try {
+            console.log('[estoque] saldo atual ERP falhou: ' + String(errE).slice(0, 120))
+          } catch (_) {}
+          return null
+        }
+      }
       const lerResumo = function (aAlvo, mAlvo, t) {
         const per = String(aAlvo) + String(mAlvo).padStart(2, '0')
         const mapa = {}
@@ -286,11 +396,31 @@ routerAdd(
        * Resultado: `tipo_estoque=atual` devolvia `null` e o card mostrava "—".
        * Aqui, quando o tipo é `atual`, consultamos a competência de HOJE.
        */
+      /**
+       * SALDO ATUAL CONSULTADO ONLINE NO ERP — decisão do dono 09/12/2026
+       * =================================================================
+       * O DONO: "prefiro que o estoque atual seja consultado online no ERP
+       * Sankhya Casafruti".
+       *
+       * Por isso `tipo=atual` NÃO lê mais a tabela local. A consulta é feita
+       * no `TGFEST` na hora, com a mesma régua do nível 2
+       * (`ESTOQUE × CFSA_GET_CUS_MED_SEM_ICMS`), e devolve o mesmo formato.
+       *
+       * A tabela local continua existindo para o FECHAMENTO (que é foto de um
+       * dia e não pode ser recalculada depois). Se o ERP não responder, caio
+       * nela — nunca mostro "—" por indisponibilidade momentânea.
+       */
       const hojeC = new Date()
-      const vMes =
-        tipo === 'atual'
-          ? lerResumo(hojeC.getFullYear(), hojeC.getMonth() + 1, 'atual')
-          : lerResumo(ano, mes, tipo)
+      let vMes = null
+      if (tipo === 'atual') {
+        vMes = lerSaldoAtualErp()
+        if (!vMes) {
+          /* ERP fora: usa a última cópia gravada (competência de hoje) */
+          vMes = lerResumo(hojeC.getFullYear(), hojeC.getMonth() + 1, 'atual')
+        }
+      } else {
+        vMes = lerResumo(ano, mes, tipo)
+      }
       let vMA = { mapa: {}, total: null }
       let vAA = { mapa: {}, total: null }
       let motivo = null
@@ -1719,34 +1849,92 @@ routerAdd(
 /**
  * CÓPIA DIÁRIA DO SALDO ATUAL — item d do Estoque (09/12/2026)
  * ===========================================================
- * O DONO: "criar um cron que grave a cópia do saldo atual todo dia em
- * casafruti_estoque_resumo com tipo=atual".
+ * O DONO pediu um cron do saldo atual (09/12) e depois refinou: "quero gravar
+ * sempre o estoque do FECHAMENTO do mês".
  *
  * POR QUE ISSO É NECESSÁRIO
  * -------------------------
- * O saldo atual é um retrato do AGORA: `TGFEST` só diz o estoque de hoje. Se
- * a foto não for tirada no dia, ela não pode ser reconstruída depois — ao
- * contrário do inventário, que tem a contagem datada em `TGFCTE`.
+ * O saldo atual é um retrato do AGORA: `TGFEST` só diz o estoque de hoje, e
+ * não guarda histórico. Ao contrário do inventário (que tem `DTCONTAGEM` em
+ * `TGFCTE`), a foto de um dia passado não pode ser reconstruída.
  *
- * Sem esse histórico, as colunas "R$ Estoque M.A" e "R$ Estoque A.A" do card
- * ficam vazias quando o checkbox "usar saldo atual" está marcado: não existe
- * competência anterior para comparar.
+ * Sem esse histórico, "R$ Estoque M.A" e "A.A" do card não têm com o que
+ * comparar na base do saldo atual.
  *
- * A rota `estoque-resumo-v2` já grava o saldo atual no período corrente (foi
- * implementada em 08/12 para o total do nível 1 fechar). Aqui só a chamo todo
- * dia às 23:10 UTC (20:10 BRT), depois do fechamento das lojas.
+ * O QUE ESTE CRON FAZ AGORA
+ * -------------------------
+ * Roda às 23:10 UTC (20:10 BRT) todo dia, mas SÓ GRAVA no ÚLTIMO DIA DO MÊS —
+ * o fechamento. E se a competência já tem registro, preserva: fechamento
+ * gravado é definitivo.
  *
- * LIMITE DECLARADO: o histórico começa a partir da primeira execução. M.A só
- * aparece depois de um mês com dados; A.A, depois de um ano.
+ * O saldo atual do dia a dia NÃO vem daqui: é consultado online no ERP
+ * quando a tela abre (decisão do dono). Isso resolve performance e frescor
+ * ao mesmo tempo — nada é lido de foto velha.
  */
 cronAdd('casafruti_estoque_atual_diario', '10 23 * * *', () => {
   try {
     const tok = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
     const base = String($secrets.get('PB_INSTANCE_URL') || '')
     if (!base) return
+    /**
+     * GRAVA O FECHAMENTO E NÃO SOBRESCREVE — decisão do dono 09/12/2026
+     * =================================================================
+     * O DONO: "quero gravar sempre o estoque do fechamento do mês".
+     *
+     * ANTES: o cron rodava todo dia e reescrevia a MESMA competência. No dia
+     * 31 o registro já existia, então era atualizado — e o "fechamento" do
+     * mês virava a foto do último dia em que o cron rodou. Se o cron falhasse
+     * no dia 1º, o mês fechado ficava com a foto do dia 2, e por aí.
+     *
+     * AGORA, duas travas:
+     *  1. SÓ GRAVA NO ÚLTIMO DIA DO MÊS. Nos outros dias não faz nada — o
+     *     saldo atual é consultado ONLINE no ERP quando o usuário abre a tela
+     *     (decisão dele), então não há motivo para foto diária.
+     *  2. SE A COMPETÊNCIA JÁ TEM REGISTRO, NÃO SOBRESCREVE. Um fechamento
+     *     gravado é definitivo; rodar o cron de novo não altera o passado.
+     *
+     * O que garante "fechamento" é a data: última foto do mês, tirada às
+     * 23:10 UTC (20:10 BRT), depois do fechamento das lojas.
+     */
     const agoraD = new Date()
     const anoD = agoraD.getUTCFullYear()
     const mesD = agoraD.getUTCMonth() + 1
+
+    /* 1) só no último dia do mês */
+    const ultimoDiaD = new Date(Date.UTC(anoD, mesD, 0)).getUTCDate()
+    const diaD = agoraD.getUTCDate()
+    if (diaD !== ultimoDiaD) {
+      try {
+        console.log(
+          '[estoque-fechamento] hoje ' + diaD + '/' + mesD + ' — so grava no dia ' + ultimoDiaD,
+        )
+      } catch (_) {}
+      return
+    }
+
+    const perD = String(anoD) + String(mesD).padStart(2, '0')
+
+    /* 2) se já existe fechamento desta competência, não toca */
+    let jaTem = false
+    try {
+      const colD = $app.findCollectionByNameOrId('casafruti_estoque_resumo')
+      const existentesD = $app.findRecordsByFilter(
+        'casafruti_estoque_resumo',
+        "periodo = '" + perD + "' && tipo_estoque = 'atual'",
+        '',
+        1,
+        0,
+      )
+      if (colD && existentesD && existentesD.length) jaTem = true
+    } catch (_) {}
+
+    if (jaTem) {
+      try {
+        console.log('[estoque-fechamento] ' + perD + ' ja gravado — preservado')
+      } catch (_) {}
+      return
+    }
+
     try {
       const rD = $http.send({
         url:
@@ -1761,22 +1949,16 @@ cronAdd('casafruti_estoque_atual_diario', '10 23 * * *', () => {
         timeout: 300,
       })
       try {
-        console.log(
-          '[estoque-atual-cron] ' +
-            anoD +
-            String(mesD).padStart(2, '0') +
-            ' status=' +
-            rD.statusCode,
-        )
+        console.log('[estoque-fechamento] ' + perD + ' gravado status=' + rD.statusCode)
       } catch (_) {}
     } catch (eD) {
       try {
-        console.log('[estoque-atual-cron] erro: ' + String(eD).slice(0, 140))
+        console.log('[estoque-fechamento] erro: ' + String(eD).slice(0, 140))
       } catch (_) {}
     }
   } catch (errD2) {
     try {
-      console.log('[estoque-atual-cron] erro geral: ' + String(errD2).slice(0, 140))
+      console.log('[estoque-fechamento] erro geral: ' + String(errD2).slice(0, 140))
     } catch (_) {}
   }
 })
