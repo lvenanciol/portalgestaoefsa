@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils'
 import pb from '@/lib/pocketbase/client'
 import { MarcaCasaFrutti, LogoCasaFrutti } from '@/components/casafruti/LogoCasaFrutti'
 import { NuvemCarregando } from '@/components/casafruti/NuvemCarregando'
+import { BarraProgresso } from '@/components/casafruti/BarraProgresso'
 
 /**
  * DETALHE DE GRUPOS — LAYOUT N1 / N2 / N3 (02/12/2026)
@@ -738,6 +739,15 @@ export function DetalheGruposNovo({
    */
   const [fSemCusto, setFSemCusto] = useState<boolean>(false)
   /**
+   * ETAPAS REAIS DO CARREGAMENTO — itens b e d/c (09/12/2026)
+   * =======================================================
+   * `1` = pedindo a rota · `2` = respondendo · `3` = montando a grade.
+   * A `BarraProgresso` transforma isso em percentual EXATO, em vez da
+   * estimativa por tempo que parava em 92%.
+   */
+  const [etapaCarga, setEtapaCarga] = useState<number>(1)
+  const [detalheCarga, setDetalheCarga] = useState<string>('')
+  /**
    * PARÂMETRO `sem_custo=1` NA ROTA — CFAT/CMV a,b,c (08/12/2026)
    * ============================================================
    * O DONO mandou três prints: com o filtro marcado, o grupo continuava
@@ -1066,9 +1076,16 @@ export function DetalheGruposNovo({
     setFilhos(null)
     setCarregando(true)
     setErro('')
+    /* etapas reais: 1 pedido → 2 resposta → 3 grade — item b (09/12/2026) */
+    setEtapaCarga(1)
+    setDetalheCarga('consultando ' + String(g.grupo || 'o grupo'))
     try {
       /* nível 2 também respeita o filtro de loja — mesma régua do nível 1 */
+      setEtapaCarga(2)
+      setDetalheCarga('recebendo subgrupos')
       const lista = await buscarGrupos(2, g)
+      setEtapaCarga(3)
+      setDetalheCarga('montando a grade')
       setFilhos(lista)
     } catch (e: any) {
       setErro(e?.message || String(e))
@@ -1079,10 +1096,15 @@ export function DetalheGruposNovo({
 
   /* nível 3 — produtos do subgrupo */
   const abrirFilho = async (g: LinhaGrupo) => {
+    /* etapas reais do nível 3 — item b (09/12/2026) */
+    setEtapaCarga(1)
+    setDetalheCarga('consultando ' + String(g.grupo || 'o subgrupo'))
     setFilho(g)
     setNivel(3)
     setProdutos(null)
     setCarregando(true)
+    setEtapaCarga(2)
+    setDetalheCarga('recebendo produtos')
     setErro('')
     try {
       /**
@@ -1110,6 +1132,8 @@ export function DetalheGruposNovo({
          */
         `/backend/v1/casafruti/grupo-produtos?ano=${fAno}&mes=${fMes}&grupo=${g.codgrupo}&tipo=${tipo}${semCustoQ}`,
       )
+      setEtapaCarga(3)
+      setDetalheCarga('montando a grade')
       setProdutos((r?.produtos || []) as any[])
     } catch (e: any) {
       setErro(e?.message || String(e))
@@ -2879,108 +2903,133 @@ export function DetalheGruposNovo({
              * abaixo, como indicador do que falta.
              */}
             <div className="mb-3">
-              <NuvemCarregando
-                ativo={carregando}
+              {/**
+               * BARRA COM % E NUVEM NUM COMPONENTE SÓ — itens b, c e d (09/12/2026)
+               * ==================================================================
+               * O DONO: "durante o carregamento exiba barra de progressão com %
+               * acompanhando a evolução e, somente enquanto a grade não é
+               * exibida, exiba ACIMA da barra a nuvem".
+               *
+               * A barra antiga calculava o % pelo TEMPO:
+               *     Math.min(92, (segundos / 40) * 92)
+               * Quando a resposta passava de ~40 s, ela ficava PARADA em 92% —
+               * era o "travada em 95%" que ele reportou. Não havia como saber
+               * se ainda estava carregando ou se tinha morrido.
+               *
+               * Agora o % vem das ETAPAS reais (`etapa`/`total`), e a nuvem
+               * fica dentro do mesmo componente, acima da barra.
+               */}
+              <BarraProgresso
+                rotulo={
+                  nivel === 1
+                    ? 'Carregando grupos de produtos'
+                    : nivel === 2
+                      ? 'Carregando subgrupos'
+                      : 'Carregando produtos'
+                }
+                etapa={etapaCarga}
+                total={3}
+                detalhe={detalheCarga}
                 alturaMin={230}
-                /**
-                 * ROTA LEVE DA NUVEM — item b (06/12/2026)
-                 * =======================================
-                 * "nuvem de palavras só começa a exibir depois de carregar
-                 * barra de progressão inteira".
-                 *
-                 * A nuvem usava a MESMA rota da tabela, então só desenhava no
-                 * fim. Esta URL busca só nomes e valores de grupo no cache
-                 * local (~117 linhas) — responde em milissegundos e a nuvem
-                 * aparece imediatamente, enquanto a grade continua carregando.
-                 */
-                /**
-                 * NUVEM LEVE NO NÍVEL 3 — CORRIGIDO 07/12/2026
-                 * ==========================================
-                 * O DONO (item 1b): "nível 3 muito lento para carregar e nuvem
-                 * de palavras só começa a exibir depois de carregar a barra de
-                 * progressão inteira".
-                 *
-                 * CAUSA: no nível 3 eu tinha deixado `urlLeve = undefined`, o
-                 * que fazia a nuvem usar a MESMA rota pesada da grade. A grade
-                 * do nível 3 leva 20-40 s (precisa cruzar custo de milhares de
-                 * produtos), então a nuvem só nascia no fim — exatamente o que
-                 * ele descreveu.
-                 *
-                 * A rota `?nuvem=1` do nível 3 lê só nome e faturamento de
-                 * `casafruti_produto_metricas` (sem custo, sem Oracle) e
-                 * responde em ~0,1 s: a nuvem aparece imediatamente e a grade
-                 * continua carregando abaixo.
-                 */
-                urlLeve={`/backend/v1/casafruti/grupo-produtos?ano=${fAno}&mes=${fMes}&grupo=${nivel === 3 ? filho?.codgrupo || '' : pai?.codgrupo || ''}&tipo=${tipo}&nuvem=1`}
-                fonte={{
-                  url:
-                    nivel === 3
-                      ? `/backend/v1/casafruti/grupo-produtos?ano=${fAno}&mes=${fMes}&grupo=${filho?.codgrupo || ''}&tipo=${tipo}`
-                      : nivel === 2
-                        ? `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=filho&pai=${pai?.codgrupo || ''}&tipo=${tipo}`
-                        : `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=pai&tipo=${tipo}`,
-                  campo: nivel === 3 ? 'produto' : 'grupo',
-                  rotulo:
-                    nivel === 3
-                      ? 'Produtos em carregamento'
-                      : nivel === 2
-                        ? 'Subgrupos em carregamento'
-                        : 'Grupos em carregamento',
-                }}
-                /**
-                 * PALAVRAS REAIS DA TELA — item k1 (03/12/2026)
-                 * ============================================
-                 * "as maiores incidências de registros na tela em carregamento
-                 * com os registros que serão exibidos".
-                 *
-                 * Antes a nuvem buscava a mesma rota pesada que está em
-                 * andamento e ficava vazia: aparecia o quadro, nunca a palavra.
-                 * Aqui ela recebe o conjunto já conhecido do nível.
-                 */
-                /**
-                 * PALAVRAS COM VALOR — item K2 (04/12/2026)
-                 * =========================================
-                 * O DONO: "o tamanho da fonte deve ser PROPORCIONAL AO VALOR de
-                 * cada grupo de produtos no mês".
-                 *
-                 * Antes eu passava só os NOMES e a nuvem media FREQUÊNCIA —
-                 * todas as palavras saíam do mesmo tamanho, porque cada grupo
-                 * aparece uma vez. Agora cada palavra leva o valor do mês, e o
-                 * tamanho do hexágono vem daí.
-                 *
-                 * O nível define a fonte: 1 → grupos, 2 → subgrupos,
-                 * 3 → produtos. Exatamente o que a grade vai mostrar.
-                 */
-                palavrasValoradas={(() => {
-                  const base: any[] =
-                    nivel === 1 ? pais || [] : nivel === 2 ? filhos || [] : produtos || []
-                  return base
-                    .map((x) => ({
-                      texto: String(
-                        nivel === 3 ? x?.produto || '' : x?.grupo || x?.empresa || x?.nome || '',
-                      ),
-                      valor: Number(x?.faturamento_mes ?? x?.valor ?? x?.mes ?? x?.custo_mes ?? 0),
-                    }))
-                    .filter((p) => p.texto && p.texto !== '(sem grupo)')
-                })()}
-              />
-            </div>
-            <div
-              className="relative h-5 w-full rounded-full overflow-hidden"
-              style={{ background: '#E5E7EB' }}
-            >
-              <div
-                className="h-full rounded-full flex items-center justify-center transition-all duration-300"
-                style={{
-                  width: Math.max(8, Math.min(92, Math.round((segundos / 40) * 92))) + '%',
-                  background: '#1F7A4D',
-                }}
               >
-                <span className="text-[10px] font-bold text-white tabular-nums">
-                  {Math.max(8, Math.min(92, Math.round((segundos / 40) * 92)))}%
-                </span>
-              </div>
+                <NuvemCarregando
+                  ativo={carregando}
+                  alturaMin={190}
+                  /**
+                   * ROTA LEVE DA NUVEM — item b (06/12/2026)
+                   * =======================================
+                   * "nuvem de palavras só começa a exibir depois de carregar
+                   * barra de progressão inteira".
+                   *
+                   * A nuvem usava a MESMA rota da tabela, então só desenhava no
+                   * fim. Esta URL busca só nomes e valores de grupo no cache
+                   * local (~117 linhas) — responde em milissegundos e a nuvem
+                   * aparece imediatamente, enquanto a grade continua carregando.
+                   */
+                  /**
+                   * NUVEM LEVE NO NÍVEL 3 — CORRIGIDO 07/12/2026
+                   * ==========================================
+                   * O DONO (item 1b): "nível 3 muito lento para carregar e nuvem
+                   * de palavras só começa a exibir depois de carregar a barra de
+                   * progressão inteira".
+                   *
+                   * CAUSA: no nível 3 eu tinha deixado `urlLeve = undefined`, o
+                   * que fazia a nuvem usar a MESMA rota pesada da grade. A grade
+                   * do nível 3 leva 20-40 s (precisa cruzar custo de milhares de
+                   * produtos), então a nuvem só nascia no fim — exatamente o que
+                   * ele descreveu.
+                   *
+                   * A rota `?nuvem=1` do nível 3 lê só nome e faturamento de
+                   * `casafruti_produto_metricas` (sem custo, sem Oracle) e
+                   * responde em ~0,1 s: a nuvem aparece imediatamente e a grade
+                   * continua carregando abaixo.
+                   */
+                  urlLeve={`/backend/v1/casafruti/grupo-produtos?ano=${fAno}&mes=${fMes}&grupo=${nivel === 3 ? filho?.codgrupo || '' : pai?.codgrupo || ''}&tipo=${tipo}&nuvem=1`}
+                  fonte={{
+                    url:
+                      nivel === 3
+                        ? `/backend/v1/casafruti/grupo-produtos?ano=${fAno}&mes=${fMes}&grupo=${filho?.codgrupo || ''}&tipo=${tipo}`
+                        : nivel === 2
+                          ? `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=filho&pai=${pai?.codgrupo || ''}&tipo=${tipo}`
+                          : `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=pai&tipo=${tipo}`,
+                    campo: nivel === 3 ? 'produto' : 'grupo',
+                    rotulo:
+                      nivel === 3
+                        ? 'Produtos em carregamento'
+                        : nivel === 2
+                          ? 'Subgrupos em carregamento'
+                          : 'Grupos em carregamento',
+                  }}
+                  /**
+                   * PALAVRAS REAIS DA TELA — item k1 (03/12/2026)
+                   * ============================================
+                   * "as maiores incidências de registros na tela em carregamento
+                   * com os registros que serão exibidos".
+                   *
+                   * Antes a nuvem buscava a mesma rota pesada que está em
+                   * andamento e ficava vazia: aparecia o quadro, nunca a palavra.
+                   * Aqui ela recebe o conjunto já conhecido do nível.
+                   */
+                  /**
+                   * PALAVRAS COM VALOR — item K2 (04/12/2026)
+                   * =========================================
+                   * O DONO: "o tamanho da fonte deve ser PROPORCIONAL AO VALOR de
+                   * cada grupo de produtos no mês".
+                   *
+                   * Antes eu passava só os NOMES e a nuvem media FREQUÊNCIA —
+                   * todas as palavras saíam do mesmo tamanho, porque cada grupo
+                   * aparece uma vez. Agora cada palavra leva o valor do mês, e o
+                   * tamanho do hexágono vem daí.
+                   *
+                   * O nível define a fonte: 1 → grupos, 2 → subgrupos,
+                   * 3 → produtos. Exatamente o que a grade vai mostrar.
+                   */
+                  palavrasValoradas={(() => {
+                    const base: any[] =
+                      nivel === 1 ? pais || [] : nivel === 2 ? filhos || [] : produtos || []
+                    return base
+                      .map((x) => ({
+                        texto: String(
+                          nivel === 3 ? x?.produto || '' : x?.grupo || x?.empresa || x?.nome || '',
+                        ),
+                        valor: Number(
+                          x?.faturamento_mes ?? x?.valor ?? x?.mes ?? x?.custo_mes ?? 0,
+                        ),
+                      }))
+                      .filter((p) => p.texto && p.texto !== '(sem grupo)')
+                  })()}
+                />
+              </BarraProgresso>
             </div>
+            {/**
+             * BARRA DE TEMPO REMOVIDA — item d/c (09/12/2026)
+             * ==============================================
+             * Aqui ficava a barra que calculava o % por tempo:
+             *     Math.min(92, (segundos / 40) * 92)
+             * Passados ~40 s ela parava em 92% e ficava imóvel — era o que o
+             * dono via como "travada em 95%". O percentual agora é do
+             * `BarraProgresso`, calculado por ETAPAS reais.
+             */}
           </div>
         ) : erro ? (
           <div
