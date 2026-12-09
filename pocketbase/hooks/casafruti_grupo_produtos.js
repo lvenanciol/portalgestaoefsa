@@ -1598,8 +1598,35 @@ routerAdd(
       tipo: tipo,
       periodo: 'Mês ' + mm + '/' + ano,
       comparativos: { aa: 'mesmo mês de ' + (ano - 1), ma: mmMA + '/' + anoMA },
-      total: produtos.length,
-      produtos: produtos,
+      /* `total` = tamanho da lista FINAL (já filtrada quando sem_custo=1) */
+      total:
+        String(q.sem_custo || '') === '1'
+          ? produtos.filter(function (x) {
+              const cm = x && x.custo_medio_mes
+              if (cm === null || cm === undefined) return true
+              return !(Number(cm) > 0.01)
+            }).length
+          : produtos.length,
+      /**
+       * NÍVEL 3 · SÓ PRODUTOS SEM CUSTO — 09/12/2026
+       * ===========================================
+       * O DONO mandou print: no nível 3, com "Mostrar só produtos sem custo"
+       * marcado, a grade continuava exibindo produtos com "custo méd." > 0
+       * (BUQUE 6 HASTES, 0,42 etc.).
+       *
+       * CAUSA: esta rota nunca recebeu o parâmetro — o filtro existia só no
+       * front e o nível 3 não o aplicava sobre a lista da rota.
+       *
+       * Régua do dono: custo médio ≤ R$ 0,01 conta como sem custo.
+       */
+      produtos: (function () {
+        if (String(q.sem_custo || '') !== '1') return produtos
+        return produtos.filter(function (x) {
+          const cm = x && x.custo_medio_mes
+          if (cm === null || cm === undefined) return true
+          return !(Number(cm) > 0.01)
+        })
+      })(),
       cache: { hit: false },
     }
 

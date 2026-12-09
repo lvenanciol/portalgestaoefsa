@@ -1095,7 +1095,20 @@ export function DetalheGruposNovo({
        * `grupos-arvore` não aceita `nivel=produtos`.
        */
       const r = await buscar(
-        `/backend/v1/casafruti/grupo-produtos?ano=${fAno}&mes=${fMes}&grupo=${g.codgrupo}&tipo=${tipo}`,
+        /** NÍVEL 3 TAMBÉM RESPEITA "SEM CUSTO" — 09/12/2026
+         * ===============================================
+         * O DONO: no nível 3 o filtro continuava mostrando produtos com
+         * custo > 0.
+         *
+         * CAUSA: o nível 3 não usa `grupos-arvore` — usa `grupo-produtos`, e
+         * eu nunca passei o parâmetro para esta rota. O filtro do front
+         * (`fSemCusto`) não tinha como agir sobre a LISTA DA ROTA, só sobre
+         * linhas já carregadas.
+         *
+         * Agora a rota recebe `sem_custo=1`, devolve só os produtos de custo
+         * ≤ R$ 0,01 e o front também filtra por segurança.
+         */
+        `/backend/v1/casafruti/grupo-produtos?ano=${fAno}&mes=${fMes}&grupo=${g.codgrupo}&tipo=${tipo}${semCustoQ}`,
       )
       setProdutos((r?.produtos || []) as any[])
     } catch (e: any) {
