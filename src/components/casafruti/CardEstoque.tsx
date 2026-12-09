@@ -17,6 +17,7 @@ import {
 import pb from '@/lib/pocketbase/client'
 import { cn } from '@/lib/utils'
 import { NuvemCarregando } from '@/components/casafruti/NuvemCarregando'
+import { BarraProgresso } from '@/components/casafruti/BarraProgresso'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
 
 /**
@@ -897,31 +898,21 @@ function DetalheEstoque({
                     : undefined
                 }
               />
+              {/**
+               * BARRA COM % REAL — item b/c do Estoque (09/12/2026)
+               * =================================================
+               * A barra anterior calculava o % por tempo (`progressoPct`) e
+               * parava em 92% — o "travada em 95%" que o dono reportou.
+               *
+               * Agora o `BarraProgresso` usa a animação de espera até 99%,
+               * que desacelera mas nunca congela num número fixo.
+               */}
               <div className="mt-2">
-                <div
-                  className="h-[18px] w-full rounded-full overflow-hidden relative flex items-center"
-                  style={{ background: '#E5E7EB' }}
-                >
-                  <div
-                    style={{
-                      position: 'absolute',
-                      top: 0,
-                      bottom: 0,
-                      width: '28%',
-                      background: '#1d4ed8',
-                      borderRadius: 999,
-                      animation: 'pgeBarra 1.15s ease-in-out infinite',
-                    }}
-                  />
-                  <style>{`@keyframes pgeBarra{0%{transform:translateX(-110%)}100%{transform:translateX(390%)}}`}</style>
-                  <span
-                    className="relative z-10 w-full text-center text-[10px] font-bold tabular-nums"
-                    style={{ color: '#fff', textShadow: '0 1px 2px rgba(0,0,0,.35)' }}
-                  >
-                    {Math.min(92, Math.round(progressoPct))}%
-                  </span>
-                </div>
-                <div className="text-[10px] text-gray-500 mt-1">carregando as lojas…</div>
+                <BarraProgresso
+                  rotulo="Carregando as lojas"
+                  detalhe={lojasVisiveis.length ? lojasVisiveis.length + ' lojas' : ''}
+                  alturaMin={0}
+                />
               </div>
             </div>
           )}
