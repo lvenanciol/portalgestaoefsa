@@ -460,11 +460,70 @@ routerAdd(
        */
       const hojeC = new Date()
       let vMes = null
+      /**
+       * CACHE DE 10 MIN DO SALDO ATUAL — decisão do dono 09/12/2026
+       * ==========================================================
+       * O DONO: "sim, cachear".
+       *
+       * MEDIDO: a consulta online no ERP leva ~19,7 s (TGFEST com a função de
+       * custo por linha). O número é fresco, mas cada abertura de tela pagava
+       * esse tempo de novo, mesmo com o usuário só trocando de nível.
+       *
+       * Aqui a resposta do ERP fica gravada em `sankhya_cache` por 10 MINUTOS.
+       * Dentro da janela a tela abre instantânea; depois disso, a próxima
+       * abertura paga o ERP e renova. `&forcar=1` ignora o cache (gatilho de
+       * conferência, mesmo padrão das outras rotas).
+       *
+       * O cache guarda o mapa por loja, não só o total: os níveis 2 e 3 e o
+       * filtro de lojas continuam funcionando sem nova ida ao ERP.
+       */
       if (tipo === 'atual') {
-        vMes = lerSaldoAtualErp()
-        if (!vMes) {
-          /* ERP fora: usa a última cópia gravada (competência de hoje) */
-          vMes = lerResumo(hojeC.getFullYear(), hojeC.getMonth() + 1, 'atual')
+        const CHAVE_CACHE_ATUAL = 'casafruti_estoque_atual_v1'
+        const TTL_MS = 10 * 60 * 1000
+        let doCache = null
+        if (String(q.forcar || '') !== '1') {
+          try {
+            const recC = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+              c: CHAVE_CACHE_ATUAL,
+            })
+            if (recC) {
+              const txtC = recC.getString('payload')
+              if (txtC) {
+                const objC = JSON.parse(txtC)
+                const quandoC = Date.parse(String(objC && objC.quando))
+                if (quandoC && Date.now() - quandoC < TTL_MS) {
+                  doCache = objC.dados || null
+                }
+              }
+            }
+          } catch (_) {}
+        }
+        if (doCache && doCache.total !== null && doCache.total !== undefined) {
+          vMes = doCache
+        } else {
+          vMes = lerSaldoAtualErp()
+          if (vMes) {
+            /* grava para as próximas aberturas dentro dos 10 minutos */
+            try {
+              let recG = null
+              try {
+                recG = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+                  c: CHAVE_CACHE_ATUAL,
+                })
+              } catch (_) {}
+              if (!recG) {
+                const colG = $app.findCollectionByNameOrId('sankhya_cache')
+                recG = new Record(colG)
+                recG.set('chave', CHAVE_CACHE_ATUAL)
+              }
+              recG.set('payload', JSON.stringify({ quando: new Date().toISOString(), dados: vMes }))
+              recG.set('gerado_em', new Date().toISOString())
+              $app.save(recG)
+            } catch (_) {}
+          } else {
+            /* ERP fora: usa a última cópia gravada (competência de hoje) */
+            vMes = lerResumo(hojeC.getFullYear(), hojeC.getMonth() + 1, 'atual')
+          }
         }
       } else {
         vMes = lerResumo(ano, mes, tipo)
