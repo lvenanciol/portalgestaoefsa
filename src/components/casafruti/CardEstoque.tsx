@@ -886,7 +886,9 @@ function DetalheEstoque({
                         setTtlMin(v)
                         try {
                           localStorage.setItem('casafruti_estoque_ttl', String(v))
-                        } catch (_) {}
+                        } catch (_salvarTtl) {
+                          /* navegador sem localStorage: vale só nesta sessão */
+                        }
                       }}
                       className="h-[22px] rounded border border-gray-200 bg-white px-1 text-[10px]"
                     >
