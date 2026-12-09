@@ -710,8 +710,24 @@ routerAdd(
        *
        * Agora excluo o PAI 150000 e o 130300 (BENS DE TERCEIROS), que também
        * não é estoque próprio. 130000 (OUTROS) permanece: tem produto real.
+       *
+       * AMPLIADO PARA 140000 / 150000 / 160000 — 09/12/2026
+       * ===================================================
+       * O DONO mandou o print da árvore do ERP e disse quais pais NÃO compõem
+       * estoque, "seja para estoque atual, seja para inventário":
+       *
+       *   14.00.00 SERVICOS     (140000) — serviço de entrega
+       *   15.00.00 DEPESAS      (150000) — refeitório, EPI, limpeza…
+       *   16.00.00 ATIVO FIXO   (160000) — imobilizado, móveis, veículos…
+       *
+       * São contas de despesa/ativo, não mercadoria em prateleira. Excluo o
+       * PAI — assim nenhum filho entra, sem precisar listar cada um.
+       * Conferido no cadastro: CODGRUPAI = -999999999 nesses três.
        */
-      '  WHERE (GRU.CODGRUPOPROD IS NULL OR GRU.CODGRUPOPROD NOT IN (130300, 150000)) ), ' +
+      '  WHERE (GRU.CODGRUPOPROD IS NULL OR GRU.CODGRUPOPROD NOT IN ' +
+      '(130300, 140000, 150000, 160000)) ' +
+      '    AND (GRU.CODGRUPAI IS NULL OR GRU.CODGRUPAI NOT IN ' +
+      '(140000, 150000, 160000)) ), ' +
       'BASE AS ( SELECT B.CODEMP, B.DTREF, B.CODPROD, PR.DESCRPROD, ' +
       '  PR.CODGRUPAI, PR.DESCRGRUPAI, PR.CODGRUPOPROD, PR.DESCRGRUPOPROD, ' +
       '  B.QTDESTSD, B.QTDINV, B.QTDESTSD SALDO, ' +
@@ -1611,6 +1627,71 @@ routerAdd(
 )
 
 // CRON MENSAL: dia 2, 05:30 UTC. Carrega as 3 competencias e REMONTA o resumo.
+/**
+ * CÓPIA DIÁRIA DO SALDO ATUAL — item d do Estoque (09/12/2026)
+ * ===========================================================
+ * O DONO: "criar um cron que grave a cópia do saldo atual todo dia em
+ * casafruti_estoque_resumo com tipo=atual".
+ *
+ * POR QUE ISSO É NECESSÁRIO
+ * -------------------------
+ * O saldo atual é um retrato do AGORA: `TGFEST` só diz o estoque de hoje. Se
+ * a foto não for tirada no dia, ela não pode ser reconstruída depois — ao
+ * contrário do inventário, que tem a contagem datada em `TGFCTE`.
+ *
+ * Sem esse histórico, as colunas "R$ Estoque M.A" e "R$ Estoque A.A" do card
+ * ficam vazias quando o checkbox "usar saldo atual" está marcado: não existe
+ * competência anterior para comparar.
+ *
+ * A rota `estoque-resumo-v2` já grava o saldo atual no período corrente (foi
+ * implementada em 08/12 para o total do nível 1 fechar). Aqui só a chamo todo
+ * dia às 23:10 UTC (20:10 BRT), depois do fechamento das lojas.
+ *
+ * LIMITE DECLARADO: o histórico começa a partir da primeira execução. M.A só
+ * aparece depois de um mês com dados; A.A, depois de um ano.
+ */
+cronAdd('casafruti_estoque_atual_diario', '10 23 * * *', () => {
+  try {
+    const tok = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+    const base = String($secrets.get('PB_INSTANCE_URL') || '')
+    if (!base) return
+    const agoraD = new Date()
+    const anoD = agoraD.getUTCFullYear()
+    const mesD = agoraD.getUTCMonth() + 1
+    try {
+      const rD = $http.send({
+        url:
+          base +
+          '/backend/v1/casafruti/estoque-resumo-v2?ano=' +
+          anoD +
+          '&mes=' +
+          mesD +
+          '&tipo_estoque=atual',
+        method: 'GET',
+        headers: { Authorization: tok },
+        timeout: 300,
+      })
+      try {
+        console.log(
+          '[estoque-atual-cron] ' +
+            anoD +
+            String(mesD).padStart(2, '0') +
+            ' status=' +
+            rD.statusCode,
+        )
+      } catch (_) {}
+    } catch (eD) {
+      try {
+        console.log('[estoque-atual-cron] erro: ' + String(eD).slice(0, 140))
+      } catch (_) {}
+    }
+  } catch (errD2) {
+    try {
+      console.log('[estoque-atual-cron] erro geral: ' + String(errD2).slice(0, 140))
+    } catch (_) {}
+  }
+})
+
 cronAdd('casafruti_estoque_mensal', '30 5 2 * *', () => {
   try {
     const tok = String($secrets.get('PB_SUPERUSER_TOKEN') || '')

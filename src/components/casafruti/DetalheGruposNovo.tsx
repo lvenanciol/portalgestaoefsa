@@ -1294,6 +1294,25 @@ export function DetalheGruposNovo({
          * calcula no nível de produto com o mesmo limite.
          */
         const LIMITE_SEM_CUSTO = 0.01
+        /**
+         * "SEM CUSTO" SÓ VALE SE HOUVE VENDA NO MÊS — item b (09/12/2026)
+         * ==============================================================
+         * O DONO: "o filtro só deve exibir registros se 'R$ Mês' > 0 no mês
+         * filtrado, ou seja, não adianta exibir produtos sem custo se não
+         * houve vendas".
+         *
+         * Ele está certo: produto sem custo QUE NÃO VENDEU não distorce CMV
+         * nenhum — não entra no cálculo. Mostrar esses produtos enche a tela
+         * de item irrelevante e esconde o que importa (vendeu e o custo está
+         * errado, que é o que estraga a margem).
+         *
+         * A régua vale nos três níveis: nos níveis 1 e 2 o `faturamento_mes`
+         * do grupo já é o recorte dos produtos sem custo (o backend recalcula
+         * com `sem_custo=1`), então `> 0` significa "algum produto sem custo
+         * vendeu neste grupo".
+         */
+        const fatMes = Number((g as any).faturamento_mes) || 0
+        if (fatMes <= 0) return false
         if (nivel === 3) {
           const cm = (g as any).custo_medio_mes
           const cmv = cmvPctDe(g)

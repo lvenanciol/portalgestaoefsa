@@ -398,6 +398,13 @@ export function GridConfiguravel<T>({
    */
   const [menuExport, setMenuExport] = useState(false)
   const [menuColuna, setMenuColuna] = useState<string | null>(null)
+  /**
+   * POSIÇÃO DO MENU DE COLUNA — item a (09/12/2026)
+   * ==============================================
+   * Com `position: fixed`, o menu precisa da coordenada do clique na tela.
+   * Sem isso ele abriria sempre no canto superior esquerdo.
+   */
+  const [posMenu, setPosMenu] = useState<{ x: number; y: number } | null>(null)
   const [filtrosCol, setFiltrosCol] = useState<Record<string, string>>({})
   const [colunasFixas, setColunasFixas] = useState<string[]>([])
   const [agruparPor, setAgruparPor] = useState<string | null>(null)
@@ -1069,7 +1076,23 @@ export function GridConfiguravel<T>({
                     }
                     onClick={() => clicarTitulo(c)}
                   >
-                    <span className="inline-flex items-center gap-1 max-w-full">
+                    {/**
+                     * TÍTULO COM ESPAÇO RESERVADO PARA O MENU — item a (09/12/2026)
+                     * ===========================================================
+                     * O DONO mandou print: "menu de coluna não está 100% visível
+                     * em todos os níveis". O `⌄` ficava POR CIMA do texto e, em
+                     * coluna estreita (Subgrupo, 140px), cortava o título.
+                     *
+                     * Correções:
+                     *  · `pr-5` no wrapper: o texto nunca passa por baixo do
+                     *    botão;
+                     *  · o botão fica sempre visível (opacidade 70%, 100% no
+                     *    hover) — antes era `opacity-0` e só existia no hover,
+                     *    o que dava a impressão de "não aparece";
+                     *  · a alça de redimensionar foi para `right-0` e o botão
+                     *    para `right-1`, sem se sobreporem.
+                     */}
+                    <span className="inline-flex items-center gap-1 max-w-full pr-5">
                       <GripVertical className="h-2.5 w-2.5 text-gray-300 shrink-0 opacity-0 group-hover:opacity-100" />
                       <span className="truncate">{tituloDe(c)}</span>
                       {ativa &&
@@ -1091,20 +1114,25 @@ export function GridConfiguravel<T>({
                       tabIndex={0}
                       onClick={(e) => {
                         e.stopPropagation()
+                        const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+                        setPosMenu({ x: r.left, y: r.bottom })
                         setMenuColuna((v) => (v === c.key ? null : c.key))
                       }}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.stopPropagation()
+                          const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+                          setPosMenu({ x: r.left, y: r.bottom })
                           setMenuColuna((v) => (v === c.key ? null : c.key))
                         }
                       }}
                       className={cn(
-                        'absolute top-1/2 -translate-y-1/2 right-2 inline-flex items-center justify-center h-4 w-4 rounded',
-                        'hover:bg-gray-200 cursor-pointer',
+                        'absolute top-1/2 -translate-y-1/2 right-1 inline-flex items-center justify-center h-4 w-4 rounded',
+                        'hover:bg-gray-200 cursor-pointer z-10',
+                        /* sempre visível: era `opacity-0` e o dono não achava */
                         menuColuna === c.key
                           ? 'opacity-100 bg-gray-200'
-                          : 'opacity-0 group-hover:opacity-100',
+                          : 'opacity-70 group-hover:opacity-100',
                       )}
                       title="Opções da coluna"
                     >
@@ -1114,7 +1142,25 @@ export function GridConfiguravel<T>({
                     {menuColuna === c.key && (
                       <div
                         onClick={(e) => e.stopPropagation()}
-                        className="absolute z-40 mt-6 right-0 w-56 rounded-lg border border-gray-200 bg-white shadow-xl text-left font-normal"
+                        /**
+                         * `fixed` EM VEZ DE `absolute` — item a (09/12/2026)
+                         * ===============================================
+                         * O dropdown ficava DENTRO do `<th>`, que vive num
+                         * container com `overflow: auto`. Resultado: o menu era
+                         * CORTADO pelo container e aparecia pela metade — foi o
+                         * "não está 100% visível" do dono.
+                         *
+                         * `fixed` escapa do recorte; a posição vem do próprio
+                         * clique (abaixo). `right`/`top` aqui são fallback.
+                         */
+                        className="fixed z-[70] w-56 rounded-lg border border-gray-200 bg-white shadow-xl text-left font-normal"
+                        style={{
+                          top: Math.min(window.innerHeight - 300, (posMenu?.y || 0) + 22),
+                          left: Math.max(
+                            8,
+                            Math.min(window.innerWidth - 240, (posMenu?.x || 0) - 200),
+                          ),
+                        }}
                       >
                         <div className="px-3 py-2 text-[10px] font-bold uppercase tracking-wide text-gray-400 border-b border-gray-100">
                           {tituloDe(c)}
