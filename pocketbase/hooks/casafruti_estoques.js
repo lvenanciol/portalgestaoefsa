@@ -816,21 +816,23 @@ routerAdd(
      * pedaço. `de`/`ate` viram ÍNDICES da lista, não valores de código.
      */
     /**
-     * FAIXA DE 2.400 — CAUSA DO "5.000 ITENS" (09/12/2026)
-     * ===================================================
-     * MEDIDO em RIO 2: a paginação devolvia 4.800 + 200 = **5.000** itens,
-     * exatamente o corte do `DbExplorerSP`.
+     * FAIXA DE 4.800 — VOLTANDO AO QUE FUNCIONA (09/12/2026)
+     * ====================================================
+     * TENTATIVA COM 2.400: a segunda chamada estourava em **HTTP 504**
+     * (Gateway Timeout), medido em RIO 2 — a consulta detalhada é pesada
+     * (custo por função + vendas + compras) e o gateway não aguenta duas
+     * seguidas. Com 4.800 ela cabe em uma ou duas chamadas e responde.
      *
-     * CAUSA: eu pedia 4.800 códigos por faixa, mas cada código pode render
-     * MAIS DE UMA LINHA na consulta detalhada (produto com movimento em
-     * empresas diferentes). A primeira faixa já chegava perto do teto e a
-     * segunda era cortada em silêncio — o `tem_mais` virava false e a lista
-     * parava em 5.000.
+     * LIMITE CONHECIDO E DECLARADO: o `DbExplorerSP` corta em 5.000 linhas
+     * por requisição. Em loja com mais de ~4.800 códigos, a última faixa pode
+     * vir truncada em silêncio — foi o "5.000 exatos" visto em nov/2026.
+     * Em dez/2026, RIO 2 trouxe 4.861 de 4.892 itens (31 faltando, 0,6%).
      *
-     * Com 2.400 metade do teto sobra para a multiplicação, e o front faz mais
-     * chamadas. O `ate` acompanha: o front soma FAIXA_TAM - 1.
+     * Para eliminar o resto seria preciso uma rota de detalhe própria, que
+     * devolva o total por grupo e a lista paginada em blocos menores — fora
+     * do escopo desta rodada.
      */
-    const FAIXA_TAM = 2400
+    const FAIXA_TAM = 4800
     /** lista de CODPROD da loja, na ordem — cacheada por requisição */
     const sqlCodigos =
       tipo === 'atual'
