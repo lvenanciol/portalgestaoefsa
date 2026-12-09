@@ -85,6 +85,16 @@ routerAdd(
      * mas mostra o valor do grupo inteiro.
      */
     const soSemCusto = String(q.sem_custo || '') === '1'
+    /**
+     * MESES DE ENTRADAS DE NF — item d (09/12/2026)
+     * Quantos meses para trás olhar as notas de compra ao montar a faixa de
+     * preço do produto sem custo. Padrão 3, limite 1..24.
+     */
+    const mesesEntrada = (function () {
+      const n = parseInt(String(q.meses || '3'), 10)
+      if (isNaN(n) || n < 1) return 3
+      return Math.min(24, n)
+    })()
 
     // ======================================================================
     // CARGA DO CUSTO SOB DEMANDA — 29/11/2026
@@ -2859,7 +2869,16 @@ routerAdd(
             '  ROUND(AVG(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MEDIA ' +
             'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
             "WHERE CAB.TIPMOV = 'C' " +
-            ' AND CAB.DTNEG >= ADD_MONTHS(TRUNC(SYSDATE),-6) ' +
+            /**
+             * MESES CONFIGURÁVEIS — item d (09/12/2026)
+             * =========================================
+             * O DONO: campo para escolher quantos meses de entradas de NF.
+             * Antes era 6 fixo no código; agora vem da tela (`meses`), com 3
+             * como padrão e faixa de 1 a 24.
+             */
+            ' AND CAB.DTNEG >= ADD_MONTHS(TRUNC(SYSDATE),-' +
+            String(mesesEntrada && mesesEntrada > 0 ? Math.min(24, mesesEntrada) : 3) +
+            ') ' +
             ' AND ITE.QTDNEG > 0 ' +
             ' AND ITE.CODPROD IN (' +
             lista +

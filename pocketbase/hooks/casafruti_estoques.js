@@ -306,9 +306,33 @@ routerAdd(
           motivo = 'Periodo ainda nao carregado para M.A/A.A.'
         }
       } else {
-        motivo =
-          'Saldo atual e o retrato de agora: nao ha fotografia de mes anterior. ' +
-          'Desmarque "Usar saldo atual" para ver M.A/A.A do inventario.'
+        /**
+         * SALDO ATUAL TAMBÉM TEM M.A E A.A — item a do Estoque (09/12/2026)
+         * =================================================================
+         * O DONO: "quando o checkbox 'usar saldo atual…' estiver marcado, os
+         * valores das colunas 'R$ Estoque M.A' e 'R$ Estoque A.A' devem buscar
+         * o valor da cópia de estoque de M.A e A.A respectivamente".
+         *
+         * ANTES eu devolvia `null` com a justificativa de que "saldo atual é o
+         * retrato de agora e não há fotografia do mês anterior". A premissa
+         * estava errada: a tabela local `casafruti_estoques` GUARDA a cópia de
+         * cada competência. O que não existe é a foto de HOJE no mês anterior —
+         * mas a comparação pedida é do saldo de hoje contra o saldo do mês
+         * anterior na mesma base (saldo atual).
+         *
+         * Agora M.A = competência anterior (mês-1) e A.A = mesmo mês do ano
+         * anterior, ambos com `tipo = 'atual'`. Se a competência não estiver
+         * carregada, continua `null` com motivo — nunca zero inventado.
+         */
+        const anoMAt = mes === 1 ? ano - 1 : ano
+        const mesMAt = mes === 1 ? 12 : mes - 1
+        const lMAt = lerResumo(anoMAt, mesMAt, 'atual')
+        const lAAt = lerResumo(ano - 1, mes, 'atual')
+        if (lMAt.total !== null) vMA = lMAt
+        if (lAAt.total !== null) vAA = lAAt
+        if (vMA.total === null || vAA.total === null) {
+          motivo = 'Competencia de M.A/A.A ainda nao carregada para saldo atual.'
+        }
       }
       const varDe = function (a, b) {
         if (a === null || a === undefined) return null
@@ -668,7 +692,26 @@ routerAdd(
        */
       '  LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
       '  LEFT JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
-      '  WHERE (GRU.CODGRUPOPROD IS NULL OR GRU.CODGRUPOPROD NOT IN (130300, 150800)) ), ' +
+      /**
+       * GRUPOS QUE NÃO COMPÕEM ESTOQUE — item c do Estoque (09/12/2026)
+       * =============================================================
+       * O DONO mandou print: o pai "15.00.00 - DESPESAS" e seus filhos
+       * (REFEITORIO, EMBALAGENS DE CONSUMO, DESCARTAVEIS, EPI…) apareciam
+       * compondo estoque.
+       *
+       * CAUSA: eu excluía apenas `150800` (DEPESAS GERAIS, um FILHO). O pai
+       * chama-se **150000** e continuava entrando — e com ele todos os
+       * irmãos.
+       *
+       * Conferido no ERP:
+       *   150000 = DEPESAS       (pai, CODGRUPAI = -999999999)
+       *   130000 = OUTROS        (pai)
+       *   150800 = DEPESAS GERAIS (filho de 150000 — era só ele que saía)
+       *
+       * Agora excluo o PAI 150000 e o 130300 (BENS DE TERCEIROS), que também
+       * não é estoque próprio. 130000 (OUTROS) permanece: tem produto real.
+       */
+      '  WHERE (GRU.CODGRUPOPROD IS NULL OR GRU.CODGRUPOPROD NOT IN (130300, 150000)) ), ' +
       'BASE AS ( SELECT B.CODEMP, B.DTREF, B.CODPROD, PR.DESCRPROD, ' +
       '  PR.CODGRUPAI, PR.DESCRGRUPAI, PR.CODGRUPOPROD, PR.DESCRGRUPOPROD, ' +
       '  B.QTDESTSD, B.QTDINV, B.QTDESTSD SALDO, ' +

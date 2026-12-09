@@ -669,7 +669,7 @@ function DetalheEstoque({
         render: (l: any) => {
           const d = detalhePorEmp[String(l.codemp)]
           if (!d || d.valor === null || d.valor === undefined) return '—'
-          return <span className="tabular-nums font-semibold text-gray-900">{brlMil(d.valor)}</span>
+          return <span className="tabular-nums font-semibold text-gray-900">{brl(d.valor)}</span>
         },
         valorOrdenacao: (l: any) => Number(detalhePorEmp[String(l.codemp)]?.valor) || 0,
       },
@@ -680,7 +680,7 @@ function DetalheEstoque({
         min: 95,
         alinhamento: 'right',
         render: (l: any) => (
-          <span className="tabular-nums text-gray-700">{brlMil(valoresMA[String(l.codemp)])}</span>
+          <span className="tabular-nums text-gray-700">{brl(valoresMA[String(l.codemp)])}</span>
         ),
         valorOrdenacao: (l: any) => Number(valoresMA[String(l.codemp)]) || 0,
       },
@@ -707,7 +707,7 @@ function DetalheEstoque({
         min: 95,
         alinhamento: 'right',
         render: (l: any) => (
-          <span className="tabular-nums text-gray-700">{brlMil(valoresAA[String(l.codemp)])}</span>
+          <span className="tabular-nums text-gray-700">{brl(valoresAA[String(l.codemp)])}</span>
         ),
         valorOrdenacao: (l: any) => Number(valoresAA[String(l.codemp)]) || 0,
       },

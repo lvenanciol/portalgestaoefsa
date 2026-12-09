@@ -748,6 +748,14 @@ export function DetalheGruposNovo({
   const [etapaCarga, setEtapaCarga] = useState<number>(1)
   const [detalheCarga, setDetalheCarga] = useState<string>('')
   /**
+   * MESES DE BUSCA NAS ENTRADAS DE NF — item d (09/12/2026)
+   * ======================================================
+   * O DONO: "somente ao marcar o checkbox 'Mostrar só produtos sem custo'
+   * exibir campo para digitar qtde de meses de busca de preços nas entradas
+   * de NF". O padrão é 3, que é o que ele citou no item c.
+   */
+  const [mesesEntrada, setMesesEntrada] = useState<number>(3)
+  /**
    * PARÂMETRO `sem_custo=1` NA ROTA — CFAT/CMV a,b,c (08/12/2026)
    * ============================================================
    * O DONO mandou três prints: com o filtro marcado, o grupo continuava
@@ -851,6 +859,8 @@ export function DetalheGruposNovo({
           semCusto: 'lista',
           ano: String(fAno),
           mes: String(fMes),
+          /* meses de busca nas entradas de NF — item d (09/12/2026) */
+          meses: String(mesesEntrada || 3),
         })
         if (nivel >= 2 && pai?.codgrupo) {
           qp.set('pai', String(pai.codgrupo))
@@ -1157,7 +1167,27 @@ export function DetalheGruposNovo({
    * Os totais e a participação saem SEMPRE da lista filtrada — assim o
    * rodapé acompanha o que está visível e nunca fica incoerente.
    */
-  const listaBruta: any[] = nivel === 1 ? pais || [] : nivel === 2 ? filhos || [] : produtos || []
+  /**
+   * NO NÍVEL 3 COM "SÓ SEM CUSTO", A LISTA É A DAS ENTRADAS — item c (09/12/2026)
+   * ===========================================================================
+   * A rota do nível 3 devolve os produtos com o custo do mês, sem a faixa de
+   * preço das notas. Quem traz `menor_entrada`/`maior_entrada`/`media_entrada`
+   * é a rota `?semCusto=lista`, recortada pelo subgrupo aberto.
+   *
+   * Por isso, nesse recorte específico, a grade passa a usar `semCustoDados`:
+   * é a lista que tem as colunas pedidas. Enquanto ela carrega, a lista
+   * normal continua no lugar (nunca tela vazia).
+   */
+  const listaBruta: any[] =
+    nivel === 1
+      ? pais || []
+      : nivel === 2
+        ? filhos || []
+        : nivel === 3 && fSemCusto
+          ? semCustoDados.length
+            ? semCustoDados
+            : produtos || []
+          : produtos || []
 
   const lista = useMemo(() => {
     const q = busca
@@ -1968,6 +1998,110 @@ export function DetalheGruposNovo({
     },
   ]
 
+  /**
+   * COLUNAS DE PREÇO DE ENTRADA — item c (09/12/2026)
+   * =================================================
+   * O DONO: com "Mostrar só produtos sem custo" marcado, o nível 3 deve
+   * "mudar a tela para exibir custo médio atual (CUSSEMICM), menor preço de
+   * entrada de NF nos últimos 3 meses, maior e média".
+   *
+   * As colunas entram no lugar das de venda/CMV, porque nesse recorte o que
+   * interessa é o CADASTRO: o produto vendeu e não tem custo, e a referência
+   * para corrigi-lo é o que a nota de compra praticou.
+   *
+   * Os valores vêm da mesma lista que já alimentava a lista de sem custo
+   * (`?semCusto=lista` em `casafruti_grupos_arvore`), que consulta as entradas
+   * de NF (`TGFCAB.TIPMOV='C'`) no período escolhido no campo de meses.
+   */
+  const colunasSemCusto: ColunaGrid<any>[] = [
+    {
+      key: 'codprod',
+      titulo: 'Código',
+      largura: 80,
+      min: 62,
+      fixa: true,
+      alinhamento: 'right',
+      render: (p) => (
+        <span className="tabular-nums text-[11px] text-gray-500 font-medium">{p.codprod}</span>
+      ),
+      valorOrdenacao: (p) => Number(p.codprod) || 0,
+      valorTexto: (p) => String(p.codprod ?? ''),
+    },
+    {
+      key: 'produto',
+      titulo: 'Produto',
+      largura: 300,
+      min: 180,
+      fixa: true,
+      render: (p) => <span className="text-gray-900 font-medium truncate block">{p.produto}</span>,
+      valorOrdenacao: (p) => String(p.produto || ''),
+      valorTexto: (p) => String(p.produto || ''),
+      agrupavel: false,
+    },
+    {
+      key: 'qtd',
+      titulo: 'Qtd',
+      largura: 88,
+      min: 70,
+      alinhamento: 'right',
+      render: (p) => <span className="tabular-nums text-gray-700">{num(p.qtd_mes, 2)}</span>,
+      valorOrdenacao: (p) => Number(p.qtd_mes) || 0,
+    },
+    {
+      key: 'custo_atual',
+      titulo: 'Custo méd. atual',
+      largura: 130,
+      min: 105,
+      alinhamento: 'right',
+      render: (p) => (
+        <span className="tabular-nums text-gray-800 font-semibold">{brl(p.custo_medio_mes)}</span>
+      ),
+      valorOrdenacao: (p) => Number(p.custo_medio_mes) || 0,
+    },
+    {
+      key: 'entrada_menor',
+      titulo: `Menor entrada (${mesesEntrada}m)`,
+      largura: 140,
+      min: 110,
+      alinhamento: 'right',
+      render: (p) => <span className="tabular-nums text-gray-700">{brl(p.menor_entrada)}</span>,
+      valorOrdenacao: (p) => Number(p.menor_entrada) || 0,
+    },
+    {
+      key: 'entrada_maior',
+      titulo: `Maior entrada (${mesesEntrada}m)`,
+      largura: 140,
+      min: 110,
+      alinhamento: 'right',
+      render: (p) => <span className="tabular-nums text-gray-700">{brl(p.maior_entrada)}</span>,
+      valorOrdenacao: (p) => Number(p.maior_entrada) || 0,
+    },
+    {
+      key: 'entrada_media',
+      titulo: `Média entrada (${mesesEntrada}m)`,
+      largura: 140,
+      min: 110,
+      alinhamento: 'right',
+      render: (p) => (
+        <span className="tabular-nums text-gray-800 font-semibold">{brl(p.media_entrada)}</span>
+      ),
+      valorOrdenacao: (p) => Number(p.media_entrada) || 0,
+    },
+    {
+      key: 'mes',
+      titulo: 'R$ Mês',
+      largura: 110,
+      min: 90,
+      alinhamento: 'right',
+      render: (p) => <span className="tabular-nums text-gray-700">{brl(p.faturamento_mes)}</span>,
+      valorOrdenacao: (p) => Number(p.faturamento_mes) || 0,
+    },
+  ]
+
+  /* quais colunas a grade usa: no nível 3 com "só sem custo", as de entrada */
+  const colunasDaGrade =
+    nivel === 3 && fSemCusto ? colunasSemCusto : nivel === 3 ? colunasProduto : colunasGrupo
+
   const rotuloNivel =
     nivel === 1
       ? 'Nível 1 de 3 · Grupos de produtos'
@@ -2332,11 +2466,37 @@ export function DetalheGruposNovo({
               <span className="text-[11px] leading-tight">
                 <span className="font-semibold text-gray-800">Mostrar só produtos sem custo</span>
                 <span className="block text-[10px] text-gray-500 mt-0.5">
-                  Vendidos no mês sem custo no ERP · com faixa de preço das entradas dos últimos 6
-                  meses
+                  Vendidos no mês sem custo no ERP · com faixa de preço das entradas de NF
                 </span>
               </span>
             </label>
+
+            {/**
+             * MESES DE BUSCA NAS ENTRADAS DE NF — item d (09/12/2026)
+             * =====================================================
+             * O DONO: "somente ao marcar o checkbox exibir campo para digitar
+             * qtde de meses de busca de preços nas entradas de NF".
+             *
+             * Por isso o campo vive DENTRO do `fSemCusto`: fora desse recorte
+             * ele não teria efeito nenhum.
+             */}
+            {fSemCusto && (
+              <div className="mt-2 pl-5 flex items-center gap-2">
+                <label className="text-[10.5px] text-gray-600">Meses de busca nas entradas</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={24}
+                  value={mesesEntrada}
+                  onChange={(e) => {
+                    const n = parseInt(e.target.value, 10)
+                    setMesesEntrada(isNaN(n) ? 1 : Math.max(1, Math.min(24, n)))
+                  }}
+                  className="h-6 w-14 rounded border border-gray-200 bg-white px-1 text-[11px] tabular-nums"
+                />
+                <span className="text-[10px] text-gray-400">1 a 24</span>
+              </div>
+            )}
           </div>
           <div
             className="flex justify-end gap-2 px-3 py-2"
@@ -3082,9 +3242,33 @@ export function DetalheGruposNovo({
             {nivel === 3 ? (
               <GridConfiguravel
                 generico={null as unknown as any}
-                id={'novo-prod-' + tipo + '-' + (filho?.codgrupo || '')}
-                colunas={colunasProduto}
-                linhas={produtos || []}
+                /**
+                 * ID DIFERENTE PARA AS COLUNAS DE ENTRADA — 09/12/2026
+                 * ====================================================
+                 * As colunas mudam quando "só sem custo" está ligado no nível
+                 * 3. Com o MESMO id, a configuração salva do usuário (quais
+                 * colunas exibe) esconderia as novas. Aqui cada conjunto tem
+                 * a sua própria configuração.
+                 */
+                id={
+                  'novo-prod-' +
+                  tipo +
+                  '-' +
+                  (filho?.codgrupo || '') +
+                  (nivel === 3 && fSemCusto ? '-entradas' : '')
+                }
+                colunas={colunasDaGrade}
+                /**
+                 * A GRADE USA A LISTA FILTRADA — item c (09/12/2026)
+                 * ================================================
+                 * Antes passava `produtos` (a resposta crua da rota), então o
+                 * filtro "sem custo" do nível 3 não tinha efeito na grade: ele
+                 * filtrava `lista`, que não era o que a tabela recebia.
+                 *
+                 * Agora é `listaBruta` — que, com o filtro ligado, é a lista de
+                 * produtos sem custo com a faixa de preço das entradas.
+                 */
+                linhas={lista || []}
                 chaveLinha={(p: any) => String(p.codprod)}
                 vazio="Nenhum produto no período."
                 onRowClick={undefined}
