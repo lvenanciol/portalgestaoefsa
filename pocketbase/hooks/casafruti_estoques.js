@@ -256,7 +256,20 @@ routerAdd(
             }
           })()
           void tokE
-          if (!edgeE || !credE || !credE.x_token) return null
+          if (!edgeE || !credE || !credE.x_token) {
+            /* DIAGNÓSTICO: sem isto, a falha é silenciosa e o card usa a cópia */
+            try {
+              console.log(
+                '[estoque] ERP nao chamado: edge=' +
+                  (edgeE ? 'ok' : 'FALTA') +
+                  ' cred=' +
+                  (credE ? 'ok' : 'FALTA') +
+                  ' xtoken=' +
+                  (credE && credE.x_token ? 'ok' : 'FALTA'),
+              )
+            } catch (_) {}
+            return null
+          }
           const sqlE =
             'SELECT E.CODEMP, ' +
             '  ROUND(SUM(NVL(E.ESTOQUE,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(' +
