@@ -5631,6 +5631,18 @@ routerAdd(
            * Quando é CMV: guarda os grupos em `gruposM2ParaCmv` e DEIXA SEGUIR
            * para o bloco do custo, que cruza as duas fontes.
            */
+          try {
+            console.log(
+              '[arv-semcusto] precisoCusto=' +
+                precisoCusto +
+                ' soSemCusto=' +
+                soSemCusto +
+                ' mapa=' +
+                (metricasSemCusto ? Object.keys(metricasSemCusto).length : 'null') +
+                ' gruposM2=' +
+                gruposM2.length,
+            )
+          } catch (_) {}
           if (precisoCusto) {
             /**
              * CMV: APLICA O RECÁLCULO DE "SEM CUSTO" AQUI — 08/12/2026
