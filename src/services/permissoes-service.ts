@@ -134,8 +134,11 @@ export function can(p: Permissoes | null, modulo: string, acao: string): boolean
 // Para liberar uma tela nova em todos os grupos já configurados, basta
 // tromover o módulo para MODULOS_COM_MATRIZ (uma linha).
 const MODULOS_EXPLICITOS: Record<string, boolean> = {
-  // (vazio hoje: as telas existentes foram liberadas na matriz antes desta
-  //  regra. Toda tela criada a partir de 19/11/2026 entra aqui primeiro.)
+  // 10/12/2026 — COTAÇÕES (Fase 1). Tela nova: nasce SEM permissão para os
+  // grupos atuais. A matriz NÃO concede; só passa quem tiver
+  // permissoes.cotacoes.ver === true (o admin libera grupo a grupo no
+  // Controle de Acessos). Mesma regra no gate de API (api_gate.js).
+  cotacoes: true,
 }
 
 const MODULOS_COM_MATRIZ: Record<string, boolean> = {
@@ -232,6 +235,7 @@ export const MENU_MODULOS: Record<string, string> = {
   '/tarefas': 'tarefas-agenda',
   '/projetos': 'projetos',
   '/atas': 'atas-reunioes',
+  '/cotacoes': 'cotacoes',
   '/emails': 'emails',
   '/contratos': 'contratos',
   '/parceiros': 'parceiros',

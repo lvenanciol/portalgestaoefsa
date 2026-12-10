@@ -1,0 +1,320 @@
+// ============================================================================
+// COTAÇÕES — serviços da Fase 1
+// ============================================================================
+//
+// Regras de negócio que vivem AQUI (e não na tela):
+//   · numeração COT-AAAA-0001 por ano, sequencial e sem buraco
+//   · criação da cotação + itens + evento de trilha numa única operação
+//   · transições de status permitidas
+//
+// POR QUE NUMERAÇÃO NO CLIENTE: o PocketBase não tem sequence. A proteção
+// contra duplicata é o índice único `idx_cotacoes_numero` criado na migration
+// 088 — se duas pessoas criarem ao mesmo tempo, a segunda recebe erro de
+// unicidade e o código tenta de novo com o próximo número. Nunca gera buraco
+// porque o número só é "consumido" quando o save acontece.
+// ============================================================================
+
+import pb from '@/lib/pocketbase/client'
+
+export type StatusCotacao =
+  | 'rascunho'
+  | 'aberta'
+  | 'em_analise'
+  | 'aguardando_aprovacao'
+  | 'aprovada'
+  | 'reprovada'
+  | 'devolvida'
+  | 'concluida'
+  | 'cancelada'
+
+export interface ItemCotacao {
+  /** id existe só para o React; não vai ao banco como id */
+  chave: string
+  descricao: string
+  especificacao: string
+  quantidade: number | ''
+  unidade: string
+  valor_estimado_unitario: number | ''
+}
+
+export interface DadosCotacao {
+  titulo: string
+  descricao?: string
+  empresa?: string
+  centro_resultado?: string
+  solicitante_id?: string
+  prioridade?: string
+  prazo_resposta?: string
+  data_necessidade?: string
+  moeda?: string
+  valor_estimado?: number | ''
+  projeto_id?: string
+  tarefa_id?: string
+  ata_id?: string
+  aprovador_id?: string
+  prazo_aprovacao?: string
+  observacoes?: string
+  status?: StatusCotacao
+  itens: ItemCotacao[]
+}
+
+/** Ano corrente em BRT — o número é anual, e a virada de ano não pode
+ *  acontecer à meia-noite UTC (21h de Brasília). */
+export function anoAtual(): number {
+  const agora = new Date()
+  const brt = new Date(agora.getTime() - 3 * 60 * 60 * 1000)
+  return brt.getUTCFullYear()
+}
+
+/**
+ * Próximo número da sequência: COT-AAAA-0001.
+ *
+ * Busca a MAIOR cotação do ano corrente e soma 1. O índice único garante que
+ * duas criações simultâneas não produzam o mesmo número.
+ */
+export async function proximoNumero(): Promise<string> {
+  const ano = anoAtual()
+  const prefixo = 'COT-' + ano + '-'
+  let maior = 0
+  try {
+    const lista = await pb.collection('cotacoes').getList(1, 200, {
+      filter: 'numero ~ "' + prefixo + '"',
+      sort: '-numero',
+      fields: 'numero',
+    })
+    for (const r of lista.items as any[]) {
+      const n = String(r.numero || '')
+      if (!n.startsWith(prefixo)) continue
+      const seq = parseInt(n.slice(prefixo.length), 10)
+      if (!isNaN(seq) && seq > maior) maior = seq
+    }
+  } catch (_) {
+    /* sem permissão de leitura ainda? o número começa em 1 e o índice único
+       protege — a tela de cotação só abre com o módulo concedido */
+  }
+  const seq = String(maior + 1).padStart(4, '0')
+  return prefixo + seq
+}
+
+/** Transições válidas. O que não está aqui não é oferecido na tela. */
+export const TRANSICOES: Record<StatusCotacao, StatusCotacao[]> = {
+  rascunho: ['aberta', 'cancelada'],
+  aberta: ['em_analise', 'cancelada'],
+  em_analise: ['aguardando_aprovacao', 'cancelada'],
+  aguardando_aprovacao: ['aprovada', 'reprovada', 'devolvida'],
+  devolvida: ['em_analise', 'cancelada'],
+  aprovada: ['concluida', 'cancelada'],
+  reprovada: ['cancelada'],
+  concluida: [],
+  cancelada: [],
+}
+
+export function podeTransicionar(de: StatusCotacao, para: StatusCotacao): boolean {
+  return (TRANSICOES[de] || []).indexOf(para) >= 0
+}
+
+export const ROTULO_STATUS: Record<string, string> = {
+  rascunho: 'Rascunho',
+  aberta: 'Aberta',
+  em_analise: 'Em análise',
+  aguardando_aprovacao: 'Aguardando aprovação',
+  aprovada: 'Aprovada',
+  reprovada: 'Reprovada',
+  devolvida: 'Devolvida',
+  concluida: 'Concluída',
+  cancelada: 'Cancelada',
+}
+
+/** Cor do badge por status — mesmo critério do CrudPage do projeto. */
+export function corStatus(s: string): string {
+  const v = String(s || '').toLowerCase()
+  if (v === 'concluida' || v === 'aprovada' || v === 'aberta')
+    return 'bg-emerald-50 text-emerald-700 border-emerald-200'
+  if (v === 'aguardando_aprovacao' || v === 'devolvida')
+    return 'bg-amber-50 text-amber-700 border-amber-200'
+  if (v === 'em_analise') return 'bg-blue-50 text-blue-700 border-blue-200'
+  if (v === 'reprovada' || v === 'cancelada') return 'bg-red-50 text-red-700 border-red-200'
+  return 'bg-gray-100 text-gray-700 border-gray-200'
+}
+
+/** Grava um evento na trilha. Nunca falha a operação principal por causa disto. */
+async function registrarEvento(
+  cotacaoId: string,
+  tipo: string,
+  descricao: string,
+  valorNovo?: any,
+): Promise<void> {
+  try {
+    const u = pb.authStore.record as any
+    await pb.collection('cotacoes_eventos').create({
+      cotacao_id: cotacaoId,
+      tipo: tipo,
+      descricao: descricao,
+      valor_novo: valorNovo ? JSON.stringify(valorNovo) : null,
+      autor_id: u?.id || null,
+      autor_nome: u?.name || u?.email || '',
+      origem: 'web',
+    })
+  } catch (e) {
+    console.warn('[cotacoes] trilha não gravada:', e)
+  }
+}
+
+/**
+ * Cria a cotação com os itens.
+ *
+ * ORDEM: cotação primeiro (precisa do id para os itens), depois itens, depois
+ * a trilha. Se a cotação falhar por número duplicado, tenta 3 vezes com o
+ * próximo número — é a corrida descrita no topo deste arquivo.
+ */
+export async function criarCotacao(dados: DadosCotacao): Promise<any> {
+  if (!String(dados.titulo || '').trim()) throw new Error('Informe o título da cotação.')
+
+  let ultimoErro: any = null
+  for (let tentativa = 0; tentativa < 3; tentativa++) {
+    const numero = await proximoNumero()
+    try {
+      const registro: any = {
+        numero: numero,
+        titulo: String(dados.titulo).trim(),
+        descricao: dados.descricao || '',
+        empresa: dados.empresa || '',
+        centro_resultado: dados.centro_resultado || '',
+        status: dados.status || 'aberta',
+        prioridade: dados.prioridade || 'Normal',
+        moeda: dados.moeda || 'BRL',
+        observacoes: dados.observacoes || '',
+      }
+      if (dados.solicitante_id) registro.solicitante_id = dados.solicitante_id
+      if (dados.prazo_resposta) registro.prazo_resposta = dados.prazo_resposta
+      if (dados.data_necessidade) registro.data_necessidade = dados.data_necessidade
+      if (dados.valor_estimado !== '' && dados.valor_estimado !== undefined)
+        registro.valor_estimado = Number(dados.valor_estimado) || 0
+      if (dados.projeto_id) registro.projeto_id = dados.projeto_id
+      if (dados.tarefa_id) registro.tarefa_id = dados.tarefa_id
+      if (dados.ata_id) registro.ata_id = dados.ata_id
+      if (dados.aprovador_id) registro.aprovador_id = dados.aprovador_id
+      if (dados.prazo_aprovacao) registro.prazo_aprovacao = dados.prazo_aprovacao
+
+      const criada = await pb.collection('cotacoes').create(registro)
+
+      // itens
+      const itensValidos = (dados.itens || []).filter((i) => String(i.descricao || '').trim())
+      for (let k = 0; k < itensValidos.length; k++) {
+        const it = itensValidos[k]
+        try {
+          await pb.collection('cotacoes_itens').create({
+            cotacao_id: criada.id,
+            ordem: k + 1,
+            descricao: String(it.descricao).trim(),
+            especificacao: it.especificacao || '',
+            quantidade: Number(it.quantidade) || 0,
+            unidade: it.unidade || 'un',
+            valor_estimado_unitario: Number(it.valor_estimado_unitario) || 0,
+          })
+        } catch (eItem) {
+          console.warn('[cotacoes] item ' + (k + 1) + ' não gravado:', eItem)
+        }
+      }
+
+      await registrarEvento(
+        criada.id,
+        'criacao',
+        'Cotação criada com ' + itensValidos.length + ' item(ns)',
+        { numero: criada.numero, itens: itensValidos.length },
+      )
+
+      return criada
+    } catch (err: any) {
+      ultimoErro = err
+      const msg = String(err?.response?.message || err?.message || err)
+      /* corrida de numeração: o índice único recusou, tenta o próximo */
+      if (/numero/i.test(msg) && /unique|index|constraint/i.test(msg)) continue
+      throw err
+    }
+  }
+  throw ultimoErro || new Error('Não foi possível gerar o número da cotação.')
+}
+
+/** Carrega uma cotação com itens, vínculos expandidos e trilha. */
+export async function carregarCotacao(id: string): Promise<{
+  cotacao: any
+  itens: any[]
+  eventos: any[]
+}> {
+  const cotacao = await pb.collection('cotacoes').getOne(id, {
+    expand: 'projeto_id,tarefa_id,ata_id,solicitante_id,aprovador_id',
+  })
+  let itens: any[] = []
+  try {
+    itens = await pb.collection('cotacoes_itens').getFullList({
+      filter: 'cotacao_id = "' + id + '"',
+      sort: 'ordem',
+    })
+  } catch (_) {}
+  let eventos: any[] = []
+  try {
+    eventos = await pb.collection('cotacoes_eventos').getFullList({
+      filter: 'cotacao_id = "' + id + '"',
+      sort: '-created',
+    })
+  } catch (_) {}
+  return { cotacao, itens, eventos }
+}
+
+/** Muda o status gravando a transição na trilha. */
+export async function mudarStatus(
+  cotacao: any,
+  novo: StatusCotacao,
+  extras?: { justificativa?: string },
+): Promise<void> {
+  const atual = String(cotacao.status || 'rascunho') as StatusCotacao
+  if (!podeTransicionar(atual, novo)) {
+    throw new Error(
+      'Não é possível ir de "' +
+        (ROTULO_STATUS[atual] || atual) +
+        '" para "' +
+        (ROTULO_STATUS[novo] || novo) +
+        '".',
+    )
+  }
+  const patch: any = { status: novo }
+  if (extras?.justificativa) patch.justificativa = extras.justificativa
+  if (novo === 'aprovada' || novo === 'reprovada') {
+    patch.decidido_em = new Date().toISOString()
+  }
+  await pb.collection('cotacoes').update(cotacao.id, patch)
+
+  const rotulo = ROTULO_STATUS[novo] || novo
+  await registrarEvento(
+    cotacao.id,
+    novo === 'aprovada'
+      ? 'aprovacao'
+      : novo === 'reprovada'
+        ? 'reprovacao'
+        : novo === 'devolvida'
+          ? 'solicitacao_alteracao'
+          : novo === 'concluida'
+            ? 'conclusao'
+            : novo === 'cancelada'
+              ? 'cancelamento'
+              : 'abertura',
+    'Status alterado para ' + rotulo + (extras?.justificativa ? ': ' + extras.justificativa : ''),
+    { de: atual, para: novo },
+  )
+}
+
+/** Lista os fornecedores para o seletor (só os do tipo Fornecedor). */
+export async function listarFornecedores(busca?: string): Promise<any[]> {
+  const partes = ['tipo = "Fornecedor"', 'ativo = true']
+  const t = String(busca || '').trim()
+  if (t) partes.push('(nome ~ "' + t + '" || documento ~ "' + t + '")')
+  try {
+    return await pb.collection('parceiros').getFullList({
+      filter: partes.join(' && '),
+      sort: 'nome',
+    })
+  } catch (_) {
+    return []
+  }
+}

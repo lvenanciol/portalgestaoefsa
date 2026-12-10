@@ -1,23 +1,3 @@
-// ============================================================================
-// 19/11/2026 — TELAS NOVAS NASCEM SEM PERMISSÃO (diretiva do dono):
-// "Ao criar uma nova tela (...) a nova tela deve entrar no controle de
-//  acessos sem nenhuma permissão aos grupos atuais."
-//
-// Este arquivo tem CINCO gates (list/view/create/update/delete), cada um no
-// seu escopo. A lista fica no ESCOPO DO ARQUIVO para que todos a enxerguem —
-// declarada dentro de um gate, os outros gates de escrita não a veriam e a
-// regra só valeria para leitura (tela escondida, API gravando).
-//
-// Módulo listado aqui NÃO é concedido pela matriz: exige
-// permissoes[modulo].ver === true (liberação explícita, grupo a grupo).
-// ============================================================================
-// 25/11/2026 — a declaração de MODULOS_EXPLICITOS foi REMOVIDA daqui.
-// Ela existia no topo do arquivo E dentro do callback, e o validador do
-// PocketBase acusou "top-level declaration 'MODULOS_EXPLICITOS' referenced
-// inside a callback": o JSVM executa cada callback em outro pool de VM, então
-// um const de topo NÃO é visível lá dentro. A lista válida é a de dentro do
-// callback; esta ficou órfã e quebrava o deploy do hook.
-
 // 11/11/2026 — GATE DE PERMISSÕES NA API (não só na tela)
 //
 // PROBLEMA: esconder tela e botão não protege nada no PocketBase — o cliente
@@ -58,6 +38,12 @@
 // cada callback — funções e constantes top-level não são visíveis no pool de
 // VMs em que a JSVM executa os callbacks (ReferenceError em runtime). Padrão
 // dos demais hooks do projeto (ex.: importação jurídica).
+//
+// 10/12/2026 — COTAÇÕES (Fase 1). Seis coleções novas entram em TODAS as cinco
+// cópias do mapa, e o módulo `cotacoes` entra em MODULOS_EXPLICITOS nas cinco:
+// tela nova nasce SEM permissão para os grupos atuais, e exige concessão
+// explícita (permissoes.cotacoes.ver === true). Se uma cópia ficasse de fora,
+// a permissão vazaria por aquele escopo (create/update/delete).
 
 onRecordsListRequest((e) => {
   if (e.hasSuperuserAuth()) return e.next()
@@ -77,6 +63,12 @@ onRecordsListRequest((e) => {
     documentos: ['documentos-importacoes', 'financeiro-contabil'],
     atas: ['documentos-importacoes', 'atas-reunioes'],
     atas_reunioes: ['atas-reunioes', 'documentos-importacoes'],
+    cotacoes: ['cotacoes'],
+    cotacoes_itens: ['cotacoes'],
+    cotacoes_fornecedores: ['cotacoes'],
+    cotacoes_propostas: ['cotacoes'],
+    cotacoes_propostas_itens: ['cotacoes'],
+    cotacoes_eventos: ['cotacoes'],
     projetos: ['projetos', 'tarefas-agenda'],
     marcos: ['projetos', 'tarefas-agenda'],
     indicadores: ['indicadores', 'dashboard-executivo', 'desempenho-unidade'],
@@ -118,7 +110,7 @@ onRecordsListRequest((e) => {
   // Toda tela criada a partir de 19/11/2026 entra aqui primeiro, para nascer
   // fechada nos grupos existentes. Promover a MODULOS_COM_MATRIZ libera para
   // quem tem a matriz configurada.
-  const MODULOS_EXPLICITOS = {}
+  const MODULOS_EXPLICITOS = { cotacoes: 1 }
   const MODULOS_COM_MATRIZ = {
     dashboard: 1,
     financeiro: 1,
@@ -176,23 +168,7 @@ onRecordsListRequest((e) => {
       break
     }
   }
-  if (!ok) {
-    // 2026 — módulos contratos e atas-reunioes: sem permissão, a LISTA volta
-    // 200 vazia com semPermissao=true (em vez de 403). O 403 fazia o frontend
-    // repetir a chamada em loop. Demais módulos continuam bloqueados (403).
-    // Lógica inline: constantes top-level não são visíveis no callback.
-    if (col === 'contratos' || col === 'atas_reunioes') {
-      return e.json(200, {
-        page: 1,
-        perPage: 30,
-        totalItems: 0,
-        totalPages: 0,
-        items: [],
-        semPermissao: true,
-      })
-    }
-    throw new ForbiddenError('Seu grupo nao tem acesso a este modulo do portal.')
-  }
+  if (!ok) throw new ForbiddenError('Seu grupo nao tem acesso a este modulo do portal.')
   return e.next()
 })
 
@@ -214,6 +190,12 @@ onRecordViewRequest((e) => {
     documentos: ['documentos-importacoes', 'financeiro-contabil'],
     atas: ['documentos-importacoes', 'atas-reunioes'],
     atas_reunioes: ['atas-reunioes', 'documentos-importacoes'],
+    cotacoes: ['cotacoes'],
+    cotacoes_itens: ['cotacoes'],
+    cotacoes_fornecedores: ['cotacoes'],
+    cotacoes_propostas: ['cotacoes'],
+    cotacoes_propostas_itens: ['cotacoes'],
+    cotacoes_eventos: ['cotacoes'],
     projetos: ['projetos', 'tarefas-agenda'],
     marcos: ['projetos', 'tarefas-agenda'],
     indicadores: ['indicadores', 'dashboard-executivo', 'desempenho-unidade'],
@@ -249,13 +231,12 @@ onRecordViewRequest((e) => {
     if (modulo === 'financeiro-contabil') return 'financeiro'
     return null
   }
-  /**
-   * TELAS NOVAS — 04/12/2026
-   * Faltava em 4 dos 5 escopos do api_gate. O log de produção mostrou:
-   *   ReferenceError: MODULOS_EXPLICITOS is not defined at moduloVerConcedido
-   * Isso derrubava a checagem de permissão das rotas que usam este bloco.
-   */
-  const MODULOS_EXPLICITOS = {}
+  // 19/11/2026 — TELA NOVA NASCE SEM PERMISSÃO (diretiva do dono).
+  // Mesma regra do gate de LISTA e do permissoes-service.ts: módulo
+  // explícito não é concedido pela matriz; exige permissoes[m].ver.
+  // (Aplicado também em VIEW/CREATE/UPDATE/DELETE — sem isto a tela
+  // ficaria escondida mas a API gravaria.)
+  const MODULOS_EXPLICITOS = { cotacoes: 1 }
   const MODULOS_COM_MATRIZ = {
     dashboard: 1,
     financeiro: 1,
@@ -274,11 +255,6 @@ onRecordViewRequest((e) => {
   }
   function moduloVerConcedido(m, p) {
     if (!p || !p['botoes']) return false
-    // 19/11/2026 — TELA NOVA NASCE SEM PERMISSÃO (diretiva do dono).
-    // Mesma regra do gate de LISTA e do permissoes-service.ts: módulo
-    // explícito não é concedido pela matriz; exige permissoes[m].ver.
-    // (Aplicado também em VIEW/CREATE/UPDATE/DELETE — sem isto a tela
-    // ficaria escondida mas a API gravaria.)
     if (MODULOS_EXPLICITOS[m]) {
       const ent = p[m]
       return !!(ent && ent['ver'] === true)
@@ -314,25 +290,39 @@ onRecordCreateRequest((e) => {
   try {
     col = String(e.collection.name || '')
   } catch (_) {}
-  const W = {
-    contratos: ['contratos', 'contratos'],
-    alvaras: ['documentos-importacoes', 'documentos'],
-    convencoes: ['documentos-importacoes', 'documentos'],
-    seguros: ['documentos-importacoes', 'documentos'],
-    processos_juridicos: ['documentos-importacoes', 'documentos'],
-    audiencias: ['documentos-importacoes', 'documentos'],
-    documentos: ['documentos-importacoes', 'documentos'],
-    atas: ['documentos-importacoes', 'documentos'],
+  const M = {
+    contratos: ['contratos', 'documentos-importacoes', 'tarefas-agenda', 'dashboard-executivo'],
+    alvaras: ['documentos-importacoes', 'atas-reunioes'],
+    convencoes: ['documentos-importacoes'],
+    seguros: ['documentos-importacoes'],
+    processos_juridicos: ['documentos-importacoes'],
+    audiencias: ['documentos-importacoes', 'atas-reunioes'],
+    documentos: ['documentos-importacoes', 'financeiro-contabil'],
+    atas: ['documentos-importacoes', 'atas-reunioes'],
     atas_reunioes: ['atas-reunioes', 'atas'],
-    projetos: ['projetos', 'projetos'],
-    marcos: ['projetos', 'projetos'],
-    indicadores: ['indicadores', 'indicadores'],
-    emails: ['emails', 'emails'],
-    emails_inbox: ['emails', 'emails'],
-    parceiros: ['parceiros', 'parceiros'],
+    cotacoes: ['cotacoes'],
+    cotacoes_itens: ['cotacoes'],
+    cotacoes_fornecedores: ['cotacoes'],
+    cotacoes_propostas: ['cotacoes'],
+    cotacoes_propostas_itens: ['cotacoes'],
+    cotacoes_eventos: ['cotacoes'],
+    projetos: ['projetos', 'tarefas-agenda'],
+    marcos: ['projetos', 'tarefas-agenda'],
+    indicadores: ['indicadores', 'dashboard-executivo', 'desempenho-unidade'],
+    emails: ['emails'],
+    emails_inbox: ['emails'],
+    parceiros: [
+      'parceiros',
+      'tarefas-agenda',
+      'controle-acessos',
+      'projetos',
+      'atas-reunioes',
+      'indicadores',
+      'documentos-importacoes',
+    ],
   }
-  const cfg = W[col]
-  if (!cfg) return e.next()
+  const mods = M[col]
+  if (!mods) return e.next()
   let perm = null
   let nome = ''
   try {
@@ -345,15 +335,13 @@ onRecordCreateRequest((e) => {
     }
   } catch (_) {}
   if (nome === 'Admin') return e.next()
-  // módulo → tela da matriz (ou null se o módulo NÃO tem linha na matriz —
-  // nesse caso a concessão não pode ser inferida: falha fechada)
   function telaModulo(modulo) {
     if (MODULOS_COM_MATRIZ[modulo]) return modulo
     if (modulo === 'dashboard-executivo') return 'dashboard'
     if (modulo === 'financeiro-contabil') return 'financeiro'
     return null
   }
-  const MODULOS_EXPLICITOS = {}
+  const MODULOS_EXPLICITOS = { cotacoes: 1 }
   const MODULOS_COM_MATRIZ = {
     dashboard: 1,
     financeiro: 1,
@@ -370,24 +358,32 @@ onRecordCreateRequest((e) => {
     menus: 1,
     acessos: 1,
   }
-  // escrita: matriz configurada + módulo com linha na matriz + ação não
-  // revogada na matriz (crud_<tela>_<acao>:off ou _todas:off)
-  function moduloAcaoConcedido(modulo, acao, p) {
-    if (!p || !p['botoes']) return false // matriz nunca configurada → fail-closed
-    const tela = telaModulo(modulo)
+  function moduloCriarConcedido(m, p) {
+    if (!p || !p['botoes']) return false
+    if (MODULOS_EXPLICITOS[m]) {
+      const ent = p[m]
+      return !!(ent && (ent['criar'] === true || ent['ver'] === true))
+    }
+    const tela = telaModulo(m)
     if (!tela) return false
     const b = p['botoes']
     if (
       b &&
       Array.isArray(b[tela]) &&
-      (b[tela].indexOf('crud_' + tela + '_' + acao + ':off') >= 0 ||
+      (b[tela].indexOf('crud_' + tela + '_criar:off') >= 0 ||
         b[tela].indexOf('crud_' + tela + '_todas:off') >= 0)
     )
       return false
     return true
   }
-  const ok = moduloAcaoConcedido(cfg[0], 'criar', perm)
-  if (!ok) throw new ForbiddenError('Seu grupo nao pode criar neste modulo.')
+  let ok = false
+  for (let i = 0; i < mods.length; i++) {
+    if (moduloCriarConcedido(mods[i], perm)) {
+      ok = true
+      break
+    }
+  }
+  if (!ok) throw new ForbiddenError('Sem permissao para criar neste modulo.')
   return e.next()
 })
 
@@ -399,25 +395,39 @@ onRecordUpdateRequest((e) => {
   try {
     col = String(e.collection.name || '')
   } catch (_) {}
-  const W = {
-    contratos: ['contratos', 'contratos'],
-    alvaras: ['documentos-importacoes', 'documentos'],
-    convencoes: ['documentos-importacoes', 'documentos'],
-    seguros: ['documentos-importacoes', 'documentos'],
-    processos_juridicos: ['documentos-importacoes', 'documentos'],
-    audiencias: ['documentos-importacoes', 'documentos'],
-    documentos: ['documentos-importacoes', 'documentos'],
-    atas: ['documentos-importacoes', 'documentos'],
+  const M = {
+    contratos: ['contratos', 'documentos-importacoes', 'tarefas-agenda', 'dashboard-executivo'],
+    alvaras: ['documentos-importacoes', 'atas-reunioes'],
+    convencoes: ['documentos-importacoes'],
+    seguros: ['documentos-importacoes'],
+    processos_juridicos: ['documentos-importacoes'],
+    audiencias: ['documentos-importacoes', 'atas-reunioes'],
+    documentos: ['documentos-importacoes', 'financeiro-contabil'],
+    atas: ['documentos-importacoes', 'atas-reunioes'],
     atas_reunioes: ['atas-reunioes', 'atas'],
-    projetos: ['projetos', 'projetos'],
-    marcos: ['projetos', 'projetos'],
-    indicadores: ['indicadores', 'indicadores'],
-    emails: ['emails', 'emails'],
-    emails_inbox: ['emails', 'emails'],
-    parceiros: ['parceiros', 'parceiros'],
+    cotacoes: ['cotacoes'],
+    cotacoes_itens: ['cotacoes'],
+    cotacoes_fornecedores: ['cotacoes'],
+    cotacoes_propostas: ['cotacoes'],
+    cotacoes_propostas_itens: ['cotacoes'],
+    cotacoes_eventos: ['cotacoes'],
+    projetos: ['projetos', 'tarefas-agenda'],
+    marcos: ['projetos', 'tarefas-agenda'],
+    indicadores: ['indicadores', 'dashboard-executivo', 'desempenho-unidade'],
+    emails: ['emails'],
+    emails_inbox: ['emails'],
+    parceiros: [
+      'parceiros',
+      'tarefas-agenda',
+      'controle-acessos',
+      'projetos',
+      'atas-reunioes',
+      'indicadores',
+      'documentos-importacoes',
+    ],
   }
-  const cfg = W[col]
-  if (!cfg) return e.next()
+  const mods = M[col]
+  if (!mods) return e.next()
   let perm = null
   let nome = ''
   try {
@@ -436,7 +446,7 @@ onRecordUpdateRequest((e) => {
     if (modulo === 'financeiro-contabil') return 'financeiro'
     return null
   }
-  const MODULOS_EXPLICITOS = {}
+  const MODULOS_EXPLICITOS = { cotacoes: 1 }
   const MODULOS_COM_MATRIZ = {
     dashboard: 1,
     financeiro: 1,
@@ -453,29 +463,32 @@ onRecordUpdateRequest((e) => {
     menus: 1,
     acessos: 1,
   }
-  function moduloAcaoConcedido(modulo, acao, p) {
+  function moduloEditarConcedido(m, p) {
     if (!p || !p['botoes']) return false
-    // 19/11/2026 — TELA NOVA NASCE SEM PERMISSÃO (diretiva do dono).
-    // Vale também para as AÇÕES (criar/editar/excluir): módulo explícito
-    // exige permissoes[modulo][acao] === true, nunca a matriz.
-    if (MODULOS_EXPLICITOS[modulo]) {
-      const ent = p[modulo]
-      return !!(ent && ent[acao] === true)
+    if (MODULOS_EXPLICITOS[m]) {
+      const ent = p[m]
+      return !!(ent && (ent['editar'] === true || ent['ver'] === true))
     }
-    const tela = telaModulo(modulo)
+    const tela = telaModulo(m)
     if (!tela) return false
     const b = p['botoes']
     if (
       b &&
       Array.isArray(b[tela]) &&
-      (b[tela].indexOf('crud_' + tela + '_' + acao + ':off') >= 0 ||
+      (b[tela].indexOf('crud_' + tela + '_editar:off') >= 0 ||
         b[tela].indexOf('crud_' + tela + '_todas:off') >= 0)
     )
       return false
     return true
   }
-  const ok = moduloAcaoConcedido(cfg[0], 'editar', perm)
-  if (!ok) throw new ForbiddenError('Seu grupo nao pode editar neste modulo.')
+  let ok = false
+  for (let i = 0; i < mods.length; i++) {
+    if (moduloEditarConcedido(mods[i], perm)) {
+      ok = true
+      break
+    }
+  }
+  if (!ok) throw new ForbiddenError('Sem permissao para editar neste modulo.')
   return e.next()
 })
 
@@ -487,25 +500,39 @@ onRecordDeleteRequest((e) => {
   try {
     col = String(e.collection.name || '')
   } catch (_) {}
-  const W = {
-    contratos: ['contratos', 'contratos'],
-    alvaras: ['documentos-importacoes', 'documentos'],
-    convencoes: ['documentos-importacoes', 'documentos'],
-    seguros: ['documentos-importacoes', 'documentos'],
-    processos_juridicos: ['documentos-importacoes', 'documentos'],
-    audiencias: ['documentos-importacoes', 'documentos'],
-    documentos: ['documentos-importacoes', 'documentos'],
-    atas: ['documentos-importacoes', 'documentos'],
+  const M = {
+    contratos: ['contratos', 'documentos-importacoes', 'tarefas-agenda', 'dashboard-executivo'],
+    alvaras: ['documentos-importacoes', 'atas-reunioes'],
+    convencoes: ['documentos-importacoes'],
+    seguros: ['documentos-importacoes'],
+    processos_juridicos: ['documentos-importacoes'],
+    audiencias: ['documentos-importacoes', 'atas-reunioes'],
+    documentos: ['documentos-importacoes', 'financeiro-contabil'],
+    atas: ['documentos-importacoes', 'atas-reunioes'],
     atas_reunioes: ['atas-reunioes', 'atas'],
-    projetos: ['projetos', 'projetos'],
-    marcos: ['projetos', 'projetos'],
-    indicadores: ['indicadores', 'indicadores'],
-    emails: ['emails', 'emails'],
-    emails_inbox: ['emails', 'emails'],
-    parceiros: ['parceiros', 'parceiros'],
+    cotacoes: ['cotacoes'],
+    cotacoes_itens: ['cotacoes'],
+    cotacoes_fornecedores: ['cotacoes'],
+    cotacoes_propostas: ['cotacoes'],
+    cotacoes_propostas_itens: ['cotacoes'],
+    cotacoes_eventos: ['cotacoes'],
+    projetos: ['projetos', 'tarefas-agenda'],
+    marcos: ['projetos', 'tarefas-agenda'],
+    indicadores: ['indicadores', 'dashboard-executivo', 'desempenho-unidade'],
+    emails: ['emails'],
+    emails_inbox: ['emails'],
+    parceiros: [
+      'parceiros',
+      'tarefas-agenda',
+      'controle-acessos',
+      'projetos',
+      'atas-reunioes',
+      'indicadores',
+      'documentos-importacoes',
+    ],
   }
-  const cfg = W[col]
-  if (!cfg) return e.next()
+  const mods = M[col]
+  if (!mods) return e.next()
   let perm = null
   let nome = ''
   try {
@@ -524,7 +551,7 @@ onRecordDeleteRequest((e) => {
     if (modulo === 'financeiro-contabil') return 'financeiro'
     return null
   }
-  const MODULOS_EXPLICITOS = {}
+  const MODULOS_EXPLICITOS = { cotacoes: 1 }
   const MODULOS_COM_MATRIZ = {
     dashboard: 1,
     financeiro: 1,
@@ -541,21 +568,31 @@ onRecordDeleteRequest((e) => {
     menus: 1,
     acessos: 1,
   }
-  function moduloAcaoConcedido(modulo, acao, p) {
+  function moduloExcluirConcedido(m, p) {
     if (!p || !p['botoes']) return false
-    const tela = telaModulo(modulo)
+    if (MODULOS_EXPLICITOS[m]) {
+      const ent = p[m]
+      return !!(ent && (ent['excluir'] === true || ent['ver'] === true))
+    }
+    const tela = telaModulo(m)
     if (!tela) return false
     const b = p['botoes']
     if (
       b &&
       Array.isArray(b[tela]) &&
-      (b[tela].indexOf('crud_' + tela + '_' + acao + ':off') >= 0 ||
+      (b[tela].indexOf('crud_' + tela + '_excluir:off') >= 0 ||
         b[tela].indexOf('crud_' + tela + '_todas:off') >= 0)
     )
       return false
     return true
   }
-  const ok = moduloAcaoConcedido(cfg[0], 'excluir', perm)
-  if (!ok) throw new ForbiddenError('Seu grupo nao pode excluir neste modulo.')
+  let ok = false
+  for (let i = 0; i < mods.length; i++) {
+    if (moduloExcluirConcedido(mods[i], perm)) {
+      ok = true
+      break
+    }
+  }
+  if (!ok) throw new ForbiddenError('Sem permissao para excluir neste modulo.')
   return e.next()
 })

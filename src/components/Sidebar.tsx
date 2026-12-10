@@ -159,6 +159,7 @@ const navSections: NavSection[] = [
       { label: 'Tarefas', rota: '/tarefas', icon: CalendarDays },
       { label: 'Projetos', rota: '/projetos', icon: FolderKanban },
       { label: 'Atas & Reuniões', rota: '/atas', icon: Users },
+      { label: 'Cotações', rota: '/cotacoes', icon: FileText },
     ],
   },
   {
@@ -842,6 +843,7 @@ export function SidebarContent({ onItemClick }: { onItemClick?: () => void }) {
                       '/tarefas': 'tarefas',
                       '/projetos': 'projetos',
                       '/atas': 'atas',
+                      '/cotacoes': 'cotacoes',
                       '/emails': 'emails',
                       '/contratos': 'contratos',
                       '/parceiros': 'parceiros',

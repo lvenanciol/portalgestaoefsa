@@ -84,6 +84,26 @@ export const BUTTON_GATES: TelaBotoes[] = [
       { key: 'exportar_csv', label: 'Exportar CSV' },
     ],
   },
+  /**
+   * COTAÇÕES — Fase 1 (10/12/2026)
+   * ==============================
+   * Tela nova nasce SEM permissão para os grupos atuais (regra do dono,
+   * registrada em `MODULOS_EXPLICITOS`). O admin libera grupo a grupo no
+   * Controle de Acessos.
+   */
+  {
+    key: 'cotacoes',
+    label: 'Cotações',
+    buttons: [
+      { key: 'novo', label: 'Nova cotação' },
+      { key: 'editar', label: 'Editar' },
+      { key: 'excluir', label: 'Excluir' },
+      { key: 'convidar', label: 'Convidar fornecedor' },
+      { key: 'registrar_proposta', label: 'Registrar proposta' },
+      { key: 'aprovar', label: 'Aprovar / Reprovar / Solicitar alteração' },
+      { key: 'exportar_csv', label: 'Exportar CSV' },
+    ],
+  },
   {
     key: 'emails',
     label: 'E-mails',
@@ -251,6 +271,7 @@ export const TELA_MODULO: Record<string, string> = {
   tarefas: 'tarefas-agenda',
   projetos: 'projetos',
   atas: 'atas-reunioes',
+  cotacoes: 'cotacoes',
   emails: 'emails',
   contratos: 'contratos',
   'power-bi': 'power-bi',

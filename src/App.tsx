@@ -20,6 +20,7 @@ import TarefasPage from './pages/operacional/TarefasKanbanPage'
 import ProjetosPage from './pages/operacional/ProjetosBoardPage'
 import ProjetoDetalhePage from './pages/operacional/ProjetoDetalhePage'
 import AtasPage from './pages/operacional/AtasReunioesPage'
+import CotacoesPage from './pages/operacional/CotacoesPage'
 import EmailsPage from './pages/operacional/EmailsPage'
 import ContratosPage from './pages/operacional/ContratosPage'
 import IndicadoresPage from './pages/operacional/IndicadoresCatalogoPage'
@@ -347,6 +348,14 @@ const AppRoutes = () => {
           element={
             <RotaProtegida>
               <AtasPage />
+            </RotaProtegida>
+          }
+        />
+        <Route
+          path="/cotacoes"
+          element={
+            <RotaProtegida>
+              <CotacoesPage />
             </RotaProtegida>
           }
         />
