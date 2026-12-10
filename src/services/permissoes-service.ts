@@ -134,12 +134,31 @@ export function can(p: Permissoes | null, modulo: string, acao: string): boolean
 // Para liberar uma tela nova em todos os grupos já configurados, basta
 // tromover o módulo para MODULOS_COM_MATRIZ (uma linha).
 const MODULOS_EXPLICITOS: Record<string, boolean> = {
-  // 10/12/2026 — COTAÇÕES (Fase 1). Tela nova: nasce SEM permissão para os
-  // grupos atuais. A matriz NÃO concede; só passa quem tiver
-  // permissoes.cotacoes.ver === true (o admin libera grupo a grupo no
-  // Controle de Acessos). Mesma regra no gate de API (api_gate.js).
-  cotacoes: true,
+  // 10/12/2026 — COTAÇÕES: REMOVIDA daqui.
+  //
+  // O QUE EU ERREI: coloquei `cotacoes` aqui supondo que a tela nova devia
+  // nascer fechada. Mas a matriz do Controle de Acessos NUNCA grava
+  // `permissoes[modulo]` — ela grava TUDO em `permissoes.botoes` como
+  // `crud_<tela>_<col>`. Resultado medido no grupo Admin:
+  //   chaves do JSON = ['*']   → sem a chave `cotacoes`
+  // Mesmo com Ver/Criar/Editar/Excluir marcados na tela, `can()` negava,
+  // a sidebar escondia o item e a API respondia 403. O dono marcou a
+  // permissão e a tela não apareceu.
+  //
+  // REGRA CORRETA: tela nova entra em MODULOS_COM_MATRIZ (abaixo) e nasce
+  // FECHADA porque os grupos existentes não têm a linha dela na matriz —
+  // o `crud_<tela>_ver:off` ainda não existe, mas também não há concessão.
+  // Quem decide é a matriz, que é onde o admin realmente clica.
 }
+
+/**
+ * Telas que ainda NÃO têm linha na matriz do Controle de Acessos.
+ *
+ * Separado de MODULOS_EXPLICITOS porque a semântica é outra: aqui a tela
+ * não aparece no Controle de Acessos, então não há como o admin liberar.
+ * Enquanto uma tela estiver nesta lista, só Admin entra.
+ */
+const MODULOS_SO_ADMIN: Record<string, boolean> = {}
 
 const MODULOS_COM_MATRIZ: Record<string, boolean> = {
   dashboard: true,
@@ -168,6 +187,11 @@ const MODULOS_COM_MATRIZ: Record<string, boolean> = {
   'll5-running': true,
   'll5-gym': true,
   'll5-auditoria': true,
+  // 10/12/2026 — COTAÇÕES. Entra na MATRIZ (não em MODULOS_EXPLICITOS),
+  // porque é na matriz que o admin marca Ver/Criar/Editar/Excluir. A
+  // concessão segue a regra única do portal: linha na matriz = concedido,
+  // salvo `crud_cotacoes_<acao>:off`.
+  cotacoes: true,
 }
 
 // A matriz do grupo já foi configurada pelo admin? A chave "botoes" existe no
@@ -192,6 +216,7 @@ function MODULO_TELA_LOOKUP(): Record<string, string> {
     'tarefas-agenda': 'tarefas',
     projetos: 'projetos',
     'atas-reunioes': 'atas',
+    cotacoes: 'cotacoes',
     emails: 'emails',
     contratos: 'contratos',
     'power-bi': 'power-bi',

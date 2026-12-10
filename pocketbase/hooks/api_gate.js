@@ -39,11 +39,14 @@
 // VMs em que a JSVM executa os callbacks (ReferenceError em runtime). Padrão
 // dos demais hooks do projeto (ex.: importação jurídica).
 //
-// 10/12/2026 — COTAÇÕES (Fase 1). Seis coleções novas entram em TODAS as cinco
-// cópias do mapa, e o módulo `cotacoes` entra em MODULOS_EXPLICITOS nas cinco:
-// tela nova nasce SEM permissão para os grupos atuais, e exige concessão
-// explícita (permissoes.cotacoes.ver === true). Se uma cópia ficasse de fora,
-// a permissão vazaria por aquele escopo (create/update/delete).
+// 10/12/2026 — COTAÇÕES (Fase 1). Seis coleções entram nas cinco cópias do
+// mapa, e `cotacoes` entra em MODULOS_COM_MATRIZ (NÃO em MODULOS_EXPLICITOS).
+// POR QUE ISSO IMPORTA: a matriz do Controle de Acessos grava TUDO em
+// permissoes.botoes como `crud_<tela>_<col>`; ela NUNCA cria
+// permissoes[modulo]. Colocar `cotacoes` em MODULOS_EXPLICITOS (como fiz na
+// primeira versão) exigia uma chave que a tela não sabe criar — o dono marcou
+// Ver/Criar/Editar/Excluir e mesmo assim a sidebar escondeu o item e a API
+// respondeu 403. Medido no grupo Admin: chaves do JSON = ['*'].
 
 onRecordsListRequest((e) => {
   if (e.hasSuperuserAuth()) return e.next()
@@ -107,10 +110,10 @@ onRecordsListRequest((e) => {
     return null
   }
   // TELAS NOVAS: exigem concessão EXPLÍCITA (permissoes[modulo].ver === true).
-  // Toda tela criada a partir de 19/11/2026 entra aqui primeiro, para nascer
-  // fechada nos grupos existentes. Promover a MODULOS_COM_MATRIZ libera para
-  // quem tem a matriz configurada.
-  const MODULOS_EXPLICITOS = { cotacoes: 1 }
+  // Só entra aqui tela que NÃO tem linha na matriz — não há como o admin
+  // liberar, então ela fica restrita ao Admin. Cotação NÃO está aqui: ela tem
+  // linha na matriz (ver MODULOS_COM_MATRIZ), que é onde o admin clica.
+  const MODULOS_EXPLICITOS = {}
   const MODULOS_COM_MATRIZ = {
     dashboard: 1,
     financeiro: 1,
@@ -127,6 +130,7 @@ onRecordsListRequest((e) => {
     ia: 1,
     menus: 1,
     acessos: 1,
+    cotacoes: 1,
     // 19/11/2026 — faltava aqui: o front já concedia /pen pela matriz, mas o
     // gate de API respondia "sem acesso ao módulo". Tela e API têm de usar a
     // MESMA lista.
@@ -236,7 +240,7 @@ onRecordViewRequest((e) => {
   // explícito não é concedido pela matriz; exige permissoes[m].ver.
   // (Aplicado também em VIEW/CREATE/UPDATE/DELETE — sem isto a tela
   // ficaria escondida mas a API gravaria.)
-  const MODULOS_EXPLICITOS = { cotacoes: 1 }
+  const MODULOS_EXPLICITOS = {}
   const MODULOS_COM_MATRIZ = {
     dashboard: 1,
     financeiro: 1,
@@ -252,6 +256,7 @@ onRecordViewRequest((e) => {
     ia: 1,
     menus: 1,
     acessos: 1,
+    cotacoes: 1,
   }
   function moduloVerConcedido(m, p) {
     if (!p || !p['botoes']) return false
@@ -341,7 +346,7 @@ onRecordCreateRequest((e) => {
     if (modulo === 'financeiro-contabil') return 'financeiro'
     return null
   }
-  const MODULOS_EXPLICITOS = { cotacoes: 1 }
+  const MODULOS_EXPLICITOS = {}
   const MODULOS_COM_MATRIZ = {
     dashboard: 1,
     financeiro: 1,
@@ -357,6 +362,7 @@ onRecordCreateRequest((e) => {
     ia: 1,
     menus: 1,
     acessos: 1,
+    cotacoes: 1,
   }
   function moduloCriarConcedido(m, p) {
     if (!p || !p['botoes']) return false
@@ -446,7 +452,7 @@ onRecordUpdateRequest((e) => {
     if (modulo === 'financeiro-contabil') return 'financeiro'
     return null
   }
-  const MODULOS_EXPLICITOS = { cotacoes: 1 }
+  const MODULOS_EXPLICITOS = {}
   const MODULOS_COM_MATRIZ = {
     dashboard: 1,
     financeiro: 1,
@@ -462,6 +468,7 @@ onRecordUpdateRequest((e) => {
     ia: 1,
     menus: 1,
     acessos: 1,
+    cotacoes: 1,
   }
   function moduloEditarConcedido(m, p) {
     if (!p || !p['botoes']) return false
@@ -551,7 +558,7 @@ onRecordDeleteRequest((e) => {
     if (modulo === 'financeiro-contabil') return 'financeiro'
     return null
   }
-  const MODULOS_EXPLICITOS = { cotacoes: 1 }
+  const MODULOS_EXPLICITOS = {}
   const MODULOS_COM_MATRIZ = {
     dashboard: 1,
     financeiro: 1,
@@ -567,6 +574,7 @@ onRecordDeleteRequest((e) => {
     ia: 1,
     menus: 1,
     acessos: 1,
+    cotacoes: 1,
   }
   function moduloExcluirConcedido(m, p) {
     if (!p || !p['botoes']) return false
