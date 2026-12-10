@@ -852,7 +852,31 @@ export default function TarefasKanbanPage() {
       })
   }
 
-  const abrirNova = (statusPadrao: string = 'triagem') => {
+  /**
+   * PADRÃO `a_fazer`, NUNCA `triagem` — correção 10/12/2026
+   * ======================================================
+   * O usuário Lucas tentou criar uma tarefa e recebeu
+   * "Erro ao salvar tarefa · Falha ao salvar tarefa: Failed to create record."
+   *
+   * CAUSA: o botão "Nova tarefa" abria o formulário com
+   * `statusPadrao = 'triagem'`. O hook `tarefas_sem_triagem.js` APAGA toda
+   * tarefa criada em triagem — é ordem explícita do dono ("tarefas criadas
+   * com status = triagem devem ser excluídas incondicionalmente").
+   *
+   * Sequência medida em produção:
+   *   1. POST /api/collections/tarefas/records → 200 (criou)
+   *   2. hook onRecordAfterCreateSuccess → DELETE da tarefa
+   *   3. a tela segue e falha ao ler/atualizar o registro que sumiu
+   *   → o usuário vê "Failed to create record."
+   *
+   * Ou seja: não era permissão nem validação. A tarefa era criada e
+   * destruída em milissegundos.
+   *
+   * Agora o padrão é `a_fazer`. Quem clica no "+" de uma coluna continua
+   * recebendo o status daquela coluna (inclusive triagem, se quiser, ciente
+   * de que é descartada).
+   */
+  const abrirNova = (statusPadrao: string = 'a_fazer') => {
     setForm({
       titulo: '',
       responsavel: '',
@@ -1647,12 +1671,28 @@ export default function TarefasKanbanPage() {
       await carregar()
     } catch (e: any) {
       console.error('Erro ao salvar tarefa:', e)
-      const errDetalhe =
-        e?.response?.message ||
-        (e?.response?.data ? JSON.stringify(e.response.data) : '') ||
-        e?.message ||
-        String(e)
-      const msgAmigavel = `Falha ao salvar tarefa: ${errDetalhe}`
+      /**
+       * MENSAGEM ÚTIL EM VEZ DE "Failed to create record." — 10/12/2026
+       * =================================================================
+       * O usuário Lucas viu só "Falha ao salvar tarefa: Failed to create
+       * record." — a mensagem genérica do PocketBase, sem dizer QUAL campo
+       * recusou. Ele não tinha como corrigir sozinho.
+       *
+       * O PocketBase devolve o detalhe em `data[campo].message`. Aqui ele é
+       * extraído e vira a mensagem principal, com o campo no começo.
+       */
+      const dadosErro = e?.response?.data || e?.data || null
+      let detalheCampo = ''
+      if (dadosErro && typeof dadosErro === 'object') {
+        for (const campo of Object.keys(dadosErro)) {
+          const info = dadosErro[campo]
+          if (info && typeof info === 'object' && info.message) {
+            detalheCampo += (detalheCampo ? ' · ' : '') + campo + ': ' + info.message
+          }
+        }
+      }
+      const errDetalhe = detalheCampo || e?.response?.message || e?.message || String(e)
+      const msgAmigavel = `Não foi possível salvar a tarefa. ${errDetalhe}`
       setDialogErro(msgAmigavel)
       setErro(msgAmigavel)
       toast({

@@ -979,7 +979,17 @@ export function TarefaFormDialog({
       }
 
       // Status
-      let statusFinal = form.status_kanban || 'triagem'
+      /**
+       * SEM FALLBACK PARA `triagem` — correção 10/12/2026
+       * =================================================
+       * `triagem` é status de DESCARTE: o hook `tarefas_sem_triagem.js` apaga
+       * a tarefa assim que ela é criada. Usar `triagem` como valor padrão
+       * quando o campo vem vazio fazia a tarefa nascer morta — e a tela
+       * reportava "Failed to create record.".
+       *
+       * O padrão agora é `a_fazer`.
+       */
+      let statusFinal = form.status_kanban || 'a_fazer'
       let statusMudou = false
       if (e.status_kanban) {
         statusFinal = e.status_kanban
@@ -1926,7 +1936,8 @@ export function TarefaFormDialog({
                     )}
                   </Label>
                   <Select
-                    value={form.status_kanban || 'triagem'}
+                    /* `a_fazer` como padrão: `triagem` apaga a tarefa (hook) */
+                    value={form.status_kanban || 'a_fazer'}
                     onValueChange={(v) => setForm({ ...form, status_kanban: v })}
                   >
                     <SelectTrigger
