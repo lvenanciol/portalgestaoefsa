@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react'
+import { useNavigate } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -47,6 +48,7 @@ const COLUNAS_QUADRO: StatusCotacao[] = [
 export default function CotacoesPage() {
   const { toast } = useToast()
   const { podeAcao, permissoes } = useGate('cotacoes')
+  const navigate = useNavigate()
 
   const [carregando, setCarregando] = useState(true)
   const [cotacoes, setCotacoes] = useState<any[]>([])
@@ -334,7 +336,8 @@ export default function CotacoesPage() {
             return (
               <div
                 key={c.id}
-                className="grid grid-cols-12 gap-2 px-3 py-2 border-t border-border items-center hover:bg-muted/40"
+                onClick={() => navigate('/cotacoes/' + c.id)}
+                className="grid grid-cols-12 gap-2 px-3 py-2 border-t border-border items-center hover:bg-muted/40 cursor-pointer"
               >
                 <div className="col-span-2 font-mono text-[11px] text-muted-foreground">
                   {c.numero || '—'}
@@ -401,7 +404,8 @@ export default function CotacoesPage() {
                     return (
                       <div
                         key={c.id}
-                        className="rounded-lg border border-border bg-card p-2 shadow-xs"
+                        onClick={() => navigate('/cotacoes/' + c.id)}
+                        className="rounded-lg border border-border bg-card p-2 shadow-xs cursor-pointer hover:border-[#1B5E20]/40"
                       >
                         <div className="font-mono text-[9.5px] text-muted-foreground">
                           {c.numero}
