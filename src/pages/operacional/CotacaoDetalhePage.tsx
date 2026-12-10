@@ -440,13 +440,13 @@ export default function CotacaoDetalhePage() {
                 valor={melhorProposta ? fmt(melhorProposta.valor_total) : '—'}
               />
               <Linha
-                rotulo="Economia"
+                rotulo={melhorProposta && economia < 0 ? 'Acima do estimado' : 'Economia'}
                 valor={
                   melhorProposta && valorEstimado > 0
-                    ? fmt(economia) + ' (' + economiaPct.toFixed(1) + '%)'
+                    ? fmt(Math.abs(economia)) + ' (' + Math.abs(economiaPct).toFixed(1) + '%)'
                     : '—'
                 }
-                destaque={melhorProposta && economia > 0 ? 'verde' : undefined}
+                destaque={melhorProposta ? (economia >= 0 ? 'verde' : 'vermelho') : undefined}
               />
               <Linha rotulo="Prazo resposta" valor={fmtData(cotacao.prazo_resposta)} />
             </div>
@@ -532,14 +532,26 @@ export default function CotacaoDetalhePage() {
   )
 }
 
-function Linha({ rotulo, valor, destaque }: { rotulo: string; valor: string; destaque?: 'verde' }) {
+function Linha({
+  rotulo,
+  valor,
+  destaque,
+}: {
+  rotulo: string
+  valor: string
+  destaque?: 'verde' | 'vermelho'
+}) {
   return (
     <div className="flex items-center justify-between gap-2">
       <span className="text-[11px] text-muted-foreground">{rotulo}</span>
       <span
         className={
           'text-[11.5px] font-semibold tabular-nums ' +
-          (destaque === 'verde' ? 'text-emerald-700' : 'text-foreground')
+          (destaque === 'verde'
+            ? 'text-emerald-700'
+            : destaque === 'vermelho'
+              ? 'text-red-600'
+              : 'text-foreground')
         }
       >
         {valor}
