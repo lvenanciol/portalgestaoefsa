@@ -251,14 +251,18 @@ export async function carregarCotacao(id: string): Promise<{
       filter: 'cotacao_id = "' + id + '"',
       sort: 'ordem',
     })
-  } catch (_) {}
+  } catch (_i) {
+    /* sem itens: cotação recém-criada */
+  }
   let eventos: any[] = []
   try {
     eventos = await pb.collection('cotacoes_eventos').getFullList({
       filter: 'cotacao_id = "' + id + '"',
       sort: '-created',
     })
-  } catch (_) {}
+  } catch (_e) {
+    /* sem trilha ainda */
+  }
   return { cotacao, itens, eventos }
 }
 

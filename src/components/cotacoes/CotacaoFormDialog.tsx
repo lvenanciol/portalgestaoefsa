@@ -94,21 +94,29 @@ export function CotacaoFormDialog({
           .collection('projetos')
           .getFullList({ filter: 'status != "concluido"', sort: 'nome' })
         setProjetos(ps)
-      } catch (_) {}
+      } catch (_p) {
+        /* sem permissão de projetos: seletor vazio, não bloqueia */
+      }
       try {
         const ts = await pb
           .collection('tarefas')
           .getFullList({ filter: 'status_kanban != "concluido"', sort: '-created' })
         setTarefas(ts)
-      } catch (_) {}
+      } catch (_t) {
+        /* idem */
+      }
       try {
         const as = await pb.collection('atas_reunioes').getFullList({ sort: '-data' })
         setAtas(as)
-      } catch (_) {}
+      } catch (_a) {
+        /* idem */
+      }
       try {
         const us = await pb.collection('users').getFullList({ sort: 'name' })
         setUsuarios(us)
-      } catch (_) {}
+      } catch (_u) {
+        /* idem */
+      }
     })()
   }, [open])
 

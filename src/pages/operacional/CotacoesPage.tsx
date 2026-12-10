@@ -82,7 +82,9 @@ export default function CotacoesPage() {
           if (k) mapa[k] = (mapa[k] || 0) + 1
         }
         setContagemForn(mapa)
-      } catch (_) {}
+      } catch (_c) {
+        /* contagem é informativa: não impede a lista */
+      }
     } catch (e: any) {
       toast({
         title: 'Não foi possível carregar as cotações',
@@ -101,7 +103,9 @@ export default function CotacoesPage() {
   useEffect(() => {
     try {
       localStorage.setItem('cotacoes_visao', visao)
-    } catch (_) {}
+    } catch (_v) {
+      /* navegador sem localStorage: vale só nesta sessão */
+    }
   }, [visao])
 
   const filtradas = useMemo(() => {
@@ -431,7 +435,7 @@ export default function CotacoesPage() {
         open={formAberto}
         onOpenChange={setFormAberto}
         onCriada={() => {
-          toast({ title: 'Cotação criada', variant: 'success' })
+          toast({ title: 'Cotação criada' })
           carregar()
         }}
       />
