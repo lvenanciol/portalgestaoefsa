@@ -128,7 +128,9 @@
 // lugares; agora é alias de dados.quebra_produtos (mapa codparc -> itens).
 // v71 (20/11/2026): limpeza de typechecks (TratamentosTab, PenDiagnostico,
 // PenPlano) — sem mudança de comportamento.
-const CACHE_NAME = 'pge-pwa-v71'
+// v72: api_gate devolve 200 com lista vazia (semPermissao) em contratos e
+// atas_reunioes para quem não tem permissão, em vez de 403 em loop.
+const CACHE_NAME = 'pge-pwa-v72'
 
 self.addEventListener('install', (event) => {
   // Ativação imediata da nova versão sem esperar fechamento das abas

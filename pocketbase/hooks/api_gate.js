@@ -176,7 +176,23 @@ onRecordsListRequest((e) => {
       break
     }
   }
-  if (!ok) throw new ForbiddenError('Seu grupo nao tem acesso a este modulo do portal.')
+  if (!ok) {
+    // 2026 — módulos contratos e atas-reunioes: sem permissão, a LISTA volta
+    // 200 vazia com semPermissao=true (em vez de 403). O 403 fazia o frontend
+    // repetir a chamada em loop. Demais módulos continuam bloqueados (403).
+    // Lógica inline: constantes top-level não são visíveis no callback.
+    if (col === 'contratos' || col === 'atas_reunioes') {
+      return e.json(200, {
+        page: 1,
+        perPage: 30,
+        totalItems: 0,
+        totalPages: 0,
+        items: [],
+        semPermissao: true,
+      })
+    }
+    throw new ForbiddenError('Seu grupo nao tem acesso a este modulo do portal.')
+  }
   return e.next()
 })
 
