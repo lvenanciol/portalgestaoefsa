@@ -2109,6 +2109,130 @@ cronAdd('casafruti_estoque_atual_diario', '10 23 * * *', () => {
   }
 })
 
+/**
+ * CARGA DIÁRIA DOS ÚLTIMOS INVENTÁRIOS — decisão do dono 10/12/2026
+ * ================================================================
+ * O DONO: "verifique e corrija se as telas 'inventário' e 'estoque', quando
+ * buscam os dados de inventários, estão buscando diariamente, ainda que por
+ * cron, os últimos inventários realizados".
+ *
+ * NÃO ESTAVAM. Só existia o cron `casafruti_estoque_mensal`, que roda no DIA 2
+ * de cada mês. Consequência:
+ *
+ *  · O Sankhya faz contagem de inventário em qualquer dia. Se a contagem da
+ *    loja acontece no dia 15, ela só entrava na tabela local no dia 2 do mês
+ *    seguinte — e até lá os níveis 2 e 3 (que leem
+ *    `casafruti_estoque_periodo`) mostravam a contagem ANTERIOR.
+ *  · O nível 1 (card) calcula no ERP na hora, então podia exibir um valor e
+ *    os níveis 2/3 outro para a mesma loja, depois de uma contagem nova.
+ *
+ * AGORA roda todo dia às 06:40 UTC (03:40 BRT) — depois da virada do dia no
+ * ERP e antes do expediente. Varre as 3 competências que importam (mês atual,
+ * mês anterior e mesmo mês do ano anterior) para as 11 lojas e remonta o
+ * resumo no fim.
+ *
+ * A carga é IDEMPOTENTE: `estoque-carga` apaga as linhas da competência e
+ * regrava. Rodar de novo não duplica nada.
+ */
+cronAdd('casafruti_estoque_inventario_diario', '40 6 * * *', () => {
+  try {
+    const tokI = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+    const baseI = String($secrets.get('PB_INSTANCE_URL') || '')
+    if (!baseI) return
+    const agrI = new Date()
+    /**
+     * A virada do dia no ERP é BRT: usar data LOCAL, não UTC. Às 06:40 UTC já
+     * são 03:40 BRT do MESMO dia, então local e UTC coincidem em dia. Ainda
+     * assim, local é o correto conceitualmente.
+     */
+    const anoI = agrI.getFullYear()
+    const mesI = agrI.getMonth() + 1
+    const anoMAI = mesI === 1 ? anoI - 1 : anoI
+    const mesMAI = mesI === 1 ? 12 : mesI - 1
+    const compsI = [
+      { ano: anoI, mes: mesI },
+      { ano: anoMAI, mes: mesMAI },
+      { ano: anoI - 1, mes: mesI },
+    ]
+    const EMPSI = [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+    /**
+     * Faixas de CODPROD — mesmas do cron mensal. Cada faixa é uma requisição
+     * ao gateway, que corta em 5.000 linhas. Faixas menores que o corte.
+     */
+    const FAIXASI = [
+      [0, 5000],
+      [5000, 10000],
+      [10000, 15000],
+      [15000, 20000],
+      [20000, 30000],
+      [30000, 50000],
+      [50000, 100000],
+      [100000, 25000000],
+    ]
+    const chamarI = function (caminho) {
+      try {
+        const rI = $http.send({
+          url: baseI + caminho,
+          method: 'GET',
+          headers: { Authorization: tokI },
+          timeout: 300,
+        })
+        return rI.statusCode === 200
+      } catch (_) {
+        return false
+      }
+    }
+    let cargasI = 0
+    let falhasI = 0
+    for (const cI of compsI) {
+      for (const emI of EMPSI) {
+        for (const fI of FAIXASI) {
+          if (
+            chamarI(
+              '/backend/v1/casafruti/estoque-carga?empresa=' +
+                emI +
+                '&ano=' +
+                cI.ano +
+                '&mes=' +
+                cI.mes +
+                '&de=' +
+                fI[0] +
+                '&ate=' +
+                fI[1],
+            )
+          )
+            cargasI++
+          else falhasI++
+        }
+      }
+      /* remonta o resumo da competência logo após carregá-la */
+      try {
+        chamarI(
+          '/backend/v1/casafruti/estoque-resumo-v2?ano=' +
+            cI.ano +
+            '&mes=' +
+            cI.mes +
+            '&tipo_estoque=inventario',
+        )
+      } catch (_) {}
+    }
+    try {
+      console.log(
+        '[estoque-inv-diario] cargas_ok=' +
+          cargasI +
+          ' falhas=' +
+          falhasI +
+          ' comps=' +
+          compsI.length,
+      )
+    } catch (_) {}
+  } catch (errI) {
+    try {
+      console.log('[estoque-inv-diario] erro: ' + String(errI).slice(0, 160))
+    } catch (_) {}
+  }
+})
+
 cronAdd('casafruti_estoque_mensal', '30 5 2 * *', () => {
   try {
     const tok = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
