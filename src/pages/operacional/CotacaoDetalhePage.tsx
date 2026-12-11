@@ -476,21 +476,34 @@ export default function CotacaoDetalhePage() {
             <div className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground mb-2">
               Aprovação
             </div>
-            <div className="flex items-center gap-2">
-              <div className="h-7 w-7 rounded-full bg-[#1B5E20]/10 text-[#1B5E20] flex items-center justify-center text-[10px] font-bold shrink-0">
-                {(cotacao.expand?.aprovador_id?.name || cotacao.expand?.aprovador_id?.email || '?')
-                  .slice(0, 2)
-                  .toUpperCase()}
-              </div>
-              <div className="min-w-0">
-                <div className="text-[12px] font-semibold text-foreground truncate">
-                  {cotacao.expand?.aprovador_id?.name ||
-                    cotacao.expand?.aprovador_id?.email ||
-                    'Não definido'}
-                </div>
-                <div className="text-[10px] text-muted-foreground">
-                  Prazo {fmtData(cotacao.prazo_aprovacao)}
-                </div>
+            <div className="space-y-1.5">
+              {(() => {
+                const lista =
+                  Array.isArray(cotacao.expand?.aprovadores) && cotacao.expand.aprovadores.length
+                    ? cotacao.expand.aprovadores
+                    : cotacao.expand?.aprovador_id
+                      ? [cotacao.expand.aprovador_id]
+                      : []
+                if (!lista.length) {
+                  return <div className="text-[12px] text-muted-foreground">Não definido</div>
+                }
+                return lista.map((a: any, i: number) => (
+                  <div key={a.id || i} className="flex items-center gap-2">
+                    <div className="h-7 w-7 rounded-full bg-[#1B5E20]/10 text-[#1B5E20] flex items-center justify-center text-[10px] font-bold shrink-0">
+                      {String(a.name || a.email || '?')
+                        .slice(0, 2)
+                        .toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[12px] font-semibold text-foreground truncate">
+                        {a.name || a.email || 'Não definido'}
+                      </div>
+                    </div>
+                  </div>
+                ))
+              })()}
+              <div className="text-[10px] text-muted-foreground">
+                Prazo {fmtData(cotacao.prazo_aprovacao)}
               </div>
             </div>
           </div>
