@@ -245,6 +245,37 @@ export async function carregarCotacao(id: string): Promise<{
   const cotacao = await pb.collection('cotacoes').getOne(id, {
     expand: 'projeto_id,tarefa_id,ata_id,solicitante_id,aprovador_id,decidido_por',
   })
+  // ========================================================================
+  // NOMES DAS PESSOAS — resolvidos no SERVIDOR (defeito medido na Fase 4)
+  //
+  // `expand` de solicitante_id/aprovador_id/decidido_por volta VAZIO para
+  // outra pessoa, sem erro: `users.listRule` é `id = @request.auth.id` e o
+  // PocketBase respeita a regra da coleção expandida. Era o "por — em ..."
+  // da trilha e o "Aprovador: não definido" do detalhe — parecia dado
+  // faltando, era RLS.
+  //
+  // Abrir a coleção de usuários seria pior. O endpoint devolve só nome/e-mail
+  // das três pessoas ligadas a ESTA cotação, que o chamador já pode ler.
+  // Aqui os nomes entram no mesmo lugar em que a tela já os procura, então
+  // todas as telas (detalhe, comparativo, trilha) passam a mostrar o nome.
+  // ========================================================================
+  try {
+    const partes: any = await pb.send(
+      '/backend/v1/cotacoes/participantes?cotacao_id=' + encodeURIComponent(id),
+      { method: 'GET' },
+    )
+    cotacao.expand = cotacao.expand || {}
+    const junta = (campo: string, p: any) => {
+      if (p && (p.nome || p.email)) {
+        cotacao.expand[campo] = { id: p.id, name: p.nome, email: p.email }
+      }
+    }
+    junta('solicitante_id', partes && partes.solicitante)
+    junta('aprovador_id', partes && partes.aprovador)
+    junta('decidido_por', partes && partes.decidido_por)
+  } catch (_p) {
+    /* sem os nomes a tela mostra —, nunca quebra */
+  }
   let itens: any[] = []
   try {
     itens = await pb.collection('cotacoes_itens').getFullList({

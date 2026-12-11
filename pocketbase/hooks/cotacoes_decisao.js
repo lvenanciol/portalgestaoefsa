@@ -269,6 +269,87 @@ routerAdd(
 )
 
 // ============================================================================
+// PARTICIPANTES DA COTAÇÃO — nomes resolvidos no SERVIDOR
+// GET /backend/v1/cotacoes/participantes?cotacao_id=...
+//
+// POR QUE EXISTE (defeito medido na Fase 4):
+// `users.listRule` é `id = @request.auth.id`. O `expand` do PocketBase respeita
+// a regra da coleção expandida, então expandir `aprovador_id` ou
+// `decidido_por` de OUTRA pessoa VOLTA VAZIO, sem erro nenhum. Na tela isso
+// aparecia como "por — em 10/12" e "Aprovador: não definido" — parecia dado
+// faltando, era RLS.
+//
+// A correção certa NÃO é abrir a coleção de usuários: é este endpoint, que
+// devolve só nome/e-mail das três pessoas ligadas a UMA cotação que o
+// chamador já pode ler.
+// ============================================================================
+routerAdd(
+  'GET',
+  '/backend/v1/cotacoes/participantes',
+  (e) => {
+    const auth = e.auth
+    if (!auth) return e.unauthorizedError('Autenticação obrigatória.')
+
+    const cotacaoId = String(e.requestInfo().query.cotacao_id || '').trim()
+    if (!cotacaoId) return e.badRequestError('Informe a cotação.')
+
+    let cot = null
+    try {
+      cot = $app.findRecordById('cotacoes', cotacaoId)
+    } catch (_) {
+      return e.notFoundError('Cotação não encontrada.')
+    }
+
+    // quem pode ver a cotação pode ver os nomes das pessoas dela
+    let podeVer = false
+    let isAdmin = false
+    try {
+      const gid = auth.getString('grupo_id')
+      if (gid) {
+        const g = $app.findRecordById('grupos_permissao', gid)
+        isAdmin = String(g.getString('nome')).trim() === 'Admin'
+        if (!isAdmin) {
+          const raw = g.getString('permissoes')
+          const p = raw ? JSON.parse(raw) : null
+          const b = p && p['botoes']
+          podeVer = !!(b && b['cotacoes']) || !!(p && p['cotacoes'] && p['cotacoes']['ver'])
+        }
+      }
+    } catch (_) {}
+    const ehParticipante =
+      String(cot.getString('solicitante_id') || '') === auth.id ||
+      String(cot.getString('aprovador_id') || '') === auth.id
+    if (!isAdmin && !podeVer && !ehParticipante) {
+      throw new ForbiddenError('Sem acesso a esta cotação.')
+    }
+
+    function pessoa(id) {
+      const v = String(id || '')
+      if (!v) return null
+      try {
+        const u = $app.findRecordById('users', v)
+        return {
+          id: u.id,
+          nome: u.getString('name') || u.getString('email'),
+          email: u.getString('email'),
+          cargo: u.getString('cargo') || '',
+        }
+      } catch (_) {
+        return null
+      }
+    }
+
+    return e.json(200, {
+      ok: true,
+      solicitante: pessoa(cot.getString('solicitante_id')),
+      aprovador: pessoa(cot.getString('aprovador_id')),
+      decidido_por: pessoa(cot.getString('decidido_por')),
+    })
+  },
+  $apis.requireAuth(),
+)
+
+// ============================================================================
 // REENVIAR CONVITE AO FORNECEDOR — grava trilha e data de envio
 // POST /backend/v1/cotacoes/reenviar-convite  { cotacao_id, convite_id }
 //
