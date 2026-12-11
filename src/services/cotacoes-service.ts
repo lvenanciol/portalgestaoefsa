@@ -6,12 +6,12 @@
 //   · numeração COT-AAAA-0001 por ano, sequencial e sem buraco
 //   · criação da cotação + itens + anexos + evento de trilha numa operação
 //   · transições de status permitidas
+//   · comparativo (menor preço POR ITEM) e decisão no servidor
 //
 // POR QUE NUMERAÇÃO NO CLIENTE: o PocketBase não tem sequence. A proteção
 // contra duplicata é o índice único `idx_cotacoes_numero` — se duas pessoas
 // criarem ao mesmo tempo, a segunda recebe erro de unicidade e o código tenta
-// de novo com o próximo número. Nunca gera buraco porque o número só é
-// "consumido" quando o save acontece.
+// de novo com o próximo número.
 //
 // ANEXOS (item b, 11/12/2026): o campo `anexos` aceita QUALQUER tipo de
 // arquivo (mimeTypes vazio na coleção), até 10 por cotação e 50 MB cada.
@@ -68,8 +68,7 @@ export interface DadosCotacao {
   centro_resultado_codigo?: string
   observacoes?: string
   status?: StatusCotacao
-  /** ANEXOS (item b): qualquer tipo de arquivo. O PocketBase aceita o campo
-   *  `anexos` como array de File no FormData. */
+  /** ANEXOS (item b): qualquer tipo de arquivo. */
   arquivos?: File[]
   itens: ItemCotacao[]
 }
@@ -196,12 +195,10 @@ export async function criarCotacao(dados: DadosCotacao): Promise<any> {
         descricao: dados.descricao || '',
         empresa: dados.empresa || '',
         centro_resultado: dados.centro_resultado || '',
-        centro_resultado_codigo: dados.centro_resultado_codigo || '',
         status: dados.status || 'aberta',
         prioridade: dados.prioridade || 'Normal',
         moeda: dados.moeda || 'BRL',
         observacoes: dados.observacoes || '',
-        responsavel: dados.responsavel || '',
       }
       if (dados.solicitante_id) registro.solicitante_id = dados.solicitante_id
       if (dados.prazo_resposta) registro.prazo_resposta = dados.prazo_resposta
@@ -211,18 +208,30 @@ export async function criarCotacao(dados: DadosCotacao): Promise<any> {
       if (dados.projeto_id) registro.projeto_id = dados.projeto_id
       if (dados.tarefa_id) registro.tarefa_id = dados.tarefa_id
       if (dados.ata_id) registro.ata_id = dados.ata_id
-      if (dados.aprovador_id) registro.aprovador_id = dados.aprovador_id
-      if (dados.prazo_aprovacao) registro.prazo_aprovacao = dados.prazo_aprovacao
-      if (dados.aprovador_ids && dados.aprovador_ids.length)
-        registro.aprovador_ids = dados.aprovador_ids
-      if (dados.parceiros && dados.parceiros.length) registro.parceiros = dados.parceiros
-      if (dados.responsaveis_ids && dados.responsaveis_ids.length)
+      // APROVADOR MÚLTIPLO (11/12/2026 — item f): grava a lista e mantém o
+      // singular com o primeiro, que é o campo que as telas antigas leem.
+      const listaAprov = Array.isArray(dados.aprovador_ids) ? dados.aprovador_ids : []
+      const aprovFinal = listaAprov.length
+        ? listaAprov
+        : dados.aprovador_id
+          ? [dados.aprovador_id]
+          : []
+      if (aprovFinal.length) {
+        registro.aprovador_ids = aprovFinal
+        registro.aprovador_id = aprovFinal[0]
+      }
+      // RESPONSÁVEL E PARCEIROS — mesma estrutura de `tarefas` (item c).
+      // Os usuários do portal que representam esses parceiros entram em
+      // `responsaveis_ids`, a régua usada para filtrar os vínculos (item d).
+      if (dados.responsavel) registro.responsavel = String(dados.responsavel).slice(0, 120)
+      if (Array.isArray(dados.parceiros) && dados.parceiros.length)
+        registro.parceiros = dados.parceiros
+      if (Array.isArray(dados.responsaveis_ids) && dados.responsaveis_ids.length)
         registro.responsaveis_ids = dados.responsaveis_ids
+      if (dados.centro_resultado_codigo)
+        registro.centro_resultado_codigo = String(dados.centro_resultado_codigo).slice(0, 40)
+      if (dados.prazo_aprovacao) registro.prazo_aprovacao = dados.prazo_aprovacao
 
-      // ANEXOS (item b, 11/12/2026): quando há arquivos, o create vai por
-      // FormData — é a única forma de o PocketBase receber `anexos`. Sem
-      // arquivo, o objeto JSON continua sendo usado (mais simples e mais
-      // rápido, e não muda nada do que já funcionava).
       let criada: any
       if (dados.arquivos && dados.arquivos.length > 0) {
         const fd = new FormData()
@@ -291,8 +300,34 @@ export async function carregarCotacao(id: string): Promise<{
   eventos: any[]
 }> {
   const cotacao = await pb.collection('cotacoes').getOne(id, {
-    expand: 'projeto_id,tarefa_id,ata_id,solicitante_id,aprovador_id',
+    expand: 'projeto_id,tarefa_id,ata_id,solicitante_id,aprovador_id,decidido_por',
   })
+  // ========================================================================
+  // NOMES DAS PESSOAS — resolvidos no SERVIDOR (defeito medido na Fase 4)
+  //
+  // `expand` de solicitante_id/aprovador_id/decidido_por volta VAZIO para
+  // outra pessoa, sem erro: `users.listRule` é `id = @request.auth.id` e o
+  // PocketBase respeita a regra da coleção expandida. Era o "por — em ..."
+  // da trilha e o "Aprovador: não definido" do detalhe — parecia dado
+  // faltando, era RLS.
+  // ========================================================================
+  try {
+    const partes: any = await pb.send(
+      '/backend/v1/cotacoes/participantes?cotacao_id=' + encodeURIComponent(id),
+      { method: 'GET' },
+    )
+    cotacao.expand = cotacao.expand || {}
+    const junta = (campo: string, p: any) => {
+      if (p && (p.nome || p.email)) {
+        cotacao.expand[campo] = { id: p.id, name: p.nome, email: p.email }
+      }
+    }
+    junta('solicitante_id', partes && partes.solicitante)
+    junta('aprovador_id', partes && partes.aprovador)
+    junta('decidido_por', partes && partes.decidido_por)
+  } catch (_p) {
+    /* sem os nomes a tela mostra —, nunca quebra */
+  }
   let itens: any[] = []
   try {
     itens = await pb.collection('cotacoes_itens').getFullList({
@@ -354,6 +389,318 @@ export async function mudarStatus(
     'Status alterado para ' + rotulo + (extras?.justificativa ? ': ' + extras.justificativa : ''),
     { de: atual, para: novo },
   )
+}
+
+// ============================================================================
+// FASE 3 — COMPARATIVO DE PROPOSTAS
+// ============================================================================
+//
+// REGRA CENTRAL (mockup 06): o menor preço é POR ITEM, nunca por total.
+// Comparar totais esconde o item em que um fornecedor é caro e outro barato —
+// é justamente a informação que decide a compra.
+//
+// COMPARAÇÃO É POR PREÇO UNITÁRIO. Quantidade ofertada diferente da solicitada
+// torna o total incomparável; a célula continua aparecendo, mas sinalizada.
+//
+// A ÚLTIMA VERSÃO de cada fornecedor é a que conta (a v1 fica no histórico).
+// O total da coluna é RECALCULADO dos itens, nunca lido de `valor_total`.
+// ============================================================================
+
+export interface CelulaComparativo {
+  itemId: string
+  valorUnitario: number
+  valorTotal: number
+  /** é o menor preço unitário deste item entre as propostas que o ofertaram */
+  menor: boolean
+  /** a quantidade ofertada difere da solicitada → total não comparável */
+  quantidadeDivergente: boolean
+}
+
+export interface ColunaComparativo {
+  propostaId: string
+  parceiroId: string
+  fornecedor: string
+  versao: number
+  status: string
+  /** soma dos itens da proposta (não o valor_total digitado) */
+  total: number
+  /** valor_total gravado na proposta, para conferência */
+  totalDeclarado: number
+  prazoEntregaDias: number
+  condicaoPagamento: string
+  recebidoEm: string
+  celulas: Record<string, CelulaComparativo>
+  itensOfertados: number
+  /** venceu o menor preço em quantos itens */
+  itensVencidos: number
+}
+
+export interface Comparativo {
+  itens: any[]
+  colunas: ColunaComparativo[]
+  estimadoTotal: number
+  /** o estimado veio dos itens (soma qtd × unitário), não do cabeçalho */
+  estimadoPorItem: boolean
+  melhorTotal: ColunaComparativo | null
+  selecionada: ColunaComparativo | null
+  /** proposta que serve de base para a economia (selecionada, senão a de menor total) */
+  baseEconomia: ColunaComparativo | null
+  economia: number
+  economiaPct: number
+}
+
+/** Última versão por fornecedor — é o que entra no comparativo. */
+export function ultimaVersaoPorFornecedor(propostas: any[]): any[] {
+  const mapa: Record<string, any> = {}
+  for (const p of propostas || []) {
+    const pid = String(p.parceiro_id || '')
+    if (!pid) continue
+    const atual = mapa[pid]
+    if (!atual || Number(p.versao) > Number(atual.versao)) mapa[pid] = p
+  }
+  return Object.keys(mapa).map((k) => mapa[k])
+}
+
+/**
+ * Monta a matriz item × fornecedor.
+ *
+ * @param itens           cotacoes_itens da cotação (na ordem)
+ * @param propostas       cotacoes_propostas da cotação
+ * @param itensProposta   cotacoes_propostas_itens de TODAS as propostas
+ * @param convidados      cotacoes_fornecedores (define a ordem das colunas)
+ */
+export function montarComparativo(
+  itens: any[],
+  propostas: any[],
+  itensProposta: any[],
+  convidados: any[],
+): Comparativo {
+  const ultimas = ultimaVersaoPorFornecedor(propostas)
+
+  // itens por proposta, indexados pelo item da cotação
+  const porProposta: Record<string, Record<string, any>> = {}
+  for (const ip of itensProposta || []) {
+    const pid = String(ip.proposta_id || '')
+    const iid = String(ip.cotacao_item_id || '')
+    if (!pid || !iid) continue
+    if (!porProposta[pid]) porProposta[pid] = {}
+    porProposta[pid][iid] = ip
+  }
+
+  const nomeDe = (p: any) =>
+    p?.expand?.parceiro_id?.nome || p?.expand?.parceiro_id?.documento || 'Fornecedor'
+
+  // ordem: convidados primeiro (inclusive quem não respondeu), depois quem
+  // tem proposta sem ter sido convidado pelo fluxo
+  const ordem: any[] = []
+  const vistos: Record<string, boolean> = {}
+  for (const c of convidados || []) {
+    const pid = String(c.parceiro_id || '')
+    if (!pid || vistos[pid]) continue
+    vistos[pid] = true
+    const p = ultimas.filter((x) => String(x.parceiro_id) === pid)[0]
+    if (p) ordem.push(p)
+    else
+      ordem.push({
+        __semProposta: true,
+        parceiro_id: pid,
+        expand: { parceiro_id: c.expand?.parceiro_id },
+      })
+  }
+  for (const p of ultimas) {
+    const pid = String(p.parceiro_id || '')
+    if (vistos[pid]) continue
+    vistos[pid] = true
+    ordem.push(p)
+  }
+
+  const colunas: ColunaComparativo[] = ordem.map((p) => {
+    const celulas: Record<string, CelulaComparativo> = {}
+    let total = 0
+    let ofertados = 0
+    if (!p.__semProposta) {
+      const mapaItens = porProposta[String(p.id)] || {}
+      for (const it of itens || []) {
+        const ip = mapaItens[String(it.id)]
+        if (!ip) continue
+        const vu = Number(ip.valor_unitario) || 0
+        if (vu <= 0) continue
+        const qSolic = Number(it.quantidade) || 0
+        const qOfert = Number(ip.quantidade_ofertada)
+        const qtd = isNaN(qOfert) ? qSolic : qOfert
+        const valorTotal = qtd * vu
+        celulas[String(it.id)] = {
+          itemId: String(it.id),
+          valorUnitario: vu,
+          valorTotal: valorTotal,
+          menor: false,
+          quantidadeDivergente: Math.abs(qtd - qSolic) > 0.0001,
+        }
+        total += valorTotal
+        ofertados++
+      }
+    }
+    return {
+      propostaId: String(p.id || ''),
+      parceiroId: String(p.parceiro_id || ''),
+      fornecedor: nomeDe(p),
+      versao: Number(p.versao) || 0,
+      status: String(p.status || (p.__semProposta ? 'sem_proposta' : 'recebida')),
+      total: total,
+      totalDeclarado: Number(p.valor_total) || 0,
+      prazoEntregaDias: Number(p.prazo_entrega_dias) || 0,
+      condicaoPagamento: String(p.condicao_pagamento || ''),
+      recebidoEm: String(p.recebido_em || p.created || ''),
+      celulas: celulas,
+      itensOfertados: ofertados,
+      itensVencidos: 0,
+    }
+  })
+
+  // menor preço POR ITEM — compara unitário, não total
+  for (const it of itens || []) {
+    const iid = String(it.id)
+    let menorValor = Infinity
+    for (const col of colunas) {
+      const c = col.celulas[iid]
+      if (c && c.valorUnitario > 0 && c.valorUnitario < menorValor) menorValor = c.valorUnitario
+    }
+    if (!isFinite(menorValor)) continue
+    for (const col of colunas) {
+      const c = col.celulas[iid]
+      if (!c) continue
+      // tolerância de centavo: empate marca todos
+      if (Math.abs(c.valorUnitario - menorValor) <= 0.005) {
+        c.menor = true
+        col.itensVencidos++
+      }
+    }
+  }
+
+  // estimado: soma dos itens; cabeçalho só como reserva
+  let estimadoItens = 0
+  for (const it of itens || []) {
+    estimadoItens += (Number(it.quantidade) || 0) * (Number(it.valor_estimado_unitario) || 0)
+  }
+
+  const comProposta = colunas.filter((c) => c.propostaId)
+  let melhorTotal: ColunaComparativo | null = null
+  for (const c of comProposta) {
+    if (!melhorTotal || c.total < melhorTotal.total) melhorTotal = c
+  }
+  const selecionada = comProposta.filter((c) => c.status === 'selecionada')[0] || null
+  const baseEconomia = selecionada || melhorTotal
+
+  return {
+    itens: itens || [],
+    colunas: colunas,
+    estimadoTotal: estimadoItens,
+    estimadoPorItem: estimadoItens > 0,
+    melhorTotal: melhorTotal,
+    selecionada: selecionada,
+    baseEconomia: baseEconomia,
+    economia: 0,
+    economiaPct: 0,
+  }
+}
+
+/**
+ * Calcula economia contra o estimado, já com a base escolhida.
+ * Separado de montarComparativo para a tela poder usar o estimado do
+ * cabeçalho quando a cotação não tem valor estimado por item.
+ */
+export function calcularEconomia(
+  estimado: number,
+  base: ColunaComparativo | null,
+): { economia: number; economiaPct: number } {
+  if (!base || !(estimado > 0)) return { economia: 0, economiaPct: 0 }
+  const economia = estimado - base.total
+  return { economia: economia, economiaPct: (economia / estimado) * 100 }
+}
+
+/**
+ * Marca a proposta vencedora e devolve as outras selecionadas ao estado
+ * anterior (só uma vencedora por cotação). Grava a decisão na trilha.
+ */
+export async function selecionarPropostaVencedora(
+  cotacaoId: string,
+  propostaId: string,
+  propostas: any[],
+  descricao: string,
+): Promise<void> {
+  for (const p of propostas || []) {
+    const id = String(p.id || '')
+    if (!id) continue
+    const status = String(p.status || '')
+    if (id === propostaId) {
+      if (status !== 'selecionada') {
+        await pb.collection('cotacoes_propostas').update(id, { status: 'selecionada' })
+      }
+    } else if (status === 'selecionada') {
+      await pb.collection('cotacoes_propostas').update(id, { status: 'em_analise' })
+    }
+  }
+  await registrarEvento(cotacaoId, 'proposta_selecionada', descricao, { proposta_id: propostaId })
+}
+
+/**
+ * Reenvia o convite ao fornecedor pelo SERVIDOR: grava `enviado_em` e a
+ * trilha numa operação só.
+ */
+export async function reenviarConvite(cotacaoId: string, convite: any): Promise<any> {
+  const r = await pb.send('/backend/v1/cotacoes/reenviar-convite', {
+    method: 'POST',
+    body: JSON.stringify({ cotacao_id: cotacaoId, convite_id: String(convite.id) }),
+  })
+  return r
+}
+
+/**
+ * DECISÃO DA COTAÇÃO — portão do servidor.
+ *
+ * A tela NUNCA altera `status` por update direto: quem decide se a pessoa
+ * pode aprovar, reprovar, solicitar alteração, cancelar ou enviar para
+ * aprovação é o hook `/backend/v1/cotacoes/decidir`.
+ */
+export interface ResultadoDecisao {
+  ok: boolean
+  status: string
+  acao: string
+  email: { enviado: boolean; para: string }
+  whatsapp: { enviado: boolean; motivo: string }
+}
+
+export type AcaoDecisao =
+  | 'aprovar'
+  | 'reprovar'
+  | 'solicitar_alteracao'
+  | 'cancelar'
+  | 'enviar_aprovacao'
+
+export async function decidirCotacao(
+  cotacaoId: string,
+  acao: AcaoDecisao,
+  justificativa: string,
+  notificarEmail: boolean,
+): Promise<ResultadoDecisao> {
+  return await pb.send('/backend/v1/cotacoes/decidir', {
+    method: 'POST',
+    body: JSON.stringify({
+      cotacao_id: cotacaoId,
+      acao: acao,
+      justificativa: justificativa,
+      notificar_email: !!notificarEmail,
+    }),
+  })
+}
+
+/** Rótulo da ação, para o botão e para o registro. */
+export const ROTULO_ACAO: Record<string, string> = {
+  aprovar: 'Aprovar',
+  reprovar: 'Reprovar',
+  solicitar_alteracao: 'Solicitar alteração',
+  cancelar: 'Cancelar cotação',
+  enviar_aprovacao: 'Enviar para aprovação',
 }
 
 /** Lista os fornecedores para o seletor (só os do tipo Fornecedor). */
