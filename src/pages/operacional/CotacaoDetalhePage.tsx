@@ -585,16 +585,26 @@ export default function CotacaoDetalhePage() {
         </div>
       </div>
 
+      {/* ================= MODO EDIÇÃO (largura toda) =================
+          Item 1 e 3 do dono (11/12/2026): editar Resumo, Aprovação e Vínculos
+          e manter Empresa/Centro/Prazos na MESMA linha de base. O formulário
+          ocupa a largura inteira porque 230px não cabem quatro campos. */}
+      {editandoCabecalho ? (
+        <CotacaoDadosEdicao cotacao={cotacao} form={formCab} setForm={setFormCab} />
+      ) : null}
+
       {/* ================= TRÊS COLUNAS =================
           [Resumo/Aprovação/Vínculos] [conteúdo] [Mensagens/Histórico] */}
       <div className="grid grid-cols-1 xl:grid-cols-[230px_1fr_310px] gap-4 items-start">
         {/* ---------------- COLUNA ESQUERDA (item b) ---------------- */}
         <div className="space-y-3 xl:sticky xl:top-4">
           {editandoCabecalho ? (
-            // MODO EDIÇÃO (item 1 do dono, 11/12/2026): as três caixas da
-            // coluna esquerda viram formulário. O botão Salvar da barra do topo
-            // grava tudo numa chamada só (não há Salvar por caixa).
-            <CotacaoDadosEdicao cotacao={cotacao} form={formCab} setForm={setFormCab} />
+            // durante a edição as caixas de leitura saem de cena: o formulário
+            // acima já mostra os mesmos dados, editáveis
+            <p className="text-[10.5px] text-muted-foreground rounded-xl border border-dashed border-border bg-muted/30 p-3">
+              Editando acima. Clique em <strong>Salvar</strong> para aplicar ou em{' '}
+              <strong>Cancelar</strong> para descartar.
+            </p>
           ) : (
             <>
               <div className="rounded-xl border border-border bg-card p-3">
