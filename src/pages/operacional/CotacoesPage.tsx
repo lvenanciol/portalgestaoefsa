@@ -18,31 +18,28 @@ import {
 import {
   Plus,
   Search,
-  Loader2,
   LayoutList,
   Columns3,
   Download,
-  FileText,
   Link2,
   CalendarDays,
   Users,
+  RefreshCw,
 } from 'lucide-react'
 import { ROTULO_STATUS, corStatus, type StatusCotacao } from '@/services/cotacoes-service'
 
 // ============================================================================
-// COTAÇÕES — Fase 1
+// COTAÇÕES — lista e quadro (mesma tela, duas visões)
 // ============================================================================
 //
 // UMA tela, DUAS VISÕES (lista e quadro). Mesma consulta, mesmos filtros,
-// mesma permissão. Isso é decisão de arquitetura registrada no documento de
-// 10/12/2026: Tarefas sofreu com Kanban e CRUD separados divergindo; aqui não
-// se repete.
+// mesma permissão — o Kanban e o CRUD de Tarefas divergiram por serem telas
+// separadas; aqui não se repete.
 //
-// VISÃO LISTA: tabela densa com número, título, empresa, fornecedores,
-// prazo, valor estimado, status e vínculo.
-// VISÃO QUADRO: colunas por status, arrastar desabilitado nesta fase
-// (a transição é pela tela de detalhe, na Fase 2, para não burlar a regra de
-// transições válidas).
+// ITEM (d) DO DONO (11/12/2026): botão de ATUALIZAR ao lado do filtro de
+// empresas. Ele recarrega a lista e as contagens sem sair da tela e sem
+// perder busca/filtros — é o "atualizar" que faltava quando alguém convidava
+// fornecedor ou registrava proposta em outra aba.
 // ============================================================================
 
 const COLUNAS_QUADRO: StatusCotacao[] = [
@@ -56,10 +53,8 @@ const COLUNAS_QUADRO: StatusCotacao[] = [
 
 export default function CotacoesPage() {
   const { toast } = useToast()
-  const { podeAcao, permissoes } = useGate('cotacoes')
+  const { podeAcao } = useGate('cotacoes')
   const navigate = useNavigate()
-  // item h do dono (11/12/2026): o filtro de empresa segue o padrão de Tarefas
-  // — ícone à esquerda do nome, lista vinda da coleção `empresas`.
   const { empresas } = useApp()
 
   const [carregando, setCarregando] = useState(true)
@@ -75,6 +70,8 @@ export default function CotacoesPage() {
   const [busca, setBusca] = useState('')
   const [filtroStatus, setFiltroStatus] = useState('todos')
   const [filtroEmpresa, setFiltroEmpresa] = useState('todas')
+  // item d: recarregar a lista sem sair da tela
+  const [atualizando, setAtualizando] = useState(false)
   const [formAberto, setFormAberto] = useState(false)
 
   const carregar = useCallback(async () => {
@@ -85,7 +82,6 @@ export default function CotacoesPage() {
         expand: 'projeto_id,tarefa_id,ata_id,solicitante_id,aprovador_id',
       })
       setCotacoes(lista)
-      // contagem de fornecedores convidados por cotação (uma consulta só)
       try {
         const convites = await pb.collection('cotacoes_fornecedores').getFullList({
           fields: 'cotacao_id',
@@ -312,6 +308,26 @@ export default function CotacoesPage() {
           </SelectContent>
         </Select>
 
+        {/* item d — atualizar ao lado do filtro de empresas */}
+        <button
+          type="button"
+          onClick={async () => {
+            if (atualizando) return
+            setAtualizando(true)
+            try {
+              await carregar()
+            } finally {
+              setAtualizando(false)
+            }
+          }}
+          disabled={atualizando}
+          title="Atualizar a lista"
+          aria-label="Atualizar a lista"
+          className="h-9 w-9 shrink-0 inline-flex items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-[#1B5E20] hover:bg-muted/50 disabled:opacity-60"
+        >
+          <RefreshCw className={'h-3.5 w-3.5 ' + (atualizando ? 'animate-spin' : '')} />
+        </button>
+
         <div className="ml-auto inline-flex rounded-md border border-border overflow-hidden">
           <button
             type="button"
@@ -342,23 +358,26 @@ export default function CotacoesPage() {
 
       {/* ---------------- CONTEÚDO ---------------- */}
       {carregando ? (
-        <div className="flex items-center justify-center py-16 text-muted-foreground text-sm">
-          <Loader2 className="h-4 w-4 mr-2 animate-spin" /> Carregando cotações...
+        <div className="rounded-xl border border-border bg-card py-16 text-center text-sm text-muted-foreground">
+          Carregando cotações...
         </div>
       ) : filtradas.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border bg-card py-16 text-center">
-          <FileText className="h-8 w-8 mx-auto text-muted-foreground/60" />
-          <p className="mt-2 text-sm font-medium text-foreground">Nenhuma cotação encontrada</p>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            {cotacoes.length === 0
-              ? 'Use "Nova cotação" para registrar a primeira.'
-              : 'Ajuste os filtros para ver outras cotações.'}
-          </p>
+        <div className="rounded-xl border border-border bg-card py-16 text-center">
+          <p className="text-[13px] text-muted-foreground">Nenhuma cotação encontrada.</p>
+          {podeAcao('novo') && (
+            <Button
+              size="sm"
+              className="mt-3 bg-[#1B5E20] hover:bg-[#164a19] text-white"
+              onClick={() => setFormAberto(true)}
+            >
+              <Plus className="h-3.5 w-3.5 mr-1" /> Criar a primeira
+            </Button>
+          )}
         </div>
       ) : visao === 'lista' ? (
         <div className="rounded-xl border border-border bg-card overflow-hidden">
-          <div className="grid grid-cols-12 gap-2 px-3 py-2 bg-muted text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">
-            <div className="col-span-2">Nº</div>
+          <div className="grid grid-cols-12 gap-2 px-3 py-2 bg-muted text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+            <div className="col-span-2">Número</div>
             <div className="col-span-4">Título</div>
             <div className="col-span-2">Empresa</div>
             <div className="col-span-1 text-center">Forn.</div>

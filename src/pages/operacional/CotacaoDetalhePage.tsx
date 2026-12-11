@@ -2,10 +2,12 @@ import React, { useState, useEffect, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { useToast } from '@/hooks/use-toast'
 import { useGate } from '@/services/botoes-service'
 import { ConvidarFornecedoresDialog } from '@/components/cotacoes/ConvidarFornecedoresDialog'
 import { RegistrarPropostaDialog } from '@/components/cotacoes/RegistrarPropostaDialog'
+import { CotacaoPainelLateral } from '@/components/cotacoes/CotacaoPainelLateral'
 import {
   ROTULO_STATUS,
   corStatus,
@@ -18,26 +20,35 @@ import {
   UserPlus,
   Plus,
   Link2,
-  CalendarDays,
   CheckCircle2,
   Circle,
-  Building2,
   FileText,
   Clock,
   GitCompareArrows,
-  History,
+  Pencil,
+  Check,
+  X,
+  Trash2,
+  RefreshCw,
 } from 'lucide-react'
 
 // ============================================================================
-// DETALHE DA COTAÇÃO — Fase 2
+// DETALHE DA COTAÇÃO
 // ============================================================================
 //
-// É o centro da cotação: ciclo de vida no topo, fornecedores e propostas no
-// meio, resumo e vínculos à direita.
+// LAYOUT REORGANIZADO (11/12/2026, pedido do dono):
+//   · item a — sidebar À DIREITA com Mensagens × Histórico (padrão Tarefas)
+//   · item b — Resumo, Aprovação e Vínculos movidos para a sidebar ESQUERDA
+//   · item c — TODOS os itens editáveis (descrição, especificação, qtd, un.,
+//              valor) além dos dados da cotação
+//   · item d — botão de atualizar ao lado do filtro de empresa (na lista)
 //
-// REGRA QUE EVITA O DEFEITO CLÁSSICO: o "melhor preço" e a "economia" são
-// calculados dos ITENS da proposta, nunca do `valor_total` digitado. Assim o
-// número da tela e a soma real nunca divergem.
+// ORDEM DAS COLUNAS: [Resumo/Aprovação/Vínculos] [conteúdo] [Mensagens].
+// A leitura natural vai do contexto (esquerda) para o trabalho (centro) e a
+// conversa (direita), igual ao que o dono pediu.
+//
+// REGRA QUE EVITA O DEFEITO CLÁSSICO: "melhor preço" e "economia" são
+// calculados dos ITENS da proposta, nunca do `valor_total` digitado.
 // ============================================================================
 
 const ETAPAS: { key: StatusCotacao; rotulo: string }[] = [
@@ -77,6 +88,15 @@ export default function CotacaoDetalhePage() {
   const [modalConvidar, setModalConvidar] = useState(false)
   const [modalProposta, setModalProposta] = useState(false)
   const [parceiroAlvo, setParceiroAlvo] = useState<{ id: string; nome: string } | null>(null)
+  const [recarregarPainel, setRecarregarPainel] = useState(0)
+
+  // ---- item c: edição ----
+  const [editandoCabecalho, setEditandoCabecalho] = useState(false)
+  const [formCab, setFormCab] = useState<any>({})
+  const [salvandoCab, setSalvandoCab] = useState(false)
+  const [itemEditando, setItemEditando] = useState<string | null>(null)
+  const [formItem, setFormItem] = useState<any>({})
+  const [salvandoItem, setSalvandoItem] = useState(false)
 
   const carregar = useCallback(async () => {
     if (!id) return
@@ -88,7 +108,6 @@ export default function CotacaoDetalhePage() {
       setItens(base.itens)
       setEventos(base.eventos)
 
-      // Convidados com o nome do fornecedor expandido
       try {
         const conv = await pb.collection('cotacoes_fornecedores').getFullList({
           filter: 'cotacao_id = "' + id + '"',
@@ -99,7 +118,6 @@ export default function CotacaoDetalhePage() {
         setConvidados([])
       }
 
-      // Propostas com fornecedor expandido, da mais nova para a mais antiga
       try {
         const props = await pb.collection('cotacoes_propostas').getFullList({
           filter: 'cotacao_id = "' + id + '"',
@@ -132,7 +150,6 @@ export default function CotacaoDetalhePage() {
     return d + '/' + m + '/' + a
   }
 
-  /** Última proposta por fornecedor — é o que conta na comparação. */
   const ultimaPorFornecedor = React.useMemo(() => {
     const mapa: Record<string, any> = {}
     for (const p of propostas) {
@@ -158,20 +175,117 @@ export default function CotacaoDetalhePage() {
   const economiaPct = valorEstimado > 0 ? (economia / valorEstimado) * 100 : 0
 
   const etapaAtual = ORDEM_ETAPA[String(cotacao?.status || 'rascunho')] ?? 0
-
   const jaConvidadosIds = convidados.map((c) => String(c.parceiro_id || ''))
 
   const abrirProposta = (conv: any) => {
     const p = conv.expand?.parceiro_id
-    setParceiroAlvo({
-      id: String(conv.parceiro_id),
-      nome: p?.nome || 'Fornecedor',
-    })
+    setParceiroAlvo({ id: String(conv.parceiro_id), nome: p?.nome || 'Fornecedor' })
     setModalProposta(true)
   }
 
   const nomeFornecedor = (p: any) =>
     p.expand?.parceiro_id?.nome || p.expand?.parceiro_id?.documento || 'Fornecedor'
+
+  // ========================================================================
+  // item c — EDIÇÃO
+  // ========================================================================
+
+  const abrirEdicaoCabecalho = () => {
+    setFormCab({
+      titulo: cotacao.titulo || '',
+      descricao: cotacao.descricao || '',
+      empresa: cotacao.empresa || '',
+      centro_resultado: cotacao.centro_resultado || '',
+      prioridade: cotacao.prioridade || 'Normal',
+      prazo_resposta: String(cotacao.prazo_resposta || '').slice(0, 10),
+      data_necessidade: String(cotacao.data_necessidade || '').slice(0, 10),
+      observacoes: cotacao.observacoes || '',
+    })
+    setEditandoCabecalho(true)
+  }
+
+  const salvarCabecalho = async () => {
+    if (!formCab.titulo || !String(formCab.titulo).trim()) {
+      toast({ title: 'Informe o título', variant: 'destructive' })
+      return
+    }
+    setSalvandoCab(true)
+    try {
+      const patch: any = {
+        titulo: String(formCab.titulo).trim(),
+        descricao: formCab.descricao || '',
+        empresa: formCab.empresa || '',
+        centro_resultado: formCab.centro_resultado || '',
+        prioridade: formCab.prioridade || 'Normal',
+        observacoes: formCab.observacoes || '',
+      }
+      // campo vazio vai como '' — nunca como string inválida de data
+      patch.prazo_resposta = formCab.prazo_resposta || ''
+      patch.data_necessidade = formCab.data_necessidade || ''
+
+      const atualizado = await pb.collection('cotacoes').update(String(id), patch)
+      setCotacao((prev: any) => ({ ...prev, ...atualizado }))
+      setEditandoCabecalho(false)
+      toast({ title: 'Cotação atualizada' })
+      await carregar()
+    } catch (e: any) {
+      const dados = e?.response?.data
+      let det = ''
+      if (dados && typeof dados === 'object') {
+        for (const k of Object.keys(dados)) {
+          if (dados[k]?.message) det += (det ? ' · ' : '') + k + ': ' + dados[k].message
+        }
+      }
+      toast({ title: det || 'Não foi possível salvar', variant: 'destructive' })
+    } finally {
+      setSalvandoCab(false)
+    }
+  }
+
+  const abrirEdicaoItem = (it: any) => {
+    setFormItem({
+      descricao: it.descricao || '',
+      especificacao: it.especificacao || '',
+      quantidade: it.quantidade ?? 1,
+      unidade: it.unidade || 'un',
+      valor_estimado_unitario: it.valor_estimado_unitario ?? '',
+    })
+    setItemEditando(String(it.id))
+  }
+
+  const salvarItem = async (itemId: string) => {
+    if (!String(formItem.descricao || '').trim()) {
+      toast({ title: 'Informe a descrição do item', variant: 'destructive' })
+      return
+    }
+    setSalvandoItem(true)
+    try {
+      await pb.collection('cotacoes_itens').update(itemId, {
+        descricao: String(formItem.descricao).trim(),
+        especificacao: formItem.especificacao || '',
+        quantidade: Number(formItem.quantidade) || 0,
+        unidade: formItem.unidade || 'un',
+        valor_estimado_unitario: Number(formItem.valor_estimado_unitario) || 0,
+      })
+      setItemEditando(null)
+      await carregar()
+      toast({ title: 'Item atualizado' })
+    } catch (e: any) {
+      toast({ title: 'Não foi possível salvar o item', variant: 'destructive' })
+    } finally {
+      setSalvandoItem(false)
+    }
+  }
+
+  const excluirItem = async (itemId: string) => {
+    try {
+      await pb.collection('cotacoes_itens').delete(itemId)
+      await carregar()
+      toast({ title: 'Item removido' })
+    } catch (e: any) {
+      toast({ title: 'Não foi possível remover', variant: 'destructive' })
+    }
+  }
 
   if (carregando) {
     return (
@@ -198,7 +312,7 @@ export default function CotacaoDetalhePage() {
     <div className="space-y-4 pb-10">
       {/* ---------------- CABEÇALHO ---------------- */}
       <div className="flex items-start justify-between gap-3 pb-3 border-b border-border">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <button
             type="button"
             onClick={() => navigate('/cotacoes')}
@@ -206,27 +320,138 @@ export default function CotacaoDetalhePage() {
           >
             <ArrowLeft className="h-3 w-3" /> Cotações
           </button>
-          <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="text-xl lg:text-[23px] font-bold text-foreground tracking-tight">
-              <span className="font-mono text-muted-foreground font-normal text-[15px] mr-2">
-                {cotacao.numero}
-              </span>
-              {cotacao.titulo}
-            </h1>
-            <span
-              className={
-                'inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-semibold ' +
-                corStatus(String(cotacao.status || ''))
-              }
-            >
-              {ROTULO_STATUS[String(cotacao.status)] || cotacao.status}
-            </span>
-          </div>
-          <p className="text-[11.5px] text-muted-foreground mt-1">
-            {[cotacao.empresa, cotacao.centro_resultado, cotacao.expand?.solicitante_id?.name]
-              .filter(Boolean)
-              .join(' · ')}
-          </p>
+
+          {editandoCabecalho ? (
+            <div className="space-y-2 mt-1">
+              <Input
+                value={formCab.titulo}
+                onChange={(e) => setFormCab({ ...formCab, titulo: e.target.value })}
+                placeholder="Título da cotação"
+                className="h-9 text-[15px] font-semibold"
+              />
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                <div>
+                  <label className="text-[9.5px] uppercase tracking-wide text-muted-foreground">
+                    Empresa
+                  </label>
+                  <Input
+                    value={formCab.empresa}
+                    onChange={(e) => setFormCab({ ...formCab, empresa: e.target.value })}
+                    className="h-8 text-[12px] mt-0.5"
+                  />
+                </div>
+                <div>
+                  <label className="text-[9.5px] uppercase tracking-wide text-muted-foreground">
+                    Centro de resultado
+                  </label>
+                  <Input
+                    value={formCab.centro_resultado}
+                    onChange={(e) => setFormCab({ ...formCab, centro_resultado: e.target.value })}
+                    className="h-8 text-[12px] mt-0.5"
+                  />
+                </div>
+                <div>
+                  <label className="text-[9.5px] uppercase tracking-wide text-muted-foreground">
+                    Prazo resposta
+                  </label>
+                  <Input
+                    type="date"
+                    value={formCab.prazo_resposta}
+                    onChange={(e) => setFormCab({ ...formCab, prazo_resposta: e.target.value })}
+                    className="h-8 text-[12px] mt-0.5"
+                  />
+                </div>
+                <div>
+                  <label className="text-[9.5px] uppercase tracking-wide text-muted-foreground">
+                    Data de necessidade
+                  </label>
+                  <Input
+                    type="date"
+                    value={formCab.data_necessidade}
+                    onChange={(e) => setFormCab({ ...formCab, data_necessidade: e.target.value })}
+                    className="h-8 text-[12px] mt-0.5"
+                  />
+                </div>
+              </div>
+              <textarea
+                value={formCab.descricao}
+                onChange={(e) => setFormCab({ ...formCab, descricao: e.target.value })}
+                placeholder="Descrição"
+                rows={2}
+                className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-[12px]"
+              />
+              <textarea
+                value={formCab.observacoes}
+                onChange={(e) => setFormCab({ ...formCab, observacoes: e.target.value })}
+                placeholder="Observações"
+                rows={2}
+                className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-[12px]"
+              />
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  className="h-8 bg-[#1B5E20] hover:bg-[#164a19] text-white"
+                  onClick={() => void salvarCabecalho()}
+                  disabled={salvandoCab}
+                >
+                  {salvandoCab ? (
+                    <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+                  ) : (
+                    <Check className="h-3.5 w-3.5 mr-1" />
+                  )}
+                  Salvar
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-8"
+                  onClick={() => setEditandoCabecalho(false)}
+                  disabled={salvandoCab}
+                >
+                  <X className="h-3.5 w-3.5 mr-1" /> Cancelar
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-xl lg:text-[23px] font-bold text-foreground tracking-tight">
+                  <span className="font-mono text-muted-foreground font-normal text-[15px] mr-2">
+                    {cotacao.numero}
+                  </span>
+                  {cotacao.titulo}
+                </h1>
+                <span
+                  className={
+                    'inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-semibold ' +
+                    corStatus(String(cotacao.status || ''))
+                  }
+                >
+                  {ROTULO_STATUS[String(cotacao.status)] || cotacao.status}
+                </span>
+                {podeAcao('editar') && (
+                  <button
+                    type="button"
+                    onClick={abrirEdicaoCabecalho}
+                    className="p-1 rounded text-muted-foreground hover:text-[#1B5E20] hover:bg-muted/60"
+                    title="Editar cotação"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+              <p className="text-[11.5px] text-muted-foreground mt-1">
+                {[cotacao.empresa, cotacao.centro_resultado, cotacao.expand?.solicitante_id?.name]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+              {cotacao.descricao ? (
+                <p className="text-[11.5px] text-muted-foreground mt-1 whitespace-pre-wrap">
+                  {cotacao.descricao}
+                </p>
+              ) : null}
+            </>
+          )}
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <Button
@@ -235,7 +460,7 @@ export default function CotacaoDetalhePage() {
             className="h-9"
             onClick={() => navigate('/cotacoes/' + cotacao.id + '/trilha')}
           >
-            <History className="h-3.5 w-3.5 mr-1.5" /> Trilha
+            <FileText className="h-3.5 w-3.5 mr-1.5" /> Trilha
           </Button>
           {propostas.length > 0 && (
             <Button
@@ -304,150 +529,11 @@ export default function CotacaoDetalhePage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4">
-        {/* ---------------- COLUNA ESQUERDA ---------------- */}
-        <div className="space-y-4">
-          {/* FORNECEDORES CONVIDADOS */}
-          <div className="rounded-xl border border-border bg-card">
-            <div className="flex items-center justify-between px-3 py-2 border-b border-border">
-              <span className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
-                Fornecedores ({convidados.length})
-              </span>
-            </div>
-            {convidados.length === 0 ? (
-              <div className="px-3 py-8 text-center">
-                <Building2 className="h-7 w-7 mx-auto text-muted-foreground/50" />
-                <p className="mt-2 text-[12.5px] font-medium text-foreground">
-                  Nenhum fornecedor convidado
-                </p>
-                <p className="text-[11px] text-muted-foreground mt-0.5">
-                  Use "Convidar" para escolher entre os {''}
-                  fornecedores do cadastro.
-                </p>
-              </div>
-            ) : (
-              <div className="divide-y divide-border">
-                {convidados.map((c) => {
-                  const pid = String(c.parceiro_id || '')
-                  const prop = ultimaPorFornecedor[pid]
-                  const nome = c.expand?.parceiro_id?.nome || 'Fornecedor'
-                  const doc = c.expand?.parceiro_id?.documento || ''
-                  return (
-                    <div key={c.id} className="px-3 py-2.5 flex items-center gap-3">
-                      <div className="min-w-0 flex-1">
-                        <div className="text-[12.5px] font-semibold text-foreground truncate">
-                          {nome}
-                        </div>
-                        <div className="text-[10.5px] text-muted-foreground truncate">
-                          {doc && doc + ' · '}
-                          {prop
-                            ? 'proposta v' + prop.versao
-                            : c.status_convite === 'enviado'
-                              ? 'convidado · sem proposta'
-                              : 'convidado'}
-                        </div>
-                      </div>
-                      {prop ? (
-                        <div className="text-right shrink-0">
-                          <div className="text-[12.5px] font-bold text-foreground tabular-nums">
-                            {fmt(prop.valor_total)}
-                          </div>
-                          <div className="text-[9.5px] text-muted-foreground">
-                            {prop.prazo_entrega_dias ? prop.prazo_entrega_dias + ' dias' : '—'}
-                          </div>
-                        </div>
-                      ) : null}
-                      {podeAcao('registrar_proposta') && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-7 text-[11px] shrink-0"
-                          onClick={() => abrirProposta(c)}
-                        >
-                          <Plus className="h-3 w-3 mr-1" />
-                          {prop ? 'Nova versão' : 'Proposta'}
-                        </Button>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* ITENS DA COTAÇÃO */}
-          <div className="rounded-xl border border-border bg-card">
-            <div className="px-3 py-2 border-b border-border">
-              <span className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
-                Itens solicitados ({itens.length})
-              </span>
-            </div>
-            {itens.length === 0 ? (
-              <div className="px-3 py-6 text-center text-[12px] text-muted-foreground">
-                Sem itens cadastrados.
-              </div>
-            ) : (
-              <div className="divide-y divide-border">
-                {itens.map((it, i) => (
-                  <div key={it.id} className="px-3 py-2 flex items-center gap-3">
-                    <span className="text-[10.5px] font-mono text-muted-foreground w-4 shrink-0">
-                      {i + 1}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-[12px] font-medium text-foreground truncate">
-                        {it.descricao}
-                      </div>
-                      {it.especificacao ? (
-                        <div className="text-[10px] text-muted-foreground truncate">
-                          {it.especificacao}
-                        </div>
-                      ) : null}
-                    </div>
-                    <span className="text-[11.5px] text-muted-foreground tabular-nums shrink-0">
-                      {it.quantidade} {it.unidade || ''}
-                    </span>
-                    {it.valor_estimado_unitario > 0 && (
-                      <span className="text-[11.5px] text-muted-foreground tabular-nums shrink-0 w-24 text-right">
-                        {fmt(it.valor_estimado_unitario)}
-                      </span>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* TRILHA */}
-          <div className="rounded-xl border border-border bg-card">
-            <div className="px-3 py-2 border-b border-border">
-              <span className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
-                Trilha ({eventos.length})
-              </span>
-            </div>
-            {eventos.length === 0 ? (
-              <div className="px-3 py-6 text-center text-[12px] text-muted-foreground">
-                Sem eventos registrados.
-              </div>
-            ) : (
-              <div className="px-3 py-2 space-y-2.5">
-                {eventos.slice(0, 12).map((ev) => (
-                  <div key={ev.id} className="flex gap-2.5">
-                    <div className="mt-1 h-1.5 w-1.5 rounded-full bg-[#1B5E20] shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-[11.5px] text-foreground">{ev.descricao}</div>
-                      <div className="text-[9.5px] text-muted-foreground">
-                        {ev.autor_nome || 'Sistema'} · {fmtData(ev.created)}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* ---------------- COLUNA DIREITA ---------------- */}
-        <div className="space-y-3">
+      {/* ================= TRÊS COLUNAS =================
+          [Resumo/Aprovação/Vínculos] [conteúdo] [Mensagens/Histórico] */}
+      <div className="grid grid-cols-1 xl:grid-cols-[230px_1fr_310px] gap-4 items-start">
+        {/* ---------------- COLUNA ESQUERDA (item b) ---------------- */}
+        <div className="space-y-3 xl:sticky xl:top-4">
           <div className="rounded-xl border border-border bg-card p-3">
             <div className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground mb-2">
               Resumo
@@ -469,6 +555,7 @@ export default function CotacaoDetalhePage() {
                 destaque={melhorProposta ? (economia >= 0 ? 'verde' : 'vermelho') : undefined}
               />
               <Linha rotulo="Prazo resposta" valor={fmtData(cotacao.prazo_resposta)} />
+              <Linha rotulo="Necessidade" valor={fmtData(cotacao.data_necessidade)} />
             </div>
           </div>
 
@@ -530,7 +617,246 @@ export default function CotacaoDetalhePage() {
               />
             </div>
           </div>
+
+          {cotacao.observacoes ? (
+            <div className="rounded-xl border border-border bg-card p-3">
+              <div className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground mb-1.5">
+                Observações
+              </div>
+              <p className="text-[11px] text-foreground whitespace-pre-wrap">
+                {cotacao.observacoes}
+              </p>
+            </div>
+          ) : null}
         </div>
+
+        {/* ---------------- COLUNA CENTRAL ---------------- */}
+        <div className="space-y-3 min-w-0">
+          {/* FORNECEDORES E PROPOSTAS */}
+          <div className="rounded-xl border border-border bg-card">
+            <div className="px-3 py-2 border-b border-border flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+                Fornecedores e propostas ({convidados.length})
+              </span>
+            </div>
+            {convidados.length === 0 ? (
+              <div className="px-3 py-6 text-center text-[12px] text-muted-foreground">
+                Nenhum fornecedor convidado ainda.
+              </div>
+            ) : (
+              <div className="divide-y divide-border">
+                {convidados.map((c) => {
+                  const prop = ultimaPorFornecedor[String(c.parceiro_id)]
+                  const doc = c.expand?.parceiro_id?.documento
+                  return (
+                    <div key={c.id} className="px-3 py-2 flex items-center gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[12.5px] font-semibold text-foreground truncate">
+                          {nomeFornecedor(c)}
+                        </div>
+                        <div className="text-[10.5px] text-muted-foreground truncate">
+                          {doc && doc + ' · '}
+                          {prop
+                            ? 'proposta v' + prop.versao
+                            : c.status_convite === 'enviado'
+                              ? 'convidado · sem proposta'
+                              : 'convidado'}
+                        </div>
+                      </div>
+                      {prop ? (
+                        <div className="text-right shrink-0">
+                          <div className="text-[12.5px] font-bold text-foreground tabular-nums">
+                            {fmt(prop.valor_total)}
+                          </div>
+                          <div className="text-[9.5px] text-muted-foreground">
+                            {prop.prazo_entrega_dias ? prop.prazo_entrega_dias + ' dias' : '—'}
+                          </div>
+                        </div>
+                      ) : null}
+                      {podeAcao('registrar_proposta') && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-7 text-[11px] shrink-0"
+                          onClick={() => abrirProposta(c)}
+                        >
+                          <Plus className="h-3 w-3 mr-1" />
+                          {prop ? 'Nova versão' : 'Proposta'}
+                        </Button>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* ITENS — item c: tudo editável */}
+          <div className="rounded-xl border border-border bg-card">
+            <div className="px-3 py-2 border-b border-border flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+                Itens solicitados ({itens.length})
+              </span>
+              {podeAcao('editar') ? (
+                <span className="text-[9.5px] text-muted-foreground">
+                  clique no lápis para editar
+                </span>
+              ) : null}
+            </div>
+            {itens.length === 0 ? (
+              <div className="px-3 py-6 text-center text-[12px] text-muted-foreground">
+                Sem itens cadastrados.
+              </div>
+            ) : (
+              <div className="divide-y divide-border">
+                {itens.map((it, i) => (
+                  <div key={it.id} className="px-3 py-2">
+                    {itemEditando === String(it.id) ? (
+                      <div className="space-y-2">
+                        <Input
+                          value={formItem.descricao}
+                          onChange={(e) => setFormItem({ ...formItem, descricao: e.target.value })}
+                          placeholder="Descrição do item"
+                          className="h-8 text-[12px]"
+                        />
+                        <Input
+                          value={formItem.especificacao}
+                          onChange={(e) =>
+                            setFormItem({ ...formItem, especificacao: e.target.value })
+                          }
+                          placeholder="Especificação"
+                          className="h-8 text-[12px]"
+                        />
+                        <div className="grid grid-cols-3 gap-2">
+                          <div>
+                            <label className="text-[9px] uppercase text-muted-foreground">
+                              Quantidade
+                            </label>
+                            <Input
+                              type="number"
+                              min={0}
+                              value={formItem.quantidade}
+                              onChange={(e) =>
+                                setFormItem({ ...formItem, quantidade: e.target.value })
+                              }
+                              className="h-8 text-[12px] mt-0.5"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[9px] uppercase text-muted-foreground">
+                              Unidade
+                            </label>
+                            <Input
+                              value={formItem.unidade}
+                              onChange={(e) =>
+                                setFormItem({ ...formItem, unidade: e.target.value })
+                              }
+                              className="h-8 text-[12px] mt-0.5"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[9px] uppercase text-muted-foreground">
+                              Valor unit.
+                            </label>
+                            <Input
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              value={formItem.valor_estimado_unitario}
+                              onChange={(e) =>
+                                setFormItem({
+                                  ...formItem,
+                                  valor_estimado_unitario: e.target.value,
+                                })
+                              }
+                              className="h-8 text-[12px] mt-0.5"
+                            />
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            className="h-7 text-[11px] bg-[#1B5E20] hover:bg-[#164a19] text-white"
+                            onClick={() => void salvarItem(String(it.id))}
+                            disabled={salvandoItem}
+                          >
+                            {salvandoItem ? (
+                              <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+                            ) : (
+                              <Check className="h-3 w-3 mr-1" />
+                            )}
+                            Salvar
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-7 text-[11px]"
+                            onClick={() => setItemEditando(null)}
+                            disabled={salvandoItem}
+                          >
+                            <X className="h-3 w-3 mr-1" /> Cancelar
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-3">
+                        <span className="text-[10.5px] font-mono text-muted-foreground w-4 shrink-0">
+                          {i + 1}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[12px] font-medium text-foreground truncate">
+                            {it.descricao}
+                          </div>
+                          {it.especificacao ? (
+                            <div className="text-[10px] text-muted-foreground truncate">
+                              {it.especificacao}
+                            </div>
+                          ) : null}
+                        </div>
+                        <span className="text-[11.5px] text-muted-foreground tabular-nums shrink-0">
+                          {it.quantidade} {it.unidade || ''}
+                        </span>
+                        {it.valor_estimado_unitario > 0 && (
+                          <span className="text-[11.5px] text-muted-foreground tabular-nums shrink-0 w-24 text-right">
+                            {fmt(it.valor_estimado_unitario)}
+                          </span>
+                        )}
+                        {podeAcao('editar') ? (
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => abrirEdicaoItem(it)}
+                              className="p-1 rounded text-muted-foreground hover:text-[#1B5E20] hover:bg-muted/60"
+                              title="Editar item"
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void excluirItem(String(it.id))}
+                              className="p-1 rounded text-muted-foreground hover:text-red-600 hover:bg-red-50"
+                              title="Remover item"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* ---------------- COLUNA DIREITA (item a) ---------------- */}
+        <CotacaoPainelLateral
+          cotacaoId={String(cotacao.id)}
+          cotacaoNumero={cotacao.numero}
+          eventos={eventos}
+          recarregarToken={recarregarPainel}
+        />
       </div>
 
       {/* ---------------- MODAIS ---------------- */}
@@ -543,28 +869,34 @@ export default function CotacaoDetalhePage() {
         jaConvidados={jaConvidadosIds}
         onConcluido={(qtd) => {
           toast({ title: qtd + ' fornecedor(es) convidado(s)' })
-          carregar()
+          setModalConvidar(false)
+          setRecarregarPainel((n) => n + 1)
+          void carregar()
         }}
       />
 
-      {parceiroAlvo && (
+      {parceiroAlvo ? (
         <RegistrarPropostaDialog
           open={modalProposta}
           onOpenChange={setModalProposta}
           cotacaoId={String(cotacao.id)}
+          itens={itens}
           parceiroId={parceiroAlvo.id}
           parceiroNome={parceiroAlvo.nome}
-          itensCotacao={itens}
           onConcluido={() => {
-            toast({ title: 'Proposta registrada' })
-            carregar()
+            setModalProposta(false)
+            setRecarregarPainel((n) => n + 1)
+            void carregar()
           }}
         />
-      )}
+      ) : null}
     </div>
   )
 }
 
+// ---------------------------------------------------------------------------
+// COMPONENTES AUXILIARES
+// ---------------------------------------------------------------------------
 function Linha({
   rotulo,
   valor,
@@ -574,21 +906,16 @@ function Linha({
   valor: string
   destaque?: 'verde' | 'vermelho'
 }) {
+  const cor =
+    destaque === 'verde'
+      ? 'text-emerald-700 font-semibold'
+      : destaque === 'vermelho'
+        ? 'text-red-600 font-semibold'
+        : 'text-foreground'
   return (
-    <div className="flex items-center justify-between gap-2">
+    <div className="flex items-baseline justify-between gap-2">
       <span className="text-[11px] text-muted-foreground">{rotulo}</span>
-      <span
-        className={
-          'text-[11.5px] font-semibold tabular-nums ' +
-          (destaque === 'verde'
-            ? 'text-emerald-700'
-            : destaque === 'vermelho'
-              ? 'text-red-600'
-              : 'text-foreground')
-        }
-      >
-        {valor}
-      </span>
+      <span className={'text-[11.5px] tabular-nums text-right ' + cor}>{valor}</span>
     </div>
   )
 }
@@ -602,20 +929,11 @@ function Vinculo({
   valor?: string
   icone: React.ReactNode
 }) {
-  if (!valor) {
-    return (
-      <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground/60">
-        <span className="shrink-0">{icone}</span>
-        <span>{rotulo}: nenhum</span>
-      </div>
-    )
-  }
   return (
-    <div className="flex items-center gap-1.5 text-[11px] text-foreground">
-      <span className="shrink-0 text-muted-foreground">{icone}</span>
-      <span className="truncate" title={valor}>
-        {valor}
-      </span>
+    <div className="flex items-center gap-1.5">
+      <span className="text-muted-foreground shrink-0">{icone}</span>
+      <span className="text-[10.5px] text-muted-foreground shrink-0">{rotulo}:</span>
+      <span className="text-[11px] text-foreground truncate">{valor || '—'}</span>
     </div>
   )
 }
