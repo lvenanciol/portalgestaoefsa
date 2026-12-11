@@ -597,7 +597,9 @@ export default function CotacaoComparativoPage() {
                       {c.fornecedor}
                     </span>
                     <span className="text-[10.5px] text-muted-foreground shrink-0">
-                      {c.propostaId ? 'v' + c.versao + ' recebida' : 'sem resposta'}
+                      {c.propostaId
+                        ? 'v' + c.versao + ' · ' + (ROTULO_PROPOSTA[c.status] || c.status)
+                        : 'sem resposta'}
                     </span>
                   </div>
                 ))}
