@@ -1,14 +1,21 @@
 // ============================================================================
-// DECISÃO DA COTAÇÃO — aprovar / reprovar / solicitar alteração / cancelar
-// POST /backend/v1/cotacoes/decidir
+// COTAÇÕES — rotas do servidor
+// ============================================================================
 //
-// REGRA DO DONO (11/12/2026) — CORREÇÃO DO ITEM (d):
+//   POST /cotacoes/decidir            — aprovar / reprovar / devolver / cancelar
+//   GET  /cotacoes/participantes      — nomes resolvidos no servidor
+//   POST /cotacoes/reenviar-convite   — convite + trilha
+//   GET  /cotacoes/pessoas            — usuários + parceiros/contatos
+//   GET  /cotacoes/vinculos           — projeto/tarefa/ata FILTRADOS por pessoa
+//   GET  /cotacoes/centros-resultado  — TSICUS do banco da empresa
+//   POST /cotacoes/prazo-agora        — dispara o alerta de prazo na hora (teste)
+//
+// ==================== REGRA DO DONO (11/12/2026) ============================
 // "Usuário [CEO] Leonardo está visualizando indevidamente tarefas, projetos e
 //  atas & reuniões na caixa 'vínculos' sem ser parte deles."
 //
-// O defeito estava na rota /cotacoes/vinculos: quando ninguém estava escolhido
-// (responsável vazio, sem parceiro, sem aprovador), `filtrado` ficava false e a
-// rota devolvia TUDO — 3 projetos, 72 tarefas e 6 atas para qualquer pessoa.
+// O defeito estava em /cotacoes/vinculos: sem ninguém escolhido, `filtrado`
+// era false e a rota devolvia TUDO (3 projetos, 72 tarefas, 6 atas).
 // CORREÇÃO: sem participante escolhido NÃO SE LISTA NADA.
 // ============================================================================
 
@@ -431,8 +438,7 @@ routerAdd(
       console.log('[cotacoes/pessoas] users: ' + String(err).slice(0, 140))
     }
 
-    // PARCEIROS/CONTATOS: exclui o que veio do TGFPAR (item e do dono).
-    // `tipo != "Fornecedor"` é o mesmo critério da tela de Parceiros.
+    // parceiros/contatos: exclui o que veio do TGFPAR (item e do dono)
     const parceiros = []
     try {
       const rows = $app.findRecordsByFilter(
@@ -478,13 +484,7 @@ routerAdd(
 // VÍNCULOS FILTRADOS PELAS PESSOAS ENVOLVIDAS
 // GET /backend/v1/cotacoes/vinculos?pessoas=<ids>&responsavel=<texto>
 //
-// ==================== REGRA DO DONO (11/12/2026) ============================
-// "Usuário [CEO] Leonardo está visualizando indevidamente tarefas, projetos e
-//  atas & reuniões na caixa 'vínculos' sem ser parte deles."
-//
-// O DEFEITO ERA AQUI: sem ninguém escolhido, `filtrado` era false e a rota
-// devolvia TUDO — 3 projetos, 72 tarefas e 6 atas.
-// REGRA CORRETA: sem participante escolhido NÃO SE LISTA NADA.
+// REGRA: sem participante escolhido NÃO SE LISTA NADA (correção do item d).
 // ============================================================================
 routerAdd(
   'GET',
@@ -541,7 +541,6 @@ routerAdd(
     const nomeResp = norm(limparTag(responsavelTxt))
     if (nomeResp) nomes[nomeResp] = 1
 
-    // ---- A CORREÇÃO DO ITEM (d) ----
     const filtrado = Object.keys(nomes).length > 0
     if (!filtrado) {
       return e.json(200, {
@@ -660,8 +659,6 @@ routerAdd(
 //
 //   · empresa = Casafruti -> TSICUS do banco CASAFRUTI (33 centros)
 //   · qualquer outra      -> TSICUS do banco EXTRAFRUTI (204 centros)
-//
-// CACHE POR BANCO (24 h cada).
 // ============================================================================
 routerAdd(
   'GET',
@@ -833,6 +830,238 @@ routerAdd(
       fonte: fonte,
       total: out.length,
       itens: out,
+    })
+  },
+  $apis.requireAuth(),
+)
+
+// ============================================================================
+// GATILHO MANUAL DO ALERTA DE PRAZO — D-3, D-1 e no dia
+// POST /backend/v1/cotacoes/prazo-agora     (Admin)
+//
+// POR QUE EXISTE (11/12/2026): o cron `cotacoes_prazo_diario` roda às 11:00
+// UTC (08:00 BRT). Sem um gatilho manual, a correção ficaria "não provada" até
+// o dia seguinte — e o dono cobra prova, não promessa.
+//
+// O CORPO É CÓPIA DELIBERADA do cron. No JSVM cada callback roda em pool de VM
+// próprio e NÃO enxerga função declarada no escopo do arquivo: importar
+// quebraria em produção (mesmo defeito do MODULOS_EXPLICITOS no api_gate).
+// Ao mexer na regra aqui, mudar TAMBÉM em `tarefas_notificacoes.js`.
+//
+// Quem recebe: responsaveis_ids + aprovador_ids + contatos dos parceiros.
+// Idempotente: a chave do dia fica na rota da notificação, então rodar duas
+// vezes no mesmo dia não duplica.
+// ============================================================================
+routerAdd(
+  'POST',
+  '/backend/v1/cotacoes/prazo-agora',
+  (e) => {
+    const auth = e.auth
+    if (!auth) return e.unauthorizedError('Autenticação obrigatória.')
+
+    let isAdmin = false
+    try {
+      const gid = auth.getString('grupo_id')
+      if (gid) {
+        const g = $app.findRecordById('grupos_permissao', gid)
+        isAdmin = String(g.getString('nome')).trim() === 'Admin'
+      }
+    } catch (_) {}
+    if (!isAdmin) throw new ForbiddenError('Somente administradores podem disparar este alerta.')
+
+    function ymd(d) {
+      function p(n) {
+        return String(n).padStart(2, '0')
+      }
+      return d.getUTCFullYear() + '-' + p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate())
+    }
+    function listaIds(rec, campo) {
+      const out = []
+      try {
+        const raw = rec.get(campo)
+        if (Array.isArray(raw)) {
+          for (let i = 0; i < raw.length; i++) if (raw[i]) out.push(String(raw[i]))
+          return out
+        }
+        const s = rec.getString(campo)
+        if (s) {
+          const a = JSON.parse(s)
+          if (Array.isArray(a)) {
+            for (let j = 0; j < a.length; j++) if (a[j]) out.push(String(a[j]))
+          }
+        }
+      } catch (_) {}
+      return out
+    }
+
+    const hoje = new Date()
+    const marcos = [
+      { dias: 3, chave: 'd3', texto: 'vence em 3 dias' },
+      { dias: 1, chave: 'd1', texto: 'vence amanhã' },
+      { dias: 0, chave: 'd0', texto: 'vence hoje' },
+    ]
+
+    let enviados = 0
+    let jaAvisados = 0
+    const detalhe = []
+
+    for (const marco of marcos) {
+      const alvo = new Date(hoje.getTime() + marco.dias * 24 * 3600 * 1000)
+      const dia = ymd(alvo)
+
+      let rows = []
+      try {
+        rows = $app.findRecordsByFilter(
+          'cotacoes',
+          'prazo_resposta >= {:a} && prazo_resposta <= {:b} && status != "concluida" && status != "cancelada" && status != "reprovada"',
+          '',
+          500,
+          0,
+          { a: dia + ' 00:00:00.000Z', b: dia + ' 23:59:59.999Z' },
+        )
+      } catch (errC) {
+        detalhe.push(marco.chave + ': consulta falhou — ' + String(errC).slice(0, 80))
+        continue
+      }
+
+      detalhe.push(marco.chave + ' (' + dia + '): ' + rows.length + ' cotação(ões)')
+
+      for (const cot of rows) {
+        const cotacaoId = cot.id
+        const chaveDia = 'cotacao:' + cotacaoId + ':' + marco.chave
+        const rotaAviso = '/cotacoes/' + cotacaoId + '?aviso=' + chaveDia
+
+        let jaTem = false
+        try {
+          const ex = $app.findRecordsByFilter('notificacoes', 'rota = {:r}', '', 5, 0, {
+            r: rotaAviso,
+          })
+          jaTem = ex.length > 0
+        } catch (_) {}
+        if (jaTem) {
+          jaAvisados++
+          detalhe.push(marco.chave + ': "' + cot.getString('numero') + '" já avisada hoje')
+          continue
+        }
+
+        const numero = String(cot.getString('numero') || '')
+        const titulo = String(cot.getString('titulo') || '')
+        const assunto = 'Cotação ' + numero + ' ' + marco.texto
+        const corpo =
+          'A cotação ' +
+          numero +
+          ' — ' +
+          titulo +
+          ' ' +
+          marco.texto +
+          '. Providencie a resposta ou atualize o prazo.'
+        const link = 'https://portal-de-gestao-executivo-b4d94.goskip.app/cotacoes/' + cotacaoId
+
+        const destinos = {}
+        const addU = function (id) {
+          const v = String(id || '')
+          if (!v) return
+          try {
+            const u = $app.findRecordById('users', v)
+            if (u.getBool('notificacoes_desativadas')) return
+            const email = String(u.getString('email') || '').trim()
+            if (!email || email.indexOf('@') < 0) return
+            destinos[u.id] = { id: u.id, nome: u.getString('name') || email, email: email }
+          } catch (_) {}
+        }
+
+        for (const a of listaIds(cot, 'responsaveis_ids')) addU(a)
+        for (const a of listaIds(cot, 'aprovador_ids')) addU(a)
+        addU(cot.getString('aprovador_id'))
+        addU(cot.getString('solicitante_id'))
+
+        const extras = []
+        for (const pid of listaIds(cot, 'parceiros')) {
+          let tem = false
+          try {
+            const usc = $app.findRecordsByFilter('users', 'parceiro_id = {:p}', '', 20, 0, {
+              p: pid,
+            })
+            for (const u2 of usc) {
+              tem = true
+              addU(u2.id)
+            }
+          } catch (_) {}
+          if (!tem) {
+            try {
+              const prc = $app.findRecordById('parceiros', pid)
+              const mailc = String(prc.getString('email') || '').trim()
+              if (mailc && mailc.indexOf('@') > 0) {
+                extras.push({ nome: prc.getString('nome'), email: mailc })
+              }
+            } catch (_) {}
+          }
+        }
+
+        const chavesDestino = Object.keys(destinos)
+        if (chavesDestino.length === 0 && extras.length === 0) {
+          detalhe.push(marco.chave + ': "' + numero + '" sem destinatário — pulada')
+          continue
+        }
+
+        for (const idu of chavesDestino) {
+          const d = destinos[idu]
+
+          try {
+            const colN = $app.findCollectionByNameOrId('notificacoes')
+            const n = new Record(colN)
+            n.set('usuario_id', d.id)
+            n.set('usuario_email', d.email)
+            n.set('titulo', assunto.slice(0, 190))
+            n.set('mensagem', corpo.slice(0, 900))
+            n.set('tipo', 'cotacao_prazo')
+            n.set('rota', rotaAviso)
+            n.set('lida', false)
+            $app.save(n)
+          } catch (errN) {
+            detalhe.push('sino falhou (' + d.email + '): ' + String(errN).slice(0, 80))
+          }
+
+          try {
+            const colF = $app.findCollectionByNameOrId('emails_fila')
+            const f = new Record(colF)
+            f.set('para', d.email)
+            f.set('assunto', assunto.slice(0, 190))
+            f.set('corpo_texto', corpo + '\n\nAbrir: ' + link)
+            f.set('status', 'pendente')
+            f.set('modelo', 'cotacao_prazo')
+            f.set('tentativas', 0)
+            $app.save(f)
+            enviados++
+          } catch (errF) {
+            detalhe.push('fila falhou (' + d.email + '): ' + String(errF).slice(0, 80))
+          }
+        }
+
+        for (const ep of extras) {
+          try {
+            const colPE = $app.findCollectionByNameOrId('emails_fila')
+            const fe = new Record(colPE)
+            fe.set('para', ep.email)
+            fe.set('assunto', assunto.slice(0, 190))
+            fe.set('corpo_texto', corpo + '\n\nAbrir: ' + link)
+            fe.set('status', 'pendente')
+            fe.set('modelo', 'cotacao_prazo_parceiro')
+            fe.set('tentativas', 0)
+            $app.save(fe)
+            enviados++
+          } catch (_) {}
+        }
+      }
+    }
+
+    console.log('[cotacoes_prazo] manual: enviados=' + enviados + ' jaAvisados=' + jaAvisados)
+
+    return e.json(200, {
+      ok: true,
+      enviados: enviados,
+      jaAvisados: jaAvisados,
+      detalhe: detalhe,
     })
   },
   $apis.requireAuth(),
