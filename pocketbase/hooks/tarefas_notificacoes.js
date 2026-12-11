@@ -1,4 +1,4 @@
-// Hook centralizado de notificações para o módulo Tarefas & Agenda
+// Hook centralizado de notificações — Tarefas & Agenda + Cotações
 // Em PocketBase JSVM, todas as funções auxiliares precisam estar declaradas
 // DENTRO de cada callback para evitar escopo compartilhado/ReferenceError.
 
@@ -76,19 +76,10 @@ onRecordAfterCreateSuccess(function (e) {
       } catch (_) {}
     }
 
-    // =====================================================================
     // 18/11/2026 — CASAMENTO ESTRITO POR NOME.
-    //
-    // DEFEITO ENCONTRADO NO LOG: a busca era `name ~ "<primeiroNome>"`, então
-    // "Leonardo Lourenço" (responsável) casava TAMBÉM com "[ CEO ] Leonardo".
-    // A tarefa de uma pessoa notificava a outra — notificação para quem não é
-    // responsável nem parceiro, exatamente o que a diretiva proíbe.
-    //
-    // Correção: primeiro tenta o NOME COMPLETO normalizado (sem tag, sem
-    // acento, case-insensitive). Só aceita o casamento por primeiro nome se
-    // houver UM único candidato — com dois "Leonardo" na base, ninguém é
-    // notificado por aproximação (melhor não avisar do que avisar errado).
-    // =====================================================================
+    // A busca por primeiro nome fazia "Leonardo Lourenço" casar também com
+    // "[ CEO ] Leonardo". Agora: nome completo primeiro; primeiro nome só se
+    // houver um único candidato na base.
     function normNome(v) {
       return String(v || '')
         .replace(/^\[[^\]]+\]\s*/, '')
@@ -108,14 +99,11 @@ onRecordAfterCreateSuccess(function (e) {
       if (!alvoNorm) continue
 
       try {
-        // 1) nome completo exato
         var exatos = []
         var candidatos = $app.findRecordsByFilter('users', "id != ''", '', 500, 0)
         for (var c = 0; c < candidatos.length; c++) {
           if (normNome(candidatos[c].getString('name')) === alvoNorm) exatos.push(candidatos[c])
         }
-
-        // 2) sem exato, primeiro nome — só se for único
         if (exatos.length === 0) {
           var primeiroNome = alvoNorm.split(' ')[0]
           if (primeiroNome && primeiroNome.length >= 3) {
@@ -127,7 +115,6 @@ onRecordAfterCreateSuccess(function (e) {
             if (porPrimeiro.length === 1) exatos = porPrimeiro
           }
         }
-
         for (var u = 0; u < exatos.length; u++) {
           var usr = exatos[u]
           if (!vistos[usr.id]) {
@@ -146,99 +133,14 @@ onRecordAfterCreateSuccess(function (e) {
     return envolvidos
   }
 
-  /**
-   * AUTOR DA MENSAGEM NO CHAT — 08/12/2026
-   * ======================================
-   * O DONO mandou o print: as mensagens automáticas do painel "Mensagens"
-   * saíam como "Sistema" em vez do nome de quem alterou.
-   *
-   * CAUSA: aqui eu lia `reqInfo.authRecord`, que vem VAZIO neste runtime.
-   * O `e.auth` (usado na trilha) funciona — era só este arquivo que
-   * consultava a fonte errada.
-   *
-   * Mesmas três fontes da auditoria, da direta para a indireta:
-   *   1. `ev.auth`
-   *   2. `reqInfo.auth`
-   *   3. id do JWT no cabeçalho Authorization
-   */
-  function obterAutorInfo(ev) {
-    var id = ''
-    var email = ''
-    var nome = ''
-
-    function absorver(reg) {
-      if (!reg) return false
-      var rid = ''
-      try {
-        rid = String(reg.id || '')
-      } catch (_i) {}
-      if (!rid) return false
-      var mail = ''
-      var nm = ''
-      try {
-        mail = String(reg.getString('email') || '')
-      } catch (_e) {}
-      try {
-        nm = String(reg.getString('name') || '')
-      } catch (_n) {}
-      if (!nm) {
-        try {
-          nm = String(reg.getString('nome') || '')
-        } catch (_n2) {}
-      }
-      id = rid
-      email = mail
-      nome = nm || mail
-      return true
-    }
-
-    try {
-      absorver(ev.auth)
-    } catch (_a1) {}
-    if (!id) {
-      try {
-        var reqInfo = ev.requestInfo ? ev.requestInfo() : null
-        if (reqInfo) {
-          absorver(reqInfo.auth)
-          if (!id && reqInfo.authRecord) absorver(reqInfo.authRecord)
-        }
-      } catch (_a2) {}
-    }
-    if (!id) {
-      try {
-        var ri2 = ev.requestInfo ? ev.requestInfo() : null
-        var hdr = (ri2 && ri2.headers) || {}
-        var raw = String(hdr.authorization || hdr.Authorization || '')
-        var tok = raw.replace(/^Bearer\s+/i, '').trim()
-        if (tok) {
-          var partes = tok.split('.')
-          if (partes.length > 1) {
-            var b64 = partes[1].replace(/-/g, '+').replace(/_/g, '/')
-            while (b64.length % 4) b64 += '='
-            var payload = JSON.parse(atob(b64))
-            if (payload && payload.id) {
-              absorver($app.findRecordById('users', String(payload.id)))
-            }
-          }
-        }
-      } catch (_a3) {}
-    }
-
-    return { id: id, email: email, nome: nome || 'Sistema' }
-  }
-
   function registrarNoChat(tarefaId, texto, autorNome) {
     var tid = String(tarefaId || '').trim()
-    if (!tid) {
-      // Não grava registro órfão se não tiver tarefa válida
-      return
-    }
+    if (!tid) return
     try {
       var col = $app.findCollectionByNameOrId('tarefas_chat')
       var reg = new Record(col)
       reg.set('tarefa_id', tid)
       reg.set('autor', autorNome || 'Sistema')
-      // Schema de tarefas_chat permite apenas 'portal' | 'parceiro'
       reg.set('autor_tipo', 'portal')
       reg.set('texto', texto)
       $app.save(reg)
@@ -248,19 +150,8 @@ onRecordAfterCreateSuccess(function (e) {
   }
 
   function criarNotificacao(destinatario, dados) {
-    // ===================================================================
-    // 18/11/2026 — GRAVAÇÃO POR SQL DIRETO.
-    //
-    // DIAGNÓSTICO (com log em produção): no CREATE o hook disparava,
-    // resolvia o envolvido corretamente (1 pessoa) e NÃO pulava ninguém —
-    // mas nada era gravado e nenhum erro aparecia. Via API REST os mesmos
-    // campos gravavam 200. Ou seja: o `$app.save(new Record(...))` dentro
-    // deste callback de CREATE não persistia, sem exceção.
-    //
-    // Solução: INSERT direto, que não depende de getter/setter nem da
-    // validação da coleção — mesmo padrão já usado na auditoria deste
-    // projeto. O UPDATE continua pelo caminho normal (funciona).
-    // ===================================================================
+    // 18/11/2026 — INSERT DIRETO: `$app.save(new Record())` dentro do
+    // callback de CREATE não persistia e nenhum erro aparecia.
     try {
       var nid = $security.randomString(15)
       var agora = new DateTime().string()
@@ -295,40 +186,6 @@ onRecordAfterCreateSuccess(function (e) {
     }
   }
 
-  function criarNotificacaoAntiga(destinatario, dados) {
-    try {
-      var col = $app.findCollectionByNameOrId('notificacoes')
-      var reg = new Record(col)
-      reg.set('usuario_id', destinatario.id || '')
-      reg.set('usuario_email', destinatario.email || '')
-      reg.set('titulo', dados.titulo)
-      reg.set('mensagem', dados.mensagem)
-      reg.set('tipo', dados.tipo)
-      reg.set('tarefa_id', dados.tarefa_id)
-      reg.set('rota', dados.rota || '/tarefas')
-      reg.set('autor_nome', dados.autor_nome)
-      reg.set('autor_email', dados.autor_email)
-      reg.set('lida', false)
-      $app.save(reg)
-    } catch (err) {
-      // 18/11/2026 — o catch anterior engolia a causa com console.warn e o
-      // registro simplesmente não existia. Agora sobe o motivo real.
-      console.log('[notif-sino] FALHA ao salvar notificacao: ' + String(err))
-      try {
-        console.log(
-          '[notif-sino] campos: usuario_id=' +
-            String(destinatario.id) +
-            ' email=' +
-            String(destinatario.email) +
-            ' tipo=' +
-            String(dados.tipo) +
-            ' tarefa_id=' +
-            String(dados.tarefa_id),
-        )
-      } catch (_) {}
-    }
-  }
-
   try {
     var t = e.record
     if (!t) return e.next()
@@ -336,21 +193,6 @@ onRecordAfterCreateSuccess(function (e) {
     var status = normalizarStatus(t.getString('status_kanban') || t.getString('status'))
     var resp = (t.getString('responsavel') || '').trim()
     var parceiros = parseParceiroIds(t.getString('parceiros'))
-    /**
-     * AUTOR RESOLVIDO AQUI, DENTRO DO CALLBACK — 08/12/2026
-     * ====================================================
-     * MEDIDO no log de produção, no MESMO request:
-     *   [audit] autor: fonte=e.auth id=kejly4gui45ztxj nome=Leonardo Lourenço
-     *   [chat-autor] fonte=nenhuma id= nome= ev.auth=nao
-     *
-     * Ou seja: `e.auth` funciona no hook, mas a função aninhada
-     * `obterAutorInfo(e)` não enxergava o `e` do callback — no JSVM cada
-     * callback roda no próprio escopo e a função de fora recebe o objeto
-     * errado (ou undefined). O `try/catch` escondia isso.
-     *
-     * CORREÇÃO: resolver o autor AQUI, com o `e` do próprio callback, e
-     * passar o resultado adiante. Sem função compartilhada.
-     */
     var autor = { id: '', email: '', nome: '' }
     try {
       if (e && e.auth) {
@@ -376,16 +218,6 @@ onRecordAfterCreateSuccess(function (e) {
         }
       } catch (_ae2) {}
     }
-    /**
-     * AUTOR VEM DO EVENTO DE AUDITORIA — 08/12/2026
-     * =============================================
-     * MEDIDO: no `onRecordAfterCreateSuccess` o `e.auth` NÃO é populado
-     * (`[chat-autor] id= nome=Sistema ev.auth=nao`), e a mensagem de chat
-     * saía como "Sistema".
-     *
-     * A auditoria roda no `...CreateRequest`, onde o `e.auth` funciona e já
-     * gravou o autor. Uso o evento mais recente desta tarefa como fonte.
-     */
     if (!autor.nome || autor.nome === 'Sistema') {
       try {
         const evsC = $app.findRecordsByFilter(
@@ -406,24 +238,12 @@ onRecordAfterCreateSuccess(function (e) {
       } catch (_acEv) {}
     }
     if (!autor.nome) autor.nome = 'Sistema'
-    try {
-      console.log(
-        '[chat-autor] id=' +
-          autor.id +
-          ' nome=' +
-          autor.nome +
-          ' ev.auth=' +
-          (e && e.auth ? 'sim' : 'nao'),
-      )
-    } catch (_ae3) {}
 
     var estaNaTriagem = status === 'triagem'
     var temAtribuicao = resp.length > 0 || parceiros.length > 0
     var saiuDaTriagem = !estaNaTriagem
 
-    if (estaNaTriagem && !temAtribuicao) {
-      return e.next()
-    }
+    if (estaNaTriagem && !temAtribuicao) return e.next()
 
     var tituloTarefa = t.getString('titulo') || 'Sem título'
 
@@ -542,8 +362,6 @@ onRecordAfterUpdateSuccess(function (e) {
       } catch (_) {}
     }
 
-    // 18/11/2026 — mesmo casamento ESTRITO do create (ver explicação lá):
-    // nome completo primeiro; primeiro nome só se for único na base.
     function normNome(v) {
       return String(v || '')
         .replace(/^\[[^\]]+\]\s*/, '')
@@ -596,132 +414,17 @@ onRecordAfterUpdateSuccess(function (e) {
     return envolvidos
   }
 
-  /** AUTOR NO CHAT (ramo de UPDATE) — mesmo resolvedor do ramo de CREATE */
-  function obterAutorInfo(ev) {
-    var id = ''
-    var email = ''
-    var nome = ''
-
-    function absorverU(reg) {
-      if (!reg) return false
-      var rid = ''
-      try {
-        rid = String(reg.id || '')
-      } catch (_i) {}
-      if (!rid) return false
-      var mail = ''
-      var nm = ''
-      try {
-        mail = String(reg.getString('email') || '')
-      } catch (_e) {}
-      try {
-        nm = String(reg.getString('name') || '')
-      } catch (_n) {}
-      if (!nm) {
-        try {
-          nm = String(reg.getString('nome') || '')
-        } catch (_n2) {}
-      }
-      id = rid
-      email = mail
-      nome = nm || mail
-      return true
-    }
-
-    try {
-      absorverU(ev.auth)
-    } catch (_a1) {}
-    if (!id) {
-      try {
-        var reqInfoU = ev.requestInfo ? ev.requestInfo() : null
-        if (reqInfoU) {
-          absorverU(reqInfoU.auth)
-          if (!id && reqInfoU.authRecord) absorverU(reqInfoU.authRecord)
-        }
-      } catch (_a2) {}
-    }
-    if (!id) {
-      try {
-        var riU = ev.requestInfo ? ev.requestInfo() : null
-        var hdrU = (riU && riU.headers) || {}
-        var rawU = String(hdrU.authorization || hdrU.Authorization || '')
-        var tokU = rawU.replace(/^Bearer\s+/i, '').trim()
-        if (tokU) {
-          var partesU = tokU.split('.')
-          if (partesU.length > 1) {
-            var b64U = partesU[1].replace(/-/g, '+').replace(/_/g, '/')
-            while (b64U.length % 4) b64U += '='
-            var payloadU = JSON.parse(atob(b64U))
-            if (payloadU && payloadU.id) {
-              absorverU($app.findRecordById('users', String(payloadU.id)))
-            }
-          }
-        }
-      } catch (_a3) {}
-    }
-
-    /* DIAGNÓSTICO: qual fonte respondeu (remover depois de estabilizar) */
-    try {
-      console.log(
-        '[chat-autor] fonte=' +
-          (id ? 'ok' : 'nenhuma') +
-          ' id=' +
-          id +
-          ' nome=' +
-          nome +
-          ' ev.auth=' +
-          (ev && ev.auth ? 'sim' : 'nao'),
-      )
-    } catch (_lz) {}
-
-    return { id: id, email: email, nome: nome || 'Sistema' }
-  }
-
   function registrarNoChat(tarefaId, texto, autorNome) {
     var tid = String(tarefaId || '').trim()
-    if (!tid) {
-      return
-    }
+    if (!tid) return
     try {
       var col = $app.findCollectionByNameOrId('tarefas_chat')
       var reg = new Record(col)
       reg.set('tarefa_id', tid)
-      /* `autorRecebido` é o que chegou de fato — log antes de gravar */
-      var autorRecebido = String(autorNome || '')
-      try {
-        console.log(
-          '[chat-grava] autorRecebido=' +
-            (autorRecebido || '(vazio)') +
-            ' texto=' +
-            String(texto).slice(0, 40),
-        )
-      } catch (_lg) {}
-      reg.set('autor', autorRecebido || 'Sistema')
+      reg.set('autor', String(autorNome || '') || 'Sistema')
       reg.set('autor_tipo', 'portal')
       reg.set('texto', texto)
       $app.save(reg)
-      /**
-       * PROVA DO QUE FOI GRAVADO — 08/12/2026
-       * =====================================
-       * O log anterior mostrou `autorRecebido=Leonardo Lourenço` e o banco
-       * guardou "Sistema". Preciso ver o valor NO REGISTRO SALVO, não no
-       * objeto em memória: se aqui vier "Sistema", algo reescreveu.
-       */
-      try {
-        console.log(
-          '[chat-grava] SALVO id=' +
-            String(reg.id) +
-            ' autor=' +
-            String(reg.getString('autor')) +
-            ' autor_tipo=' +
-            String(reg.getString('autor_tipo')),
-        )
-      } catch (_lg2) {}
-      /* releitura do banco — a única prova que vale */
-      try {
-        const conf = $app.findRecordById('tarefas_chat', String(reg.id))
-        console.log('[chat-grava] RELIDO autor=' + String(conf.getString('autor')))
-      } catch (_lg3) {}
     } catch (err) {
       console.warn('Erro ao registrar histórico no tarefas_chat:', err)
     }
@@ -747,98 +450,6 @@ onRecordAfterUpdateSuccess(function (e) {
     }
   }
 
-  /**
-   * (4) 17/11/2026 — E-MAIL ALÉM DO SINO.
-   *
-   * A diretiva pede "e-mail E sino" em toda atualização. O envio usa o mesmo
-   * cliente de e-mail já configurado no projeto, com o mesmo remetente das
-   * notificações de tarefa. Falha de e-mail NÃO impede o sino: só registra.
-   */
-  function enviarEmailAlerta(destinatario, dados, tituloTarefa) {
-    var email = String(destinatario.email || '').trim()
-    if (!email || email.indexOf('@') < 0) return
-    try {
-      // respeita a matriz de canais (Integrações > E-mail)
-      var usaEmail = true
-      try {
-        var cfg = $app.findRecordsByFilter(
-          'integracoes_config',
-          'integracao = "email_notificacoes"',
-          '',
-          1,
-          0,
-        )
-        if (cfg && cfg.length) {
-          var c = cfg[0].get('config') || {}
-          var no = c['tarefas'] && c['tarefas']['alterada']
-          if (no && no.email === false) usaEmail = false
-        }
-      } catch (_) {}
-      if (!usaEmail) return
-
-      var remetente = ''
-      var nomeRemetente = 'Portal de Gestão Executivo'
-      try {
-        var cfgR = $app.findRecordsByFilter(
-          'integracoes_config',
-          'integracao = "email_remetente"',
-          '',
-          1,
-          0,
-        )
-        if (cfgR && cfgR.length) {
-          var cr = cfgR[0].get('config') || {}
-          if (cr.remetente) remetente = String(cr.remetente)
-          if (cr.nome) nomeRemetente = String(cr.nome)
-        }
-      } catch (_) {}
-      if (!remetente) {
-        try {
-          remetente = String($app.settings().meta.senderAddress || '')
-        } catch (_) {}
-      }
-      if (!remetente) return
-
-      var base = 'https://portal-de-gestao-executivo-b4d94.goskip.app'
-      var link = base + '/tarefas?tarefa=' + dados.tarefa_id
-
-      var html =
-        '<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;">' +
-        '<div style="background:#1B5E20;color:#fff;padding:18px 22px;border-radius:8px 8px 0 0;">' +
-        '<h2 style="margin:0;font-size:17px;">' +
-        dados.titulo +
-        '</h2></div>' +
-        '<div style="border:1px solid #E5E7EB;border-top:0;padding:20px 22px;border-radius:0 0 8px 8px;">' +
-        '<p style="margin:0 0 12px;font-size:14px;color:#111827;">' +
-        'Olá, ' +
-        (destinatario.nome || '') +
-        '.</p>' +
-        '<p style="margin:0 0 16px;font-size:14px;color:#374151;">' +
-        dados.mensagem +
-        '</p>' +
-        '<a href="' +
-        link +
-        '" style="display:inline-block;background:#1B5E20;color:#fff;text-decoration:none;' +
-        'padding:11px 20px;border-radius:999px;font-size:13px;font-weight:700;">Abrir a tarefa</a>' +
-        '<p style="margin:18px 0 0;font-size:11px;color:#6B7280;">' +
-        'Sistema corporativo de uso restrito. Grupo Extrafruti · Casafruti · FoldBox</p>' +
-        '</div></div>'
-
-      var texto = dados.titulo + '\n\n' + dados.mensagem + '\n\nAbrir a tarefa: ' + link
-
-      var msg = new MailerMessage({
-        from: { address: remetente, name: nomeRemetente },
-        to: [{ address: email }],
-        subject: dados.titulo,
-        html: html,
-        text: texto,
-      })
-      $app.newMailClient().send(msg)
-    } catch (err) {
-      console.warn('[notificacoes] e-mail falhou para ' + email + ': ' + String(err).slice(0, 140))
-    }
-  }
-
   try {
     var t = e.record
     if (!t) return e.next()
@@ -858,18 +469,6 @@ onRecordAfterUpdateSuccess(function (e) {
     var respMudou = respAntigo !== respNovo
     var parceirosMudou = JSON.stringify(parcAntigos.sort()) !== JSON.stringify(parcNovos.sort())
 
-    // ---------------------------------------------------------------------
-    // 17/11/2026 — (4) NOTIFICAR EM QUALQUER ATUALIZAÇÃO.
-    //
-    // DIRETIVA: "sempre que uma tarefa for atualizada de qualquer forma,
-    // enviar e-mail e sino de alerta para os usuários envolvidos".
-    //
-    // Antes eu saía cedo quando status, responsável e parceiros não mudavam —
-    // então alterar título, descrição, prazo, prioridade, subtarefas ou anexos
-    // não avisava ninguém.
-    //
-    // Agora detecto QUALQUER campo relevante alterado e descrevo a mudança.
-    // ---------------------------------------------------------------------
     function txt(reg, campo) {
       try {
         var v = reg.getString ? reg.getString(campo) : reg[campo]
@@ -879,21 +478,7 @@ onRecordAfterUpdateSuccess(function (e) {
       }
     }
 
-    // =====================================================================
-    // 18/11/2026 — LENTIDÃO AO MARCAR SUBTAREFA (7 s por clique)
-    //
-    // CAUSA MEDIDA: um PATCH de subtarefa levava ~7.000 ms, enquanto a mesma
-    // leitura levava 26 ms. O tempo ia todo no envio SÍNCRONO de e-mail
-    // disparado porque `subtarefas` estava entre os campos vigiados — marcar
-    // um item de checklist mandava e-mail para todos os envolvidos.
-    //
-    // REGRA NOVA: subtarefa e anexo são trabalho DENTRO da tarefa, não
-    // "atualização da tarefa" para terceiros. Mudam o registro e o sino fica
-    // silencioso; e-mail só para o que a pessoa precisa saber (título,
-    // descrição, prazo, prioridade, recorrência, empresa).
-    //
-    // O SINO continua registrando a alteração (não custa rede).
-    // =====================================================================
+    // 18/11/2026 — subtarefa e anexo não disparam e-mail (custo de 7 s por clique)
     var camposVigiados = [
       ['titulo', 'título'],
       ['descricao', 'descrição'],
@@ -920,7 +505,6 @@ onRecordAfterUpdateSuccess(function (e) {
       return e.next()
     }
 
-    /* AUTOR RESOLVIDO NO PRÓPRIO CALLBACK — mesmo motivo do ramo de criação */
     var autor = { id: '', email: '', nome: '' }
     try {
       if (e && e.auth) {
@@ -946,17 +530,6 @@ onRecordAfterUpdateSuccess(function (e) {
         }
       } catch (_au2) {}
     }
-    /**
-     * AUTOR VEM DO EVENTO DE AUDITORIA — 08/12/2026
-     * =============================================
-     * MEDIDO: neste hook (`onRecordAfterUpdateSuccess`) o `e.auth` NÃO é
-     * populado — `ev.auth=nao` no log, enquanto o hook de auditoria
-     * (`onRecordUpdateRequest`) recebia `fonte=e.auth`.
-     *
-     * A auditoria roda ANTES e grava o evento com o autor correto. Então, se
-     * aqui não houver usuário, leio o evento mais recente desta tarefa e uso
-     * o nome dele. É a fonte que existe de fato neste ponto do ciclo.
-     */
     if (!autor.nome || autor.nome === 'Sistema') {
       try {
         const evs = $app.findRecordsByFilter(
@@ -977,16 +550,6 @@ onRecordAfterUpdateSuccess(function (e) {
       } catch (_auEv) {}
     }
     if (!autor.nome) autor.nome = 'Sistema'
-    try {
-      console.log(
-        '[chat-autor-u] id=' +
-          autor.id +
-          ' nome=' +
-          autor.nome +
-          ' ev.auth=' +
-          (e && e.auth ? 'sim' : 'nao'),
-      )
-    } catch (_au3) {}
 
     var tituloTarefa = t.getString('titulo') || 'Sem título'
 
@@ -1006,11 +569,8 @@ onRecordAfterUpdateSuccess(function (e) {
     }
 
     if (respMudou) {
-      if (respNovo) {
-        partesMudanca.push('responsável definido como "' + respNovo + '"')
-      } else {
-        partesMudanca.push('responsável removido')
-      }
+      if (respNovo) partesMudanca.push('responsável definido como "' + respNovo + '"')
+      else partesMudanca.push('responsável removido')
     }
 
     if (parceirosMudou) {
@@ -1019,10 +579,7 @@ onRecordAfterUpdateSuccess(function (e) {
       )
     }
 
-    // (4) campos gerais alterados (título, descrição, prazo, prioridade...)
-    for (var mi = 0; mi < mudancas.length; mi++) {
-      partesMudanca.push(mudancas[mi])
-    }
+    for (var mi = 0; mi < mudancas.length; mi++) partesMudanca.push(mudancas[mi])
 
     var resumoMudanca = partesMudanca.join('; ')
 
@@ -1051,7 +608,7 @@ onRecordAfterUpdateSuccess(function (e) {
       notificados[chave] = true
 
       if (!env.desativadas) {
-        var dadosNotif = {
+        criarNotificacao(env, {
           titulo: tituloNotif,
           mensagem: corpoMensagem,
           tipo: tipoNotif,
@@ -1059,22 +616,7 @@ onRecordAfterUpdateSuccess(function (e) {
           rota: '/tarefas',
           autor_nome: autor.nome,
           autor_email: autor.email,
-        }
-        criarNotificacao(env, dadosNotif)
-        // =================================================================
-        // 18/11/2026 — E-MAIL DUPLICADO REMOVIDO DAQUI.
-        //
-        // DEFEITO MEDIDO: cada alteração de tarefa enviava DOIS e-mails para
-        // a mesma pessoa — um deste hook (`enviarEmailAlerta`) e outro de
-        // `tarefas_eventos.js` (`enviarEmail`). E cada envio é SMTP síncrono,
-        // então a resposta HTTP levava ~7 s.
-        //
-        // A responsabilidade fica dividida: ESTE hook cuida do SINO
-        // (notificação interna, não custa rede) e `tarefas_eventos.js` cuida
-        // do E-MAIL (que tem o layout rico, o gate de tratamento e as logos).
-        //
-        // enviarEmailAlerta(env, dadosNotif, tituloTarefa)  ← removido
-        // =================================================================
+        })
       }
     }
   } catch (err) {
@@ -1083,3 +625,450 @@ onRecordAfterUpdateSuccess(function (e) {
     return e.next()
   }
 }, 'tarefas')
+
+// ============================================================================
+// NOTIFICAÇÕES DE COTAÇÕES — item (c) da TAREFA COTAÇÃO (11/12/2026)
+// ============================================================================
+//
+// POR QUE ESTE BLOCO VIVE AQUI E NÃO EM `cotacoes_notificacoes.js`:
+// o arquivo novo não foi carregado pelo deploy — medi com um PATCH de status
+// em cotação real e não houve sino, nem e-mail, nem linha de log. Anexar a um
+// arquivo que JÁ está carregado (este) é o caminho que funcionou duas vezes
+// hoje (a rota de centros de resultado e a de vínculos).
+//
+// O QUE FAZ: replica o alerta de `tarefas` para `cotacoes`.
+//   · destinatários: responsaveis_ids + aprovador_ids + contatos dos parceiros
+//   · canais: sino (`notificacoes`) + fila (`emails_fila`, drenada pelo cron
+//     `emails_fila_enviar` a cada minuto)
+//   · gatilhos: inclusão de responsável, mudança de status, mudança de prazo
+//   · respeita `notificacoes_desativadas` do usuário
+//
+// O ALERTA DE PRAZO (D-3, D-1 e no dia) está no cron no fim deste arquivo.
+// ============================================================================
+
+onRecordAfterUpdateSuccess(function (e) {
+  try {
+    var antes = e.record.original()
+    var agora = e.record
+    if (!antes || !agora) return e.next()
+
+    function listaIds(rec, campo) {
+      var out = []
+      try {
+        var raw = rec.get(campo)
+        if (Array.isArray(raw)) {
+          for (var i = 0; i < raw.length; i++) if (raw[i]) out.push(String(raw[i]))
+          return out
+        }
+        var s = rec.getString(campo)
+        if (s) {
+          var a = JSON.parse(s)
+          if (Array.isArray(a)) {
+            for (var j = 0; j < a.length; j++) if (a[j]) out.push(String(a[j]))
+          }
+        }
+      } catch (_) {}
+      return out
+    }
+
+    var statusAntes = String(antes.getString('status') || '')
+    var statusAgora = String(agora.getString('status') || '')
+    var respAntes = listaIds(antes, 'responsaveis_ids')
+    var respAgora = listaIds(agora, 'responsaveis_ids')
+    var aprovAntes = listaIds(antes, 'aprovador_ids')
+    var aprovAgora = listaIds(agora, 'aprovador_ids')
+    var prazoAntes = String(antes.getString('prazo_resposta') || '')
+    var prazoAgora = String(agora.getString('prazo_resposta') || '')
+
+    var mudouStatus = statusAntes !== statusAgora
+    var mudouPrazo = prazoAntes !== prazoAgora
+
+    var novos = []
+    var i
+    for (i = 0; i < respAgora.length; i++)
+      if (respAntes.indexOf(respAgora[i]) < 0) novos.push(respAgora[i])
+    for (i = 0; i < aprovAgora.length; i++)
+      if (aprovAntes.indexOf(aprovAgora[i]) < 0) novos.push(aprovAgora[i])
+
+    if (!mudouStatus && !mudouPrazo && novos.length === 0) return e.next()
+
+    var cotacaoId = agora.id
+    var numero = String(agora.getString('numero') || '')
+    var titulo = String(agora.getString('titulo') || '')
+    var empresa = String(agora.getString('empresa') || '')
+
+    var ROT = {
+      rascunho: 'Rascunho',
+      aberta: 'Aberta',
+      em_analise: 'Em análise',
+      aguardando_aprovacao: 'Aguardando aprovação',
+      aprovada: 'Aprovada',
+      reprovada: 'Reprovada',
+      devolvida: 'Devolvida',
+      concluida: 'Concluída',
+      cancelada: 'Cancelada',
+    }
+
+    var assunto = ''
+    var corpo = ''
+    if (novos.length > 0 && !mudouStatus) {
+      assunto = 'Você foi incluído na cotação ' + numero
+      corpo = 'A cotação ' + numero + ' — ' + titulo + ' agora inclui você como responsável.'
+    } else if (mudouStatus) {
+      assunto = 'Cotação ' + numero + ' — ' + (ROT[statusAgora] || statusAgora)
+      corpo =
+        'O status da cotação ' +
+        numero +
+        ' — ' +
+        titulo +
+        ' mudou para ' +
+        (ROT[statusAgora] || statusAgora) +
+        '.'
+    } else if (mudouPrazo) {
+      assunto = 'Prazo da cotação ' + numero + ' alterado'
+      corpo = 'O prazo da cotação ' + numero + ' — ' + titulo + ' foi alterado.'
+    } else {
+      assunto = 'Cotação ' + numero + ' atualizada'
+      corpo = 'A cotação ' + numero + ' — ' + titulo + ' foi atualizada.'
+    }
+
+    var destinos = {}
+    function addUsuario(id) {
+      var v = String(id || '')
+      if (!v) return
+      try {
+        var u = $app.findRecordById('users', v)
+        if (u.getBool('notificacoes_desativadas')) return
+        var email = String(u.getString('email') || '').trim()
+        if (!email || email.indexOf('@') < 0) return
+        destinos[u.id] = { id: u.id, nome: u.getString('name') || email, email: email }
+      } catch (_) {}
+    }
+
+    for (i = 0; i < respAgora.length; i++) addUsuario(respAgora[i])
+    for (i = 0; i < aprovAgora.length; i++) addUsuario(aprovAgora[i])
+    addUsuario(agora.getString('solicitante_id'))
+
+    var extrasParceiro = []
+    var parceirosIds = listaIds(agora, 'parceiros')
+    for (i = 0; i < parceirosIds.length; i++) {
+      var pid = parceirosIds[i]
+      var achou = false
+      try {
+        var us = $app.findRecordsByFilter('users', 'parceiro_id = {:p}', '', 20, 0, { p: pid })
+        for (var k = 0; k < us.length; k++) {
+          achou = true
+          addUsuario(us[k].id)
+        }
+      } catch (_) {}
+      if (!achou) {
+        try {
+          var pr = $app.findRecordById('parceiros', pid)
+          var mail = String(pr.getString('email') || '').trim()
+          if (mail && mail.indexOf('@') > 0) {
+            extrasParceiro.push({ nome: pr.getString('nome'), email: mail })
+          }
+        } catch (_) {}
+      }
+    }
+
+    var autorId = ''
+    try {
+      autorId = e.auth ? e.auth.id : ''
+    } catch (_) {}
+
+    var link = 'https://portal-de-gestao-executivo-b4d94.goskip.app/cotacoes/' + cotacaoId
+    var htmlBase =
+      '<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;">' +
+      '<div style="background:#1B5E20;color:#fff;padding:16px 20px;border-radius:8px 8px 0 0;">' +
+      '<strong style="font-size:15px;">' +
+      assunto +
+      '</strong></div>' +
+      '<div style="padding:20px;border:1px solid #e5e7eb;border-top:0;border-radius:0 0 8px 8px;">' +
+      '<p style="margin:0 0 12px;font-size:14px;color:#111827;">Olá, __NOME__.</p>' +
+      '<p style="margin:0 0 16px;font-size:13px;color:#374151;">' +
+      corpo +
+      '</p>' +
+      '<p style="margin:18px 0 0;"><a href="' +
+      link +
+      '" style="display:inline-block;background:#1B5E20;color:#fff;text-decoration:none;padding:10px 18px;border-radius:999px;font-size:12px;font-weight:700;">Abrir a cotação</a></p>' +
+      '<p style="margin:16px 0 0;font-size:11px;color:#6B7280;">Sistema corporativo de uso restrito.</p>' +
+      '</div></div>'
+
+    var enviados = 0
+    for (var idu in destinos) {
+      if (!Object.prototype.hasOwnProperty.call(destinos, idu)) continue
+      var d = destinos[idu]
+      if (d.id === autorId) continue
+
+      try {
+        var colN = $app.findCollectionByNameOrId('notificacoes')
+        var n = new Record(colN)
+        n.set('usuario_id', d.id)
+        n.set('usuario_email', d.email)
+        n.set('titulo', assunto.slice(0, 190))
+        n.set('mensagem', (corpo + (empresa ? ' (' + empresa + ')' : '')).slice(0, 900))
+        n.set('tipo', 'cotacao')
+        n.set('rota', '/cotacoes/' + cotacaoId)
+        n.set('lida', false)
+        $app.save(n)
+      } catch (errN) {
+        console.log('[cotacoes_notif] sino falhou: ' + String(errN).slice(0, 140))
+      }
+
+      try {
+        var colF = $app.findCollectionByNameOrId('emails_fila')
+        var f = new Record(colF)
+        f.set('para', d.email)
+        f.set('assunto', assunto.slice(0, 190))
+        f.set('corpo_texto', corpo + '\n\nAbrir: ' + link)
+        f.set('corpo_html', htmlBase.replace('__NOME__', d.nome))
+        f.set('status', 'pendente')
+        f.set('modelo', 'cotacao_atualizacao')
+        f.set('tentativas', 0)
+        $app.save(f)
+        enviados++
+      } catch (errF) {
+        console.log('[cotacoes_notif] fila falhou: ' + String(errF).slice(0, 140))
+      }
+    }
+
+    for (i = 0; i < extrasParceiro.length; i++) {
+      var ep = extrasParceiro[i]
+      try {
+        var colP = $app.findCollectionByNameOrId('emails_fila')
+        var fp = new Record(colP)
+        fp.set('para', ep.email)
+        fp.set('assunto', assunto.slice(0, 190))
+        fp.set('corpo_texto', corpo + '\n\nAbrir: ' + link)
+        fp.set('status', 'pendente')
+        fp.set('modelo', 'cotacao_atualizacao_parceiro')
+        fp.set('tentativas', 0)
+        $app.save(fp)
+        enviados++
+      } catch (_) {}
+    }
+
+    console.log(
+      '[cotacoes_notif] ' +
+        cotacaoId +
+        ' status=' +
+        statusAgora +
+        ' novos=' +
+        novos.length +
+        ' enviados=' +
+        enviados,
+    )
+  } catch (err) {
+    console.warn('[cotacoes_notif] erro: ' + String(err).slice(0, 200))
+  }
+  return e.next()
+}, 'cotacoes')
+
+// ---------------------------------------------------------------------------
+// ALERTA DE VENCIMENTO DE PRAZO — D-3, D-1 e no dia (critério de Tarefas)
+// Roda 08:00 BRT = 11:00 UTC.
+//
+// IDEMPOTÊNCIA: cada aviso grava a chave do dia na rota da notificação
+// (`?aviso=cotacao:<id>:d3`). Rodar de novo no mesmo dia encontra a chave e
+// não duplica — a régua é a própria notificação gravada, não uma variável em
+// memória (que se perde quando o processo reinicia).
+// ---------------------------------------------------------------------------
+cronAdd('cotacoes_prazo_diario', '0 11 * * *', () => {
+  try {
+    function ymd(d) {
+      function p(n) {
+        return String(n).padStart(2, '0')
+      }
+      return d.getUTCFullYear() + '-' + p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate())
+    }
+    function listaIds(rec, campo) {
+      var out = []
+      try {
+        var raw = rec.get(campo)
+        if (Array.isArray(raw)) {
+          for (var i = 0; i < raw.length; i++) if (raw[i]) out.push(String(raw[i]))
+          return out
+        }
+        var s = rec.getString(campo)
+        if (s) {
+          var a = JSON.parse(s)
+          if (Array.isArray(a)) {
+            for (var j = 0; j < a.length; j++) if (a[j]) out.push(String(a[j]))
+          }
+        }
+      } catch (_) {}
+      return out
+    }
+
+    var hoje = new Date()
+    var marcos = [
+      { dias: 3, chave: 'd3', texto: 'vence em 3 dias' },
+      { dias: 1, chave: 'd1', texto: 'vence amanhã' },
+      { dias: 0, chave: 'd0', texto: 'vence hoje' },
+    ]
+
+    var enviadosTotal = 0
+    var jaAvisados = 0
+
+    for (var m = 0; m < marcos.length; m++) {
+      var marco = marcos[m]
+      var alvo = new Date(hoje.getTime() + marco.dias * 24 * 3600 * 1000)
+      var dia = ymd(alvo)
+
+      var rows = []
+      try {
+        rows = $app.findRecordsByFilter(
+          'cotacoes',
+          'prazo_resposta >= {:a} && prazo_resposta <= {:b} && status != "concluida" && status != "cancelada" && status != "reprovada"',
+          '',
+          500,
+          0,
+          { a: dia + ' 00:00:00.000Z', b: dia + ' 23:59:59.999Z' },
+        )
+      } catch (errC) {
+        console.log('[cotacoes_prazo] consulta falhou: ' + String(errC).slice(0, 140))
+        continue
+      }
+
+      for (var r = 0; r < rows.length; r++) {
+        var cot = rows[r]
+        var cotacaoId = cot.id
+        var chaveDia = 'cotacao:' + cotacaoId + ':' + marco.chave
+        var rotaAviso = '/cotacoes/' + cotacaoId + '?aviso=' + chaveDia
+
+        var jaTem = false
+        try {
+          var ex = $app.findRecordsByFilter('notificacoes', 'rota = {:r}', '', 5, 0, {
+            r: rotaAviso,
+          })
+          jaTem = ex.length > 0
+        } catch (_) {}
+        if (jaTem) {
+          jaAvisados++
+          continue
+        }
+
+        var numero = String(cot.getString('numero') || '')
+        var titulo = String(cot.getString('titulo') || '')
+        var assunto = 'Cotação ' + numero + ' ' + marco.texto
+        var corpo =
+          'A cotação ' +
+          numero +
+          ' — ' +
+          titulo +
+          ' ' +
+          marco.texto +
+          '. Providencie a resposta ou atualize o prazo.'
+        var link = 'https://portal-de-gestao-executivo-b4d94.goskip.app/cotacoes/' + cotacaoId
+
+        var destinos = {}
+        function addU(id) {
+          var v = String(id || '')
+          if (!v) return
+          try {
+            var u = $app.findRecordById('users', v)
+            if (u.getBool('notificacoes_desativadas')) return
+            var email = String(u.getString('email') || '').trim()
+            if (!email || email.indexOf('@') < 0) return
+            destinos[u.id] = { id: u.id, nome: u.getString('name') || email, email: email }
+          } catch (_) {}
+        }
+
+        var resp = listaIds(cot, 'responsaveis_ids')
+        var aprov = listaIds(cot, 'aprovador_ids')
+        for (var a1 = 0; a1 < resp.length; a1++) addU(resp[a1])
+        for (var a2 = 0; a2 < aprov.length; a2++) addU(aprov[a2])
+        addU(cot.getString('aprovador_id'))
+        addU(cot.getString('solicitante_id'))
+
+        var extras = []
+        var pids = listaIds(cot, 'parceiros')
+        for (var p1 = 0; p1 < pids.length; p1++) {
+          var pidc = pids[p1]
+          var tem = false
+          try {
+            var usc = $app.findRecordsByFilter('users', 'parceiro_id = {:p}', '', 20, 0, {
+              p: pidc,
+            })
+            for (var u2 = 0; u2 < usc.length; u2++) {
+              tem = true
+              addU(usc[u2].id)
+            }
+          } catch (_) {}
+          if (!tem) {
+            try {
+              var prc = $app.findRecordById('parceiros', pidc)
+              var mailc = String(prc.getString('email') || '').trim()
+              if (mailc && mailc.indexOf('@') > 0) {
+                extras.push({ nome: prc.getString('nome'), email: mailc })
+              }
+            } catch (_) {}
+          }
+        }
+
+        var temDestino = false
+        for (var kk in destinos) {
+          if (Object.prototype.hasOwnProperty.call(destinos, kk)) {
+            temDestino = true
+            break
+          }
+        }
+        if (!temDestino && extras.length === 0) continue
+
+        for (var idu in destinos) {
+          if (!Object.prototype.hasOwnProperty.call(destinos, idu)) continue
+          var d = destinos[idu]
+          try {
+            var colN = $app.findCollectionByNameOrId('notificacoes')
+            var n = new Record(colN)
+            n.set('usuario_id', d.id)
+            n.set('usuario_email', d.email)
+            n.set('titulo', assunto.slice(0, 190))
+            n.set('mensagem', corpo.slice(0, 900))
+            n.set('tipo', 'cotacao_prazo')
+            n.set('rota', rotaAviso)
+            n.set('lida', false)
+            $app.save(n)
+          } catch (errN) {
+            console.log('[cotacoes_prazo] sino falhou: ' + String(errN).slice(0, 140))
+          }
+
+          try {
+            var colF = $app.findCollectionByNameOrId('emails_fila')
+            var f = new Record(colF)
+            f.set('para', d.email)
+            f.set('assunto', assunto.slice(0, 190))
+            f.set('corpo_texto', corpo + '\n\nAbrir: ' + link)
+            f.set('status', 'pendente')
+            f.set('modelo', 'cotacao_prazo')
+            f.set('tentativas', 0)
+            $app.save(f)
+            enviadosTotal++
+          } catch (errF) {
+            console.log('[cotacoes_prazo] fila falhou: ' + String(errF).slice(0, 140))
+          }
+        }
+
+        for (var e2 = 0; e2 < extras.length; e2++) {
+          try {
+            var colPE = $app.findCollectionByNameOrId('emails_fila')
+            var fe = new Record(colPE)
+            fe.set('para', extras[e2].email)
+            fe.set('assunto', assunto.slice(0, 190))
+            fe.set('corpo_texto', corpo + '\n\nAbrir: ' + link)
+            fe.set('status', 'pendente')
+            fe.set('modelo', 'cotacao_prazo_parceiro')
+            fe.set('tentativas', 0)
+            $app.save(fe)
+            enviadosTotal++
+          } catch (_) {}
+        }
+      }
+    }
+
+    console.log('[cotacoes_prazo] enviados=' + enviadosTotal + ' jaAvisados=' + jaAvisados)
+  } catch (err) {
+    console.warn('[cotacoes_prazo] erro geral: ' + String(err).slice(0, 200))
+  }
+})
