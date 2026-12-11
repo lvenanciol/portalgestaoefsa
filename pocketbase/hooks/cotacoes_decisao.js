@@ -6,16 +6,10 @@
 // "Usuário [CEO] Leonardo está visualizando indevidamente tarefas, projetos e
 //  atas & reuniões na caixa 'vínculos' sem ser parte deles."
 //
-// O DEFEITO estava na rota /cotacoes/vinculos desta arquivo: quando ninguém
-// estava escolhido ainda (responsável vazio, sem parceiro, sem aprovador), a
-// variável `filtrado` ficava false e a rota devolvia TUDO — 3 projetos,
-// 72 tarefas e 6 atas para qualquer pessoa que abrisse o formulário.
-// Medido em 11/12: com responsável "Leo" a mesma rota devolvia 1 projeto,
-// 22 tarefas e 4 atas.
-//
-// CORREÇÃO: sem participante escolhido NÃO SE LISTA NADA (ver a rota de
-// vínculos mais abaixo, bloco "REGRA DO DONO"). O formulário pede para
-// escolher responsável, parceiro ou aprovador primeiro.
+// O defeito estava na rota /cotacoes/vinculos: quando ninguém estava escolhido
+// (responsável vazio, sem parceiro, sem aprovador), `filtrado` ficava false e a
+// rota devolvia TUDO — 3 projetos, 72 tarefas e 6 atas para qualquer pessoa.
+// CORREÇÃO: sem participante escolhido NÃO SE LISTA NADA.
 // ============================================================================
 
 routerAdd(
@@ -209,37 +203,11 @@ routerAdd(
               (justificativa ? '\nJustificativa: ' + justificativa : '') +
               '\n\nAbrir: https://portal-de-gestao-executivo-b4d94.goskip.app/cotacoes/' +
               cotacaoId
-            const html =
-              '<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;">' +
-              '<div style="background:#1B5E20;color:#fff;padding:16px 20px;border-radius:8px 8px 0 0;">' +
-              '<strong style="font-size:15px;">Cotação ' +
-              numero +
-              '</strong></div>' +
-              '<div style="padding:20px;border:1px solid #e5e7eb;border-top:0;border-radius:0 0 8px 8px;">' +
-              '<p style="margin:0 0 10px;font-size:15px;color:#111827;"><strong>' +
-              ROTULO[acao] +
-              '</strong></p>' +
-              '<p style="margin:0 0 6px;font-size:13px;color:#374151;">' +
-              titulo +
-              '</p>' +
-              '<p style="margin:0 0 6px;font-size:12px;color:#6B7280;">Por ' +
-              autorNome +
-              '</p>' +
-              (justificativa
-                ? '<p style="margin:12px 0 0;padding:10px;background:#F9FAFB;border-left:3px solid #1B5E20;font-size:12px;color:#374151;">' +
-                  justificativa +
-                  '</p>'
-                : '') +
-              '<p style="margin:18px 0 0;"><a href="https://portal-de-gestao-executivo-b4d94.goskip.app/cotacoes/' +
-              cotacaoId +
-              '" style="display:inline-block;background:#1B5E20;color:#fff;text-decoration:none;padding:10px 18px;border-radius:999px;font-size:12px;font-weight:700;">Abrir a cotação</a></p>' +
-              '</div></div>'
             const colF = $app.findCollectionByNameOrId('emails_fila')
             const recF = new Record(colF)
             recF.set('para', para)
             recF.set('assunto', assunto.slice(0, 190))
             recF.set('corpo_texto', texto.slice(0, 40000))
-            recF.set('corpo_html', html.slice(0, 200000))
             recF.set('status', 'pendente')
             recF.set('modelo', 'cotacao_decisao')
             recF.set('tentativas', 0)
@@ -270,10 +238,6 @@ routerAdd(
 // ============================================================================
 // PARTICIPANTES DA COTAÇÃO — nomes resolvidos no SERVIDOR
 // GET /backend/v1/cotacoes/participantes?cotacao_id=...
-//
-// `users.listRule` é `id = @request.auth.id`. O `expand` do PocketBase respeita
-// a regra da coleção expandida, então expandir `aprovador_id` ou `decidido_por`
-// de OUTRA pessoa VOLTA VAZIO, sem erro. Por isso esta rota.
 // ============================================================================
 routerAdd(
   'GET',
@@ -467,6 +431,8 @@ routerAdd(
       console.log('[cotacoes/pessoas] users: ' + String(err).slice(0, 140))
     }
 
+    // PARCEIROS/CONTATOS: exclui o que veio do TGFPAR (item e do dono).
+    // `tipo != "Fornecedor"` é o mesmo critério da tela de Parceiros.
     const parceiros = []
     try {
       const rows = $app.findRecordsByFilter(
@@ -516,15 +482,9 @@ routerAdd(
 // "Usuário [CEO] Leonardo está visualizando indevidamente tarefas, projetos e
 //  atas & reuniões na caixa 'vínculos' sem ser parte deles."
 //
-// O DEFEITO ERA EXATAMENTE AQUI: quando ninguém estava escolhido ainda
-// (responsável vazio, sem parceiro, sem aprovador), `filtrado` era false e a
-// rota devolvia TUDO — 3 projetos, 72 tarefas e 6 atas para qualquer pessoa
-// que abrisse o formulário. Medido: com responsável "Leo" a mesma rota
-// devolvia 1 projeto, 22 tarefas e 4 atas.
-//
-// REGRA CORRETA: sem participante escolhido não há o que filtrar, então NÃO SE
-// LISTA NADA. O formulário pede para escolher responsável, parceiro ou
-// aprovador primeiro — quem não é parte não vê.
+// O DEFEITO ERA AQUI: sem ninguém escolhido, `filtrado` era false e a rota
+// devolvia TUDO — 3 projetos, 72 tarefas e 6 atas.
+// REGRA CORRETA: sem participante escolhido NÃO SE LISTA NADA.
 // ============================================================================
 routerAdd(
   'GET',
@@ -581,7 +541,7 @@ routerAdd(
     const nomeResp = norm(limparTag(responsavelTxt))
     if (nomeResp) nomes[nomeResp] = 1
 
-    // ---- A CORREÇÃO DO ITEM (d) ESTÁ AQUI ----
+    // ---- A CORREÇÃO DO ITEM (d) ----
     const filtrado = Object.keys(nomes).length > 0
     if (!filtrado) {
       return e.json(200, {
@@ -698,16 +658,10 @@ routerAdd(
 // CENTROS DE RESULTADO — TSICUS DO BANCO DA EMPRESA
 // GET /backend/v1/cotacoes/centros-resultado?empresa=Casafruti&busca=
 //
-// REGRA DO DONO:
 //   · empresa = Casafruti -> TSICUS do banco CASAFRUTI (33 centros)
 //   · qualquer outra      -> TSICUS do banco EXTRAFRUTI (204 centros)
 //
-// Os dois Sankhya são bancos diferentes e o X-Token é quem escolhe. Só quando
-// `empresa=casafruti` o corpo leva `empresa:'casafruti'` + as credenciais de
-// `integracoes_config`. Nas demais, nenhuma credencial é enviada.
-//
-// CACHE POR BANCO (24 h cada): um cache só para os dois seria o mesmo defeito
-// de misturar os bancos.
+// CACHE POR BANCO (24 h cada).
 // ============================================================================
 routerAdd(
   'GET',
