@@ -28,6 +28,7 @@ import {
 import pb from '@/lib/pocketbase/client'
 import { useAuth } from '@/hooks/use-auth'
 import { useApp } from '@/context/AppContext'
+import { ProjetoCotacoesTab } from '@/components/cotacoes/ProjetoCotacoesTab'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -142,11 +143,20 @@ export default function ProjetoDetalhePage() {
 
   // Aba ativa: 7 abas funcionais
   const [abaAtiva, setAbaAtiva] = useState<
-    'visao_geral' | 'marcos' | 'tarefas' | 'orcamento' | 'equipe' | 'riscos' | 'documentos'
+    | 'visao_geral'
+    | 'marcos'
+    | 'tarefas'
+    | 'orcamento'
+    | 'equipe'
+    | 'riscos'
+    | 'documentos'
+    | 'cotacoes'
   >('visao_geral')
 
   // Tarefas vinculadas (lidas do PocketBase e atualizáveis)
   const [tarefasDoProjeto, setTarefasDoProjeto] = useState<any[]>([])
+  // Cotações vinculadas a ESTE projeto (aba Cotações — Fase 5)
+  const [cotacoesProjeto, setCotacoesProjeto] = useState<any[]>([])
 
   // Marcos reais da coleção 'marcos' do PocketBase
   const [marcosReais, setMarcosReais] = useState<MarcoRegistro[]>([])
@@ -194,6 +204,18 @@ export default function ProjetoDetalhePage() {
       } catch (err) {
         console.warn('Erro ao carregar marcos do projeto:', err)
         setMarcosReais([])
+      }
+
+      // 1b. Cotações vinculadas a este projeto (aba Cotações — Fase 5)
+      try {
+        const cots = await pb.collection('cotacoes').getFullList({
+          filter: 'projeto_id = "' + id + '"',
+          sort: '-created',
+        })
+        setCotacoesProjeto(cots as any[])
+      } catch (errC) {
+        console.warn('Erro ao carregar cotações do projeto:', errC)
+        setCotacoesProjeto([])
       }
 
       // 2. Carregar tarefas vinculadas a este projeto (ou criadas para ele)
@@ -789,6 +811,10 @@ export default function ProjetoDetalhePage() {
             { key: 'equipe', label: 'Equipe e RACI' },
             { key: 'riscos', label: `Riscos (${riscosLista.length})` },
             { key: 'documentos', label: 'Documentos' },
+            {
+              key: 'cotacoes',
+              label: 'Cotações (' + cotacoesProjeto.length + ')',
+            },
           ].map((tab) => {
             const ativa = abaAtiva === tab.key
             return (
@@ -1517,6 +1543,14 @@ export default function ProjetoDetalhePage() {
             ))}
           </div>
         </div>
+      )}
+
+      {/* ABA 8: COTAÇÕES — Fase 5 (mockup 09) */}
+      {abaAtiva === 'cotacoes' && (
+        <ProjetoCotacoesTab
+          projetoId={String(projeto.id)}
+          projetoNome={String(projeto.nome || '')}
+        />
       )}
 
       {/* DIÁLOGO: EDITAR PROJETO (usando o mesmo ProjetoFormDialog refatorado) */}
