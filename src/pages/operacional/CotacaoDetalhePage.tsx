@@ -8,7 +8,7 @@ import { useGate } from '@/services/botoes-service'
 import { ConvidarFornecedoresDialog } from '@/components/cotacoes/ConvidarFornecedoresDialog'
 import { RegistrarPropostaDialog } from '@/components/cotacoes/RegistrarPropostaDialog'
 import { CotacaoPainelLateral } from '@/components/cotacoes/CotacaoPainelLateral'
-import { SeletorEmpresaCentro } from '@/components/cotacoes/SeletorEmpresaCentro'
+import { CotacaoDadosEdicao } from '@/components/cotacoes/CotacaoDadosEdicao'
 import { EmpresaIcon } from '@/components/common/EmpresaIcon'
 import {
   ROTULO_STATUS,
@@ -99,6 +99,7 @@ export default function CotacaoDetalhePage() {
   const [itemEditando, setItemEditando] = useState<string | null>(null)
   const [formItem, setFormItem] = useState<any>({})
   const [salvandoItem, setSalvandoItem] = useState(false)
+  const [adicionandoItem, setAdicionandoItem] = useState(false)
 
   const carregar = useCallback(async () => {
     if (!id) return
@@ -203,6 +204,26 @@ export default function CotacaoDetalhePage() {
       prazo_resposta: String(cotacao.prazo_resposta || '').slice(0, 10),
       data_necessidade: String(cotacao.data_necessidade || '').slice(0, 10),
       observacoes: cotacao.observacoes || '',
+      // CAIXAS RESUMO / APROVAÇÃO / VÍNCULOS (item 1 do dono, 11/12/2026):
+      // o lápis passa a editar TUDO o que aparece na coluna esquerda.
+      valor_estimado:
+        cotacao.valor_estimado === null || cotacao.valor_estimado === undefined
+          ? ''
+          : String(cotacao.valor_estimado),
+      responsavel: cotacao.responsavel || '',
+      parceiros: Array.isArray(cotacao.parceiros) ? cotacao.parceiros.map(String) : [],
+      aprovador_ids: (() => {
+        const l: string[] = Array.isArray(cotacao.aprovador_ids)
+          ? cotacao.aprovador_ids.map(String)
+          : []
+        const antigo = String(cotacao.aprovador_id || '')
+        if (antigo && l.indexOf(antigo) < 0) l.push(antigo)
+        return l
+      })(),
+      prazo_aprovacao: String(cotacao.prazo_aprovacao || '').slice(0, 10),
+      projeto_id: String(cotacao.projeto_id || ''),
+      tarefa_id: String(cotacao.tarefa_id || ''),
+      ata_id: String(cotacao.ata_id || ''),
     })
     setEditandoCabecalho(true)
   }
@@ -226,6 +247,21 @@ export default function CotacaoDetalhePage() {
       // campo vazio vai como '' — nunca como string inválida de data
       patch.prazo_resposta = formCab.prazo_resposta || ''
       patch.data_necessidade = formCab.data_necessidade || ''
+      // --- caixas Resumo / Aprovação / Vínculos (11/12/2026) ---
+      patch.valor_estimado =
+        formCab.valor_estimado === '' || formCab.valor_estimado === null
+          ? 0
+          : Number(formCab.valor_estimado) || 0
+      patch.responsavel = String(formCab.responsavel || '').slice(0, 120)
+      patch.parceiros = Array.isArray(formCab.parceiros) ? formCab.parceiros : []
+      const listaAprov: string[] = Array.isArray(formCab.aprovador_ids) ? formCab.aprovador_ids : []
+      patch.aprovador_ids = listaAprov
+      // o singular acompanha o primeiro: é o campo que as telas antigas leem
+      patch.aprovador_id = listaAprov[0] || ''
+      patch.prazo_aprovacao = formCab.prazo_aprovacao || ''
+      patch.projeto_id = formCab.projeto_id || ''
+      patch.tarefa_id = formCab.tarefa_id || ''
+      patch.ata_id = formCab.ata_id || ''
 
       const atualizado = await pb.collection('cotacoes').update(String(id), patch)
       setCotacao((prev: any) => ({ ...prev, ...atualizado }))
@@ -281,6 +317,39 @@ export default function CotacaoDetalhePage() {
     }
   }
 
+  // ADICIONAR ITEM (item 1 do dono, 11/12/2026): o botão existia só na criação.
+  // Cria vazio e já abre a linha em edição — o usuário digita e salva.
+  const adicionarItem = async () => {
+    if (adicionandoItem) return
+    setAdicionandoItem(true)
+    try {
+      const ordem = (itens.length ? Number(itens[itens.length - 1].ordem) || itens.length : 0) + 1
+      const novo: any = await pb.collection('cotacoes_itens').create({
+        cotacao_id: String(id),
+        ordem: ordem,
+        descricao: 'Novo item',
+        especificacao: '',
+        quantidade: 1,
+        unidade: 'un',
+        valor_estimado_unitario: 0,
+      })
+      await carregar()
+      setFormItem({
+        descricao: novo.descricao || 'Novo item',
+        especificacao: novo.especificacao || '',
+        quantidade: novo.quantidade ?? 1,
+        unidade: novo.unidade || 'un',
+        valor_estimado_unitario: novo.valor_estimado_unitario ?? '',
+      })
+      setItemEditando(String(novo.id))
+      toast({ title: 'Item adicionado — edite e salve' })
+    } catch (e: any) {
+      toast({ title: 'Não foi possível adicionar o item', variant: 'destructive' })
+    } finally {
+      setAdicionandoItem(false)
+    }
+  }
+
   const excluirItem = async (itemId: string) => {
     try {
       await pb.collection('cotacoes_itens').delete(itemId)
@@ -333,42 +402,24 @@ export default function CotacaoDetalhePage() {
                 placeholder="Título da cotação"
                 className="h-9 text-[15px] font-semibold"
               />
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                <SeletorEmpresaCentro
-                  compacto
-                  empresa={formCab.empresa || ''}
-                  centro={formCab.centro_resultado || ''}
-                  centroCodigo={formCab.centro_resultado_codigo || ''}
-                  onChange={(v) =>
-                    setFormCab({
-                      ...formCab,
-                      empresa: v.empresa,
-                      centro_resultado: v.centro,
-                      centro_resultado_codigo: v.centroCodigo,
-                    })
-                  }
-                />
-                <div>
-                  <label className="text-[9.5px] uppercase tracking-wide text-muted-foreground">
-                    Prazo resposta
+              <div className="grid grid-cols-2 gap-2 items-start">
+                <div className="min-w-0">
+                  <label className="block text-[9px] leading-[11px] h-[11px] uppercase tracking-wide text-muted-foreground truncate">
+                    Prioridade
                   </label>
-                  <Input
-                    type="date"
-                    value={formCab.prazo_resposta}
-                    onChange={(e) => setFormCab({ ...formCab, prazo_resposta: e.target.value })}
-                    className="h-8 text-[12px] mt-0.5"
-                  />
-                </div>
-                <div>
-                  <label className="text-[9.5px] uppercase tracking-wide text-muted-foreground">
-                    Data de necessidade
-                  </label>
-                  <Input
-                    type="date"
-                    value={formCab.data_necessidade}
-                    onChange={(e) => setFormCab({ ...formCab, data_necessidade: e.target.value })}
-                    className="h-8 text-[12px] mt-0.5"
-                  />
+                  <Select
+                    value={formCab.prioridade || 'Normal'}
+                    onValueChange={(v) => setFormCab({ ...formCab, prioridade: v })}
+                  >
+                    <SelectTrigger className="h-8 text-[12px] mt-1">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Baixa">Baixa</SelectItem>
+                      <SelectItem value="Normal">Normal</SelectItem>
+                      <SelectItem value="Alta">Alta</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
               <textarea
@@ -532,140 +583,170 @@ export default function CotacaoDetalhePage() {
       <div className="grid grid-cols-1 xl:grid-cols-[230px_1fr_310px] gap-4 items-start">
         {/* ---------------- COLUNA ESQUERDA (item b) ---------------- */}
         <div className="space-y-3 xl:sticky xl:top-4">
-          <div className="rounded-xl border border-border bg-card p-3">
-            <div className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground mb-2">
-              Resumo
-            </div>
-            <div className="space-y-1.5">
-              {/* item a do dono (11/12/2026): empresa com ícone e centro de
+          {editandoCabecalho ? (
+            // MODO EDIÇÃO (item 1 do dono, 11/12/2026): as três caixas da
+            // coluna esquerda viram formulário. O botão Salvar da barra do topo
+            // grava tudo numa chamada só (não há Salvar por caixa).
+            <CotacaoDadosEdicao cotacao={cotacao} form={formCab} setForm={setFormCab} />
+          ) : (
+            <>
+              <div className="rounded-xl border border-border bg-card p-3">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground mb-2">
+                  Resumo
+                </div>
+                <div className="space-y-1.5">
+                  {/* item a do dono (11/12/2026): empresa com ícone e centro de
                   resultado na caixa de resumo da sidebar esquerda */}
-              <div className="pb-1.5 mb-1 border-b border-border/70 space-y-1">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  {cotacao.empresa ? (
-                    <EmpresaIcon nome={cotacao.empresa} className="h-4 w-4 shrink-0" />
-                  ) : null}
-                  <span
-                    className="text-[11.5px] font-semibold text-foreground truncate"
-                    title={cotacao.empresa || undefined}
-                  >
-                    {cotacao.empresa || 'Empresa não definida'}
-                  </span>
-                </div>
-                <div className="min-w-0">
-                  <div className="text-[9.5px] uppercase tracking-wide text-muted-foreground">
-                    Centro de resultado
-                  </div>
-                  <div
-                    className="text-[11px] text-foreground truncate"
-                    title={cotacao.centro_resultado || undefined}
-                  >
-                    {cotacao.centro_resultado || '—'}
-                  </div>
-                </div>
-              </div>
-              <Linha rotulo="Itens" valor={String(itens.length)} />
-              <Linha rotulo="Valor estimado" valor={valorEstimado ? fmt(valorEstimado) : '—'} />
-              <Linha
-                rotulo="Melhor proposta"
-                valor={melhorProposta ? fmt(melhorProposta.valor_total) : '—'}
-              />
-              <Linha
-                rotulo={melhorProposta && economia < 0 ? 'Acima do estimado' : 'Economia'}
-                valor={
-                  melhorProposta && valorEstimado > 0
-                    ? fmt(Math.abs(economia)) + ' (' + Math.abs(economiaPct).toFixed(1) + '%)'
-                    : '—'
-                }
-                destaque={melhorProposta ? (economia >= 0 ? 'verde' : 'vermelho') : undefined}
-              />
-              <Linha rotulo="Prazo resposta" valor={fmtData(cotacao.prazo_resposta)} />
-              <Linha rotulo="Necessidade" valor={fmtData(cotacao.data_necessidade)} />
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-border bg-card p-3">
-            <div className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground mb-2">
-              Aprovação
-            </div>
-            <div className="space-y-1.5">
-              {(() => {
-                const lista =
-                  Array.isArray(cotacao.expand?.aprovadores) && cotacao.expand.aprovadores.length
-                    ? cotacao.expand.aprovadores
-                    : cotacao.expand?.aprovador_id
-                      ? [cotacao.expand.aprovador_id]
-                      : []
-                if (!lista.length) {
-                  return <div className="text-[12px] text-muted-foreground">Não definido</div>
-                }
-                return lista.map((a: any, i: number) => (
-                  <div key={a.id || i} className="flex items-center gap-2">
-                    <div className="h-7 w-7 rounded-full bg-[#1B5E20]/10 text-[#1B5E20] flex items-center justify-center text-[10px] font-bold shrink-0">
-                      {String(a.name || a.email || '?')
-                        .slice(0, 2)
-                        .toUpperCase()}
+                  <div className="pb-1.5 mb-1 border-b border-border/70 space-y-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {cotacao.empresa ? (
+                        <EmpresaIcon nome={cotacao.empresa} className="h-4 w-4 shrink-0" />
+                      ) : null}
+                      <span
+                        className="text-[11.5px] font-semibold text-foreground truncate"
+                        title={cotacao.empresa || undefined}
+                      >
+                        {cotacao.empresa || 'Empresa não definida'}
+                      </span>
                     </div>
                     <div className="min-w-0">
-                      <div className="text-[12px] font-semibold text-foreground truncate">
-                        {a.name || a.email || 'Não definido'}
+                      <div className="text-[9.5px] uppercase tracking-wide text-muted-foreground">
+                        Centro de resultado
+                      </div>
+                      <div
+                        className="text-[11px] text-foreground truncate"
+                        title={cotacao.centro_resultado || undefined}
+                      >
+                        {cotacao.centro_resultado || '—'}
                       </div>
                     </div>
                   </div>
-                ))
-              })()}
-              <div className="text-[10px] text-muted-foreground">
-                Prazo {fmtData(cotacao.prazo_aprovacao)}
+                  <Linha rotulo="Itens" valor={String(itens.length)} />
+                  <Linha rotulo="Valor estimado" valor={valorEstimado ? fmt(valorEstimado) : '—'} />
+                  <Linha
+                    rotulo="Melhor proposta"
+                    valor={melhorProposta ? fmt(melhorProposta.valor_total) : '—'}
+                  />
+                  <Linha
+                    rotulo={melhorProposta && economia < 0 ? 'Acima do estimado' : 'Economia'}
+                    valor={
+                      melhorProposta && valorEstimado > 0
+                        ? fmt(Math.abs(economia)) + ' (' + Math.abs(economiaPct).toFixed(1) + '%)'
+                        : '—'
+                    }
+                    destaque={melhorProposta ? (economia >= 0 ? 'verde' : 'vermelho') : undefined}
+                  />
+                  <Linha rotulo="Prazo resposta" valor={fmtData(cotacao.prazo_resposta)} />
+                  <Linha rotulo="Necessidade" valor={fmtData(cotacao.data_necessidade)} />
+                </div>
               </div>
-            </div>
-          </div>
 
-          <div className="rounded-xl border border-border bg-card p-3">
-            <div className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground mb-2">
-              Vínculos
-            </div>
-            <div className="space-y-1.5">
-              <Vinculo
-                rotulo="Projeto"
-                valor={cotacao.expand?.projeto_id?.nome}
-                icone={<Link2 className="h-3 w-3" />}
-              />
-              <Vinculo
-                rotulo="Tarefa"
-                valor={cotacao.expand?.tarefa_id?.titulo}
-                icone={<FileText className="h-3 w-3" />}
-              />
-              <Vinculo
-                rotulo="Ata"
-                valor={cotacao.expand?.ata_id?.titulo}
-                icone={<Clock className="h-3 w-3" />}
-              />
-            </div>
-          </div>
-
-          {cotacao.observacoes ? (
-            <div className="rounded-xl border border-border bg-card p-3">
-              <div className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground mb-1.5">
-                Observações
+              <div className="rounded-xl border border-border bg-card p-3">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground mb-2">
+                  Aprovação
+                </div>
+                <div className="space-y-1.5">
+                  {(() => {
+                    const lista =
+                      Array.isArray(cotacao.expand?.aprovadores) &&
+                      cotacao.expand.aprovadores.length
+                        ? cotacao.expand.aprovadores
+                        : cotacao.expand?.aprovador_id
+                          ? [cotacao.expand.aprovador_id]
+                          : []
+                    if (!lista.length) {
+                      return <div className="text-[12px] text-muted-foreground">Não definido</div>
+                    }
+                    return lista.map((a: any, i: number) => (
+                      <div key={a.id || i} className="flex items-center gap-2">
+                        <div className="h-7 w-7 rounded-full bg-[#1B5E20]/10 text-[#1B5E20] flex items-center justify-center text-[10px] font-bold shrink-0">
+                          {String(a.name || a.email || '?')
+                            .slice(0, 2)
+                            .toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[12px] font-semibold text-foreground truncate">
+                            {a.name || a.email || 'Não definido'}
+                          </div>
+                        </div>
+                      </div>
+                    ))
+                  })()}
+                  <div className="text-[10px] text-muted-foreground">
+                    Prazo {fmtData(cotacao.prazo_aprovacao)}
+                  </div>
+                </div>
               </div>
-              <p className="text-[11px] text-foreground whitespace-pre-wrap">
-                {cotacao.observacoes}
-              </p>
-            </div>
-          ) : null}
+
+              <div className="rounded-xl border border-border bg-card p-3">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground mb-2">
+                  Vínculos
+                </div>
+                <div className="space-y-1.5">
+                  <Vinculo
+                    rotulo="Projeto"
+                    valor={cotacao.expand?.projeto_id?.nome}
+                    icone={<Link2 className="h-3 w-3" />}
+                  />
+                  <Vinculo
+                    rotulo="Tarefa"
+                    valor={cotacao.expand?.tarefa_id?.titulo}
+                    icone={<FileText className="h-3 w-3" />}
+                  />
+                  <Vinculo
+                    rotulo="Ata"
+                    valor={cotacao.expand?.ata_id?.titulo}
+                    icone={<Clock className="h-3 w-3" />}
+                  />
+                </div>
+              </div>
+
+              {cotacao.observacoes ? (
+                <div className="rounded-xl border border-border bg-card p-3">
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground mb-1.5">
+                    Observações
+                  </div>
+                  <p className="text-[11px] text-foreground whitespace-pre-wrap">
+                    {cotacao.observacoes}
+                  </p>
+                </div>
+              ) : null}
+            </>
+          )}
         </div>
 
         {/* ---------------- COLUNA CENTRAL ---------------- */}
         <div className="space-y-3 min-w-0">
           {/* FORNECEDORES E PROPOSTAS */}
           <div className="rounded-xl border border-border bg-card">
-            <div className="px-3 py-2 border-b border-border flex items-center justify-between">
+            <div className="px-3 py-2 border-b border-border flex items-center justify-between gap-2">
               <span className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
                 Fornecedores e propostas ({convidados.length})
               </span>
+              {podeAcao('convidar') ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-6 px-2 text-[10.5px] shrink-0"
+                  onClick={() => setModalConvidar(true)}
+                >
+                  <UserPlus className="h-3 w-3 mr-1" /> Convidar
+                </Button>
+              ) : null}
             </div>
             {convidados.length === 0 ? (
-              <div className="px-3 py-6 text-center text-[12px] text-muted-foreground">
-                Nenhum fornecedor convidado ainda.
+              <div className="px-3 py-6 text-center text-[12px] text-muted-foreground space-y-2">
+                <p>Nenhum fornecedor convidado ainda.</p>
+                {podeAcao('convidar') ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-[11px]"
+                    onClick={() => setModalConvidar(true)}
+                  >
+                    <UserPlus className="h-3 w-3 mr-1" /> Convidar fornecedores
+                  </Button>
+                ) : null}
               </div>
             ) : (
               <div className="divide-y divide-border">
@@ -722,9 +803,25 @@ export default function CotacaoDetalhePage() {
                 Itens solicitados ({itens.length})
               </span>
               {podeAcao('editar') ? (
-                <span className="text-[9.5px] text-muted-foreground">
-                  clique no lápis para editar
-                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-[9.5px] text-muted-foreground">
+                    clique no lápis para editar
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-6 px-2 text-[10.5px]"
+                    onClick={adicionarItem}
+                    disabled={adicionandoItem}
+                  >
+                    {adicionandoItem ? (
+                      <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+                    ) : (
+                      <Plus className="h-3 w-3 mr-1" />
+                    )}
+                    Adicionar item
+                  </Button>
+                </div>
               ) : null}
             </div>
             {itens.length === 0 ? (

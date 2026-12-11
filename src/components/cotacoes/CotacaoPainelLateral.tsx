@@ -82,15 +82,39 @@ export function CotacaoPainelLateral({
     if (!cotacaoId) return
     setCarregando(true)
     try {
-      const r = await pb.collection('cotacoes_mensagens').getFullList({
-        filter: 'cotacao_id = "' + cotacaoId + '"',
-        sort: 'created',
-      })
-      setMensagens(r as any[])
+      // ORDENAÇÃO À PROVA DE ESQUEMA (11/12/2026):
+      // a coleção nasceu sem os autodate `created`/`updated` (migração 0204),
+      // então `sort: 'created'` devolvia 400 e o rodapé mostrava
+      // "Something went wrong..." sem dizer o motivo. A 0215 criou os campos,
+      // mas o código não deve depender de um campo que pode faltar numa base
+      // antiga: tenta ordenar e, se recusar, lê sem sort e ordena no cliente.
+      let r: any[] = []
+      try {
+        r = (await pb.collection('cotacoes_mensagens').getFullList({
+          filter: 'cotacao_id = "' + cotacaoId + '"',
+          sort: 'created',
+        })) as any[]
+      } catch (eOrdenacao: any) {
+        const msg = String(eOrdenacao?.message || eOrdenacao || '')
+        console.warn('[cotacoes] mensagens sem sort=created: ' + msg.slice(0, 120))
+        r = (await pb.collection('cotacoes_mensagens').getFullList({
+          filter: 'cotacao_id = "' + cotacaoId + '"',
+        })) as any[]
+        r.sort((a: any, b: any) => String(a.created || '').localeCompare(String(b.created || '')))
+      }
+      setMensagens(r)
       setErro('')
     } catch (e: any) {
       setMensagens([])
-      setErro(String(e?.message || e).slice(0, 120))
+      // O dono viu "Something went wrong while processing your request." — texto
+      // genérico do servidor. Aqui mostramos o status e a mensagem real.
+      const status = Number(e?.status || e?.response?.code || 0)
+      const detalhe = String(e?.response?.message || e?.message || e || '').slice(0, 160)
+      setErro(
+        'Não foi possível carregar as mensagens' +
+          (status ? ' (' + status + ')' : '') +
+          (detalhe ? ': ' + detalhe : '.'),
+      )
     } finally {
       setCarregando(false)
     }
@@ -131,7 +155,8 @@ export function CotacaoPainelLateral({
       setTexto('')
       setArquivo(null)
     } catch (e: any) {
-      setErro('Não foi possível enviar: ' + String(e?.message || e).slice(0, 100))
+      const detalhe = String(e?.response?.message || e?.message || e || '').slice(0, 140)
+      setErro('Não foi possível enviar: ' + detalhe)
     } finally {
       setEnviando(false)
     }
@@ -266,7 +291,12 @@ export function CotacaoPainelLateral({
             <div ref={fimRef} />
           </div>
 
-          {erro ? <p className="px-3 pb-1 text-[10px] text-red-600 shrink-0">{erro}</p> : null}
+          {/* RODAPÉ — o erro agora mostra o motivo real, nunca o texto genérico */}
+          {erro ? (
+            <p className="px-3 pb-1 text-[10px] leading-snug text-red-600 shrink-0 break-words">
+              {erro}
+            </p>
+          ) : null}
 
           <div className="shrink-0 border-t border-border p-2">
             {arquivo ? (
@@ -418,7 +448,6 @@ export function CotacaoPainelLateral({
                 type="button"
                 onClick={() => void copiarTrilha()}
                 className="text-[10px] font-medium px-2 py-1 rounded border border-border text-foreground hover:bg-muted/50 inline-flex items-center gap-1"
-                style={{ minHeight: 28 }}
               >
                 <Copy className="h-2.5 w-2.5" /> Copiar
               </button>
@@ -426,14 +455,10 @@ export function CotacaoPainelLateral({
                 type="button"
                 onClick={baixarTrilhaCsv}
                 className="text-[10px] font-medium px-2 py-1 rounded border border-border text-foreground hover:bg-muted/50 inline-flex items-center gap-1"
-                style={{ minHeight: 28 }}
               >
-                <Download className="h-2.5 w-2.5" /> Baixar CSV
+                <Download className="h-2.5 w-2.5" /> CSV
               </button>
             </div>
-            <p className="text-[8.5px] mt-1 text-muted-foreground/70">
-              Últimos 365 dias · imutável
-            </p>
           </div>
         </div>
       )}

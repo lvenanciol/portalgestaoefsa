@@ -126,9 +126,14 @@ export function SeletorEmpresaCentro({
     )
   }, [centros, centro, centroCodigo, busca])
 
+  // ALINHAMENTO (item 3 do dono, 11/12/2026): o rótulo "Centro de resultado"
+  // quebrava em DUAS linhas por causa da etiqueta "Sankhya Extrafruti" e
+  // empurrava o campo para baixo — Empresa e Centro saíam desalinhados.
+  // Agora o rótulo tem ALTURA FIXA (11px) e a etiqueta do banco fica na mesma
+  // linha, truncada: todas as células da grade começam na mesma base.
   const rotulo = compacto
-    ? 'text-[9.5px] uppercase tracking-wide text-muted-foreground'
-    : 'text-[11px] font-semibold uppercase tracking-wide text-muted-foreground'
+    ? 'flex items-center justify-between gap-1 h-[11px] overflow-hidden text-[9px] leading-[11px] uppercase tracking-wide text-muted-foreground'
+    : 'flex items-center justify-between gap-1 h-[11px] overflow-hidden text-[11px] font-semibold uppercase tracking-wide text-muted-foreground'
 
   return (
     <>
@@ -165,7 +170,7 @@ export function SeletorEmpresaCentro({
       </div>
 
       <div>
-        <Label className={rotulo + ' flex items-center justify-between gap-1'}>
+        <Label className={rotulo}>
           <span>Centro de resultado</span>
           {banco ? (
             <span className="text-[9.5px] font-normal normal-case text-muted-foreground">
