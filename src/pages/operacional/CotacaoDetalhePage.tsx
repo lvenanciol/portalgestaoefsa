@@ -9,6 +9,13 @@ import { ConvidarFornecedoresDialog } from '@/components/cotacoes/ConvidarFornec
 import { RegistrarPropostaDialog } from '@/components/cotacoes/RegistrarPropostaDialog'
 import { CotacaoPainelLateral } from '@/components/cotacoes/CotacaoPainelLateral'
 import { CotacaoDadosEdicao } from '@/components/cotacoes/CotacaoDadosEdicao'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { EmpresaIcon } from '@/components/common/EmpresaIcon'
 import {
   ROTULO_STATUS,
