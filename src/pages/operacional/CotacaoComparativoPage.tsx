@@ -202,7 +202,7 @@ export default function CotacaoComparativoPage() {
     setSalvando(true)
     try {
       const nome = conv.expand?.parceiro_id?.nome || 'Fornecedor'
-      await reenviarConvite(id, conv, nome)
+      await reenviarConvite(id, conv)
       toast({ title: 'Convite reenviado para ' + nome })
       await carregar()
     } catch (e: any) {

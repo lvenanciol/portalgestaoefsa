@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-11T00:10:12.136Z",
+  "generatedAt": "2026-12-11T00:25:56.414Z",
   "collections": [
     {
       "name": "users",
@@ -8623,6 +8623,13 @@
             "onCreate",
             "onUpdate"
           ]
+        },
+        {
+          "name": "decidido_por",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
         }
       ],
       "indexes": [

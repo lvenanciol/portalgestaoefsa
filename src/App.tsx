@@ -23,6 +23,7 @@ import AtasPage from './pages/operacional/AtasReunioesPage'
 import CotacoesPage from './pages/operacional/CotacoesPage'
 import CotacaoDetalhePage from './pages/operacional/CotacaoDetalhePage'
 import CotacaoComparativoPage from './pages/operacional/CotacaoComparativoPage'
+import CotacaoTrilhaPage from './pages/operacional/CotacaoTrilhaPage'
 import EmailsPage from './pages/operacional/EmailsPage'
 import ContratosPage from './pages/operacional/ContratosPage'
 import IndicadoresPage from './pages/operacional/IndicadoresCatalogoPage'
@@ -386,6 +387,17 @@ const AppRoutes = () => {
           element={
             <RotaProtegida>
               <CotacaoComparativoPage />
+            </RotaProtegida>
+          }
+        />
+        {/* FASE 4 (10/12/2026) — TRILHA. A linha do tempo é a prova do
+            processo: eventos imutáveis, com autor, data e justificativa.
+            Guard pela RAIZ (/cotacoes): quem vê cotações vê a trilha. */}
+        <Route
+          path="/cotacoes/:id/trilha"
+          element={
+            <RotaProtegida>
+              <CotacaoTrilhaPage />
             </RotaProtegida>
           }
         />

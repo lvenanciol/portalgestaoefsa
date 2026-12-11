@@ -561,19 +561,71 @@ export async function selecionarPropostaVencedora(
   await registrarEvento(cotacaoId, 'proposta_selecionada', descricao, { proposta_id: propostaId })
 }
 
-/** Reenvia o convite: atualiza a data e registra na trilha. */
-export async function reenviarConvite(
+/**
+ * Reenvia o convite ao fornecedor pelo SERVIDOR: grava `enviado_em` e a
+ * trilha numa operação só. Atualizar o registro direto pela tela deixava o
+ * reenvio fora da trilha — quem lê o histórico não sabia que houve reenvio.
+ */
+export async function reenviarConvite(cotacaoId: string, convite: any): Promise<any> {
+  const r = await pb.send('/backend/v1/cotacoes/reenviar-convite', {
+    method: 'POST',
+    body: JSON.stringify({ cotacao_id: cotacaoId, convite_id: String(convite.id) }),
+  })
+  return r
+}
+
+/**
+ * DECISÃO DA COTAÇÃO — portão do servidor.
+ *
+ * A tela NUNCA altera `status` por update direto: quem decide se a pessoa
+ * pode aprovar, reprovar, solicitar alteração, cancelar ou enviar para
+ * aprovação é o hook `/backend/v1/cotacoes/decidir`. Sem isso, qualquer um
+ * com "editar" na cotação aprovaria a própria compra chamando a API por fora.
+ */
+export interface ResultadoDecisao {
+  ok: boolean
+  status: string
+  acao: string
+  email: { enviado: boolean; para: string }
+  whatsapp: { enviado: boolean; motivo: string }
+}
+
+export type AcaoDecisao =
+  | 'aprovar'
+  | 'reprovar'
+  | 'solicitar_alteracao'
+  | 'cancelar'
+  | 'enviar_aprovacao'
+
+export async function decidirCotacao(
   cotacaoId: string,
-  convite: any,
-  fornecedor: string,
-): Promise<void> {
-  await pb.collection('cotacoes_fornecedores').update(String(convite.id), {
-    status_convite: 'enviado',
-    enviado_em: new Date().toISOString(),
+  acao: AcaoDecisao,
+  justificativa: string,
+  notificarEmail: boolean,
+): Promise<ResultadoDecisao> {
+  return await pb.send('/backend/v1/cotacoes/decidir', {
+    method: 'POST',
+    body: JSON.stringify({
+      cotacao_id: cotacaoId,
+      acao: acao,
+      justificativa: justificativa,
+      notificar_email: !!notificarEmail,
+    }),
   })
-  await registrarEvento(cotacaoId, 'convite', 'Convite reenviado para ' + fornecedor, {
-    parceiro_id: convite.parceiro_id,
-  })
+}
+
+/** Rótulo da ação, para o botão e para o registro.
+ *
+ * O mockup 07 escreve "Notificar o solicitante por e-mail e WhatsApp".
+ * WhatsApp NÃO entra: o projeto tem a configuração da conta, mas nenhum envio
+ * de mensagem implementado — prometer isso na tela seria mentir para o dono.
+ */
+export const ROTULO_ACAO: Record<string, string> = {
+  aprovar: 'Aprovar',
+  reprovar: 'Reprovar',
+  solicitar_alteracao: 'Solicitar alteração',
+  cancelar: 'Cancelar cotação',
+  enviar_aprovacao: 'Enviar para aprovação',
 }
 
 /** Lista os fornecedores para o seletor (só os do tipo Fornecedor). */

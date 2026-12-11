@@ -1,0 +1,363 @@
+import React, { useState, useEffect, useMemo } from 'react'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Button } from '@/components/ui/button'
+import { Textarea } from '@/components/ui/textarea'
+import { Label } from '@/components/ui/label'
+import { Loader2, Check, X, PencilLine, Send, AlertTriangle, Info } from 'lucide-react'
+import { decidirCotacao, type AcaoDecisao, type StatusCotacao } from '@/services/cotacoes-service'
+
+// ============================================================================
+// APROVAÇÃO DA COTAÇÃO — Fase 4 (mockup 07)
+// ============================================================================
+//
+// Quatro decisões + envio para aprovação. A TELA NÃO GRAVA STATUS: chama
+// `decidirCotacao`, que passa pelo hook `/backend/v1/cotacoes/decidir`. É lá
+// que mora quem pode o quê — se a regra ficasse aqui, bastava chamar a API.
+//
+// JUSTIFICATIVA: obrigatória em reprovar e solicitar alteração (e em cancelar,
+// por ser destrutiva). O botão desabilita enquanto vazia — mas o servidor
+// recusa de novo, porque a tela não é o portão.
+//
+// NOTIFICAÇÃO: o mockup mostra "e-mail e WhatsApp". Aqui só o E-MAIL é
+// oferecido porque é o único canal que o projeto entrega de verdade (fila
+// `emails_fila` drenada pelo cron). WhatsApp existe como configuração de
+// conta, não como envio — prometer na tela seria mentir.
+// ============================================================================
+
+interface Props {
+  open: boolean
+  onOpenChange: (v: boolean) => void
+  cotacao: any
+  /** total da proposta selecionada (ou menor total), calculado pela tela */
+  valorEscolhido: number
+  fornecedorEscolhido: string
+  estimado: number
+  /** quem é o usuário da sessão, para saber se é ele o aprovador */
+  usuarioId: string
+  onConcluido?: () => void
+}
+
+type Opcao = {
+  acao: AcaoDecisao
+  rotulo: string
+  icone: React.ReactNode
+  exigeJustificativa: boolean
+  disponivel: (status: StatusCotacao) => boolean
+}
+
+const OPCOES: Opcao[] = [
+  {
+    acao: 'aprovar',
+    rotulo: 'Aprovar',
+    icone: <Check className="h-3.5 w-3.5" />,
+    exigeJustificativa: false,
+    disponivel: (s) => s === 'aguardando_aprovacao',
+  },
+  {
+    acao: 'solicitar_alteracao',
+    rotulo: 'Solicitar alteração',
+    icone: <PencilLine className="h-3.5 w-3.5" />,
+    exigeJustificativa: true,
+    disponivel: (s) => s === 'aguardando_aprovacao',
+  },
+  {
+    acao: 'reprovar',
+    rotulo: 'Reprovar',
+    icone: <X className="h-3.5 w-3.5" />,
+    exigeJustificativa: true,
+    disponivel: (s) => s === 'aguardando_aprovacao',
+  },
+  {
+    acao: 'enviar_aprovacao',
+    rotulo: 'Enviar para aprovação',
+    icone: <Send className="h-3.5 w-3.5" />,
+    exigeJustificativa: false,
+    disponivel: (s) => s === 'em_analise' || s === 'devolvida',
+  },
+  {
+    acao: 'cancelar',
+    rotulo: 'Cancelar cotação',
+    icone: <X className="h-3.5 w-3.5" />,
+    exigeJustificativa: true,
+    disponivel: (s) =>
+      ['rascunho', 'aberta', 'em_analise', 'devolvida', 'aprovada', 'reprovada'].indexOf(s) >= 0,
+  },
+]
+
+export function AprovacaoDialog({
+  open,
+  onOpenChange,
+  cotacao,
+  valorEscolhido,
+  fornecedorEscolhido,
+  estimado,
+  usuarioId,
+  onConcluido,
+}: Props) {
+  const [acao, setAcao] = useState<AcaoDecisao | null>(null)
+  const [justificativa, setJustificativa] = useState('')
+  const [notificarEmail, setNotificarEmail] = useState(true)
+  const [salvando, setSalvando] = useState(false)
+  const [erro, setErro] = useState('')
+
+  const status = String(cotacao?.status || 'rascunho') as StatusCotacao
+
+  useEffect(() => {
+    if (!open) return
+    setAcao(null)
+    setJustificativa('')
+    setNotificarEmail(true)
+    setErro('')
+  }, [open])
+
+  const disponiveis = useMemo(() => OPCOES.filter((o) => o.disponivel(status)), [status])
+  const escolhida = disponiveis.filter((o) => o.acao === acao)[0] || null
+
+  const economia = estimado > 0 && valorEscolhido > 0 ? estimado - valorEscolhido : 0
+  const economiaPct = estimado > 0 ? (economia / estimado) * 100 : 0
+
+  const souAprovador = String(cotacao?.aprovador_id || '') === usuarioId
+  const aprovadorNome =
+    cotacao?.expand?.aprovador_id?.name || cotacao?.expand?.aprovador_id?.email || 'não definido'
+
+  const bloqueio = (() => {
+    if (!escolhida) return ''
+    if (escolhida.exigeJustificativa && !justificativa.trim())
+      return 'A justificativa é obrigatória para ' + escolhida.rotulo.toLowerCase() + '.'
+    if ((acao === 'aprovar' || acao === 'reprovar') && !souAprovador) {
+      // o servidor recusa de novo; aqui é só para não deixar clicar à toa
+      return 'Só o aprovador da cotação (' + aprovadorNome + ') pode aprovar ou reprovar.'
+    }
+    return ''
+  })()
+
+  const confirmar = async () => {
+    if (!acao || salvando || bloqueio) return
+    setSalvando(true)
+    setErro('')
+    try {
+      const r = await decidirCotacao(String(cotacao.id), acao, justificativa.trim(), notificarEmail)
+      if (onConcluido) onConcluido()
+      onOpenChange(false)
+      // O aviso do resultado é dado pela tela que abriu (toast com o e-mail).
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('cotacao-decidida', {
+            detail: { resultado: r, acao: acao },
+          }),
+        )
+      }
+    } catch (e: any) {
+      const dados = e?.response?.data || e?.data || null
+      let detalhe = ''
+      if (dados && typeof dados === 'object') {
+        for (const campo of Object.keys(dados)) {
+          const info = dados[campo]
+          if (info && typeof info === 'object' && info.message)
+            detalhe += (detalhe ? ' · ' : '') + campo + ': ' + info.message
+        }
+      }
+      setErro(
+        detalhe ||
+          String(e?.response?.message || e?.message || e).slice(0, 240) ||
+          'Não foi possível registrar a decisão.',
+      )
+    } finally {
+      setSalvando(false)
+    }
+  }
+
+  const fmt = (v: number) =>
+    v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2 })
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => (!salvando ? onOpenChange(v) : null)}>
+      <DialogContent className="max-w-[640px] bg-background border-border">
+        <DialogHeader>
+          <DialogTitle className="text-lg font-bold text-foreground">
+            Aprovação da cotação
+          </DialogTitle>
+          <p className="text-[11.5px] text-muted-foreground mt-0.5">
+            <span className="font-mono">{cotacao?.numero}</span>
+            {cotacao?.titulo ? ' · ' + cotacao.titulo : ''}
+          </p>
+        </DialogHeader>
+
+        {/* ------- RESUMO DA DECISÃO ------- */}
+        <div className="grid grid-cols-3 gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2.5">
+          <div className="min-w-0">
+            <div className="text-[9.5px] uppercase tracking-wide text-muted-foreground font-semibold">
+              Fornecedor escolhido
+            </div>
+            <div
+              className="text-[12px] font-semibold text-foreground truncate"
+              title={fornecedorEscolhido}
+            >
+              {fornecedorEscolhido || '—'}
+            </div>
+          </div>
+          <div className="min-w-0">
+            <div className="text-[9.5px] uppercase tracking-wide text-muted-foreground font-semibold">
+              Valor aprovado
+            </div>
+            <div className="text-[12px] font-bold text-foreground tabular-nums">
+              {valorEscolhido > 0 ? fmt(valorEscolhido) : '—'}
+            </div>
+          </div>
+          <div className="min-w-0">
+            <div className="text-[9.5px] uppercase tracking-wide text-muted-foreground font-semibold">
+              {economia < 0 ? 'Acima do estimado' : 'Economia'}
+            </div>
+            <div
+              className={
+                'text-[12px] font-bold tabular-nums ' +
+                (economia > 0
+                  ? 'text-emerald-700'
+                  : economia < 0
+                    ? 'text-red-600'
+                    : 'text-foreground')
+              }
+            >
+              {estimado > 0 && valorEscolhido > 0
+                ? fmt(Math.abs(economia)) + ' (' + Math.abs(economiaPct).toFixed(1) + '%)'
+                : '—'}
+            </div>
+          </div>
+        </div>
+
+        <p className="text-[11px] text-muted-foreground -mt-1">
+          Solicitante:{' '}
+          <strong className="text-foreground">
+            {cotacao?.expand?.solicitante_id?.name ||
+              cotacao?.expand?.solicitante_id?.email ||
+              'não informado'}
+          </strong>
+          {cotacao?.centro_resultado ? ' · ' + cotacao.centro_resultado : ''}
+          {' · Aprovador: '}
+          <strong className={souAprovador ? 'text-foreground' : 'text-amber-700'}>
+            {aprovadorNome}
+          </strong>
+        </p>
+
+        {/* ------- DECISÃO ------- */}
+        <div className="mt-1">
+          <Label className="text-[10.5px] uppercase tracking-wide text-muted-foreground">
+            Sua decisão
+          </Label>
+          {disponiveis.length === 0 ? (
+            <div className="mt-1.5 rounded-md border border-border bg-muted/40 px-3 py-2 text-[11.5px] text-muted-foreground">
+              Não há decisão disponível para uma cotação com status{' '}
+              <strong className="text-foreground">{status}</strong>.
+            </div>
+          ) : (
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {disponiveis.map((o) => {
+                const ativa = acao === o.acao
+                const destrutiva = o.acao === 'reprovar' || o.acao === 'cancelar'
+                return (
+                  <button
+                    key={o.acao}
+                    type="button"
+                    onClick={() => setAcao(o.acao)}
+                    className={
+                      'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11.5px] font-semibold transition ' +
+                      (ativa
+                        ? destrutiva
+                          ? 'border-red-300 bg-red-50 text-red-700'
+                          : 'border-[#1B5E20] bg-[#1B5E20] text-white'
+                        : 'border-border bg-background text-foreground hover:border-foreground/30')
+                    }
+                  >
+                    {o.icone}
+                    {o.rotulo}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* ------- JUSTIFICATIVA ------- */}
+        <div className="mt-1">
+          <Label className="text-[10.5px] uppercase tracking-wide text-muted-foreground">
+            Justificativa
+            {escolhida?.exigeJustificativa ? (
+              <span className="text-red-600 ml-1">*</span>
+            ) : (
+              <span className="normal-case font-normal text-muted-foreground/70 ml-1">
+                (opcional)
+              </span>
+            )}
+          </Label>
+          <Textarea
+            value={justificativa}
+            onChange={(e) => setJustificativa(e.target.value)}
+            rows={3}
+            placeholder="Descreva o motivo da decisão (obrigatório para reprovar ou solicitar alteração)"
+            className="mt-1 text-xs"
+          />
+          <p className="text-[10px] text-muted-foreground mt-1 inline-flex items-center gap-1">
+            <Info className="h-2.5 w-2.5" />
+            Fica registrado na trilha da cotação com seu nome e a data.
+          </p>
+        </div>
+
+        {/* ------- NOTIFICAÇÃO ------- */}
+        <label className="flex items-start gap-1.5 text-[11.5px] text-foreground cursor-pointer">
+          <input
+            type="checkbox"
+            checked={notificarEmail}
+            onChange={(e) => setNotificarEmail(e.target.checked)}
+            className="h-3.5 w-3.5 mt-0.5 accent-[#1B5E20] shrink-0"
+          />
+          <span>
+            Notificar por e-mail
+            <span className="text-muted-foreground">
+              {' '}
+              — vai para {souAprovador ? 'o solicitante' : 'o aprovador'}, pela fila do portal.
+              WhatsApp não é oferecido: o canal não está implementado neste projeto.
+            </span>
+          </span>
+        </label>
+
+        {bloqueio ? (
+          <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11.5px] text-amber-800 inline-flex items-start gap-1.5">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+            <span>{bloqueio}</span>
+          </div>
+        ) : null}
+
+        {erro ? (
+          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-[11.5px] text-red-700">
+            {erro}
+          </div>
+        ) : null}
+
+        <div className="flex justify-end gap-2 mt-1">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => onOpenChange(false)}
+            disabled={salvando}
+          >
+            Cancelar
+          </Button>
+          <Button
+            size="sm"
+            className="bg-[#1B5E20] hover:bg-[#164a19] text-white font-bold"
+            onClick={confirmar}
+            disabled={salvando || !acao || !!bloqueio}
+          >
+            {salvando ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Registrando...
+              </>
+            ) : (
+              'Confirmar decisão'
+            )}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}

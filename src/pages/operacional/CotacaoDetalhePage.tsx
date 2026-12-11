@@ -25,6 +25,7 @@ import {
   FileText,
   Clock,
   GitCompareArrows,
+  History,
 } from 'lucide-react'
 
 // ============================================================================
@@ -228,6 +229,14 @@ export default function CotacaoDetalhePage() {
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-9"
+            onClick={() => navigate('/cotacoes/' + cotacao.id + '/trilha')}
+          >
+            <History className="h-3.5 w-3.5 mr-1.5" /> Trilha
+          </Button>
           {propostas.length > 0 && (
             <Button
               variant="outline"
