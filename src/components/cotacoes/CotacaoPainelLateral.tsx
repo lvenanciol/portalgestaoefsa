@@ -246,7 +246,9 @@ export function CotacaoPainelLateral({
         e2.focus()
         try {
           e2.setSelectionRange(novaPos, novaPos)
-        } catch (_) {}
+        } catch (_) {
+          /* navegador sem setSelectionRange: o cursor fica no fim, sem quebrar */
+        }
       }
     }, 0)
   }
