@@ -880,7 +880,7 @@ export default function CotacaoDetalhePage() {
           open={modalProposta}
           onOpenChange={setModalProposta}
           cotacaoId={String(cotacao.id)}
-          itens={itens}
+          itensCotacao={itens}
           parceiroId={parceiroAlvo.id}
           parceiroNome={parceiroAlvo.nome}
           onConcluido={() => {
