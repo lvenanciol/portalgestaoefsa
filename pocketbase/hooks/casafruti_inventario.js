@@ -844,3 +844,236 @@ routerAdd(
   },
   $apis.requireAuth(),
 )
+
+// ============================================================================
+// CENTROS DE RESULTADO (TSICUS) — por empresa — 11/12/2026
+// ============================================================================
+//
+// PEDIDO DO DONO: "ao listar centro de resultado, se a empresa selecionada for
+// Casafruti, deve listar a TSICUS do banco Casafruti; se a empresa solicitada
+// for diferente de Casafruti, deve listar a TSICUS do banco Extrafruti".
+//
+// POR QUE UMA ROTA E NÃO CONSULTA DIRETA DO FRONT: o navegador não pode falar
+// com o ERP (o segredo e o X-Token ficam no servidor), e a base Oracle é
+// escolhida pelo X-Token — Casafruti e Extrafruti são bancos DIFERENTES na
+// mesma URL. O roteamento empresa → base tem de acontecer aqui.
+//
+// TABELA: `TSICUS` (confirmado no dicionário do ERP).
+//   · CODCENCUS     código do centro de resultado
+//   · DESCRCENCUS   descrição
+//   · ATIVO         'S' / 'N'
+//   · ANALITICO     'S' = folha (aceita lançamento), 'N' = agrupador
+// Medido: a base Extrafruti tem centros como PRESIDENCIA (10101000) e
+// EXTRABOM VILA RUBIM (10105022).
+//
+// CACHE: `sankhya_cache` com chave `centros_custo_<base>` (12 h). A lista muda
+// raramente; bater no ERP a cada abertura de modal seria desperdício.
+// `?forcar=1` ignora.
+// ============================================================================
+
+routerAdd(
+  'GET',
+  '/backend/v1/cotacoes/centros-resultado',
+  (e) => {
+    const auth = e.auth
+    if (!auth) return e.unauthorizedError('Autenticação obrigatória.')
+
+    const empresa = String(e.requestInfo().query['empresa'] || '').trim()
+    const forcar = String(e.requestInfo().query['forcar'] || '') === '1'
+
+    // Casafruti tem base própria; QUALQUER outra empresa usa a base padrão
+    // (Extrafruti), que é a do proxy sem X-Token próprio.
+    const ehCasa = /casafruti|casafrutti/i.test(empresa)
+    const base = ehCasa ? 'casafruti' : 'extrafruti'
+    const chave = 'centros_custo_' + base
+
+    // ---------------- cache ----------------
+    if (!forcar) {
+      try {
+        const rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chave })
+        if (rec) {
+          const txt = rec.getString('payload')
+          const gerado = String(rec.getString('gerado_em') || '')
+          let idadeH = 999
+          try {
+            const d = new Date(String(gerado).replace(' ', 'T'))
+            if (!isNaN(d.getTime())) idadeH = (Date.now() - d.getTime()) / 3600000
+          } catch (_) {}
+          if (txt && idadeH < 12) {
+            const g = JSON.parse(txt)
+            if (g && g.centros && g.centros.length) {
+              return e.json(200, {
+                ok: true,
+                base: base,
+                empresa: empresa || '(nao informada)',
+                cache: true,
+                gerado_em: gerado,
+                centros: g.centros,
+              })
+            }
+          }
+        }
+      } catch (_) {
+        /* cache inválido: segue para o ERP */
+      }
+    }
+
+    // ---------------- credenciais ----------------
+    const edgeUrl = String($secrets.get('PGE_EDGE_URL') || '')
+    const edgeSecret = String($secrets.get('PGE_PROXY_SECRET') || '')
+    if (!edgeUrl) return e.json(502, { ok: false, erro: 'Proxy Sankhya não configurado.' })
+
+    let credCasa = null
+    if (ehCasa) {
+      try {
+        const cfgRec = $app.findFirstRecordByFilter(
+          'integracoes_config',
+          "integracao = 'sankhya_casafruti'",
+        )
+        if (cfgRec) {
+          let cc = {}
+          try {
+            const s1 = cfgRec.getString('config')
+            if (s1) cc = JSON.parse(s1)
+          } catch (_) {}
+          if (!cc || !Object.keys(cc).length) {
+            try {
+              const o1 = cfgRec.get('config')
+              if (o1 && typeof o1 === 'object') cc = o1
+              else if (typeof o1 === 'string' && o1) cc = JSON.parse(o1)
+            } catch (_) {}
+          }
+          const limpo = function (v) {
+            const s = String(v || '').trim()
+            return s && s.indexOf('\u2022') === -1 ? s : ''
+          }
+          credCasa = {
+            base_url: limpo(cc.base_url) || 'https://api.sankhya.com.br',
+            x_token: limpo(cc.x_token) || limpo(cc.token),
+            user: String(cc.user || '').trim(),
+            password: limpo(cc.password),
+          }
+        }
+      } catch (_) {
+        credCasa = null
+      }
+      if (!credCasa || !credCasa.x_token) {
+        return e.json(400, {
+          ok: false,
+          erro: 'X-Token da Casafruti não configurado (Integrações → Sankhya → CASAFRUTI).',
+        })
+      }
+    }
+
+    // ---------------- consulta ----------------
+    const corpo = {
+      op: 'dbExplorer',
+      payload: {
+        requestBody: {
+          serviceName: 'DbExplorerSP.executeQuery',
+          requestBody: {
+            sql:
+              'SELECT CODCENCUS, DESCRCENCUS, ATIVO, ANALITICO FROM TSICUS ' +
+              "WHERE ATIVO = 'S' ORDER BY DESCRCENCUS",
+          },
+        },
+      },
+    }
+    if (ehCasa) {
+      corpo.empresa = 'casafruti'
+      corpo.credenciais = credCasa
+    }
+
+    let rows = []
+    let falha = ''
+    try {
+      const res = $http.send({
+        url: edgeUrl,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': edgeSecret },
+        body: JSON.stringify(corpo),
+        timeout: 120,
+      })
+      if (res.statusCode !== 200) {
+        falha = 'edge HTTP ' + res.statusCode
+      } else {
+        const d = res.json || {}
+        const rb = (d.data && d.data.responseBody) || {}
+        if (rb.rows === undefined) {
+          falha = (d.data && (d.data.statusMessage || d.data.erro)) || 'sem rows'
+        } else {
+          rows = rb.rows || []
+        }
+      }
+    } catch (err) {
+      falha = 'excecao: ' + String(err).slice(0, 150)
+    }
+
+    if (falha) {
+      // fallback: cache antigo (mesmo vencido) é melhor que campo vazio
+      try {
+        const rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chave })
+        if (rec) {
+          const txt = rec.getString('payload')
+          if (txt) {
+            const g = JSON.parse(txt)
+            if (g && g.centros && g.centros.length) {
+              return e.json(200, {
+                ok: true,
+                base: base,
+                cache: true,
+                aviso: 'ERP indisponivel (' + falha + '); usando lista anterior.',
+                centros: g.centros,
+              })
+            }
+          }
+        }
+      } catch (_) {}
+      return e.json(502, { ok: false, erro: 'Falha ao consultar a TSICUS: ' + falha })
+    }
+
+    const centros = []
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i]
+      const cod = Number(r[0]) || 0
+      const desc = String(r[1] || '').trim()
+      if (!cod || !desc) continue
+      centros.push({
+        codigo: cod,
+        descricao: desc,
+        analitico: String(r[3] || '').toUpperCase() === 'S',
+      })
+    }
+
+    // ---------------- grava cache ----------------
+    try {
+      const agora = new DateTime().string()
+      let rec = null
+      try {
+        rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chave })
+      } catch (_) {}
+      if (!rec) {
+        const col = $app.findCollectionByNameOrId('sankhya_cache')
+        rec = new Record(col)
+        rec.set('chave', chave)
+      }
+      rec.set('payload', JSON.stringify({ centros: centros }))
+      rec.set('gerado_em', agora)
+      rec.set('status', 'ok')
+      $app.save(rec)
+    } catch (_) {}
+
+    console.log(
+      '[centros-resultado] base=' + base + ' empresa=' + (empresa || '-') + ' n=' + centros.length,
+    )
+
+    return e.json(200, {
+      ok: true,
+      base: base,
+      empresa: empresa || '(nao informada)',
+      cache: false,
+      centros: centros,
+    })
+  },
+  $apis.requireAuth(),
+)
