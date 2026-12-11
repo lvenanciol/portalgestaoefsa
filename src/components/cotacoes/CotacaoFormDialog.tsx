@@ -21,26 +21,16 @@ import { Plus, Trash2, Loader2, Link2, ChevronDown, Search, X } from 'lucide-rea
 import { criarCotacao, proximoNumero, type ItemCotacao } from '@/services/cotacoes-service'
 
 // ============================================================================
-// NOVA COTAÇÃO — layout alinhado ao da tela Tarefas (11/12/2026)
+// NOVA COTAÇÃO — layout no padrão da tela Tarefas (11/12/2026)
 // ============================================================================
-//
-// O QUE MUDOU (TAREFA COTAÇÃO do dono):
-//   a) empresa com o ÍCONE à esquerda do nome (mesmo padrão de Tarefas) e
-//      centro de resultado vindo do Sankhya CASAFRUTI (TSICUS);
-//   b) Empresa · Centro de Resultado · Prioridade na MESMA linha, cada campo
-//      com largura proporcional ao próprio conteúdo;
-//   c) Prazo para resposta · Data da necessidade · Prazo de aprovação na
-//      mesma linha, mesma regra de largura;
-//   d) projeto/tarefa/ata só aparecem quando os ENVOLVIDOS são parte da
-//      cotação — a lista vem de /backend/v1/cotacoes/vinculos, que aplica a
-//      mesma régua de `tarefas` (parceiros + responsável);
-//   e) "responsável" e "parceiros/contatos responsáveis" iguais aos de Tarefas;
-//   f) aprovador com MULTISSELEÇÃO (um ou mais aprovadores);
-//   g) Responsável · Parceiros/Contatos · Aprovador na mesma linha.
-//
-// POR QUE AS LISTAS VÊM DO SERVIDOR: `users.listRule` é `id = @request.auth.id`
-// — a tela não lista nem expande outra pessoa. Os endpoints de cotação
-// devolvem só o que a cotação precisa (nome, e-mail, cargo).
+// a) empresa com ícone à esquerda + centro de resultado do Sankhya DA EMPRESA
+//    (Casafruti → TSICUS banco CASAFRUTI; outra → TSICUS banco EXTRAFRUTI);
+// b) Empresa · Centro de Resultado · Prioridade na MESMA linha;
+// c) Prazo resposta · Data da necessidade · Prazo de aprovação na MESMA linha;
+// d) projeto/tarefa/ata só das pessoas envolvidas;
+// e) responsável + parceiros/contatos responsáveis iguais aos de Tarefas;
+// f) aprovador com multisseleção;
+// g) Responsável · Parceiros/Contatos · Aprovador na MESMA linha.
 // ============================================================================
 
 interface Props {
@@ -52,15 +42,11 @@ interface Props {
   ataFixa?: { id: string; titulo: string }
 }
 
-interface Pessoa {
+interface Opcao {
   id: string
   nome: string
-  nome_limpo?: string
-  email?: string
-  cargo?: string
-  tipo?: string
-  empresa?: string
-  parceiro_id?: string
+  sub?: string
+  podeAprovar?: boolean
 }
 
 function novoItem(): ItemCotacao {
@@ -72,6 +58,182 @@ function novoItem(): ItemCotacao {
     unidade: 'un',
     valor_estimado_unitario: '',
   }
+}
+
+/**
+ * Seletor compacto (popover com busca) usado nos três campos de pessoa.
+ * Existe como componente próprio porque os três são idênticos na mecânica e
+ * repetir o markup três vezes foi a origem do arquivo inflado.
+ */
+function Seletor({
+  rotulo,
+  opcoes,
+  valores,
+  multi,
+  placeholder,
+  onChange,
+  contador,
+}: {
+  rotulo: string
+  opcoes: Opcao[]
+  valores: string[]
+  multi?: boolean
+  placeholder: string
+  onChange: (ids: string[]) => void
+  contador?: string
+}) {
+  const [aberto, setAberto] = useState(false)
+  const [busca, setBusca] = useState('')
+  const filtradas = useMemo(() => {
+    const t = busca.trim().toLowerCase()
+    if (!t) return opcoes
+    return opcoes.filter(
+      (o) =>
+        o.nome.toLowerCase().indexOf(t) >= 0 ||
+        String(o.sub || '')
+          .toLowerCase()
+          .indexOf(t) >= 0,
+    )
+  }, [opcoes, busca])
+
+  const nomeDe = (id: string) => (opcoes.filter((o) => o.id === id)[0] || ({} as Opcao)).nome
+  const texto =
+    valores.length === 0
+      ? placeholder
+      : multi
+        ? valores.length + ' selecionado(s)'
+        : limparTextoResponsavel(nomeDe(valores[0])) || nomeDe(valores[0])
+
+  const alternar = (id: string) => {
+    if (multi)
+      onChange(valores.indexOf(id) >= 0 ? valores.filter((x) => x !== id) : [...valores, id])
+    else {
+      onChange(valores[0] === id ? [] : [id])
+      setAberto(false)
+    }
+  }
+
+  return (
+    <div className="space-y-1.5 w-full sm:w-auto sm:flex-1">
+      <div className="flex items-center justify-between gap-1">
+        <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+          {rotulo}
+        </Label>
+        {contador ? <span className="text-[10px] font-bold text-[#1B5E20]">{contador}</span> : null}
+      </div>
+      <Popover modal open={aberto} onOpenChange={setAberto}>
+        <PopoverTrigger asChild>
+          <Button
+            variant="outline"
+            role="combobox"
+            className="mt-1 w-full justify-between h-10 bg-gray-50/80 border-gray-200 font-normal text-xs text-gray-700 hover:bg-gray-100/60"
+          >
+            <span className={cn('truncate', valores.length === 0 && 'text-muted-foreground')}>
+              {texto}
+            </span>
+            <ChevronDown className="h-3.5 w-3.5 opacity-50 shrink-0 ml-1" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="w-[calc(100vw-3rem)] sm:w-[420px] p-2 bg-white" align="start">
+          <div className="space-y-2">
+            <div className="relative">
+              <Search className="h-3.5 w-3.5 text-gray-400 absolute left-2.5 top-3" />
+              <Input
+                value={busca}
+                onChange={(e) => setBusca(e.target.value)}
+                placeholder="Buscar por nome ou empresa..."
+                className="h-9 pl-8 text-xs bg-gray-50"
+              />
+            </div>
+            <div
+              className="max-h-60 overflow-y-auto overscroll-contain space-y-1"
+              onWheel={(e) => e.stopPropagation()}
+            >
+              {!multi ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChange([])
+                    setAberto(false)
+                  }}
+                  className={cn(
+                    'w-full text-left p-2 rounded-md text-xs',
+                    valores.length === 0
+                      ? 'bg-emerald-50 text-[#1B5E20] font-bold'
+                      : 'hover:bg-gray-50 text-gray-500 italic',
+                  )}
+                >
+                  Não definido
+                </button>
+              ) : null}
+              {filtradas.length === 0 ? (
+                <p className="text-[11px] text-gray-400 text-center py-3">Nenhum encontrado.</p>
+              ) : null}
+              {filtradas.map((o) => {
+                const sel = valores.indexOf(o.id) >= 0
+                const bloqueado = o.podeAprovar === false
+                return (
+                  <button
+                    key={o.id}
+                    type="button"
+                    disabled={bloqueado}
+                    title={
+                      bloqueado
+                        ? 'Este contato não tem usuário do portal vinculado — não conseguiria aprovar.'
+                        : ''
+                    }
+                    onClick={() => !bloqueado && alternar(o.id)}
+                    className={cn(
+                      'w-full flex items-center justify-between gap-2 p-2 rounded-md text-xs text-left',
+                      bloqueado && 'opacity-40 cursor-not-allowed',
+                      sel
+                        ? 'bg-emerald-50 text-[#1B5E20] font-bold'
+                        : 'hover:bg-gray-50 text-gray-800',
+                    )}
+                  >
+                    <div className="flex items-center gap-2 truncate">
+                      {multi ? (
+                        <span
+                          className={cn(
+                            'h-4 w-4 rounded-xs border flex items-center justify-center text-[10px] shrink-0',
+                            sel ? 'bg-[#1B5E20] border-[#1B5E20] text-white' : 'border-gray-300',
+                          )}
+                        >
+                          {sel ? '✓' : ''}
+                        </span>
+                      ) : null}
+                      <span className="truncate">{o.nome}</span>
+                    </div>
+                    <span className="text-[10px] text-gray-400 shrink-0 ml-2">{o.sub || ''}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        </PopoverContent>
+      </Popover>
+      {multi && valores.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5 pt-1">
+          {valores.map((id) => (
+            <span
+              key={id}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-medium bg-emerald-50 text-emerald-800 border border-emerald-200"
+            >
+              {limparTextoResponsavel(nomeDe(id)) || nomeDe(id)}
+              <button
+                type="button"
+                onClick={() => onChange(valores.filter((x) => x !== id))}
+                className="hover:text-emerald-950 p-0.5 rounded-full"
+                title="Remover"
+              >
+                <X className="h-2.5 w-2.5" />
+              </button>
+            </span>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  )
 }
 
 export function CotacaoFormDialog({
@@ -91,8 +253,8 @@ export function CotacaoFormDialog({
   const [titulo, setTitulo] = useState('')
   const [descricao, setDescricao] = useState('')
   const [empresa, setEmpresa] = useState('')
-  const [centroResultado, setCentroResultado] = useState('')
-  const [centroResultadoCodigo, setCentroResultadoCodigo] = useState('')
+  const [centro, setCentro] = useState('')
+  const [centroCodigo, setCentroCodigo] = useState('')
   const [prioridade, setPrioridade] = useState('Normal')
   const [prazoResposta, setPrazoResposta] = useState('')
   const [dataNecessidade, setDataNecessidade] = useState('')
@@ -106,14 +268,15 @@ export function CotacaoFormDialog({
   const [observacoes, setObservacoes] = useState('')
   const [itens, setItens] = useState<ItemCotacao[]>([novoItem()])
 
-  // listas
-  const [pessoas, setPessoas] = useState<{ usuarios: Pessoa[]; parceiros: Pessoa[] }>({
-    usuarios: [],
-    parceiros: [],
-  })
+  const [usuarios, setUsuarios] = useState<Opcao[]>([])
+  const [parceiros, setParceiros] = useState<Opcao[]>([])
   const [usuariosPorParceiro, setUsuariosPorParceiro] = useState<Record<string, any[]>>({})
   const [centros, setCentros] = useState<{ codigo: string; descricao: string }[]>([])
   const [centroErro, setCentroErro] = useState('')
+  const [centroBanco, setCentroBanco] = useState('')
+  const [carregandoCentro, setCarregandoCentro] = useState(false)
+  const [buscaCentro, setBuscaCentro] = useState('')
+  const [abertoCentro, setAbertoCentro] = useState(false)
   const [vinculos, setVinculos] = useState<{ projetos: any[]; tarefas: any[]; atas: any[] }>({
     projetos: [],
     tarefas: [],
@@ -121,84 +284,94 @@ export function CotacaoFormDialog({
   })
   const [vinculoFiltrado, setVinculoFiltrado] = useState(false)
 
-  // buscas internas
-  const [buscaResp, setBuscaResp] = useState('')
-  const [buscaParc, setBuscaParc] = useState('')
-  const [buscaAprov, setBuscaAprov] = useState('')
-  const [buscaCentro, setBuscaCentro] = useState('')
-  const [abertoResp, setAbertoResp] = useState(false)
-  const [abertoParc, setAbertoParc] = useState(false)
-  const [abertoAprov, setAbertoAprov] = useState(false)
-  const [abertoCentro, setAbertoCentro] = useState(false)
+  const trocarEmpresa = (nova: string) => {
+    // o código de um banco não existe no outro: trocar de empresa limpa o centro
+    setEmpresa(nova)
+    setCentro('')
+    setCentroCodigo('')
+    setBuscaCentro('')
+  }
 
-  /** id de pessoa -> nome (usuário do portal, parceiro ou fornecedor) */
-  const nomePorId = useMemo(() => {
-    const m: Record<string, string> = {}
-    for (const u of pessoas.usuarios) m[u.id] = u.nome
-    for (const p of pessoas.parceiros) m[p.id] = p.nome_limpo || p.nome
-    return m
-  }, [pessoas])
-
-  const todosNomes = useMemo(() => {
-    const lista = [
-      ...pessoas.usuarios.map((u) => ({ id: u.id, nome: u.nome, sub: u.cargo })),
-      ...pessoas.parceiros.map((p) => ({
-        id: p.id,
-        nome: p.nome_limpo || p.nome,
-        sub: p.empresa || p.tipo,
-      })),
-    ]
+  const opcoesPessoas = useMemo(() => {
     const vistos: Record<string, boolean> = {}
-    return lista.filter((x) => {
-      if (vistos[x.id]) return false
-      vistos[x.id] = true
+    return [...usuarios, ...parceiros].filter((o) => {
+      if (vistos[o.id]) return false
+      vistos[o.id] = true
       return true
     })
-  }, [pessoas])
+  }, [usuarios, parceiros])
 
-  // ---------------------------------------------------------------------
-  // CARGA DAS LISTAS — uma vez por abertura
-  // ---------------------------------------------------------------------
+  const nomeDe = useCallback(
+    (id: string) => (opcoesPessoas.filter((o) => o.id === id)[0] || ({} as Opcao)).nome || id,
+    [opcoesPessoas],
+  )
+
+  const carregarCentros = useCallback(async (emp: string) => {
+    setCarregandoCentro(true)
+    try {
+      const r: any = await pb.send(
+        '/backend/v1/cotacoes/centros-resultado?empresa=' + encodeURIComponent(emp || ''),
+        { method: 'GET' },
+      )
+      if (r && r.ok) {
+        setCentros(r.itens || [])
+        setCentroErro('')
+        setCentroBanco(
+          String(
+            r.banco ||
+              (String(emp).toLowerCase().indexOf('casafruti') >= 0 ? 'casafruti' : 'extrafruti'),
+          ),
+        )
+      } else {
+        setCentros([])
+        setCentroErro(String((r && r.erro) || 'Não foi possível ler os centros do Sankhya.'))
+      }
+    } catch (_e) {
+      setCentros([])
+      setCentroErro('Falha ao consultar os centros de resultado.')
+    } finally {
+      setCarregandoCentro(false)
+    }
+  }, [])
+
   useEffect(() => {
     if (!open) return
     setErro('')
     proximoNumero()
       .then(setNumeroPrevisto)
       .catch(() => setNumeroPrevisto(''))
-
     ;(async () => {
       try {
         const r: any = await pb.send('/backend/v1/cotacoes/pessoas', { method: 'GET' })
-        setPessoas({
-          usuarios: (r && r.usuarios) || [],
-          parceiros: (r && r.parceiros) || [],
-        })
+        setUsuarios(
+          ((r && r.usuarios) || []).map((u: any) => ({
+            id: u.id,
+            nome: u.nome,
+            sub: u.cargo || u.email,
+            podeAprovar: true,
+          })),
+        )
+        setParceiros(
+          ((r && r.parceiros) || []).map((p: any) => ({
+            id: p.id,
+            nome: p.nome_limpo || p.nome,
+            sub: p.empresa || p.tipo,
+            podeAprovar: false,
+          })),
+        )
         setUsuariosPorParceiro((r && r.usuarios_por_parceiro) || {})
       } catch (_) {
-        setPessoas({ usuarios: [], parceiros: [] })
-      }
-    })()
-
-    ;(async () => {
-      try {
-        const r: any = await pb.send('/backend/v1/cotacoes/centros-resultado', { method: 'GET' })
-        if (r && r.ok) {
-          setCentros(r.itens || [])
-          setCentroErro('')
-        } else {
-          setCentros([])
-          setCentroErro(String((r && r.erro) || 'Não foi possível ler os centros do Sankhya.'))
-        }
-      } catch (e: any) {
-        setCentros([])
-        setCentroErro('Falha ao consultar os centros de resultado.')
+        setUsuarios([])
+        setParceiros([])
       }
     })()
   }, [open])
 
-  // ---------------------------------------------------------------------
-  // VÍNCULOS FILTRADOS (item d) — recarrega quando as pessoas mudam
-  // ---------------------------------------------------------------------
+  useEffect(() => {
+    if (!open) return
+    void carregarCentros(empresa)
+  }, [open, empresa, carregarCentros])
+
   const carregarVinculos = useCallback(async () => {
     const ids = [...parceiroIds, ...aprovadorIds].filter(Boolean)
     try {
@@ -215,18 +388,13 @@ export function CotacaoFormDialog({
       }
       setVinculos(novo)
       setVinculoFiltrado(!!(r && r.filtrado))
-      // se o vínculo escolhido saiu da lista, limpa (não deixa valor órfão)
-      setProjetoId((atual) =>
-        atual && projetoFixo?.id !== atual && !novo.projetos.some((p) => p.id === atual)
-          ? ''
-          : atual,
+      setProjetoId((a) =>
+        a && projetoFixo?.id !== a && !novo.projetos.some((p) => p.id === a) ? '' : a,
       )
-      setTarefaId((atual) =>
-        atual && tarefaFixa?.id !== atual && !novo.tarefas.some((t) => t.id === atual) ? '' : atual,
+      setTarefaId((a) =>
+        a && tarefaFixa?.id !== a && !novo.tarefas.some((t) => t.id === a) ? '' : a,
       )
-      setAtaId((atual) =>
-        atual && ataFixa?.id !== atual && !novo.atas.some((a) => a.id === atual) ? '' : atual,
-      )
+      setAtaId((a) => (a && ataFixa?.id !== a && !novo.atas.some((x) => x.id === a) ? '' : a))
     } catch (_) {
       setVinculos({ projetos: [], tarefas: [], atas: [] })
     }
@@ -241,8 +409,8 @@ export function CotacaoFormDialog({
     setTitulo('')
     setDescricao('')
     setEmpresa('')
-    setCentroResultado('')
-    setCentroResultadoCodigo('')
+    setCentro('')
+    setCentroCodigo('')
     setPrioridade('Normal')
     setPrazoResposta('')
     setDataNecessidade('')
@@ -273,7 +441,6 @@ export function CotacaoFormDialog({
     setSalvando(true)
     try {
       const u = pb.authStore.record as any
-      // usuários do portal ligados aos parceiros escolhidos — é a régua do item d
       const respIds: string[] = []
       for (const pid of parceiroIds) {
         for (const usr of usuariosPorParceiro[pid] || []) {
@@ -281,12 +448,12 @@ export function CotacaoFormDialog({
         }
       }
       const criada = await criarCotacao({
-        titulo: titulo,
-        descricao: descricao,
-        empresa: empresa,
-        centro_resultado: centroResultado,
-        centro_resultado_codigo: centroResultadoCodigo,
-        prioridade: prioridade,
+        titulo,
+        descricao,
+        empresa,
+        centro_resultado: centro,
+        centro_resultado_codigo: centroCodigo,
+        prioridade,
         prazo_resposta: prazoResposta,
         data_necessidade: dataNecessidade,
         projeto_id: projetoId,
@@ -295,10 +462,10 @@ export function CotacaoFormDialog({
         aprovador_ids: aprovadorIds,
         aprovador_id: aprovadorIds[0] || '',
         prazo_aprovacao: prazoAprovacao,
-        responsavel: responsavel,
+        responsavel,
         parceiros: parceiroIds,
         responsaveis_ids: respIds,
-        observacoes: observacoes,
+        observacoes,
         solicitante_id: u?.id || '',
         status: 'aberta',
         itens: itensValidos,
@@ -322,34 +489,18 @@ export function CotacaoFormDialog({
     }
   }
 
-  const atualizarItem = (chave: string, campo: keyof ItemCotacao, valor: any) => {
+  const atualizarItem = (chave: string, campo: keyof ItemCotacao, valor: any) =>
     setItens((prev) => prev.map((i) => (i.chave === chave ? { ...i, [campo]: valor } : i)))
-  }
-  const removerItem = (chave: string) => {
+  const removerItem = (chave: string) =>
     setItens((prev) => (prev.length === 1 ? prev : prev.filter((i) => i.chave !== chave)))
-  }
   const adicionarItem = () => setItens((prev) => [...prev, novoItem()])
 
-  const totalEstimado = itens.reduce((s, i) => {
-    const q = Number(i.quantidade) || 0
-    const v = Number(i.valor_estimado_unitario) || 0
-    return s + q * v
-  }, 0)
-
+  const totalEstimado = itens.reduce(
+    (s, i) => s + (Number(i.quantidade) || 0) * (Number(i.valor_estimado_unitario) || 0),
+    0,
+  )
   const fmt = (v: number) =>
     v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2 })
-
-  const filtrar = (lista: { id: string; nome: string; sub?: string }[], busca: string) => {
-    const t = busca.trim().toLowerCase()
-    if (!t) return lista
-    return lista.filter(
-      (x) =>
-        String(x.nome).toLowerCase().indexOf(t) >= 0 ||
-        String(x.sub || '')
-          .toLowerCase()
-          .indexOf(t) >= 0,
-    )
-  }
 
   const centrosFiltrados = useMemo(() => {
     const t = buscaCentro.trim().toLowerCase()
@@ -360,9 +511,17 @@ export function CotacaoFormDialog({
     )
   }, [centros, buscaCentro])
 
-  const rotuloCentro = centroResultado
-    ? (centroResultadoCodigo ? centroResultadoCodigo + ' · ' : '') + centroResultado
-    : ''
+  const rotuloCentro = centro ? (centroCodigo ? centroCodigo + ' · ' : '') + centro : ''
+
+  const opcoesAprovador = useMemo(
+    () =>
+      opcoesPessoas.map((o) => ({
+        ...o,
+        podeAprovar:
+          usuarios.some((u) => u.id === o.id) || (usuariosPorParceiro[o.id] || []).length > 0,
+      })),
+    [opcoesPessoas, usuarios, usuariosPorParceiro],
+  )
 
   return (
     <Dialog open={open} onOpenChange={(v) => (!salvando ? onOpenChange(v) : null)}>
@@ -396,14 +555,16 @@ export function CotacaoFormDialog({
             />
           </div>
 
-          {/* ============ LINHA 1: EMPRESA · CENTRO DE RESULTADO · PRIORIDADE ============ */}
+          {/* LINHA 1 — EMPRESA · CENTRO DE RESULTADO · PRIORIDADE */}
           <div className="flex flex-col sm:flex-row sm:items-start gap-3">
-            {/* EMPRESA — ícone à esquerda, mesmo padrão de Tarefas */}
             <div className="space-y-1.5 w-full sm:w-auto sm:min-w-[190px]">
               <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                 Empresa
               </Label>
-              <Select value={empresa || ' '} onValueChange={(v) => setEmpresa(v === ' ' ? '' : v)}>
+              <Select
+                value={empresa || ' '}
+                onValueChange={(v) => trocarEmpresa(v === ' ' ? '' : v)}
+              >
                 <SelectTrigger className="mt-1 h-10 bg-gray-50/80">
                   <div className="flex items-center gap-2 truncate">
                     <SelectValue placeholder="Selecione a empresa..." />
@@ -428,7 +589,6 @@ export function CotacaoFormDialog({
               </Select>
             </div>
 
-            {/* CENTRO DE RESULTADO — lista do Sankhya Casafruti (TSICUS) */}
             <div className="space-y-1.5 w-full sm:w-auto sm:flex-1 sm:min-w-[240px]">
               <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                 Centro de resultado
@@ -438,9 +598,7 @@ export function CotacaoFormDialog({
                   <Button
                     variant="outline"
                     role="combobox"
-                    className={cn(
-                      'mt-1 w-full justify-between h-10 bg-gray-50/80 border-gray-200 font-normal text-xs text-gray-700 hover:bg-gray-100/60',
-                    )}
+                    className="mt-1 w-full justify-between h-10 bg-gray-50/80 border-gray-200 font-normal text-xs text-gray-700 hover:bg-gray-100/60"
                   >
                     <span className={cn('truncate', !rotuloCentro && 'text-muted-foreground')}>
                       {rotuloCentro || 'Selecione o centro...'}
@@ -462,6 +620,13 @@ export function CotacaoFormDialog({
                         className="h-9 pl-8 text-xs bg-gray-50"
                       />
                     </div>
+                    <p className="text-[10px] text-gray-400 px-1">
+                      {carregandoCentro
+                        ? 'Lendo o Sankhya...'
+                        : centroBanco === 'casafruti'
+                          ? 'Fonte: TSICUS do banco Casafruti'
+                          : 'Fonte: TSICUS do banco Extrafruti'}
+                    </p>
                     {centroErro ? (
                       <p className="text-[11px] text-amber-700 px-1 py-2">{centroErro}</p>
                     ) : null}
@@ -472,33 +637,28 @@ export function CotacaoFormDialog({
                       <button
                         type="button"
                         onClick={() => {
-                          setCentroResultado('')
-                          setCentroResultadoCodigo('')
+                          setCentro('')
+                          setCentroCodigo('')
                           setAbertoCentro(false)
                         }}
                         className={cn(
                           'w-full text-left p-2 rounded-md text-xs',
-                          !centroResultado
+                          !centro
                             ? 'bg-emerald-50 text-[#1B5E20] font-bold'
                             : 'hover:bg-gray-50 text-gray-500 italic',
                         )}
                       >
                         Nenhum
                       </button>
-                      {centrosFiltrados.length === 0 && !centroErro ? (
-                        <p className="text-[11px] text-gray-400 text-center py-3">
-                          Nenhum centro encontrado.
-                        </p>
-                      ) : null}
                       {centrosFiltrados.map((c) => {
-                        const sel = centroResultadoCodigo === c.codigo && !!centroResultado
+                        const sel = centroCodigo === c.codigo && !!centro
                         return (
                           <button
                             key={c.codigo + '-' + c.descricao}
                             type="button"
                             onClick={() => {
-                              setCentroResultado(c.descricao)
-                              setCentroResultadoCodigo(c.codigo)
+                              setCentro(c.descricao)
+                              setCentroCodigo(c.codigo)
                               setAbertoCentro(false)
                             }}
                             className={cn(
@@ -521,16 +681,15 @@ export function CotacaoFormDialog({
               </Popover>
             </div>
 
-            {/* PRIORIDADE — segmento de 3 botões (padrão de Tarefas), largura do conteúdo */}
             <div className="space-y-1.5 w-full sm:w-auto shrink-0">
               <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                 Prioridade
               </Label>
               <div className="mt-1 grid grid-cols-3 gap-1 bg-gray-100/90 p-1 rounded-lg border border-gray-200/80">
                 {[
-                  { v: 'Baixa', cor: 'bg-white text-gray-800 shadow-xs border border-gray-200/60' },
-                  { v: 'Normal', cor: 'bg-[#1B5E20] text-white shadow-xs' },
-                  { v: 'Alta', cor: 'bg-red-600 text-white shadow-xs' },
+                  { v: 'Baixa', c: 'bg-white text-gray-800 shadow-xs border border-gray-200/60' },
+                  { v: 'Normal', c: 'bg-[#1B5E20] text-white shadow-xs' },
+                  { v: 'Alta', c: 'bg-red-600 text-white shadow-xs' },
                 ].map((o) => (
                   <button
                     key={o.v}
@@ -538,7 +697,7 @@ export function CotacaoFormDialog({
                     onClick={() => setPrioridade(o.v)}
                     className={cn(
                       'px-3 py-1.5 text-xs font-semibold rounded-md transition-all text-center',
-                      prioridade === o.v ? o.cor : 'text-gray-500 hover:text-gray-800',
+                      prioridade === o.v ? o.c : 'text-gray-500 hover:text-gray-800',
                     )}
                   >
                     {o.v}
@@ -548,357 +707,57 @@ export function CotacaoFormDialog({
             </div>
           </div>
 
-          {/* ============ LINHA 2: PRAZOS ============ */}
+          {/* LINHA 2 — PRAZOS */}
           <div className="flex flex-col sm:flex-row gap-3">
-            <div className="space-y-1.5 w-full sm:w-auto sm:flex-1">
-              <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                Prazo para resposta
-              </Label>
-              <Input
-                type="date"
-                value={prazoResposta}
-                onChange={(e) => setPrazoResposta(e.target.value)}
-                className="mt-1 h-10 bg-gray-50/80"
-              />
-            </div>
-            <div className="space-y-1.5 w-full sm:w-auto sm:flex-1">
-              <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                Data da necessidade
-              </Label>
-              <Input
-                type="date"
-                value={dataNecessidade}
-                onChange={(e) => setDataNecessidade(e.target.value)}
-                className="mt-1 h-10 bg-gray-50/80"
-              />
-            </div>
-            <div className="space-y-1.5 w-full sm:w-auto sm:flex-1">
-              <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                Prazo de aprovação
-              </Label>
-              <Input
-                type="date"
-                value={prazoAprovacao}
-                onChange={(e) => setPrazoAprovacao(e.target.value)}
-                className="mt-1 h-10 bg-gray-50/80"
-              />
-            </div>
+            {[
+              ['Prazo para resposta', prazoResposta, setPrazoResposta],
+              ['Data da necessidade', dataNecessidade, setDataNecessidade],
+              ['Prazo de aprovação', prazoAprovacao, setPrazoAprovacao],
+            ].map(([rot, val, set]: any) => (
+              <div key={rot} className="space-y-1.5 w-full sm:w-auto sm:flex-1">
+                <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  {rot}
+                </Label>
+                <Input
+                  type="date"
+                  value={val}
+                  onChange={(e) => set(e.target.value)}
+                  className="mt-1 h-10 bg-gray-50/80"
+                />
+              </div>
+            ))}
           </div>
 
-          {/* ====== LINHA 3: RESPONSÁVEL · PARCEIROS/CONTATOS · APROVADOR ====== */}
+          {/* LINHA 3 — RESPONSÁVEL · PARCEIROS/CONTATOS · APROVADOR */}
           <div className="flex flex-col sm:flex-row gap-3">
-            {/* RESPONSÁVEL — seleção única */}
-            <div className="space-y-1.5 w-full sm:w-auto sm:flex-1">
-              <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                Responsável
-              </Label>
-              <Popover modal open={abertoResp} onOpenChange={setAbertoResp}>
-                <PopoverTrigger asChild>
-                  <Button
-                    variant="outline"
-                    role="combobox"
-                    className="mt-1 w-full justify-between h-10 bg-gray-50/80 border-gray-200 font-normal text-xs text-gray-700 hover:bg-gray-100/60"
-                  >
-                    <span className={cn('truncate', !responsavel && 'text-muted-foreground')}>
-                      {responsavel
-                        ? limparTextoResponsavel(responsavel) || responsavel
-                        : 'Não definido'}
-                    </span>
-                    <ChevronDown className="h-3.5 w-3.5 opacity-50 shrink-0 ml-1" />
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent
-                  className="w-[calc(100vw-3rem)] sm:w-[360px] p-2 bg-white"
-                  align="start"
-                >
-                  <div className="space-y-2">
-                    <div className="relative">
-                      <Search className="h-3.5 w-3.5 text-gray-400 absolute left-2.5 top-3" />
-                      <Input
-                        value={buscaResp}
-                        onChange={(e) => setBuscaResp(e.target.value)}
-                        placeholder="Buscar por nome..."
-                        className="h-9 pl-8 text-xs bg-gray-50"
-                      />
-                    </div>
-                    <div
-                      className="max-h-64 overflow-y-auto overscroll-contain space-y-1"
-                      onWheel={(e) => e.stopPropagation()}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setResponsavel('')
-                          setAbertoResp(false)
-                        }}
-                        className={cn(
-                          'w-full text-left p-2 rounded-md text-xs',
-                          !responsavel
-                            ? 'bg-emerald-50 text-[#1B5E20] font-bold'
-                            : 'hover:bg-gray-50 text-gray-500 italic',
-                        )}
-                      >
-                        Não definido
-                      </button>
-                      {filtrar(todosNomes, buscaResp).map((p) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => {
-                            setResponsavel(p.nome)
-                            setAbertoResp(false)
-                          }}
-                          className={cn(
-                            'w-full flex items-center justify-between gap-2 p-2 rounded-md text-xs text-left',
-                            responsavel === p.nome
-                              ? 'bg-emerald-50 text-[#1B5E20] font-bold'
-                              : 'hover:bg-gray-50 text-gray-800',
-                          )}
-                        >
-                          <span className="truncate">{p.nome}</span>
-                          <span className="text-[10px] text-gray-400 shrink-0">{p.sub || ''}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </PopoverContent>
-              </Popover>
-            </div>
-
-            {/* PARCEIROS/CONTATOS RESPONSÁVEIS — multisseleção */}
-            <div className="space-y-1.5 w-full sm:w-auto sm:flex-1">
-              <div className="flex items-center justify-between">
-                <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  Parceiros/Contatos responsáveis
-                </Label>
-                <span className="text-[10px] font-bold text-[#1B5E20]">
-                  {parceiroIds.length} selecionado(s)
-                </span>
-              </div>
-              <Popover modal open={abertoParc} onOpenChange={setAbertoParc}>
-                <PopoverTrigger asChild>
-                  <Button
-                    variant="outline"
-                    role="combobox"
-                    className="mt-1 w-full justify-between h-10 bg-gray-50/80 border-gray-200 font-normal text-xs text-gray-700 hover:bg-gray-100/60"
-                  >
-                    <span
-                      className={cn(
-                        'truncate',
-                        parceiroIds.length === 0 && 'text-muted-foreground',
-                      )}
-                    >
-                      {parceiroIds.length === 0
-                        ? 'Buscar parceiro...'
-                        : parceiroIds.length + ' selecionado(s)'}
-                    </span>
-                    <ChevronDown className="h-3.5 w-3.5 opacity-50 shrink-0 ml-1" />
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent
-                  className="w-[calc(100vw-3rem)] sm:w-[440px] p-2 bg-white"
-                  align="start"
-                >
-                  <div className="space-y-2">
-                    <div className="relative">
-                      <Search className="h-3.5 w-3.5 text-gray-400 absolute left-2.5 top-3" />
-                      <Input
-                        value={buscaParc}
-                        onChange={(e) => setBuscaParc(e.target.value)}
-                        placeholder="Buscar parceiro por nome ou empresa..."
-                        className="h-9 pl-8 text-xs bg-gray-50"
-                      />
-                    </div>
-                    <div
-                      className="max-h-56 overflow-y-auto overscroll-contain space-y-1"
-                      onWheel={(e) => e.stopPropagation()}
-                    >
-                      {filtrar(todosNomes, buscaParc).map((p) => {
-                        const sel = parceiroIds.indexOf(p.id) >= 0
-                        return (
-                          <button
-                            key={p.id}
-                            type="button"
-                            onClick={() => {
-                              setParceiroIds((cur) =>
-                                sel ? cur.filter((x) => x !== p.id) : [...cur, p.id],
-                              )
-                              if (!responsavel) setResponsavel(p.nome)
-                            }}
-                            className={cn(
-                              'w-full flex items-center justify-between p-2 rounded-md text-xs text-left',
-                              sel
-                                ? 'bg-emerald-50 text-[#1B5E20] font-bold'
-                                : 'hover:bg-gray-50 text-gray-800',
-                            )}
-                          >
-                            <div className="flex items-center gap-2 truncate">
-                              <span
-                                className={cn(
-                                  'h-4 w-4 rounded-xs border flex items-center justify-center text-[10px] shrink-0',
-                                  sel
-                                    ? 'bg-[#1B5E20] border-[#1B5E20] text-white'
-                                    : 'border-gray-300',
-                                )}
-                              >
-                                {sel ? '✓' : ''}
-                              </span>
-                              <span className="truncate">{p.nome}</span>
-                            </div>
-                            <span className="text-[10px] text-gray-400 shrink-0 ml-2">
-                              {p.sub || ''}
-                            </span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-                </PopoverContent>
-              </Popover>
-              {parceiroIds.length > 0 ? (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {parceiroIds.map((pid) => (
-                    <span
-                      key={pid}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-medium bg-emerald-50 text-emerald-800 border border-emerald-200"
-                    >
-                      {nomePorId[pid] || pid}
-                      <button
-                        type="button"
-                        onClick={() => setParceiroIds((c) => c.filter((x) => x !== pid))}
-                        className="hover:text-emerald-950 p-0.5 rounded-full"
-                        title="Remover"
-                      >
-                        <X className="h-2.5 w-2.5" />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-
-            {/* APROVADOR — MULTISSELEÇÃO (item f) */}
-            <div className="space-y-1.5 w-full sm:w-auto sm:flex-1">
-              <div className="flex items-center justify-between">
-                <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  Aprovador
-                </Label>
-                <span className="text-[10px] font-bold text-[#1B5E20]">
-                  {aprovadorIds.length} aprovador(es)
-                </span>
-              </div>
-              <Popover modal open={abertoAprov} onOpenChange={setAbertoAprov}>
-                <PopoverTrigger asChild>
-                  <Button
-                    variant="outline"
-                    role="combobox"
-                    className="mt-1 w-full justify-between h-10 bg-gray-50/80 border-gray-200 font-normal text-xs text-gray-700 hover:bg-gray-100/60"
-                  >
-                    <span
-                      className={cn(
-                        'truncate',
-                        aprovadorIds.length === 0 && 'text-muted-foreground',
-                      )}
-                    >
-                      {aprovadorIds.length === 0
-                        ? 'Quem decide'
-                        : aprovadorIds.length + ' aprovador(es)'}
-                    </span>
-                    <ChevronDown className="h-3.5 w-3.5 opacity-50 shrink-0 ml-1" />
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent
-                  className="w-[calc(100vw-3rem)] sm:w-[440px] p-2 bg-white"
-                  align="start"
-                >
-                  <div className="space-y-2">
-                    <div className="relative">
-                      <Search className="h-3.5 w-3.5 text-gray-400 absolute left-2.5 top-3" />
-                      <Input
-                        value={buscaAprov}
-                        onChange={(e) => setBuscaAprov(e.target.value)}
-                        placeholder="Buscar aprovador por nome..."
-                        className="h-9 pl-8 text-xs bg-gray-50"
-                      />
-                    </div>
-                    <div
-                      className="max-h-56 overflow-y-auto overscroll-contain space-y-1"
-                      onWheel={(e) => e.stopPropagation()}
-                    >
-                      {filtrar(todosNomes, buscaAprov).map((p) => {
-                        const sel = aprovadorIds.indexOf(p.id) >= 0
-                        // só quem tem usuário do portal consegue aprovar de fato
-                        const usrs = usuariosPorParceiro[p.id] || []
-                        const ehUsuario = pessoas.usuarios.some((u) => u.id === p.id)
-                        const podeAprovar = ehUsuario || usrs.length > 0
-                        return (
-                          <button
-                            key={p.id}
-                            type="button"
-                            disabled={!podeAprovar}
-                            title={
-                              podeAprovar
-                                ? ''
-                                : 'Este contato não tem usuário do portal vinculado — não conseguiria aprovar.'
-                            }
-                            onClick={() => {
-                              if (!podeAprovar) return
-                              setAprovadorIds((cur) =>
-                                sel ? cur.filter((x) => x !== p.id) : [...cur, p.id],
-                              )
-                            }}
-                            className={cn(
-                              'w-full flex items-center justify-between p-2 rounded-md text-xs text-left',
-                              !podeAprovar && 'opacity-40 cursor-not-allowed',
-                              sel
-                                ? 'bg-emerald-50 text-[#1B5E20] font-bold'
-                                : 'hover:bg-gray-50 text-gray-800',
-                            )}
-                          >
-                            <div className="flex items-center gap-2 truncate">
-                              <span
-                                className={cn(
-                                  'h-4 w-4 rounded-xs border flex items-center justify-center text-[10px] shrink-0',
-                                  sel
-                                    ? 'bg-[#1B5E20] border-[#1B5E20] text-white'
-                                    : 'border-gray-300',
-                                )}
-                              >
-                                {sel ? '✓' : ''}
-                              </span>
-                              <span className="truncate">{p.nome}</span>
-                            </div>
-                            <span className="text-[10px] text-gray-400 shrink-0 ml-2">
-                              {p.sub || (podeAprovar ? '' : 'sem login')}
-                            </span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-                </PopoverContent>
-              </Popover>
-              {aprovadorIds.length > 0 ? (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {aprovadorIds.map((aid) => (
-                    <span
-                      key={aid}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-medium bg-emerald-50 text-emerald-800 border border-emerald-200"
-                    >
-                      {nomePorId[aid] || aid}
-                      <button
-                        type="button"
-                        onClick={() => setAprovadorIds((c) => c.filter((x) => x !== aid))}
-                        className="hover:text-emerald-950 p-0.5 rounded-full"
-                        title="Remover"
-                      >
-                        <X className="h-2.5 w-2.5" />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-            </div>
+            <Seletor
+              rotulo="Responsável"
+              opcoes={opcoesPessoas}
+              valores={responsavel ? [responsavel] : []}
+              placeholder="Não definido"
+              onChange={(ids) => setResponsavel(ids.length ? nomeDe(ids[0]) : '')}
+            />
+            <Seletor
+              rotulo="Parceiros/Contatos responsáveis"
+              opcoes={opcoesPessoas}
+              valores={parceiroIds}
+              multi
+              placeholder="Buscar parceiro..."
+              contador={parceiroIds.length + ' selecionado(s)'}
+              onChange={(ids) => {
+                setParceiroIds(ids)
+                if (!responsavel && ids.length) setResponsavel(nomeDe(ids[0]))
+              }}
+            />
+            <Seletor
+              rotulo="Aprovador"
+              opcoes={opcoesAprovador}
+              valores={aprovadorIds}
+              multi
+              placeholder="Quem decide"
+              contador={aprovadorIds.length + ' aprovador(es)'}
+              onChange={setAprovadorIds}
+            />
           </div>
 
           <div>
@@ -915,7 +774,7 @@ export function CotacaoFormDialog({
           </div>
         </div>
 
-        {/* ---------------- VÍNCULOS (filtrados pelos envolvidos) ---------------- */}
+        {/* VÍNCULOS — só as pessoas envolvidas */}
         <div className="mt-4 rounded-lg border border-border bg-muted/30 p-3">
           <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
             <div className="flex items-center gap-1.5">
@@ -931,67 +790,32 @@ export function CotacaoFormDialog({
             </span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <Label className="text-[10.5px] text-muted-foreground">Projeto</Label>
-              <Select
-                value={projetoId || 'nenhum'}
-                onValueChange={(v) => setProjetoId(v === 'nenhum' ? '' : v)}
-              >
-                <SelectTrigger className="mt-1 h-9">
-                  <SelectValue placeholder="Nenhum" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="nenhum">Nenhum</SelectItem>
-                  {vinculos.projetos.map((p) => (
-                    <SelectItem key={p.id} value={p.id}>
-                      {p.nome}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Label className="text-[10.5px] text-muted-foreground">Tarefa</Label>
-              <Select
-                value={tarefaId || 'nenhum'}
-                onValueChange={(v) => setTarefaId(v === 'nenhum' ? '' : v)}
-              >
-                <SelectTrigger className="mt-1 h-9">
-                  <SelectValue placeholder="Nenhuma" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="nenhum">Nenhuma</SelectItem>
-                  {vinculos.tarefas.map((t) => (
-                    <SelectItem key={t.id} value={t.id}>
-                      {t.titulo}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Label className="text-[10.5px] text-muted-foreground">Ata & Reunião</Label>
-              <Select
-                value={ataId || 'nenhum'}
-                onValueChange={(v) => setAtaId(v === 'nenhum' ? '' : v)}
-              >
-                <SelectTrigger className="mt-1 h-9">
-                  <SelectValue placeholder="Nenhuma" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="nenhum">Nenhuma</SelectItem>
-                  {vinculos.atas.map((a) => (
-                    <SelectItem key={a.id} value={a.id}>
-                      {a.titulo}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            {[
+              ['Projeto', projetoId, setProjetoId, vinculos.projetos, 'nome', 'Nenhum'],
+              ['Tarefa', tarefaId, setTarefaId, vinculos.tarefas, 'titulo', 'Nenhuma'],
+              ['Ata & Reunião', ataId, setAtaId, vinculos.atas, 'titulo', 'Nenhuma'],
+            ].map(([rot, val, set, lista, campo, vazio]: any) => (
+              <div key={rot}>
+                <Label className="text-[10.5px] text-muted-foreground">{rot}</Label>
+                <Select value={val || 'nenhum'} onValueChange={(v) => set(v === 'nenhum' ? '' : v)}>
+                  <SelectTrigger className="mt-1 h-9">
+                    <SelectValue placeholder={vazio} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="nenhum">{vazio}</SelectItem>
+                    {(lista || []).map((x: any) => (
+                      <SelectItem key={x.id} value={x.id}>
+                        {x[campo]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ))}
           </div>
         </div>
 
-        {/* ---------------- ITENS ---------------- */}
+        {/* ITENS */}
         <div className="mt-4">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -1001,7 +825,6 @@ export function CotacaoFormDialog({
               Estimado: <strong className="text-foreground">{fmt(totalEstimado)}</strong>
             </span>
           </div>
-
           <div className="rounded-lg border border-border overflow-hidden">
             <div className="grid grid-cols-12 gap-2 px-2 py-1.5 bg-muted text-[10px] font-semibold uppercase text-muted-foreground">
               <div className="col-span-4">Descrição</div>

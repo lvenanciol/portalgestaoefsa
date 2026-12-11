@@ -8,7 +8,7 @@
 // pessoa com "editar" aprovaria a própria cotação chamando a API por fora —
 // exatamente o que a matriz de permissões existe para impedir. Aqui:
 //
-//   · APROVAR    → só o aprovador_id da cotação (ou Admin);
+//   · APROVAR    → qualquer um dos aprovadores da cotação;
 //   · DEVOLVER   → aprovador OU quem solicitou;
 //   · REPROVAR   → aprovador (justificativa OBRIGATÓRIA);
 //   · CANCELAR   → solicitante, aprovador ou Admin (justificativa obrigatória);
@@ -19,11 +19,9 @@
 // O status muda AQUI, não por update direto da coleção: o front não tem como
 // pular o portão.
 //
-// NOMES USADOS (dicionário do projeto, não inventar):
-//   cotacoes.status = rascunho|aberta|em_analise|aguardando_aprovacao|
-//                     aprovada|reprovada|devolvida|concluida|cancelada
-//   cotacoes_eventos.tipo = aprovacao|reprovacao|solicitacao_alteracao|
-//                           envio_aprovacao|cancelamento|proposta_selecionada
+// APROVADOR MÚLTIPLO (11/12/2026): `aprovador_ids` é a lista; `aprovador_id`
+// (singular) continua valendo para as cotações anteriores — a migração 093
+// copiou os valores para a lista, e aqui as duas formas são lidas.
 // ============================================================================
 
 routerAdd(
@@ -44,8 +42,6 @@ routerAdd(
     if (ACOES.indexOf(acao) < 0) return e.badRequestError('Ação inválida: ' + acao)
 
     // TRANSIÇÕES — a MESMA tabela de `TRANSICOES` em cotacoes-service.ts.
-    // Duplicada de propósito: o front decide o que MOSTRAR, o servidor decide
-    // o que ACEITAR. Se divergirem, vale o servidor.
     const TRANSICOES = {
       rascunho: ['aberta', 'cancelada'],
       aberta: ['em_analise', 'cancelada'],
@@ -99,7 +95,6 @@ routerAdd(
       )
     }
 
-    // justificativa obrigatória nos dois casos em que a decisão precisa de motivo
     if (
       (acao === 'reprovar' || acao === 'solicitar_alteracao' || acao === 'cancelar') &&
       !justificativa
@@ -116,10 +111,8 @@ routerAdd(
         isAdmin = String(g.getString('nome')).trim() === 'Admin'
       }
     } catch (_) {}
-    // APROVADOR MÚLTIPLO (11/12/2026 — item f do dono): a cotação pode ter
-    // MAIS DE UM aprovador; qualquer um deles decide. `aprovador_id`
-    // (singular) continua valendo para as cotações anteriores, que a
-    // migração 093 copiou para `aprovador_ids`.
+
+    // APROVADORES: lista + singular (compatibilidade com cotações anteriores)
     let aprovadores = []
     try {
       const raw = cot.get('aprovador_ids')
@@ -139,10 +132,12 @@ routerAdd(
     const souSolicitante = String(cot.getString('solicitante_id') || '') === auth.id
 
     if (acao === 'aprovar' || acao === 'reprovar') {
-      // APROVAÇÃO ÚNICA: só um dos aprovadores definidos no cadastro (Admin não
-      // substitui o aprovador para aprovar — a decisão é da alçada).
+      // QUALQUER UM dos aprovadores define a decisão (Admin não substitui a
+      // alçada). A primeira decisão válida encerra a aprovação.
       if (!souAprovador) {
-        throw new ForbiddenError('Só o aprovador definido na cotação pode aprovar ou reprovar.')
+        throw new ForbiddenError(
+          'Só os aprovadores definidos na cotação podem aprovar ou reprovar.',
+        )
       }
     } else if (acao === 'solicitar_alteracao') {
       if (!souAprovador && !souSolicitante && !isAdmin) {
@@ -156,8 +151,7 @@ routerAdd(
       if (!souSolicitante && !souAprovador && !isAdmin) {
         throw new ForbiddenError('Só o solicitante pode enviar a cotação para aprovação.')
       }
-      const aprov = aprovadores.length > 0 ? aprovadores[0] : ''
-      if (!aprov) {
+      if (aprovadores.length === 0) {
         return e.badRequestError(
           'A cotação não tem aprovador definido. Edite a cotação e escolha o aprovador antes de enviar.',
         )
@@ -196,18 +190,15 @@ routerAdd(
     }
 
     // ---- notificação por e-mail (fila; o cron drena a cada minuto) ----
-    // O sino NÃO é usado aqui: `notificacoes` é do módulo de tarefas.
-    // WhatsApp NÃO é usado: o projeto não tem envio de mensagem implementado —
-    // só a configuração da conta. Prometer WhatsApp na tela seria mentir.
-    let emailPara = ''
     const emailAvisado = { enviado: false, para: '' }
     if (querNotificarEmail) {
       try {
         let dest = null
-        // avisa o SOLICITANTE quando quem decide é outra pessoa
+        // Quem decidiu avisa o outro lado. Se quem decidiu é o solicitante,
+        // avisa o PRIMEIRO aprovador que não seja ele; se é aprovador, avisa o
+        // solicitante. A lista de aprovadores cobre o caso de vários.
         let alvoId = String(cot.getString('solicitante_id') || '')
         if (souSolicitante) {
-          // avisa os aprovadores que ainda não decidiram; se não houver, o primeiro
           alvoId = ''
           for (const a of aprovadores) {
             if (a && a !== auth.id) {
@@ -220,7 +211,6 @@ routerAdd(
         if (dest) {
           const para = String(dest.getString('email') || '').trim()
           if (para && para.indexOf('@') > 0) {
-            emailPara = para
             const numero = String(cot.getString('numero') || '')
             const titulo = String(cot.getString('titulo') || '')
             const assunto = 'Cotação ' + numero + ' — ' + ROTULO[acao]
@@ -302,13 +292,10 @@ routerAdd(
 // POR QUE EXISTE (defeito medido na Fase 4):
 // `users.listRule` é `id = @request.auth.id`. O `expand` do PocketBase respeita
 // a regra da coleção expandida, então expandir `aprovador_id` ou
-// `decidido_por` de OUTRA pessoa VOLTA VAZIO, sem erro nenhum. Na tela isso
-// aparecia como "por — em 10/12" e "Aprovador: não definido" — parecia dado
-// faltando, era RLS.
+// `decidido_por` de OUTRA pessoa VOLTA VAZIO, sem erro nenhum.
 //
-// A correção certa NÃO é abrir a coleção de usuários: é este endpoint, que
-// devolve só nome/e-mail das três pessoas ligadas a UMA cotação que o
-// chamador já pode ler.
+// Devolve nome/e-mail das pessoas ligadas a UMA cotação que o chamador já pode
+// ler, incluindo a LISTA de aprovadores (multisseleção).
 // ============================================================================
 routerAdd(
   'GET',
@@ -343,7 +330,7 @@ routerAdd(
         }
       }
     } catch (_) {}
-    // PARTICIPANTE inclui qualquer um dos aprovadores (lista) — 11/12/2026
+
     let ehAprovador = String(cot.getString('aprovador_id') || '') === auth.id
     if (!ehAprovador) {
       try {
@@ -381,9 +368,7 @@ routerAdd(
       }
     }
 
-    // APROVADORES MÚLTIPLOS (11/12/2026 — item f do dono): devolve a lista
-    // resolvida no servidor, porque `expand` de users respeita
-    // `users.listRule` (id = auth.id) e voltaria vazio para outra pessoa.
+    // APROVADORES MÚLTIPLOS resolvidos no servidor
     const aprovadores = []
     try {
       let ids = []
@@ -398,8 +383,8 @@ routerAdd(
           }
         }
       } catch (_) {}
-      const antigo = String(cot.getString('aprovador_id') || '')
-      if (antigo && ids.indexOf(antigo) < 0) ids.push(antigo)
+      const antigoId = String(cot.getString('aprovador_id') || '')
+      if (antigoId && ids.indexOf(antigoId) < 0) ids.push(antigoId)
       for (const id of ids) {
         const p = pessoa(id)
         if (p) aprovadores.push(p)
@@ -409,7 +394,7 @@ routerAdd(
     return e.json(200, {
       ok: true,
       solicitante: pessoa(cot.getString('solicitante_id')),
-      aprovador: aprovadores.length ? aprovadores[0] : pessoa(cot.getString('aprovador_id')),
+      aprovador: aprovadores.length ? aprovadores[0] : null,
       aprovadores: aprovadores,
       decidido_por: pessoa(cot.getString('decidido_por')),
     })
@@ -420,9 +405,6 @@ routerAdd(
 // ============================================================================
 // REENVIAR CONVITE AO FORNECEDOR — grava trilha e data de envio
 // POST /backend/v1/cotacoes/reenviar-convite  { cotacao_id, convite_id }
-//
-// Existe no servidor para que o reenvio TAMBÉM deixe rastro: antes a tela
-// atualizava o registro direto e a trilha não sabia que houve reenvio.
 // ============================================================================
 routerAdd(
   'POST',
@@ -477,20 +459,16 @@ routerAdd(
 // ============================================================================
 //
 // PEDIDO DO DONO (TAREFA COTAÇÃO):
-//   a) o campo "centro de resultado" busca a lista no Sankhya Casafruti;
+//   a) o campo "centro de resultado" busca a lista no Sankhya da empresa;
 //   d) só listar projetos/tarefas/atas cujos envolvidos sejam parte da cotação;
-//   f) o aprovador lista todos os parceiros/contatos responsáveis, com
-//      multisseleção.
+//   f) o aprovador lista todos os parceiros/contatos responsáveis.
 //
-// POR QUE ESTAS ROTAS EXISTEM (e não uma consulta direta da tela):
-//   · `users.listRule` é `id = @request.auth.id` — a tela NÃO consegue listar
-//     as pessoas do portal nem expandir o nome de outra pessoa. Sem este
-//     endpoint o seletor viria vazio (defeito já medido na Fase 4).
-//   · os centros de resultado vêm de OUTRO banco Sankhya (Casafruti), cuja
-//     credencial mora em `integracoes_config` e só o servidor lê.
+// POR QUE ESTAS ROTAS EXISTEM: `users.listRule` é `id = @request.auth.id` — a
+// tela não lista nem expande outra pessoa. E os centros de resultado vêm do
+// Sankhya, cuja credencial só o servidor lê.
 //
-// REGRA DO JSVM: nenhuma declaração no topo — os callbacks rodam em pools de
-// VM separados. Todo auxiliar é declarado DENTRO de cada callback.
+// REGRA DO JSVM: nenhuma declaração no topo — callbacks rodam em pools de VM
+// separados. Todo auxiliar é declarado DENTRO de cada callback.
 // ============================================================================
 
 // ---------------------------------------------------------------------------
@@ -743,16 +721,22 @@ routerAdd(
   },
   $apis.requireAuth(),
 )
-
 // ---------------------------------------------------------------------------
-// CENTROS DE RESULTADO — SANKHYA CASAFRUTI (TSICUS)
-// GET /backend/v1/cotacoes/centros-resultado?busca=
+// CENTROS DE RESULTADO — TSICUS DO BANCO DA EMPRESA
+// GET /backend/v1/cotacoes/centros-resultado?empresa=Casafruti&busca=
 //
-// FONTE: TSICUS do banco da CASAFRUTI (CODCENCUS / DESCRCENCUS / ATIVO).
-// Só os ativos entram (ATIVO = 'S'), com o código na frente — é o que amarra
-// a despesa ao centro certo. Cache 24 h em `sankhya_cache`
-// (chave centros_resultado_casafruti_v1); a coleção só aceita escrita pelo
-// servidor, por isso a gravação é via $app.
+// REGRA DO DONO (11/12/2026):
+//   · empresa = Casafruti -> TSICUS do banco CASAFRUTI
+//   · qualquer outra      -> TSICUS do banco EXTRAFRUTI
+//
+// COMO A TROCA ACONTECE: os dois Sankhya são bancos diferentes e o X-Token é
+// quem escolhe. Só quando `empresa=casafruti` o corpo leva `empresa:'casafruti'`
+// + as credenciais de `integracoes_config`. Nas demais, NADA de credencial é
+// enviado e a edge usa a credencial da Extrafruti que já tem.
+//
+// CACHE POR BANCO (24 h cada): centros_resultado_casafruti_v1 e
+// centros_resultado_extrafruti_v1 — um cache só para os dois seria o mesmo
+// defeito de misturar os bancos.
 // ---------------------------------------------------------------------------
 routerAdd(
   'GET',
@@ -766,14 +750,20 @@ routerAdd(
       .trim()
       .toLowerCase()
 
+    // ---- QUAL BANCO? ----
+    const empTxt = String(q.empresa || '')
+      .trim()
+      .toLowerCase()
+    const ehCasa = empTxt.indexOf('casafruti') >= 0
+    const chaveCache = ehCasa ? 'centros_resultado_casafruti_v1' : 'centros_resultado_extrafruti_v1'
+
     let itens = []
     let fonte = 'cache'
 
     try {
-      const rec = $app.findFirstRecordByFilter(
-        'sankhya_cache',
-        "chave = 'centros_resultado_casafruti_v1'",
-      )
+      const rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+        c: chaveCache,
+      })
       if (rec) {
         const gerado = new Date(rec.getString('gerado_em').replace(' ', 'T') + 'Z').getTime()
         if (Date.now() - gerado < 24 * 3600 * 1000) {
@@ -786,56 +776,71 @@ routerAdd(
     }
 
     if (!itens || itens.length === 0) {
-      let cred = null
-      try {
-        const cfg = $app.findFirstRecordByFilter(
-          'integracoes_config',
-          "integracao = 'sankhya_casafruti'",
-        )
-        if (cfg) {
-          let cc = {}
-          try {
-            const s = cfg.getString('config')
-            if (s) cc = JSON.parse(s)
-          } catch (_) {}
-          const limpo = function (v) {
-            const t = String(v || '').trim()
-            return t && t.indexOf('•') === -1 ? t : ''
-          }
-          cred = {
-            x_token: limpo(cc.x_token) || limpo(cc.token),
-            user: String(cc.user || '').trim(),
-            password: limpo(cc.password),
-          }
-        }
-      } catch (_) {}
-      if (!cred || !cred.x_token) {
-        return e.json(200, { ok: false, erro: 'Sankhya Casafruti não configurado.', itens: [] })
-      }
-
       const edgeUrl = String($secrets.get('PGE_EDGE_URL') || '')
       const edgeSecret = String($secrets.get('PGE_PROXY_SECRET') || '')
       if (!edgeUrl || !edgeSecret) {
         return e.json(200, { ok: false, erro: 'Proxy não configurado.', itens: [] })
       }
 
+      // credencial da Casafruti SÓ quando o banco é o dela
+      let cred = null
+      if (ehCasa) {
+        try {
+          const cfg = $app.findFirstRecordByFilter(
+            'integracoes_config',
+            "integracao = 'sankhya_casafruti'",
+          )
+          if (cfg) {
+            let cc = {}
+            try {
+              const s = cfg.getString('config')
+              if (s) cc = JSON.parse(s)
+            } catch (_) {}
+            const limpo = function (v) {
+              const t = String(v || '').trim()
+              return t && t.indexOf('•') === -1 ? t : ''
+            }
+            cred = {
+              x_token: limpo(cc.x_token) || limpo(cc.token),
+              user: String(cc.user || '').trim(),
+              password: limpo(cc.password),
+            }
+          }
+        } catch (_) {}
+        if (!cred || !cred.x_token) {
+          return e.json(200, { ok: false, erro: 'Sankhya Casafruti não configurado.', itens: [] })
+        }
+      }
+
       const rodarSql = function (sql) {
         try {
+          const corpo = ehCasa
+            ? {
+                op: 'dbExplorer',
+                empresa: 'casafruti',
+                credenciais: cred,
+                payload: {
+                  requestBody: {
+                    serviceName: 'DbExplorerSP.executeQuery',
+                    requestBody: { sql: sql },
+                  },
+                },
+              }
+            : {
+                op: 'dbExplorer',
+                empresa: 'extrafruti',
+                payload: {
+                  requestBody: {
+                    serviceName: 'DbExplorerSP.executeQuery',
+                    requestBody: { sql: sql },
+                  },
+                },
+              }
           const res = $http.send({
             url: edgeUrl,
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': edgeSecret },
-            body: JSON.stringify({
-              op: 'dbExplorer',
-              empresa: 'casafruti',
-              credenciais: cred,
-              payload: {
-                requestBody: {
-                  serviceName: 'DbExplorerSP.executeQuery',
-                  requestBody: { sql: sql },
-                },
-              },
-            }),
+            body: JSON.stringify(corpo),
             timeout: 60,
           })
           if (res.statusCode !== 200) return { erro: 'edge ' + res.statusCode }
@@ -853,7 +858,12 @@ routerAdd(
           "WHERE NVL(ATIVO,'S') = 'S' ORDER BY DESCRCENCUS",
       )
       if (r.erro) {
-        return e.json(200, { ok: false, erro: 'TSICUS: ' + r.erro, itens: [] })
+        return e.json(200, {
+          ok: false,
+          empresa: ehCasa ? 'Casafruti' : 'Extrafruti',
+          erro: 'TSICUS: ' + r.erro,
+          itens: [],
+        })
       }
       itens = []
       for (const row of r.rows) {
@@ -867,15 +877,12 @@ routerAdd(
       try {
         let rec = null
         try {
-          rec = $app.findFirstRecordByFilter(
-            'sankhya_cache',
-            "chave = 'centros_resultado_casafruti_v1'",
-          )
+          rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveCache })
         } catch (_) {}
         if (!rec) {
           const col = $app.findCollectionByNameOrId('sankhya_cache')
           rec = new Record(col)
-          rec.set('chave', 'centros_resultado_casafruti_v1')
+          rec.set('chave', chaveCache)
         }
         rec.set('payload', JSON.stringify(itens))
         rec.set('gerado_em', new DateTime().string())
@@ -896,7 +903,14 @@ routerAdd(
       })
     }
 
-    return e.json(200, { ok: true, fonte: fonte, total: out.length, itens: out })
+    return e.json(200, {
+      ok: true,
+      empresa: ehCasa ? 'Casafruti' : 'Extrafruti',
+      banco: ehCasa ? 'casafruti' : 'extrafruti',
+      fonte: fonte,
+      total: out.length,
+      itens: out,
+    })
   },
   $apis.requireAuth(),
 )
