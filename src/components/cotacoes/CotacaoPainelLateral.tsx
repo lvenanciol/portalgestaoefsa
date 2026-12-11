@@ -5,12 +5,12 @@ import { Input } from '@/components/ui/input'
 import { MessageSquare, History, Loader2, Send, Copy, Download, Paperclip, X } from 'lucide-react'
 
 // ============================================================================
-// PAINEL LATERAL DA COTAÇÃO — Mensagens × Histórico (11/12/2026)
+// PAINEL LATERAL DA COTAÇÃO — Mensagens × Histórico
 // ============================================================================
 //
-// PEDIDO DO DONO (item a): "incluir na tela cotação sidebar à direita da tela
-// para exibir/permitir mensagens e histórico iguais ao existente na tela de
-// tarefas".
+// PEDIDO DO DONO (11/12/2026): "incluir na tela cotação sidebar à direita da
+// tela para exibir/permitir mensagens e histórico iguais ao existente na tela
+// de tarefas".
 //
 // REPLICA O PADRÃO DE TAREFAS (TarefaDetalheModal), sem reinventar:
 //   · aba MENSAGENS: conversa (quem escreveu, quando, texto)
@@ -23,6 +23,12 @@ import { MessageSquare, History, Loader2, Send, Copy, Download, Paperclip, X } f
 //
 // A distinção é a mesma de tarefas: mensagem é GENTE falando; evento é o
 // SISTEMA registrando. Misturar os dois é o defeito que o dono já cobrou.
+//
+// @MENÇÃO (12/12/2026): digitar `@` abre a busca de contatos cadastrados para
+// referenciar na mensagem. Fonte única: `GET /backend/v1/cotacoes/pessoas` —
+// a mesma rota dos seletores de responsável/aprovador. Carrega uma vez e
+// filtra em memória (são 3.874 parceiros; buscar por tecla seria 1 chamada
+// por caractere).
 // ============================================================================
 
 interface Props {
@@ -76,6 +82,13 @@ export function CotacaoPainelLateral({
   const [texto, setTexto] = useState('')
   const [enviando, setEnviando] = useState(false)
   const [arquivo, setArquivo] = useState<File | null>(null)
+
+  // ---- autocomplete de @menção ----
+  const [pessoas, setPessoas] = useState<any[]>([])
+  const [mostrarMencoes, setMostrarMencoes] = useState(false)
+  const [buscaMencao, setBuscaMencao] = useState('')
+  const [indiceMencao, setIndiceMencao] = useState(0)
+  const inputRef = useRef<HTMLInputElement | null>(null)
   const fimRef = useRef<HTMLDivElement | null>(null)
 
   const carregar = async () => {
@@ -129,6 +142,115 @@ export function CotacaoPainelLateral({
     if (fimRef.current) fimRef.current.scrollIntoView({ block: 'end' })
   }, [mensagens.length])
 
+  // ==========================================================================
+  // @MENÇÃO — busca de contatos na conversa
+  // ==========================================================================
+  //
+  // COMO FUNCIONA: ao digitar `@`, abre a lista com os contatos do portal +
+  // parceiros. Continuar digitando filtra por nome/e-mail. Enter, Tab ou clique
+  // insere `@Nome` no texto e fecha a lista.
+  // ==========================================================================
+  const carregarPessoas = async () => {
+    if (pessoas.length > 0) return
+    try {
+      const resp: any = await pb.send('/backend/v1/cotacoes/pessoas', { method: 'GET' })
+      const lista: any[] = []
+      for (const u of resp?.usuarios || []) {
+        if (u.ativo === false) continue
+        lista.push({
+          chave: 'u:' + u.id,
+          nome: u.nome_limpo || u.nome || u.email,
+          email: u.email || '',
+          tipo: 'Usuário',
+        })
+      }
+      for (const p of resp?.parceiros || []) {
+        lista.push({
+          chave: 'p:' + p.id,
+          nome: p.nome_limpo || p.nome || '',
+          email: p.email || '',
+          tipo: p.tipo || 'Parceiro',
+        })
+      }
+      // alfabética, sem vazios e sem repetir o mesmo e-mail
+      const vistos: Record<string, boolean> = {}
+      const limpa = lista
+        .filter((x) => String(x.nome || '').trim().length > 0)
+        .filter((x) => {
+          const k = String(x.email || x.nome).toLowerCase()
+          if (vistos[k]) return false
+          vistos[k] = true
+          return true
+        })
+        .sort((x, y) => String(x.nome).localeCompare(String(y.nome), 'pt-BR'))
+      setPessoas(limpa)
+    } catch (_e) {
+      // Sem pessoas o campo continua funcionando; só não sugere ninguém.
+      setPessoas([])
+    }
+  }
+
+  /** Descobre se o cursor está logo depois de um `@` e o que já foi digitado. */
+  const avaliarMencao = (valor: string, pos: number) => {
+    const antes = valor.slice(0, pos)
+    const m = antes.match(/@([^@\s]*)$/)
+    if (!m) {
+      setMostrarMencoes(false)
+      setBuscaMencao('')
+      return
+    }
+    const termo = m[1]
+    // `@` sozinho ou até 20 caracteres: enquanto não houver espaço, é menção
+    if (termo.length > 20) {
+      setMostrarMencoes(false)
+      return
+    }
+    setBuscaMencao(termo)
+    setIndiceMencao(0)
+    setMostrarMencoes(true)
+    void carregarPessoas()
+  }
+
+  /** Aplica o filtro da menção sobre a lista já carregada. */
+  const filtrarMencoes = (termo: string) => {
+    const norm = (s: string) =>
+      String(s || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+    const t = norm(termo).trim()
+    if (!t) return pessoas.slice(0, 8)
+    return pessoas
+      .filter((p) => norm(p.nome).indexOf(t) >= 0 || norm(p.email).indexOf(t) >= 0)
+      .slice(0, 8)
+  }
+
+  /** Insere `@Nome` no lugar do trecho que estava sendo digitado. */
+  const aplicarMencao = (pessoa: any) => {
+    const el = inputRef.current
+    const pos = el && typeof el.selectionStart === 'number' ? el.selectionStart : texto.length
+    const antes = texto.slice(0, pos)
+    const depois = texto.slice(pos)
+    const m = antes.match(/@([^@\s]*)$/)
+    if (!m) return
+    const inicio = pos - m[0].length
+    const nome = String(pessoa.nome || '').trim()
+    const novo = texto.slice(0, inicio) + '@' + nome + ' ' + depois
+    setTexto(novo)
+    setMostrarMencoes(false)
+    setBuscaMencao('')
+    const novaPos = inicio + nome.length + 2
+    setTimeout(() => {
+      const e2 = inputRef.current
+      if (e2) {
+        e2.focus()
+        try {
+          e2.setSelectionRange(novaPos, novaPos)
+        } catch (_) {}
+      }
+    }, 0)
+  }
+
   const enviar = async () => {
     const t = texto.trim()
     if ((!t && !arquivo) || enviando) return
@@ -154,9 +276,9 @@ export function CotacaoPainelLateral({
       setMensagens((prev) => [...prev, reg])
       setTexto('')
       setArquivo(null)
+      setMostrarMencoes(false)
     } catch (e: any) {
-      const detalhe = String(e?.response?.message || e?.message || e || '').slice(0, 140)
-      setErro('Não foi possível enviar: ' + detalhe)
+      setErro('Não foi possível enviar: ' + String(e?.message || e).slice(0, 100))
     } finally {
       setEnviando(false)
     }
@@ -196,6 +318,8 @@ export function CotacaoPainelLateral({
     a.click()
     URL.revokeObjectURL(url)
   }
+
+  const listaMencoes = mostrarMencoes ? filtrarMencoes(buscaMencao) : []
 
   return (
     <aside className="rounded-xl border border-border bg-card flex flex-col h-[calc(100vh-190px)] min-h-[520px] sticky top-4">
@@ -291,12 +415,7 @@ export function CotacaoPainelLateral({
             <div ref={fimRef} />
           </div>
 
-          {/* RODAPÉ — o erro agora mostra o motivo real, nunca o texto genérico */}
-          {erro ? (
-            <p className="px-3 pb-1 text-[10px] leading-snug text-red-600 shrink-0 break-words">
-              {erro}
-            </p>
-          ) : null}
+          {erro ? <p className="px-3 pb-1 text-[10px] text-red-600 shrink-0">{erro}</p> : null}
 
           <div className="shrink-0 border-t border-border p-2">
             {arquivo ? (
@@ -312,6 +431,36 @@ export function CotacaoPainelLateral({
                 </button>
               </div>
             ) : null}
+
+            {/* lista de @menções — sobe acima do campo, nunca cobre a conversa */}
+            {listaMencoes.length > 0 ? (
+              <div className="mb-1.5 max-h-[168px] overflow-y-auto rounded-md border border-border bg-popover shadow-md">
+                <div className="px-2 py-1 text-[9px] uppercase tracking-wide text-muted-foreground border-b border-border">
+                  Mencionar contato
+                </div>
+                {listaMencoes.map((p, i) => (
+                  <button
+                    key={p.chave}
+                    type="button"
+                    onMouseDown={(ev) => {
+                      ev.preventDefault()
+                      aplicarMencao(p)
+                    }}
+                    className={
+                      'w-full text-left px-2 py-1 flex items-center gap-1.5 ' +
+                      (i === indiceMencao ? 'bg-[#1B5E20]/10' : 'hover:bg-muted/60')
+                    }
+                  >
+                    <span className="h-4 w-4 rounded-full bg-[#1B5E20]/10 text-[#1B5E20] flex items-center justify-center text-[8px] font-bold shrink-0">
+                      {iniciaisDe(p.nome)}
+                    </span>
+                    <span className="text-[11px] font-medium truncate flex-1">{p.nome}</span>
+                    <span className="text-[9px] text-muted-foreground shrink-0">{p.tipo}</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+
             <div className="flex items-center gap-1">
               <label
                 className="h-8 w-8 shrink-0 flex items-center justify-center rounded border border-border cursor-pointer hover:bg-muted/50"
@@ -329,15 +478,45 @@ export function CotacaoPainelLateral({
                 />
               </label>
               <Input
+                ref={inputRef}
                 value={texto}
-                onChange={(e) => setTexto(e.target.value)}
+                onChange={(e) => {
+                  setTexto(e.target.value)
+                  avaliarMencao(e.target.value, e.target.selectionStart || 0)
+                }}
                 onKeyDown={(e) => {
+                  if (listaMencoes.length > 0) {
+                    if (e.key === 'ArrowDown') {
+                      e.preventDefault()
+                      setIndiceMencao((i) => (i + 1) % listaMencoes.length)
+                      return
+                    }
+                    if (e.key === 'ArrowUp') {
+                      e.preventDefault()
+                      setIndiceMencao((i) => (i - 1 + listaMencoes.length) % listaMencoes.length)
+                      return
+                    }
+                    if (e.key === 'Enter' || e.key === 'Tab') {
+                      e.preventDefault()
+                      aplicarMencao(listaMencoes[Math.min(indiceMencao, listaMencoes.length - 1)])
+                      return
+                    }
+                  }
+                  if (e.key === 'Escape' && mostrarMencoes) {
+                    e.preventDefault()
+                    setMostrarMencoes(false)
+                    return
+                  }
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault()
                     void enviar()
                   }
                 }}
-                placeholder="Escreva uma mensagem..."
+                onBlur={() => {
+                  // pequeno atraso: o clique na lista precisa acontecer antes
+                  setTimeout(() => setMostrarMencoes(false), 150)
+                }}
+                placeholder="Escreva uma mensagem... use @ para mencionar"
                 className="h-8 text-[11.5px] flex-1"
               />
               <Button
@@ -448,6 +627,7 @@ export function CotacaoPainelLateral({
                 type="button"
                 onClick={() => void copiarTrilha()}
                 className="text-[10px] font-medium px-2 py-1 rounded border border-border text-foreground hover:bg-muted/50 inline-flex items-center gap-1"
+                style={{ minHeight: 28 }}
               >
                 <Copy className="h-2.5 w-2.5" /> Copiar
               </button>
@@ -455,10 +635,14 @@ export function CotacaoPainelLateral({
                 type="button"
                 onClick={baixarTrilhaCsv}
                 className="text-[10px] font-medium px-2 py-1 rounded border border-border text-foreground hover:bg-muted/50 inline-flex items-center gap-1"
+                style={{ minHeight: 28 }}
               >
-                <Download className="h-2.5 w-2.5" /> CSV
+                <Download className="h-2.5 w-2.5" /> Baixar CSV
               </button>
             </div>
+            <p className="text-[8.5px] mt-1 text-muted-foreground/70">
+              Últimos 365 dias · imutável
+            </p>
           </div>
         </div>
       )}
