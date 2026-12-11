@@ -130,7 +130,9 @@
 // PenPlano) — sem mudança de comportamento.
 // v72: api_gate devolve 200 com lista vazia (semPermissao) em contratos e
 // atas_reunioes para quem não tem permissão, em vez de 403 em loop.
-const CACHE_NAME = 'pge-pwa-v72'
+// v73: api_gate devolve 200 com lista vazia (listagem) e 200 vazio (visualização)
+// em TODOS os módulos sem permissão, com log do bloqueio; create/update/delete seguem 403.
+const CACHE_NAME = 'pge-pwa-v73'
 
 self.addEventListener('install', (event) => {
   // Ativação imediata da nova versão sem esperar fechamento das abas
