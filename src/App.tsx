@@ -403,6 +403,14 @@ const AppRoutes = () => {
           }
         />
         <Route
+          path="/painel-compras"
+          element={
+            <RotaProtegida>
+              <PainelComprasPage />
+            </RotaProtegida>
+          }
+        />
+        <Route
           path="/contratos"
           element={
             <RotaProtegida>

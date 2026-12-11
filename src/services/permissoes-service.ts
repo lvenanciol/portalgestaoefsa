@@ -261,6 +261,7 @@ export const MENU_MODULOS: Record<string, string> = {
   '/projetos': 'projetos',
   '/atas': 'atas-reunioes',
   '/cotacoes': 'cotacoes',
+  '/painel-compras': 'cotacoes',
   '/emails': 'emails',
   '/contratos': 'contratos',
   '/parceiros': 'parceiros',
