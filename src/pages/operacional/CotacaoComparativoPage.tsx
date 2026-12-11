@@ -224,7 +224,9 @@ export default function CotacaoComparativoPage() {
           autor_nome: (pb.authStore.record as any)?.name || '',
           origem: 'web',
         })
-      } catch (_) {}
+      } catch (_e) {
+        /* falha na trilha NAO bloqueia a selecao ja gravada */
+      }
       toast({ title: 'Proposta de ' + melhor.nome + ' selecionada' })
       carregar()
     } catch (e: any) {
