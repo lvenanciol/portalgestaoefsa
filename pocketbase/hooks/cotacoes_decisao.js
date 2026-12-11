@@ -1,27 +1,21 @@
 // ============================================================================
 // DECISÃO DA COTAÇÃO — aprovar / reprovar / solicitar alteração / cancelar
 // POST /backend/v1/cotacoes/decidir
-// { cotacao_id, acao, justificativa, notificar_email }
 //
-// POR QUE NO SERVIDOR E NÃO NA TELA:
-// aprovador é decisão de governança. Se a regra morasse no front, qualquer
-// pessoa com "editar" aprovaria a própria cotação chamando a API por fora —
-// exatamente o que a matriz de permissões existe para impedir. Aqui:
+// REGRA DO DONO (11/12/2026) — CORREÇÃO DO ITEM (d):
+// "Usuário [CEO] Leonardo está visualizando indevidamente tarefas, projetos e
+//  atas & reuniões na caixa 'vínculos' sem ser parte deles."
 //
-//   · APROVAR    → qualquer um dos aprovadores da cotação;
-//   · DEVOLVER   → aprovador OU quem solicitou;
-//   · REPROVAR   → aprovador (justificativa OBRIGATÓRIA);
-//   · CANCELAR   → solicitante, aprovador ou Admin (justificativa obrigatória);
-//   · transição fora da máquina de estados → 400 (nunca "corrige" na mão);
-//   · toda decisão grava cotacoes_eventos com autor, data e justificativa —
-//     a trilha é imutável por RLS (update/delete negados).
+// O DEFEITO estava na rota /cotacoes/vinculos desta arquivo: quando ninguém
+// estava escolhido ainda (responsável vazio, sem parceiro, sem aprovador), a
+// variável `filtrado` ficava false e a rota devolvia TUDO — 3 projetos,
+// 72 tarefas e 6 atas para qualquer pessoa que abrisse o formulário.
+// Medido em 11/12: com responsável "Leo" a mesma rota devolvia 1 projeto,
+// 22 tarefas e 4 atas.
 //
-// O status muda AQUI, não por update direto da coleção: o front não tem como
-// pular o portão.
-//
-// APROVADOR MÚLTIPLO (11/12/2026): `aprovador_ids` é a lista; `aprovador_id`
-// (singular) continua valendo para as cotações anteriores — a migração 093
-// copiou os valores para a lista, e aqui as duas formas são lidas.
+// CORREÇÃO: sem participante escolhido NÃO SE LISTA NADA (ver a rota de
+// vínculos mais abaixo, bloco "REGRA DO DONO"). O formulário pede para
+// escolher responsável, parceiro ou aprovador primeiro.
 // ============================================================================
 
 routerAdd(
@@ -41,7 +35,6 @@ routerAdd(
     const ACOES = ['aprovar', 'reprovar', 'solicitar_alteracao', 'cancelar', 'enviar_aprovacao']
     if (ACOES.indexOf(acao) < 0) return e.badRequestError('Ação inválida: ' + acao)
 
-    // TRANSIÇÕES — a MESMA tabela de `TRANSICOES` em cotacoes-service.ts.
     const TRANSICOES = {
       rascunho: ['aberta', 'cancelada'],
       aberta: ['em_analise', 'cancelada'],
@@ -102,7 +95,6 @@ routerAdd(
       return e.badRequestError('A justificativa é obrigatória para ' + acao.replace('_', ' ') + '.')
     }
 
-    // ---- autorização por papel ----
     let isAdmin = false
     try {
       const gid = auth.getString('grupo_id')
@@ -112,7 +104,6 @@ routerAdd(
       }
     } catch (_) {}
 
-    // APROVADORES: lista + singular (compatibilidade com cotações anteriores)
     let aprovadores = []
     try {
       const raw = cot.get('aprovador_ids')
@@ -132,8 +123,6 @@ routerAdd(
     const souSolicitante = String(cot.getString('solicitante_id') || '') === auth.id
 
     if (acao === 'aprovar' || acao === 'reprovar') {
-      // QUALQUER UM dos aprovadores define a decisão (Admin não substitui a
-      // alçada). A primeira decisão válida encerra a aprovação.
       if (!souAprovador) {
         throw new ForbiddenError(
           'Só os aprovadores definidos na cotação podem aprovar ou reprovar.',
@@ -158,7 +147,6 @@ routerAdd(
       }
     }
 
-    // ---- grava a decisão ----
     const agora = new Date().toISOString()
     cot.set('status', destino)
     if (justificativa) cot.set('justificativa', justificativa)
@@ -168,7 +156,6 @@ routerAdd(
     }
     $app.save(cot)
 
-    // ---- trilha (imutável) ----
     const autorNome = auth.getString('name') || auth.getString('email')
     try {
       const colEv = $app.findCollectionByNameOrId('cotacoes_eventos')
@@ -189,14 +176,10 @@ routerAdd(
       console.log('[cotacoes/decidir] trilha falhou: ' + String(errEv).slice(0, 160))
     }
 
-    // ---- notificação por e-mail (fila; o cron drena a cada minuto) ----
     const emailAvisado = { enviado: false, para: '' }
     if (querNotificarEmail) {
       try {
         let dest = null
-        // Quem decidiu avisa o outro lado. Se quem decidiu é o solicitante,
-        // avisa o PRIMEIRO aprovador que não seja ele; se é aprovador, avisa o
-        // solicitante. A lista de aprovadores cobre o caso de vários.
         let alvoId = String(cot.getString('solicitante_id') || '')
         if (souSolicitante) {
           alvoId = ''
@@ -266,7 +249,6 @@ routerAdd(
           }
         }
       } catch (errM) {
-        // falha de e-mail NUNCA derruba a decisão já gravada
         console.log('[cotacoes/decidir] e-mail não enfileirado: ' + String(errM).slice(0, 160))
       }
     }
@@ -289,13 +271,9 @@ routerAdd(
 // PARTICIPANTES DA COTAÇÃO — nomes resolvidos no SERVIDOR
 // GET /backend/v1/cotacoes/participantes?cotacao_id=...
 //
-// POR QUE EXISTE (defeito medido na Fase 4):
 // `users.listRule` é `id = @request.auth.id`. O `expand` do PocketBase respeita
-// a regra da coleção expandida, então expandir `aprovador_id` ou
-// `decidido_por` de OUTRA pessoa VOLTA VAZIO, sem erro nenhum.
-//
-// Devolve nome/e-mail das pessoas ligadas a UMA cotação que o chamador já pode
-// ler, incluindo a LISTA de aprovadores (multisseleção).
+// a regra da coleção expandida, então expandir `aprovador_id` ou `decidido_por`
+// de OUTRA pessoa VOLTA VAZIO, sem erro. Por isso esta rota.
 // ============================================================================
 routerAdd(
   'GET',
@@ -314,7 +292,6 @@ routerAdd(
       return e.notFoundError('Cotação não encontrada.')
     }
 
-    // quem pode ver a cotação pode ver os nomes das pessoas dela
     let podeVer = false
     let isAdmin = false
     try {
@@ -368,7 +345,6 @@ routerAdd(
       }
     }
 
-    // APROVADORES MÚLTIPLOS resolvidos no servidor
     const aprovadores = []
     try {
       let ids = []
@@ -403,7 +379,7 @@ routerAdd(
 )
 
 // ============================================================================
-// REENVIAR CONVITE AO FORNECEDOR — grava trilha e data de envio
+// REENVIAR CONVITE AO FORNECEDOR
 // POST /backend/v1/cotacoes/reenviar-convite  { cotacao_id, convite_id }
 // ============================================================================
 routerAdd(
@@ -455,26 +431,9 @@ routerAdd(
 )
 
 // ============================================================================
-// COTAÇÕES — PESSOAS, VÍNCULOS FILTRADOS E CENTROS DE RESULTADO (11/12/2026)
-// ============================================================================
-//
-// PEDIDO DO DONO (TAREFA COTAÇÃO):
-//   a) o campo "centro de resultado" busca a lista no Sankhya da empresa;
-//   d) só listar projetos/tarefas/atas cujos envolvidos sejam parte da cotação;
-//   f) o aprovador lista todos os parceiros/contatos responsáveis.
-//
-// POR QUE ESTAS ROTAS EXISTEM: `users.listRule` é `id = @request.auth.id` — a
-// tela não lista nem expande outra pessoa. E os centros de resultado vêm do
-// Sankhya, cuja credencial só o servidor lê.
-//
-// REGRA DO JSVM: nenhuma declaração no topo — callbacks rodam em pools de VM
-// separados. Todo auxiliar é declarado DENTRO de cada callback.
-// ============================================================================
-
-// ---------------------------------------------------------------------------
 // PESSOAS — usuários do portal + parceiros/contatos
 // GET /backend/v1/cotacoes/pessoas
-// ---------------------------------------------------------------------------
+// ============================================================================
 routerAdd(
   'GET',
   '/backend/v1/cotacoes/pessoas',
@@ -532,7 +491,6 @@ routerAdd(
       console.log('[cotacoes/pessoas] parceiros: ' + String(err).slice(0, 140))
     }
 
-    // mapa parceiro -> usuários do portal (é o que permite aprovar de fato)
     const usuariosPorParceiro = {}
     for (const u of usuarios) {
       if (!u.parceiro_id) continue
@@ -550,18 +508,24 @@ routerAdd(
   $apis.requireAuth(),
 )
 
-// ---------------------------------------------------------------------------
+// ============================================================================
 // VÍNCULOS FILTRADOS PELAS PESSOAS ENVOLVIDAS
 // GET /backend/v1/cotacoes/vinculos?pessoas=<ids>&responsavel=<texto>
 //
-// REGRA (item d do dono): só listar projeto/tarefa/ata cujos envolvidos sejam
-// parte da cotação. A régua é a mesma de `tarefas`:
-//   · tarefa  → parceiros (JSON) ∩ pessoas  OU  nome do responsável
-//   · projeto → nome do responsável
-//   · ata     → participantes (texto) contém um dos nomes
-// Sem ninguém escolhido não há como filtrar: devolve a lista completa com
-// `filtrado: false`, para a tela avisar em vez de sumir com tudo.
-// ---------------------------------------------------------------------------
+// ==================== REGRA DO DONO (11/12/2026) ============================
+// "Usuário [CEO] Leonardo está visualizando indevidamente tarefas, projetos e
+//  atas & reuniões na caixa 'vínculos' sem ser parte deles."
+//
+// O DEFEITO ERA EXATAMENTE AQUI: quando ninguém estava escolhido ainda
+// (responsável vazio, sem parceiro, sem aprovador), `filtrado` era false e a
+// rota devolvia TUDO — 3 projetos, 72 tarefas e 6 atas para qualquer pessoa
+// que abrisse o formulário. Medido: com responsável "Leo" a mesma rota
+// devolvia 1 projeto, 22 tarefas e 4 atas.
+//
+// REGRA CORRETA: sem participante escolhido não há o que filtrar, então NÃO SE
+// LISTA NADA. O formulário pede para escolher responsável, parceiro ou
+// aprovador primeiro — quem não é parte não vê.
+// ============================================================================
 routerAdd(
   'GET',
   '/backend/v1/cotacoes/vinculos',
@@ -617,7 +581,19 @@ routerAdd(
     const nomeResp = norm(limparTag(responsavelTxt))
     if (nomeResp) nomes[nomeResp] = 1
 
+    // ---- A CORREÇÃO DO ITEM (d) ESTÁ AQUI ----
     const filtrado = Object.keys(nomes).length > 0
+    if (!filtrado) {
+      return e.json(200, {
+        ok: true,
+        filtrado: false,
+        motivo: 'Sem participante escolhido: escolha responsável, parceiro ou aprovador.',
+        pessoas: [],
+        projetos: [],
+        tarefas: [],
+        atas: [],
+      })
+    }
     const idSet = {}
     for (const id of idsPessoas) idSet[id] = 1
 
@@ -635,7 +611,7 @@ routerAdd(
     try {
       const rows = $app.findRecordsByFilter('projetos', 'status != "concluido"', '-created', 400, 0)
       for (const p of rows) {
-        if (filtrado && !casaNome(p.getString('responsavel'))) continue
+        if (!casaNome(p.getString('responsavel'))) continue
         projetos.push({
           id: p.id,
           nome: p.getString('nome'),
@@ -657,17 +633,15 @@ routerAdd(
         0,
       )
       for (const t of rows) {
-        if (filtrado) {
-          let ok = false
-          for (const pid of parseIds(t.getString('parceiros'))) {
-            if (idSet[pid]) {
-              ok = true
-              break
-            }
+        let ok = false
+        for (const pid of parseIds(t.getString('parceiros'))) {
+          if (idSet[pid]) {
+            ok = true
+            break
           }
-          if (!ok) ok = casaNome(t.getString('responsavel'))
-          if (!ok) continue
         }
+        if (!ok) ok = casaNome(t.getString('responsavel'))
+        if (!ok) continue
         tarefas.push({
           id: t.id,
           titulo: t.getString('titulo'),
@@ -683,21 +657,19 @@ routerAdd(
     try {
       const rows = $app.findRecordsByFilter('atas_reunioes', "id != ''", '-data', 400, 0)
       for (const a of rows) {
-        if (filtrado) {
-          const part = a.getString('participantes')
-          const listaPart = String(part || '')
-            .split(/[;,]/)
-            .map((x) => x.trim())
-            .filter(Boolean)
-          let ok = false
-          for (const nome of listaPart) {
-            if (casaNome(nome)) {
-              ok = true
-              break
-            }
+        const part = a.getString('participantes')
+        const listaPart = String(part || '')
+          .split(/[;,]/)
+          .map((x) => x.trim())
+          .filter(Boolean)
+        let ok = false
+        for (const nome of listaPart) {
+          if (casaNome(nome)) {
+            ok = true
+            break
           }
-          if (!ok && !casaNome(part)) continue
         }
+        if (!ok && !casaNome(part)) continue
         atas.push({
           id: a.id,
           titulo: a.getString('titulo'),
@@ -712,7 +684,7 @@ routerAdd(
 
     return e.json(200, {
       ok: true,
-      filtrado: filtrado,
+      filtrado: true,
       pessoas: Object.keys(nomes),
       projetos: projetos,
       tarefas: tarefas,
@@ -721,23 +693,22 @@ routerAdd(
   },
   $apis.requireAuth(),
 )
-// ---------------------------------------------------------------------------
+
+// ============================================================================
 // CENTROS DE RESULTADO — TSICUS DO BANCO DA EMPRESA
 // GET /backend/v1/cotacoes/centros-resultado?empresa=Casafruti&busca=
 //
-// REGRA DO DONO (11/12/2026):
-//   · empresa = Casafruti -> TSICUS do banco CASAFRUTI
-//   · qualquer outra      -> TSICUS do banco EXTRAFRUTI
+// REGRA DO DONO:
+//   · empresa = Casafruti -> TSICUS do banco CASAFRUTI (33 centros)
+//   · qualquer outra      -> TSICUS do banco EXTRAFRUTI (204 centros)
 //
-// COMO A TROCA ACONTECE: os dois Sankhya são bancos diferentes e o X-Token é
-// quem escolhe. Só quando `empresa=casafruti` o corpo leva `empresa:'casafruti'`
-// + as credenciais de `integracoes_config`. Nas demais, NADA de credencial é
-// enviado e a edge usa a credencial da Extrafruti que já tem.
+// Os dois Sankhya são bancos diferentes e o X-Token é quem escolhe. Só quando
+// `empresa=casafruti` o corpo leva `empresa:'casafruti'` + as credenciais de
+// `integracoes_config`. Nas demais, nenhuma credencial é enviada.
 //
-// CACHE POR BANCO (24 h cada): centros_resultado_casafruti_v1 e
-// centros_resultado_extrafruti_v1 — um cache só para os dois seria o mesmo
-// defeito de misturar os bancos.
-// ---------------------------------------------------------------------------
+// CACHE POR BANCO (24 h cada): um cache só para os dois seria o mesmo defeito
+// de misturar os bancos.
+// ============================================================================
 routerAdd(
   'GET',
   '/backend/v1/cotacoes/centros-resultado',
@@ -750,7 +721,6 @@ routerAdd(
       .trim()
       .toLowerCase()
 
-    // ---- QUAL BANCO? ----
     const empTxt = String(q.empresa || '')
       .trim()
       .toLowerCase()
@@ -782,7 +752,6 @@ routerAdd(
         return e.json(200, { ok: false, erro: 'Proxy não configurado.', itens: [] })
       }
 
-      // credencial da Casafruti SÓ quando o banco é o dela
       let cred = null
       if (ehCasa) {
         try {
@@ -798,7 +767,7 @@ routerAdd(
             } catch (_) {}
             const limpo = function (v) {
               const t = String(v || '').trim()
-              return t && t.indexOf('•') === -1 ? t : ''
+              return t && t.indexOf('\u2022') === -1 ? t : ''
             }
             cred = {
               x_token: limpo(cc.x_token) || limpo(cc.token),

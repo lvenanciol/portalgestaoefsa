@@ -1,25 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import {
-  Users,
-  Plus,
-  Loader2,
-  Search,
-  X,
-  Pencil,
-  Trash2,
-  Download,
-  Building2,
-  Check,
-} from 'lucide-react'
+import { Users, Plus, Loader2, Search, Pencil, Trash2, Download, Building2 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { useAuth } from '@/hooks/use-auth'
 import { useApp } from '@/context/AppContext'
 import { idiomaSalvo, traduzir } from '@/lib/i18n'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
-import { Switch } from '@/components/ui/switch'
 import {
   Dialog,
   DialogContent,
@@ -34,18 +20,42 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { cn } from '@/lib/utils'
 import {
   ParceiroCadastroDialog,
   TIPOS_PARCEIRO as TIPOS,
 } from '@/components/operacional/ParceiroCadastroDialog'
 
-// Ajustes PGE — T3: tela central de Parceiros/Contatos, usada em todo o
-// sistema (tarefas obrigatórias, compartilhar WhatsApp/e-mail). Vínculo a
-// CENTRO DE RESULTADO do Sankhya (TTRBC) via dropdown busca/filtro
-// (hook /backend/v1/sankhya/centros-resultado, cache 24h).
+// ============================================================================
+// PARCEIROS & CONTATOS — cadastro central do portal
+// ============================================================================
+//
+// REGRA DO DONO (11/12/2026, item e):
+// "a tela 'parceiros / contatos' NÃO deve listar parceiros da tabela 'tgfpar'
+//  no banco Sankhya".
+//
+// O QUE ACONTECIA: a sincronização do TGFPAR grava 3.848 fornecedores na MESMA
+// coleção `parceiros` (com `codparc` e `origem_sankhya = 'sankhya'`). A tela
+// chamava `getFullList()` sem filtro e mostrava os 3.874 registros — os 26
+// cadastrados à mão misturados com 3.848 vindos do ERP.
+//
+// COMO EU SEPARO (medido em 11/12):
+//   · registros do Sankhya  → codparc preenchido (3.848)
+//   · cadastrados no portal → codparc = 0 ou null (26)
+//
+// O filtro vai no SERVIDOR (não esconde no cliente) para a lista não baixar
+// 3.848 registros a cada abertura. Aqueles continuam na coleção porque o
+// módulo de Cotações os usa para convidar fornecedores — o que muda é só o que
+// ESTA tela mostra.
+//
+// EFEITO COLATERAL TRATADO: um registro do Sankhya editado no portal continua
+// com `codparc` e por isso não aparece aqui. É intencional — quem quiser um
+// contato do ERP no portal cria um novo pelo botão "Novo parceiro".
+// ============================================================================
 
 const EMPRESAS = ['Extrafruti', 'Casafruti', 'FoldBox']
+
+/** Filtro que separa o cadastro manual do que veio do TGFPAR. */
+const FILTRO_SO_MANUAIS = 'codparc = 0 || codparc = null'
 
 export default function ParceirosPage() {
   const { user } = useAuth()
@@ -60,12 +70,17 @@ export default function ParceirosPage() {
   const [editando, setEditando] = useState<any | null>(null)
   const [excluindo, setExcluindo] = useState<any | null>(null)
   const [logos, setLogos] = useState<any[]>([])
+  const [doSankhya, setDoSankhya] = useState(0)
 
   const carregar = async () => {
     setLoading(true)
     try {
       const [r, l] = await Promise.all([
-        pb.collection('parceiros').getFullList({ sort: 'nome' }),
+        // SÓ o cadastro manual — o que veio do TGFPAR fica de fora desta tela
+        pb.collection('parceiros').getFullList({
+          filter: FILTRO_SO_MANUAIS,
+          sort: 'nome',
+        }),
         pb
           .collection('logomarcas')
           .getFullList()
@@ -74,6 +89,13 @@ export default function ParceirosPage() {
       setItens(r as any[])
       setLogos(l as any[])
       setErro('')
+      // contador informativo: quantos existem no total (para o aviso)
+      try {
+        const todos = await pb.collection('parceiros').getList(1, 1, { fields: 'id' })
+        setDoSankhya(Math.max(0, Number(todos.totalItems) - (r as any[]).length))
+      } catch (_) {
+        setDoSankhya(0)
+      }
     } catch (e) {
       setErro(String(e))
     } finally {
@@ -85,7 +107,6 @@ export default function ParceirosPage() {
     carregar()
   }, [])
 
-  // Lista unificada de empresas cadastradas no portal
   const listaEmpresas = useMemo(() => {
     if (empresasApp && empresasApp.length > 0) {
       return empresasApp.map((e) => e.nome)
@@ -199,7 +220,6 @@ export default function ParceirosPage() {
   }
 
   const exportCsv = () => {
-    // COR-2: export respeita o idioma ativo
     const L = idiomaSalvo()
     const header = [
       traduzir(L, 'responsavel'),
@@ -252,8 +272,8 @@ export default function ParceirosPage() {
             <Users className="h-6 w-6 text-[#1B5E20]" /> Parceiros & Contatos
           </h1>
           <p className="text-xs sm:text-[13px] text-gray-500 mt-0.5">
-            Cadastro central — usado em tarefas, compartilhamento e vínculo a centro de resultado
-            (Sankhya)
+            Cadastro central do portal — usado em tarefas, compartilhamento e vínculo a centro de
+            resultado
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -323,6 +343,10 @@ export default function ParceirosPage() {
             ))}
           </SelectContent>
         </Select>
+        <span className="text-[11px] text-gray-400 ml-auto">
+          {filtrados.length} no cadastro do portal
+          {doSankhya > 0 ? ' · ' + doSankhya + ' do Sankhya (não listados aqui)' : ''}
+        </span>
       </div>
 
       <div className="bg-white rounded-xl border border-[#E5E7EB] shadow-xs overflow-hidden overflow-x-auto">
@@ -412,7 +436,8 @@ export default function ParceirosPage() {
             {filtrados.length === 0 && (
               <tr>
                 <td colSpan={6} className="px-4 py-10 text-center text-sm text-gray-400">
-                  Nenhum parceiro. Use "Novo parceiro" para cadastrar o primeiro.
+                  Nenhum parceiro cadastrado no portal. Use "Novo parceiro" para cadastrar o
+                  primeiro.
                 </td>
               </tr>
             )}
@@ -420,7 +445,6 @@ export default function ParceirosPage() {
         </table>
       </div>
 
-      {/* Dialog criar/editar parceiro (reutilizável) */}
       <ParceiroCadastroDialog
         open={dialog}
         onOpenChange={setDialog}
@@ -428,7 +452,6 @@ export default function ParceirosPage() {
         onSalvo={carregar}
       />
 
-      {/* Confirmar exclusão */}
       <Dialog open={!!excluindo} onOpenChange={(o) => !o && setExcluindo(null)}>
         <DialogContent className="bg-white max-w-sm">
           <DialogHeader>

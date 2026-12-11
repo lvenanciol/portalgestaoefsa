@@ -1,11 +1,10 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
 import pb from '@/lib/pocketbase/client'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
   Select,
   SelectContent,
@@ -15,23 +14,41 @@ import {
 } from '@/components/ui/select'
 import { EmpresaIcon } from '@/components/common/EmpresaIcon'
 import { useApp } from '@/context/AppContext'
-import { limparTextoResponsavel } from '@/lib/responsavel-utils'
-import { cn } from '@/lib/utils'
-import { Plus, Trash2, Loader2, Link2, ChevronDown, Search, X } from 'lucide-react'
+import { Plus, Trash2, Loader2, Link2, Search, X, Paperclip } from 'lucide-react'
 import { criarCotacao, proximoNumero, type ItemCotacao } from '@/services/cotacoes-service'
 
 // ============================================================================
 // NOVA COTAÇÃO — layout no padrão da tela Tarefas (11/12/2026)
 // ============================================================================
-// a) empresa com ícone à esquerda + centro de resultado do Sankhya DA EMPRESA
-//    (Casafruti → TSICUS banco CASAFRUTI; outra → TSICUS banco EXTRAFRUTI);
-// b) Empresa · Centro de Resultado · Prioridade na MESMA linha;
-// c) Prazo resposta · Data da necessidade · Prazo de aprovação na MESMA linha;
-// d) projeto/tarefa/ata só das pessoas envolvidas;
-// e) responsável + parceiros/contatos responsáveis iguais aos de Tarefas;
-// f) aprovador com multisseleção;
-// g) Responsável · Parceiros/Contatos · Aprovador na MESMA linha.
+//
+// ITEM (a) DO DONO — "ao listar o dropdown empresas e o campo centro de
+// resultado utilizar o mesmo padrão/layout utilizado na tela tarefas, ou seja,
+// ícone à esquerda do nome da empresa e buscar no Sankhya casafruti a lista de
+// centros de resultado":
+//
+//   · empresa: `EmpresaIcon` (mesma logomarca/emblema/sigla de Tarefas);
+//   · centro de resultado: `GET /backend/v1/cotacoes/centros-resultado?empresa=`
+//     — a rota escolhe a TSICUS do banco CASAFRUTI quando a empresa é Casafruti
+//     e a do EXTRAFRUTI para as demais. Trocar de empresa limpa o centro, pois
+//     o código de um banco não existe no outro.
+//
+// ITEM (b) DO DONO — "permitir anexar qualquer tipo de arquivo":
+//   input múltiplo sem `accept` (qualquer mimeType), até 10 arquivos e 50 MB
+//   cada, enviados por FormData.
+//
+// ITEM (c) — os alertas aos responsáveis/aprovadores/parceiros rodam no hook
+// `cotacoes_notificacoes.js`, não aqui.
 // ============================================================================
+
+interface Opcao {
+  id: string
+  nome: string
+  nome_limpo?: string
+  email?: string
+  tipo?: string
+  empresa?: string
+  parceiro_id?: string
+}
 
 interface Props {
   open: boolean
@@ -40,13 +57,6 @@ interface Props {
   projetoFixo?: { id: string; nome: string }
   tarefaFixa?: { id: string; titulo: string }
   ataFixa?: { id: string; titulo: string }
-}
-
-interface Opcao {
-  id: string
-  nome: string
-  sub?: string
-  podeAprovar?: boolean
 }
 
 function novoItem(): ItemCotacao {
@@ -58,182 +68,6 @@ function novoItem(): ItemCotacao {
     unidade: 'un',
     valor_estimado_unitario: '',
   }
-}
-
-/**
- * Seletor compacto (popover com busca) usado nos três campos de pessoa.
- * Existe como componente próprio porque os três são idênticos na mecânica e
- * repetir o markup três vezes foi a origem do arquivo inflado.
- */
-function Seletor({
-  rotulo,
-  opcoes,
-  valores,
-  multi,
-  placeholder,
-  onChange,
-  contador,
-}: {
-  rotulo: string
-  opcoes: Opcao[]
-  valores: string[]
-  multi?: boolean
-  placeholder: string
-  onChange: (ids: string[]) => void
-  contador?: string
-}) {
-  const [aberto, setAberto] = useState(false)
-  const [busca, setBusca] = useState('')
-  const filtradas = useMemo(() => {
-    const t = busca.trim().toLowerCase()
-    if (!t) return opcoes
-    return opcoes.filter(
-      (o) =>
-        o.nome.toLowerCase().indexOf(t) >= 0 ||
-        String(o.sub || '')
-          .toLowerCase()
-          .indexOf(t) >= 0,
-    )
-  }, [opcoes, busca])
-
-  const nomeDe = (id: string) => (opcoes.filter((o) => o.id === id)[0] || ({} as Opcao)).nome
-  const texto =
-    valores.length === 0
-      ? placeholder
-      : multi
-        ? valores.length + ' selecionado(s)'
-        : limparTextoResponsavel(nomeDe(valores[0])) || nomeDe(valores[0])
-
-  const alternar = (id: string) => {
-    if (multi)
-      onChange(valores.indexOf(id) >= 0 ? valores.filter((x) => x !== id) : [...valores, id])
-    else {
-      onChange(valores[0] === id ? [] : [id])
-      setAberto(false)
-    }
-  }
-
-  return (
-    <div className="space-y-1.5 w-full sm:w-auto sm:flex-1">
-      <div className="flex items-center justify-between gap-1">
-        <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-          {rotulo}
-        </Label>
-        {contador ? <span className="text-[10px] font-bold text-[#1B5E20]">{contador}</span> : null}
-      </div>
-      <Popover modal open={aberto} onOpenChange={setAberto}>
-        <PopoverTrigger asChild>
-          <Button
-            variant="outline"
-            role="combobox"
-            className="mt-1 w-full justify-between h-10 bg-gray-50/80 border-gray-200 font-normal text-xs text-gray-700 hover:bg-gray-100/60"
-          >
-            <span className={cn('truncate', valores.length === 0 && 'text-muted-foreground')}>
-              {texto}
-            </span>
-            <ChevronDown className="h-3.5 w-3.5 opacity-50 shrink-0 ml-1" />
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent className="w-[calc(100vw-3rem)] sm:w-[420px] p-2 bg-white" align="start">
-          <div className="space-y-2">
-            <div className="relative">
-              <Search className="h-3.5 w-3.5 text-gray-400 absolute left-2.5 top-3" />
-              <Input
-                value={busca}
-                onChange={(e) => setBusca(e.target.value)}
-                placeholder="Buscar por nome ou empresa..."
-                className="h-9 pl-8 text-xs bg-gray-50"
-              />
-            </div>
-            <div
-              className="max-h-60 overflow-y-auto overscroll-contain space-y-1"
-              onWheel={(e) => e.stopPropagation()}
-            >
-              {!multi ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onChange([])
-                    setAberto(false)
-                  }}
-                  className={cn(
-                    'w-full text-left p-2 rounded-md text-xs',
-                    valores.length === 0
-                      ? 'bg-emerald-50 text-[#1B5E20] font-bold'
-                      : 'hover:bg-gray-50 text-gray-500 italic',
-                  )}
-                >
-                  Não definido
-                </button>
-              ) : null}
-              {filtradas.length === 0 ? (
-                <p className="text-[11px] text-gray-400 text-center py-3">Nenhum encontrado.</p>
-              ) : null}
-              {filtradas.map((o) => {
-                const sel = valores.indexOf(o.id) >= 0
-                const bloqueado = o.podeAprovar === false
-                return (
-                  <button
-                    key={o.id}
-                    type="button"
-                    disabled={bloqueado}
-                    title={
-                      bloqueado
-                        ? 'Este contato não tem usuário do portal vinculado — não conseguiria aprovar.'
-                        : ''
-                    }
-                    onClick={() => !bloqueado && alternar(o.id)}
-                    className={cn(
-                      'w-full flex items-center justify-between gap-2 p-2 rounded-md text-xs text-left',
-                      bloqueado && 'opacity-40 cursor-not-allowed',
-                      sel
-                        ? 'bg-emerald-50 text-[#1B5E20] font-bold'
-                        : 'hover:bg-gray-50 text-gray-800',
-                    )}
-                  >
-                    <div className="flex items-center gap-2 truncate">
-                      {multi ? (
-                        <span
-                          className={cn(
-                            'h-4 w-4 rounded-xs border flex items-center justify-center text-[10px] shrink-0',
-                            sel ? 'bg-[#1B5E20] border-[#1B5E20] text-white' : 'border-gray-300',
-                          )}
-                        >
-                          {sel ? '✓' : ''}
-                        </span>
-                      ) : null}
-                      <span className="truncate">{o.nome}</span>
-                    </div>
-                    <span className="text-[10px] text-gray-400 shrink-0 ml-2">{o.sub || ''}</span>
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-        </PopoverContent>
-      </Popover>
-      {multi && valores.length > 0 ? (
-        <div className="flex flex-wrap gap-1.5 pt-1">
-          {valores.map((id) => (
-            <span
-              key={id}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-medium bg-emerald-50 text-emerald-800 border border-emerald-200"
-            >
-              {limparTextoResponsavel(nomeDe(id)) || nomeDe(id)}
-              <button
-                type="button"
-                onClick={() => onChange(valores.filter((x) => x !== id))}
-                className="hover:text-emerald-950 p-0.5 rounded-full"
-                title="Remover"
-              >
-                <X className="h-2.5 w-2.5" />
-              </button>
-            </span>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  )
 }
 
 export function CotacaoFormDialog({
@@ -255,34 +89,40 @@ export function CotacaoFormDialog({
   const [empresa, setEmpresa] = useState('')
   const [centro, setCentro] = useState('')
   const [centroCodigo, setCentroCodigo] = useState('')
+  const [centros, setCentros] = useState<{ codigo: string; descricao: string }[]>([])
+  const [carregandoCentro, setCarregandoCentro] = useState(false)
+  const [centroErro, setCentroErro] = useState('')
+  const [centroBanco, setCentroBanco] = useState('')
+  const [buscaCentro, setBuscaCentro] = useState('')
   const [prioridade, setPrioridade] = useState('Normal')
   const [prazoResposta, setPrazoResposta] = useState('')
   const [dataNecessidade, setDataNecessidade] = useState('')
-  const [prazoAprovacao, setPrazoAprovacao] = useState('')
-  const [responsavel, setResponsavel] = useState('')
-  const [parceiroIds, setParceiroIds] = useState<string[]>([])
-  const [aprovadorIds, setAprovadorIds] = useState<string[]>([])
   const [projetoId, setProjetoId] = useState(projetoFixo?.id || '')
   const [tarefaId, setTarefaId] = useState(tarefaFixa?.id || '')
   const [ataId, setAtaId] = useState(ataFixa?.id || '')
+  const [aprovadorIds, setAprovadorIds] = useState<string[]>([])
+  const [prazoAprovacao, setPrazoAprovacao] = useState('')
+  const [responsavel, setResponsavel] = useState('')
+  const [parceiroIds, setParceiroIds] = useState<string[]>([])
   const [observacoes, setObservacoes] = useState('')
   const [itens, setItens] = useState<ItemCotacao[]>([novoItem()])
 
+  // ANEXOS (item b): qualquer tipo de arquivo. O campo `anexos` da coleção
+  // aceita 10 arquivos de 50 MB, sem restrição de mimeType — por isso o input
+  // não tem `accept`.
+  const [anexos, setAnexos] = useState<File[]>([])
+  const [erroAnexo, setErroAnexo] = useState('')
+
   const [usuarios, setUsuarios] = useState<Opcao[]>([])
   const [parceiros, setParceiros] = useState<Opcao[]>([])
-  const [usuariosPorParceiro, setUsuariosPorParceiro] = useState<Record<string, any[]>>({})
-  const [centros, setCentros] = useState<{ codigo: string; descricao: string }[]>([])
-  const [centroErro, setCentroErro] = useState('')
-  const [centroBanco, setCentroBanco] = useState('')
-  const [carregandoCentro, setCarregandoCentro] = useState(false)
-  const [buscaCentro, setBuscaCentro] = useState('')
-  const [abertoCentro, setAbertoCentro] = useState(false)
+  const [usuariosPorParceiro, setUsuariosPorParceiro] = useState<Record<string, Opcao[]>>({})
   const [vinculos, setVinculos] = useState<{ projetos: any[]; tarefas: any[]; atas: any[] }>({
     projetos: [],
     tarefas: [],
     atas: [],
   })
   const [vinculoFiltrado, setVinculoFiltrado] = useState(false)
+  const [vinculoMotivo, setVinculoMotivo] = useState('')
 
   const trocarEmpresa = (nova: string) => {
     // o código de um banco não existe no outro: trocar de empresa limpa o centro
@@ -292,22 +132,12 @@ export function CotacaoFormDialog({
     setBuscaCentro('')
   }
 
-  const opcoesPessoas = useMemo(() => {
-    const vistos: Record<string, boolean> = {}
-    return [...usuarios, ...parceiros].filter((o) => {
-      if (vistos[o.id]) return false
-      vistos[o.id] = true
-      return true
-    })
-  }, [usuarios, parceiros])
+  const nomeDe = (id: string) =>
+    (usuarios.filter((u) => u.id === id)[0] || ({} as Opcao)).nome || id
 
-  const nomeDe = useCallback(
-    (id: string) => (opcoesPessoas.filter((o) => o.id === id)[0] || ({} as Opcao)).nome || id,
-    [opcoesPessoas],
-  )
-
-  const carregarCentros = useCallback(async (emp: string) => {
+  const carregarCentros = async (emp: string) => {
     setCarregandoCentro(true)
+    setCentroErro('')
     try {
       const r: any = await pb.send(
         '/backend/v1/cotacoes/centros-resultado?empresa=' + encodeURIComponent(emp || ''),
@@ -315,13 +145,13 @@ export function CotacaoFormDialog({
       )
       if (r && r.ok) {
         setCentros(r.itens || [])
-        setCentroErro('')
         setCentroBanco(
           String(
             r.banco ||
               (String(emp).toLowerCase().indexOf('casafruti') >= 0 ? 'casafruti' : 'extrafruti'),
           ),
         )
+        if (r.erro) setCentroErro(String(r.erro))
       } else {
         setCentros([])
         setCentroErro(String((r && r.erro) || 'Não foi possível ler os centros do Sankhya.'))
@@ -332,7 +162,38 @@ export function CotacaoFormDialog({
     } finally {
       setCarregandoCentro(false)
     }
-  }, [])
+  }
+
+  const carregarVinculos = async () => {
+    const ids = [...parceiroIds, ...aprovadorIds].filter(Boolean)
+    try {
+      const qs =
+        '?pessoas=' +
+        encodeURIComponent(ids.join(',')) +
+        '&responsavel=' +
+        encodeURIComponent(responsavel || '')
+      const r: any = await pb.send('/backend/v1/cotacoes/vinculos' + qs, { method: 'GET' })
+      setVinculos({
+        projetos: (r && r.projetos) || [],
+        tarefas: (r && r.tarefas) || [],
+        atas: (r && r.atas) || [],
+      })
+      setVinculoFiltrado(!!(r && r.filtrado))
+      setVinculoMotivo(String((r && r.motivo) || ''))
+      // se o vínculo escolhido deixou de ser permitido, limpa
+      setProjetoId((a) =>
+        a && projetoFixo?.id !== a && !(r.projetos || []).some((p: any) => p.id === a) ? '' : a,
+      )
+      setTarefaId((a) =>
+        a && tarefaFixa?.id !== a && !(r.tarefas || []).some((t: any) => t.id === a) ? '' : a,
+      )
+      setAtaId((a) =>
+        a && ataFixa?.id !== a && !(r.atas || []).some((x: any) => x.id === a) ? '' : a,
+      )
+    } catch (_) {
+      setVinculos({ projetos: [], tarefas: [], atas: [] })
+    }
+  }
 
   useEffect(() => {
     if (!open) return
@@ -343,67 +204,27 @@ export function CotacaoFormDialog({
     ;(async () => {
       try {
         const r: any = await pb.send('/backend/v1/cotacoes/pessoas', { method: 'GET' })
-        setUsuarios(
-          ((r && r.usuarios) || []).map((u: any) => ({
-            id: u.id,
-            nome: u.nome,
-            sub: u.cargo || u.email,
-            podeAprovar: true,
-          })),
-        )
-        setParceiros(
-          ((r && r.parceiros) || []).map((p: any) => ({
-            id: p.id,
-            nome: p.nome_limpo || p.nome,
-            sub: p.empresa || p.tipo,
-            podeAprovar: false,
-          })),
-        )
+        setUsuarios((r && r.usuarios) || [])
+        setParceiros((r && r.parceiros) || [])
         setUsuariosPorParceiro((r && r.usuarios_por_parceiro) || {})
-      } catch (_) {
-        setUsuarios([])
-        setParceiros([])
+      } catch (_p) {
+        /* sem pessoas: os seletores ficam vazios, não bloqueia */
       }
     })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
   useEffect(() => {
     if (!open) return
     void carregarCentros(empresa)
-  }, [open, empresa, carregarCentros])
-
-  const carregarVinculos = useCallback(async () => {
-    const ids = [...parceiroIds, ...aprovadorIds].filter(Boolean)
-    try {
-      const qs =
-        '?pessoas=' +
-        encodeURIComponent(ids.join(',')) +
-        '&responsavel=' +
-        encodeURIComponent(responsavel || '')
-      const r: any = await pb.send('/backend/v1/cotacoes/vinculos' + qs, { method: 'GET' })
-      const novo = {
-        projetos: (r && r.projetos) || [],
-        tarefas: (r && r.tarefas) || [],
-        atas: (r && r.atas) || [],
-      }
-      setVinculos(novo)
-      setVinculoFiltrado(!!(r && r.filtrado))
-      setProjetoId((a) =>
-        a && projetoFixo?.id !== a && !novo.projetos.some((p) => p.id === a) ? '' : a,
-      )
-      setTarefaId((a) =>
-        a && tarefaFixa?.id !== a && !novo.tarefas.some((t) => t.id === a) ? '' : a,
-      )
-      setAtaId((a) => (a && ataFixa?.id !== a && !novo.atas.some((x) => x.id === a) ? '' : a))
-    } catch (_) {
-      setVinculos({ projetos: [], tarefas: [], atas: [] })
-    }
-  }, [parceiroIds, aprovadorIds, responsavel, projetoFixo, tarefaFixa, ataFixa])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, empresa])
 
   useEffect(() => {
     if (!open) return
-    carregarVinculos()
-  }, [open, carregarVinculos])
+    void carregarVinculos()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, responsavel, parceiroIds.join(','), aprovadorIds.join(',')])
 
   const limpar = () => {
     setTitulo('')
@@ -414,17 +235,38 @@ export function CotacaoFormDialog({
     setPrioridade('Normal')
     setPrazoResposta('')
     setDataNecessidade('')
-    setPrazoAprovacao('')
-    setResponsavel('')
-    setParceiroIds([])
-    setAprovadorIds([])
     setProjetoId(projetoFixo?.id || '')
     setTarefaId(tarefaFixa?.id || '')
     setAtaId(ataFixa?.id || '')
+    setAprovadorIds([])
+    setPrazoAprovacao('')
+    setResponsavel('')
+    setParceiroIds([])
     setObservacoes('')
     setItens([novoItem()])
+    setAnexos([])
+    setErroAnexo('')
     setErro('')
   }
+
+  const centrosFiltrados = useMemo(() => {
+    const t = buscaCentro.trim().toLowerCase()
+    if (!t) return centros
+    return centros.filter(
+      (c) =>
+        String(c.descricao).toLowerCase().indexOf(t) >= 0 ||
+        String(c.codigo).toLowerCase().indexOf(t) >= 0,
+    )
+  }, [centros, buscaCentro])
+
+  const totalEstimado = itens.reduce((s, i) => {
+    const q = Number(i.quantidade) || 0
+    const v = Number(i.valor_estimado_unitario) || 0
+    return s + q * v
+  }, 0)
+
+  const fmt = (v: number) =>
+    v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2 })
 
   const salvar = async () => {
     if (salvando) return
@@ -468,6 +310,7 @@ export function CotacaoFormDialog({
         observacoes,
         solicitante_id: u?.id || '',
         status: 'aberta',
+        arquivos: anexos,
         itens: itensValidos,
       })
       limpar()
@@ -489,43 +332,17 @@ export function CotacaoFormDialog({
     }
   }
 
-  const atualizarItem = (chave: string, campo: keyof ItemCotacao, valor: any) =>
+  const atualizarItem = (chave: string, campo: keyof ItemCotacao, valor: any) => {
     setItens((prev) => prev.map((i) => (i.chave === chave ? { ...i, [campo]: valor } : i)))
-  const removerItem = (chave: string) =>
+  }
+  const removerItem = (chave: string) => {
     setItens((prev) => (prev.length === 1 ? prev : prev.filter((i) => i.chave !== chave)))
+  }
   const adicionarItem = () => setItens((prev) => [...prev, novoItem()])
-
-  const totalEstimado = itens.reduce(
-    (s, i) => s + (Number(i.quantidade) || 0) * (Number(i.valor_estimado_unitario) || 0),
-    0,
-  )
-  const fmt = (v: number) =>
-    v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2 })
-
-  const centrosFiltrados = useMemo(() => {
-    const t = buscaCentro.trim().toLowerCase()
-    if (!t) return centros
-    return centros.filter(
-      (c) =>
-        c.descricao.toLowerCase().indexOf(t) >= 0 || String(c.codigo).toLowerCase().indexOf(t) >= 0,
-    )
-  }, [centros, buscaCentro])
-
-  const rotuloCentro = centro ? (centroCodigo ? centroCodigo + ' · ' : '') + centro : ''
-
-  const opcoesAprovador = useMemo(
-    () =>
-      opcoesPessoas.map((o) => ({
-        ...o,
-        podeAprovar:
-          usuarios.some((u) => u.id === o.id) || (usuariosPorParceiro[o.id] || []).length > 0,
-      })),
-    [opcoesPessoas, usuarios, usuariosPorParceiro],
-  )
 
   return (
     <Dialog open={open} onOpenChange={(v) => (!salvando ? onOpenChange(v) : null)}>
-      <DialogContent className="max-w-[1000px] max-h-[92vh] overflow-y-auto bg-background border-border">
+      <DialogContent className="max-w-[920px] max-h-[92vh] overflow-y-auto bg-background border-border">
         <DialogHeader>
           <div className="flex items-start justify-between gap-3">
             <div>
@@ -542,8 +359,8 @@ export function CotacaoFormDialog({
           </div>
         </DialogHeader>
 
-        <div className="space-y-3 pt-2">
-          <div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+          <div className="sm:col-span-2">
             <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
               Título da cotação
             </Label>
@@ -551,216 +368,263 @@ export function CotacaoFormDialog({
               value={titulo}
               onChange={(e) => setTitulo(e.target.value)}
               placeholder="Ex.: Embalagens plásticas retornáveis"
-              className="mt-1 h-10"
+              className="mt-1"
             />
           </div>
 
-          {/* LINHA 1 — EMPRESA · CENTRO DE RESULTADO · PRIORIDADE */}
-          <div className="flex flex-col sm:flex-row sm:items-start gap-3">
-            <div className="space-y-1.5 w-full sm:w-auto sm:min-w-[190px]">
-              <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                Empresa
-              </Label>
-              <Select
-                value={empresa || ' '}
-                onValueChange={(v) => trocarEmpresa(v === ' ' ? '' : v)}
-              >
-                <SelectTrigger className="mt-1 h-10 bg-gray-50/80">
-                  <div className="flex items-center gap-2 truncate">
-                    <SelectValue placeholder="Selecione a empresa..." />
+          {/* EMPRESA — ícone igual ao de Tarefas (item a) */}
+          <div>
+            <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Empresa
+            </Label>
+            <Select value={empresa || ' '} onValueChange={(v) => trocarEmpresa(v === ' ' ? '' : v)}>
+              <SelectTrigger className="mt-1">
+                <SelectValue placeholder="Selecione a empresa..." />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value=" ">
+                  <div className="flex items-center gap-2">
+                    <EmpresaIcon nome="Todas" className="h-4 w-4" />
+                    <span>Todas / Grupo Consolidado</span>
                   </div>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value=" ">
+                </SelectItem>
+                {empresas.map((e: any) => (
+                  <SelectItem key={e.id} value={e.nome}>
                     <div className="flex items-center gap-2">
-                      <EmpresaIcon nome="Todas" className="h-4 w-4" />
-                      <span>Todas / Grupo Consolidado</span>
+                      <EmpresaIcon nome={e.nome} className="h-4 w-4" />
+                      <span>{e.nome}</span>
                     </div>
                   </SelectItem>
-                  {empresas.map((e) => (
-                    <SelectItem key={e.id} value={e.nome}>
-                      <div className="flex items-center gap-2">
-                        <EmpresaIcon nome={e.nome} className="h-4 w-4" />
-                        <span>{e.nome}</span>
-                      </div>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-1.5 w-full sm:w-auto sm:flex-1 sm:min-w-[240px]">
-              <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                Centro de resultado
-              </Label>
-              <Popover modal open={abertoCentro} onOpenChange={setAbertoCentro}>
-                <PopoverTrigger asChild>
-                  <Button
-                    variant="outline"
-                    role="combobox"
-                    className="mt-1 w-full justify-between h-10 bg-gray-50/80 border-gray-200 font-normal text-xs text-gray-700 hover:bg-gray-100/60"
-                  >
-                    <span className={cn('truncate', !rotuloCentro && 'text-muted-foreground')}>
-                      {rotuloCentro || 'Selecione o centro...'}
-                    </span>
-                    <ChevronDown className="h-3.5 w-3.5 opacity-50 shrink-0 ml-1" />
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent
-                  className="w-[calc(100vw-3rem)] sm:w-[420px] p-2 bg-white"
-                  align="start"
-                >
-                  <div className="space-y-2">
-                    <div className="relative">
-                      <Search className="h-3.5 w-3.5 text-gray-400 absolute left-2.5 top-3" />
-                      <Input
-                        value={buscaCentro}
-                        onChange={(e) => setBuscaCentro(e.target.value)}
-                        placeholder="Buscar por código ou descrição..."
-                        className="h-9 pl-8 text-xs bg-gray-50"
-                      />
-                    </div>
-                    <p className="text-[10px] text-gray-400 px-1">
-                      {carregandoCentro
-                        ? 'Lendo o Sankhya...'
-                        : centroBanco === 'casafruti'
-                          ? 'Fonte: TSICUS do banco Casafruti'
-                          : 'Fonte: TSICUS do banco Extrafruti'}
-                    </p>
-                    {centroErro ? (
-                      <p className="text-[11px] text-amber-700 px-1 py-2">{centroErro}</p>
-                    ) : null}
-                    <div
-                      className="max-h-64 overflow-y-auto overscroll-contain space-y-1"
-                      onWheel={(e) => e.stopPropagation()}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCentro('')
-                          setCentroCodigo('')
-                          setAbertoCentro(false)
-                        }}
-                        className={cn(
-                          'w-full text-left p-2 rounded-md text-xs',
-                          !centro
-                            ? 'bg-emerald-50 text-[#1B5E20] font-bold'
-                            : 'hover:bg-gray-50 text-gray-500 italic',
-                        )}
-                      >
-                        Nenhum
-                      </button>
-                      {centrosFiltrados.map((c) => {
-                        const sel = centroCodigo === c.codigo && !!centro
-                        return (
-                          <button
-                            key={c.codigo + '-' + c.descricao}
-                            type="button"
-                            onClick={() => {
-                              setCentro(c.descricao)
-                              setCentroCodigo(c.codigo)
-                              setAbertoCentro(false)
-                            }}
-                            className={cn(
-                              'w-full flex items-center justify-between gap-2 p-2 rounded-md text-xs text-left',
-                              sel
-                                ? 'bg-emerald-50 text-[#1B5E20] font-bold'
-                                : 'hover:bg-gray-50 text-gray-800',
-                            )}
-                          >
-                            <span className="truncate">{c.descricao}</span>
-                            <span className="text-[10px] text-gray-400 shrink-0 font-mono">
-                              {c.codigo}
-                            </span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-                </PopoverContent>
-              </Popover>
-            </div>
-
-            <div className="space-y-1.5 w-full sm:w-auto shrink-0">
-              <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                Prioridade
-              </Label>
-              <div className="mt-1 grid grid-cols-3 gap-1 bg-gray-100/90 p-1 rounded-lg border border-gray-200/80">
-                {[
-                  { v: 'Baixa', c: 'bg-white text-gray-800 shadow-xs border border-gray-200/60' },
-                  { v: 'Normal', c: 'bg-[#1B5E20] text-white shadow-xs' },
-                  { v: 'Alta', c: 'bg-red-600 text-white shadow-xs' },
-                ].map((o) => (
-                  <button
-                    key={o.v}
-                    type="button"
-                    onClick={() => setPrioridade(o.v)}
-                    className={cn(
-                      'px-3 py-1.5 text-xs font-semibold rounded-md transition-all text-center',
-                      prioridade === o.v ? o.c : 'text-gray-500 hover:text-gray-800',
-                    )}
-                  >
-                    {o.v}
-                  </button>
                 ))}
-              </div>
-            </div>
+              </SelectContent>
+            </Select>
           </div>
 
-          {/* LINHA 2 — PRAZOS */}
-          <div className="flex flex-col sm:flex-row gap-3">
-            {[
-              ['Prazo para resposta', prazoResposta, setPrazoResposta],
-              ['Data da necessidade', dataNecessidade, setDataNecessidade],
-              ['Prazo de aprovação', prazoAprovacao, setPrazoAprovacao],
-            ].map(([rot, val, set]: any) => (
-              <div key={rot} className="space-y-1.5 w-full sm:w-auto sm:flex-1">
-                <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  {rot}
-                </Label>
-                <Input
-                  type="date"
-                  value={val}
-                  onChange={(e) => set(e.target.value)}
-                  className="mt-1 h-10 bg-gray-50/80"
-                />
-              </div>
-            ))}
-          </div>
-
-          {/* LINHA 3 — RESPONSÁVEL · PARCEIROS/CONTATOS · APROVADOR */}
-          <div className="flex flex-col sm:flex-row gap-3">
-            <Seletor
-              rotulo="Responsável"
-              opcoes={opcoesPessoas}
-              valores={responsavel ? [responsavel] : []}
-              placeholder="Não definido"
-              onChange={(ids) => setResponsavel(ids.length ? nomeDe(ids[0]) : '')}
-            />
-            <Seletor
-              rotulo="Parceiros/Contatos responsáveis"
-              opcoes={opcoesPessoas}
-              valores={parceiroIds}
-              multi
-              placeholder="Buscar parceiro..."
-              contador={parceiroIds.length + ' selecionado(s)'}
-              onChange={(ids) => {
-                setParceiroIds(ids)
-                if (!responsavel && ids.length) setResponsavel(nomeDe(ids[0]))
+          {/* CENTRO DE RESULTADO — TSICUS do banco da empresa (item a) */}
+          <div>
+            <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground flex items-center justify-between">
+              <span>Centro de resultado</span>
+              {centroBanco ? (
+                <span className="text-[9.5px] font-normal normal-case text-muted-foreground">
+                  {centroBanco === 'casafruti' ? 'Sankhya Casafruti' : 'Sankhya Extrafruti'}
+                </span>
+              ) : null}
+            </Label>
+            <Select
+              value={centro || ' '}
+              onValueChange={(v) => {
+                if (v === ' ') {
+                  setCentro('')
+                  setCentroCodigo('')
+                  return
+                }
+                setCentro(v)
+                const achado = centros.filter((c) => c.descricao === v)[0]
+                setCentroCodigo(achado ? String(achado.codigo) : '')
               }}
-            />
-            <Seletor
-              rotulo="Aprovador"
-              opcoes={opcoesAprovador}
-              valores={aprovadorIds}
-              multi
-              placeholder="Quem decide"
-              contador={aprovadorIds.length + ' aprovador(es)'}
-              onChange={setAprovadorIds}
+            >
+              <SelectTrigger className="mt-1">
+                <SelectValue placeholder={carregandoCentro ? 'Buscando...' : 'Selecione...'} />
+              </SelectTrigger>
+              <SelectContent className="max-h-[300px]">
+                <div className="px-2 py-1.5 sticky top-0 bg-popover z-10">
+                  <div className="relative">
+                    <Search className="h-3 w-3 absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      value={buscaCentro}
+                      onChange={(e) => setBuscaCentro(e.target.value)}
+                      placeholder="Buscar centro..."
+                      className="h-7 pl-7 text-xs"
+                      onKeyDown={(e) => e.stopPropagation()}
+                    />
+                  </div>
+                </div>
+                <SelectItem value=" ">
+                  <span className="text-muted-foreground">Nenhum</span>
+                </SelectItem>
+                {centrosFiltrados.slice(0, 200).map((c) => (
+                  <SelectItem key={c.codigo} value={c.descricao}>
+                    <span className="font-mono text-[10px] text-muted-foreground mr-1.5">
+                      {c.codigo}
+                    </span>
+                    {c.descricao}
+                  </SelectItem>
+                ))}
+                {centrosFiltrados.length === 0 && !carregandoCentro ? (
+                  <div className="px-2 py-2 text-[11px] text-muted-foreground">
+                    Nenhum centro encontrado
+                  </div>
+                ) : null}
+              </SelectContent>
+            </Select>
+            {centroErro ? <p className="mt-1 text-[10.5px] text-amber-700">{centroErro}</p> : null}
+          </div>
+
+          <div>
+            <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Prioridade
+            </Label>
+            <Select value={prioridade} onValueChange={setPrioridade}>
+              <SelectTrigger className="mt-1">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="Baixa">Baixa</SelectItem>
+                <SelectItem value="Normal">Normal</SelectItem>
+                <SelectItem value="Alta">Alta</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div>
+            <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Prazo para resposta
+            </Label>
+            <Input
+              type="date"
+              value={prazoResposta}
+              onChange={(e) => setPrazoResposta(e.target.value)}
+              className="mt-1"
             />
           </div>
 
           <div>
+            <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Data de necessidade
+            </Label>
+            <Input
+              type="date"
+              value={dataNecessidade}
+              onChange={(e) => setDataNecessidade(e.target.value)}
+              className="mt-1"
+            />
+          </div>
+
+          <div>
+            <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Responsável
+            </Label>
+            <Select
+              value={responsavel || ' '}
+              onValueChange={(v) => setResponsavel(v === ' ' ? '' : v)}
+            >
+              <SelectTrigger className="mt-1">
+                <SelectValue placeholder="Quem conduz" />
+              </SelectTrigger>
+              <SelectContent className="max-h-[280px]">
+                <SelectItem value=" ">Nenhum</SelectItem>
+                {usuarios.map((u) => (
+                  <SelectItem key={u.id} value={u.nome_limpo || u.nome}>
+                    {u.nome}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div>
+            <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Aprovador(es)
+            </Label>
+            <Select
+              value=""
+              onValueChange={(v) => {
+                if (!v || aprovadorIds.indexOf(v) >= 0) return
+                setAprovadorIds([...aprovadorIds, v])
+              }}
+            >
+              <SelectTrigger className="mt-1">
+                <SelectValue placeholder="Quem decide" />
+              </SelectTrigger>
+              <SelectContent className="max-h-[280px]">
+                {usuarios.map((u) => (
+                  <SelectItem key={u.id} value={u.id}>
+                    {u.nome}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {aprovadorIds.length > 0 ? (
+              <div className="mt-1 flex flex-wrap gap-1">
+                {aprovadorIds.map((id) => (
+                  <span
+                    key={id}
+                    className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-[10.5px]"
+                  >
+                    {nomeDe(id)}
+                    <button
+                      type="button"
+                      onClick={() => setAprovadorIds(aprovadorIds.filter((x) => x !== id))}
+                      className="text-muted-foreground hover:text-red-600"
+                    >
+                      <X className="h-2.5 w-2.5" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          <div>
+            <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Prazo de aprovação
+            </Label>
+            <Input
+              type="date"
+              value={prazoAprovacao}
+              onChange={(e) => setPrazoAprovacao(e.target.value)}
+              className="mt-1"
+            />
+          </div>
+
+          <div className="sm:col-span-2">
+            <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Parceiros / contatos responsáveis
+            </Label>
+            <Select
+              value=""
+              onValueChange={(v) => {
+                if (!v || parceiroIds.indexOf(v) >= 0) return
+                setParceiroIds([...parceiroIds, v])
+              }}
+            >
+              <SelectTrigger className="mt-1">
+                <SelectValue placeholder="Quem acompanha do lado do contato" />
+              </SelectTrigger>
+              <SelectContent className="max-h-[280px]">
+                {parceiros.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.nome}
+                    {p.tipo ? ' · ' + p.tipo : ''}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {parceiroIds.length > 0 ? (
+              <div className="mt-1 flex flex-wrap gap-1">
+                {parceiroIds.map((id) => {
+                  const p = parceiros.filter((x) => x.id === id)[0]
+                  return (
+                    <span
+                      key={id}
+                      className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-[10.5px]"
+                    >
+                      {p ? p.nome : id}
+                      <button
+                        type="button"
+                        onClick={() => setParceiroIds(parceiroIds.filter((x) => x !== id))}
+                        className="text-muted-foreground hover:text-red-600"
+                      >
+                        <X className="h-2.5 w-2.5" />
+                      </button>
+                    </span>
+                  )
+                })}
+              </div>
+            ) : null}
+          </div>
+
+          <div className="sm:col-span-2">
             <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
               Descrição
             </Label>
@@ -774,48 +638,89 @@ export function CotacaoFormDialog({
           </div>
         </div>
 
-        {/* VÍNCULOS — só as pessoas envolvidas */}
+        {/* ---------------- VÍNCULOS (item d) ---------------- */}
         <div className="mt-4 rounded-lg border border-border bg-muted/30 p-3">
-          <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+          <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-1.5">
               <Link2 className="h-3.5 w-3.5 text-muted-foreground" />
               <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                 Vínculo (opcional)
               </span>
             </div>
-            <span className="text-[10.5px] text-muted-foreground">
-              {vinculoFiltrado
-                ? 'Mostrando só projeto/tarefa/ata das pessoas envolvidas'
-                : 'Escolha responsável, parceiros ou aprovador para filtrar'}
-            </span>
+            {!vinculoFiltrado ? (
+              <span className="text-[10px] text-amber-700">
+                Escolha responsável, parceiro ou aprovador para ver os vínculos
+              </span>
+            ) : null}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {[
-              ['Projeto', projetoId, setProjetoId, vinculos.projetos, 'nome', 'Nenhum'],
-              ['Tarefa', tarefaId, setTarefaId, vinculos.tarefas, 'titulo', 'Nenhuma'],
-              ['Ata & Reunião', ataId, setAtaId, vinculos.atas, 'titulo', 'Nenhuma'],
-            ].map(([rot, val, set, lista, campo, vazio]: any) => (
-              <div key={rot}>
-                <Label className="text-[10.5px] text-muted-foreground">{rot}</Label>
-                <Select value={val || 'nenhum'} onValueChange={(v) => set(v === 'nenhum' ? '' : v)}>
-                  <SelectTrigger className="mt-1 h-9">
-                    <SelectValue placeholder={vazio} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="nenhum">{vazio}</SelectItem>
-                    {(lista || []).map((x: any) => (
-                      <SelectItem key={x.id} value={x.id}>
-                        {x[campo]}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            ))}
+            <div>
+              <Label className="text-[10.5px] text-muted-foreground">Projeto</Label>
+              <Select
+                value={projetoId || 'nenhum'}
+                onValueChange={(v) => setProjetoId(v === 'nenhum' ? '' : v)}
+                disabled={!vinculoFiltrado}
+              >
+                <SelectTrigger className="mt-1 h-9">
+                  <SelectValue placeholder="Nenhum" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="nenhum">Nenhum</SelectItem>
+                  {vinculos.projetos.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.nome}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="text-[10.5px] text-muted-foreground">Tarefa</Label>
+              <Select
+                value={tarefaId || 'nenhum'}
+                onValueChange={(v) => setTarefaId(v === 'nenhum' ? '' : v)}
+                disabled={!vinculoFiltrado}
+              >
+                <SelectTrigger className="mt-1 h-9">
+                  <SelectValue placeholder="Nenhuma" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="nenhum">Nenhuma</SelectItem>
+                  {vinculos.tarefas.map((t) => (
+                    <SelectItem key={t.id} value={t.id}>
+                      {t.titulo}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="text-[10.5px] text-muted-foreground">Ata & Reunião</Label>
+              <Select
+                value={ataId || 'nenhum'}
+                onValueChange={(v) => setAtaId(v === 'nenhum' ? '' : v)}
+                disabled={!vinculoFiltrado}
+              >
+                <SelectTrigger className="mt-1 h-9">
+                  <SelectValue placeholder="Nenhuma" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="nenhum">Nenhuma</SelectItem>
+                  {vinculos.atas.map((a) => (
+                    <SelectItem key={a.id} value={a.id}>
+                      {a.titulo}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
+          {!vinculoFiltrado && vinculoMotivo ? (
+            <p className="mt-2 text-[10.5px] text-muted-foreground">{vinculoMotivo}</p>
+          ) : null}
         </div>
 
-        {/* ITENS */}
+        {/* ---------------- ITENS ---------------- */}
         <div className="mt-4">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -825,6 +730,7 @@ export function CotacaoFormDialog({
               Estimado: <strong className="text-foreground">{fmt(totalEstimado)}</strong>
             </span>
           </div>
+
           <div className="rounded-lg border border-border overflow-hidden">
             <div className="grid grid-cols-12 gap-2 px-2 py-1.5 bg-muted text-[10px] font-semibold uppercase text-muted-foreground">
               <div className="col-span-4">Descrição</div>
@@ -907,6 +813,76 @@ export function CotacaoFormDialog({
               </button>
             </div>
           </div>
+        </div>
+
+        {/* ---------------- ANEXOS (item b) ---------------- */}
+        <div className="mt-4">
+          <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+            Anexos
+          </Label>
+          <p className="text-[10.5px] text-muted-foreground mt-0.5">
+            Qualquer tipo de arquivo · até 10 arquivos · 50 MB cada
+          </p>
+
+          <label
+            className={
+              'mt-1.5 flex flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed ' +
+              'border-border bg-muted/20 px-4 py-5 cursor-pointer hover:border-[#1B5E20]/50 transition-colors'
+            }
+          >
+            <Paperclip className="h-4 w-4 text-muted-foreground" />
+            <span className="text-[11.5px] text-muted-foreground">
+              Clique para escolher arquivos
+            </span>
+            <input
+              type="file"
+              multiple
+              className="hidden"
+              onChange={(ev) => {
+                const escolhidos = Array.from(ev.target.files || [])
+                if (!escolhidos.length) return
+                const juntos = [...anexos, ...escolhidos]
+                if (juntos.length > 10) {
+                  setErroAnexo('Máximo de 10 anexos por cotação.')
+                  return
+                }
+                const grande = escolhidos.find((f) => f.size > 50 * 1024 * 1024)
+                if (grande) {
+                  setErroAnexo('O arquivo "' + grande.name + '" passa de 50 MB.')
+                  return
+                }
+                setErroAnexo('')
+                setAnexos(juntos)
+                ev.target.value = ''
+              }}
+            />
+          </label>
+
+          {erroAnexo ? <p className="mt-1 text-[11px] text-red-600">{erroAnexo}</p> : null}
+
+          {anexos.length > 0 ? (
+            <div className="mt-2 space-y-1">
+              {anexos.map((f, idx) => (
+                <div
+                  key={f.name + '-' + idx}
+                  className="flex items-center gap-2 rounded-md border border-border bg-card px-2 py-1.5"
+                >
+                  <Paperclip className="h-3 w-3 text-muted-foreground shrink-0" />
+                  <span className="text-[11.5px] text-foreground truncate flex-1">{f.name}</span>
+                  <span className="text-[10px] text-muted-foreground tabular-nums shrink-0">
+                    {(f.size / 1024).toFixed(0)} KB
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setAnexos(anexos.filter((_, i) => i !== idx))}
+                    className="text-muted-foreground hover:text-red-600 shrink-0"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : null}
         </div>
 
         <div className="mt-4">
