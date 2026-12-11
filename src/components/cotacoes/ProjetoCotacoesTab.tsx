@@ -34,6 +34,29 @@ interface Props {
   projetoNome: string
 }
 
+/**
+ * Reconstrói os itens da cotação a partir dos itens das propostas.
+ * `montarComparativo` percorre os ITENS DA COTAÇÃO; chamado com [] devolve
+ * total 0 e o valor da cotação caía sempre no estimado. Aqui cada item de
+ * proposta vira a régua do item, com a quantidade ofertada.
+ */
+function daCotacaoItens(itensProposta: any[], propostasDaCotacao: any[]): any[] {
+  const ids = propostasDaCotacao.map((p) => String(p.id))
+  const vista: Record<string, any> = {}
+  for (const ip of itensProposta) {
+    if (ids.indexOf(String(ip.proposta_id)) < 0) continue
+    const chave = String(ip.cotacao_item_id || '')
+    if (!chave || vista[chave]) continue
+    vista[chave] = {
+      id: chave,
+      quantidade: Number(ip.quantidade_ofertada) || 0,
+      unidade: '',
+      valor_estimado_unitario: 0,
+    }
+  }
+  return Object.keys(vista).map((k) => vista[k])
+}
+
 export function ProjetoCotacoesTab({ projetoId, projetoNome }: Props) {
   const navigate = useNavigate()
   const { toast } = useToast()
@@ -90,7 +113,12 @@ export function ProjetoCotacoesTab({ projetoId, projetoNome }: Props) {
           const mapaValor: Record<string, number> = {}
           for (const c of lista) {
             const daCotacao = props.filter((p) => String(p.cotacao_id) === c.id)
-            const comp = montarComparativo([], daCotacao, itensProps, [])
+            const comp = montarComparativo(
+              daCotacaoItens(itensProps, daCotacao),
+              daCotacao,
+              itensProps,
+              [],
+            )
             if (comp.melhorTotal && comp.melhorTotal.total > 0) {
               mapaValor[c.id] = comp.melhorTotal.total
             } else {

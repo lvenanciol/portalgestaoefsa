@@ -52,6 +52,33 @@ interface LinhaAprovacao {
   solicitante: string
 }
 
+/**
+ * Reconstrói os "itens da cotação" a partir dos itens das propostas.
+ *
+ * POR QUE ISSO EXISTE: `montarComparativo` percorre a lista de ITENS DA
+ * COTAÇÃO para montar a matriz. O painel só tem propostas (não carrega os
+ * itens de todas as cotações), e chamá-lo com [] devolvia total 0 em toda
+ * coluna — foi por isso que a economia apareceu como R$ 0,00 com 4 cotações
+ * tendo proposta. Aqui cada item de proposta vira a "régua" do item, com a
+ * quantidade ofertada como quantidade, para o total ser a soma real.
+ */
+function daCotacaoItens(itensProposta: any[], propostasDaCotacao: any[]): any[] {
+  const ids = propostasDaCotacao.map((p) => String(p.id))
+  const vista: Record<string, any> = {}
+  for (const ip of itensProposta) {
+    if (ids.indexOf(String(ip.proposta_id)) < 0) continue
+    const chave = String(ip.cotacao_item_id || '')
+    if (!chave || vista[chave]) continue
+    vista[chave] = {
+      id: chave,
+      quantidade: Number(ip.quantidade_ofertada) || 0,
+      unidade: '',
+      valor_estimado_unitario: 0,
+    }
+  }
+  return Object.keys(vista).map((k) => vista[k])
+}
+
 export default function PainelComprasPage() {
   const navigate = useNavigate()
   const { toast } = useToast()
@@ -168,7 +195,13 @@ export default function PainelComprasPage() {
     const mapa: Record<string, { valor: number; fornecedor: string }> = {}
     for (const c of cotacoes) {
       const daCotacao = propostas.filter((p) => String(p.cotacao_id) === c.id)
-      const comp = montarComparativo([], daCotacao, itensProposta, [])
+      // Os itens da cotação são necessários: montarComparativo percorre a lista
+      // de ITENS da cotação (chamado com [], o total de qualquer proposta dá 0).
+      // A economia daqui compara a PROPOSTA (itens da proposta) com o estimado
+      // da cotação — por isso construímos os itens a partir das próprias
+      // propostas, com o valor unitário e a quantidade ofertada.
+      const itensDaCotacao = daCotacaoItens(itensProposta, daCotacao)
+      const comp = montarComparativo(itensDaCotacao, daCotacao, itensProposta, [])
       if (comp.baseEconomia && comp.baseEconomia.total > 0) {
         mapa[c.id] = { valor: comp.baseEconomia.total, fornecedor: comp.baseEconomia.fornecedor }
       } else {
