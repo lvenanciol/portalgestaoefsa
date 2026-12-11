@@ -243,7 +243,7 @@ export async function carregarCotacao(id: string): Promise<{
   eventos: any[]
 }> {
   const cotacao = await pb.collection('cotacoes').getOne(id, {
-    expand: 'projeto_id,tarefa_id,ata_id,solicitante_id,aprovador_id',
+    expand: 'projeto_id,tarefa_id,ata_id,solicitante_id,aprovador_id,decidido_por',
   })
   let itens: any[] = []
   try {

@@ -35,17 +35,16 @@ import {
 // TRILHA DA COTAÇÃO — Fase 4 (mockup 08)
 // ============================================================================
 //
-// A linha do tempo é lida de `cotacoes_eventos`, que é IMUTÁVEL por regra de
-// coleção (update/delete = null): ninguém "corrige" o passado pela tela.
+// A linha do tempo vem de `cotacoes_eventos`, imutável por regra de coleção
+// (update/delete = null): ninguém "corrige" o passado pela tela.
 //
-// A coluna da direita é o estado da DECISÃO: status atual, quem decidiu,
-// prazo e dias restantes — e o botão que abre a aprovação.
+// A coluna da direita mostra o estado da DECISÃO: status, quem decidiu, prazo
+// e dias restantes — e abre a aprovação.
 //
-// Os ícones saem do TIPO do evento, não de texto livre: se o tipo não estiver
-// previsto, cai num marcador neutro em vez de quebrar a linha.
-//
-// QUEM PODE DECIDIR: a tela esconde o botão de quem não é aprovador, mas quem
-// decide de verdade é o hook `/backend/v1/cotacoes/decidir`.
+// QUEM VÊ O BOTÃO: aprovador (em aguardando_aprovacao/aprovada) e
+// solicitante/aprovador (em em_analise/devolvida, para reenviar). Quem decide
+// de verdade é o hook `/backend/v1/cotacoes/decidir` — a tela só evita
+// oferecer um botão que responderia 403.
 // ============================================================================
 
 const ICONE_EVENTO: Record<string, React.ReactNode> = {
@@ -149,11 +148,10 @@ export default function CotacaoTrilhaPage() {
     carregar()
   }, [carregar])
 
-  // resultado da decisão chega por evento do diálogo (que já fechou)
+  // o diálogo já fechou quando avisa; aqui só recarrega e informa o e-mail
   useEffect(() => {
     const ao = (ev: any) => {
-      const d = ev?.detail || {}
-      const r = d.resultado || {}
+      const r = (ev && ev.detail && ev.detail.resultado) || {}
       toast({
         title: 'Decisão registrada: ' + (ROTULO_STATUS[String(r.status)] || r.status || ''),
         description:
@@ -207,7 +205,7 @@ export default function CotacaoTrilhaPage() {
   const status = String(cotacao?.status || 'rascunho') as StatusCotacao
 
   const diasRestantes = useMemo(() => {
-    if (!cotacao?.prazo_aprovacao) return null
+    if (!cotacao || !cotacao.prazo_aprovacao) return null
     const d = new Date(String(cotacao.prazo_aprovacao).slice(0, 10) + 'T12:00:00')
     if (isNaN(d.getTime())) return null
     const hoje = new Date()
@@ -217,9 +215,14 @@ export default function CotacaoTrilhaPage() {
 
   const souAprovador = String(cotacao?.aprovador_id || '') === String(eu.id || '')
   const souSolicitante = String(cotacao?.solicitante_id || '') === String(eu.id || '')
+
+  // O que a tela oferece. O servidor recusa de novo — aqui só não se oferece
+  // botão que já se sabe que daria 403.
   const podeDecidir =
     podeAcao('aprovar') &&
-    (status === 'aguardando_aprovacao' || status === 'em_analise' || status === 'devolvida')
+    ((status === 'aguardando_aprovacao' && souAprovador) ||
+      ((status === 'em_analise' || status === 'devolvida') && (souSolicitante || souAprovador)) ||
+      (status === 'aprovada' && souAprovador))
 
   const exportar = async () => {
     try {
@@ -341,7 +344,6 @@ export default function CotacaoTrilhaPage() {
                 const cor = COR_EVENTO[tipo] || 'bg-[#1B5E20] text-white'
                 return (
                   <div key={ev.id} className="flex gap-3">
-                    {/* coluna do marcador */}
                     <div className="flex flex-col items-center shrink-0">
                       <div
                         className={
@@ -354,7 +356,6 @@ export default function CotacaoTrilhaPage() {
                       </div>
                       {i < eventos.length - 1 && <div className="w-px flex-1 bg-border my-0.5" />}
                     </div>
-                    {/* conteúdo */}
                     <div className="min-w-0 flex-1 pb-4">
                       <div className="text-[12.5px] text-foreground leading-snug">
                         {ev.descricao}
@@ -373,7 +374,6 @@ export default function CotacaoTrilhaPage() {
 
         {/* COLUNA DIREITA */}
         <div className="space-y-3">
-          {/* DECISÃO */}
           <div className="rounded-xl border border-border bg-card p-3">
             <div className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground mb-2">
               Decisão
@@ -418,10 +418,7 @@ export default function CotacaoTrilhaPage() {
                 <span className="text-[11px] text-muted-foreground">Prazo de aprovação</span>
                 <span className="text-[11.5px] font-semibold text-foreground tabular-nums">
                   {cotacao.prazo_aprovacao
-                    ? fmtDataHora(String(cotacao.prazo_aprovacao).slice(0, 10) + 'T12:00:00').slice(
-                        0,
-                        10,
-                      )
+                    ? String(cotacao.prazo_aprovacao).slice(0, 10).split('-').reverse().join('/')
                     : '—'}
                 </span>
               </div>
@@ -462,7 +459,6 @@ export default function CotacaoTrilhaPage() {
             ) : null}
           </div>
 
-          {/* CONTEXTO */}
           <div className="rounded-xl border border-border bg-card p-3">
             <div className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground mb-2">
               Contexto
@@ -496,7 +492,6 @@ export default function CotacaoTrilhaPage() {
             </div>
           </div>
 
-          {/* VALOR */}
           <div className="rounded-xl border border-border bg-card p-3">
             <div className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground mb-2">
               Valores
