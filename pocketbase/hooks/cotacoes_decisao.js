@@ -10,6 +10,8 @@
 //   GET  /cotacoes/centros-resultado  — TSICUS do banco da empresa
 //   POST /cotacoes/prazo-agora        — dispara o alerta de prazo na hora (teste)
 //
+// E no fim do arquivo: AUDITORIA DE COTAÇÕES (criação, alteração e exclusão).
+//
 // ==================== REGRA DO DONO (11/12/2026) ============================
 // "Usuário [CEO] Leonardo está visualizando indevidamente tarefas, projetos e
 //  atas & reuniões na caixa 'vínculos' sem ser parte deles."
@@ -1066,3 +1068,335 @@ routerAdd(
   },
   $apis.requireAuth(),
 )
+
+// ============================================================================
+// AUDITORIA DE COTAÇÕES (11/12/2026)
+// ============================================================================
+//
+// POR QUE EXISTE: em 11/12 eu apaguei a COT-2026-0001 por engano e NÃO havia
+// como recuperar. A trilha `cotacoes_eventos` guarda só descrições de negócio e
+// a `auditoria` central registrava tarefas/atas/configurações — não cotações.
+// Sem registro, o conteúdo desapareceu sem rastro.
+//
+// O QUE GRAVA: criação, alteração e EXCLUSÃO de cotação na `auditoria`, com
+// autor, campos alterados (antes/depois) e, na exclusão, o REGISTRO INTEIRO
+// mais os itens e os fornecedores convidados — material suficiente para
+// reconstruir a cotação.
+//
+// ARQUITETURA (medida): `onRecord*Request` DISPARAM, `onRecordAfter*Success`
+// NÃO. O global no callback é `$app`. Lógica INLINE (função fora do callback
+// não é visível neste runtime). Fica NESTE arquivo porque arquivo novo não é
+// carregado pelo deploy — medido duas vezes em 11/12.
+// ============================================================================
+
+onRecordCreateRequest((e) => {
+  try {
+    const rec = e.record
+
+    let autorId = ''
+    let autorEmail = ''
+    let autorNome = ''
+    try {
+      if (e.auth) {
+        autorId = String(e.auth.id || '')
+        autorEmail = String(e.auth.getString('email') || '')
+        autorNome =
+          String(e.auth.getString('name') || '') ||
+          String(e.auth.getString('nome') || '') ||
+          autorEmail
+      }
+    } catch (_a1) {}
+    if (!autorId) {
+      try {
+        const info = e.requestInfo()
+        const reg = info ? info.auth || info.authRecord : null
+        if (reg) {
+          autorId = String(reg.id || '')
+          autorEmail = String(reg.getString('email') || '')
+          autorNome =
+            String(reg.getString('name') || '') || String(reg.getString('nome') || '') || autorEmail
+        }
+      } catch (_a2) {}
+    }
+    if (!autorNome) autorNome = 'Sistema'
+
+    const snapshot = {
+      numero: rec.getString('numero'),
+      titulo: rec.getString('titulo'),
+      status: rec.getString('status'),
+      empresa: rec.getString('empresa'),
+      centro_resultado: rec.getString('centro_resultado'),
+      centro_resultado_codigo: rec.getString('centro_resultado_codigo'),
+      solicitante_id: rec.getString('solicitante_id'),
+      prioridade: rec.getString('prioridade'),
+      valor_estimado: rec.get('valor_estimado'),
+      prazo_resposta: rec.getString('prazo_resposta'),
+      data_necessidade: rec.getString('data_necessidade'),
+      descricao: rec.getString('descricao'),
+      observacoes: rec.getString('observacoes'),
+      projeto_id: rec.getString('projeto_id'),
+      tarefa_id: rec.getString('tarefa_id'),
+      ata_id: rec.getString('ata_id'),
+      anexos: rec.get('anexos'),
+    }
+
+    const col = $app.findCollectionByNameOrId('auditoria')
+    const ev = new Record(col)
+    ev.set('acao', 'cotacao_criada')
+    ev.set('modulo', 'cotacoes')
+    ev.set('usuario_id', autorId || null)
+    ev.set('usuario_email', autorEmail || '')
+    ev.set('detalhe', {
+      cotacao_id: String(rec.id),
+      numero: snapshot.numero,
+      titulo: snapshot.titulo,
+      empresa: snapshot.empresa,
+      snapshot: snapshot,
+    })
+    $app.save(ev)
+    console.log('[audit-cot] criada ' + String(rec.getString('numero')))
+  } catch (err) {
+    console.log('[audit-cot] erro ao auditar criação: ' + String(err).slice(0, 160))
+  }
+  return e.next()
+}, 'cotacoes')
+
+onRecordUpdateRequest((e) => {
+  try {
+    const rec = e.record
+    const orig = rec.original()
+
+    let autorId = ''
+    let autorEmail = ''
+    let autorNome = ''
+    try {
+      if (e.auth) {
+        autorId = String(e.auth.id || '')
+        autorEmail = String(e.auth.getString('email') || '')
+        autorNome =
+          String(e.auth.getString('name') || '') ||
+          String(e.auth.getString('nome') || '') ||
+          autorEmail
+      }
+    } catch (_a1) {}
+    if (!autorId) {
+      try {
+        const info = e.requestInfo()
+        const reg = info ? info.auth || info.authRecord : null
+        if (reg) {
+          autorId = String(reg.id || '')
+          autorEmail = String(reg.getString('email') || '')
+          autorNome =
+            String(reg.getString('name') || '') || String(reg.getString('nome') || '') || autorEmail
+        }
+      } catch (_a2) {}
+    }
+    if (!autorNome) autorNome = 'Sistema'
+
+    const CAMPOS = [
+      'numero',
+      'titulo',
+      'status',
+      'empresa',
+      'centro_resultado',
+      'centro_resultado_codigo',
+      'solicitante_id',
+      'prioridade',
+      'valor_estimado',
+      'prazo_resposta',
+      'prazo_aprovacao',
+      'data_necessidade',
+      'descricao',
+      'observacoes',
+      'justificativa',
+      'projeto_id',
+      'tarefa_id',
+      'ata_id',
+      'decidido_por',
+    ]
+
+    const antes = {}
+    const depois = {}
+    const mudou = []
+    if (orig) {
+      for (let i = 0; i < CAMPOS.length; i++) {
+        const k = CAMPOS[i]
+        let a = ''
+        let b = ''
+        try {
+          a = orig.getString(k)
+        } catch (_o) {}
+        try {
+          b = rec.getString(k)
+        } catch (_n) {}
+        if (a !== b) {
+          antes[k] = a
+          depois[k] = b
+          mudou.push(k)
+        }
+      }
+    }
+
+    if (mudou.length === 0) return e.next()
+
+    const col = $app.findCollectionByNameOrId('auditoria')
+    const ev = new Record(col)
+    ev.set('acao', 'cotacao_alterada')
+    ev.set('modulo', 'cotacoes')
+    ev.set('usuario_id', autorId || null)
+    ev.set('usuario_email', autorEmail || '')
+    ev.set('detalhe', {
+      cotacao_id: String(rec.id),
+      numero: rec.getString('numero'),
+      titulo: rec.getString('titulo'),
+      campos: mudou,
+      antes: antes,
+      depois: depois,
+    })
+    $app.save(ev)
+    console.log(
+      '[audit-cot] alterada ' + String(rec.getString('numero')) + ' campos=' + mudou.join(','),
+    )
+  } catch (err) {
+    console.log('[audit-cot] erro ao auditar alteração: ' + String(err).slice(0, 160))
+  }
+  return e.next()
+}, 'cotacoes')
+
+// ---------------------------------------------------------------------------
+// EXCLUSÃO — o caso que motivou tudo.
+// `onRecordDeleteRequest` roda ANTES do delete: o registro ainda existe e pode
+// ser lido inteiro. É a ÚNICA janela para salvar o conteúdo.
+// ---------------------------------------------------------------------------
+onRecordDeleteRequest((e) => {
+  try {
+    const rec = e.record
+
+    let autorId = ''
+    let autorEmail = ''
+    let autorNome = ''
+    try {
+      if (e.auth) {
+        autorId = String(e.auth.id || '')
+        autorEmail = String(e.auth.getString('email') || '')
+        autorNome =
+          String(e.auth.getString('name') || '') ||
+          String(e.auth.getString('nome') || '') ||
+          autorEmail
+      }
+    } catch (_a1) {}
+    if (!autorId) {
+      try {
+        const info = e.requestInfo()
+        const reg = info ? info.auth || info.authRecord : null
+        if (reg) {
+          autorId = String(reg.id || '')
+          autorEmail = String(reg.getString('email') || '')
+          autorNome =
+            String(reg.getString('name') || '') || String(reg.getString('nome') || '') || autorEmail
+        }
+      } catch (_a2) {}
+    }
+    if (!autorNome) autorNome = 'Sistema'
+
+    const cotacaoId = String(rec.id)
+
+    const snapshot = {
+      id: cotacaoId,
+      numero: rec.getString('numero'),
+      titulo: rec.getString('titulo'),
+      status: rec.getString('status'),
+      empresa: rec.getString('empresa'),
+      centro_resultado: rec.getString('centro_resultado'),
+      centro_resultado_codigo: rec.getString('centro_resultado_codigo'),
+      solicitante_id: rec.getString('solicitante_id'),
+      aprovador_id: rec.getString('aprovador_id'),
+      aprovador_ids: rec.get('aprovador_ids'),
+      responsaveis_ids: rec.get('responsaveis_ids'),
+      prioridade: rec.getString('prioridade'),
+      valor_estimado: rec.get('valor_estimado'),
+      prazo_resposta: rec.getString('prazo_resposta'),
+      prazo_aprovacao: rec.getString('prazo_aprovacao'),
+      data_necessidade: rec.getString('data_necessidade'),
+      descricao: rec.getString('descricao'),
+      observacoes: rec.getString('observacoes'),
+      justificativa: rec.getString('justificativa'),
+      projeto_id: rec.getString('projeto_id'),
+      tarefa_id: rec.getString('tarefa_id'),
+      ata_id: rec.getString('ata_id'),
+      parceiros: rec.get('parceiros'),
+      anexos: rec.get('anexos'),
+      created: rec.getString('created'),
+      updated: rec.getString('updated'),
+    }
+
+    const itens = []
+    try {
+      const rows = $app.findRecordsByFilter(
+        'cotacoes_itens',
+        'cotacao_id = {:c}',
+        'ordem',
+        200,
+        0,
+        { c: cotacaoId },
+      )
+      for (let i = 0; i < rows.length; i++) {
+        const it = rows[i]
+        itens.push({
+          ordem: it.get('ordem'),
+          descricao: it.getString('descricao'),
+          especificacao: it.getString('especificacao'),
+          quantidade: it.get('quantidade'),
+          unidade: it.getString('unidade'),
+          valor_estimado_unitario: it.get('valor_estimado_unitario'),
+        })
+      }
+    } catch (_it) {}
+
+    const fornecedores = []
+    try {
+      const rows = $app.findRecordsByFilter(
+        'cotacoes_fornecedores',
+        'cotacao_id = {:c}',
+        '',
+        200,
+        0,
+        { c: cotacaoId },
+      )
+      for (let i = 0; i < rows.length; i++) {
+        fornecedores.push({
+          parceiro_id: rows[i].getString('parceiro_id'),
+          status_convite: rows[i].getString('status_convite'),
+        })
+      }
+    } catch (_f) {}
+
+    const col = $app.findCollectionByNameOrId('auditoria')
+    const ev = new Record(col)
+    ev.set('acao', 'cotacao_excluida')
+    ev.set('modulo', 'cotacoes')
+    ev.set('usuario_id', autorId || null)
+    ev.set('usuario_email', autorEmail || '')
+    ev.set('detalhe', {
+      cotacao_id: cotacaoId,
+      numero: snapshot.numero,
+      titulo: snapshot.titulo,
+      empresa: snapshot.empresa,
+      snapshot: snapshot,
+      itens: itens,
+      fornecedores: fornecedores,
+    })
+    $app.save(ev)
+    console.log(
+      '[audit-cot] EXCLUIDA ' +
+        String(snapshot.numero) +
+        ' itens=' +
+        itens.length +
+        ' fornecedores=' +
+        fornecedores.length,
+    )
+  } catch (err) {
+    console.log('[audit-cot] erro ao auditar exclusão: ' + String(err).slice(0, 160))
+  }
+  return e.next()
+}, 'cotacoes')
