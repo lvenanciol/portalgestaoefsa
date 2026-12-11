@@ -116,9 +116,26 @@ export function AprovacaoDialog({
   const economia = estimado > 0 && valorEscolhido > 0 ? estimado - valorEscolhido : 0
   const economiaPct = estimado > 0 ? (economia / estimado) * 100 : 0
 
-  const souAprovador = String(cotacao?.aprovador_id || '') === usuarioId
+  // APROVADOR MÚLTIPLO (11/12/2026): qualquer um dos aprovadores decide.
+  const listaAprovadores = (() => {
+    const l: string[] = Array.isArray(cotacao?.aprovador_ids)
+      ? cotacao.aprovador_ids.map(String)
+      : []
+    const antigo = String(cotacao?.aprovador_id || '')
+    if (antigo && l.indexOf(antigo) < 0) l.push(antigo)
+    return l
+  })()
+  const souAprovador = listaAprovadores.indexOf(String(usuarioId || '')) >= 0
+  const nomesAprov = (cotacao?.expand?.aprovadores as any[]) || []
   const aprovadorNome =
-    cotacao?.expand?.aprovador_id?.name || cotacao?.expand?.aprovador_id?.email || 'não definido'
+    nomesAprov.length > 0
+      ? nomesAprov
+          .map((a: any) => a?.name || a?.email)
+          .filter(Boolean)
+          .join(', ')
+      : cotacao?.expand?.aprovador_id?.name ||
+        cotacao?.expand?.aprovador_id?.email ||
+        'não definido'
 
   const bloqueio = (() => {
     if (!escolhida) return ''

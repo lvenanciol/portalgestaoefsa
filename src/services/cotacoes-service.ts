@@ -51,8 +51,16 @@ export interface DadosCotacao {
   projeto_id?: string
   tarefa_id?: string
   ata_id?: string
+  /** 11/12/2026 — aprovador(es). O singular continua sendo gravado com o
+   *  primeiro da lista, para as telas e relatórios que já o leem. */
   aprovador_id?: string
+  aprovador_ids?: string[]
   prazo_aprovacao?: string
+  /** responsável e parceiros/contatos responsáveis, iguais aos de tarefas */
+  responsavel?: string
+  parceiros?: string[]
+  responsaveis_ids?: string[]
+  centro_resultado_codigo?: string
   observacoes?: string
   status?: StatusCotacao
   itens: ItemCotacao[]
@@ -193,7 +201,28 @@ export async function criarCotacao(dados: DadosCotacao): Promise<any> {
       if (dados.projeto_id) registro.projeto_id = dados.projeto_id
       if (dados.tarefa_id) registro.tarefa_id = dados.tarefa_id
       if (dados.ata_id) registro.ata_id = dados.ata_id
-      if (dados.aprovador_id) registro.aprovador_id = dados.aprovador_id
+      // APROVADOR MÚLTIPLO (11/12/2026 — item f): grava a lista e mantém o
+      // singular com o primeiro, que é o campo que as telas antigas leem.
+      const listaAprov = Array.isArray(dados.aprovador_ids) ? dados.aprovador_ids : []
+      const aprovFinal = listaAprov.length
+        ? listaAprov
+        : dados.aprovador_id
+          ? [dados.aprovador_id]
+          : []
+      if (aprovFinal.length) {
+        registro.aprovador_ids = aprovFinal
+        registro.aprovador_id = aprovFinal[0]
+      }
+      // RESPONSÁVEL E PARCEIROS — mesma estrutura de `tarefas` (item e).
+      // Os usuários do portal que representam esses parceiros entram em
+      // `responsaveis_ids`, a régua usada para filtrar os vínculos (item d).
+      if (dados.responsavel) registro.responsavel = String(dados.responsavel).slice(0, 120)
+      if (Array.isArray(dados.parceiros) && dados.parceiros.length)
+        registro.parceiros = dados.parceiros
+      if (Array.isArray(dados.responsaveis_ids) && dados.responsaveis_ids.length)
+        registro.responsaveis_ids = dados.responsaveis_ids
+      if (dados.centro_resultado_codigo)
+        registro.centro_resultado_codigo = String(dados.centro_resultado_codigo).slice(0, 40)
       if (dados.prazo_aprovacao) registro.prazo_aprovacao = dados.prazo_aprovacao
 
       const criada = await pb.collection('cotacoes').create(registro)
@@ -272,6 +301,16 @@ export async function carregarCotacao(id: string): Promise<{
     }
     junta('solicitante_id', partes && partes.solicitante)
     junta('aprovador_id', partes && partes.aprovador)
+    // APROVADORES MÚLTIPLOS (11/12/2026 — item f): a lista resolvida no
+    // servidor entra em `expand.aprovadores`, que é o que a tela de decisão lê
+    // para mostrar todos os nomes e liberar o botão para qualquer um deles.
+    if (partes && Array.isArray(partes.aprovadores)) {
+      cotacao.expand.aprovadores = partes.aprovadores.map((p: any) => ({
+        id: p.id,
+        name: p.nome,
+        email: p.email,
+      }))
+    }
     junta('decidido_por', partes && partes.decidido_por)
   } catch (_p) {
     /* sem os nomes a tela mostra —, nunca quebra */

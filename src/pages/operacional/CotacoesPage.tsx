@@ -6,6 +6,15 @@ import { Input } from '@/components/ui/input'
 import { useToast } from '@/hooks/use-toast'
 import { useGate } from '@/services/botoes-service'
 import { CotacaoFormDialog } from '@/components/cotacoes/CotacaoFormDialog'
+import { EmpresaIcon } from '@/components/common/EmpresaIcon'
+import { useApp } from '@/context/AppContext'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import {
   Plus,
   Search,
@@ -49,6 +58,9 @@ export default function CotacoesPage() {
   const { toast } = useToast()
   const { podeAcao, permissoes } = useGate('cotacoes')
   const navigate = useNavigate()
+  // item h do dono (11/12/2026): o filtro de empresa segue o padrão de Tarefas
+  // — ícone à esquerda do nome, lista vinda da coleção `empresas`.
+  const { empresas } = useApp()
 
   const [carregando, setCarregando] = useState(true)
   const [cotacoes, setCotacoes] = useState<any[]>([])
@@ -266,17 +278,39 @@ export default function CotacoesPage() {
           <option value="concluida">Concluída</option>
           <option value="cancelada">Cancelada</option>
         </select>
-        <select
-          value={filtroEmpresa}
-          onChange={(e) => setFiltroEmpresa(e.target.value)}
-          className="h-9 rounded-md border border-border bg-background px-2 text-xs"
-        >
-          <option value="todas">Empresa: todas</option>
-          <option value="Casafruti">Casafruti</option>
-          <option value="Extrafruti">Extrafruti</option>
-          <option value="FoldBox">FoldBox</option>
-          <option value="Shared Services">Shared Services</option>
-        </select>
+        <Select value={filtroEmpresa} onValueChange={(v) => setFiltroEmpresa(v)}>
+          <SelectTrigger
+            className="h-9 min-w-[170px] max-w-[220px] bg-white border-border text-xs font-medium"
+            aria-label="Filtro de empresa"
+          >
+            <div className="flex items-center gap-1.5 truncate">
+              {filtroEmpresa !== 'todas' ? (
+                <EmpresaIcon nome={filtroEmpresa} className="h-3.5 w-3.5" />
+              ) : (
+                <Users className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+              )}
+              <span className="truncate">
+                {filtroEmpresa === 'todas' ? 'Todas empresas' : filtroEmpresa}
+              </span>
+            </div>
+          </SelectTrigger>
+          <SelectContent align="start" className="w-[220px] bg-white">
+            <SelectItem value="todas">
+              <div className="flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full bg-gray-400" />
+                <span>Todas empresas</span>
+              </div>
+            </SelectItem>
+            {empresas.map((e) => (
+              <SelectItem key={e.id} value={e.nome}>
+                <div className="flex items-center gap-2">
+                  <EmpresaIcon nome={e.nome} className="h-4 w-4" />
+                  <span>{e.nome}</span>
+                </div>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
 
         <div className="ml-auto inline-flex rounded-md border border-border overflow-hidden">
           <button

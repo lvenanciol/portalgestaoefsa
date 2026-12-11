@@ -116,11 +116,30 @@ routerAdd(
         isAdmin = String(g.getString('nome')).trim() === 'Admin'
       }
     } catch (_) {}
-    const souAprovador = String(cot.getString('aprovador_id') || '') === auth.id
+    // APROVADOR MÚLTIPLO (11/12/2026 — item f do dono): a cotação pode ter
+    // MAIS DE UM aprovador; qualquer um deles decide. `aprovador_id`
+    // (singular) continua valendo para as cotações anteriores, que a
+    // migração 093 copiou para `aprovador_ids`.
+    let aprovadores = []
+    try {
+      const raw = cot.get('aprovador_ids')
+      if (Array.isArray(raw)) aprovadores = raw.map(String)
+      else {
+        const s = cot.getString('aprovador_ids')
+        if (s) {
+          const a = JSON.parse(s)
+          if (Array.isArray(a)) aprovadores = a.map(String)
+        }
+      }
+    } catch (_) {}
+    const antigo = String(cot.getString('aprovador_id') || '')
+    if (antigo && aprovadores.indexOf(antigo) < 0) aprovadores.push(antigo)
+
+    const souAprovador = aprovadores.indexOf(auth.id) >= 0
     const souSolicitante = String(cot.getString('solicitante_id') || '') === auth.id
 
     if (acao === 'aprovar' || acao === 'reprovar') {
-      // APROVAÇÃO ÚNICA: só o aprovador definido no cadastro (Admin não
+      // APROVAÇÃO ÚNICA: só um dos aprovadores definidos no cadastro (Admin não
       // substitui o aprovador para aprovar — a decisão é da alçada).
       if (!souAprovador) {
         throw new ForbiddenError('Só o aprovador definido na cotação pode aprovar ou reprovar.')
@@ -137,7 +156,7 @@ routerAdd(
       if (!souSolicitante && !souAprovador && !isAdmin) {
         throw new ForbiddenError('Só o solicitante pode enviar a cotação para aprovação.')
       }
-      const aprov = String(cot.getString('aprovador_id') || '')
+      const aprov = aprovadores.length > 0 ? aprovadores[0] : ''
       if (!aprov) {
         return e.badRequestError(
           'A cotação não tem aprovador definido. Edite a cotação e escolha o aprovador antes de enviar.',
@@ -186,9 +205,17 @@ routerAdd(
       try {
         let dest = null
         // avisa o SOLICITANTE quando quem decide é outra pessoa
-        const alvoId = souSolicitante
-          ? String(cot.getString('aprovador_id') || '')
-          : String(cot.getString('solicitante_id') || '')
+        let alvoId = String(cot.getString('solicitante_id') || '')
+        if (souSolicitante) {
+          // avisa os aprovadores que ainda não decidiram; se não houver, o primeiro
+          alvoId = ''
+          for (const a of aprovadores) {
+            if (a && a !== auth.id) {
+              alvoId = a
+              break
+            }
+          }
+        }
         if (alvoId && alvoId !== auth.id) dest = $app.findRecordById('users', alvoId)
         if (dest) {
           const para = String(dest.getString('email') || '').trim()
@@ -316,9 +343,24 @@ routerAdd(
         }
       }
     } catch (_) {}
-    const ehParticipante =
-      String(cot.getString('solicitante_id') || '') === auth.id ||
-      String(cot.getString('aprovador_id') || '') === auth.id
+    // PARTICIPANTE inclui qualquer um dos aprovadores (lista) — 11/12/2026
+    let ehAprovador = String(cot.getString('aprovador_id') || '') === auth.id
+    if (!ehAprovador) {
+      try {
+        const raw = cot.get('aprovador_ids')
+        let ids = []
+        if (Array.isArray(raw)) ids = raw.map(String)
+        else {
+          const s = cot.getString('aprovador_ids')
+          if (s) {
+            const a = JSON.parse(s)
+            if (Array.isArray(a)) ids = a.map(String)
+          }
+        }
+        ehAprovador = ids.indexOf(auth.id) >= 0
+      } catch (_) {}
+    }
+    const ehParticipante = String(cot.getString('solicitante_id') || '') === auth.id || ehAprovador
     if (!isAdmin && !podeVer && !ehParticipante) {
       throw new ForbiddenError('Sem acesso a esta cotação.')
     }
@@ -339,10 +381,36 @@ routerAdd(
       }
     }
 
+    // APROVADORES MÚLTIPLOS (11/12/2026 — item f do dono): devolve a lista
+    // resolvida no servidor, porque `expand` de users respeita
+    // `users.listRule` (id = auth.id) e voltaria vazio para outra pessoa.
+    const aprovadores = []
+    try {
+      let ids = []
+      try {
+        const raw = cot.get('aprovador_ids')
+        if (Array.isArray(raw)) ids = raw.map(String)
+        else {
+          const s = cot.getString('aprovador_ids')
+          if (s) {
+            const a = JSON.parse(s)
+            if (Array.isArray(a)) ids = a.map(String)
+          }
+        }
+      } catch (_) {}
+      const antigo = String(cot.getString('aprovador_id') || '')
+      if (antigo && ids.indexOf(antigo) < 0) ids.push(antigo)
+      for (const id of ids) {
+        const p = pessoa(id)
+        if (p) aprovadores.push(p)
+      }
+    } catch (_) {}
+
     return e.json(200, {
       ok: true,
       solicitante: pessoa(cot.getString('solicitante_id')),
-      aprovador: pessoa(cot.getString('aprovador_id')),
+      aprovador: aprovadores.length ? aprovadores[0] : pessoa(cot.getString('aprovador_id')),
+      aprovadores: aprovadores,
       decidido_por: pessoa(cot.getString('decidido_por')),
     })
   },
@@ -400,6 +468,435 @@ routerAdd(
     } catch (_) {}
 
     return e.json(200, { ok: true, fornecedor: nomeForn })
+  },
+  $apis.requireAuth(),
+)
+
+// ============================================================================
+// COTAÇÕES — PESSOAS, VÍNCULOS FILTRADOS E CENTROS DE RESULTADO (11/12/2026)
+// ============================================================================
+//
+// PEDIDO DO DONO (TAREFA COTAÇÃO):
+//   a) o campo "centro de resultado" busca a lista no Sankhya Casafruti;
+//   d) só listar projetos/tarefas/atas cujos envolvidos sejam parte da cotação;
+//   f) o aprovador lista todos os parceiros/contatos responsáveis, com
+//      multisseleção.
+//
+// POR QUE ESTAS ROTAS EXISTEM (e não uma consulta direta da tela):
+//   · `users.listRule` é `id = @request.auth.id` — a tela NÃO consegue listar
+//     as pessoas do portal nem expandir o nome de outra pessoa. Sem este
+//     endpoint o seletor viria vazio (defeito já medido na Fase 4).
+//   · os centros de resultado vêm de OUTRO banco Sankhya (Casafruti), cuja
+//     credencial mora em `integracoes_config` e só o servidor lê.
+//
+// REGRA DO JSVM: nenhuma declaração no topo — os callbacks rodam em pools de
+// VM separados. Todo auxiliar é declarado DENTRO de cada callback.
+// ============================================================================
+
+// ---------------------------------------------------------------------------
+// PESSOAS — usuários do portal + parceiros/contatos
+// GET /backend/v1/cotacoes/pessoas
+// ---------------------------------------------------------------------------
+routerAdd(
+  'GET',
+  '/backend/v1/cotacoes/pessoas',
+  (e) => {
+    const auth = e.auth
+    if (!auth) return e.unauthorizedError('Autenticação obrigatória.')
+
+    function limparTag(s) {
+      return String(s || '')
+        .replace(/^\[[^\]]+\]\s*/, '')
+        .trim()
+    }
+
+    const usuarios = []
+    try {
+      const rows = $app.findRecordsByFilter('users', "id != ''", 'name', 500, 0)
+      for (const u of rows) {
+        const nome = u.getString('name') || u.getString('email')
+        if (!nome) continue
+        usuarios.push({
+          id: u.id,
+          nome: nome,
+          nome_limpo: limparTag(nome),
+          email: u.getString('email'),
+          cargo: u.getString('cargo'),
+          parceiro_id: String(u.getString('parceiro_id') || ''),
+          ativo: u.getBool('ativo'),
+        })
+      }
+    } catch (err) {
+      console.log('[cotacoes/pessoas] users: ' + String(err).slice(0, 140))
+    }
+
+    const parceiros = []
+    try {
+      const rows = $app.findRecordsByFilter(
+        'parceiros',
+        'ativo = true && tipo != "Fornecedor"',
+        'nome',
+        800,
+        0,
+      )
+      for (const p of rows) {
+        parceiros.push({
+          id: p.id,
+          nome: p.getString('nome'),
+          nome_limpo: limparTag(p.getString('nome')),
+          tipo: p.getString('tipo'),
+          empresa: p.getString('empresa'),
+          cargo: p.getString('cargo'),
+          email: p.getString('email'),
+        })
+      }
+    } catch (err) {
+      console.log('[cotacoes/pessoas] parceiros: ' + String(err).slice(0, 140))
+    }
+
+    // mapa parceiro -> usuários do portal (é o que permite aprovar de fato)
+    const usuariosPorParceiro = {}
+    for (const u of usuarios) {
+      if (!u.parceiro_id) continue
+      if (!usuariosPorParceiro[u.parceiro_id]) usuariosPorParceiro[u.parceiro_id] = []
+      usuariosPorParceiro[u.parceiro_id].push({ id: u.id, nome: u.nome, email: u.email })
+    }
+
+    return e.json(200, {
+      ok: true,
+      usuarios: usuarios,
+      parceiros: parceiros,
+      usuarios_por_parceiro: usuariosPorParceiro,
+    })
+  },
+  $apis.requireAuth(),
+)
+
+// ---------------------------------------------------------------------------
+// VÍNCULOS FILTRADOS PELAS PESSOAS ENVOLVIDAS
+// GET /backend/v1/cotacoes/vinculos?pessoas=<ids>&responsavel=<texto>
+//
+// REGRA (item d do dono): só listar projeto/tarefa/ata cujos envolvidos sejam
+// parte da cotação. A régua é a mesma de `tarefas`:
+//   · tarefa  → parceiros (JSON) ∩ pessoas  OU  nome do responsável
+//   · projeto → nome do responsável
+//   · ata     → participantes (texto) contém um dos nomes
+// Sem ninguém escolhido não há como filtrar: devolve a lista completa com
+// `filtrado: false`, para a tela avisar em vez de sumir com tudo.
+// ---------------------------------------------------------------------------
+routerAdd(
+  'GET',
+  '/backend/v1/cotacoes/vinculos',
+  (e) => {
+    const auth = e.auth
+    if (!auth) return e.unauthorizedError('Autenticação obrigatória.')
+
+    const q = e.requestInfo().query || {}
+    const idsPessoas = String(q.pessoas || '')
+      .split(',')
+      .map((x) => String(x).trim())
+      .filter(Boolean)
+    const responsavelTxt = String(q.responsavel || '').trim()
+
+    function norm(s) {
+      return String(s || '')
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+    }
+    function limparTag(s) {
+      return String(s || '')
+        .replace(/^\[[^\]]+\]\s*/, '')
+        .trim()
+    }
+    function parseIds(raw) {
+      if (!raw) return []
+      try {
+        const p = typeof raw === 'string' ? JSON.parse(raw) : raw
+        if (Array.isArray(p)) return p.map((x) => String(x).trim()).filter(Boolean)
+      } catch (_) {}
+      return []
+    }
+
+    const nomes = {}
+    for (const id of idsPessoas) {
+      let achou = false
+      try {
+        const p = $app.findRecordById('parceiros', id)
+        const n = limparTag(p.getString('nome'))
+        if (n) nomes[norm(n)] = 1
+        achou = true
+      } catch (_) {}
+      if (!achou) {
+        try {
+          const u = $app.findRecordById('users', id)
+          const n = limparTag(u.getString('name'))
+          if (n) nomes[norm(n)] = 1
+        } catch (_) {}
+      }
+    }
+    const nomeResp = norm(limparTag(responsavelTxt))
+    if (nomeResp) nomes[nomeResp] = 1
+
+    const filtrado = Object.keys(nomes).length > 0
+    const idSet = {}
+    for (const id of idsPessoas) idSet[id] = 1
+
+    function casaNome(valor) {
+      const n = norm(limparTag(valor))
+      if (!n) return false
+      if (nomes[n]) return true
+      for (const k of Object.keys(nomes)) {
+        if (k.length >= 3 && (n.indexOf(k) >= 0 || k.indexOf(n) >= 0)) return true
+      }
+      return false
+    }
+
+    const projetos = []
+    try {
+      const rows = $app.findRecordsByFilter('projetos', 'status != "concluido"', '-created', 400, 0)
+      for (const p of rows) {
+        if (filtrado && !casaNome(p.getString('responsavel'))) continue
+        projetos.push({
+          id: p.id,
+          nome: p.getString('nome'),
+          empresa: p.getString('empresa'),
+          responsavel: p.getString('responsavel'),
+        })
+      }
+    } catch (err) {
+      console.log('[cotacoes/vinculos] projetos: ' + String(err).slice(0, 140))
+    }
+
+    const tarefas = []
+    try {
+      const rows = $app.findRecordsByFilter(
+        'tarefas',
+        'status_kanban != "concluido"',
+        '-created',
+        600,
+        0,
+      )
+      for (const t of rows) {
+        if (filtrado) {
+          let ok = false
+          for (const pid of parseIds(t.getString('parceiros'))) {
+            if (idSet[pid]) {
+              ok = true
+              break
+            }
+          }
+          if (!ok) ok = casaNome(t.getString('responsavel'))
+          if (!ok) continue
+        }
+        tarefas.push({
+          id: t.id,
+          titulo: t.getString('titulo'),
+          empresa: t.getString('empresa'),
+          responsavel: t.getString('responsavel'),
+        })
+      }
+    } catch (err) {
+      console.log('[cotacoes/vinculos] tarefas: ' + String(err).slice(0, 140))
+    }
+
+    const atas = []
+    try {
+      const rows = $app.findRecordsByFilter('atas_reunioes', "id != ''", '-data', 400, 0)
+      for (const a of rows) {
+        if (filtrado) {
+          const part = a.getString('participantes')
+          const listaPart = String(part || '')
+            .split(/[;,]/)
+            .map((x) => x.trim())
+            .filter(Boolean)
+          let ok = false
+          for (const nome of listaPart) {
+            if (casaNome(nome)) {
+              ok = true
+              break
+            }
+          }
+          if (!ok && !casaNome(part)) continue
+        }
+        atas.push({
+          id: a.id,
+          titulo: a.getString('titulo'),
+          data: a.getString('data'),
+          empresa: a.getString('empresa'),
+          participantes: a.getString('participantes'),
+        })
+      }
+    } catch (err) {
+      console.log('[cotacoes/vinculos] atas: ' + String(err).slice(0, 140))
+    }
+
+    return e.json(200, {
+      ok: true,
+      filtrado: filtrado,
+      pessoas: Object.keys(nomes),
+      projetos: projetos,
+      tarefas: tarefas,
+      atas: atas,
+    })
+  },
+  $apis.requireAuth(),
+)
+
+// ---------------------------------------------------------------------------
+// CENTROS DE RESULTADO — SANKHYA CASAFRUTI (TSICUS)
+// GET /backend/v1/cotacoes/centros-resultado?busca=
+//
+// FONTE: TSICUS do banco da CASAFRUTI (CODCENCUS / DESCRCENCUS / ATIVO).
+// Só os ativos entram (ATIVO = 'S'), com o código na frente — é o que amarra
+// a despesa ao centro certo. Cache 24 h em `sankhya_cache`
+// (chave centros_resultado_casafruti_v1); a coleção só aceita escrita pelo
+// servidor, por isso a gravação é via $app.
+// ---------------------------------------------------------------------------
+routerAdd(
+  'GET',
+  '/backend/v1/cotacoes/centros-resultado',
+  (e) => {
+    const auth = e.auth
+    if (!auth) return e.unauthorizedError('Autenticação obrigatória.')
+
+    const q = e.requestInfo().query || {}
+    const busca = String(q.busca || '')
+      .trim()
+      .toLowerCase()
+
+    let itens = []
+    let fonte = 'cache'
+
+    try {
+      const rec = $app.findFirstRecordByFilter(
+        'sankhya_cache',
+        "chave = 'centros_resultado_casafruti_v1'",
+      )
+      if (rec) {
+        const gerado = new Date(rec.getString('gerado_em').replace(' ', 'T') + 'Z').getTime()
+        if (Date.now() - gerado < 24 * 3600 * 1000) {
+          const txt = rec.getString('payload')
+          if (txt) itens = JSON.parse(txt)
+        }
+      }
+    } catch (_) {
+      itens = []
+    }
+
+    if (!itens || itens.length === 0) {
+      let cred = null
+      try {
+        const cfg = $app.findFirstRecordByFilter(
+          'integracoes_config',
+          "integracao = 'sankhya_casafruti'",
+        )
+        if (cfg) {
+          let cc = {}
+          try {
+            const s = cfg.getString('config')
+            if (s) cc = JSON.parse(s)
+          } catch (_) {}
+          const limpo = function (v) {
+            const t = String(v || '').trim()
+            return t && t.indexOf('•') === -1 ? t : ''
+          }
+          cred = {
+            x_token: limpo(cc.x_token) || limpo(cc.token),
+            user: String(cc.user || '').trim(),
+            password: limpo(cc.password),
+          }
+        }
+      } catch (_) {}
+      if (!cred || !cred.x_token) {
+        return e.json(200, { ok: false, erro: 'Sankhya Casafruti não configurado.', itens: [] })
+      }
+
+      const edgeUrl = String($secrets.get('PGE_EDGE_URL') || '')
+      const edgeSecret = String($secrets.get('PGE_PROXY_SECRET') || '')
+      if (!edgeUrl || !edgeSecret) {
+        return e.json(200, { ok: false, erro: 'Proxy não configurado.', itens: [] })
+      }
+
+      const rodarSql = function (sql) {
+        try {
+          const res = $http.send({
+            url: edgeUrl,
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': edgeSecret },
+            body: JSON.stringify({
+              op: 'dbExplorer',
+              empresa: 'casafruti',
+              credenciais: cred,
+              payload: {
+                requestBody: {
+                  serviceName: 'DbExplorerSP.executeQuery',
+                  requestBody: { sql: sql },
+                },
+              },
+            }),
+            timeout: 60,
+          })
+          if (res.statusCode !== 200) return { erro: 'edge ' + res.statusCode }
+          const d = res.json || {}
+          const rb = (d.data && d.data.responseBody) || {}
+          if (rb.rows === undefined) return { erro: (d.data && d.data.statusMessage) || 'sem rows' }
+          return { rows: rb.rows || [] }
+        } catch (err) {
+          return { erro: String(err).slice(0, 160) }
+        }
+      }
+
+      const r = rodarSql(
+        'SELECT CODCENCUS, DESCRCENCUS FROM TSICUS ' +
+          "WHERE NVL(ATIVO,'S') = 'S' ORDER BY DESCRCENCUS",
+      )
+      if (r.erro) {
+        return e.json(200, { ok: false, erro: 'TSICUS: ' + r.erro, itens: [] })
+      }
+      itens = []
+      for (const row of r.rows) {
+        itens.push({
+          codigo: String(row[0] === null || row[0] === undefined ? '' : row[0]),
+          descricao: String(row[1] === null || row[1] === undefined ? '' : row[1]),
+        })
+      }
+      fonte = 'sankhya'
+
+      try {
+        let rec = null
+        try {
+          rec = $app.findFirstRecordByFilter(
+            'sankhya_cache',
+            "chave = 'centros_resultado_casafruti_v1'",
+          )
+        } catch (_) {}
+        if (!rec) {
+          const col = $app.findCollectionByNameOrId('sankhya_cache')
+          rec = new Record(col)
+          rec.set('chave', 'centros_resultado_casafruti_v1')
+        }
+        rec.set('payload', JSON.stringify(itens))
+        rec.set('gerado_em', new DateTime().string())
+        rec.set('status', 'ok')
+        $app.save(rec)
+      } catch (err) {
+        console.log('[cotacoes/centros] cache: ' + String(err).slice(0, 140))
+      }
+    }
+
+    let out = itens
+    if (busca) {
+      out = itens.filter(function (i) {
+        return (
+          String(i.descricao).toLowerCase().indexOf(busca) >= 0 ||
+          String(i.codigo).toLowerCase().indexOf(busca) >= 0
+        )
+      })
+    }
+
+    return e.json(200, { ok: true, fonte: fonte, total: out.length, itens: out })
   },
   $apis.requireAuth(),
 )
