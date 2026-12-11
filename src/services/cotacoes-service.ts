@@ -308,6 +308,274 @@ export async function mudarStatus(
   )
 }
 
+// ============================================================================
+// FASE 3 — COMPARATIVO DE PROPOSTAS
+// ============================================================================
+//
+// REGRA CENTRAL (mockup 06): o menor preço é POR ITEM, nunca por total.
+// Comparar totais esconde o item em que um fornecedor é caro e outro barato —
+// é justamente a informação que decide a compra.
+//
+// COMPARAÇÃO É POR PREÇO UNITÁRIO. Quantidade ofertada diferente da solicitada
+// torna o total incomparável; a célula continua aparecendo, mas sinalizada.
+//
+// A ÚLTIMA VERSÃO de cada fornecedor é a que conta (a v1 fica no histórico).
+// O total da coluna é RECALCULADO dos itens, nunca lido de `valor_total`, pelo
+// mesmo motivo do detalhe: o número da tela não pode divergir da soma.
+// ============================================================================
+
+export interface CelulaComparativo {
+  itemId: string
+  valorUnitario: number
+  valorTotal: number
+  /** é o menor preço unitário deste item entre as propostas que o ofertaram */
+  menor: boolean
+  /** a quantidade ofertada difere da solicitada → total não comparável */
+  quantidadeDivergente: boolean
+}
+
+export interface ColunaComparativo {
+  propostaId: string
+  parceiroId: string
+  fornecedor: string
+  versao: number
+  status: string
+  /** soma dos itens da proposta (não o valor_total digitado) */
+  total: number
+  /** valor_total gravado na proposta, para conferência */
+  totalDeclarado: number
+  prazoEntregaDias: number
+  condicaoPagamento: string
+  recebidoEm: string
+  celulas: Record<string, CelulaComparativo>
+  itensOfertados: number
+  /** venceu o menor preço em quantos itens */
+  itensVencidos: number
+}
+
+export interface Comparativo {
+  itens: any[]
+  colunas: ColunaComparativo[]
+  estimadoTotal: number
+  /** o estimado veio dos itens (soma qtd × unitário), não do cabeçalho */
+  estimadoPorItem: boolean
+  melhorTotal: ColunaComparativo | null
+  selecionada: ColunaComparativo | null
+  /** proposta que serve de base para a economia (selecionada, senão a de menor total) */
+  baseEconomia: ColunaComparativo | null
+  economia: number
+  economiaPct: number
+}
+
+/** Última versão por fornecedor — é o que entra no comparativo. */
+export function ultimaVersaoPorFornecedor(propostas: any[]): any[] {
+  const mapa: Record<string, any> = {}
+  for (const p of propostas || []) {
+    const pid = String(p.parceiro_id || '')
+    if (!pid) continue
+    const atual = mapa[pid]
+    if (!atual || Number(p.versao) > Number(atual.versao)) mapa[pid] = p
+  }
+  return Object.keys(mapa).map((k) => mapa[k])
+}
+
+/**
+ * Monta a matriz item × fornecedor.
+ *
+ * @param itens           cotacoes_itens da cotação (na ordem)
+ * @param propostas       cotacoes_propostas da cotação
+ * @param itensProposta   cotacoes_propostas_itens de TODAS as propostas
+ * @param convidados      cotacoes_fornecedores (define a ordem das colunas)
+ */
+export function montarComparativo(
+  itens: any[],
+  propostas: any[],
+  itensProposta: any[],
+  convidados: any[],
+): Comparativo {
+  const ultimas = ultimaVersaoPorFornecedor(propostas)
+
+  // itens por proposta, indexados pelo item da cotação
+  const porProposta: Record<string, Record<string, any>> = {}
+  for (const ip of itensProposta || []) {
+    const pid = String(ip.proposta_id || '')
+    const iid = String(ip.cotacao_item_id || '')
+    if (!pid || !iid) continue
+    if (!porProposta[pid]) porProposta[pid] = {}
+    porProposta[pid][iid] = ip
+  }
+
+  const nomeDe = (p: any) =>
+    p?.expand?.parceiro_id?.nome || p?.expand?.parceiro_id?.documento || 'Fornecedor'
+
+  // ordem: convidados primeiro (inclusive quem não respondeu), depois quem
+  // tem proposta sem ter sido convidado pelo fluxo
+  const ordem: any[] = []
+  const vistos: Record<string, boolean> = {}
+  for (const c of convidados || []) {
+    const pid = String(c.parceiro_id || '')
+    if (!pid || vistos[pid]) continue
+    vistos[pid] = true
+    const p = ultimas.filter((x) => String(x.parceiro_id) === pid)[0]
+    if (p) ordem.push(p)
+    else
+      ordem.push({
+        __semProposta: true,
+        parceiro_id: pid,
+        expand: { parceiro_id: c.expand?.parceiro_id },
+      })
+  }
+  for (const p of ultimas) {
+    const pid = String(p.parceiro_id || '')
+    if (vistos[pid]) continue
+    vistos[pid] = true
+    ordem.push(p)
+  }
+
+  const colunas: ColunaComparativo[] = ordem.map((p) => {
+    const celulas: Record<string, CelulaComparativo> = {}
+    let total = 0
+    let ofertados = 0
+    if (!p.__semProposta) {
+      const mapaItens = porProposta[String(p.id)] || {}
+      for (const it of itens || []) {
+        const ip = mapaItens[String(it.id)]
+        if (!ip) continue
+        const vu = Number(ip.valor_unitario) || 0
+        if (vu <= 0) continue
+        const qSolic = Number(it.quantidade) || 0
+        const qOfert = Number(ip.quantidade_ofertada)
+        const qtd = isNaN(qOfert) ? qSolic : qOfert
+        const valorTotal = qtd * vu
+        celulas[String(it.id)] = {
+          itemId: String(it.id),
+          valorUnitario: vu,
+          valorTotal: valorTotal,
+          menor: false,
+          quantidadeDivergente: Math.abs(qtd - qSolic) > 0.0001,
+        }
+        total += valorTotal
+        ofertados++
+      }
+    }
+    return {
+      propostaId: String(p.id || ''),
+      parceiroId: String(p.parceiro_id || ''),
+      fornecedor: nomeDe(p),
+      versao: Number(p.versao) || 0,
+      status: String(p.status || (p.__semProposta ? 'sem_proposta' : 'recebida')),
+      total: total,
+      totalDeclarado: Number(p.valor_total) || 0,
+      prazoEntregaDias: Number(p.prazo_entrega_dias) || 0,
+      condicaoPagamento: String(p.condicao_pagamento || ''),
+      recebidoEm: String(p.recebido_em || p.created || ''),
+      celulas: celulas,
+      itensOfertados: ofertados,
+      itensVencidos: 0,
+    }
+  })
+
+  // menor preço POR ITEM — compara unitário, não total
+  for (const it of itens || []) {
+    const iid = String(it.id)
+    let menorValor = Infinity
+    for (const col of colunas) {
+      const c = col.celulas[iid]
+      if (c && c.valorUnitario > 0 && c.valorUnitario < menorValor) menorValor = c.valorUnitario
+    }
+    if (!isFinite(menorValor)) continue
+    for (const col of colunas) {
+      const c = col.celulas[iid]
+      if (!c) continue
+      // tolerância de centavo: empate marca todos
+      if (Math.abs(c.valorUnitario - menorValor) <= 0.005) {
+        c.menor = true
+        col.itensVencidos++
+      }
+    }
+  }
+
+  // estimado: soma dos itens; cabeçalho só como reserva
+  let estimadoItens = 0
+  for (const it of itens || []) {
+    estimadoItens += (Number(it.quantidade) || 0) * (Number(it.valor_estimado_unitario) || 0)
+  }
+
+  const comProposta = colunas.filter((c) => c.propostaId)
+  let melhorTotal: ColunaComparativo | null = null
+  for (const c of comProposta) {
+    if (!melhorTotal || c.total < melhorTotal.total) melhorTotal = c
+  }
+  const selecionada = comProposta.filter((c) => c.status === 'selecionada')[0] || null
+  const baseEconomia = selecionada || melhorTotal
+
+  return {
+    itens: itens || [],
+    colunas: colunas,
+    estimadoTotal: estimadoItens,
+    estimadoPorItem: estimadoItens > 0,
+    melhorTotal: melhorTotal,
+    selecionada: selecionada,
+    baseEconomia: baseEconomia,
+    economia: 0,
+    economiaPct: 0,
+  }
+}
+
+/**
+ * Calcula economia contra o estimado, já com a base escolhida.
+ * Separado de montarComparativo para a tela poder usar o estimado do
+ * cabeçalho quando a cotação não tem valor estimado por item.
+ */
+export function calcularEconomia(
+  estimado: number,
+  base: ColunaComparativo | null,
+): { economia: number; economiaPct: number } {
+  if (!base || !(estimado > 0)) return { economia: 0, economiaPct: 0 }
+  const economia = estimado - base.total
+  return { economia: economia, economiaPct: (economia / estimado) * 100 }
+}
+
+/**
+ * Marca a proposta vencedora e devolve as outras selecionadas ao estado
+ * anterior (só uma vencedora por cotação). Grava a decisão na trilha.
+ */
+export async function selecionarPropostaVencedora(
+  cotacaoId: string,
+  propostaId: string,
+  propostas: any[],
+  descricao: string,
+): Promise<void> {
+  for (const p of propostas || []) {
+    const id = String(p.id || '')
+    if (!id) continue
+    const status = String(p.status || '')
+    if (id === propostaId) {
+      if (status !== 'selecionada') {
+        await pb.collection('cotacoes_propostas').update(id, { status: 'selecionada' })
+      }
+    } else if (status === 'selecionada') {
+      await pb.collection('cotacoes_propostas').update(id, { status: 'em_analise' })
+    }
+  }
+  await registrarEvento(cotacaoId, 'proposta_selecionada', descricao, { proposta_id: propostaId })
+}
+
+/** Reenvia o convite: atualiza a data e registra na trilha. */
+export async function reenviarConvite(
+  cotacaoId: string,
+  convite: any,
+  fornecedor: string,
+): Promise<void> {
+  await pb.collection('cotacoes_fornecedores').update(String(convite.id), {
+    status_convite: 'enviado',
+    enviado_em: new Date().toISOString(),
+  })
+  await registrarEvento(cotacaoId, 'convite', 'Convite reenviado para ' + fornecedor, {
+    parceiro_id: convite.parceiro_id,
+  })
+}
+
 /** Lista os fornecedores para o seletor (só os do tipo Fornecedor). */
 export async function listarFornecedores(busca?: string): Promise<any[]> {
   const partes = ['tipo = "Fornecedor"', 'ativo = true']

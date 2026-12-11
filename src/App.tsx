@@ -22,6 +22,7 @@ import ProjetoDetalhePage from './pages/operacional/ProjetoDetalhePage'
 import AtasPage from './pages/operacional/AtasReunioesPage'
 import CotacoesPage from './pages/operacional/CotacoesPage'
 import CotacaoDetalhePage from './pages/operacional/CotacaoDetalhePage'
+import CotacaoComparativoPage from './pages/operacional/CotacaoComparativoPage'
 import EmailsPage from './pages/operacional/EmailsPage'
 import ContratosPage from './pages/operacional/ContratosPage'
 import IndicadoresPage from './pages/operacional/IndicadoresCatalogoPage'
@@ -373,6 +374,18 @@ const AppRoutes = () => {
           element={
             <RotaProtegida>
               <CotacaoDetalhePage />
+            </RotaProtegida>
+          }
+        />
+        {/* FASE 3 (10/12/2026) — COMPARATIVO. Rota própria porque é uma tela
+            de decisão (matriz item × fornecedor), não um painel do detalhe:
+            o mockup 06 mostra cabeçalho e navegação próprios. O guard de rota
+            resolve pela RAIZ (/cotacoes → módulo 'cotacoes'). */}
+        <Route
+          path="/cotacoes/:id/comparativo"
+          element={
+            <RotaProtegida>
+              <CotacaoComparativoPage />
             </RotaProtegida>
           }
         />

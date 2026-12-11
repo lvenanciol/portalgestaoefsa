@@ -24,6 +24,7 @@ import {
   Building2,
   FileText,
   Clock,
+  GitCompareArrows,
 } from 'lucide-react'
 
 // ============================================================================
@@ -227,6 +228,16 @@ export default function CotacaoDetalhePage() {
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          {propostas.length > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-9"
+              onClick={() => navigate('/cotacoes/' + cotacao.id + '/comparativo')}
+            >
+              <GitCompareArrows className="h-3.5 w-3.5 mr-1.5" /> Comparativo
+            </Button>
+          )}
           {podeAcao('convidar') && (
             <Button
               variant="outline"
