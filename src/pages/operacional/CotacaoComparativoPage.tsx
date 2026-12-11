@@ -313,9 +313,12 @@ export default function CotacaoComparativoPage() {
           <h1 className="text-xl lg:text-[23px] font-bold text-foreground tracking-tight mt-1">
             Comparativo de propostas
           </h1>
-          <p className="text-[11.5px] text-muted-foreground mt-0.5 truncate">{cotacao.titulo}</p>
+          <p className="text-[11.5px] text-muted-foreground mt-0.5 truncate">
+            {cotacao.titulo}
+          </p>{' '}
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          {' '}
           {podeAcao('exportar_csv') && (
             <Button variant="outline" size="sm" className="h-9" onClick={exportarPdf}>
               <Download className="h-3.5 w-3.5 mr-1.5" /> Exportar PDF

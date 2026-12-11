@@ -213,7 +213,20 @@ export default function CotacaoTrilhaPage() {
     return Math.round((d.getTime() - hoje.getTime()) / (24 * 60 * 60 * 1000))
   }, [cotacao])
 
-  const souAprovador = String(cotacao?.aprovador_id || '') === String(eu.id || '')
+  // APROVADOR MÚLTIPLO (11/12/2026): a cotação pode ter mais de um aprovador
+  // e qualquer um deles decide. `aprovador_id` (singular) continua valendo.
+  const listaAprov = (() => {
+    const l: string[] = Array.isArray(cotacao?.aprovador_ids)
+      ? cotacao.aprovador_ids.map(String)
+      : []
+    const antigo = String(cotacao?.aprovador_id || '')
+    if (antigo && l.indexOf(antigo) < 0) l.push(antigo)
+    return l
+  })()
+  const nomesAprov = ((cotacao?.expand?.aprovadores as any[]) || [])
+    .map((a: any) => a?.name || a?.email)
+    .filter(Boolean)
+  const souAprovador = listaAprov.indexOf(String(eu.id || '')) >= 0
   const souSolicitante = String(cotacao?.solicitante_id || '') === String(eu.id || '')
 
   // O que a tela oferece. O servidor recusa de novo — aqui só não se oferece
@@ -404,10 +417,12 @@ export default function CotacaoTrilhaPage() {
                   </>
                 ) : (
                   <>
-                    Aprovador:{' '}
-                    {cotacao.expand?.aprovador_id?.name ||
-                      cotacao.expand?.aprovador_id?.email ||
-                      'não definido'}
+                    Aprovador{nomesAprov.length > 1 ? 'es' : ''}:{' '}
+                    {nomesAprov.length
+                      ? nomesAprov.join(', ')
+                      : cotacao.expand?.aprovador_id?.name ||
+                        cotacao.expand?.aprovador_id?.email ||
+                        'não definido'}
                   </>
                 )}
               </div>
