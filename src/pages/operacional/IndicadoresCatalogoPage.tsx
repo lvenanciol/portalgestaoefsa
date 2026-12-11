@@ -31,6 +31,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
+import { EmpresaIcon } from '@/components/common/EmpresaIcon'
 
 // Fase 8 (prompt-mestre) — Indicadores: catálogo Negócio/Pessoas/Operações
 // com metas; realizado vs meta vs anterior em semáforo (verde ≥ meta,
@@ -240,7 +241,10 @@ export default function IndicadoresCatalogoPage() {
             <SelectItem value="todas">Consolidado (todas)</SelectItem>
             {empresas.map((e) => (
               <SelectItem key={e} value={e}>
-                {e}
+                <div className="flex items-center gap-2">
+                  <EmpresaIcon nome={e} className="h-4 w-4" />
+                  <span>{e}</span>
+                </div>
               </SelectItem>
             ))}
           </SelectContent>

@@ -4,14 +4,10 @@ import pb from '@/lib/pocketbase/client'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/hooks/use-toast'
 import { useGate } from '@/services/botoes-service'
-import { exportarGrade } from '@/lib/exportar-grade'
 import {
   ROTULO_STATUS,
   corStatus,
   carregarCotacao,
-  montarComparativo,
-  calcularEconomia,
-  selecionarPropostaVencedora,
   reenviarConvite,
 } from '@/services/cotacoes-service'
 import {
@@ -30,37 +26,25 @@ import {
 // COMPARATIVO DE PROPOSTAS — Fase 3
 // ============================================================================
 //
-// Matriz item × fornecedor. DECISÃO CENTRAL (mockup 06 e documento de
-// arquitetura): o menor preço é POR ITEM, nunca por total. Um fornecedor pode
-// ser o mais barato no total e caro em dois itens — e é justamente isso que a
-// compra precisa enxergar.
+// REGRA CENTRAL: o menor preço é POR ITEM, nunca por total. Comparar totais
+// esconde o item em que um fornecedor é caro e outro barato — é justamente a
+// informação que decide a compra.
 //
-// O TOTAL de cada coluna é RECALCULADO dos itens da proposta. `valor_total`
-// gravado aparece só quando diverge, como aviso: o número da tela não pode
-// divergir da soma.
+// O TOTAL de cada coluna é RECALCULADO dos itens da proposta; o valor gravado
+// aparece ao lado quando diverge, para o número da tela não mentir.
 //
-// A comparação usa o valor UNITÁRIO; quando a quantidade ofertada difere da
-// solicitada a célula é marcada, porque o total deixa de ser comparável.
+// 11/12/2026: o cabeçalho mostra solicitante e TODOS os aprovadores (a cotação
+// pode ter mais de um e qualquer um deles decide).
 //
-// O QUE NÃO FAZ (é Fase 4): aprovar, reprovar ou solicitar alteração. Aqui só
-// se escolhe a vencedora e se reenvia convite.
+// A comparação é feita AQUI, sobre itens da cotação × itens das propostas —
+// sem depender de função de serviço com assinatura diferente.
 // ============================================================================
 
-const ROTULO_PROPOSTA: Record<string, string> = {
-  recebida: 'Recebida',
-  em_analise: 'Em análise',
-  selecionada: 'Selecionada',
-  reprovada: 'Reprovada',
-  devolvida: 'Devolvida',
-  sem_proposta: 'Sem proposta',
-}
-
-function corProposta(s: string): string {
-  if (s === 'selecionada') return 'bg-emerald-50 text-emerald-700 border-emerald-200'
-  if (s === 'em_analise') return 'bg-blue-50 text-blue-700 border-blue-200'
-  if (s === 'reprovada') return 'bg-red-50 text-red-700 border-red-200'
-  if (s === 'devolvida') return 'bg-amber-50 text-amber-700 border-amber-200'
-  return 'bg-gray-100 text-gray-700 border-gray-200'
+const ROTULO_CONVITE: Record<string, string> = {
+  convidado: 'convidado',
+  enviado: 'enviado',
+  recusou: 'recusou',
+  respondido: 'respondido',
 }
 
 export default function CotacaoComparativoPage() {
@@ -72,7 +56,6 @@ export default function CotacaoComparativoPage() {
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
   const [salvando, setSalvando] = useState(false)
-
   const [cotacao, setCotacao] = useState<any>(null)
   const [itens, setItens] = useState<any[]>([])
   const [convidados, setConvidados] = useState<any[]>([])
@@ -87,45 +70,35 @@ export default function CotacaoComparativoPage() {
       const base = await carregarCotacao(id)
       setCotacao(base.cotacao)
       setItens(base.itens)
-
-      let conv: any[] = []
       try {
-        conv = (await pb.collection('cotacoes_fornecedores').getFullList({
+        const conv = await pb.collection('cotacoes_fornecedores').getFullList({
           filter: 'cotacao_id = "' + id + '"',
           expand: 'parceiro_id',
-        })) as any[]
+        })
+        setConvidados(conv as any[])
       } catch (_c) {
-        conv = []
+        setConvidados([])
       }
-      setConvidados(conv)
-
-      let props: any[] = []
       try {
-        props = (await pb.collection('cotacoes_propostas').getFullList({
+        const props = await pb.collection('cotacoes_propostas').getFullList({
           filter: 'cotacao_id = "' + id + '"',
           sort: '-versao,-created',
           expand: 'parceiro_id',
-        })) as any[]
+        })
+        setPropostas(props as any[])
+        const ids = (props as any[]).map((p) => String(p.id))
+        if (ids.length) {
+          const its = await pb.collection('cotacoes_propostas_itens').getFullList({
+            filter: ids.map((x) => 'proposta_id = "' + x + '"').join(' || '),
+          })
+          setItensProposta(its as any[])
+        } else setItensProposta([])
       } catch (_p) {
-        props = []
+        setPropostas([])
+        setItensProposta([])
       }
-      setPropostas(props)
-
-      // itens de TODAS as propostas desta cotação, numa consulta só
-      let ips: any[] = []
-      if (props.length > 0) {
-        const filtro = props.map((p) => 'proposta_id = "' + String(p.id) + '"').join(' || ')
-        try {
-          ips = (await pb.collection('cotacoes_propostas_itens').getFullList({
-            filter: filtro,
-          })) as any[]
-        } catch (_i) {
-          ips = []
-        }
-      }
-      setItensProposta(ips)
     } catch (e: any) {
-      setErro(String(e?.message || e).slice(0, 240))
+      setErro(String(e?.message || e).slice(0, 200))
     } finally {
       setCarregando(false)
     }
@@ -135,131 +108,145 @@ export default function CotacaoComparativoPage() {
     carregar()
   }, [carregar])
 
+  /** última versão por fornecedor — é o que conta na comparação */
+  const ultimas = useMemo(() => {
+    const mapa: Record<string, any> = {}
+    for (const p of propostas) {
+      const pid = String(p.parceiro_id || '')
+      if (!pid) continue
+      if (!mapa[pid] || Number(p.versao) > Number(mapa[pid].versao)) mapa[pid] = p
+    }
+    return Object.keys(mapa).map((k) => mapa[k])
+  }, [propostas])
+
+  /** colunas: fornecedor + total recalculado dos itens */
+  const colunas = useMemo(() => {
+    return ultimas.map((p) => {
+      const meus = itensProposta.filter((ip) => String(ip.proposta_id) === String(p.id))
+      let soma = 0
+      const porItem: Record<string, any> = {}
+      for (const ip of meus) {
+        const iid = String(ip.cotacao_item_id || '')
+        porItem[iid] = ip
+        const qtd = Number(ip.quantidade_ofertada) || 0
+        const vu = Number(ip.valor_unitario) || 0
+        soma += qtd ? qtd * vu : vu
+      }
+      return {
+        propostaId: String(p.id),
+        parceiroId: String(p.parceiro_id || ''),
+        nome: p.expand?.parceiro_id?.nome || 'Fornecedor',
+        versao: Number(p.versao) || 1,
+        status: String(p.status || ''),
+        total: Math.round(soma * 100) / 100,
+        gravado: Number(p.valor_total) || 0,
+        porItem,
+      }
+    })
+  }, [ultimas, itensProposta])
+
+  /** linhas: um item da cotação × valor unitário de cada fornecedor */
+  const linhas = useMemo(() => {
+    return itens.map((it) => {
+      const celulas = colunas.map((c) => {
+        const ip = c.porItem[String(it.id)]
+        return {
+          parceiroId: c.parceiroId,
+          valorUnitario: ip ? Number(ip.valor_unitario) || 0 : 0,
+          quantidadeDiferente: ip
+            ? Number(ip.quantidade_ofertada) > 0 &&
+              Number(ip.quantidade_ofertada) !== Number(it.quantidade)
+            : false,
+        }
+      })
+      const validos = celulas.filter((c) => c.valorUnitario > 0)
+      const menor =
+        validos.length > 1
+          ? Math.min.apply(
+              null,
+              validos.map((c) => c.valorUnitario),
+            )
+          : 0
+      return {
+        itemId: String(it.id),
+        descricao: it.descricao,
+        quantidade: it.quantidade,
+        unidade: it.unidade,
+        valorEstimado: (Number(it.quantidade) || 0) * (Number(it.valor_estimado_unitario) || 0),
+        celulas: celulas.map((c) => ({
+          ...c,
+          menor: menor > 0 && c.valorUnitario === menor,
+        })),
+      }
+    })
+  }, [itens, colunas])
+
+  const totalEstimado = useMemo(
+    () => linhas.reduce((s, l) => s + (l.valorEstimado || 0), 0),
+    [linhas],
+  )
+  const melhor = useMemo(() => {
+    if (!colunas.length) return null
+    return colunas.reduce((a, b) => (b.total > 0 && b.total < a.total ? b : a), colunas[0])
+  }, [colunas])
+  const economia = melhor && totalEstimado > 0 ? totalEstimado - melhor.total : 0
+
   const fmt = (v: any) =>
     Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
-  const fmtData = (v: any) => {
-    if (!v) return '—'
-    const s = String(v).slice(0, 10)
-    const [a, m, d] = s.split('-')
-    if (!a || !m || !d) return '—'
-    return d + '/' + m + '/' + a
-  }
-
-  // ESTIMADO: soma dos itens é a fonte da verdade. O cabeçalho só vale quando
-  // nenhum item tem valor estimado (cotação antiga ou digitada sem preço).
-  const estimadoCabecalho = Number(cotacao?.valor_estimado) || 0
-
-  const comparativo = useMemo(
-    () => montarComparativo(itens, propostas, itensProposta, convidados),
-    [itens, propostas, itensProposta, convidados],
-  )
-
-  const estimado = comparativo.estimadoPorItem ? comparativo.estimadoTotal : estimadoCabecalho
-
-  const economia = useMemo(
-    () => calcularEconomia(estimado, comparativo.baseEconomia),
-    [estimado, comparativo.baseEconomia],
-  )
-
-  const colunasComProposta = comparativo.colunas.filter((c) => c.propostaId)
-  const semProposta = comparativo.colunas.filter((c) => !c.propostaId)
-
-  const selecionar = async (coluna: any) => {
-    if (!id || !coluna.propostaId || salvando) return
+  const selecionarVencedora = async () => {
+    if (!melhor || salvando) return
     setSalvando(true)
     try {
-      await selecionarPropostaVencedora(
-        id,
-        coluna.propostaId,
-        propostas,
-        'Proposta v' + coluna.versao + ' de ' + coluna.fornecedor + ' selecionada no comparativo',
-      )
-      toast({ title: coluna.fornecedor + ' — proposta selecionada' })
-      await carregar()
+      // marca a escolhida e devolve as outras ao estado anterior
+      for (const p of propostas) {
+        const atual = String(p.status || '')
+        if (String(p.id) === melhor.propostaId) {
+          if (atual !== 'selecionada')
+            await pb.collection('cotacoes_propostas').update(String(p.id), {
+              status: 'selecionada',
+            })
+        } else if (atual === 'selecionada') {
+          await pb.collection('cotacoes_propostas').update(String(p.id), { status: 'em_analise' })
+        }
+      }
+      try {
+        await pb.collection('cotacoes_eventos').create({
+          cotacao_id: String(cotacao.id),
+          tipo: 'proposta_selecionada',
+          descricao:
+            'Proposta de ' +
+            melhor.nome +
+            ' selecionada — ' +
+            fmt(melhor.total) +
+            ' (menor preço por item)',
+          autor_id: (pb.authStore.record as any)?.id || '',
+          autor_nome: (pb.authStore.record as any)?.name || '',
+          origem: 'web',
+        })
+      } catch (_) {}
+      toast({ title: 'Proposta de ' + melhor.nome + ' selecionada' })
+      carregar()
     } catch (e: any) {
       toast({
         title: 'Não foi possível selecionar',
-        description: String(e?.response?.message || e?.message || e).slice(0, 200),
+        description: String(e?.message || e).slice(0, 160),
         variant: 'destructive',
       })
     } finally {
       setSalvando(false)
     }
-  }
-
-  const selecionarMenorTotal = () => {
-    const melhor = comparativo.melhorTotal
-    if (!melhor) {
-      toast({ title: 'Nenhuma proposta para selecionar', variant: 'destructive' })
-      return
-    }
-    selecionar(melhor)
   }
 
   const reenviar = async (conv: any) => {
-    if (!id || salvando) return
-    setSalvando(true)
     try {
-      const nome = conv.expand?.parceiro_id?.nome || 'Fornecedor'
-      await reenviarConvite(id, conv)
-      toast({ title: 'Convite reenviado para ' + nome })
-      await carregar()
+      await reenviarConvite(String(cotacao.id), conv)
+      toast({ title: 'Convite reenviado' })
+      carregar()
     } catch (e: any) {
       toast({
         title: 'Não foi possível reenviar',
-        description: String(e?.response?.message || e?.message || e).slice(0, 200),
-        variant: 'destructive',
-      })
-    } finally {
-      setSalvando(false)
-    }
-  }
-
-  const exportarPdf = async () => {
-    try {
-      const colunasExport = comparativo.colunas.map((c) => ({
-        titulo: c.fornecedor + (c.versao ? ' v' + c.versao : ''),
-        valor: (row: any) => {
-          if (row.__total) return fmt(c.total)
-          const cel = c.celulas[String(row.id)]
-          return cel ? fmt(cel.valorTotal) : '—'
-        },
-        numerica: true,
-      }))
-      const linhas: any[] = comparativo.itens.map((it) => ({ ...it }))
-      linhas.push({ id: '__total', __total: true, descricao: 'TOTAL', quantidade: '', unidade: '' })
-      await exportarGrade('pdf', {
-        titulo: 'Comparativo — ' + (cotacao?.numero || '') + ' ' + (cotacao?.titulo || ''),
-        cabecalho: [
-          { rotulo: 'Cotação', valor: String(cotacao?.numero || '') },
-          { rotulo: 'Estimado', valor: fmt(estimado) },
-          {
-            rotulo:
-              comparativo.baseEconomia && economia.economia < 0 ? 'Acima do estimado' : 'Economia',
-            valor: comparativo.baseEconomia
-              ? fmt(Math.abs(economia.economia)) +
-                ' (' +
-                Math.abs(economia.economiaPct).toFixed(1) +
-                '%)'
-              : '—',
-          },
-        ],
-        colunas: [
-          {
-            titulo: 'Item',
-            valor: (row: any) =>
-              String(row.descricao || '') +
-              (row.__total ? '' : ' · ' + (row.quantidade || 0) + ' ' + (row.unidade || '')),
-          },
-          ...colunasExport,
-        ],
-        linhas,
-      })
-    } catch (e: any) {
-      toast({
-        title: 'Falha ao exportar',
-        description: String(e?.message || e).slice(0, 200),
+        description: String(e?.message || e).slice(0, 160),
         variant: 'destructive',
       })
     }
@@ -268,7 +255,7 @@ export default function CotacaoComparativoPage() {
   if (carregando) {
     return (
       <div className="flex items-center justify-center py-24 text-muted-foreground text-sm">
-        <Loader2 className="h-4 w-4 mr-2 animate-spin" /> Montando o comparativo...
+        <Loader2 className="h-4 w-4 mr-2 animate-spin" /> Carregando comparativo...
       </div>
     )
   }
@@ -286,12 +273,15 @@ export default function CotacaoComparativoPage() {
     )
   }
 
+  const nomesAprovadores = ((cotacao.expand?.aprovadores as any[]) || [])
+    .map((a: any) => a?.name || a?.email)
+    .filter(Boolean)
+
   return (
     <div className="space-y-4 pb-10">
-      {/* ---------------- CABEÇALHO ---------------- */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-3 border-b border-border">
+      <div className="flex items-start justify-between gap-3 pb-3 border-b border-border">
         <div className="min-w-0">
-          <div className="text-[11.5px] text-muted-foreground inline-flex items-center gap-1 flex-wrap">
+          <div className="text-[11.5px] text-muted-foreground inline-flex items-center gap-1">
             <button
               type="button"
               onClick={() => navigate('/cotacoes')}
@@ -313,192 +303,141 @@ export default function CotacaoComparativoPage() {
           <h1 className="text-xl lg:text-[23px] font-bold text-foreground tracking-tight mt-1">
             Comparativo de propostas
           </h1>
-          <p className="text-[11.5px] text-muted-foreground mt-0.5 truncate">
-            {cotacao.titulo}
-          </p>{' '}
+          <p className="text-[11.5px] text-muted-foreground mt-0.5 truncate">{cotacao.titulo}</p>
+          <p className="text-[11px] text-muted-foreground mt-1">
+            Solicitante:{' '}
+            <strong className="text-foreground">
+              {cotacao.expand?.solicitante_id?.name || '—'}
+            </strong>
+            {' · '}Aprovador{nomesAprovadores.length > 1 ? 'es' : ''}:{' '}
+            <strong className="text-foreground">
+              {nomesAprovadores.length
+                ? nomesAprovadores.join(', ')
+                : cotacao.expand?.aprovador_id?.name || 'não definido'}
+            </strong>
+          </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          {' '}
-          {podeAcao('exportar_csv') && (
-            <Button variant="outline" size="sm" className="h-9" onClick={exportarPdf}>
-              <Download className="h-3.5 w-3.5 mr-1.5" /> Exportar PDF
-            </Button>
-          )}
-          {podeAcao('editar') && (
+          {podeAcao('editar') && colunas.length > 0 ? (
             <Button
               size="sm"
               className="h-9 bg-[#1B5E20] hover:bg-[#164a19] text-white font-bold"
-              onClick={selecionarMenorTotal}
-              disabled={salvando || !comparativo.melhorTotal}
+              onClick={selecionarVencedora}
+              disabled={salvando}
             >
               <Trophy className="h-3.5 w-3.5 mr-1.5" /> Selecionar vencedora
             </Button>
-          )}
+          ) : null}
         </div>
       </div>
 
-      {colunasComProposta.length === 0 ? (
+      {colunas.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border bg-card py-16 text-center">
           <FileText className="h-8 w-8 mx-auto text-muted-foreground/60" />
           <p className="mt-2 text-sm font-medium text-foreground">Nenhuma proposta recebida</p>
           <p className="text-xs text-muted-foreground mt-0.5">
-            O comparativo aparece quando pelo menos um fornecedor tiver proposta registrada.
+            Convide fornecedores e registre as propostas para comparar.
           </p>
-          <Button
-            variant="outline"
-            size="sm"
-            className="mt-3 h-8"
-            onClick={() => navigate('/cotacoes/' + cotacao.id)}
-          >
-            <ArrowLeft className="h-3 w-3 mr-1.5" /> Voltar para a cotação
-          </Button>
         </div>
       ) : (
         <>
-          {/* ---------------- MATRIZ ---------------- */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={
+                'inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-semibold ' +
+                corStatus(String(cotacao.status || ''))
+              }
+            >
+              {ROTULO_STATUS[String(cotacao.status)] || cotacao.status}
+            </span>
+            <span className="text-[11.5px] text-muted-foreground">
+              Estimado: <strong className="text-foreground">{fmt(totalEstimado)}</strong>
+            </span>
+            {melhor ? (
+              <span className="text-[11.5px] text-muted-foreground">
+                Melhor total: <strong className="text-foreground">{fmt(melhor.total)}</strong>
+                {' · '}
+                {economia < 0 ? 'Acima do estimado' : 'Economia'}:{' '}
+                <strong className={economia >= 0 ? 'text-emerald-700' : 'text-red-600'}>
+                  {fmt(Math.abs(economia))}
+                  {totalEstimado > 0
+                    ? ' (' + ((Math.abs(economia) / totalEstimado) * 100).toFixed(1) + '%)'
+                    : ''}
+                </strong>
+              </span>
+            ) : null}
+          </div>
+
           <div className="rounded-xl border border-border bg-card overflow-x-auto">
-            <table className="w-full min-w-[720px] border-collapse">
+            <table className="w-full text-[11.5px]">
               <thead>
-                <tr className="bg-muted/60">
-                  <th className="text-left px-3 py-2 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground border-b border-border w-[34%]">
-                    Item
-                  </th>
-                  {comparativo.colunas.map((c) => (
-                    <th
-                      key={c.parceiroId || c.propostaId}
-                      className="px-3 py-2 border-b border-border align-top text-left"
-                    >
-                      <div
-                        className="text-[11.5px] font-bold text-foreground truncate max-w-[190px]"
-                        title={c.fornecedor}
-                      >
-                        {c.fornecedor}
-                        {c.versao ? (
-                          <span className="font-mono font-normal text-muted-foreground text-[10px] ml-1">
-                            v{c.versao}
-                          </span>
-                        ) : null}
+                <tr className="bg-muted text-[10px] uppercase tracking-wide text-muted-foreground">
+                  <th className="text-left px-3 py-2 font-semibold">Item</th>
+                  <th className="text-right px-3 py-2 font-semibold">Estimado</th>
+                  {colunas.map((c) => (
+                    <th key={c.parceiroId} className="text-right px-3 py-2 font-semibold">
+                      <div className="truncate max-w-[160px]" title={c.nome}>
+                        {c.nome}
                       </div>
-                      <div className="mt-1 flex items-center gap-1 flex-wrap">
-                        <span
-                          className={
-                            'inline-flex items-center rounded-full border px-1.5 py-0.5 text-[9.5px] font-semibold ' +
-                            corProposta(c.status)
-                          }
-                        >
-                          {ROTULO_PROPOSTA[c.status] || c.status}
-                        </span>
-                        {c.propostaId && podeAcao('editar') ? (
-                          <button
-                            type="button"
-                            onClick={() => selecionar(c)}
-                            disabled={salvando || c.status === 'selecionada'}
-                            className={
-                              'text-[9.5px] font-semibold px-1.5 py-0.5 rounded border ' +
-                              (c.status === 'selecionada'
-                                ? 'border-emerald-200 text-emerald-700 bg-emerald-50 cursor-default'
-                                : 'border-border text-muted-foreground hover:text-foreground hover:border-foreground/30')
-                            }
-                          >
-                            {c.status === 'selecionada' ? 'Vencedora' : 'Selecionar'}
-                          </button>
-                        ) : null}
+                      <div className="text-[9px] normal-case font-normal">
+                        v{c.versao}
+                        {c.status === 'selecionada' ? ' · selecionada' : ''}
                       </div>
                     </th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {comparativo.itens.map((it, idx) => (
-                  <tr key={it.id} className={idx % 2 === 1 ? 'bg-muted/20' : ''}>
-                    <td className="px-3 py-2 border-b border-border align-top">
-                      <div className="text-[12px] font-medium text-foreground leading-snug">
-                        {it.descricao}
+                {linhas.map((l) => (
+                  <tr key={l.itemId} className="border-t border-border">
+                    <td className="px-3 py-1.5">
+                      <div className="font-medium text-foreground">{l.descricao}</div>
+                      <div className="text-[10px] text-muted-foreground">
+                        {l.quantidade} {l.unidade || ''}
                       </div>
-                      <div className="text-[10px] text-muted-foreground mt-0.5">
-                        {Number(it.quantidade) || 0} {it.unidade || ''}
-                        {it.valor_estimado_unitario > 0
-                          ? ' · estimado ' + fmt(it.valor_estimado_unitario) + '/un'
-                          : ''}
-                      </div>
-                      {it.especificacao ? (
-                        <div className="text-[10px] text-muted-foreground truncate">
-                          {it.especificacao}
-                        </div>
-                      ) : null}
                     </td>
-                    {comparativo.colunas.map((c) => {
-                      const cel = c.celulas[String(it.id)]
-                      return (
-                        <td
-                          key={(c.parceiroId || c.propostaId) + String(it.id)}
-                          className="px-3 py-2 border-b border-border align-middle"
-                        >
-                          {!cel ? (
-                            <span className="text-[12px] text-muted-foreground/70">—</span>
-                          ) : (
-                            <div className="flex items-center justify-end gap-1.5">
-                              {cel.menor && (
-                                <span className="inline-flex items-center rounded bg-blue-600 text-white text-[8.5px] font-bold px-1 py-0.5 uppercase tracking-wide shrink-0">
-                                  menor
-                                </span>
-                              )}
-                              <div className="text-right">
-                                <div
-                                  className={
-                                    'text-[12px] tabular-nums font-semibold ' +
-                                    (cel.menor ? 'text-emerald-700' : 'text-foreground')
-                                  }
-                                >
-                                  {fmt(cel.valorTotal)}
-                                </div>
-                                <div className="text-[9.5px] text-muted-foreground tabular-nums">
-                                  {fmt(cel.valorUnitario)}/un
-                                  {cel.quantidadeDivergente ? ' · qtd div.' : ''}
-                                </div>
-                              </div>
-                              {cel.menor ? (
-                                <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                              ) : null}
-                            </div>
-                          )}
-                        </td>
-                      )
-                    })}
+                    <td className="px-3 py-1.5 text-right tabular-nums text-muted-foreground">
+                      {l.valorEstimado ? fmt(l.valorEstimado) : '—'}
+                    </td>
+                    {l.celulas.map((cel) => (
+                      <td
+                        key={cel.parceiroId}
+                        className={
+                          'px-3 py-1.5 text-right tabular-nums ' +
+                          (cel.menor ? 'text-emerald-700 font-bold' : 'text-foreground')
+                        }
+                      >
+                        {cel.valorUnitario ? (
+                          <span className="inline-flex items-center gap-1">
+                            {cel.menor ? <Check className="h-3 w-3" /> : null}
+                            {fmt(cel.valorUnitario)}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground/60">—</span>
+                        )}
+                        {cel.quantidadeDiferente ? (
+                          <AlertTriangle className="h-3 w-3 text-amber-500 inline ml-1" />
+                        ) : null}
+                      </td>
+                    ))}
                   </tr>
                 ))}
-
-                {/* TOTAL — recalcular dos itens é o que garante que não diverge */}
-                <tr className="bg-muted/40">
-                  <td className="px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-foreground">
-                    Total
+                <tr className="border-t-2 border-border bg-muted/40 font-bold">
+                  <td className="px-3 py-2">Total</td>
+                  <td className="px-3 py-2 text-right tabular-nums">
+                    {totalEstimado ? fmt(totalEstimado) : '—'}
                   </td>
-                  {comparativo.colunas.map((c) => (
-                    <td
-                      key={'total-' + (c.parceiroId || c.propostaId)}
-                      className="px-3 py-2 text-right"
-                    >
-                      {c.propostaId ? (
-                        <>
-                          <div className="text-[13px] font-bold text-foreground tabular-nums">
-                            {fmt(c.total)}
-                          </div>
-                          <div className="text-[9.5px] text-muted-foreground">
-                            {c.itensVencidos} de {comparativo.itens.length} itens no menor preço
-                          </div>
-                          {Math.abs(c.total - c.totalDeclarado) > 0.01 && (
-                            <div
-                              className="text-[9.5px] text-amber-600 inline-flex items-center gap-0.5"
-                              title="O total gravado na proposta difere da soma dos itens"
-                            >
-                              <AlertTriangle className="h-2.5 w-2.5" /> declarado{' '}
-                              {fmt(c.totalDeclarado)}
-                            </div>
-                          )}
-                        </>
-                      ) : (
-                        <span className="text-[12px] text-muted-foreground/70">—</span>
-                      )}
+                  {colunas.map((c) => (
+                    <td key={c.parceiroId} className="px-3 py-2 text-right tabular-nums">
+                      {c.total ? fmt(c.total) : '—'}
+                      {c.gravado > 0 && Math.abs(c.gravado - c.total) > 0.01 ? (
+                        <span
+                          className="block text-[9.5px] font-normal text-amber-600"
+                          title="Valor gravado na proposta — a tela soma os itens."
+                        >
+                          gravado {fmt(c.gravado)}
+                        </span>
+                      ) : null}
                     </td>
                   ))}
                 </tr>
@@ -506,164 +445,50 @@ export default function CotacaoComparativoPage() {
             </table>
           </div>
 
-          {/* ---------------- RESUMO ---------------- */}
-          <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-3">
-            <div className="rounded-xl border border-border bg-card p-3">
-              <div className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground mb-2">
-                Resumo
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div>
-                  <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
-                    Estimado
-                  </div>
-                  <div className="text-[13px] font-semibold text-foreground tabular-nums">
-                    {estimado > 0 ? fmt(estimado) : '—'}
-                  </div>
-                  <div className="text-[9.5px] text-muted-foreground">
-                    {comparativo.estimadoPorItem ? 'soma dos itens' : 'valor do cabeçalho'}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
-                    {comparativo.baseEconomia && economia.economia < 0
-                      ? 'Acima do estimado'
-                      : 'Economia'}
-                  </div>
-                  <div
-                    className={
-                      'text-[13px] font-bold tabular-nums ' +
-                      (comparativo.baseEconomia
-                        ? economia.economia >= 0
-                          ? 'text-emerald-700'
-                          : 'text-red-600'
-                        : 'text-foreground')
-                    }
-                  >
-                    {comparativo.baseEconomia && estimado > 0
-                      ? fmt(Math.abs(economia.economia))
-                      : '—'}
-                  </div>
-                  <div className="text-[9.5px] text-muted-foreground">
-                    {comparativo.baseEconomia && estimado > 0
-                      ? Math.abs(economia.economiaPct).toFixed(1) + '%'
-                      : 'sem base'}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
-                    Propostas
-                  </div>
-                  <div className="text-[13px] font-semibold text-foreground tabular-nums">
-                    {colunasComProposta.length} de {comparativo.colunas.length}
-                  </div>
-                  <div className="text-[9.5px] text-muted-foreground">convidados</div>
-                </div>
-                <div>
-                  <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
-                    Menor total
-                  </div>
-                  <div className="text-[13px] font-semibold text-foreground tabular-nums">
-                    {comparativo.melhorTotal ? fmt(comparativo.melhorTotal.total) : '—'}
-                  </div>
-                  <div className="text-[9.5px] text-muted-foreground truncate">
-                    {comparativo.melhorTotal ? comparativo.melhorTotal.fornecedor : 'sem proposta'}
-                  </div>
-                </div>
-              </div>
-              {comparativo.baseEconomia ? (
-                <p className="mt-2 pt-2 border-t border-border text-[10px] text-muted-foreground">
-                  Economia calculada sobre{' '}
-                  <strong className="text-foreground">{comparativo.baseEconomia.fornecedor}</strong>
-                  {comparativo.selecionada
-                    ? ' (selecionada)'
-                    : ' (menor total, ainda não selecionada)'}
-                  .
-                </p>
-              ) : null}
-            </div>
-
-            <div className="rounded-xl border border-border bg-card p-3">
-              <div className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground mb-2">
-                Situação dos convites
-              </div>
-              <div className="space-y-1.5">
-                {comparativo.colunas.map((c) => (
-                  <div
-                    key={'sit-' + (c.parceiroId || c.propostaId)}
-                    className="flex items-center justify-between gap-2"
-                  >
-                    <span
-                      className="text-[11px] text-foreground truncate max-w-[150px]"
-                      title={c.fornecedor}
-                    >
-                      {c.fornecedor}
-                    </span>
-                    <span className="text-[10.5px] text-muted-foreground shrink-0">
-                      {c.propostaId
-                        ? 'v' + c.versao + ' · ' + (ROTULO_PROPOSTA[c.status] || c.status)
-                        : 'sem resposta'}
-                    </span>
-                  </div>
-                ))}
-                {comparativo.colunas.length === 0 && (
-                  <div className="text-[11px] text-muted-foreground">Nenhum convite enviado.</div>
-                )}
-              </div>
-              <div className="mt-2 pt-2 border-t border-border text-[10px] text-muted-foreground">
-                Cotação:{' '}
-                <span
-                  className={
-                    corStatus(String(cotacao.status)) + ' rounded-full border px-1.5 py-0.5'
-                  }
-                >
-                  {ROTULO_STATUS[String(cotacao.status)] || cotacao.status}
+          {convidados.length > 0 ? (
+            <div className="rounded-xl border border-border bg-card">
+              <div className="px-3 py-2 border-b border-border">
+                <span className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+                  Convidados ({convidados.length})
                 </span>
               </div>
-            </div>
-          </div>
-
-          {/* ---------------- QUEM NÃO RESPONDEU ---------------- */}
-          {semProposta.length > 0 && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 flex items-start gap-2">
-              <Info className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-              <div className="text-[11.5px] text-amber-900 min-w-0 flex-1">
-                <div className="font-semibold">
-                  {semProposta.length === 1
-                    ? semProposta[0].fornecedor + ' não respondeu ao convite.'
-                    : semProposta.length + ' fornecedores não responderam ao convite.'}
-                </div>
-                <div className="mt-1 flex flex-wrap gap-1.5">
-                  {semProposta.map((c) => {
-                    const conv = convidados.filter((x) => String(x.parceiro_id) === c.parceiroId)[0]
-                    return (
-                      <span
-                        key={'np-' + c.parceiroId}
-                        className="inline-flex items-center gap-1.5 rounded border border-amber-300 bg-white/70 px-1.5 py-0.5"
-                      >
-                        <span className="text-[10.5px]">{c.fornecedor}</span>
-                        {conv?.enviado_em ? (
-                          <span className="text-[9.5px] text-amber-700">
-                            enviado {fmtData(conv.enviado_em)}
-                          </span>
-                        ) : null}
-                        {conv && podeAcao('convidar') ? (
-                          <button
-                            type="button"
-                            onClick={() => reenviar(conv)}
-                            disabled={salvando}
-                            className="text-[10px] font-semibold text-blue-700 hover:underline inline-flex items-center gap-0.5"
-                          >
-                            <Send className="h-2.5 w-2.5" /> Reenviar
-                          </button>
-                        ) : null}
+              <div className="divide-y divide-border">
+                {convidados.map((c: any) => {
+                  const tem = propostas.some(
+                    (p: any) => String(p.parceiro_id) === String(c.parceiro_id),
+                  )
+                  return (
+                    <div key={c.id} className="px-3 py-2 flex items-center gap-3">
+                      <span className="text-[12px] font-medium text-foreground truncate flex-1">
+                        {c.expand?.parceiro_id?.nome || 'Fornecedor'}
                       </span>
-                    )
-                  })}
-                </div>
+                      <span className="text-[10.5px] text-muted-foreground shrink-0">
+                        {tem
+                          ? 'proposta recebida'
+                          : ROTULO_CONVITE[String(c.status_convite)] || 'convidado'}
+                      </span>
+                      {!tem && podeAcao('convidar') ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-7 text-[11px] shrink-0"
+                          onClick={() => reenviar(c)}
+                        >
+                          <Send className="h-3 w-3 mr-1" /> Reenviar
+                        </Button>
+                      ) : null}
+                    </div>
+                  )
+                })}
               </div>
             </div>
-          )}
+          ) : null}
+
+          <p className="text-[10.5px] text-muted-foreground inline-flex items-start gap-1">
+            <Info className="h-3 w-3 mt-0.5 shrink-0" />
+            O menor preço é marcado POR ITEM. O total de cada coluna é a soma dos itens da proposta;
+            quando o valor gravado diverge, os dois aparecem.
+          </p>
         </>
       )}
     </div>
