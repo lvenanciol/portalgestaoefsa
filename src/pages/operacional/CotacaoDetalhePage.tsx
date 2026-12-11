@@ -8,6 +8,8 @@ import { useGate } from '@/services/botoes-service'
 import { ConvidarFornecedoresDialog } from '@/components/cotacoes/ConvidarFornecedoresDialog'
 import { RegistrarPropostaDialog } from '@/components/cotacoes/RegistrarPropostaDialog'
 import { CotacaoPainelLateral } from '@/components/cotacoes/CotacaoPainelLateral'
+import { SeletorEmpresaCentro } from '@/components/cotacoes/SeletorEmpresaCentro'
+import { EmpresaIcon } from '@/components/common/EmpresaIcon'
 import {
   ROTULO_STATUS,
   corStatus,
@@ -196,6 +198,7 @@ export default function CotacaoDetalhePage() {
       descricao: cotacao.descricao || '',
       empresa: cotacao.empresa || '',
       centro_resultado: cotacao.centro_resultado || '',
+      centro_resultado_codigo: cotacao.centro_resultado_codigo || '',
       prioridade: cotacao.prioridade || 'Normal',
       prazo_resposta: String(cotacao.prazo_resposta || '').slice(0, 10),
       data_necessidade: String(cotacao.data_necessidade || '').slice(0, 10),
@@ -216,6 +219,7 @@ export default function CotacaoDetalhePage() {
         descricao: formCab.descricao || '',
         empresa: formCab.empresa || '',
         centro_resultado: formCab.centro_resultado || '',
+        centro_resultado_codigo: formCab.centro_resultado_codigo || '',
         prioridade: formCab.prioridade || 'Normal',
         observacoes: formCab.observacoes || '',
       }
@@ -330,26 +334,20 @@ export default function CotacaoDetalhePage() {
                 className="h-9 text-[15px] font-semibold"
               />
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                <div>
-                  <label className="text-[9.5px] uppercase tracking-wide text-muted-foreground">
-                    Empresa
-                  </label>
-                  <Input
-                    value={formCab.empresa}
-                    onChange={(e) => setFormCab({ ...formCab, empresa: e.target.value })}
-                    className="h-8 text-[12px] mt-0.5"
-                  />
-                </div>
-                <div>
-                  <label className="text-[9.5px] uppercase tracking-wide text-muted-foreground">
-                    Centro de resultado
-                  </label>
-                  <Input
-                    value={formCab.centro_resultado}
-                    onChange={(e) => setFormCab({ ...formCab, centro_resultado: e.target.value })}
-                    className="h-8 text-[12px] mt-0.5"
-                  />
-                </div>
+                <SeletorEmpresaCentro
+                  compacto
+                  empresa={formCab.empresa || ''}
+                  centro={formCab.centro_resultado || ''}
+                  centroCodigo={formCab.centro_resultado_codigo || ''}
+                  onChange={(v) =>
+                    setFormCab({
+                      ...formCab,
+                      empresa: v.empresa,
+                      centro_resultado: v.centro,
+                      centro_resultado_codigo: v.centroCodigo,
+                    })
+                  }
+                />
                 <div>
                   <label className="text-[9.5px] uppercase tracking-wide text-muted-foreground">
                     Prazo resposta
@@ -539,6 +537,32 @@ export default function CotacaoDetalhePage() {
               Resumo
             </div>
             <div className="space-y-1.5">
+              {/* item a do dono (11/12/2026): empresa com ícone e centro de
+                  resultado na caixa de resumo da sidebar esquerda */}
+              <div className="pb-1.5 mb-1 border-b border-border/70 space-y-1">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {cotacao.empresa ? (
+                    <EmpresaIcon nome={cotacao.empresa} className="h-4 w-4 shrink-0" />
+                  ) : null}
+                  <span
+                    className="text-[11.5px] font-semibold text-foreground truncate"
+                    title={cotacao.empresa || undefined}
+                  >
+                    {cotacao.empresa || 'Empresa não definida'}
+                  </span>
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[9.5px] uppercase tracking-wide text-muted-foreground">
+                    Centro de resultado
+                  </div>
+                  <div
+                    className="text-[11px] text-foreground truncate"
+                    title={cotacao.centro_resultado || undefined}
+                  >
+                    {cotacao.centro_resultado || '—'}
+                  </div>
+                </div>
+              </div>
               <Linha rotulo="Itens" valor={String(itens.length)} />
               <Linha rotulo="Valor estimado" valor={valorEstimado ? fmt(valorEstimado) : '—'} />
               <Linha

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useEffect } from 'react'
 import pb from '@/lib/pocketbase/client'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
@@ -12,9 +12,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { EmpresaIcon } from '@/components/common/EmpresaIcon'
-import { useApp } from '@/context/AppContext'
-import { Plus, Trash2, Loader2, Link2, Search, X, Paperclip } from 'lucide-react'
+import { SeletorEmpresaCentro } from '@/components/cotacoes/SeletorEmpresaCentro'
+import { Plus, Trash2, Loader2, Link2, X, Paperclip } from 'lucide-react'
 import { criarCotacao, proximoNumero, type ItemCotacao } from '@/services/cotacoes-service'
 
 // ============================================================================
@@ -78,8 +77,6 @@ export function CotacaoFormDialog({
   tarefaFixa,
   ataFixa,
 }: Props) {
-  const { empresas } = useApp()
-
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState('')
   const [numeroPrevisto, setNumeroPrevisto] = useState('')
@@ -89,11 +86,6 @@ export function CotacaoFormDialog({
   const [empresa, setEmpresa] = useState('')
   const [centro, setCentro] = useState('')
   const [centroCodigo, setCentroCodigo] = useState('')
-  const [centros, setCentros] = useState<{ codigo: string; descricao: string }[]>([])
-  const [carregandoCentro, setCarregandoCentro] = useState(false)
-  const [centroErro, setCentroErro] = useState('')
-  const [centroBanco, setCentroBanco] = useState('')
-  const [buscaCentro, setBuscaCentro] = useState('')
   const [prioridade, setPrioridade] = useState('Normal')
   const [prazoResposta, setPrazoResposta] = useState('')
   const [dataNecessidade, setDataNecessidade] = useState('')
@@ -124,45 +116,8 @@ export function CotacaoFormDialog({
   const [vinculoFiltrado, setVinculoFiltrado] = useState(false)
   const [vinculoMotivo, setVinculoMotivo] = useState('')
 
-  const trocarEmpresa = (nova: string) => {
-    // o código de um banco não existe no outro: trocar de empresa limpa o centro
-    setEmpresa(nova)
-    setCentro('')
-    setCentroCodigo('')
-    setBuscaCentro('')
-  }
-
   const nomeDe = (id: string) =>
     (usuarios.filter((u) => u.id === id)[0] || ({} as Opcao)).nome || id
-
-  const carregarCentros = async (emp: string) => {
-    setCarregandoCentro(true)
-    setCentroErro('')
-    try {
-      const r: any = await pb.send(
-        '/backend/v1/cotacoes/centros-resultado?empresa=' + encodeURIComponent(emp || ''),
-        { method: 'GET' },
-      )
-      if (r && r.ok) {
-        setCentros(r.itens || [])
-        setCentroBanco(
-          String(
-            r.banco ||
-              (String(emp).toLowerCase().indexOf('casafruti') >= 0 ? 'casafruti' : 'extrafruti'),
-          ),
-        )
-        if (r.erro) setCentroErro(String(r.erro))
-      } else {
-        setCentros([])
-        setCentroErro(String((r && r.erro) || 'Não foi possível ler os centros do Sankhya.'))
-      }
-    } catch (_e) {
-      setCentros([])
-      setCentroErro('Falha ao consultar os centros de resultado.')
-    } finally {
-      setCarregandoCentro(false)
-    }
-  }
 
   const carregarVinculos = async () => {
     const ids = [...parceiroIds, ...aprovadorIds].filter(Boolean)
@@ -216,12 +171,6 @@ export function CotacaoFormDialog({
 
   useEffect(() => {
     if (!open) return
-    void carregarCentros(empresa)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, empresa])
-
-  useEffect(() => {
-    if (!open) return
     void carregarVinculos()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, responsavel, parceiroIds.join(','), aprovadorIds.join(',')])
@@ -248,16 +197,6 @@ export function CotacaoFormDialog({
     setErroAnexo('')
     setErro('')
   }
-
-  const centrosFiltrados = useMemo(() => {
-    const t = buscaCentro.trim().toLowerCase()
-    if (!t) return centros
-    return centros.filter(
-      (c) =>
-        String(c.descricao).toLowerCase().indexOf(t) >= 0 ||
-        String(c.codigo).toLowerCase().indexOf(t) >= 0,
-    )
-  }, [centros, buscaCentro])
 
   const totalEstimado = itens.reduce((s, i) => {
     const q = Number(i.quantidade) || 0
@@ -372,93 +311,18 @@ export function CotacaoFormDialog({
             />
           </div>
 
-          {/* EMPRESA — ícone igual ao de Tarefas (item a) */}
-          <div>
-            <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Empresa
-            </Label>
-            <Select value={empresa || ' '} onValueChange={(v) => trocarEmpresa(v === ' ' ? '' : v)}>
-              <SelectTrigger className="mt-1">
-                <SelectValue placeholder="Selecione a empresa..." />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value=" ">
-                  <div className="flex items-center gap-2">
-                    <EmpresaIcon nome="Todas" className="h-4 w-4" />
-                    <span>Todas / Grupo Consolidado</span>
-                  </div>
-                </SelectItem>
-                {empresas.map((e: any) => (
-                  <SelectItem key={e.id} value={e.nome}>
-                    <div className="flex items-center gap-2">
-                      <EmpresaIcon nome={e.nome} className="h-4 w-4" />
-                      <span>{e.nome}</span>
-                    </div>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {/* CENTRO DE RESULTADO — TSICUS do banco da empresa (item a) */}
-          <div>
-            <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground flex items-center justify-between">
-              <span>Centro de resultado</span>
-              {centroBanco ? (
-                <span className="text-[9.5px] font-normal normal-case text-muted-foreground">
-                  {centroBanco === 'casafruti' ? 'Sankhya Casafruti' : 'Sankhya Extrafruti'}
-                </span>
-              ) : null}
-            </Label>
-            <Select
-              value={centro || ' '}
-              onValueChange={(v) => {
-                if (v === ' ') {
-                  setCentro('')
-                  setCentroCodigo('')
-                  return
-                }
-                setCentro(v)
-                const achado = centros.filter((c) => c.descricao === v)[0]
-                setCentroCodigo(achado ? String(achado.codigo) : '')
-              }}
-            >
-              <SelectTrigger className="mt-1">
-                <SelectValue placeholder={carregandoCentro ? 'Buscando...' : 'Selecione...'} />
-              </SelectTrigger>
-              <SelectContent className="max-h-[300px]">
-                <div className="px-2 py-1.5 sticky top-0 bg-popover z-10">
-                  <div className="relative">
-                    <Search className="h-3 w-3 absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                      value={buscaCentro}
-                      onChange={(e) => setBuscaCentro(e.target.value)}
-                      placeholder="Buscar centro..."
-                      className="h-7 pl-7 text-xs"
-                      onKeyDown={(e) => e.stopPropagation()}
-                    />
-                  </div>
-                </div>
-                <SelectItem value=" ">
-                  <span className="text-muted-foreground">Nenhum</span>
-                </SelectItem>
-                {centrosFiltrados.slice(0, 200).map((c) => (
-                  <SelectItem key={c.codigo} value={c.descricao}>
-                    <span className="font-mono text-[10px] text-muted-foreground mr-1.5">
-                      {c.codigo}
-                    </span>
-                    {c.descricao}
-                  </SelectItem>
-                ))}
-                {centrosFiltrados.length === 0 && !carregandoCentro ? (
-                  <div className="px-2 py-2 text-[11px] text-muted-foreground">
-                    Nenhum centro encontrado
-                  </div>
-                ) : null}
-              </SelectContent>
-            </Select>
-            {centroErro ? <p className="mt-1 text-[10.5px] text-amber-700">{centroErro}</p> : null}
-          </div>
+          {/* EMPRESA + CENTRO — componente ÚNICO, o MESMO usado na edição
+              do detalhe da cotação (itens a/b do dono, 11/12/2026) */}
+          <SeletorEmpresaCentro
+            empresa={empresa}
+            centro={centro}
+            centroCodigo={centroCodigo}
+            onChange={(v) => {
+              setEmpresa(v.empresa)
+              setCentro(v.centro)
+              setCentroCodigo(v.centroCodigo)
+            }}
+          />
 
           <div>
             <Label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
