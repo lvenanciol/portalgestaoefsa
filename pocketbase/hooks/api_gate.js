@@ -173,10 +173,9 @@ onRecordsListRequest((e) => {
     }
   }
   if (!ok) {
-    // Sem módulo: 200 com lista vazia (não 403) — o frontend não repete a
-    // chamada em cascata. Registra o bloqueio no log do hook.
+    // Sem módulo: 403 Forbidden. Registra o bloqueio no log do hook.
     console.log('[api_gate] bloqueio de modulo (lista) colecao=' + col + ' grupo=' + nome)
-    return e.json(200, { page: 1, perPage: 30, totalItems: 0, totalPages: 0, items: [] })
+    throw new ForbiddenError('Seu grupo nao tem acesso a este modulo do portal.')
   }
   return e.next()
 })
@@ -289,9 +288,9 @@ onRecordViewRequest((e) => {
     }
   }
   if (!ok) {
-    // Sem módulo: 200 sem registro (não 403) e log do bloqueio.
+    // Sem módulo: 403 Forbidden e log do bloqueio.
     console.log('[api_gate] bloqueio de modulo (visualizacao) colecao=' + col + ' grupo=' + nome)
-    return e.json(200, {})
+    throw new ForbiddenError('Seu grupo nao tem acesso a este modulo do portal.')
   }
   return e.next()
 })

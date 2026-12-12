@@ -19,6 +19,22 @@ routerAdd(
   'GET',
   '/backend/v1/casafruti/estoque-resumo',
   (e) => {
+    // Após o requireAuth: só Admin do grupo ou superusuário dispara o cálculo pesado.
+    let ehAdmin = e.hasSuperuserAuth()
+    if (!ehAdmin && e.auth) {
+      try {
+        const gid = e.auth.getString('grupo_id')
+        if (gid) {
+          const grupos = $app.findRecordsByFilter('grupos_permissao', 'id = {:gid}', '', 1, 0, {
+            gid: gid,
+          })
+          if (grupos && grupos.length)
+            ehAdmin = String(grupos[0].getString('nome')).trim() === 'Admin'
+        }
+      } catch (_) {}
+    }
+    if (!ehAdmin) throw new ForbiddenError('Acesso restrito ao Admin.')
+
     const q = e.requestInfo().query || {}
     const ano = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
     const mes = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1

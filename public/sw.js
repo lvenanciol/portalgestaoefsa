@@ -132,7 +132,10 @@
 // atas_reunioes para quem não tem permissão, em vez de 403 em loop.
 // v73: api_gate devolve 200 com lista vazia (listagem) e 200 vazio (visualização)
 // em TODOS os módulos sem permissão, com log do bloqueio; create/update/delete seguem 403.
-const CACHE_NAME = 'pge-pwa-v73'
+// v74: api_gate volta a responder 403 Forbidden em listagem e visualização sem acesso
+// ao módulo (fim do loop de requisições em cascata); rotas de estoque da Casafruti
+// (resumo e limpar) passam a exigir Admin do grupo ou superusuário.
+const CACHE_NAME = 'pge-pwa-v74'
 
 self.addEventListener('install', (event) => {
   // Ativação imediata da nova versão sem esperar fechamento das abas
