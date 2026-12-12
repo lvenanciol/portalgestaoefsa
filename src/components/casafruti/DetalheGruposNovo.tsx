@@ -18,7 +18,6 @@ import pb from '@/lib/pocketbase/client'
 import { MarcaCasaFrutti, LogoCasaFrutti } from '@/components/casafruti/LogoCasaFrutti'
 import { NuvemCarregando } from '@/components/casafruti/NuvemCarregando'
 import { BarraProgresso } from '@/components/casafruti/BarraProgresso'
-
 /**
  * DETALHE DE GRUPOS — LAYOUT N1 / N2 / N3 (02/12/2026)
  * =====================================================
@@ -40,7 +39,6 @@ import { BarraProgresso } from '@/components/casafruti/BarraProgresso'
  * O que mudou é só a camada visual — mais os rótulos de escopo, que o dono
  * apontou como errados no nível 2 ("240 produtos" numa tela de subgrupos).
  */
-
 const brl = (v?: number | null) =>
   v === null || v === undefined
     ? '—'
@@ -63,7 +61,6 @@ const pct = (v?: number | null, d = 2) =>
   v === null || v === undefined
     ? '—'
     : `${v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d })}%`
-
 /**
  * VARIAÇÃO EM PONTOS PERCENTUAIS — 07/12/2026
  * ==========================================
@@ -82,9 +79,7 @@ const pp = (v?: number | null, d = 2) =>
     ? '—'
     : `${v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d })} pp`
 const sinal = (v?: number | null) => (v === null || v === undefined ? '—' : v > 0 ? '+' : '')
-
 /* ---------------------------------------------------------------- VISUAIS */
-
 /** variação sempre com cor + seta + sinal (WCAG 1.4.1) */
 /**
  * CHIP DE VARIAÇÃO — com sufixo configurável
@@ -106,7 +101,6 @@ function VarChip({
     x === null || x === undefined
       ? '—'
       : x.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + sufixo
-
   if (v === null || v === undefined || v === 0) {
     return (
       <span
@@ -138,7 +132,6 @@ function VarChip({
     </span>
   )
 }
-
 /** escala de calor do % CMV — o número está sempre impresso, a cor é reforço */
 function CmvCelula({ valor }: { valor?: number | null }) {
   if (valor === null || valor === undefined) return <span>{'—'}</span>
@@ -152,7 +145,6 @@ function CmvCelula({ valor }: { valor?: number | null }) {
     </span>
   )
 }
-
 /** micro-barra de participação */
 function MicroBarra({ pctValor, maximo }: { pctValor: number; maximo: number }) {
   const w = maximo ? (pctValor / maximo) * 100 : 0
@@ -174,7 +166,6 @@ function MicroBarra({ pctValor, maximo }: { pctValor: number; maximo: number }) 
     </span>
   )
 }
-
 /** Δ visual — barra divergente a partir do centro */
 function DeltaVisual({ v }: { v?: number | null }) {
   const valor = v || 0
@@ -202,11 +193,8 @@ function DeltaVisual({ v }: { v?: number | null }) {
     </span>
   )
 }
-
 /* ---------------------------------------------------------------- TIPOS */
-
 type Nivel = 1 | 2 | 3
-
 interface LinhaGrupo {
   codgrupo: number
   grupo: string
@@ -225,9 +213,7 @@ interface LinhaGrupo {
   qtdSubgrupos?: number
   [k: string]: any
 }
-
 const TTL = 6 * 60 * 60 * 1000
-
 /**
  * CACHE DO FRONT E O PRINT DE VALOR ANTIGO — 02/12/2026
  * ====================================================
@@ -264,7 +250,6 @@ const TTL = 6 * 60 * 60 * 1000
  * ter corrigido.
  */
 const SCHEMA_CACHE = 'v5'
-
 async function buscar(url: string): Promise<any> {
   const chave = 'casafruti_novo:' + SCHEMA_CACHE + ':' + url
   try {
@@ -295,9 +280,7 @@ async function buscar(url: string): Promise<any> {
   }
   return r
 }
-
 /* ---------------------------------------------------------------- DERIVAÇÃO DE PRODUTO */
-
 /**
  * O backend `grupo-produtos` pode não devolver `custo_medio_mes`,
  * `venda_media_mes` nem `cmv_reais_mes`. O componente antigo derivava:
@@ -316,7 +299,6 @@ function vendaMediaDe(p: any): number | null {
   const q = Number(p.qtd_mes) || 0
   return fat && q ? fat / q : null
 }
-
 function custoMedioDe(p: any): number | null {
   if (p.custo_medio_mes !== undefined && p.custo_medio_mes !== null) return p.custo_medio_mes
   const vm = vendaMediaDe(p)
@@ -324,7 +306,6 @@ function custoMedioDe(p: any): number | null {
   if (vm === null || cmv === null || cmv === undefined) return null
   return vm * (Number(cmv) / 100)
 }
-
 /**
  * R$ de custo de um período (aa/ma) de uma linha do nível 3.
  * Usa `custo_aa`/`custo_ma` quando a rota manda; senão reconstrói pelo
@@ -338,7 +319,6 @@ function cmvReaisDePeriodo(p: any, per: 'aa' | 'ma'): number | null {
   if (pct !== undefined && pct !== null && fat) return (Number(pct) / 100) * fat
   return null
 }
-
 function cmvReaisDe(p: any): number | null {
   if (p.cmv_reais_mes !== undefined && p.cmv_reais_mes !== null) return p.cmv_reais_mes
   const cm = custoMedioDe(p)
@@ -349,7 +329,6 @@ function cmvReaisDe(p: any): number | null {
   if (pctCmv !== null && pctCmv !== undefined && fat) return (Number(pctCmv) / 100) * fat
   return null
 }
-
 function cmvPctDe(p: any): number | null {
   if (p.cmv_pct !== undefined && p.cmv_pct !== null) return p.cmv_pct
   if (p.cmv_mes !== undefined && p.cmv_mes !== null) return p.cmv_mes
@@ -357,11 +336,8 @@ function cmvPctDe(p: any): number | null {
   const cmv = cmvReaisDe(p)
   return fat && cmv !== null ? (cmv / fat) * 100 : null
 }
-
 /* ---------------------------------------------------------------- PEÇAS DE UI */
-
 const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']
-
 /** botão de filtro — abre popover, mostra estado ativo */
 function CtrlBtn({
   rotulo,
@@ -412,7 +388,6 @@ function CtrlBtn({
     </button>
   )
 }
-
 /** popover flutuante ancorado */
 function MenuFlutuante({
   aoFechar,
@@ -428,14 +403,12 @@ function MenuFlutuante({
   children: React.ReactNode
 }) {
   const [pos, setPos] = useState<{ left: number; top: number }>({ left: 20, top: 120 })
-
   useEffect(() => {
     if (ancora) {
       const r = ancora.getBoundingClientRect()
       setPos({ left: r.left + 20, top: r.bottom + 2 })
     }
   }, [ancora])
-
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if (e.key === 'Escape') aoFechar()
@@ -443,7 +416,6 @@ function MenuFlutuante({
     window.addEventListener('keydown', h)
     return () => window.removeEventListener('keydown', h)
   }, [aoFechar])
-
   return (
     <>
       <div className="fixed inset-0 z-[95]" onClick={aoFechar} aria-hidden="true" />
@@ -470,7 +442,6 @@ function MenuFlutuante({
     </>
   )
 }
-
 function MenuItem({
   icone,
   cor,
@@ -506,7 +477,6 @@ function MenuItem({
     </button>
   )
 }
-
 function ChipFiltro({ texto, onRemover }: { texto: string; onRemover: () => void }) {
   return (
     <span
@@ -525,7 +495,6 @@ function ChipFiltro({ texto, onRemover }: { texto: string; onRemover: () => void
     </span>
   )
 }
-
 /** GRÁFICO DE BARRAS HORIZONTAIS — item 0d, sem biblioteca */
 function GraficoBarras({
   linhas,
@@ -558,7 +527,6 @@ function GraficoBarras({
    * participação desenha exatamente 30% de barra.
    */
   const maximo = total || 1
-
   return (
     <div className="rounded-xl bg-white p-4 space-y-1.5" style={{ border: '1px solid #E5E7EB' }}>
       {linhas.map((g) => {
@@ -612,9 +580,7 @@ function GraficoBarras({
     </div>
   )
 }
-
 /* ---------------------------------------------------------------- COMPONENTE */
-
 export function DetalheGruposNovo({
   tipo,
   tituloCard,
@@ -638,15 +604,12 @@ export function DetalheGruposNovo({
   const [nivel, setNivel] = useState<Nivel>(1)
   const [pai, setPai] = useState<LinhaGrupo | null>(null)
   const [filho, setFilho] = useState<LinhaGrupo | null>(null)
-
   const [pais, setPais] = useState<LinhaGrupo[] | null>(null)
   const [filhos, setFilhos] = useState<LinhaGrupo[] | null>(null)
   const [produtos, setProdutos] = useState<any[] | null>(null)
-
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
   const [segundos, setSegundos] = useState(0)
-
   /**
    * FLAGS DECLARADAS NO TOPO — 03/12/2026 (correção de TELA BRANCA)
    * ===============================================================
@@ -666,7 +629,6 @@ export function DetalheGruposNovo({
   const ehCupons = tipo === 'cupons'
   const ehTicket = tipo === 'ticket'
   const ehPreco = tipo === 'preco'
-
   /**
    * FILTROS FUNCIONAIS — 02/12/2026
    * ==============================
@@ -721,10 +683,8 @@ export function DetalheGruposNovo({
       return null
     }
   }
-
   const CHAVE_FILTRO = 'casafruti-grupos-' + tipo
   const salvo = lerFiltro(CHAVE_FILTRO) || {}
-
   const [fLoja, setFLoja] = useState<number[]>(salvo.fLoja || [])
   const [fAno, setFAno] = useState<number>(salvo.fAno || ano)
   const [fMes, setFMes] = useState<number>(salvo.fMes || mes)
@@ -777,7 +737,6 @@ export function DetalheGruposNovo({
   )
   const [fValorMin, setFValorMin] = useState<number | null>(salvo.fValorMin ?? null)
   const [fValorMax, setFValorMax] = useState<number | null>(salvo.fValorMax ?? null)
-
   /* grava a cada mudança — nunca em efeito de montagem (evita sobrescrever
      com o padrão antes da restauração) */
   useEffect(() => {
@@ -812,7 +771,6 @@ export function DetalheGruposNovo({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fLoja, fAno, fMes, fComparacao, fCmvMin, fCmvMax, fVariacao, fValorMin, fValorMax])
-
   /**
    * BUSCA DA LISTA DE PRODUTOS SEM CUSTO — item a (03/12/2026)
    * Só busca quando o checkbox é marcado. A rota devolve os produtos vendidos
@@ -887,7 +845,6 @@ export function DetalheGruposNovo({
   const [modo, setModo] = useState<'tabela' | 'grafico'>('tabela')
   /** painel de colunas aberto pela toolbar (item 1a) */
   const [colunasAberto, setColunasAberto] = useState(false)
-
   /** qual popover está aberto: 'loja' | 'periodo' | 'comp' | 'cmv' | 'var' | 'mais' | 'export' | null */
   const [menu, setMenu] = useState<string | null>(null)
   /**
@@ -907,7 +864,6 @@ export function DetalheGruposNovo({
    */
   const [lojasCli, setLojasCli] = useState<{ codemp: number; loja: string }[]>([])
   const [refLoja, setRefLoja] = useState<HTMLDivElement | null>(null)
-
   useEffect(() => {
     let vivo = true
     ;(async () => {
@@ -947,9 +903,7 @@ export function DetalheGruposNovo({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fAno, fMes])
-
   const [aviso, setAviso] = useState('')
-
   const temFiltro =
     fCmvMin !== 0 ||
     fCmvMax !== 100 ||
@@ -959,23 +913,12 @@ export function DetalheGruposNovo({
     busca !== '' ||
     fMes !== mes ||
     fAno !== ano
-
-  /** quantos filtros estão ativos no botão "Mais filtros" */
-  const contarMaisFiltros = () => {
-    let n = 0
-    if (fValorMin !== null) n++
-    if (fValorMax !== null) n++
-    if (busca !== '') n++
-    return n
-  }
-
   /** toast simples */
   useEffect(() => {
     if (!aviso) return
     const t = setTimeout(() => setAviso(''), 2600)
     return () => clearTimeout(t)
   }, [aviso])
-
   // cronômetro
   useEffect(() => {
     if (!carregando) {
@@ -987,7 +930,6 @@ export function DetalheGruposNovo({
     const t = setInterval(() => setSegundos(Math.floor((Date.now() - t0) / 1000)), 250)
     return () => clearInterval(t)
   }, [carregando])
-
   /* nível 1 — grupos pai */
   /**
    * BUSCA DE GRUPOS RESPEITANDO O FILTRO DE LOJA — 08/12/2026
@@ -1040,7 +982,6 @@ export function DetalheGruposNovo({
     }
     return soma as LinhaGrupo[]
   }
-
   useEffect(() => {
     let vivo = true
     setCarregando(true)
@@ -1056,7 +997,6 @@ export function DetalheGruposNovo({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fAno, fMes, tipo, fLoja.join(','), fSemCusto])
-
   /**
    * RECARREGAR O NÍVEL 2 QUANDO O FILTRO MUDA — 08/12/2026
    * =====================================================
@@ -1078,7 +1018,6 @@ export function DetalheGruposNovo({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fSemCusto, nivel, pai?.codgrupo, fLoja.join(',')])
-
   /* nível 2 — subgrupos do pai */
   const abrirPai = async (g: LinhaGrupo) => {
     setPai(g)
@@ -1103,7 +1042,6 @@ export function DetalheGruposNovo({
       setCarregando(false)
     }
   }
-
   /* nível 3 — produtos do subgrupo */
   const abrirFilho = async (g: LinhaGrupo) => {
     /* etapas reais do nível 3 — item b (09/12/2026) */
@@ -1151,7 +1089,6 @@ export function DetalheGruposNovo({
       setCarregando(false)
     }
   }
-
   const voltar = () => {
     if (nivel === 3) {
       setFilho(null)
@@ -1161,7 +1098,6 @@ export function DetalheGruposNovo({
       setNivel(1)
     } else onFechar()
   }
-
   /**
    * LISTA BRUTA (do backend) e LISTA FILTRADA (o que a tela mostra).
    * Os totais e a participação saem SEMPRE da lista filtrada — assim o
@@ -1191,14 +1127,12 @@ export function DetalheGruposNovo({
               )
             : produtos || []
           : produtos || []
-
   const lista = useMemo(() => {
     const q = busca
       .trim()
       .toLowerCase()
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
-
     return listaBruta.filter((g: any) => {
       /* busca por nome/código */
       if (q) {
@@ -1208,7 +1142,6 @@ export function DetalheGruposNovo({
           .replace(/[\u0300-\u036f]/g, '')
         if (alvo.indexOf(q) < 0) return false
       }
-
       /**
        * FAIXA DE CMV — item d (03/12/2026)
        * ==================================
@@ -1231,7 +1164,6 @@ export function DetalheGruposNovo({
            esconder dado ausente é diferente de filtrar por valor */
         if (p !== null && (p < fCmvMin || p > fCmvMax)) return false
       }
-
       /**
        * "MOSTRAR SÓ PRODUTOS SEM CUSTO" FILTRA A LISTA — 07/12/2026
        * =========================================================
@@ -1326,7 +1258,6 @@ export function DetalheGruposNovo({
           if (!(Number((g as any).produtos_sem_custo) > 0)) return false
         }
       }
-
       /* variação contra o mês anterior */
       if (fVariacao !== 'todas') {
         const v = nivel === 3 ? Number(g.var_ma) : Number(g.var_ma)
@@ -1335,12 +1266,10 @@ export function DetalheGruposNovo({
           if (fVariacao === 'crescimento' && v <= 0) return false
         }
       }
-
       /* amplitude de R$ Mês */
       const val = Number(g.faturamento_mes) || 0
       if (fValorMin !== null && val < fValorMin) return false
       if (fValorMax !== null && val > fValorMax) return false
-
       /**
        * FILTRO DE LOJA — NÍVEIS 1 E 2 TAMBÉM — 07/12/2026
        * ===============================================
@@ -1382,7 +1311,6 @@ export function DetalheGruposNovo({
     fLoja,
     fSemCusto,
   ])
-
   /* ---------------- totais calculados da lista, nunca digitados ---------------- */
   const totais = useMemo(() => {
     if (nivel === 3) {
@@ -1483,7 +1411,6 @@ export function DetalheGruposNovo({
     const m = arr.reduce((a, g) => a + (Number(g.faturamento_mes) || 0), 0)
     const aa = arr.reduce((a, g) => a + (Number(g.faturamento_aa) || 0), 0)
     const ma = arr.reduce((a, g) => a + (Number(g.faturamento_ma) || 0), 0)
-
     /**
      * CUPONS, TICKET E PREÇO **NÃO PODEM SER SOMADOS** — item 1.0 (02/12/2026)
      * ======================================================================
@@ -1505,7 +1432,6 @@ export function DetalheGruposNovo({
      * o dono quer ver igual. Para faturamento e CMV a soma continua valendo.
      */
     /* (flags movidas para perto de `ehCmv`, no escopo do componente) */
-
     /**
      * CMV PONDERADO DO NÍVEL — item 2b (02/12/2026)
      * =============================================
@@ -1529,7 +1455,6 @@ export function DetalheGruposNovo({
       (a, g) => a + (Number(g.faturamento_ma) || 0) * ((Number(g.cmv_ma) || 0) / 100),
       0,
     )
-
     return {
       mes: m,
       aa,
@@ -1582,7 +1507,6 @@ export function DetalheGruposNovo({
           : null,
     }
   }, [nivel, lista, produtos, ehCmv, fSemCusto])
-
   /**
    * TOTAIS DE A.A E M.A DO NÍVEL 3 — itens c e d (04/12/2026)
    * =======================================================
@@ -1612,7 +1536,6 @@ export function DetalheGruposNovo({
     if (nivel === 3) return (produtos || []) as any[]
     return (lista || []) as any[]
   }, [nivel, lista, produtos])
-
   const totaisAA = useMemo(() => {
     const arr = arrPeriodo
     const fat = arr.reduce((a, p) => a + (Number(p.faturamento_aa) || 0), 0)
@@ -1633,7 +1556,6 @@ export function DetalheGruposNovo({
       cmvPctBase: fat ? (cus / fat) * 100 : null,
     }
   }, [arrPeriodo])
-
   const totaisMA = useMemo(() => {
     const arr = arrPeriodo
     const fat = arr.reduce((a, p) => a + (Number(p.faturamento_ma) || 0), 0)
@@ -1650,23 +1572,19 @@ export function DetalheGruposNovo({
       cmvPctBase: fat ? (cus / fat) * 100 : null,
     }
   }, [arrPeriodo])
-
   const maxPart = useMemo(() => {
     const arr = lista as LinhaGrupo[]
     const m = totais.mes || 1
     return Math.max(1, ...arr.map((g) => ((Number(g.faturamento_mes) || 0) / m) * 100))
   }, [lista, totais.mes])
-
   /* ---------------- colunas nível 1 e 2 ---------------- */
   /* (flags declaradas acima, antes do `useMemo` dos totais) */
-
   /**
    * MÉTRICA ADITIVA? — item 1.0 (02/12/2026)
    * Faturamento e CMV somam; cupons, ticket e preço NÃO (uma nota tem itens
    * de vários grupos, então somar conta a nota várias vezes).
    */
   const somavel = tipo === 'faturamento' || tipo === 'cmv'
-
   const colunasGrupo: ColunaGrid<LinhaGrupo>[] = [
     {
       key: 'grupo',
@@ -1863,7 +1781,6 @@ export function DetalheGruposNovo({
       valorOrdenacao: (g) => (ehCmv ? g.cmv_var_ma || 0 : g.var_ma || 0),
     },
   ]
-
   if (nivel === 2) {
     colunasGrupo.push({
       key: 'delta',
@@ -1875,7 +1792,6 @@ export function DetalheGruposNovo({
       valorOrdenacao: (g) => g.var_ma || 0,
     })
   }
-
   /* ---------------- colunas nível 3 — produtos ---------------- */
   const colunasProduto: ColunaGrid<any>[] = [
     {
@@ -2019,7 +1935,6 @@ export function DetalheGruposNovo({
       valorOrdenacao: (p) => p.var_ma || 0,
     },
   ]
-
   /**
    * COLUNAS DE PREÇO DE ENTRADA — item c (09/12/2026)
    * =================================================
@@ -2119,25 +2034,21 @@ export function DetalheGruposNovo({
       valorOrdenacao: (p) => Number(p.faturamento_mes) || 0,
     },
   ]
-
   /* quais colunas a grade usa: no nível 3 com "só sem custo", as de entrada */
   const colunasDaGrade =
     nivel === 3 && fSemCusto ? colunasSemCusto : nivel === 3 ? colunasProduto : colunasGrupo
-
   const rotuloNivel =
     nivel === 1
       ? 'Nível 1 de 3 · Grupos de produtos'
       : nivel === 2
         ? `Nível 2 de 3 · Subgrupos de ${pai?.grupo || ''}`
         : `Nível 3 de 3 · Produtos de ${filho?.grupo || ''}`
-
   const subtitulo =
     nivel === 1
       ? 'Visão consolidada das lojas selecionadas'
       : nivel === 2
         ? `${lista.length} subgrupos · ${brl(totais.mes)}`
         : `${lista.length} produtos · ${brl(totais.mes)} · CMV médio ${pct(totais.cmvPct, 1)}`
-
   return (
     <div className="fixed inset-0 z-[80] flex flex-col bg-white" role="dialog" aria-modal="true">
       {/* --------- APP BAR --------- */}
@@ -2149,7 +2060,6 @@ export function DetalheGruposNovo({
         <MarcaCasaFrutti tamanho={26} fonte={14} />
         <span className="w-px h-5" style={{ background: '#E5E7EB' }} />
         <span className="text-[12.5px] text-gray-500">PGE · Portal de Gestão</span>
-
         <button
           type="button"
           onClick={onFechar}
@@ -2159,7 +2069,6 @@ export function DetalheGruposNovo({
           <X className="h-4 w-4" />
         </button>
       </header>
-
       {/* --------- BARRA DE FILTROS — EDITÁVEL (02/12/2026) --------- */}
       <div
         className="h-[60px] shrink-0 flex items-center gap-2 px-5 border-b relative"
@@ -2177,22 +2086,19 @@ export function DetalheGruposNovo({
                 ? String(lojasCli.find((l) => l.codemp === fLoja[0])?.loja || 'Lojas')
                 : 'Casafruti Div. selecionadas'
           }
-          pilula={fLoja.length > 1 ? '+' + (fLoja.length - 1) : '+2'}
+          pilula={fLoja.length > 1 ? '+' + (fLoja.length - 1) : undefined}
         />
-
         <CtrlBtn
           aberto={menu === 'periodo'}
           onClick={() => setMenu(menu === 'periodo' ? null : 'periodo')}
           valor={MESES[fMes - 1] + ' ' + fAno}
         />
-
         <CtrlBtn
           aberto={menu === 'comp'}
           onClick={() => setMenu(menu === 'comp' ? null : 'comp')}
           rotulo="Comparar:"
           valor={fComparacao === 'ambos' ? 'A.A + M.A' : fComparacao === 'aa' ? 'A.A' : 'M.A'}
         />
-
         <CtrlBtn
           aberto={menu === 'cmv'}
           onClick={() => setMenu(menu === 'cmv' ? null : 'cmv')}
@@ -2200,7 +2106,6 @@ export function DetalheGruposNovo({
           valor={fCmvMin + '% a ' + fCmvMax + '%'}
           ponto={fCmvMin !== 0 || fCmvMax !== 100}
         />
-
         <CtrlBtn
           aberto={menu === 'var'}
           onClick={() => setMenu(menu === 'var' ? null : 'var')}
@@ -2210,14 +2115,6 @@ export function DetalheGruposNovo({
           }
           ponto={fVariacao !== 'todas'}
         />
-
-        <CtrlBtn
-          aberto={menu === 'mais'}
-          onClick={() => setMenu(menu === 'mais' ? null : 'mais')}
-          valor="Mais filtros"
-          badge={contarMaisFiltros()}
-        />
-
         {temFiltro && (
           <button
             type="button"
@@ -2236,7 +2133,6 @@ export function DetalheGruposNovo({
             Limpar filtros
           </button>
         )}
-
         <div className="ml-auto relative">
           <button
             type="button"
@@ -2295,7 +2191,6 @@ export function DetalheGruposNovo({
           )}
         </div>
       </div>
-
       {/* popover de LOJA */}
       {menu === 'loja' && (
         <MenuFlutuante aoFechar={() => setMenu(null)} titulo="Lojas" largura={380} ancora={refLoja}>
@@ -2362,7 +2257,6 @@ export function DetalheGruposNovo({
           </div>
         </MenuFlutuante>
       )}
-
       {menu === 'periodo' && (
         <MenuFlutuante aoFechar={() => setMenu(null)} titulo="Período" largura={260}>
           <div className="p-2.5 flex gap-2">
@@ -2406,7 +2300,6 @@ export function DetalheGruposNovo({
           </div>
         </MenuFlutuante>
       )}
-
       {menu === 'comp' && (
         <MenuFlutuante aoFechar={() => setMenu(null)} titulo="Comparação" largura={250}>
           <div className="p-2.5 space-y-1">
@@ -2432,7 +2325,6 @@ export function DetalheGruposNovo({
           </div>
         </MenuFlutuante>
       )}
-
       {menu === 'cmv' && (
         <MenuFlutuante aoFechar={() => setMenu(null)} titulo="Faixa de CMV" largura={300}>
           <div className="p-4">
@@ -2492,7 +2384,6 @@ export function DetalheGruposNovo({
                 </span>
               </span>
             </label>
-
             {/**
              * MESES DE BUSCA NAS ENTRADAS DE NF — item d (09/12/2026)
              * =====================================================
@@ -2547,7 +2438,6 @@ export function DetalheGruposNovo({
           </div>
         </MenuFlutuante>
       )}
-
       {menu === 'var' && (
         <MenuFlutuante aoFechar={() => setMenu(null)} titulo="Variação" largura={250}>
           <div className="p-2.5 space-y-1">
@@ -2573,65 +2463,6 @@ export function DetalheGruposNovo({
           </div>
         </MenuFlutuante>
       )}
-
-      {menu === 'mais' && (
-        <MenuFlutuante aoFechar={() => setMenu(null)} titulo="Mais filtros" largura={300}>
-          <div className="p-3 space-y-2">
-            <div>
-              <div className="text-[10px] font-bold uppercase tracking-wide text-gray-400 mb-1">
-                R$ Mês mínimo
-              </div>
-              <input
-                type="number"
-                value={fValorMin ?? ''}
-                onChange={(e) => setFValorMin(e.target.value ? Number(e.target.value) : null)}
-                placeholder="sem mínimo"
-                className="w-full h-8 px-2 rounded-lg text-[12px]"
-                style={{ border: '1px solid #E5E7EB' }}
-              />
-            </div>
-            <div>
-              <div className="text-[10px] font-bold uppercase tracking-wide text-gray-400 mb-1">
-                R$ Mês máximo
-              </div>
-              <input
-                type="number"
-                value={fValorMax ?? ''}
-                onChange={(e) => setFValorMax(e.target.value ? Number(e.target.value) : null)}
-                placeholder="sem máximo"
-                className="w-full h-8 px-2 rounded-lg text-[12px]"
-                style={{ border: '1px solid #E5E7EB' }}
-              />
-            </div>
-          </div>
-          <div
-            className="flex justify-end gap-2 px-3 py-2"
-            style={{ background: '#F9FAFB', borderTop: '1px solid #E5E7EB' }}
-          >
-            <button
-              type="button"
-              onClick={() => {
-                setFValorMin(null)
-                setFValorMax(null)
-                setMenu(null)
-              }}
-              className="h-8 px-3 rounded-lg text-[12px]"
-              style={{ border: '1px solid #E5E7EB' }}
-            >
-              Limpar
-            </button>
-            <button
-              type="button"
-              onClick={() => setMenu(null)}
-              className="h-8 px-3 rounded-lg text-[12px] font-semibold text-white"
-              style={{ background: '#1F7A4D' }}
-            >
-              Aplicar
-            </button>
-          </div>
-        </MenuFlutuante>
-      )}
-
       {/* --------- CHIPS DE FILTRO ATIVO --------- */}
       {temFiltro && (
         <div
@@ -2671,7 +2502,6 @@ export function DetalheGruposNovo({
           </span>
         </div>
       )}
-
       {/* --------- BANNER DE CONTEXTO --------- */}
       <div className="px-5 pt-3 shrink-0">
         <div
@@ -2830,7 +2660,6 @@ export function DetalheGruposNovo({
           </div>
         </div>
       </div>
-
       {/* --------- BREADCRUMB --------- */}
       <nav className="h-10 shrink-0 flex items-center px-5 gap-1.5 text-[12px] text-gray-500">
         <button type="button" onClick={() => setNivel(1)} className="hover:text-gray-900">
@@ -2866,7 +2695,6 @@ export function DetalheGruposNovo({
             <span className="text-gray-900 font-semibold">{filho.grupo}</span>
           </>
         )}
-
         {nivel > 1 && (
           <button
             type="button"
@@ -2879,7 +2707,6 @@ export function DetalheGruposNovo({
           </button>
         )}
       </nav>
-
       {/* --------- TOOLBAR: busca + colunas + modo --------- */}
       <div className="h-14 shrink-0 flex items-center gap-2.5 px-5">
         <div className="relative w-[320px] shrink-0">
@@ -2958,7 +2785,6 @@ export function DetalheGruposNovo({
           </button>
         </div>
       </div>
-
       {/* --------- CONTEÚDO --------- */}
       <div className="flex-1 min-h-0 overflow-auto px-5 pb-4">
         {/**
@@ -3515,7 +3341,6 @@ export function DetalheGruposNovo({
             )}
           </div>
         )}
-
         <div className="mt-2 text-[10px] text-gray-400">
           Fonte: ERP · valores = total − desconto · clique na linha desce de nível
         </div>
@@ -3523,5 +3348,4 @@ export function DetalheGruposNovo({
     </div>
   )
 }
-
 export default DetalheGruposNovo
