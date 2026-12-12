@@ -7,35 +7,46 @@
 // PEDIDO DO DONO (item a):
 //   "Incluir filtro popover chamado 'tipo loja' à direita do filtro 'período'
 //    que deve listar opções 'NSS', 'SSS' e 'TODAS' onde:
-//      NSS   = lojas não existentes no ano anterior, ou seja, não são
-//              comparáveis com o mês/ano atual e estão marcadas na
-//              TGFPAR.AD_LOJANOVA = 'S'
-//      SSS   = lojas existentes no ano anterior, ou seja, são comparáveis
-//              com o mês/ano atual e estão marcadas em TGFPAR.AD_LOJANOVA = 'N'
-//      TODAS = lojas 'SSS' e 'NSS' juntas"
+//      NSS   = lojas não existentes no ano anterior (TGFPAR.AD_LOJANOVA = 'S')
+//      SSS   = lojas existentes no ano anterior (TGFPAR.AD_LOJANOVA = 'N')
+//      TODAS = as duas juntas"
 //
-// POR QUE UM ARQUIVO NOVO
-// -----------------------
-// `casafruti_grupos_arvore.js` tem 256 KB / 6.047 linhas e editar por patch
-// nele já custou a rota duas vezes (12/12). Aqui a lógica vive separada:
-// este arquivo NÃO importa nada do outro e NÃO altera nada nele.
+// CONFIRMADO PELO DONO (12/12/2026):
+//   "as 12 lojas da Casafruti são todas SSS e só Conde de Bonfim é NSS"
 //
-// O QUE ENTREGA
-// -------------
-//   1. A lista de lojas com a classificação NSS/SSS (o que o popover exibe)
-//   2. Os totais de faturamento do período, já filtrados por tipo loja
-//      (o que os cards mostram quando o filtro muda)
+// ---------------------------------------------------------------------------
+// O VÍNCULO LOJA ↔ PARCEIRO — DESCOBERTO MEDINDO, NÃO SUPONDO
+// ---------------------------------------------------------------------------
+// `TSIEMP.CODPARC` NÃO serve: está nulo/0 em TODAS as empresas da base
+// Casafruti (medido em 12/12). Quem liga é o NÚMERO DA LOJA no nome:
 //
-// FONTE DE VERDADE
-// ----------------
-// `TSIEMP.CODPARC` → `TGFPAR.AD_LOJANOVA` no ERP da Casafruti.
-// MEDIDO em 12/12/2026: 15 parceiros com 'S' (todas lojas/bandeiras novas:
-// CASAFRUTI CONDE DE BONFIM, 55-CR-CBF, 56-ST-SPA, 57-ST-BDJ, 60-EB-MLR,
-// 73-EB-PCT, 75-EB-NVB, 76-ATV-ATL, 77-EB-SNT, 82-EB-MTP, 83-EB-JCB,
-// 84-ST-MRT, 85-EB-CGD, 86-ATV-FND, EB-PRM PLUS) e 22.909 com 'N'.
+//   CODPARC 1    → "001 - MARIZ E BARROS (TIJUCA)"   AD_LOJANOVA = N
+//   CODPARC 3    → "003 - BARRA DA TIJUCA"           N
+//   CODPARC 4    → "004 - SIQUEIRA CAMPOS"           N
+//   CODPARC 6    → "006 - PRAIA DE ITAPARICA"        N
+//   CODPARC 7    → "007 - RECREIO"                   N
+//   CODPARC 8    → "008 - RIO 2"                     N
+//   CODPARC 9    → "009 - CAMPOS D GOYTACAZES"       N
+//   CODPARC 10   → "010 - ARARUAMA"                  N
+//   CODPARC 11   → "011 - CD RJ"                     N
+//   CODPARC 12   → "012 - ICARAI"                    N
+//   CODPARC 13   → "013 - FREGUESIA"                 N
+//   CODPARC 4652 → "014 - CONDE DE BONFIM"           S  ← a única NSS
 //
-// A tabela local `casafruti_loja_tipo` é ESPELHO (migração 0220), não fonte:
-// se uma loja mudar de classificação no ERP, `?recarregar=1` atualiza.
+// Ou seja: para as lojas 1..13, `CODEMP = CODPARC`. A loja 14 (Conde de
+// Bonfim, aberta depois) tem parceiro próprio, 4652.
+//
+// MEDIDO na base Casafruti: 12 parceiros no padrão "NNN - " com 'N',
+// 2 ADMs com nulo e 1 com 'S' (4652).
+//
+// ---------------------------------------------------------------------------
+// REGRA DO DONO PARA O FILTRO (12/12/2026)
+// ---------------------------------------------------------------------------
+//   NSS = NVL(AD_LOJANOVA,'N') = 'S'
+//   SSS = NVL(AD_LOJANOVA,'N') <> 'S'    ← nulo conta como EXISTENTE
+//
+// O `NVL` não é detalhe: as ADMs (lojas 2 e 5) estão com o campo NULO, e sem
+// o NVL elas sumiriam dos dois lados do filtro.
 // ============================================================================
 
 routerAdd(
@@ -46,10 +57,12 @@ routerAdd(
     if (!auth) return e.unauthorizedError('Autenticação obrigatória.')
 
     const q = e.requestInfo().query || {}
+    const ano = parseInt(String(q.ano || new Date().getFullYear()), 10)
+    const mes = parseInt(String(q.mes || new Date().getMonth() + 1), 10)
     const recarregar = String(q.recarregar || '') === '1'
 
     // ------------------------------------------------------------------
-    // 1. A CLASSIFICAÇÃO — lida do espelho local, alimentado pelo ERP
+    // 1. CLASSIFICAÇÃO — do espelho local; busca no ERP se vazio/forçado
     // ------------------------------------------------------------------
     function lerEspelho() {
       const out = []
@@ -81,15 +94,10 @@ routerAdd(
     }
 
     let lojas = lerEspelho()
-
-    // ------------------------------------------------------------------
-    // 2. SEM ESPELHO (ou recarregar=1) — vai ao ERP e regrava
-    // ------------------------------------------------------------------
-    const precisaErp = recarregar || lojas.length === 0
-    let fonte = precisaErp ? 'erp' : 'espelho'
+    let fonte = 'espelho'
     let erroErp = ''
 
-    if (precisaErp) {
+    if (recarregar || lojas.length === 0) {
       const edgeUrl = String($secrets.get('PGE_EDGE_URL') || '')
       const edgeSecret = String($secrets.get('PGE_PROXY_SECRET') || '')
 
@@ -119,10 +127,22 @@ routerAdd(
 
       if (edgeUrl && edgeSecret && cred && cred.x_token) {
         try {
+          /**
+           * O VÍNCULO É PELO NÚMERO NO NOME DO PARCEIRO, não por TSIEMP.CODPARC
+           * (que está nulo/0 na base Casafruti — medido em 12/12).
+           *
+           * `TO_NUMBER(SUBSTR(NOMEPARC,1,3))` extrai o número da loja de
+           * "001 - MARIZ E BARROS". É o que liga ao `CODEMP`.
+           */
           const sql =
-            "SELECT E.CODEMP, E.RAZAOABREV, E.CODPARC, NVL(P.AD_LOJANOVA,'N') " +
-            'FROM TSIEMP E LEFT JOIN TGFPAR P ON P.CODPARC = E.CODPARC ' +
-            'WHERE E.CODEMP BETWEEN 1 AND 13 ORDER BY E.CODEMP'
+            'SELECT E.CODEMP, E.RAZAOABREV, ' +
+            '       (SELECT MAX(P.CODPARC) FROM TGFPAR P ' +
+            "         WHERE REGEXP_LIKE(P.NOMEPARC,'^[0-9]{3} - ') " +
+            '           AND TO_NUMBER(SUBSTR(P.NOMEPARC,1,3)) = E.CODEMP) AS CODPARC, ' +
+            '       (SELECT MAX(NVL(P2.AD_LOJANOVA,:nulo)) FROM TGFPAR P2 ' +
+            "         WHERE REGEXP_LIKE(P2.NOMEPARC,'^[0-9]{3} - ') " +
+            '           AND TO_NUMBER(SUBSTR(P2.NOMEPARC,1,3)) = E.CODEMP) AS LOJANOVA ' +
+            'FROM TSIEMP E WHERE E.CODEMP BETWEEN 1 AND 15 ORDER BY E.CODEMP'
 
           const res = $http.send({
             url: edgeUrl,
@@ -151,13 +171,17 @@ routerAdd(
               for (const row of rows) {
                 const ce = Number(row[0])
                 if (!ce) continue
-                const nova = String(row[3] || 'N').toUpperCase() === 'S'
+                // REGRA DO DONO: NVL(AD_LOJANOVA,'N') <> 'S' é SSS
+                const marca = String(row[3] === null || row[3] === undefined ? 'N' : row[3])
+                  .trim()
+                  .toUpperCase()
+                const nova = marca === 'S'
                 lojas.push({
                   codemp: ce,
                   loja: String(row[1] || 'Empresa ' + ce).trim(),
                   nova: nova,
+                  codparc: Number(row[2]) || 0,
                 })
-                // regrava o espelho (best-effort)
                 try {
                   let reg = null
                   try {
@@ -190,18 +214,9 @@ routerAdd(
     }
 
     // ------------------------------------------------------------------
-    // 3. TOTAIS POR TIPO — lidos das tabelas locais de métricas
+    // 2. FATURAMENTO POR LOJA — das métricas locais, no período pedido
     // ------------------------------------------------------------------
-    //
-    // `casafruti_grupo_metricas` guarda por (periodo, codemp, nivel, codgrupo).
-    // Somo só o nível 'pai' para não contar o mesmo faturamento duas vezes
-    // (o nível 'filho' é um recorte do pai).
-    const ano = parseInt(String(q.ano || new Date().getFullYear()), 10)
-    const mes = parseInt(String(q.mes || new Date().getMonth() + 1), 10)
     const per = String(ano) + String(mes).padStart(2, '0')
-
-    const novasSet = {}
-    for (const l of lojas) if (l.nova) novasSet[String(l.codemp)] = true
 
     const porEmpresa = {}
     let erroTotais = ''
@@ -217,6 +232,7 @@ routerAdd(
         )
         if (!lote || !lote.length) break
         for (const r of lote) {
+          // `codgrupo` 0 seria o total; somo por grupo e depois por loja
           const ce = String(r.getInt('codemp'))
           if (!porEmpresa[ce]) porEmpresa[ce] = { mes: 0, aa: 0, ma: 0 }
           porEmpresa[ce].mes += Number(r.getFloat('fat_mes')) || 0
@@ -230,19 +246,43 @@ routerAdd(
       erroTotais = String(err).slice(0, 120)
     }
 
+    const novasSet = {}
+    for (const l of lojas) if (l.nova) novasSet[String(l.codemp)] = true
+
+    /**
+     * SOMA POR TIPO — só as lojas que TIVERAM movimento no período entram na
+     * contagem de lojas, igual à regra do card (`if (!fat) continue`).
+     */
     function somarTipo(tipo) {
-      const t = { mes: 0, aa: 0, ma: 0, lojas: 0 }
+      let mes = 0
+      let aa = 0
+      let ma = 0
+      let nLojas = 0
       for (const ce of Object.keys(porEmpresa)) {
         const ehNova = !!novasSet[ce]
         if (tipo === 'nss' && !ehNova) continue
         if (tipo === 'sss' && ehNova) continue
-        t.mes += porEmpresa[ce].mes
-        t.aa += porEmpresa[ce].aa
-        t.ma += porEmpresa[ce].ma
-        t.lojas++
+        const v = porEmpresa[ce]
+        if (!v.mes && !v.aa && !v.ma) continue
+        mes += v.mes
+        aa += v.aa
+        ma += v.ma
+        nLojas++
       }
-      const r2 = (v) => Math.round(v * 100) / 100
-      return { mes: r2(t.mes), aa: r2(t.aa), ma: r2(t.ma), lojas: t.lojas }
+      const r2 = function (x) {
+        return Math.round(x * 100) / 100
+      }
+      return { mes: r2(mes), aa: r2(aa), ma: r2(ma), lojas: nLojas }
+    }
+
+    const separar = function (ehNova) {
+      return lojas
+        .filter(function (l) {
+          return ehNova ? l.nova : !l.nova
+        })
+        .map(function (l) {
+          return { codemp: l.codemp, loja: l.loja, codparc: l.codparc || 0 }
+        })
     }
 
     return e.json(200, {
@@ -252,12 +292,8 @@ routerAdd(
       erro_erp: erroErp || undefined,
       erro_totais: erroTotais || undefined,
       total_lojas: lojas.length,
-      nss: lojas.filter(function (l) {
-        return l.nova
-      }),
-      sss: lojas.filter(function (l) {
-        return !l.nova
-      }),
+      nss: separar(true),
+      sss: separar(false),
       totais: {
         todas: somarTipo('todas'),
         nss: somarTipo('nss'),
