@@ -1016,13 +1016,20 @@ export function DetalheGruposNovo({
      *                                vai junto para restringir o tipo
      *   · sem tipoloja e sem loja  → 1 chamada (consolidado)
      */
-    const respostas = await Promise.all(
-      empresasAlvo.map((codemp) =>
-        buscar(base + '&empresa=' + codemp)
-          .then((r) => (r?.grupos || []) as any[])
-          .catch(() => [] as any[]),
-      ),
-    )
+    /**
+     * UMA CHAMADA COM TODAS AS LOJAS — autorizado pelo dono em 12/12/2026
+     * ==================================================================
+     * ANTES: `Promise.all(empresasAlvo.map(...))` = 1 requisição POR loja.
+     * Marcar as 14 lojas dava 14 chamadas (~36 s) e 4 delas caíam em HTTP 502.
+     *
+     * AGORA: `empresa=` aceita lista separada por vírgula (o servidor monta o
+     * filtro `(codemp = 1 || codemp = 2 || ...)` numa única leitura).
+     * 14 lojas → 1 chamada (~0,3 s).
+     *
+     * O `Promise.all` saiu; `respostas` continua sendo um array de 1 item para
+     * o laço de soma abaixo não precisar mudar.
+     */
+    const respostas = [await buscar(base + '&empresa=' + empresasAlvo.join(','))]
     const acc: Record<string, any> = {}
     for (const lista of respostas) {
       for (const g of lista) {

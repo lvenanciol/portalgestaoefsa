@@ -4842,7 +4842,22 @@ routerAdd(
          * local e instantâneo.
          */
         let filtroM2 = "periodo = '" + periodoM2 + "' && nivel = '" + nivel + "'"
-        if (/^\d+$/.test(empFiltro)) filtroM2 += ' && codemp = ' + empFiltro
+        if (/^\d+$/.test(empFiltro.replace(/,/g, ''))) {
+          const empsM2 = empFiltro.split(',').filter(function (x) {
+            return /^\d+$/.test(x.trim())
+          })
+          if (empsM2.length === 1) filtroM2 += ' && codemp = ' + empsM2[0].trim()
+          else if (empsM2.length > 1) {
+            filtroM2 +=
+              ' && (' +
+              empsM2
+                .map(function (c) {
+                  return 'codemp = ' + c.trim()
+                })
+                .join(' || ') +
+              ')'
+          }
+        }
         /**
          * FILTRO "TIPO LOJA" (NSS / SSS) NO SERVIDOR — item (b), 12/12/2026
          */
