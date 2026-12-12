@@ -737,6 +737,17 @@ export function DetalheGruposNovo({
   )
   const [fValorMin, setFValorMin] = useState<number | null>(salvo.fValorMin ?? null)
   const [fValorMax, setFValorMax] = useState<number | null>(salvo.fValorMax ?? null)
+  /**
+   * TIPO DE LOJA — item (a) do dono, 12/12/2026
+   * ==========================================
+   * NSS = loja que não existia no ano anterior (TGFPAR.AD_LOJANOVA = 'S')
+   * SSS = loja existente (NVL(AD_LOJANOVA,'N') <> 'S')
+   * TODAS = as duas
+   *
+   * A classificação vem da rota /backend/v1/casafruti/tipo-loja, que lê o
+   * ERP (TSIEMP + TGFPAR) e mantém o espelho local `casafruti_loja_tipo`.
+   */
+  const [fTipoLoja, setFTipoLoja] = useState<'todas' | 'nss' | 'sss'>(salvo.fTipoLoja || 'todas')
   /* grava a cada mudança — nunca em efeito de montagem (evita sobrescrever
      com o padrão antes da restauração) */
   useEffect(() => {
@@ -764,13 +775,14 @@ export function DetalheGruposNovo({
           fVariacao,
           fValorMin,
           fValorMax,
+          fTipoLoja,
         }),
       )
     } catch (_) {
       /* sem localStorage: segue sem persistir */
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fLoja, fAno, fMes, fComparacao, fCmvMin, fCmvMax, fVariacao, fValorMin, fValorMax])
+  }, [fLoja, fAno, fMes, fComparacao, fCmvMin, fCmvMax, fVariacao, fValorMin, fValorMax, fTipoLoja])
   /**
    * BUSCA DA LISTA DE PRODUTOS SEM CUSTO — item a (03/12/2026)
    * Só busca quando o checkbox é marcado. A rota devolve os produtos vendidos
@@ -2093,6 +2105,15 @@ export function DetalheGruposNovo({
           onClick={() => setMenu(menu === 'periodo' ? null : 'periodo')}
           valor={MESES[fMes - 1] + ' ' + fAno}
         />
+
+        <CtrlBtn
+          aberto={menu === 'tipoLoja'}
+          onClick={() => setMenu(menu === 'tipoLoja' ? null : 'tipoLoja')}
+          rotulo="Tipo loja ·"
+          valor={fTipoLoja === 'nss' ? 'NSS' : fTipoLoja === 'sss' ? 'SSS' : 'Todos'}
+          ponto={fTipoLoja !== 'todas'}
+        />
+
         <CtrlBtn
           aberto={menu === 'comp'}
           onClick={() => setMenu(menu === 'comp' ? null : 'comp')}
@@ -2257,6 +2278,40 @@ export function DetalheGruposNovo({
           </div>
         </MenuFlutuante>
       )}
+      {menu === 'tipoLoja' && (
+        <MenuFlutuante aoFechar={() => setMenu(null)} titulo="Tipo loja" largura={240}>
+          <div className="p-2">
+            {(
+              [
+                { v: 'todas', r: 'Todas', d: 'SSS + NSS' },
+                { v: 'sss', r: 'SSS', d: 'lojas que já existiam no ano anterior' },
+                { v: 'nss', r: 'NSS', d: 'lojas novas, sem base de comparação' },
+              ] as const
+            ).map((o) => (
+              <label
+                key={o.v}
+                className="flex items-start gap-2 py-1.5 px-1 rounded cursor-pointer hover:bg-gray-50"
+              >
+                <input
+                  type="radio"
+                  name="tipoloja"
+                  className="mt-0.5"
+                  checked={fTipoLoja === o.v}
+                  onChange={() => {
+                    setFTipoLoja(o.v)
+                    setMenu(null)
+                  }}
+                />
+                <span>
+                  <span className="block text-[12px] font-semibold text-gray-900">{o.r}</span>
+                  <span className="block text-[10px] text-gray-400 leading-tight">{o.d}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </MenuFlutuante>
+      )}
+
       {menu === 'periodo' && (
         <MenuFlutuante aoFechar={() => setMenu(null)} titulo="Período" largura={260}>
           <div className="p-2.5 flex gap-2">
