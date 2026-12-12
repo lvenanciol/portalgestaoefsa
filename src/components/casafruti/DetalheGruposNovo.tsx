@@ -3166,7 +3166,7 @@ export function DetalheGruposNovo({
           </div>
         ) : lista.length === 0 ? (
           <div className="py-10 text-center text-[12px] text-gray-400">
-            Nenhum registro neste nível para o período.
+            Nenhum resultado para o filtro selecionado. Ajuste o período, a loja ou o tipo de loja.
           </div>
         ) : modo === 'grafico' ? (
           /* --------- MODO GRÁFICO (item 0d) --------- */
