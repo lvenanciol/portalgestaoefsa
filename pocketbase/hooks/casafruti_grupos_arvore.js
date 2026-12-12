@@ -4780,6 +4780,34 @@ routerAdd(
         let filtroM2 = "periodo = '" + periodoM2 + "' && nivel = '" + nivel + "'"
         if (/^\d+$/.test(empFiltro)) filtroM2 += ' && codemp = ' + empFiltro
         /**
+         * FILTRO "TIPO LOJA" (NSS / SSS) NO SERVIDOR — item (b), 12/12/2026
+         */
+        const tipoLojaQ = String(q.tipoloja || 'todas')
+          .trim()
+          .toLowerCase()
+        if (tipoLojaQ === 'nss' || tipoLojaQ === 'sss') {
+          try {
+            const loteLT = $app.findRecordsByFilter(
+              'casafruti_loja_tipo',
+              tipoLojaQ === 'nss' ? 'loja_nova = true' : 'loja_nova = false',
+              'codemp',
+              100,
+              0,
+            )
+            const codsLT = []
+            for (const rlt of loteLT || []) codsLT.push(rlt.getInt('codemp'))
+            if (codsLT.length) {
+              const orLT = []
+              for (const cLT of codsLT) orLT.push('codemp = ' + cLT)
+              filtroM2 += ' && (' + orLT.join(' || ') + ')'
+            }
+          } catch (eLT) {
+            try {
+              console.log('[arv] tipoloja falhou: ' + String(eLT).slice(0, 120))
+            } catch (_) {}
+          }
+        }
+        /**
          * FILTRO POR PAI — CONDICIONADO À EXISTÊNCIA DO CAMPO (30/11/2026)         *         * A tabela antiga NÃO tinha `codgrupai`; filtrar por ele fazia o
          * PocketBase devolver erro, a rota caía no SQL antigo e estourava em
          * 120 s (504).
