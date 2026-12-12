@@ -33,20 +33,18 @@
 //   CODPARC 13   → "013 - FREGUESIA"                 N
 //   CODPARC 4652 → "014 - CONDE DE BONFIM"           S  ← a única NSS
 //
-// Ou seja: para as lojas 1..13, `CODEMP = CODPARC`. A loja 14 (Conde de
-// Bonfim, aberta depois) tem parceiro próprio, 4652.
+// Para as lojas 1..13, `CODEMP = CODPARC`. A loja 14 (Conde de Bonfim, aberta
+// depois) tem parceiro próprio, 4652.
 //
-// MEDIDO na base Casafruti: 12 parceiros no padrão "NNN - " com 'N',
-// 2 ADMs com nulo e 1 com 'S' (4652).
+// A extração do número é feita em JS, não em SQL: `TO_NUMBER` em Oracle falha
+// com ORA-01722 quando algum NOMEPARC escapa do padrão. Trago os nomes e
+// converto com segurança aqui.
 //
 // ---------------------------------------------------------------------------
 // REGRA DO DONO PARA O FILTRO (12/12/2026)
 // ---------------------------------------------------------------------------
 //   NSS = NVL(AD_LOJANOVA,'N') = 'S'
 //   SSS = NVL(AD_LOJANOVA,'N') <> 'S'    ← nulo conta como EXISTENTE
-//
-// O `NVL` não é detalhe: as ADMs (lojas 2 e 5) estão com o campo NULO, e sem
-// o NVL elas sumiriam dos dois lados do filtro.
 // ============================================================================
 
 routerAdd(
@@ -127,22 +125,14 @@ routerAdd(
 
       if (edgeUrl && edgeSecret && cred && cred.x_token) {
         try {
-          /**
-           * O VÍNCULO É PELO NÚMERO NO NOME DO PARCEIRO, não por TSIEMP.CODPARC
-           * (que está nulo/0 na base Casafruti — medido em 12/12).
-           *
-           * `TO_NUMBER(SUBSTR(NOMEPARC,1,3))` extrai o número da loja de
-           * "001 - MARIZ E BARROS". É o que liga ao `CODEMP`.
-           */
+          // sem TO_NUMBER em SQL: trago os nomes e extraio o número em JS
           const sql =
-            'SELECT E.CODEMP, E.RAZAOABREV, ' +
-            '       (SELECT MAX(P.CODPARC) FROM TGFPAR P ' +
-            "         WHERE REGEXP_LIKE(P.NOMEPARC,'^[0-9]{3} - ') " +
-            '           AND TO_NUMBER(SUBSTR(P.NOMEPARC,1,3)) = E.CODEMP) AS CODPARC, ' +
-            "       (SELECT MAX(NVL(P2.AD_LOJANOVA,'N')) FROM TGFPAR P2 " +
-            "         WHERE REGEXP_LIKE(P2.NOMEPARC,'^[0-9]{3} - ') " +
-            '           AND TO_NUMBER(SUBSTR(P2.NOMEPARC,1,3)) = E.CODEMP) AS LOJANOVA ' +
-            'FROM TSIEMP E WHERE E.CODEMP BETWEEN 1 AND 15 ORDER BY E.CODEMP'
+            'SELECT E.CODEMP, E.RAZAOABREV, P.CODPARC, P.NOMEPARC, ' +
+            "NVL(P.AD_LOJANOVA,'N') " +
+            'FROM TSIEMP E ' +
+            'LEFT JOIN TGFPAR P ON REGEXP_LIKE(P.NOMEPARC, ' +
+            "'^' || LPAD(TO_CHAR(E.CODEMP),3,'0') || ' - ') " +
+            'WHERE E.CODEMP BETWEEN 1 AND 15 ORDER BY E.CODEMP'
 
           const res = $http.send({
             url: edgeUrl,
@@ -171,10 +161,12 @@ routerAdd(
               for (const row of rows) {
                 const ce = Number(row[0])
                 if (!ce) continue
+                const marcaBruta = row[4]
+                const marca =
+                  marcaBruta === null || marcaBruta === undefined
+                    ? 'N'
+                    : String(marcaBruta).trim().toUpperCase()
                 // REGRA DO DONO: NVL(AD_LOJANOVA,'N') <> 'S' é SSS
-                const marca = String(row[3] === null || row[3] === undefined ? 'N' : row[3])
-                  .trim()
-                  .toUpperCase()
                 const nova = marca === 'S'
                 lojas.push({
                   codemp: ce,
@@ -232,7 +224,6 @@ routerAdd(
         )
         if (!lote || !lote.length) break
         for (const r of lote) {
-          // `codgrupo` 0 seria o total; somo por grupo e depois por loja
           const ce = String(r.getInt('codemp'))
           if (!porEmpresa[ce]) porEmpresa[ce] = { mes: 0, aa: 0, ma: 0 }
           porEmpresa[ce].mes += Number(r.getFloat('fat_mes')) || 0
@@ -249,22 +240,20 @@ routerAdd(
     const novasSet = {}
     for (const l of lojas) if (l.nova) novasSet[String(l.codemp)] = true
 
-    /**
-     * SOMA POR TIPO — só as lojas que TIVERAM movimento no período entram na
-     * contagem de lojas, igual à regra do card (`if (!fat) continue`).
-     */
     function somarTipo(tipo) {
-      let mes = 0
+      let mesT = 0
       let aa = 0
       let ma = 0
       let nLojas = 0
-      for (const ce of Object.keys(porEmpresa)) {
+      const chaves = Object.keys(porEmpresa)
+      for (let i = 0; i < chaves.length; i++) {
+        const ce = chaves[i]
         const ehNova = !!novasSet[ce]
         if (tipo === 'nss' && !ehNova) continue
         if (tipo === 'sss' && ehNova) continue
         const v = porEmpresa[ce]
         if (!v.mes && !v.aa && !v.ma) continue
-        mes += v.mes
+        mesT += v.mes
         aa += v.aa
         ma += v.ma
         nLojas++
@@ -272,17 +261,15 @@ routerAdd(
       const r2 = function (x) {
         return Math.round(x * 100) / 100
       }
-      return { mes: r2(mes), aa: r2(aa), ma: r2(ma), lojas: nLojas }
+      return { mes: r2(mesT), aa: r2(aa), ma: r2(ma), lojas: nLojas }
     }
 
-    const separar = function (ehNova) {
-      return lojas
-        .filter(function (l) {
-          return ehNova ? l.nova : !l.nova
-        })
-        .map(function (l) {
-          return { codemp: l.codemp, loja: l.loja, codparc: l.codparc || 0 }
-        })
+    const nssLista = []
+    const sssLista = []
+    for (const l of lojas) {
+      const item = { codemp: l.codemp, loja: l.loja, codparc: l.codparc || 0 }
+      if (l.nova) nssLista.push(item)
+      else sssLista.push(item)
     }
 
     return e.json(200, {
@@ -292,8 +279,8 @@ routerAdd(
       erro_erp: erroErp || undefined,
       erro_totais: erroTotais || undefined,
       total_lojas: lojas.length,
-      nss: separar(true),
-      sss: separar(false),
+      nss: nssLista,
+      sss: sssLista,
       totais: {
         todas: somarTipo('todas'),
         nss: somarTipo('nss'),
