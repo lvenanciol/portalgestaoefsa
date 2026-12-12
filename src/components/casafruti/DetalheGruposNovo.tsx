@@ -1117,7 +1117,8 @@ export function DetalheGruposNovo({
          * Agora a rota recebe `sem_custo=1`, devolve só os produtos de custo
          * ≤ R$ 0,01 e o front também filtra por segurança.
          */
-        `/backend/v1/casafruti/grupo-produtos?ano=${fAno}&mes=${fMes}&grupo=${g.codgrupo}&tipo=${tipo}${semCustoQ}`,
+        `/backend/v1/casafruti/grupo-produtos?ano=${fAno}&mes=${fMes}&grupo=${g.codgrupo}&tipo=${tipo}${semCustoQ}` +
+          (fLoja.length === 1 ? `&empresa=${fLoja[0]}` : ''),
       )
       setEtapaCarga(3)
       setDetalheCarga('montando a grade')
@@ -2120,7 +2121,7 @@ export function DetalheGruposNovo({
           rotulo="Loja ·"
           valor={
             fLoja.length === 0
-              ? 'Casafruti Matriz'
+              ? 'Todas'
               : fLoja.length === 1
                 ? String(lojasCli.find((l) => l.codemp === fLoja[0])?.loja || 'Lojas')
                 : 'Casafruti Div. selecionadas'
