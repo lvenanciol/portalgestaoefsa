@@ -987,10 +987,15 @@ export function DetalheGruposNovo({
         empresasAlvo = fLoja
       }
     }
+    /*
+     * FILTRO DE LOJA — quando NSS/SSS está ativo, o recorte já veio do servidor
+     * (`&tipoloja=`). Só se aplica a seleção manual de lojas nesse caso.
+     */
+    const tipoLojaParam = fTipoLoja !== 'todas' ? '&tipoloja=' + fTipoLoja : ''
     const base =
       nivelAlvo === 2
-        ? `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=filho&pai=${paiAlvo.codgrupo}&tipo=${tipo}${semCustoQ}`
-        : `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=pai&tipo=${tipo}${semCustoQ}`
+        ? `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=filho&pai=${paiAlvo.codgrupo}&tipo=${tipo}${semCustoQ}${tipoLojaParam}`
+        : `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=pai&tipo=${tipo}${semCustoQ}${tipoLojaParam}`
     if (empresasAlvo.length === 0) {
       const r = await buscar(base)
       return (r?.grupos || []) as LinhaGrupo[]
