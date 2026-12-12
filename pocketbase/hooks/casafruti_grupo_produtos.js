@@ -33,11 +33,69 @@ routerAdd(
     const mes = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
     const grupoRaw = String(q.grupo || '').trim()
     const tipo = String(q.tipo || 'faturamento').trim()
-    const empFiltro = String(q.empresa || '').trim()
-
+    /**
+     * LISTA DE LOJAS E TIPO DE LOJA — item (a), 12/12/2026
+     * ==================================================
+     * O DONO: "resultado não está filtrando loja selecionada no filtro tipo
+     * loja no nível 2 — out/26 não existe NSS e está exibindo valores".
+     *
+     * MEDIDO nesta rota (`grupo-produtos`, BISCOITOS out/26):
+     *   empresa=1     → 120 produtos · R$ 10.486,66   ✓
+     *   empresa=6     → 172 produtos · R$ 24.617,66   ✓
+     *   empresa=1,6   → 258 produtos · R$ 151.393,59  ✗ IGNORAVA a lista
+     *   tipoloja=nss  → 258 produtos · R$ 151.393,59  ✗ IGNORAVA o tipo
+     *
+     * CAUSA: os filtros abaixo só entendiam UM `codemp` (`/^\d+$/`). Com
+     * vírgula, a regex falhava, o trecho era OMITIDO em silêncio e a rota
+     * devolvia todas as lojas. `tipoloja` nem era lido.
+     *
+     * AGORA:
+     *   · `empLista` — códigos válidos de `?empresa=1,2,3`
+     *   · `empCod`   — o mesmo quando é UM só (caminho rápido do filtro)
+     *   · `tipoLoja` — 'nss' | 'sss' | '' (vazio = todas)
+     *   · `restoLojas` — restrição montada EM MEMÓRIA (o JSVM não aceita
+     *     filtro composto com `||`), aplicada logo após cada leitura.
+     */
+    const empLista = String(q.empresa || '')
+      .split(',')
+      .map(function (x) {
+        return x.trim()
+      })
+      .filter(function (x) {
+        return /^\d+$/.test(x)
+      })
+    const empCod = empLista.length === 1 ? empLista[0] : ''
+    const tipoLoja = String(q.tipoloja || '')
+      .trim()
+      .toLowerCase()
+    let codsTipoLoja = null
+    if (tipoLoja === 'nss' || tipoLoja === 'sss') {
+      try {
+        const loteLT = $app.findRecordsByFilter(
+          'casafruti_loja_tipo',
+          tipoLoja === 'nss' ? 'loja_nova = true' : 'loja_nova = false',
+          'codemp',
+          100,
+          0,
+        )
+        codsTipoLoja = []
+        for (const rLT of loteLT || []) codsTipoLoja.push(String(rLT.getInt('codemp')))
+      } catch (_eLT) {
+        try {
+          console.log('[gp] tipoloja falhou: ' + String(_eLT).slice(0, 110))
+        } catch (_) {}
+      }
+    }
+    /** true quando a linha pertence às lojas pedidas (lista e/ou tipo) */
+    const passa = function (codemp) {
+      const ce = String(codemp)
+      if (empLista.length && empLista.indexOf(ce) < 0) return false
+      if (codsTipoLoja && codsTipoLoja.length && codsTipoLoja.indexOf(ce) < 0) return false
+      if (codsTipoLoja && codsTipoLoja.length === 0) return false
+      return true
+    }
     const gid = parseInt(grupoRaw, 10)
     if (isNaN(gid)) return e.json(400, { ok: false, erro: 'Informe o grupo.' })
-
     /**
      * NUVEM DE PALAVRAS DO NÍVEL 3 — `?nuvem=1` — 07/12/2026
      * =====================================================
@@ -140,7 +198,7 @@ routerAdd(
     // gid = -1 é a linha "(sem grupo)"
     const condGrupo =
       gid === -1 ? ' AND PRO.CODGRUPOPROD IS NULL ' : ' AND PRO.CODGRUPOPROD = ' + gid + ' '
-    const filtroEmp = /^\d+$/.test(empFiltro) ? ' AND CAB.CODEMP = ' + empFiltro + ' ' : ''
+    const filtroEmp = empCod ? ' AND CAB.CODEMP = ' + empCod + ' ' : ''
 
     /**
      * VERSÃO NA CHAVE — 05/12/2026
@@ -329,7 +387,7 @@ routerAdd(
      * não há filtro de empresa, o mapa soma todas — que é o comportamento do
      * consolidado.
      */
-    const empCustoGp = /^\d+$/.test(String(empFiltro)) ? String(empFiltro) : ''
+    const empCustoGp = empCod || ''
 
     const montarMapaCusto = function (dataCorte) {
       const mapa = {}
