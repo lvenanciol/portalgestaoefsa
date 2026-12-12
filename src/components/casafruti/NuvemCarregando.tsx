@@ -2,31 +2,17 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import pb from '@/lib/pocketbase/client'
 
 /**
- * NUVEM DE PALAVRAS NO CARREGAMENTO — itens K1/K2/i2.3/k0 (04/12/2026)
- * ===================================================================
- * O DONO, sobre o FORMATO (item k0):
- *   "o formato da nuvem de palavras não está conforme print anexo de
- *    referência. Veja print do app com layout incorreto."
+ * NUVEM DE PALAVRAS NO CARREGAMENTO
+ * ================================
+ * TEXTO LIVRE, colorido, tamanhos diferentes — o formato que o dono aprovou
+ * (referência Mentimeter). Sem hexágono, sem fundo.
  *
- * O QUE ESTAVA ERRADO
- * -------------------
- * A versão anterior desenhava cada palavra dentro de um HEXÁGONO colorido com
- * clip-path. O print de referência (Mentimeter) não tem hexágono nenhum: é
- * TEXTO LIVRE, colorido, em tamanhos diferentes, distribuído como uma nuvem
- * de verdade. Os hexágonos escondiam a palavra (texto cortado por
- * `text-overflow`) e davam aparência de mapa, não de nuvem.
- *
- * O QUE MUDA AQUI
- * ---------------
- *  · sem hexágono, sem fundo — só texto
- *  · cor por palavra (paleta estável por hash) e leve rotação alternada nas
- *    palavras grandes, para o efeito de nuvem
- *  · tamanho da fonte proporcional ao VALOR (não à frequência) — o que o dono
- *    pediu nos itens K1/K2/i2.3
+ *  · cor por palavra (paleta estável por hash)
+ *  · tamanho da fonte proporcional ao VALOR de R$ Mês de cada item
+ *  · PARTICIPAÇÃO % ao lado do nome — itens (d)(e)(f), 12/12/2026
+ *    ("JARDIM 26,76%"). É a mesma conta da coluna "% Part." da grade:
+ *    valor do item ÷ total do nível.
  *  · aparecem progressivamente, começando pelas maiores
- *
- * A fonte do dado continua a rota da tela. Se não houver valor, a nuvem fica
- * vazia e sobra só a barra — nunca palavra inventada.
  */
 
 export interface PalavraValor {
@@ -97,21 +83,6 @@ export function NuvemCarregando({
 
   /* ---------- origem ---------- */
   useEffect(() => {
-    /**
-     * BUSCA IMEDIATA, NÃO DEPOIS DO CARREGAMENTO — item b (06/12/2026)
-     * ==============================================================
-     * O DONO: "nuvem de palavras só começa a exibir depois de carregar barra
-     * de progressão inteira, ao invés de exibir logo que identifica nuvem de
-     * grupos de produtos".
-     *
-     * A nuvem usava a MESMA chamada da tabela (`fonte.url`) — a rota pesada do
-     * nível. As palavras só apareciam quando ela terminava, ou seja, no fim.
-     *
-     * Agora há uma rota LEVE só para a nuvem (`fonteUrlNuvem`, servida do
-     * cache local de métricas): os nomes dos grupos chegam em ~0,3 s,
-     * enquanto a tabela continua carregando. A nuvem fica viva desde o
-     * primeiro instante e não depende do fim da barra.
-     */
     if (!ativo) return
 
     if (palavrasValoradas && palavrasValoradas.length) {
@@ -125,7 +96,6 @@ export function NuvemCarregando({
       return
     }
 
-    /* usa a rota LEVE quando existir — a nuvem não espera a tabela */
     const urlBusca = urlLeve || fonte.url
     if (tentou.current === urlBusca) return
     tentou.current = urlBusca
@@ -134,14 +104,6 @@ export function NuvemCarregando({
     pb.send(urlBusca, { method: 'GET' })
       .then((r: any) => {
         if (!vivo) return
-        /**
-         * ROTA LEVE PODE DEVOLVER `palavras` PRONTAS — 08/12/2026
-         * ======================================================
-         * `?nuvem=1` já entrega `[{ palavra, valor }]` calculado no servidor
-         * (nome + valor por grupo, lido das tabelas locais em ~0,6 s). Sem
-         * este ramo, a nuvem ficava vazia com essa rota — ela só sabia contar
-         * campos de uma lista de registros.
-         */
         if (Array.isArray(r?.palavras) && r.palavras.length) {
           setPalavras(
             r.palavras
@@ -198,6 +160,7 @@ export function NuvemCarregando({
     const visiveis = palavras.slice(0, reveladas || palavras.length)
     if (!visiveis.length) return []
     const max = Math.max(...palavras.map((p) => p.valor), 1)
+    const total = palavras.reduce((a, p) => a + (p.valor || 0), 0)
     return visiveis.map((p) => {
       const razao = Math.min(1, Math.max(0.06, p.valor / max))
       const lado = Math.sqrt(razao)
@@ -205,6 +168,11 @@ export function NuvemCarregando({
         ...p,
         tamanho: Math.round(13 + lado * 31),
         opacidade: 0.75 + lado * 0.25,
+        /**
+         * PARTICIPAÇÃO % — itens (d)(e)(f), 12/12/2026
+         * valor do item ÷ total do nível — a mesma conta da coluna "% Part."
+         */
+        parte: total > 0 ? (p.valor / total) * 100 : 0,
       }
     })
   }, [palavras, reveladas])
@@ -232,6 +200,8 @@ export function NuvemCarregando({
     if (v >= 1e3) return 'R$ ' + Math.round(v / 1e3) + ' mil'
     return 'R$ ' + Math.round(v)
   }
+  const fmtPct = (v: number) =>
+    v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
   if (!ativo) return null
 
@@ -254,12 +224,6 @@ export function NuvemCarregando({
           <div className="text-[10px] font-semibold uppercase tracking-wide text-gray-400 mb-2">
             {fonte.rotulo} em carregamento
           </div>
-          {/**
-           * TEXTO LIVRE — item k0 (04/12/2026)
-           * Sem hexágono, sem caixa: as palavras fluem como no print de
-           * referência do Mentimeter. `alignItems: baseline` mantém as linhas
-           * com alturas diferentes sem buracos verticais.
-           */}
           <div
             className="flex flex-wrap items-center justify-center px-6 max-w-5xl gap-x-3 gap-y-1"
             style={{ alignItems: 'baseline' }}
@@ -267,14 +231,13 @@ export function NuvemCarregando({
             {escala.map((p, idx) => (
               <span
                 key={p.texto}
-                title={p.texto + ' · ' + brlCompacto(p.valor)}
+                title={p.texto + ' · ' + brlCompacto(p.valor) + ' · ' + fmtPct(p.parte) + '%'}
                 style={{
                   color: corDa(p.texto),
                   fontSize: p.tamanho + 'px',
                   fontWeight: p.tamanho > 28 ? 800 : p.tamanho > 20 ? 700 : 600,
                   opacity: p.opacidade,
                   lineHeight: 1.05,
-                  /* rotação leve só nas maiores, alternando o sentido */
                   transform:
                     p.tamanho > 30
                       ? 'rotate(' +
@@ -287,6 +250,16 @@ export function NuvemCarregando({
                 }}
               >
                 {p.texto}
+                <span
+                  style={{
+                    fontSize: Math.max(9, Math.round(p.tamanho * 0.42)) + 'px',
+                    fontWeight: 600,
+                    opacity: 0.85,
+                    marginLeft: '0.22em',
+                  }}
+                >
+                  {fmtPct(p.parte)}%
+                </span>
               </span>
             ))}
           </div>
