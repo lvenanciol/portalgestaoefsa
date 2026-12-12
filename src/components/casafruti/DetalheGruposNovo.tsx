@@ -1084,7 +1084,7 @@ export function DetalheGruposNovo({
       vivo = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fSemCusto, nivel, pai?.codgrupo, fLoja.join(',')])
+  }, [fSemCusto, nivel, pai?.codgrupo, fLoja.join(','), fTipoLoja])
   /* nível 2 — subgrupos do pai */
   const abrirPai = async (g: LinhaGrupo) => {
     setPai(g)
