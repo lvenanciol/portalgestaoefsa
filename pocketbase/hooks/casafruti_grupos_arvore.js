@@ -4477,6 +4477,67 @@ routerAdd(
     if (!edgeUrl || !edgeSecret) {
       return e.json(502, { ok: false, erro: 'Proxy Sankhya não configurado.' })
     }
+    // ------------------------------------------------------------------
+    // SEM MOVIMENTO NO FILTRO DE TIPO DE LOJA — devolve vazio (não vai ao ERP)
+    // ------------------------------------------------------------------
+    // REGRA DO DONO (12/12/2026): devolver vazio SOMENTE quando `tipoloja`
+    // estiver ativo E não houver movimentação no filtro aplicado.
+    //
+    // POR QUE EXISTE: com NSS em out/26 não há linha local (a única loja 'S',
+    // CONDE DE BONFIM, inaugurou em 02/12/2026). Sem este guard a rota caía no
+    // caminho Oracle do ERP: 120 s e HTTP 504 — a origem do "Something went
+    // wrong" que o dono viu na tela.
+    //
+    // NÃO vale para mês sem carga: aí `tipoloja` não está ativo e a rota
+    // segue o caminho normal, como o dono determinou.
+    const tipoLojaGuard = String(q.tipoloja || 'todas')
+      .trim()
+      .toLowerCase()
+    if ((tipoLojaGuard === 'nss' || tipoLojaGuard === 'sss') && !soSemCusto && tipo !== 'cmv') {
+      let temMov = false
+      try {
+        let fMov =
+          "periodo = '" +
+          String(ano) +
+          String(mes).padStart(2, '0') +
+          "' && nivel = '" +
+          nivel +
+          "'"
+        try {
+          const loteLTg = $app.findRecordsByFilter(
+            'casafruti_loja_tipo',
+            tipoLojaGuard === 'nss' ? 'loja_nova = true' : 'loja_nova = false',
+            'codemp',
+            100,
+            0,
+          )
+          const orG = []
+          for (const rg of loteLTg || []) orG.push('codemp = ' + rg.getInt('codemp'))
+          if (orG.length) fMov += ' && (' + orG.join(' || ') + ')'
+        } catch (_) {}
+        if (nivel === 'filho' && !isNaN(pai)) fMov += ' && codgrupai = ' + pai
+        const amostra = $app.findRecordsByFilter('casafruti_grupo_metricas', fMov, 'codgrupo', 1, 0)
+        temMov = !!(amostra && amostra.length)
+      } catch (_) {
+        temMov = true
+      }
+      if (!temMov) {
+        return e.json(200, {
+          ok: true,
+          empresa: 'Casafruti',
+          nivel: nivel,
+          pai: nivel === 'filho' ? pai : null,
+          tipo: tipo,
+          periodo: 'Mês ' + mes + '/' + ano,
+          comparativos: { aa: 'mesmo mês de ' + (ano - 1), ma: 'mês anterior' },
+          total: 0,
+          grupos: [],
+          sem_resultado: true,
+          metricas_local: true,
+          cache: { hit: false, fonte: 'sem_movimento_tipoloja' },
+        })
+      }
+    }
     let credCasa = null
     try {
       const cfgRec = $app.findFirstRecordByFilter(
