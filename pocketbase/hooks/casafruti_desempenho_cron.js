@@ -619,3 +619,76 @@ cronAdd('casafruti_desempenho_aquecer', '0 1 * * *', () => {
     '[custo-carga] rodada: gravadas=' + cGravadas + ' empresas=' + cEmpresas + ' falhas=' + cFalhas,
   )
 })
+
+// ============================================================================
+// CRON — PRÉ-AGREGADO DE "SEM CUSTO" (item g, 12/12/2026)
+// ============================================================================
+//
+// MEDIDO em 12/12: abrir o card Faturamento custava 7,2 s. Duas varreduras de
+// `casafruti_produto_metricas` (54.476 linhas em nov/26) eram 4,4 s disso — a
+// conta "quantos produtos deste grupo estão sem custo" era refeita a CADA
+// clique.
+//
+// Agora a conta é feita aqui, uma vez por dia, e gravada em
+// `casafruti_sem_custo_resumo`. A abertura do card lê 106 linhas (0,026 s).
+// EFEITO MEDIDO: 7,23 s → 2,60 s.
+//
+// HORÁRIO: 01:30 UTC = 22:30 BRT — 30 min depois da carga de
+// `casafruti_desempenho_aquecer` (01:00 UTC), para ler a tabela preenchida.
+// Roda o mês corrente E o anterior: em 01/12 a tela consulta novembro.
+// ============================================================================
+cronAdd('casafruti_sem_custo_resumo', '30 1 * * *', () => {
+  const pbUrl = String($secrets.get('PB_INSTANCE_URL') || '')
+  const pbTok = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+
+  if (!pbUrl || !pbTok) {
+    console.log('[semcusto-cron] sem PB_INSTANCE_URL/PB_SUPERUSER_TOKEN')
+    return
+  }
+
+  const agora = new Date()
+  const ano = agora.getFullYear()
+  const mes = agora.getMonth() + 1
+  const anoAnt = mes === 1 ? ano - 1 : ano
+  const mesAnt = mes === 1 ? 12 : mes - 1
+
+  const periodos = [
+    String(ano) + String(mes).padStart(2, '0'),
+    String(anoAnt) + String(mesAnt).padStart(2, '0'),
+  ]
+
+  let ok = 0
+  let falhas = 0
+
+  for (const per of periodos) {
+    try {
+      const resp = $http.send({
+        url: pbUrl + '/backend/v1/casafruti/sem-custo-resumo?periodo=' + per + '&recarregar=1',
+        method: 'GET',
+        headers: { Authorization: pbTok },
+        timeout: 180,
+      })
+      if (resp.statusCode === 200) {
+        const d = resp.json || {}
+        ok++
+        console.log(
+          '[semcusto-cron] ' +
+            per +
+            ': ' +
+            (d.total || 0) +
+            ' grupos, ' +
+            (d.gravados || 0) +
+            ' gravados',
+        )
+      } else {
+        falhas++
+        console.log('[semcusto-cron] ' + per + ': HTTP ' + resp.statusCode)
+      }
+    } catch (err) {
+      falhas++
+      console.log('[semcusto-cron] ' + per + ': ' + String(err).slice(0, 120))
+    }
+  }
+
+  console.log('[semcusto-cron] rodada: ok=' + ok + ' falhas=' + falhas)
+})
