@@ -4718,7 +4718,6 @@ routerAdd(
       }
       return e.json(200, { ok: true, nuvem: true, grupos: out })
     }
-
     let porDetalheProduto = {}
     let mapaCustoMes = {}
     /**
@@ -4781,9 +4780,7 @@ routerAdd(
         let filtroM2 = "periodo = '" + periodoM2 + "' && nivel = '" + nivel + "'"
         if (/^\d+$/.test(empFiltro)) filtroM2 += ' && codemp = ' + empFiltro
         /**
-         * FILTRO POR PAI — CONDICIONADO À EXISTÊNCIA DO CAMPO (30/11/2026)
-         *
-         * A tabela antiga NÃO tinha `codgrupai`; filtrar por ele fazia o
+         * FILTRO POR PAI — CONDICIONADO À EXISTÊNCIA DO CAMPO (30/11/2026)         *         * A tabela antiga NÃO tinha `codgrupai`; filtrar por ele fazia o
          * PocketBase devolver erro, a rota caía no SQL antigo e estourava em
          * 120 s (504).
          *

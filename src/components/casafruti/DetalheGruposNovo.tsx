@@ -3076,7 +3076,13 @@ export function DetalheGruposNovo({
                    * responde em ~0,1 s: a nuvem aparece imediatamente e a grade
                    * continua carregando abaixo.
                    */
-                  urlLeve={`/backend/v1/casafruti/grupo-produtos?ano=${fAno}&mes=${fMes}&grupo=${nivel === 3 ? filho?.codgrupo || '' : pai?.codgrupo || ''}&tipo=${tipo}&nuvem=1`}
+                  urlLeve={
+                    nivel === 3
+                      ? `/backend/v1/casafruti/grupo-produtos?ano=${fAno}&mes=${fMes}&grupo=${filho?.codgrupo || ''}&tipo=${tipo}&nuvem=1`
+                      : nivel === 2
+                        ? `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=filho&pai=${pai?.codgrupo || ''}&tipo=${tipo}&nuvem=1`
+                        : `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=pai&tipo=${tipo}&nuvem=1`
+                  }
                   fonte={{
                     url:
                       nivel === 3
