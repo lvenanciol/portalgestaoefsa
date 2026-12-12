@@ -139,7 +139,7 @@ routerAdd(
             '       (SELECT MAX(P.CODPARC) FROM TGFPAR P ' +
             "         WHERE REGEXP_LIKE(P.NOMEPARC,'^[0-9]{3} - ') " +
             '           AND TO_NUMBER(SUBSTR(P.NOMEPARC,1,3)) = E.CODEMP) AS CODPARC, ' +
-            '       (SELECT MAX(NVL(P2.AD_LOJANOVA,:nulo)) FROM TGFPAR P2 ' +
+            "       (SELECT MAX(NVL(P2.AD_LOJANOVA,'N')) FROM TGFPAR P2 " +
             "         WHERE REGEXP_LIKE(P2.NOMEPARC,'^[0-9]{3} - ') " +
             '           AND TO_NUMBER(SUBSTR(P2.NOMEPARC,1,3)) = E.CODEMP) AS LOJANOVA ' +
             'FROM TSIEMP E WHERE E.CODEMP BETWEEN 1 AND 15 ORDER BY E.CODEMP'
