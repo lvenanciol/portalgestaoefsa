@@ -224,7 +224,7 @@ routerAdd(
       '_' +
       tipo +
       '_' +
-      (empFiltro || 'todas')
+      (empLista.join('-') || 'todas')
     const forcarProd = String(q.forcar || '') === '1'
 
     const edgeUrl = $secrets.get('PGE_EDGE_URL') || ''
@@ -746,7 +746,7 @@ routerAdd(
           periodoLer +
           "' && " +
           (gid === -1 ? 'codgrupo = null' : 'codgrupo = ' + gid) +
-          (/^\d+$/.test(empFiltro) ? ' && codemp = ' + empFiltro : '')
+          (empCod ? ' && codemp = ' + empCod : '')
 
         /**
          * RECORTE POR `codgrupo` OU `codgrupai` — CORRIGIDO 05/12/2026
@@ -791,7 +791,7 @@ routerAdd(
               periodoLer +
               "' && codgrupai = " +
               gid +
-              (/^\d+$/.test(empFiltro) ? ' && codemp = ' + empFiltro : '')
+              (empCod ? ' && codemp = ' + empCod : '')
           }
         }
 
@@ -1535,12 +1535,7 @@ routerAdd(
             })
             .join(' || ')
           const fG =
-            "periodo = '" +
-            perG +
-            "' && (" +
-            expr0 +
-            ')' +
-            (/^\d+$/.test(empFiltro) ? ' && codemp = ' + empFiltro : '')
+            "periodo = '" + perG + "' && (" + expr0 + ')' + (empCod ? ' && codemp = ' + empCod : '')
           let pg0 = 1
           while (pg0 <= 6) {
             const rG = $http.send({
