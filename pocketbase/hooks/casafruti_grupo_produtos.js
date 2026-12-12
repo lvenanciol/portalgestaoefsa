@@ -267,7 +267,7 @@ routerAdd(
      * Subir o `v` invalida o cache antigo de uma vez. Regra permanente: mudou
      * o cálculo, sobe a chave na MESMA entrega.
      */
-    const VERSAO_GP = 'v2'
+    const VERSAO_GP = 'v3'
     const chaveProd =
       'casafruti_gp_' +
       VERSAO_GP +
@@ -280,9 +280,10 @@ routerAdd(
       '_' +
       tipo +
       '_' +
-      (empLista.join('-') || 'todas')
+      (empLista.join('-') || 'todas') +
+      '_' +
+      (tipoLoja || 'todas')
     const forcarProd = String(q.forcar || '') === '1'
-
     const edgeUrl = $secrets.get('PGE_EDGE_URL') || ''
     const edgeSecret = $secrets.get('PGE_PROXY_SECRET') || ''
     if (!edgeUrl || !edgeSecret) {
