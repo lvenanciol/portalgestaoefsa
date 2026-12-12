@@ -4381,7 +4381,7 @@ routerAdd(
      */
     // ------- cache -------
     const chave =
-      'casafruti_arv_v8_' +
+      'casafruti_arv_v9_' +
       nivel +
       '_' +
       ano +
@@ -4392,7 +4392,11 @@ routerAdd(
       '_' +
       tipo +
       '_' +
-      (empFiltro || 'todas')
+      (empFiltro || 'todas') +
+      '_' +
+      String(q.tipoloja || 'todas')
+        .trim()
+        .toLowerCase()
 
     if (!forcar) {
       try {
