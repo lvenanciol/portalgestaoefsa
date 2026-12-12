@@ -979,10 +979,12 @@ export function DetalheGruposNovo({
         const r = (await buscar(`/backend/v1/casafruti/tipo-loja?ano=${fAno}&mes=${fMes}`)) as any
         const lista = (fTipoLoja === 'nss' ? r?.nss : r?.sss) || []
         const permitidas = lista.map((x: any) => Number(x.codemp)).filter(Boolean)
-        // se o usuário também marcou lojas, o filtro de tipo restringe as duas
-        empresasAlvo =
-          fLoja.length === 0 ? permitidas : fLoja.filter((c) => permitidas.indexOf(c) >= 0)
-        if (empresasAlvo.length === 0) return [] as LinhaGrupo[]
+        // LOJA MARCADA MANDA — 12/12/2026 (item b do dono)
+        // Com `tipoloja` ativo e loja marcada, o recorte deve ser a INTERSEÇÃO
+        // (loja ∩ tipo). Sem loja marcada, deixo `empresasAlvo` VAZIO para a
+        // rota única aplicar o tipo no servidor (1 chamada, não 14).
+        empresasAlvo = fLoja.length === 0 ? [] : fLoja.filter((c) => permitidas.indexOf(c) >= 0)
+        if (fLoja.length > 0 && empresasAlvo.length === 0) return [] as LinhaGrupo[]
       } catch (_e) {
         empresasAlvo = fLoja
       }
@@ -999,10 +1001,21 @@ export function DetalheGruposNovo({
       const r = await buscar(base)
       return (r?.grupos || []) as LinhaGrupo[]
     }
-    if (fTipoLoja !== 'todas') {
-      const r = await buscar(base)
-      return (r?.grupos || []) as LinhaGrupo[]
-    }
+    /**
+     * LOJA + TIPO LOJA COMBINADOS — item (b), 12/12/2026
+     * ================================================
+     * O DONO: "resultado não está filtrando loja selecionada no filtro loja".
+     *
+     * CAUSA: com `tipoloja` ativo eu fazia UMA chamada `base` SEM `&empresa=`,
+     * e o servidor devolvia o consolidado de todas as lojas daquele tipo. A
+     * loja marcada no popover era ignorada.
+     *
+     * AGORA:
+     *   · tipoloja sem loja marcada → 1 chamada (o servidor aplica o tipo)
+     *   · com loja marcada         → 1 chamada POR loja (soma), e o `tipoloja`
+     *                                vai junto para restringir o tipo
+     *   · sem tipoloja e sem loja  → 1 chamada (consolidado)
+     */
     const respostas = await Promise.all(
       empresasAlvo.map((codemp) =>
         buscar(base + '&empresa=' + codemp)
