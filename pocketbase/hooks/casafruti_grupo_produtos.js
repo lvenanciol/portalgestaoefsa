@@ -951,6 +951,8 @@ routerAdd(
             for (const rp of loteP) {
               /* mesma base de lojas do nível 2 — item d (05/12/2026) */
               if (temEmpAtiva && !empAtivas[String(rp.getInt('codemp'))]) continue
+              if (empLista.length && empLista.indexOf(String(rp.getInt('codemp'))) < 0) continue
+              if (codsTipoLoja && codsTipoLoja.indexOf(String(rp.getInt('codemp'))) < 0) continue
               lidos.push(rp)
             }
             if (loteP.length < TAM_P) break
