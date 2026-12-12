@@ -4618,6 +4618,19 @@ routerAdd(
     const filtroEmp = /^\d+$/.test(empFiltro) ? ' AND CAB.CODEMP = ' + empFiltro + ' ' : ''
 
     /**
+     * INSTRUMENTAÇÃO DE TEMPO — 12/12/2026
+     * Mede cada etapa para achar o gargalo do N1/N2 (item g).
+     * Remover quando o diagnóstico fechar.
+     */
+    const __t0 = Date.now()
+    const __marco = function (etapa) {
+      try {
+        console.log('[perf-fat] ' + etapa + ' +' + (Date.now() - __t0) + 'ms')
+      } catch (_) {}
+    }
+    __marco('inicio')
+
+    /**
      * CAMINHO RÁPIDO DAS MÉTRICAS — lê `casafruti_grupo_metricas` (29/11/2026)
      * ======================================================================
      * Faturamento, Cupons, Ticket e Preço. A carga calcula as 3 janelas em
@@ -4817,6 +4830,7 @@ routerAdd(
           2000,
           0,
         )
+        __marco('depois-lidosM-' + (lidosM ? lidosM.length : 0))
         /**
          * `porCodM2` fica fora do `if` para o bloco do CMV (abaixo) poder
          * cruzar custo × faturamento quando o card é de CMV.
