@@ -4900,56 +4900,39 @@ routerAdd(
           const semCustoPorGrupo = {}
           try {
             /**
-             * LEITURA DIRETA NO JSVM — REVERTIDA EM 12/12/2026
-             * ================================================
-             * Tentei trocar o `$http.send` por `$app.findRecordsByFilter`
-             * acreditando que a chamada HTTP à própria API era o gargalo.
+             * PRÉ-AGREGADO — item (g), 12/12/2026
+             * ===================================
+             * ANTES: duas varreduras de `casafruti_produto_metricas`
+             * (54.476 linhas em nov/26, 30-55 páginas HTTP cada) a CADA
+             * abertura do card. MEDIDO: 4,4 s das 7,2 s totais.
              *
-             * MEDIDO: PIOROU de 7,23s para **18,68s**.
+             * Tentei `$app.findRecordsByFilter` no lugar do HTTP: PIOROU para
+             * 18,7 s (monta um Record Go por linha). Revertido.
              *
-             * O `findRecordsByFilter` no JSVM monta cada `Record` (Go) e
-             * aplica o filtro em memória; com 54.476 linhas em 55 lotes isso
-             * custa mais que a requisição HTTP, que ao menos pagina no banco e
-             * devolve só 3 campos.
+             * AGORA: a conta é feita UMA VEZ pela rota
+             * `/casafruti/sem-custo-resumo` (4,6 s, roda na carga/cron) e
+             * gravada em `casafruti_sem_custo_resumo`. Aqui só se lê —
+             * MEDIDO: **0,026 s** para 106 linhas.
              *
-             * Fica o original: HTTP paginado com `fields` enxuto.
+             * CONFERIDO contra a contagem manual dos 54.476 produtos:
+             *   ACOUGUE 1122=1122 · BOVINO 337=337 · HORTIFRUTI 1439=1439
              */
-            const tokSC = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
-            const urlSC = String($secrets.get('PB_INSTANCE_URL') || '')
-            let pgSC = 1
-            while (pgSC <= 30) {
-              const rSC = $http.send({
-                url:
-                  urlSC +
-                  '/api/collections/casafruti_produto_metricas/records?perPage=1000&page=' +
-                  pgSC +
-                  '&fields=codgrupai,codgrupo,custo&filter=' +
-                  encodeURIComponent('periodo="' + periodoM2 + '"'),
-                method: 'GET',
-                headers: { Authorization: tokSC },
-                timeout: 60,
-              })
-              const itSC = (rSC.json && rSC.json.items) || []
-              if (!itSC.length) break
-              for (const xs of itSC) {
-                /**
-                 * NOME REAL DO CAMPO: `custo`, não `custo_mes`.
-                 * A coleção `casafruti_produto_metricas` guarda `custo`,
-                 * `qtd` e `fat` (sem sufixo `_mes`). Eu lia `custo_mes`, que
-                 * não existe — daí TODO produto cair como "sem custo" no CMV.
-                 */
-                /* DECISÃO DO DONO: "sem custo <= R$ 0,01". Custo de até um
-                   centavo é cadastro incompleto e entra no filtro. */
-                if (Number(xs.custo) > 0.01) continue
-                const kp2 = String(xs.codgrupai)
-                const kf2 = String(xs.codgrupo)
-                if (kp2 !== 'null') semCustoPorGrupo[kp2] = (semCustoPorGrupo[kp2] || 0) + 1
-                if (kf2 !== 'null') semCustoPorGrupo[kf2] = (semCustoPorGrupo[kf2] || 0) + 1
-              }
-              if (itSC.length < 1000) break
-              pgSC++
+            const resumoSC = $app.findRecordsByFilter(
+              'casafruti_sem_custo_resumo',
+              "periodo = '" + String(periodoM2 || '') + "'",
+              'codgrupo',
+              2000,
+              0,
+            )
+            for (const rsc of resumoSC || []) {
+              const cod = String(rsc.getInt('codgrupo'))
+              semCustoPorGrupo[cod] = rsc.getFloat('qtd_sem_custo') || 0
             }
-          } catch (_) {} /**
+          } catch (eSC) {
+            try {
+              console.log('[arv] resumo sem-custo falhou: ' + String(eSC).slice(0, 120))
+            } catch (_) {}
+          } /**
            * CUSTO POR GRUPO VINDO DE `casafruti_cmv_grupo` — 08/12/2026
            * =========================================================
            * `casafruti_grupo_metricas` NÃO TEM campo de custo (conferi os
@@ -5027,34 +5010,16 @@ routerAdd(
              * ficava de fora. Aqui o contador nasce no produto.
              */
             try {
-              const tokPs = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
-              const urlPs = String($secrets.get('PB_INSTANCE_URL') || '')
-              const mapaSem = {}
-              let pgPs = 1
-              while (pgPs <= 30) {
-                const rPs = $http.send({
-                  url:
-                    urlPs +
-                    '/api/collections/casafruti_produto_metricas/records?perPage=1000&page=' +
-                    pgPs +
-                    '&fields=codgrupai,codgrupo,custo_mes&filter=' +
-                    encodeURIComponent('periodo="' + perCm + '"'),
-                  method: 'GET',
-                  headers: { Authorization: tokPs },
-                  timeout: 60,
-                })
-                const itPs = (rPs.json && rPs.json.items) || []
-                if (!itPs.length) break
-                for (const xp of itPs) {
-                  if (Number(xp.custo_mes) > 0) continue
-                  const kp = String(xp.codgrupai)
-                  const kf = String(xp.codgrupo)
-                  if (kp !== 'null') mapaSem[kp] = (mapaSem[kp] || 0) + 1
-                  if (kf !== 'null') mapaSem[kf] = (mapaSem[kf] || 0) + 1
-                }
-                if (itPs.length < 1000) break
-                pgPs++
-              }
+              /**
+               * VARREDURA REMOVIDA — item (g), 12/12/2026
+               * ======================================
+               * Este bloco varria 30 páginas de `casafruti_produto_metricas`
+               * para montar `mapaSem` — e `mapaSem` NUNCA era lido. Era 2,2 s
+               * de CPU por abertura, jogados fora.
+               *
+               * O contador que a tela usa é `semCustoPorGrupo`, alimentado
+               * pelo pré-agregado acima.
+               */
               for (const a2 of listaM2) {
                 a2.semCusto = semCustoPorGrupo[String(a2.codgrupo)] || 0
               }
