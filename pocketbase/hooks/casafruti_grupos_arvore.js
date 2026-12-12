@@ -4477,7 +4477,6 @@ routerAdd(
     if (!edgeUrl || !edgeSecret) {
       return e.json(502, { ok: false, erro: 'Proxy Sankhya não configurado.' })
     }
-
     let credCasa = null
     try {
       const cfgRec = $app.findFirstRecordByFilter(
