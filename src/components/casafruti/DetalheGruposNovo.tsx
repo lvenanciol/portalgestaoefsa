@@ -1146,7 +1146,8 @@ export function DetalheGruposNovo({
          * ≤ R$ 0,01 e o front também filtra por segurança.
          */
         `/backend/v1/casafruti/grupo-produtos?ano=${fAno}&mes=${fMes}&grupo=${g.codgrupo}&tipo=${tipo}${semCustoQ}` +
-          (fLoja.length === 1 ? `&empresa=${fLoja[0]}` : ''),
+          (fLoja.length > 0 ? `&empresa=${fLoja.join(',')}` : '') +
+          (fTipoLoja !== 'todas' ? `&tipoloja=${fTipoLoja}` : ''),
       )
       setEtapaCarga(3)
       setDetalheCarga('montando a grade')
