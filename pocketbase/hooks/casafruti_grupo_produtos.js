@@ -94,7 +94,43 @@ routerAdd(
       if (codsTipoLoja && codsTipoLoja.length === 0) return false
       return true
     }
-    const gid = parseInt(grupoRaw, 10)
+    /**
+     * TIPO DE LOJA (NSS / SSS) NO SQL DO ERP — 12/12/2026
+     * ===================================================
+     * `tipoloja` era lido em `codsTipoLoja` (linhas acima) mas NUNCA aplicado:
+     * NSS e SSS devolviam o mesmo de "Todas" — 258 produtos e
+     * R$ 151.393,59 em BISCOITOS out/26.
+     *
+     * AGORA o cruzamento é feito aqui, uma vez:
+     *   · só tipo       → usa as lojas daquele tipo
+     *   · tipo + lojas  → INTERSEÇÃO
+     *   · sem tipo      → usa as lojas pedidas
+     *
+     * Se o tipo não tiver loja, devolve vazio com `sem_resultado` — é o caso
+     * de NSS em out/26 e nov/26: a loja 'S' (CONDE DE BONFIM) inaugurou em
+     * 02/12/2026, conforme o dono confirmou.
+     */
+    if (codsTipoLoja) {
+      const efetivas = empLista.length
+        ? empLista.filter(function (ce) {
+            return codsTipoLoja.indexOf(ce) >= 0
+          })
+        : codsTipoLoja.slice()
+      if (!efetivas.length) {
+        return e.json(200, {
+          ok: true,
+          empresa: 'Casafruti',
+          tipo: tipo,
+          periodo: 'Mês ' + mes + '/' + ano,
+          total: 0,
+          produtos: [],
+          sem_resultado: true,
+          cache: { hit: false, fonte: 'sem_movimento_tipoloja' },
+        })
+      }
+      empLista.length = 0
+      for (const ce of efetivas) empLista.push(ce)
+    }
     if (isNaN(gid)) return e.json(400, { ok: false, erro: 'Informe o grupo.' })
     /**
      * NUVEM DE PALAVRAS DO NÍVEL 3 — `?nuvem=1` — 07/12/2026
@@ -198,8 +234,27 @@ routerAdd(
     // gid = -1 é a linha "(sem grupo)"
     const condGrupo =
       gid === -1 ? ' AND PRO.CODGRUPOPROD IS NULL ' : ' AND PRO.CODGRUPOPROD = ' + gid + ' '
-    const filtroEmp = empCod ? ' AND CAB.CODEMP = ' + empCod + ' ' : ''
-
+    /**
+     * LISTA DE LOJAS NO SQL DO ERP — item (a), 12/12/2026
+     * =================================================
+     * O DONO: "resultado não está filtrando loja selecionada no filtro tipo
+     * loja no nível 2 ... verificar todos os filtros e aplicar sempre em todos
+     * os níveis".
+     *
+     * MEDIDO nesta rota (grupo-produtos, BISCOITOS out/26):
+     *   empresa=1     → 120 produtos · R$ 10.486,66   ✓
+     *   empresa=6     → 172 produtos · R$ 24.617,66   ✓
+     *   empresa=1,6   → 258 produtos · R$ 151.393,59  ✗ vinha TUDO
+     *
+     * CAUSA: a condição só aceitava UM código (`empCod`, que é vazio quando a
+     * lista tem 2+ lojas). Com lista, nenhum filtro era aplicado e o ERP
+     * devolvia todas as lojas.
+     *
+     * AGORA: `CAB.CODEMP IN (1,6)` no próprio WHERE do Oracle. É mais correto
+     * que filtrar depois: o banco devolve menos linhas e o `codprod` já sai
+     * somado só sobre as lojas pedidas.
+     */
+    const filtroEmp = empLista.length ? ' AND CAB.CODEMP IN (' + empLista.join(',') + ') ' : ''
     /**
      * VERSÃO NA CHAVE — 05/12/2026
      * ===========================
