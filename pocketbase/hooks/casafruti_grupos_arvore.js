@@ -5046,70 +5046,71 @@ routerAdd(
                * valores do grupo quando o pedido traz `sem_custo=1`.
                */
               metricasSemCusto = {}
-              try {
-                /**
-                 * `urlSC`/`tokSC` NÃO EXISTEM NESTE ESCOPO — ReferenceError
-                 * medido em produção (`[arv] sem_custo metricas falhou`).
-                 * Leio os segredos de novo aqui; são baratos.
-                 */
-                const urlMS = String($secrets.get('PB_INSTANCE_URL') || '')
-                const tokMS = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
-                let pgMs = 1
-                while (pgMs <= 30) {
-                  const rMs = $http.send({
-                    url:
-                      urlMS +
-                      '/api/collections/casafruti_produto_metricas/records?perPage=1000&page=' +
-                      pgMs +
-                      '&fields=codgrupai,codgrupo,custo,fat,qtd,cup,produto&filter=' +
-                      encodeURIComponent('periodo="' + periodoM2 + '"'),
-                    method: 'GET',
-                    headers: { Authorization: tokMS },
-                    timeout: 60,
-                  })
-                  const itMs = (rMs.json && rMs.json.items) || []
-                  if (!itMs.length) break
-                  for (const xm of itMs) {
-                    const custoM = Number(xm.custo) || 0
-                    if (custoM > 0.01) continue
-                    const kpM = String(xm.codgrupai)
-                    const kfM = String(xm.codgrupo)
-                    const alvosM = []
-                    if (kpM !== 'null' && kpM !== 'undefined') alvosM.push(kpM)
-                    if (kfM !== 'null' && kfM !== 'undefined' && kfM !== kpM) alvosM.push(kfM)
-                    for (const kAlvo of alvosM) {
-                      if (!metricasSemCusto[kAlvo]) {
-                        metricasSemCusto[kAlvo] = {
-                          fat: 0,
-                          qtd: 0,
-                          custo: 0,
-                          cup: 0,
-                          produtos: 0,
-                          fat_aa: 0,
-                          fat_ma: 0,
+              if (soSemCusto)
+                try {
+                  /**
+                   * `urlSC`/`tokSC` NÃO EXISTEM NESTE ESCOPO — ReferenceError
+                   * medido em produção (`[arv] sem_custo metricas falhou`).
+                   * Leio os segredos de novo aqui; são baratos.
+                   */
+                  const urlMS = String($secrets.get('PB_INSTANCE_URL') || '')
+                  const tokMS = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+                  let pgMs = 1
+                  while (pgMs <= 30) {
+                    const rMs = $http.send({
+                      url:
+                        urlMS +
+                        '/api/collections/casafruti_produto_metricas/records?perPage=1000&page=' +
+                        pgMs +
+                        '&fields=codgrupai,codgrupo,custo,fat,qtd,cup,produto&filter=' +
+                        encodeURIComponent('periodo="' + periodoM2 + '"'),
+                      method: 'GET',
+                      headers: { Authorization: tokMS },
+                      timeout: 60,
+                    })
+                    const itMs = (rMs.json && rMs.json.items) || []
+                    if (!itMs.length) break
+                    for (const xm of itMs) {
+                      const custoM = Number(xm.custo) || 0
+                      if (custoM > 0.01) continue
+                      const kpM = String(xm.codgrupai)
+                      const kfM = String(xm.codgrupo)
+                      const alvosM = []
+                      if (kpM !== 'null' && kpM !== 'undefined') alvosM.push(kpM)
+                      if (kfM !== 'null' && kfM !== 'undefined' && kfM !== kpM) alvosM.push(kfM)
+                      for (const kAlvo of alvosM) {
+                        if (!metricasSemCusto[kAlvo]) {
+                          metricasSemCusto[kAlvo] = {
+                            fat: 0,
+                            qtd: 0,
+                            custo: 0,
+                            cup: 0,
+                            produtos: 0,
+                            fat_aa: 0,
+                            fat_ma: 0,
+                          }
                         }
+                        const mm = metricasSemCusto[kAlvo]
+                        mm.fat += Number(xm.fat) || 0
+                        mm.qtd += Number(xm.qtd) || 0
+                        mm.custo += custoM * (Number(xm.qtd) || 0)
+                        mm.cup += Number(xm.cup) || 0
+                        mm.produtos += 1
                       }
-                      const mm = metricasSemCusto[kAlvo]
-                      mm.fat += Number(xm.fat) || 0
-                      mm.qtd += Number(xm.qtd) || 0
-                      mm.custo += custoM * (Number(xm.qtd) || 0)
-                      mm.cup += Number(xm.cup) || 0
-                      mm.produtos += 1
                     }
+                    if (itMs.length < 1000) break
+                    pgMs++
                   }
-                  if (itMs.length < 1000) break
-                  pgMs++
+                  try {
+                    console.log(
+                      '[arv] sem_custo metricas: grupos=' + Object.keys(metricasSemCusto).length,
+                    )
+                  } catch (_) {}
+                } catch (_msErr) {
+                  try {
+                    console.log('[arv] sem_custo metricas falhou: ' + String(_msErr).slice(0, 120))
+                  } catch (_) {}
                 }
-                try {
-                  console.log(
-                    '[arv] sem_custo metricas: grupos=' + Object.keys(metricasSemCusto).length,
-                  )
-                } catch (_) {}
-              } catch (_msErr) {
-                try {
-                  console.log('[arv] sem_custo metricas falhou: ' + String(_msErr).slice(0, 120))
-                } catch (_) {}
-              }
             } catch (_) {}
             try {
               console.log(
