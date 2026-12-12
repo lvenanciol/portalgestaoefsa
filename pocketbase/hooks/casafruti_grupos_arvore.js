@@ -4899,24 +4899,34 @@ routerAdd(
            */
           const semCustoPorGrupo = {}
           try {
-            const tokSC = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
-            const urlSC = String($secrets.get('PB_INSTANCE_URL') || '')
-            let pgSC = 1
-            while (pgSC <= 30) {
-              const rSC = $http.send({
-                url:
-                  urlSC +
-                  '/api/collections/casafruti_produto_metricas/records?perPage=1000&page=' +
-                  pgSC +
-                  '&fields=codgrupai,codgrupo,custo&filter=' +
-                  encodeURIComponent('periodo="' + periodoM2 + '"'),
-                method: 'GET',
-                headers: { Authorization: tokSC },
-                timeout: 60,
-              })
-              const itSC = (rSC.json && rSC.json.items) || []
-              if (!itSC.length) break
-              for (const xs of itSC) {
+            /**
+             * LEITURA DIRETA NO JSVM — item (g), 12/12/2026
+             * ===============================================
+             * ANTES: `$http.send` paginado, até 30 páginas de 1.000 registros
+             * por abertura da tela. MEDIDO: 2,24s só neste laço, porque cada
+             * página é uma requisição HTTP à própria API (rede + auth +
+             * serialização de 3 campos × 1.000 linhas).
+             *
+             * AGORA: `$app.findRecordsByFilter` — a mesma leitura, dentro do
+             * processo. Filtro SIMPLES (`periodo = '...'`), que é o caso que o
+             * JSVM aceita; filtro composto já deu
+             * `GoError: Invalid variable type: must be a pointer`.
+             *
+             * Ordeno por `id` para a paginação ser estável (sem isso, dois
+             * lotes podem trazer o mesmo registro e o contador inflar).
+             */
+            const perSC = String(periodoM2 || '')
+            let offSC = 0
+            while (offSC < 120000) {
+              const loteSC = $app.findRecordsByFilter(
+                'casafruti_produto_metricas',
+                "periodo = '" + perSC + "'",
+                'id',
+                1000,
+                offSC,
+              )
+              if (!loteSC || !loteSC.length) break
+              for (const xs of loteSC) {
                 /**
                  * NOME REAL DO CAMPO: `custo`, não `custo_mes`.
                  * A coleção `casafruti_produto_metricas` guarda `custo`,
@@ -4925,17 +4935,20 @@ routerAdd(
                  */
                 /* DECISÃO DO DONO: "sem custo <= R$ 0,01". Custo de até um
                    centavo é cadastro incompleto e entra no filtro. */
-                if (Number(xs.custo) > 0.01) continue
-                const kp2 = String(xs.codgrupai)
-                const kf2 = String(xs.codgrupo)
+                if ((xs.getFloat('custo') || 0) > 0.01) continue
+                const kp2 = String(xs.getInt('codgrupai') || '')
+                const kf2 = String(xs.getInt('codgrupo') || '')
                 if (kp2 !== 'null') semCustoPorGrupo[kp2] = (semCustoPorGrupo[kp2] || 0) + 1
                 if (kf2 !== 'null') semCustoPorGrupo[kf2] = (semCustoPorGrupo[kf2] || 0) + 1
               }
-              if (itSC.length < 1000) break
-              pgSC++
+              offSC += loteSC.length
+              if (loteSC.length < 1000) break
             }
-          } catch (_) {}
-          /**
+          } catch (eSC) {
+            try {
+              console.log('[arv] semCusto direto falhou: ' + String(eSC).slice(0, 120))
+            } catch (_) {}
+          } /**
            * CUSTO POR GRUPO VINDO DE `casafruti_cmv_grupo` — 08/12/2026
            * =========================================================
            * `casafruti_grupo_metricas` NÃO TEM campo de custo (conferi os
