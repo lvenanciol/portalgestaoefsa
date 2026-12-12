@@ -131,6 +131,7 @@ routerAdd(
       empLista.length = 0
       for (const ce of efetivas) empLista.push(ce)
     }
+    const gid = parseInt(grupoRaw, 10)
     if (isNaN(gid)) return e.json(400, { ok: false, erro: 'Informe o grupo.' })
     /**
      * NUVEM DE PALAVRAS DO NÍVEL 3 — `?nuvem=1` — 07/12/2026
