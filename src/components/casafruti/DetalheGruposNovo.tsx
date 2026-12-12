@@ -1029,7 +1029,7 @@ export function DetalheGruposNovo({
      * O `Promise.all` saiu; `respostas` continua sendo um array de 1 item para
      * o laço de soma abaixo não precisar mudar.
      */
-    const respostas = [await buscar(base + '&empresa=' + empresasAlvo.join(','))]
+    const respostas = [(await buscar(base + '&empresa=' + empresasAlvo.join(',')))?.grupos || []]
     const acc: Record<string, any> = {}
     for (const lista of respostas) {
       for (const g of lista) {
