@@ -960,16 +960,43 @@ export function DetalheGruposNovo({
    * `%` e ticket NAO somam; para eles o rodape ja usa o agregado do card.
    */
   const buscarGrupos = async (nivelAlvo: 1 | 2, paiAlvo?: any) => {
+    /**
+     * FILTRO TIPO LOJA — item (a) do dono, 12/12/2026
+     * =============================================
+     * A rota `grupos-arvore` NÃO conhece NSS/SSS: ela agrega por CODEMP e não
+     * tem o vínculo com TGFPAR.AD_LOJANOVA.
+     *
+     * Em vez de reescrever aquele arquivo de 256 KB (que já custou a rota duas
+     * vezes), a classificação vem da rota nova `/casafruti/tipo-loja` e o
+     * recorte é aplicado AQUI: monto a lista de `codemp` do tipo escolhido e
+     * passo como `fLoja` para a busca por loja, que já existe.
+     *
+     * Efeito: NSS = só Conde de Bonfim (loja 14) · SSS = as outras 14.
+     */
+    let empresasAlvo = fLoja
+    if (fTipoLoja !== 'todas') {
+      try {
+        const r = (await buscar(`/backend/v1/casafruti/tipo-loja?ano=${fAno}&mes=${fMes}`)) as any
+        const lista = (fTipoLoja === 'nss' ? r?.nss : r?.sss) || []
+        const permitidas = lista.map((x: any) => Number(x.codemp)).filter(Boolean)
+        // se o usuário também marcou lojas, o filtro de tipo restringe as duas
+        empresasAlvo =
+          fLoja.length === 0 ? permitidas : fLoja.filter((c) => permitidas.indexOf(c) >= 0)
+        if (empresasAlvo.length === 0) return [] as LinhaGrupo[]
+      } catch (_e) {
+        empresasAlvo = fLoja
+      }
+    }
     const base =
       nivelAlvo === 2
         ? `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=filho&pai=${paiAlvo.codgrupo}&tipo=${tipo}${semCustoQ}`
         : `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=pai&tipo=${tipo}${semCustoQ}`
-    if (fLoja.length === 0) {
+    if (empresasAlvo.length === 0) {
       const r = await buscar(base)
       return (r?.grupos || []) as LinhaGrupo[]
     }
     const respostas = await Promise.all(
-      fLoja.map((codemp) =>
+      empresasAlvo.map((codemp) =>
         buscar(base + '&empresa=' + codemp)
           .then((r) => (r?.grupos || []) as any[])
           .catch(() => [] as any[]),
@@ -1008,7 +1035,7 @@ export function DetalheGruposNovo({
       vivo = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fAno, fMes, tipo, fLoja.join(','), fSemCusto])
+  }, [fAno, fMes, tipo, fLoja.join(','), fSemCusto, fTipoLoja])
   /**
    * RECARREGAR O NÍVEL 2 QUANDO O FILTRO MUDA — 08/12/2026
    * =====================================================
