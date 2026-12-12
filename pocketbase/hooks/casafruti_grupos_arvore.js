@@ -4842,22 +4842,31 @@ routerAdd(
          * local e instantâneo.
          */
         let filtroM2 = "periodo = '" + periodoM2 + "' && nivel = '" + nivel + "'"
-        if (/^\d+$/.test(empFiltro.replace(/,/g, ''))) {
-          const empsM2 = empFiltro.split(',').filter(function (x) {
-            return /^\d+$/.test(x.trim())
+        /**
+         * LISTA DE LOJAS — FILTRO EM MEMÓRIA (autorizado pelo dono, 12/12/2026)
+         * ===================================================================
+         * MEDIDO: `empresa=1` e `empresa=6` funcionam (R$ 1.863.480,59 e
+         * R$ 1.690.444,12), mas `empresa=1,6` devolvia R$ 17.871.539,55 — o
+         * total de TODAS, como se o filtro não existisse.
+         *
+         * CAUSA: este runtime JSVM rejeita filtro composto com `||` dentro de
+         * `findRecordsByFilter` (`GoError: Invalid variable type: must be a
+         * pointer`). O `catch` engolia e o filtro sumia em silêncio. Mesmo
+         * sintoma já registrado em `casafruti_cmv_grupo`.
+         *
+         * SOLUÇÃO: o filtro do PocketBase leva SÓ uma loja quando a lista tem
+         * um item; com dois ou mais, a leitura vai sem `codemp` e o recorte é
+         * feito EM MEMÓRIA logo depois. Nunca usar `||` no filtro.
+         */
+        const empsM2 = empFiltro
+          .split(',')
+          .map(function (x) {
+            return x.trim()
           })
-          if (empsM2.length === 1) filtroM2 += ' && codemp = ' + empsM2[0].trim()
-          else if (empsM2.length > 1) {
-            filtroM2 +=
-              ' && (' +
-              empsM2
-                .map(function (c) {
-                  return 'codemp = ' + c.trim()
-                })
-                .join(' || ') +
-              ')'
-          }
-        }
+          .filter(function (x) {
+            return /^\d+$/.test(x)
+          })
+        if (empsM2.length === 1) filtroM2 += ' && codemp = ' + empsM2[0]
         /**
          * FILTRO "TIPO LOJA" (NSS / SSS) NO SERVIDOR — item (b), 12/12/2026
          */
@@ -4914,13 +4923,26 @@ routerAdd(
             temPai = false
           }
         }
-        const lidosM = $app.findRecordsByFilter(
+        const lidosMBruto = $app.findRecordsByFilter(
           'casafruti_grupo_metricas',
           filtroM2,
           'codgrupo',
           2000,
           0,
         )
+        /**
+         * RECORTE EM MEMÓRIA — 2ª ETAPA DA LISTA DE LOJAS (12/12/2026)
+         * ===========================================================
+         * Com 2+ lojas o filtro acima veio SEM `codemp` (o JSVM não aceita
+         * `||`), então o recorte é aqui. Custo: um `filter` sobre ~117 linhas
+         * (ignorável). Com 1 loja a lista passa intacta.
+         */
+        const lidosM =
+          empsM2.length > 1
+            ? lidosMBruto.filter(function (rM2) {
+                return empsM2.indexOf(String(rM2.getInt('codemp'))) >= 0
+              })
+            : lidosMBruto
         /**
          * `porCodM2` fica fora do `if` para o bloco do CMV (abaixo) poder
          * cruzar custo × faturamento quando o card é de CMV.
