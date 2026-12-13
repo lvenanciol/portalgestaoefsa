@@ -1315,8 +1315,20 @@ export function DetalheGruposNovo({
          * com `sem_custo=1`), então `> 0` significa "algum produto sem custo
          * vendeu neste grupo".
          */
+        /**
+         * VENDA EM QUALQUER DOS TRES PERIODOS — regra do dono, 13/12/2026
+         * ============================================================
+         * O DONO: "ao ligar 'sem custo' so devem aparecer produtos com
+         * faturamento em R$ MES ou R$ M.A ou R$ A.A".
+         *
+         * ANTES eu exigia `faturamento_mes > 0`. Isso escondia produto que
+         * vendeu em A.A ou M.A mas nao no mes — justamente o caso de RUPTURA
+         * que ele quer ver na tela.
+         */
         const fatMes = Number((g as any).faturamento_mes) || 0
-        if (fatMes <= 0) return false
+        const fatAA = Number((g as any).faturamento_aa) || 0
+        const fatMA = Number((g as any).faturamento_ma) || 0
+        if (fatMes <= 0 && fatAA <= 0 && fatMA <= 0) return false
         if (nivel === 3) {
           const cm = (g as any).custo_medio_mes
           const cmv = cmvPctDe(g)
