@@ -31,7 +31,7 @@
 // Uso: roda uma vez (marca em `sankhya_cache`), loga, e sai em silêncio.
 // ============================================================================
 cronAdd('casafruti_trava_n2_n3', '*/2 * * * *', () => {
-  const CHAVE = 'cfat_trava_n2_n3_out_nov'
+  const CHAVE = 'cfat_trava_n2_n3_out_nov_v2'
   try {
     const ja = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: CHAVE })
     if (ja) return
@@ -45,7 +45,7 @@ cronAdd('casafruti_trava_n2_n3', '*/2 * * * *', () => {
   let lidos = 0
   for (const per of periodos) {
     let pg = 0
-    while (pg < 60) {
+    while (pg < 200) {
       let lote = null
       try {
         lote = $app.findRecordsByFilter(

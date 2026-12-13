@@ -235,7 +235,7 @@ cronAdd('casafruti_derivar_grupos', '*/2 * * * *', () => {
           pg++
         }
         pg = 0
-        while (pg < 60) {
+        while (pg < 200) {
           const lote = $app.findRecordsByFilter(
             'casafruti_produto_metricas',
             "periodo = '" + per + "'",
