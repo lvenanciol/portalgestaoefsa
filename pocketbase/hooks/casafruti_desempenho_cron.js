@@ -41,10 +41,26 @@
 // `127.0.0.1:8090` (que não é alcançável de dentro do container — medido:
 // GoError ao conectar).
 cronAdd('casafruti_desempenho_aquecer', '0 1 * * *', () => {
-  const pyUrl = String($secrets.get('PB_INSTANCE_URL') || '')
-  const pyTok = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+  /* ENDEREÇO INTERNO — 13/12/2026. `PB_INSTANCE_URL` e `127.0.0.1:8090` NÃO
+     são alcançáveis de dentro do container (GoError medido no log). As rotas
+     `/backend/v1/*` só existem no host interno; no domínio público o `/api/*`
+     devolve o HTML da SPA. Mesmo resolvedor de `varejo_aquecer_cache`, que
+     funciona em produção. */
+  let pyUrl = String($secrets.get('PGE_INTERNAL_URL') || '').replace(/\/$/, '')
+  if (!pyUrl || pyUrl.indexOf('http') !== 0) {
+    pyUrl = ''
+    try {
+      const st = $app.settings()
+      const host = String((st.meta && st.meta.appURL) || '').replace(/\/$/, '')
+      if (host && host.indexOf('http') === 0) {
+        const m = host.match(/^https?:\/\/([a-z0-9]+)\.goskip\.app$/i)
+        pyUrl = m ? 'https://' + m[1] + '.shrd01.internal.goskip.dev' : host
+      }
+    } catch (_) {}
+  }
+  const pyTok = String($secrets.get('PB_SUPERUSER_TOKEN') || '').trim()
   if (!pyUrl || !pyTok) {
-    console.log('[casafruti_des] sem PB_INSTANCE_URL/PB_SUPERUSER_TOKEN — nada a aquecer')
+    console.log('[casafruti_des] sem host interno ou PB_SUPERUSER_TOKEN — nada a aquecer')
     return
   }
 
@@ -216,11 +232,22 @@ cronAdd('casafruti_desempenho_aquecer', '0 1 * * *', () => {
 // Roda o mês corrente E o anterior: em 01/12 a tela consulta novembro.
 // ============================================================================
 cronAdd('casafruti_sem_custo_resumo', '30 1 * * *', () => {
-  const pbUrl = String($secrets.get('PB_INSTANCE_URL') || '')
-  const pbTok = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+  let pbUrl = String($secrets.get('PGE_INTERNAL_URL') || '').replace(/\/$/, '')
+  if (!pbUrl || pbUrl.indexOf('http') !== 0) {
+    pbUrl = ''
+    try {
+      const st = $app.settings()
+      const host = String((st.meta && st.meta.appURL) || '').replace(/\/$/, '')
+      if (host && host.indexOf('http') === 0) {
+        const m = host.match(/^https?:\/\/([a-z0-9]+)\.goskip\.app$/i)
+        pbUrl = m ? 'https://' + m[1] + '.shrd01.internal.goskip.dev' : host
+      }
+    } catch (_) {}
+  }
+  const pbTok = String($secrets.get('PB_SUPERUSER_TOKEN') || '').trim()
 
   if (!pbUrl || !pbTok) {
-    console.log('[semcusto-cron] sem PB_INSTANCE_URL/PB_SUPERUSER_TOKEN')
+    console.log('[semcusto-cron] sem host interno ou PB_SUPERUSER_TOKEN')
     return
   }
 
@@ -287,12 +314,23 @@ cronAdd('casafruti_sem_custo_resumo', '30 1 * * *', () => {
 // ESCOPO: outubro/2026 e novembro/2026, empresas 1,3,4,6,7,8,9,10,12,13.
 // Os demais períodos ficam PENDENTES, de propósito.
 // ============================================================================
-cronAdd('casafruti_carga_out_nov_2026', '15 22 13 12 *', () => {
+cronAdd('casafruti_carga_out_nov_2026', '*/2 * * * *', () => {
   const CHAVE_ON = 'cfat_carga_out_nov_2026'
-  const pbUrl = String($secrets.get('PB_INSTANCE_URL') || '')
-  const pbTok = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+  let pbUrl = String($secrets.get('PGE_INTERNAL_URL') || '').replace(/\/$/, '')
+  if (!pbUrl || pbUrl.indexOf('http') !== 0) {
+    pbUrl = ''
+    try {
+      const st = $app.settings()
+      const host = String((st.meta && st.meta.appURL) || '').replace(/\/$/, '')
+      if (host && host.indexOf('http') === 0) {
+        const m = host.match(/^https?:\/\/([a-z0-9]+)\.goskip\.app$/i)
+        pbUrl = m ? 'https://' + m[1] + '.shrd01.internal.goskip.dev' : host
+      }
+    } catch (_) {}
+  }
+  const pbTok = String($secrets.get('PB_SUPERUSER_TOKEN') || '').trim()
   if (!pbUrl || !pbTok) {
-    console.log('[carga-on] sem PB_INSTANCE_URL/PB_SUPERUSER_TOKEN')
+    console.log('[carga-on] sem host interno ou PB_SUPERUSER_TOKEN')
     return
   }
 
