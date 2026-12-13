@@ -37,7 +37,7 @@
 // parou. Quando as 20 estão prontas, loga o confronto BEBIDAS N2 × N3 —
 // o caso do print do dono.
 // ============================================================================
-cronAdd('casafruti_derivar_grupos', '*/2 * * * *', () => {
+cronAdd('casafruti_derivar_grupos', '0 * * * *', () => {
   const PREFIXO = 'cfat_deriv_'
   const pares = []
   for (const per of ['202610', '202611']) {
@@ -45,6 +45,34 @@ cronAdd('casafruti_derivar_grupos', '*/2 * * * *', () => {
       pares.push({ per: per, emp: emp })
     }
   }
+
+  /* ---- SAÍDA RÁPIDA — 13/12/2026
+     ==============================
+     MEDIDO: depois de concluir os 20 pares, este cron continuava rodando a
+     cada 2 minutos e gastava ~60 s por execução lendo `grupo_metricas` (40
+     páginas) só para carregar nomes e reimprimir o confronto BEBIDAS —
+     trabalho de 60 s para dizer `feitos=0 jaFeitos=20`.
+
+     Agora: se TODOS os pares já têm marca, sai ANTES de qualquer varredura.
+     O agendamento também passou de 2 min para 1 h — ele é uma correção de
+     uma vez, não uma rotina.
+
+     O confronto BEBIDAS não se perde: continua sendo medido pela trava
+     `casafruti_trava_n2_n3`, que é o lugar próprio para isso. */
+  let jaProntos = 0
+  for (const par of pares) {
+    try {
+      const m = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+        c: PREFIXO + par.per + '_' + par.emp,
+      })
+      if (m) jaProntos++
+    } catch (_) {}
+  }
+  if (jaProntos === pares.length) {
+    console.log('[deriv] nada a fazer: ' + jaProntos + '/' + pares.length + ' pares ja derivados')
+    return
+  }
+  console.log('[deriv] pares prontos=' + jaProntos + '/' + pares.length + ' — retomando')
 
   /* nomes já gravados, para não trocar por "(sem grupo)" */
   const nomeDe = {}

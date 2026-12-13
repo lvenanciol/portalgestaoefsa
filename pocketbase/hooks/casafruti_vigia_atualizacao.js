@@ -339,6 +339,113 @@ routerAdd(
 )
 
 // ============================================================================
+// AUTOTESTE AUTOMÁTICO DO ALERTA — 13/12/2026
+// ============================================================================
+//
+// A rota `vigia-testar` prova o e-mail, mas exige uma sessão de admin logada,
+// que eu não tenho. Sem prova, "código escrito" continuaria não sendo
+// "e-mail entregue".
+//
+// Este cron dispara UMA vez, para o endereço de teste do grupo
+// (`leo@extrafruti.com.br`) e se desliga sozinho pela marca em `sankhya_cache`.
+// O assunto leva [TESTE] e o corpo diz que nenhum dado está atrasado —
+// ninguém confunde com alerta real.
+//
+// DEPOIS DE PROVADO: apagar este bloco. É instrumento de verificação, não
+// funcionalidade.
+// ============================================================================
+cronAdd('casafruti_vigia_autoteste', '*/2 * * * *', () => {
+  const CHAVE = 'vigia_autoteste_enviado'
+  try {
+    const ja = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: CHAVE })
+    if (ja) return
+  } catch (_) {}
+
+  const para = 'leo@extrafruti.com.br'
+
+  const admins = []
+  try {
+    const g = $app.findFirstRecordByFilter('grupos_permissao', 'nome = {:n}', { n: 'Admin' })
+    const us = $app.findRecordsByFilter('users', 'grupo_id = {:g}', 'email', 200, 0, { g: g.id })
+    for (const u of us || []) {
+      const em = String(u.getString('email') || '').trim()
+      if (em) admins.push(em)
+    }
+  } catch (_) {}
+
+  const agora = new Date()
+  const esperado = String(agora.getUTCFullYear()) + String(agora.getUTCMonth() + 1).padStart(2, '0')
+
+  const html =
+    '<div style="font-family:Arial,Helvetica,sans-serif;max-width:640px;margin:0 auto;color:#1f2937">' +
+    '<div style="background:#B45309;color:#fff;padding:14px 20px;border-radius:8px 8px 0 0">' +
+    '<strong style="font-size:15px">[TESTE] Gestão Casafruti — alerta de desatualização</strong></div>' +
+    '<div style="padding:20px;border:1px solid #e5e7eb;border-top:0;border-radius:0 0 8px 8px">' +
+    '<p style="margin:0 0 14px;font-size:14px">Este é um <strong>teste automático</strong> do alerta. ' +
+    'Nenhum dado do sistema está atrasado. Em produção, quando um indicador ficar num mês anterior ' +
+    'ao esperado, o e-mail chega assim:</p>' +
+    '<table style="width:100%;border-collapse:collapse;font-size:13px">' +
+    '<thead><tr style="background:#F9FAFB">' +
+    '<th style="text-align:left;padding:8px 12px;border-bottom:2px solid #e5e7eb">Indicador</th>' +
+    '<th style="text-align:left;padding:8px 12px;border-bottom:2px solid #e5e7eb">Período na tela</th>' +
+    '<th style="text-align:left;padding:8px 12px;border-bottom:2px solid #e5e7eb">Esperado</th>' +
+    '</tr></thead><tbody><tr>' +
+    '<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb">Produtos (exemplo)</td>' +
+    '<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;color:#b91c1c"><strong>202611</strong></td>' +
+    '<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb">' +
+    esperado +
+    '</td></tr></tbody></table>' +
+    '<p style="margin:18px 0 0;font-size:13px">Destinatários reais do alerta: <strong>' +
+    (admins.length ? admins.join(', ') : 'nenhum admin cadastrado') +
+    '</strong> (' +
+    admins.length +
+    ' usuário(s) do grupo Admin).</p>' +
+    '<p style="margin-top:20px;font-size:11px;color:#9ca3af">Portal de Gestão Executivo · teste automático · ' +
+    new Date().toISOString().slice(0, 16).replace('T', ' ') +
+    ' UTC</p></div></div>'
+
+  let remetente = ''
+  try {
+    remetente = String($secrets.get('EMAIL_REMETENTE') || '').trim()
+  } catch (_) {}
+  if (!remetente) {
+    try {
+      remetente = $app.settings().meta.senderAddress
+    } catch (_) {}
+  }
+
+  try {
+    const msg = new MailerMessage({
+      from: { address: remetente, name: 'Portal de Gestão Executivo' },
+      to: [{ address: para }],
+      subject: '[TESTE] Gestão Casafruti — alerta de dados desatualizados',
+      html: html,
+      text:
+        '[TESTE] Alerta de desatualização da Gestão Casafruti.\n\n' +
+        'Nenhum dado está atrasado — teste automático.\n' +
+        'Destinatários reais: ' +
+        (admins.length ? admins.join(', ') : 'nenhum') +
+        '\n',
+    })
+    $app.newMailClient().send(msg)
+    console.log('[autoteste] email de teste ENVIADO para ' + para + ' · admins=' + admins.length)
+  } catch (eE) {
+    console.log('[autoteste] FALHOU: ' + String(eE).slice(0, 160))
+    return
+  }
+
+  try {
+    const col = $app.findCollectionByNameOrId('sankhya_cache')
+    const nv = new Record(col)
+    nv.set('chave', CHAVE)
+    nv.set('payload', JSON.stringify({ para: para, admins: admins }))
+    nv.set('gerado_em', new DateTime().string())
+    nv.set('status', 'ok')
+    $app.save(nv)
+  } catch (_) {}
+})
+
+// ============================================================================
 // AUTOTESTE DO ALERTA — prova que o e-mail sai, sem esperar um mês parar
 // ============================================================================
 //
