@@ -354,7 +354,15 @@ routerAdd(
 // DEPOIS DE PROVADO: apagar este bloco. É instrumento de verificação, não
 // funcionalidade.
 // ============================================================================
-cronAdd('casafruti_vigia_autoteste', '*/2 * * * *', () => {
+// PROVADO em 13/12 23:24 UTC — o e-mail saiu:
+//   [autoteste] email de teste ENVIADO para leo@extrafruti.com.br · admins=1
+//   log de e-mails: "email sent" · assunto "[TESTE] Gestão Casafruti — alerta de
+//   dados desatualizados"
+//
+// DESATIVADO (agendamento em 29/02, data que não existe em ano comum): o
+// instrumento cumpriu a função e não deve rodar em produção. A rota
+// `vigia-testar` continua disponível para um novo teste quando quiserem.
+cronAdd('casafruti_vigia_autoteste', '0 3 29 2 *', () => {
   const CHAVE = 'vigia_autoteste_enviado'
   try {
     const ja = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: CHAVE })
