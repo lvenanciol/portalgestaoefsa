@@ -43,7 +43,8 @@
 // Grava a marca do último alerta em `sankhya_cache`. Enquanto o quadro não
 // mudar, não repete o e-mail: no máximo um por dia.
 // ============================================================================
-cronAdd('casafruti_vigia_atualizacao', '*/2 * * * *', () => {
+cronAdd('casafruti_vigia_atualizacao', '*/3 * * * *', () => {
+  console.log('[vigia] disparou')
   const agora = new Date()
   const ano = agora.getUTCFullYear()
   const mes = agora.getUTCMonth() + 1
