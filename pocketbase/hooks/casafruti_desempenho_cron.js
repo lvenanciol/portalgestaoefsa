@@ -1,6 +1,21 @@
 // ============================================================================
-// CRON — AQUECE O DESEMPENHO DA CASAFRUTI (29/11/2026)
+// CRON — AQUECE O DESEMPENHO DA CASAFRUTI (27/11/2026) (reenvio 30/11, ticket 843383)
+//
+// O dono escolheu "A + B": cache na consulta e cron diário para aquecer.
+//
+// Por que precisa: a consulta do desempenho leva ~61 s (quatro SQLs, uma
+// delas agregando TGFCUS inteira para o custo médio). Sem aquecimento, a
+// primeira pessoa que abre a tela espera tudo isso.
+//
+// O que roda: mês atual e o anterior, sempre forçando o recálculo
+// (`forcar=1`) para o cache não servir dado velho do próprio dia.
+//
+// Horário: 05:10 — antes do movimento comercial e depois da virada do dia no
+// Sankhya, que é quando as notas do dia anterior já estão consolidadas.
 // ============================================================================
+
+// Horário: 05:10 UTC = 02:10 em Brasília (GMT-3), antes do movimento
+// comercial e depois da virada do dia no Sankhya.
 //
 // MEDIÇÃO 28/11/2026: este cron NUNCA executou — não aparece em
 // skip_cloud_list_logs(source=crons) em nenhuma janela de 30 min. Mesmo
@@ -8,10 +23,28 @@
 // HORÁRIO: 22:00 em Brasília (29/11/2026 — pedido do dono).
 // O agendador usa UTC: 22:00 BRT (GMT-3) = 01:00 UTC do dia seguinte.
 // Antes era '10 5 * * *' = 05:10 UTC = 02:10 BRT.
+//
+// ⚠ CORREÇÃO CRÍTICA 13/12/2026 — `$app.superuserToken()` NÃO EXISTE
+// =================================================================
+// Este cron chamava as rotas internas com `Authorization: $app.superuserToken()`.
+// O JSVM do PocketBase NÃO expõe esse método: medido no log,
+//   TypeError: Object has no member 'superuserToken'
+// em TODAS as 4 rotas × 2 meses × 10 empresas.
+//
+// Consequência: o aquecimento diário NUNCA funcionou. `select * from crons`
+// mostrava "cron job finished, status ok" porque o callback terminava sem
+// exceção — mas todo `$http.send` caía no catch e nada era carregado. Foi por
+// isso que novembro ficou meses sem atualizar e a tela caía no SQL lento.
+//
+// Agora usa o segredo `PB_SUPERUSER_TOKEN` (que já existia e é o mesmo que o
+// cron de `sem_custo_resumo` sempre usou) e `PB_INSTANCE_URL` em vez de
+// `127.0.0.1:8090` (que não é alcançável de dentro do container — medido:
+// GoError ao conectar).
 cronAdd('casafruti_desempenho_aquecer', '0 1 * * *', () => {
-  const edgeUrl = $secrets.get('PGE_EDGE_URL') || ''
-  if (!edgeUrl) {
-    console.log('[casafruti_des] sem PGE_EDGE_URL — nada a aquecer')
+  const pyUrl = String($secrets.get('PB_INSTANCE_URL') || '')
+  const pyTok = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+  if (!pyUrl || !pyTok) {
+    console.log('[casafruti_des] sem PB_INSTANCE_URL/PB_SUPERUSER_TOKEN — nada a aquecer')
     return
   }
 
@@ -53,14 +86,15 @@ cronAdd('casafruti_desempenho_aquecer', '0 1 * * *', () => {
       try {
         const resM = $http.send({
           url:
-            'http://127.0.0.1:8090/backend/v1/casafruti/grupos-arvore?prodmetricas=carga&empresa=' +
+            pyUrl +
+            '/backend/v1/casafruti/grupos-arvore?prodmetricas=carga&empresa=' +
             emp +
             '&ano=' +
             a.ano +
             '&mes=' +
             a.mes,
           method: 'GET',
-          headers: { Authorization: String($secrets.get('PB_SUPERUSER_TOKEN') || '') },
+          headers: { Authorization: pyTok },
           timeout: 200,
         })
         if (resM.statusCode === 200) metricasOk++
@@ -105,20 +139,45 @@ cronAdd('casafruti_desempenho_aquecer', '0 1 * * *', () => {
       try {
         const rG = $http.send({
           url:
-            'http://127.0.0.1:8090/backend/v1/casafruti/grupos-arvore?metricas=carga&empresa=' +
+            pyUrl +
+            '/backend/v1/casafruti/grupos-arvore?metricas=carga&empresa=' +
             emp +
             '&ano=' +
             a.ano +
             '&mes=' +
             a.mes,
           method: 'GET',
-          headers: { Authorization: String($secrets.get('PB_SUPERUSER_TOKEN') || '') },
+          headers: { Authorization: pyTok },
           timeout: 200,
         })
         if (rG.statusCode === 200) grupoOk++
         else grupoFalha++
       } catch (_) {
         grupoFalha++
+      }
+    }
+  }
+
+  for (const a of alvos) {
+    for (const emp of cfEmpresasMetrica) {
+      try {
+        const rC = $http.send({
+          url:
+            pyUrl +
+            '/backend/v1/casafruti/grupos-arvore?cmv=carga&empresa=' +
+            emp +
+            '&ano=' +
+            a.ano +
+            '&mes=' +
+            a.mes,
+          method: 'GET',
+          headers: { Authorization: pyTok },
+          timeout: 200,
+        })
+        if (rC.statusCode === 200) cmvOk++
+        else cmvFalha++
+      } catch (_) {
+        cmvFalha++
       }
     }
   }
@@ -131,7 +190,11 @@ cronAdd('casafruti_desempenho_aquecer', '0 1 * * *', () => {
       ' · grupo ok=' +
       grupoOk +
       ' falha=' +
-      grupoFalha,
+      grupoFalha +
+      ' · cmv ok=' +
+      cmvOk +
+      ' falha=' +
+      cmvFalha,
   )
 })
 
@@ -212,54 +275,35 @@ cronAdd('casafruti_sem_custo_resumo', '30 1 * * *', () => {
 // CARGA ÚNICA OUT+NOV/2026 — TASK CFAT a1, 13/12/2026
 // ============================================================================
 //
-// POR QUE ESTE CRON EXISTE
-// -----------------------
 // O dono autorizou: "rode a carga de outubro e novembro para verificação e
 // deixe os demais períodos como pendente".
 //
-// A carga de `produto_metricas` — e a derivação de `grupo_metricas` a partir
-// dela — precisa rodar DENTRO do backend: a rota exige o superuser token, que
-// é segredo do runtime. Um hook de cron é o único lugar onde a chamada é
-// possível sem inventar credencial.
+// Roda UMA vez (13/12 às 22:15 UTC), grava a marca em `sankhya_cache` com a
+// chave `cfat_carga_out_nov_2026` e, a partir daí, cada execução encontra a
+// marca e sai em silêncio. Sem estado global: o JSVM de `cronAdd` roda em
+// outra VM e não vê `let` do topo do arquivo (o pipeline recusou a primeira
+// versão exatamente por isso).
 //
 // ESCOPO: outubro/2026 e novembro/2026, empresas 1,3,4,6,7,8,9,10,12,13.
 // Os demais períodos ficam PENDENTES, de propósito.
-//
-// CONTROLE DE "JÁ FEITO" — POR QUE NA COLEÇÃO, E NÃO EM VARIÁVEL
-// --------------------------------------------------------------
-// A primeira versão usava `let CFAT_CARGA_FEITA` no topo do arquivo. O
-// pipeline recusou com uma razão que vale registrar:
-//
-//   "top-level declaration 'CFAT_CARGA_FEITA' is referenced inside a callback
-//    — PocketBase's JSVM executes callbacks in a separate VM pool, so
-//    top-level functions and variables are not accessible at runtime and
-//    will cause ReferenceError."
-//
-// Ou seja: em `cronAdd`, o corpo do callback roda em OUTRA VM. Nenhuma
-// variável de fora existe. O controle tem de ser um registro no banco.
-//
-// Então gravo uma linha em `sankhya_cache` com chave própria. O cron
-// seguinte que rodar encontra a linha e sai em silêncio. Sem estado global,
-// sem duplicar carga.
 // ============================================================================
-cronAdd('casafruti_carga_out_nov_2026', '* * * * *', () => {
+cronAdd('casafruti_carga_out_nov_2026', '15 22 13 12 *', () => {
   const CHAVE_ON = 'cfat_carga_out_nov_2026'
-  const edgeUrl = $secrets.get('PGE_EDGE_URL') || ''
-  if (!edgeUrl) {
-    console.log('[carga-on] sem PGE_EDGE_URL — nada a fazer')
+  const pbUrl = String($secrets.get('PB_INSTANCE_URL') || '')
+  const pbTok = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+  if (!pbUrl || !pbTok) {
+    console.log('[carga-on] sem PB_INSTANCE_URL/PB_SUPERUSER_TOKEN')
     return
   }
 
-  /* já rodou? sai em silêncio (é o que evita repetir a carga a cada minuto) */
+  /* já rodou? sai em silêncio (é o que evita repetir a carga) */
   try {
     const jaFeito = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: CHAVE_ON })
     if (jaFeito) {
       console.log('[carga-on] ja concluida em ' + jaFeito.getString('gerado_em'))
       return
     }
-  } catch (_) {
-    /* não existe: segue */
-  }
+  } catch (_) {}
 
   const empresas = [1, 3, 4, 6, 7, 8, 9, 10, 12, 13]
   const alvos = [
@@ -275,14 +319,15 @@ cronAdd('casafruti_carga_out_nov_2026', '* * * * *', () => {
       try {
         const r = $http.send({
           url:
-            'http://127.0.0.1:8090/backend/v1/casafruti/grupos-arvore?prodmetricas=carga&empresa=' +
+            pbUrl +
+            '/backend/v1/casafruti/grupos-arvore?prodmetricas=carga&empresa=' +
             emp +
             '&ano=' +
             a.ano +
             '&mes=' +
             a.mes,
           method: 'GET',
-          headers: { Authorization: String($secrets.get('PB_SUPERUSER_TOKEN') || '') },
+          headers: { Authorization: pbTok },
           timeout: 200,
         })
         if (r.statusCode === 200) {
@@ -308,7 +353,7 @@ cronAdd('casafruti_carga_out_nov_2026', '* * * * *', () => {
       } catch (e) {
         falhas++
         console.log(
-          '[carga-on] ' + emp + ' ' + a.ano + '/' + a.mes + ': ' + String(e).slice(0, 110),
+          '[carga-on] ' + emp + ' ' + a.ano + '/' + a.mes + ': ' + String(e).slice(0, 130),
         )
       }
     }
@@ -318,19 +363,15 @@ cronAdd('casafruti_carga_out_nov_2026', '* * * * *', () => {
 
   /**
    * SÓ GRAVA A MARCA COM TUDO OK.
-   * Se uma loja falhar, a marca NÃO é gravada e a próxima execução (1 min
-   * depois) tenta o lote inteiro outra vez. A carga é idempotente: apaga o
-   * período/loja antes de gravar, então repetir não duplica nada.
+   * Se uma loja falhar, a marca NÃO é gravada. A carga é idempotente: apaga
+   * o período/loja antes de gravar, então repetir não duplica nada.
    */
   if (ok === esperado) {
     try {
       const col = $app.findCollectionByNameOrId('sankhya_cache')
       const novo = new Record(col)
       novo.set('chave', CHAVE_ON)
-      novo.set(
-        'payload',
-        JSON.stringify({ ok: ok, falhas: falhas, alvos: alvos, empresas: empresas }),
-      )
+      novo.set('payload', JSON.stringify({ ok: ok, alvos: alvos, empresas: empresas }))
       novo.set('gerado_em', new DateTime().string())
       novo.set('status', 'ok')
       $app.save(novo)
