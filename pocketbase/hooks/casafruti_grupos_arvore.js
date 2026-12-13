@@ -2586,6 +2586,53 @@ routerAdd(
       if (!/^\d+$/.test(String(empM))) {
         return e.json(400, { ok: false, erro: 'Informe empresa=<codemp>.' })
       }
+      /**
+       * `produto_metricas` É A FONTE — TASK CFAT a1, 13/12/2026
+       * =====================================================
+       * O cron das 22h chama `?prodmetricas=carga` e, logo depois,
+       * `?metricas=carga`. O primeiro agora DERIVA `grupo_metricas` do nível de
+       * produto (fonte única, decisão do dono). O segundo agregava do ERP e
+       * SOBRESCREVIA o derivado — anulando a correção dentro da mesma
+       * madrugada, sem que ninguém percebesse.
+       *
+       * Aqui o caminho por ERP só roda quando NÃO existe carga de produto para
+       * o período/loja: primeira carga do mês, tabela limpa, reconstrução.
+       * Com produto carregado, o nível 2 vem do produto e a divergência
+       * N2 × N3 é zero por construção. `forcar=1` mantém a porta aberta.
+       */
+      const forcarM = String(q.forcar || '') === '1'
+      if (!forcarM) {
+        let temProdutoM = false
+        try {
+          const tokChk = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+          const urlChk = String($secrets.get('PB_INSTANCE_URL') || '')
+          const perChk = String(anoM) + String(mesM).padStart(2, '0')
+          const fChk = encodeURIComponent("periodo = '" + perChk + "' && codemp = " + empM)
+          const rChk = $http.send({
+            url:
+              urlChk +
+              '/api/collections/casafruti_produto_metricas/records?perPage=1&filter=' +
+              fChk,
+            method: 'GET',
+            headers: { Authorization: tokChk },
+            timeout: 30,
+          })
+          temProdutoM = !!(rChk.json && (rChk.json.totalItems || 0) > 0)
+        } catch (_chk) {
+          temProdutoM = false
+        }
+        if (temProdutoM) {
+          return e.json(200, {
+            ok: true,
+            empresa: empM,
+            periodo: String(anoM) + String(mesM).padStart(2, '0'),
+            grupos_gravados: 0,
+            pulado: true,
+            motivo:
+              'grupo_metricas e derivado de produto_metricas (fonte unica). Use forcar=1 para reconstruir pelo ERP.',
+          })
+        }
+      }
 
       const mM = String(mesM).padStart(2, '0')
       const pmM = mesM === 12 ? '01' : String(mesM + 1).padStart(2, '0')
