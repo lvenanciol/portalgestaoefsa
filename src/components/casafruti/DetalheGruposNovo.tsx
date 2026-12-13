@@ -1188,14 +1188,19 @@ export function DetalheGruposNovo({
       ? pais || []
       : nivel === 2
         ? filhos || []
-        : nivel === 3 && fSemCusto
-          ? semCustoDados.length
-            ? /* só produto que VENDEU no mês — item b (09/12/2026) */
-              semCustoDados.filter(
-                (p: any) => (Number(p.faturamento_mes ?? p.faturamento) || 0) > 0,
-              )
-            : produtos || []
-          : produtos || []
+        : /* NIVEL 3 — USA A ROTA PRINCIPAL — 13/12/2026
+           * =========================================
+           * ANTES: com "sem custo" ligado, a grade trocava para
+           * `semCustoDados` (outra rota) e filtrava por
+           * `faturamento_mes > 0` — escondendo quem vendeu em A.A ou M.A.
+           * MEDIDO em nov/26 FLORES: mostrava 5 produtos e R$ 197,87,
+           * enquanto a rota principal devolvia 97 e R$ 3.851,42.
+           *
+           * AGORA a grade usa `produtos`: a rota `grupo-produtos` JA aplica
+           * a regua por registro (custo unitario <= R$ 0,01) e ja exige
+           * venda no mes, M.A ou A.A. Nada a refiltrar aqui.
+           */
+          produtos || []
   const lista = useMemo(() => {
     const q = busca
       .trim()
@@ -1421,13 +1426,18 @@ export function DetalheGruposNovo({
        * estão na tela — as de custo ≤ R$ 0,01.
        */
       const arrBruto = (produtos || []) as any[]
-      const arr = fSemCusto
-        ? arrBruto.filter((p: any) => {
-            const cm = custoMedioDe(p)
-            if (cm === null || cm === undefined) return true
-            return !(Number(cm) > 0.01)
-          })
-        : arrBruto
+      /**
+       * RODAPE DO NIVEL 3 — MESMA LISTA DA GRADE — 13/12/2026
+       * =====================================================
+       * Eu refiltrava aqui por `custoMedioDe(p) <= R$ 0,01`. O produto 21421
+       * (nov/26) tem 6 lojas com custo zero e 2 com custo real: a media da
+       * 15,54, o teste reprovava, e o rodape nao batia com a grade nem com
+       * o nivel 2.
+       *
+       * A rota ja entrega a lista recortada por registro. O rodape soma
+       * exatamente o que esta na tela.
+       */
+      const arr = arrBruto
       const m = arr.reduce((a, p) => a + (Number(p.faturamento_mes) || 0), 0)
       /**
        * R$ DE CUSTO VEM DO BACKEND — item d (04/12/2026)
