@@ -9,6 +9,7 @@ import {
   limparCachePermissoes,
 } from '@/services/permissoes-service'
 import pb from '@/lib/pocketbase/client'
+import { Relogio } from '@/components/common/Relogio'
 
 // LOGIN (22/10): logomarca(s) reais da coleção logomarcas no topo do card.
 // Mais de uma empresa com imagem → ALTERNÂNCIA a cada 2s com fade suave.
@@ -148,6 +149,14 @@ export default function Login() {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-[#F3F4F6] p-4">
+      {/* RELÓGIO — TASK b, 13/12/2026. Esta tela fica FORA do <Layout>, então
+          o relógio do Topbar não aparece aqui. Fixo no canto superior direito
+          (o dono pediu "todas as telas abertas") e discreto: não compete com
+          o card de login. */}
+      <div className="fixed top-4 right-4 sm:top-6 sm:right-6 z-10">
+        <Relogio className="text-gray-500" />
+      </div>
+
       <div className="w-full max-w-md">
         {/* Card de login */}
         <div className="bg-white rounded-2xl border border-[#E5E7EB] shadow-sm p-8">

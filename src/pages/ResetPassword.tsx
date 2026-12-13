@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
+import { Relogio } from '@/components/common/Relogio'
 
 // REDEFINIÇÃO DE SENHA (11/11/2026)
 //
@@ -190,6 +191,11 @@ export default function ResetPassword() {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-[#F3F4F6] p-4">
+      {/* RELÓGIO — TASK b, 13/12/2026. Esta tela também fica FORA do <Layout>. */}
+      <div className="fixed top-4 right-4 sm:top-6 sm:right-6 z-10">
+        <Relogio className="text-gray-500" />
+      </div>
+
       <div className="w-full max-w-md">
         <div className="bg-white rounded-2xl border border-[#E5E7EB] shadow-sm p-8">
           <div className="flex flex-col items-center mb-6">

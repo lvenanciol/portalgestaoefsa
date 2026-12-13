@@ -267,7 +267,27 @@ routerAdd(
      * Subir o `v` invalida o cache antigo de uma vez. Regra permanente: mudou
      * o cálculo, sobe a chave na MESMA entrega.
      */
-    const VERSAO_GP = 'v3'
+    /**
+     * `sem_custo` ENTRA NA CHAVE — TASK CFAT c, 13/12/2026
+     * ====================================================
+     * O DONO: com "mostrar só produtos sem custo" ligado, os níveis 1, 2 e 3
+     * precisam mostrar SÓ a soma e os itens das lojas sem custo médio.
+     *
+     * DEFEITO MEDIDO NA LEITURA DO CÓDIGO: a chave do cache NÃO tinha
+     * `sem_custo`. A MESMA combinação (ano, mês, grupo, tipo, lojas) é usada
+     * com e sem o filtro. Então:
+     *
+     *   1. abertura normal  → grava 771 produtos no cache (chave X)
+     *   2. ligar "sem custo" → busca chave X → HIT → devolve os 771 de novo
+     *
+     * O filtro do servidor (a régua por registro, logo abaixo) rodava, mas o
+     * resultado nunca era lido: a resposta cacheada vencia. Isso explica o
+     * "ligo o filtro e nada muda" — e é da mesma família do bug de cache que
+     * já custou três rodadas neste projeto.
+     *
+     * `v3` → `v4` para descartar as chaves gravadas sem o parâmetro.
+     */
+    const VERSAO_GP = 'v4'
     const chaveProd =
       'casafruti_gp_' +
       VERSAO_GP +
@@ -282,7 +302,9 @@ routerAdd(
       '_' +
       (empLista.join('-') || 'todas') +
       '_' +
-      (tipoLoja || 'todas')
+      (tipoLoja || 'todas') +
+      '_sc' +
+      (String(q.sem_custo || '') === '1' ? '1' : '0')
     const forcarProd = String(q.forcar || '') === '1'
     const edgeUrl = $secrets.get('PGE_EDGE_URL') || ''
     const edgeSecret = $secrets.get('PGE_PROXY_SECRET') || ''

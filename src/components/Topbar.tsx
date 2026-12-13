@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import { useApp, rotuloPeriodo } from '@/context/AppContext'
 import { useAuth } from '@/hooks/use-auth'
+import { Relogio } from '@/components/common/Relogio'
 import { carregarDadosDoUsuario } from '@/services/alertas-service'
 import type { CriticalAlert } from '@/data/mockData'
 import { aplicarIdiomaNoDOM, type Idioma } from '@/lib/i18n'
@@ -677,6 +678,15 @@ export function Topbar() {
             </>
           )}
         </div>
+
+        {/* RELÓGIO — TASK b, 13/12/2026
+            PEDIDO DO DONO: "no topo de todas as telas abertas, exiba no canto
+            superior direito data/hora atual no formato DD/MM - HH:MM:SS".
+
+            Fica ANTES do sino e do avatar: é o canto superior direito real.
+            O estado do segundo mora dentro do componente (ver Relogio.tsx) —
+            se ficasse aqui, a barra inteira re-renderizaria 1x por segundo. */}
+        <Relogio className="mr-1 hidden sm:inline-block" />
 
         <Popover>
           <PopoverTrigger asChild>

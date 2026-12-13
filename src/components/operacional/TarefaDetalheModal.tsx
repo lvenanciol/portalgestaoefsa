@@ -286,12 +286,30 @@ export function TarefaDetalheModal({
   const [indiceMencao, setIndiceMencao] = useState(0)
 
   // carrega os parceiros uma vez, quando a aba Mensagens está ativa
+  /**
+   * SÓ CADASTRO MANUAL — TASK a, 13/12/2026
+   * ======================================
+   * O DONO: "parceiros na tela 'tarefas' ... deve listar somente os
+   * cadastrados manualmente no app".
+   *
+   * DEFEITO MEDIDO: aqui era `getFullList({ sort: 'nome' })` SEM filtro. A
+   * coleção `parceiros` guarda 3.848 fornecedores sincronizados do TGFPAR
+   * (`codparc` preenchido) mais o cadastro manual (`codparc` = 0/null). Sem
+   * o filtro, o @menção oferecia os 3.848 do ERP em qualquer empresa.
+   *
+   * O filtro é o MESMO que a tela Parceiros & Contatos já usa (decisão de
+   * 11/12): `codparc = 0 || codparc = null`. Rodar no SERVIDOR importa —
+   * baixar 3.848 registros por abertura de aba é caro e inútil.
+   */
   useEffect(() => {
     if (abaSidebar !== 'mensagens') return
     let vivo = true
     ;(async () => {
       try {
-        const rs = await pb.collection('parceiros').getFullList({ sort: 'nome' })
+        const rs = await pb.collection('parceiros').getFullList({
+          filter: 'codparc = 0 || codparc = null',
+          sort: 'nome',
+        })
         if (vivo) {
           setParceirosMencao(
             rs.map((r: any) => ({ id: String(r.id), nome: String(r.nome || r.descricao || '') })),
@@ -806,11 +824,21 @@ export function TarefaDetalheModal({
   }, [])
 
   // item 3c: lista de parceiros para o seletor da edição inline
+  /**
+   * SÓ CADASTRO MANUAL — TASK a, 13/12/2026
+   * ======================================
+   * Segundo ponto de vazamento do TGFPAR nesta tela (o outro é a lista do
+   * @menção). Mesmo filtro, mesma razão: o seletor de parceiro da edição
+   * inline não deve oferecer fornecedor do ERP.
+   */
   useEffect(() => {
     let vivo = true
     ;(async () => {
       try {
-        const rs = await pb.collection('parceiros').getFullList({ sort: 'nome' })
+        const rs = await pb.collection('parceiros').getFullList({
+          filter: 'codparc = 0 || codparc = null',
+          sort: 'nome',
+        })
         if (!vivo) return
         setListaParceiros(
           rs.map((r: any) => ({

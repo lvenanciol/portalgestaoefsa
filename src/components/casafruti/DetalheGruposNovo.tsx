@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ArrowUp,
@@ -730,6 +730,15 @@ export function DetalheGruposNovo({
    */
   const semCustoQ = fSemCusto ? '&sem_custo=1' : ''
   const [semCustoDados, setSemCustoDados] = useState<any[]>([])
+  /**
+   * ASSINATURA DA ÚLTIMA BUSCA DO NÍVEL 3 — TASK CFAT a, 13/12/2026
+   * ==============================================================
+   * O efeito de recarga do nível 3 (mais abaixo) roda quando um FILTRO muda,
+   * mas não quando o nível acabou de abrir — `abrirFilho` já buscou com esses
+   * mesmos filtros. Sem esta guarda, cada clique num subgrupo faria DUAS
+   * requisições idênticas, e o nível 3 é a rota mais cara da tela.
+   */
+  const assinaturaN3 = useRef<string>('')
   const [semCustoCarregando, setSemCustoCarregando] = useState(false)
   const [fCmvMax, setFCmvMax] = useState<number>(salvo.fCmvMax ?? 100)
   const [fVariacao, setFVariacao] = useState<'todas' | 'quedas' | 'crescimento'>(
@@ -1085,6 +1094,64 @@ export function DetalheGruposNovo({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fSemCusto, nivel, pai?.codgrupo, fLoja.join(','), fTipoLoja])
+  /**
+   * NÍVEL 3 RECARREGA QUANDO O FILTRO MUDA — TASK CFAT a, 13/12/2026
+   * ===============================================================
+   * O DONO: "resultado não está filtrando tipo loja no nível 3/produtos —
+   * nov/26 não existe loja NSS e está exibindo valores filtrados na
+   * sequência N1 → N2 → N3 → N2 → N1".
+   *
+   * CAUSA MEDIDA: os níveis 1 e 2 têm `useEffect` que refaz a busca quando
+   * `fSemCusto`, `fLoja` ou `fTipoLoja` mudam. O nível 3 NÃO TEM: os produtos
+   * só eram buscados dentro de `abrirFilho`, no clique.
+   *
+   * Consequência: mudar "Tipo loja" com o nível 3 aberto não mudava a grade;
+   * e ao voltar para o N2 e reabrir o mesmo subgrupo, aí sim vinha filtrado.
+   * Era exatamente a "sequência N1 → N2 → N3 → N2 → N1" que ele descreveu —
+   * o filtro parecia só funcionar depois de descer e subir de nível.
+   *
+   * Aqui o nível 3 refaz a busca com os filtros atuais, no mesmo padrão dos
+   * outros dois níveis. A guarda `assinaturaN3` evita a requisição duplicada
+   * logo após `abrirFilho` (que já buscou com esses filtros).
+   */
+  useEffect(() => {
+    if (nivel !== 3 || !filho) return
+    const assinatura = [
+      fAno,
+      fMes,
+      filho.codgrupo,
+      tipo,
+      fLoja.join(','),
+      fTipoLoja,
+      fSemCusto ? '1' : '0',
+    ].join('|')
+    if (assinatura === assinaturaN3.current) return
+    let vivo = true
+    setCarregando(true)
+    setErro('')
+    ;(async () => {
+      try {
+        const r = await buscar(
+          `/backend/v1/casafruti/grupo-produtos?ano=${fAno}&mes=${fMes}&grupo=${filho.codgrupo}&tipo=${tipo}${semCustoQ}` +
+            (fLoja.length > 0 ? `&empresa=${fLoja.join(',')}` : '') +
+            (fTipoLoja !== 'todas' ? `&tipoloja=${fTipoLoja}` : ''),
+        )
+        if (vivo) {
+          setProdutos((r?.produtos || []) as any[])
+          assinaturaN3.current = assinatura
+        }
+      } catch (e: any) {
+        if (vivo) setErro(e?.message || String(e))
+      } finally {
+        if (vivo) setCarregando(false)
+      }
+    })()
+    return () => {
+      vivo = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fSemCusto, nivel, filho?.codgrupo, fLoja.join(','), fTipoLoja, fAno, fMes, tipo])
+
   /* nível 2 — subgrupos do pai */
   const abrirPai = async (g: LinhaGrupo) => {
     setPai(g)
@@ -1152,6 +1219,15 @@ export function DetalheGruposNovo({
       setEtapaCarga(3)
       setDetalheCarga('montando a grade')
       setProdutos((r?.produtos || []) as any[])
+      assinaturaN3.current = [
+        fAno,
+        fMes,
+        g.codgrupo,
+        tipo,
+        fLoja.join(','),
+        fTipoLoja,
+        fSemCusto ? '1' : '0',
+      ].join('|')
     } catch (e: any) {
       setErro(e?.message || String(e))
     } finally {

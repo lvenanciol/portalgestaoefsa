@@ -71,6 +71,10 @@ export interface ColunaGrid<T> {
    * coluna quer oferecer filtro/agrupamento, informa aqui.
    */
   valorTexto?: (row: T) => string
+  /**
+   * TASK CFAT b — 13/12/2026. Ver `valorNumeroDe` abaixo.
+   */
+  valorNumero?: (row: T) => number | null
   /** permite filtrar esta coluna (default: só se `valorTexto` existir) */
   filtravel?: boolean
   /** permite agrupar por esta coluna */
@@ -406,6 +410,8 @@ export function GridConfiguravel<T>({
    */
   const [posMenu, setPosMenu] = useState<{ x: number; y: number } | null>(null)
   const [filtrosCol, setFiltrosCol] = useState<Record<string, string>>({})
+  /** FAIXA NUMÉRICA POR COLUNA — TASK CFAT b (13/12/2026). */
+  const [faixasCol, setFaixasCol] = useState<Record<string, { min?: string; max?: string }>>({})
   const [colunasFixas, setColunasFixas] = useState<string[]>([])
   const [agruparPor, setAgruparPor] = useState<string | null>(null)
 
@@ -693,9 +699,71 @@ export function GridConfiguravel<T>({
         }
         if (norm(txt) !== norm(filtrosCol[k])) return false
       }
+      /**
+       * FAIXA NUMÉRICA POR COLUNA — TASK CFAT b, 13/12/2026
+       * ==================================================
+       * O DONO: "todos os menus no cabeçalho das colunas exibam opção para
+       * filtrar dados da coluna em todos os níveis/telas. Ex: COLUNA Custo
+       * Méd."
+       *
+       * DEFEITO MEDIDO: o menu só oferecia "Filtrar" quando a coluna tinha
+       * `valorTexto`. As 13 colunas do nível 3 (Custo méd., Venda méd., R$
+       * Mês, % CMV, Qtd, R$ A.A, R$ M.A…) não têm `valorTexto` — nenhuma
+       * abria filtro. Era o print do dono.
+       *
+       * POR QUE FAIXA E NÃO LISTA
+       * ------------------------
+       * `valoresDe()` monta um `<select>` com valores distintos. Em "Custo
+       * méd." seriam centenas de opções (R$ 4,13 · R$ 5,77 · …) e em "R$
+       * Mês" cada linha tem valor único — o filtro não filtraria nada.
+       * Coluna numérica pede MÍN/MÁX, que é o que o Sankhya faz.
+       *
+       * POR QUE AQUI E NÃO EM CADA COLUNA
+       * --------------------------------
+       * A regra vale para TODA coluna de TODA tela que já ordena por número
+       * (`valorOrdenacao` numérico) — inclusive as que não declaram
+       * `valorNumero`. Assim o pedido "em todos os níveis/telas" é cumprido
+       * de uma vez, sem tocar em 19 definições de coluna.
+       */
+      for (const kf of Object.keys(faixasCol)) {
+        const fx = faixasCol[kf]
+        if (!fx) continue
+        const temMin = fx.min !== undefined && fx.min !== ''
+        const temMax = fx.max !== undefined && fx.max !== ''
+        if (!temMin && !temMax) continue
+        const colN = colunas.filter((c) => c.key === kf)[0]
+        if (!colN) continue
+        let n: number | null = null
+        try {
+          if (colN.valorNumero) {
+            const v = colN.valorNumero(row)
+            n = v === null || v === undefined ? null : Number(v)
+          } else if (colN.valorOrdenacao) {
+            const v = colN.valorOrdenacao(row)
+            n = typeof v === 'number' ? v : null
+          }
+        } catch (_e) {
+          n = null
+        }
+        /*
+         * Linha SEM número é escondida com faixa ativa: ela não pode ser
+         * afirmada dentro do intervalo. Diferente do filtro "sem custo", onde
+         * ausência de dado é exatamente o que se procura e a coluna tem regra
+         * própria (`produtos_sem_custo`).
+         */
+        if (n === null || isNaN(n)) return false
+        if (temMin) {
+          const mi = Number(fx.min)
+          if (!isNaN(mi) && n < mi) return false
+        }
+        if (temMax) {
+          const ma = Number(fx.max)
+          if (!isNaN(ma) && n > ma) return false
+        }
+      }
       return true
     })
-  }, [linhasOrdenadas, filtrosCol, colunas])
+  }, [linhasOrdenadas, filtrosCol, faixasCol, colunas])
 
   /**
    * AGRUPAMENTO POR COLUNA — item a0 (09/12/2026)
@@ -1190,6 +1258,70 @@ export function GridConfiguravel<T>({
                               <ArrowDown className="h-3 w-3 text-gray-500" /> Classificar
                               decrescente
                             </button>
+                          </>
+                        )}
+
+                        {/* FILTRAR POR FAIXA — TASK CFAT b, 13/12/2026
+                            Colunas numéricas (Custo méd., Venda méd., R$ Mês,
+                            % CMV, Qtd, R$ A.A, R$ M.A…) passam a ter mínimo e
+                            máximo aqui. Era o print do dono: o menu de "Custo
+                            méd." abria só com classificar e fixar. */}
+                        {c.filtravel !== false && c.valorOrdenacao && (
+                          <>
+                            <div className="border-t border-gray-100 my-1" />
+                            <div className="px-3 py-1 text-[9.5px] font-bold uppercase tracking-wide text-gray-400 flex items-center gap-1">
+                              <SlidersHorizontal className="h-3 w-3" /> Filtrar faixa
+                            </div>
+                            <div className="px-2 pb-1 flex items-center gap-1">
+                              <input
+                                type="number"
+                                inputMode="decimal"
+                                placeholder="mín"
+                                value={(faixasCol[c.key] && faixasCol[c.key].min) || ''}
+                                onChange={(e) => {
+                                  const v = e.target.value
+                                  setFaixasCol((l) => ({
+                                    ...l,
+                                    [c.key]: { ...(l[c.key] || {}), min: v },
+                                  }))
+                                }}
+                                className="w-full h-7 rounded border border-gray-200 bg-gray-50 px-1 text-[11px] tabular-nums"
+                                aria-label={'Valor mínimo de ' + tituloDe(c)}
+                              />
+                              <span className="text-gray-400 text-[10px]">a</span>
+                              <input
+                                type="number"
+                                inputMode="decimal"
+                                placeholder="máx"
+                                value={(faixasCol[c.key] && faixasCol[c.key].max) || ''}
+                                onChange={(e) => {
+                                  const v = e.target.value
+                                  setFaixasCol((l) => ({
+                                    ...l,
+                                    [c.key]: { ...(l[c.key] || {}), max: v },
+                                  }))
+                                }}
+                                className="w-full h-7 rounded border border-gray-200 bg-gray-50 px-1 text-[11px] tabular-nums"
+                                aria-label={'Valor máximo de ' + tituloDe(c)}
+                              />
+                            </div>
+                            {(faixasCol[c.key]?.min || faixasCol[c.key]?.max) && (
+                              <div className="px-2 pb-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setFaixasCol((l) => {
+                                      const novo = { ...l }
+                                      delete novo[c.key]
+                                      return novo
+                                    })
+                                  }}
+                                  className="w-full h-6 rounded text-[10.5px] font-semibold text-gray-600 hover:bg-gray-50 border border-gray-200"
+                                >
+                                  Limpar faixa
+                                </button>
+                              </div>
+                            )}
                           </>
                         )}
 

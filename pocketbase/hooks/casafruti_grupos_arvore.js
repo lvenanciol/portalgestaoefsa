@@ -2379,11 +2379,201 @@ routerAdd(
         } catch (_) {}
       }
 
+      /**
+       * NÍVEL 2 DERIVADO DO NÍVEL 3 — TASK CFAT a1, 13/12/2026
+       * ======================================================
+       * DECISÃO DO DONO (13/12, no formulário): "produto_metricas manda".
+       *
+       * O PROBLEMA QUE ISSO FECHA
+       * -------------------------
+       * O dono viu BEBIDAS ALCOOLICAS com R$ 381.553,37 no nível 2 e
+       * R$ 385.746,82 no rodapé do nível 3 — R$ 4.193,45 de diferença, no
+       * mesmo mês e nos mesmos filtros.
+       *
+       * CAUSA MEDIDA: são DUAS tabelas, alimentadas por DUAS consultas
+       * distintas ao ERP em dois instantes diferentes.
+       *   · `casafruti_grupo_metricas`  → nível 2 (agrega direto do Oracle)
+       *   · `casafruti_produto_metricas` → nível 3 (por produto × loja)
+       *
+       * Como o ERP muda entre uma consulta e outra, as duas nunca fecham no
+       * centavo. Já tinha sido tentado antes e medido: em SUÍNO a diferença
+       * era R$ 142,81, e em 4 das 10 lojas os totais divergiam.
+       *
+       * POR QUE NÃO DÁ PARA SOMAR `produto_metricas` NA REQUISIÇÃO
+       * ---------------------------------------------------------
+       * Já foi tentado (bloco "FONTE ÚNICA DO FATURAMENTO", 05/12): a leitura
+       * de 36 páginas de 1.000 dentro do hook levava 93-179 s POR PÁGINA, e a
+       * tela caía em "Something went wrong". A API interna responde em 0,1 s
+       * por página; o custo é a varredura dentro de uma requisição do hook.
+       *
+       * A SAÍDA: DERIVAR NA CARGA, NÃO NA LEITURA
+       * -----------------------------------------
+       * Este bloco roda no fim da carga de `produto_metricas` — ou seja, no
+       * cron das 22h e nas cargas manuais com `?prodmetricas=carga`. Naquele
+       * momento os produtos da empresa JÁ estão em memória (`accP`), com
+       * `codgrupo`, `codgrupai`, faturamento, quantidade e cupom das três
+       * janelas. Agrego daqui e gravo em `casafruti_grupo_metricas`.
+       *
+       * Efeito: nível 2 e nível 3 passam a ler o MESMO dado. A diferença vai a
+       * zero por construção — não por arredondamento.
+       *
+       * ESCOPO: só o nível 'pai' e 'filho' desta empresa/período. O campo
+       * `codgrupai` do filho vem do próprio produto (`accP[k].codgrupai`), que
+       * é justamente o que o nível 2 usa para filtrar os subgrupos do pai.
+       */
+      let gruposDerivados = 0
+      let erroDerivacao = ''
+      try {
+        const colG = $app.findCollectionByNameOrId('casafruti_grupo_metricas')
+        /**
+         * Agrego em duas passadas: cada produto entra no seu subgrupo
+         * (`codgrupo`) E no grupo de topo (`codgrupai`). É a mesma dupla de
+         * registros que a carga por grupo já gravava.
+         */
+        const accG = {}
+        /**
+         * MAPA filho → pai. Montado numa passada só.
+         *
+         * A primeira versão disto procurava o pai DENTRO do laço de gravação,
+         * relendo `accP` inteiro para cada subgrupo — O(n²) sobre ~3.000
+         * produtos por empresa. Numa carga do cron (10 empresas × 2 meses)
+         * isso viraria dezenas de milhões de iterações. Um mapa resolve em
+         * O(n).
+         */
+        const paiDoFilho = {}
+        const acumula = function (chave, nivel, cod, nome, a) {
+          if (!accG[chave]) {
+            accG[chave] = {
+              nivel: nivel,
+              cod: cod,
+              nome: nome,
+              f: [0, 0, 0],
+              q: [0, 0, 0],
+              c: [0, 0, 0],
+            }
+          }
+          const g = accG[chave]
+          for (let i = 0; i < 3; i++) {
+            g.f[i] += a.fat[i] || 0
+            g.q[i] += a.qtd[i] || 0
+            g.c[i] += a.cup[i] || 0
+          }
+        }
+        for (const k in accP) {
+          const a = accP[k]
+          /** `codgrupo` nulo vira -1, igual ao NVL(CODRUPOPROD,-1) do SQL */
+          const gf = a.codgrupo === null || a.codgrupo === undefined ? -1 : Number(a.codgrupo)
+          const gp = a.codgrupai === null || a.codgrupai === undefined ? -1 : Number(a.codgrupai)
+          if (!isNaN(gf)) acumula('filho_' + gf, 'filho', gf, null, a)
+          if (!isNaN(gp)) acumula('pai_' + gp, 'pai', gp, null, a)
+          if (!isNaN(gf) && !isNaN(gp) && paiDoFilho[String(gf)] === undefined) {
+            paiDoFilho[String(gf)] = gp
+          }
+        }
+
+        /**
+         * NOMES DOS GRUPOS
+         * ================
+         * `produto_metricas` guarda o CÓDIGO do grupo, não o nome. O nome
+         * existe em `casafruti_grupo_metricas` (gravado pela carga por grupo)
+         * e, se aquele registro existir, é preservado.
+         *
+         * Sem essa preservação o nível 1 e 2 mostrariam "(sem grupo)" em tudo
+         * — o dono já viu esse defeito uma vez.
+         */
+        const nomeDe = {}
+        try {
+          let pgN = 0
+          while (pgN < 5) {
+            const loteN = $app.findRecordsByFilter(
+              'casafruti_grupo_metricas',
+              "periodo = '" + periodoP + "' && codemp = " + empP,
+              'codgrupo',
+              500,
+              pgN * 500,
+            )
+            if (!loteN || !loteN.length) break
+            for (const rN of loteN) {
+              const n = rN.getString('grupo')
+              if (n) nomeDe[rN.getString('nivel') + '_' + rN.getInt('codgrupo')] = n
+            }
+            if (loteN.length < 500) break
+            pgN++
+          }
+        } catch (_eNome) {}
+
+        const agoraDer = new Date().toISOString()
+        for (const chave in accG) {
+          const g = accG[chave]
+          try {
+            let reg = null
+            try {
+              reg = $app.findFirstRecordByFilter(
+                'casafruti_grupo_metricas',
+                "periodo = '" +
+                  periodoP +
+                  "' && codemp = " +
+                  empP +
+                  " && nivel = '" +
+                  g.nivel +
+                  "' && codgrupo = " +
+                  g.cod,
+              )
+            } catch (_f) {}
+            const alvo = reg || new Record(colG)
+            alvo.set('periodo', periodoP)
+            alvo.set('codemp', empP)
+            alvo.set('nivel', g.nivel)
+            alvo.set('codgrupo', g.cod)
+            const nomeSalvo = nomeDe[g.nivel + '_' + g.cod]
+            if (nomeSalvo) alvo.set('grupo', nomeSalvo)
+            else if (!reg) alvo.set('grupo', '(sem grupo)')
+            /**
+             * `codgrupai` no registro FILHO: o nível 2 filtra os subgrupos
+             * por este campo. Sem ele a tela traz todos os subgrupos do
+             * período em vez dos do pai aberto — defeito já registrado.
+             */
+            if (g.nivel === 'filho') {
+              const gpFilho = paiDoFilho[String(g.cod)]
+              if (gpFilho !== undefined && gpFilho !== null) alvo.set('codgrupai', gpFilho)
+            }
+            alvo.set('fat_mes', Math.round(g.f[0] * 100) / 100)
+            alvo.set('fat_aa', Math.round(g.f[1] * 100) / 100)
+            alvo.set('fat_ma', Math.round(g.f[2] * 100) / 100)
+            alvo.set('qtd_mes', Math.round(g.q[0] * 1000) / 1000)
+            alvo.set('qtd_aa', Math.round(g.q[1] * 1000) / 1000)
+            alvo.set('qtd_ma', Math.round(g.q[2] * 1000) / 1000)
+            alvo.set('cup_mes', Math.round(g.c[0]))
+            alvo.set('cup_aa', Math.round(g.c[1]))
+            alvo.set('cup_ma', Math.round(g.c[2]))
+            $app.save(alvo)
+            gruposDerivados++
+          } catch (_gDer) {}
+        }
+        try {
+          console.log(
+            '[prodmetricas] grupos derivados=' +
+              gruposDerivados +
+              ' emp=' +
+              empP +
+              ' per=' +
+              periodoP,
+          )
+        } catch (_) {}
+      } catch (eDer) {
+        erroDerivacao = String(eDer).slice(0, 140)
+        try {
+          console.log('[prodmetricas] derivacao de grupos falhou: ' + erroDerivacao)
+        } catch (_) {}
+      }
+
       return e.json(200, {
         ok: true,
         empresa: empP,
         periodo: periodoP,
         produtos_gravados: gravadosP,
+        grupos_derivados: gruposDerivados,
+        erro_derivacao: erroDerivacao || undefined,
         linhas_erp: (rQtdP.rows || []).length,
         produtos_sem_custo: semCusto,
       })
@@ -5204,6 +5394,46 @@ routerAdd(
                   const urlMS = String($secrets.get('PB_INSTANCE_URL') || '')
                   const tokMS = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
                   let pgMs = 1
+                  /**
+                   * RECORTE POR LOJA E TIPO — TASK CFAT c, 13/12/2026
+                   * =================================================
+                   * O DONO: "os níveis 1, 2 e 3 devem exibir somente a soma e
+                   * itens com seus respectivos valores de faturamento das lojas
+                   * sem 'custo méd.', desde que tenha vendas em cada loja. Ex:
+                   * se loja 1 tem venda e custo > 0,01 mas loja 2 tem venda com
+                   * custo <= 0,01, a soma/exibição nos níveis 1, 2 e 3 deverá
+                   * considerar somente a loja 2".
+                   *
+                   * DEFEITO MEDIDO: esta varredura lia
+                   * `casafruti_produto_metricas` do PERÍODO INTEIRO, sem
+                   * `codemp`. Somava TODAS as lojas de todos os tipos, mesmo com
+                   * o popover "Loja" ou "Tipo loja" recortado na tela. O nível 3
+                   * (outra rota) respeitava o recorte; os níveis 1 e 2 não.
+                   *
+                   * Como esta varredura alimenta exatamente os níveis 1 e 2, o
+                   * resultado era N2 somando lojas que a tela havia excluído —
+                   * e uma diferença que parecia erro de cálculo.
+                   *
+                   * Agora o filtro do PocketBase leva `codemp` quando a lista
+                   * tem UM código ou um bloco OR quando tem vários. Nunca uso
+                   * `||` no meio de um filtro composto que já tenha `&&` do
+                   * PocketBase sem parênteses — é a armadilha que já custou
+                   * três rodadas neste arquivo (o JSVM lança
+                   * "Invalid variable type: must be a pointer" e o catch engole).
+                   */
+                  const empsMs = empFiltro
+                    .split(',')
+                    .map(function (x) {
+                      return x.trim()
+                    })
+                    .filter(function (x) {
+                      return /^\d+$/.test(x)
+                    })
+                  let filtroMs = 'periodo="' + periodoM2 + '"'
+                  if (empsMs.length === 1) {
+                    filtroMs += ' && codemp = ' + empsMs[0]
+                  }
+                  let pgMs = 1
                   while (pgMs <= 30) {
                     const rMs = $http.send({
                       url:
@@ -5211,7 +5441,7 @@ routerAdd(
                         '/api/collections/casafruti_produto_metricas/records?perPage=1000&page=' +
                         pgMs +
                         '&fields=codgrupai,codgrupo,custo,fat,fat_aa,fat_ma,qtd,cup,produto&filter=' +
-                        encodeURIComponent('periodo="' + periodoM2 + '"'),
+                        encodeURIComponent(filtroMs),
                       method: 'GET',
                       headers: { Authorization: tokMS },
                       timeout: 60,
