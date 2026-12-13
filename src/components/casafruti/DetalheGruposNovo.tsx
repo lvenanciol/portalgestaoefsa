@@ -1330,11 +1330,22 @@ export function DetalheGruposNovo({
         const fatMA = Number((g as any).faturamento_ma) || 0
         if (fatMes <= 0 && fatAA <= 0 && fatMA <= 0) return false
         if (nivel === 3) {
-          const cm = (g as any).custo_medio_mes
-          const cmv = cmvPctDe(g)
-          const temCustoMedio = cm !== undefined && cm !== null && Number(cm) > LIMITE_SEM_CUSTO
-          const temCmv = cmv !== null && Number(cmv) > LIMITE_SEM_CUSTO
-          if (temCustoMedio || temCmv) return false
+          /**
+           * NIVEL 3 — O BACKEND JA FILTROU — 13/12/2026
+           * ==========================================
+           * A rota `grupo-produtos` aplica a regua POR REGISTRO (produto x
+           * loja) quando recebe `sem_custo=1`: so acumula o registro cujo
+           * custo unitario e <= R$ 0,01.
+           *
+           * AQUI eu reaplicava a mesma regua sobre o CUSTO MEDIO do produto
+           * consolidado — e isso DESCARTava o produto certo. MEDIDO no
+           * produto 21421 (nov/26): 6 das 8 lojas tem custo zero e 2 tem
+           * custo real; a media ponderada da 15,54, o teste reprovava, e
+           * R$ 3.259,68 de faturamento legitimo sumiam da tela.
+           *
+           * Resultado antes: N3 R$ 197,87 x N1/N2 R$ 3.851,42.
+           * Agora nao filtra mais nada aqui: a lista da rota JA e o recorte.
+           */
         } else {
           if (!(Number((g as any).produtos_sem_custo) > 0)) return false
         }
