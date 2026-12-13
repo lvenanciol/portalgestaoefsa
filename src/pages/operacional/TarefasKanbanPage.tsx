@@ -968,11 +968,31 @@ export default function TarefasKanbanPage() {
   const mediaStreamRef = useRef<MediaStream | null>(null)
   const mediaChunksRef = useRef<Blob[]>([])
 
+  /**
+   * SÓ CADASTRO MANUAL — TASK a, 13/12/2026
+   * ======================================
+   * O DONO: "na tela tarefas ... não deve-se listar parceiros existentes no
+   * banco ERP Sankhya Casafruti nem Extrafruti ... somente os cadastrados
+   * manualmente no app".
+   *
+   * DEFEITO MEDIDO (print do dono, 13/12 18:29): o dropdown de Responsável
+   * listava "001 - MARIZ E BARROS", "002 - ADM RJ" — lojas vindas do TGFPAR.
+   *
+   * CAUSA: esta função era `getFullList({ sort: 'nome', filter: 'ativo = true' })`
+   * — filtrava por ATIVO, nunca por origem. A coleção `parceiros` tem 3.848
+   * fornecedores do Sankhya (`codparc` preenchido) e 26 do cadastro manual
+   * (`codparc` = 0/null). Sem o filtro, os 3.848 entravam no seletor.
+   *
+   * O filtro é o MESMO de `ParceirosPage` (`FILTRO_SO_MANUAIS`, 11/12):
+   * `codparc = 0 || codparc = null`. Roda no SERVIDOR: baixar 3.848 registros
+   * para descartar 3.848 é caro e inútil.
+   */
   const carregarParceiros = async () => {
     try {
-      const r = await pb
-        .collection('parceiros')
-        .getFullList({ sort: 'nome', filter: 'ativo = true' })
+      const r = await pb.collection('parceiros').getFullList({
+        sort: 'nome',
+        filter: '(codparc = 0 || codparc = null) && ativo = true',
+      })
       setParceiros(r as any[])
     } catch (_) {
       setParceiros([])

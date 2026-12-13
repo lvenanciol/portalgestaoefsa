@@ -403,6 +403,52 @@ export function GridConfiguravel<T>({
   const [menuExport, setMenuExport] = useState(false)
   const [menuColuna, setMenuColuna] = useState<string | null>(null)
   /**
+   * FECHA O MENU AO CLICAR FORA — TASK CFAT b, 13/12/2026
+   * ==================================================
+   * O DONO: "ao clicar em qualquer área fora do menu no cabeçalho das colunas
+   * deve fechar o menu".
+   *
+   * DEFEITO MEDIDO: não existia NENHUM listener de clique fora. O menu só
+   * fechava tocando no mesmo `⌄` ou num item dele. Um `document.addEventListener`
+   * de `resize`/`scroll` e outro de `mousemove`/`mouseup` para o arraste de
+   * coluna — nada para o menu.
+   *
+   * POR QUE `mousedown` E NÃO `click`
+   * ---------------------------------
+   * `click` só dispara quando o botão sobe no mesmo elemento. Se a pessoa
+   * pressiona dentro do menu e solta fora (arrastando o mouse sem querer), o
+   * `click` não vem e o menu fica aberto. `mousedown` fecha na intenção.
+   *
+   * POR QUE `capture: true`
+   * ----------------------
+   * Em captura, o evento passa pelo `document` ANTES de chegar ao elemento
+   * clicado. Assim fecho o menu mesmo quando o alvo é um botão que chama
+   * `stopPropagation` (o próprio `⌄` da coluna, que já faz isso). Sem captura,
+   * clicar noutro `⌄` deixaria o menu anterior aberto por baixo.
+   *
+   * `Esc` também fecha — é o padrão de qualquer menu.
+   */
+  useEffect(() => {
+    if (!menuColuna) return
+    const foraDoMenu = (ev: MouseEvent) => {
+      const alvo = ev.target as HTMLElement | null
+      if (!alvo) return
+      /* clique dentro do menu (ou no gatilho) é tratado pelo próprio menu */
+      if (alvo.closest && alvo.closest('[data-menu-coluna]')) return
+      if (alvo.closest && alvo.closest('[data-gatilho-coluna]')) return
+      setMenuColuna(null)
+    }
+    const tecla = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setMenuColuna(null)
+    }
+    document.addEventListener('mousedown', foraDoMenu, true)
+    document.addEventListener('keydown', tecla)
+    return () => {
+      document.removeEventListener('mousedown', foraDoMenu, true)
+      document.removeEventListener('keydown', tecla)
+    }
+  }, [menuColuna])
+  /**
    * POSIÇÃO DO MENU DE COLUNA — item a (09/12/2026)
    * ==============================================
    * Com `position: fixed`, o menu precisa da coordenada do clique na tela.
@@ -1203,6 +1249,7 @@ export function GridConfiguravel<T>({
                           : 'opacity-70 group-hover:opacity-100',
                       )}
                       title="Opções da coluna"
+                      data-gatilho-coluna="1"
                     >
                       <ChevronDown className="h-3 w-3 text-gray-500" />
                     </span>
@@ -1210,6 +1257,7 @@ export function GridConfiguravel<T>({
                     {menuColuna === c.key && (
                       <div
                         onClick={(e) => e.stopPropagation()}
+                        data-menu-coluna="1"
                         /**
                          * `fixed` EM VEZ DE `absolute` — item a (09/12/2026)
                          * ===============================================

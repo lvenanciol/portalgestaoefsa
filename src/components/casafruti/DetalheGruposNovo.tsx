@@ -16,6 +16,7 @@ import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfi
 import { cn } from '@/lib/utils'
 import pb from '@/lib/pocketbase/client'
 import { MarcaCasaFrutti, LogoCasaFrutti } from '@/components/casafruti/LogoCasaFrutti'
+import { Relogio } from '@/components/common/Relogio'
 import { NuvemCarregando } from '@/components/casafruti/NuvemCarregando'
 import { BarraProgresso } from '@/components/casafruti/BarraProgresso'
 /**
@@ -2255,10 +2256,15 @@ export function DetalheGruposNovo({
         <MarcaCasaFrutti tamanho={26} fonte={14} />
         <span className="w-px h-5" style={{ background: '#E5E7EB' }} />
         <span className="text-[12.5px] text-gray-500">PGE · Portal de Gestão</span>
+        {/* RELÓGIO — 13/12/2026
+            Esta tela é um OVERLAY `fixed inset-0`: ela cobre o Topbar inteiro,
+            então o relógio do cabeçalho global não aparece aqui. O dono pediu
+            "visto dentro da tela aberta, ex: casafruti gestão". */}
+        <Relogio className="ml-auto mr-2 text-gray-500" />
         <button
           type="button"
           onClick={onFechar}
-          className="ml-auto p-1.5 rounded-lg text-gray-500 hover:bg-gray-100"
+          className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100"
           title="Fechar (Esc)"
         >
           <X className="h-4 w-4" />
