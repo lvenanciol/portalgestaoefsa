@@ -2302,9 +2302,49 @@ routerAdd(
         a.qtd[jan - 1] += qtd
         a.cup[jan - 1] += cup
       }
-
+      /**
+       * LIMPA O PERIODO ANTES DE GRAVAR — 13/12/2026
+       * ============================================
+       * A carga fazia UPSERT: atualizava os produtos que voltavam do ERP e
+       * deixava na tabela quem NAO voltava mais. Como o ERP mudou o grupo
+       * desses produtos (ex.: 20873 e 15728 saíram de FLORES), os registros
+       * velhos de 30/11 continuavam valendo e inflavam o nível 3.
+       *
+       * MEDIDO (loja 3, FLORES, nov/26):
+       *   N3 local  R$ 4.891,02  x  ERP/N2  R$ 4.840,22
+       *   diferença R$ 50,81 — sendo 20873 (R$ 42,82) e 15728 (R$ 7,98)
+       *   registros com `updated = 30/11`, nunca tocados pela carga de hoje.
+       *
+       * Agora o período/loja é APAGADO antes da gravação: a tabela fica com
+       * exatamente o que o ERP devolveu nesta carga, nem a mais nem a menos.
+       */
+      let apagadosP = 0
+      try {
+        while (true) {
+          const loteDel = $app.findRecordsByFilter(
+            'casafruti_produto_metricas',
+            "periodo = '" + periodoP + "' && codemp = " + empP,
+            'id',
+            500,
+            0,
+          )
+          if (!loteDel || !loteDel.length) break
+          for (const rDel of loteDel) {
+            try {
+              $app.delete(rDel)
+              apagadosP++
+            } catch (_) {}
+          }
+          if (loteDel.length < 500) break
+        }
+      } catch (eDel) {
+        try {
+          console.log('[prodmetricas] limpeza falhou: ' + String(eDel).slice(0, 120))
+        } catch (_) {}
+      }
       /** grava/atualiza TODOS, para regravar custo que ficou 0 na carga
        *  anterior (v0.0.1390/1391 usaram mapa incompleto). */
+
       let gravadosP = 0
       for (const k in accP) {
         const a = accP[k]
