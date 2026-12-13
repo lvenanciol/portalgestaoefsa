@@ -1145,7 +1145,7 @@ routerAdd(
              * quantidade zero = cadastro incompleto). Regra do dono: produto com
              * venda no mês, M.A ou A.A entra (gestão de ruptura).
              */
-            if (semCustoN3) {
+            if (String(q.sem_custo || '') === '1') {
               const custoReg = Number(r.getFloat('custo')) || 0
               const qtdReg = Number(r.getFloat('qtd')) || 0
               const unitReg = qtdReg > 0 ? Math.round((custoReg / qtdReg) * 100) / 100 : null
