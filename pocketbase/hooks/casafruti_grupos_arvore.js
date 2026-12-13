@@ -2025,16 +2025,23 @@ routerAdd(
         const fimJ = jP === 0 ? fim1 : jP === 1 ? fim2 : fim3
         const sqlJan =
           'SELECT ITE.CODPROD, PRO.DESCRPROD, PRO.CODGRUPOPROD, GRU.CODGRUPAI, ' +
-          '  ROUND(SUM(ITE.VLRTOT * CAB.VLRNOTA / ' +
-          '    DECODE(CAB.VLRNOTA,0,1,' +
-          '      (SELECT SUM(I2.VLRTOT) FROM TGFITE I2 WHERE I2.NUNOTA = CAB.NUNOTA))),2) FAT, ' +
+          '  ROUND(SUM(ITE.VLRTOT * (CAB.VLRNOTA / DECODE(NT.SOMA_ITENS,0,1,NT.SOMA_ITENS))),2) FAT, ' +
           '  ROUND(SUM(ITE.QTDNEG),3) QTD, ' +
           '  COUNT(DISTINCT CAB.NUNOTA) CUP ' +
           'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+          'JOIN ( SELECT I.NUNOTA, SUM(I.VLRTOT) SOMA_ITENS FROM TGFITE I ' +
+          '       WHERE I.NUNOTA IN ( SELECT C.NUNOTA FROM TGFCAB C ' +
+          "         WHERE C.TIPMOV='V' AND C.CODTIPOPER IN (1101,1154,1156) AND C.CODEMP=" +
+          empP +
+          '         AND C.DTNEG>=' +
+          iniJ +
+          ' AND C.DTNEG<' +
+          fimJ +
+          ' ) ' +
+          '       GROUP BY I.NUNOTA ) NT ON NT.NUNOTA = CAB.NUNOTA ' +
           'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
           'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
-          "WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER IN (1101,1154,1156) " +
-          '  AND CAB.CODEMP = ' +
+          "WHERE CAB.TIPMOV='V' AND CAB.CODTIPOPER IN (1101,1154,1156) AND CAB.CODEMP=" +
           empP +
           '  AND CAB.DTNEG >= ' +
           iniJ +
