@@ -5163,7 +5163,7 @@ routerAdd(
                         urlMS +
                         '/api/collections/casafruti_produto_metricas/records?perPage=1000&page=' +
                         pgMs +
-                        '&fields=codgrupai,codgrupo,custo,fat,qtd,cup,produto&filter=' +
+                        '&fields=codgrupai,codgrupo,custo,fat,fat_aa,fat_ma,qtd,cup,produto&filter=' +
                         encodeURIComponent('periodo="' + periodoM2 + '"'),
                       method: 'GET',
                       headers: { Authorization: tokMS },
@@ -5172,8 +5172,35 @@ routerAdd(
                     const itMs = (rMs.json && rMs.json.items) || []
                     if (!itMs.length) break
                     for (const xm of itMs) {
+                      /*
+                       * REGUA A — CUSTO UNITARIO — decisao do dono, 13/12/2026
+                       * ====================================================
+                       * Os tres niveis precisam medir a MESMA coisa quando
+                       * "so sem custo" esta ligado.
+                       *
+                       * MEDIDO em nov/26, grupo FLORES (30200):
+                       *   custo TOTAL do registro <= 0,01  -> 409 reg · R$ 3.851,42
+                       *   custo UNITARIO <= 0,01           ->  48 prod · R$ 249,76
+                       *
+                       * A regua do total incluia produto com quantidade ZERO
+                       * (custo 0 x qtd 0 = 0), inflando o faturamento com item
+                       * que nao vendeu. O dono escolheu o CUSTO UNITARIO, que e
+                       * a definicao dele: "sem custo <= R$ 0,01" sobre o custo
+                       * do PRDUTO.
+                       *
+                       * Regra dele tambem: produto com venda no mes, no M.A ou no
+                       * A.A aparece (gestao de ruptura). Quem nao vendeu em
+                       * nenhum dos tres nao entra.
+                       */
                       const custoM = Number(xm.custo) || 0
-                      if (custoM > 0.01) continue
+                      const qtdM = Number(xm.qtd) || 0
+                      const unitM = qtdM > 0 ? Math.round((custoM / qtdM) * 100) / 100 : null
+                      if (unitM !== null && unitM > 0.01) continue
+                      const vendM =
+                        (Number(xm.fat) || 0) > 0 ||
+                        (Number(xm.fat_aa) || 0) > 0 ||
+                        (Number(xm.fat_ma) || 0) > 0
+                      if (!vendM) continue
                       const kpM = String(xm.codgrupai)
                       const kfM = String(xm.codgrupo)
                       const alvosM = []
