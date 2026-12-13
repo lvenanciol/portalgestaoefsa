@@ -5220,8 +5220,10 @@ routerAdd(
                         }
                         const mm = metricasSemCusto[kAlvo]
                         mm.fat += Number(xm.fat) || 0
+                        mm.fat_aa += Number(xm.fat_aa) || 0
+                        mm.fat_ma += Number(xm.fat_ma) || 0
                         mm.qtd += Number(xm.qtd) || 0
-                        mm.custo += custoM * (Number(xm.qtd) || 0)
+                        mm.custo += unitM === null ? 0 : unitM * (Number(xm.qtd) || 0)
                         mm.cup += Number(xm.cup) || 0
                         mm.produtos += 1
                       }
