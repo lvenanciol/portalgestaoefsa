@@ -249,7 +249,7 @@ const TTL = 6 * 60 * 60 * 1000
  * navegador serve a resposta antiga e o usuário vê o mesmo erro que eu disse
  * ter corrigido.
  */
-const SCHEMA_CACHE = 'v6'
+const SCHEMA_CACHE = 'v7'
 async function buscar(url: string): Promise<any> {
   const chave = 'casafruti_novo:' + SCHEMA_CACHE + ':' + url
   try {
