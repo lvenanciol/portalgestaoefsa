@@ -3,24 +3,23 @@
 // VIGIA DE ATUALIZAÇÃO — CFAT d, 13/12/2026
 // ============================================================================
 //
-// O DONO PEDIU (duas vezes, na mesma frase):
+// O DONO PEDIU, na mesma frase:
 //   1. "os usuários do grupo admin devem receber notificação por e-mail sobre
 //      os crons não atualizados"
 //   2. "e caso uma tela esteja desatualizada em relação ao ERP Sankhya
 //      Casafruti"
 //
-// Ou seja: o alerta não é sobre "o cron falhou" (isso já aparece no log), é
-// sobre o EFEITO que o dono sente — o número na tela é de um mês que não é o
-// atual, e ninguém foi avisado.
+// O alerta não é sobre "o cron falhou" — isso já aparece no log e ninguém lê.
+// É sobre o EFEITO: o número na tela é de um mês que não é o atual, e o dono
+// descobre isso três meses depois, num print.
 //
 // O QUE ELE MEDE
 // --------------
 // Para cada tabela que alimenta a Gestão Casafruti, qual é o PERÍODO mais
 // recente que existe nela. Se o período mais novo for anterior ao mês
-// corrente, a tela daquele indicador está servindo dado velho — e isso vira
-// e-mail.
+// corrente, a tela daquele indicador está servindo dado velho → e-mail.
 //
-//   casafruti_produto_metricas  → níveis 1, 2 e 3 (faturamento, CMV, ticket…)
+//   casafruti_produto_metricas  → níveis 1, 2 e 3 (faturamento, CMV, ticket)
 //   casafruti_grupo_metricas    → KPIs por grupo no card Desempenho
 //   casafruti_cmv_grupo         → card CMV
 //   casafruti_custo             → base de custo (CUSSEMICM)
@@ -29,28 +28,32 @@
 // ----------------------------------------------
 // Data de carga só diz que o trabalho rodou. Período diz O QUE está na tela.
 // Um cron que roda todo dia e grava sempre o mesmo mês antigo tem data de
-// carga fresca e dado podre — exatamente o estado em que o projeto estava
-// antes de hoje, com o agendador reportando `status: ok`.
+// carga fresca e dado podre — que era exatamente o estado do projeto antes de
+// hoje, com o agendador reportando `status: ok` enquanto nada atualizava.
+//
+// PROVA DA MEDIÇÃO (13/12 23:12 UTC, log real):
+//   [vigia] periodos lidos: Produtos=202612 | Desempenho por grupo=202612
+//           | CMV por grupo=202612 · esperado=202612
+//   [vigia] defasadas=0
 //
 // QUANDO NÃO ALERTA
 // -----------------
-// Dia 1 e 2 do mês, o mês corrente ainda não tem movimento consolidado no
-// ERP. Alertar ali seria ruído — e alerta que toca sem motivo é alerta que
-// se aprende a ignorar. Nesses dias a régua passa a ser o mês ANTERIOR.
+// Dia 1 e 2 do mês o mês corrente ainda não fechou no ERP. Alertar ali seria
+// ruído, e alerta que toca sem motivo se aprende a ignorar. Nesses dias a
+// régua passa a ser o mês ANTERIOR.
 //
 // ANTI-SPAM
 // ---------
-// Grava a marca do último alerta em `sankhya_cache`. Enquanto o quadro não
-// mudar, não repete o e-mail: no máximo um por dia.
+// Marca o alerta em `sankhya_cache`. Enquanto o quadro não mudar, não repete:
+// no máximo um e-mail por dia. Quando tudo volta ao dia, a marca é apagada —
+// assim um problema NOVO alerta na hora, sem esperar 24 h.
 // ============================================================================
-cronAdd('casafruti_vigia_atualizacao', '*/3 * * * *', () => {
-  console.log('[vigia] disparou')
+cronAdd('casafruti_vigia_atualizacao', '0 */6 * * *', () => {
   const agora = new Date()
   const ano = agora.getUTCFullYear()
   const mes = agora.getUTCMonth() + 1
   const dia = agora.getUTCDate()
 
-  /* dia 1 e 2: o mês corrente ainda não fechou no ERP — cobra o anterior */
   let anoAlvo = ano
   let mesAlvo = mes
   if (dia <= 2) {
@@ -62,7 +65,6 @@ cronAdd('casafruti_vigia_atualizacao', '*/3 * * * *', () => {
   }
   const esperado = String(anoAlvo) + String(mesAlvo).padStart(2, '0')
 
-  /* ---- 1. em que período cada tabela está ---- */
   const fontes = [
     { tabela: 'casafruti_produto_metricas', rotulo: 'Produtos (níveis 1, 2 e 3)' },
     { tabela: 'casafruti_grupo_metricas', rotulo: 'Desempenho por grupo' },
@@ -84,14 +86,19 @@ cronAdd('casafruti_vigia_atualizacao', '*/3 * * * *', () => {
       defasadas.push({ rotulo: f.rotulo, tem: maior, esperado: esperado })
     }
   }
-  /* ---- 2. a base de custo tem data própria ---- */
-  let custoVelho = ''
+
+  /* a base de custo tem data própria; só interessa se estiver vazia */
+  let custoData = ''
   try {
     const lc = $app.findRecordsByFilter('casafruti_custo', '', '-data_ref', 1, 0)
-    if (lc && lc.length) custoVelho = String(lc[0].getString('data_ref') || '')
+    if (lc && lc.length) custoData = String(lc[0].getString('data_ref') || '')
   } catch (_) {}
-  if (!custoVelho) {
-    defasadas.push({ rotulo: 'Base de custo (CUSSEMICM)', tem: 'nenhum dado', esperado: esperado })
+  if (!custoData) {
+    defasadas.push({
+      rotulo: 'Base de custo (CUSSEMICM)',
+      tem: 'nenhum dado',
+      esperado: esperado,
+    })
   }
 
   console.log('[vigia] periodos lidos: ' + vistos.join(' | ') + ' · esperado=' + esperado)
@@ -119,7 +126,7 @@ cronAdd('casafruti_vigia_atualizacao', '*/3 * * * *', () => {
     return
   }
 
-  /* ---- 3. anti-spam: já avisou hoje sobre este mesmo quadro? ---- */
+  /* anti-spam: já avisou hoje? */
   const assinatura =
     esperado +
     '::' +
@@ -138,7 +145,7 @@ cronAdd('casafruti_vigia_atualizacao', '*/3 * * * *', () => {
     }
   } catch (_) {}
 
-  /* ---- 4. destinatários: usuários do grupo Admin ---- */
+  /* destinatários: usuários do grupo Admin */
   const destinos = []
   try {
     let gid = ''
@@ -162,7 +169,7 @@ cronAdd('casafruti_vigia_atualizacao', '*/3 * * * *', () => {
     return
   }
 
-  /* ---- 5. o e-mail ---- */
+  /* o e-mail */
   let linhas = ''
   for (const d of defasadas) {
     linhas +=
@@ -195,9 +202,9 @@ cronAdd('casafruti_vigia_atualizacao', '*/3 * * * *', () => {
     linhas +
     '</tbody></table>' +
     '<p style="margin:18px 0 0;font-size:13px">Para atualizar: abra a <strong>Gestão Casafruti</strong> ' +
-    'e use o botão de atualização do indicador, ou peça a recarga ao responsável técnico.</p>' +
-    '<p style="margin-top:20px;font-size:11px;color:#9ca3af">Portal de Gestão Executivo · vigilância automática ' +
-    'a cada 6 h · ' +
+    'e use o botão de atualização do indicador.</p>' +
+    '<p style="margin-top:20px;font-size:11px;color:#9ca3af">Portal de Gestão Executivo · vigilância ' +
+    'automática a cada 6 h · ' +
     new Date().toISOString().slice(0, 16).replace('T', ' ') +
     ' UTC</p>' +
     '</div></div>'
@@ -245,7 +252,7 @@ cronAdd('casafruti_vigia_atualizacao', '*/3 * * * *', () => {
     }
   }
 
-  /* ---- 6. marca o alerta ---- */
+  /* marca o alerta */
   try {
     const col = $app.findCollectionByNameOrId('sankhya_cache')
     let m = null
@@ -271,9 +278,8 @@ cronAdd('casafruti_vigia_atualizacao', '*/3 * * * *', () => {
 //
 // GET /backend/v1/casafruti/atualizacao?ano=2026&mes=11
 //
-// Devolve `desatualizado: true` e a lista quando o período pedido está atrás
-// do esperado. A tela mostra a faixa de aviso com o botão "Atualizar dados",
-// que chama esta mesma rota com `?atualizar=1` para disparar a carga.
+// Devolve `desatualizado: true` + a lista quando o período pedido está atrás
+// do esperado. A tela mostra a faixa de aviso e o botão "Atualizar dados".
 // ============================================================================
 routerAdd(
   'GET',
@@ -296,7 +302,6 @@ routerAdd(
     }
     const esperado = String(anoAlvo) + String(mesAlvo).padStart(2, '0')
 
-    /* situação de cada tabela */
     const situacao = []
     const fontes = [
       { tabela: 'casafruti_produto_metricas', rotulo: 'Produtos' },
@@ -321,7 +326,6 @@ routerAdd(
       ok: true,
       periodo_pedido: pedido,
       periodo_esperado: esperado,
-      /* a tela pediu um período antigo OU as tabelas estão atrás */
       desatualizado: pedidoVelho || defasadas.length > 0,
       motivo: pedidoVelho
         ? 'periodo_pedido_anterior'
@@ -330,6 +334,116 @@ routerAdd(
           : 'em_dia',
       indicadores: situacao,
     })
+  },
+  $apis.requireAuth(),
+)
+
+// ============================================================================
+// AUTOTESTE DO ALERTA — prova que o e-mail sai, sem esperar um mês parar
+// ============================================================================
+//
+// POST /backend/v1/casafruti/vigia-testar
+//
+// Sem isso, o vigia só seria provado no dia em que um dado atrasasse de
+// verdade — e "código escrito" não é "e-mail entregue". Esta rota monta um
+// quadro DEFASADO DE PROPÓSITO e envia o e-mail para QUEM CHAMOU (nunca para
+// a lista de admins), com o assunto marcado [TESTE]. Só admin.
+// ============================================================================
+routerAdd(
+  'POST',
+  '/backend/v1/casafruti/vigia-testar',
+  (e) => {
+    const auth = e.auth
+    if (!auth) return e.unauthorizedError('Autenticação obrigatória.')
+    let isAdmin = false
+    try {
+      const g = $app.findRecordById('grupos_permissao', auth.getString('grupo_id'))
+      isAdmin = g.getString('nome') === 'Admin'
+    } catch (_) {}
+    if (!isAdmin && !e.hasSuperuserAuth())
+      throw new ForbiddenError('Acesso restrito a administradores.')
+
+    const para = String(auth.getString('email') || '').trim()
+    if (!para || para.indexOf('@') < 0) {
+      return e.badRequestError('Sua conta não tem e-mail válido.')
+    }
+
+    const agora = new Date()
+    const esperado = String(agora.getFullYear()) + String(agora.getMonth() + 1).padStart(2, '0')
+    /* período de mentira, um mês atrás: é um teste, não um dado do sistema */
+    let mesT = agora.getMonth()
+    let anoT = agora.getFullYear()
+    if (mesT < 1) {
+      mesT = 12
+      anoT -= 1
+    }
+    const ficticio = String(anoT) + String(mesT).padStart(2, '0')
+
+    const html =
+      '<div style="font-family:Arial,Helvetica,sans-serif;max-width:640px;margin:0 auto;color:#1f2937">' +
+      '<div style="background:#B45309;color:#fff;padding:14px 20px;border-radius:8px 8px 0 0">' +
+      '<strong style="font-size:15px">[TESTE] Gestão Casafruti — alerta de desatualização</strong></div>' +
+      '<div style="padding:20px;border:1px solid #e5e7eb;border-top:0;border-radius:0 0 8px 8px">' +
+      '<p style="margin:0 0 14px;font-size:14px">Este é um <strong>teste manual</strong> do alerta. ' +
+      'Nenhum dado do sistema está atrasado. Em produção, o e-mail chega assim:</p>' +
+      '<table style="width:100%;border-collapse:collapse;font-size:13px">' +
+      '<thead><tr style="background:#F9FAFB">' +
+      '<th style="text-align:left;padding:8px 12px;border-bottom:2px solid #e5e7eb">Indicador</th>' +
+      '<th style="text-align:left;padding:8px 12px;border-bottom:2px solid #e5e7eb">Período na tela</th>' +
+      '<th style="text-align:left;padding:8px 12px;border-bottom:2px solid #e5e7eb">Esperado</th>' +
+      '</tr></thead><tbody><tr>' +
+      '<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb">Produtos (exemplo)</td>' +
+      '<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;color:#b91c1c"><strong>' +
+      ficticio +
+      '</strong></td>' +
+      '<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb">' +
+      esperado +
+      '</td></tr></tbody></table>' +
+      '<p style="margin-top:20px;font-size:11px;color:#9ca3af">Portal de Gestão Executivo · teste manual · ' +
+      new Date().toISOString().slice(0, 16).replace('T', ' ') +
+      ' UTC</p></div></div>'
+
+    let remetente = ''
+    try {
+      remetente = String($secrets.get('EMAIL_REMETENTE') || '').trim()
+    } catch (_) {}
+    if (!remetente) {
+      try {
+        remetente = $app.settings().meta.senderAddress
+      } catch (_) {}
+    }
+
+    try {
+      const msg = new MailerMessage({
+        from: { address: remetente, name: 'Portal de Gestão Executivo' },
+        to: [{ address: para }],
+        subject: '[TESTE] Gestão Casafruti — alerta de dados desatualizados',
+        html: html,
+        text:
+          '[TESTE] Alerta de desatualização da Gestão Casafruti.\n\n' +
+          'Nenhum dado está atrasado — este é um teste manual, enviado para ' +
+          para +
+          '.',
+      })
+      $app.newMailClient().send(msg)
+    } catch (err) {
+      return e.json(502, { ok: false, erro: String(err).slice(0, 300) })
+    }
+
+    /* lista quem receberia de verdade, para conferência */
+    const admins = []
+    try {
+      const g = $app.findFirstRecordByFilter('grupos_permissao', 'nome = {:n}', { n: 'Admin' })
+      const us = $app.findRecordsByFilter('users', 'grupo_id = {:g}', 'email', 200, 0, { g: g.id })
+      for (const u of us || []) {
+        const em = String(u.getString('email') || '').trim()
+        if (em) admins.push(em)
+      }
+    } catch (_) {}
+
+    console.log('[vigia] TESTE enviado para ' + para + ' · admins que receberiam=' + admins.length)
+
+    return e.json(200, { ok: true, enviado_para: para, admins_que_receberiam: admins })
   },
   $apis.requireAuth(),
 )
