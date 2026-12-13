@@ -1379,13 +1379,7 @@ routerAdd(
            * exatamente o caso de cadastro incompleto que ele quer ver.
            */
           const semCustoN3 = String(q.sem_custo || '') === '1'
-          const listaN3 = semCustoN3
-            ? produtosLocais.filter(function (x) {
-                const cm = x && x.custo_medio_mes
-                if (cm === null || cm === undefined) return true
-                return !(Number(cm) > 0.01)
-              })
-            : produtosLocais
+          const listaN3 = produtosLocais
           return e.json(200, {
             ok: true,
             empresa: 'Casafruti',
