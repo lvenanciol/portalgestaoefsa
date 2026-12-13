@@ -1401,7 +1401,62 @@ routerAdd(
            * exatamente o caso de cadastro incompleto que ele quer ver.
            */
           const semCustoN3 = String(q.sem_custo || '') === '1'
-          const listaN3 = produtosLocais
+          /**
+           * RÉGUA ÚNICA DO "SEM CUSTO" — TASK CFAT c, 13/12/2026
+           * ==================================================
+           * O DONO: "c com uma régua só, prossiga mas, se a leitura local está
+           * atualizada com o ERP, ela deve prevalecer".
+           *
+           * DEFEITO MEDIDO (print do dono, 13/12 18:16): filtro "mostrar só
+           * produtos sem custo" ATIVO, 144 produtos na tela, "CMV médio 44,97%"
+           * e linhas com Custo méd. R$ 8,40 / R$ 9,20 / R$ 14,41. Se todas as
+           * lojas consideradas tivessem custo ≤ R$ 0,01, o custo exibido seria
+           * ~zero.
+           *
+           * A CAUSA ESTAVA AQUI, EM UMA PALAVRA:
+           *   const listaN3 = produtosLocais
+           * O filtro lia `q.sem_custo`, calculava `semCustoN3`… e devolvia a
+           * lista INTEIRA. O comentário acima deste trecho dizia "este é o
+           * retorno que a tela consome" — e o filtro que ele descrevia nunca
+           * era aplicado. `semCustoN3` só era usado para informar no JSON se o
+           * modo estava ligado.
+           *
+           * A RÉGUA (uma só, e é esta)
+           * ---------------------------
+           * 1. custo unitário do REGISTRO = custo ÷ qtd, comparado a R$ 0,01;
+           *    qtd = 0 → custo unitário nulo → ENTRA (cadastro incompleto é
+           *    exatamente o que se quer ver);
+           * 2. precisa ter venda no MÊS, no M.A ou no A.A (regra do dono:
+           *    gestão de ruptura).
+           *
+           * É a MESMA régua que `casafruti_grupos_arvore` já aplica nos níveis
+           * 1 e 2 (`unitM`/`vendM`) e que a leitura local já aplica por
+           * registro antes de acumular. Antes só a TERCEIRA ocorrência (o
+           * filtro sobre a lista pronta, mais abaixo) existia — e ela rodava
+           * depois de a lista já ter sido somada por produto, então a média
+           * ponderada de 11 lojas vencia o teste e o produto inteiro passava.
+           *
+           * POR QUE AQUI E NÃO NO FIM
+           * -------------------------
+           * Este é o retorno que a tela consome (fonte local
+           * `casafruti_produto_metricas`). O filtro do fim do handler é do
+           * caminho ERP e não é alcançado por este ramo. Régua aplicada no
+           * ponto de saída = uma régua, e local prevalece.
+           */
+          const listaN3 = (function () {
+            if (!semCustoN3) return produtosLocais
+            return produtosLocais.filter(function (x) {
+              const q2 = Number(x.qtd_mes) || 0
+              const c2 = Number(x.custo_mes) || 0
+              const unit = q2 > 0 ? Math.round((c2 / q2) * 100) / 100 : null
+              if (unit !== null && unit > 0.01) return false
+              const vendeu =
+                (Number(x.faturamento_mes) || 0) > 0 ||
+                (Number(x.faturamento_ma) || 0) > 0 ||
+                (Number(x.faturamento_aa) || 0) > 0
+              return vendeu
+            })
+          })()
           return e.json(200, {
             ok: true,
             empresa: 'Casafruti',
