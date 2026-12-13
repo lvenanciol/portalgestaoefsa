@@ -70,19 +70,20 @@ cronAdd('casafruti_vigia_atualizacao', '*/3 * * * *', () => {
   ]
 
   const defasadas = []
+  const vistos = []
   for (const f of fontes) {
     let maior = ''
     try {
       const lote = $app.findRecordsByFilter(f.tabela, '', '-periodo', 1, 0)
       if (lote && lote.length) maior = String(lote[0].getString('periodo') || '')
     } catch (_) {}
+    vistos.push(f.rotulo + '=' + (maior || 'vazio'))
     if (!maior) {
       defasadas.push({ rotulo: f.rotulo, tem: 'nenhum dado', esperado: esperado })
     } else if (maior < esperado) {
       defasadas.push({ rotulo: f.rotulo, tem: maior, esperado: esperado })
     }
   }
-
   /* ---- 2. a base de custo tem data própria ---- */
   let custoVelho = ''
   try {
@@ -93,10 +94,9 @@ cronAdd('casafruti_vigia_atualizacao', '*/3 * * * *', () => {
     defasadas.push({ rotulo: 'Base de custo (CUSSEMICM)', tem: 'nenhum dado', esperado: esperado })
   }
 
+  console.log('[vigia] periodos lidos: ' + vistos.join(' | ') + ' · esperado=' + esperado)
   console.log(
-    '[vigia] esperado=' +
-      esperado +
-      ' defasadas=' +
+    '[vigia] defasadas=' +
       defasadas.length +
       (defasadas.length
         ? ' -> ' +
