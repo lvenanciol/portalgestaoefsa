@@ -1127,6 +1127,35 @@ routerAdd(
              * Era também o motivo de o % CMV do nível 3 nunca fechar com o
              * nível 2.
              */
+            /**
+             * REGUA POR REGISTRO (produto x loja) — item (c), 13/12/2026
+             * ====================================================
+             * MEDIDO em nov/26, subgrupo FLORES (30200):
+             *   fonte (registro a registro): 16 reg · R$ 3.851,42
+             *   N3 (consolidado por produto): 48 prod · R$ 197,87
+             *   N1/N2 (registro a registro):       R$ 3.851,42  <- correto
+             *
+             * CAUSA: o N3 somava as 11 lojas do produto e só DEPOIS calculava
+             * `custo ÷ qtd`. Quando uma loja tem custo zero e outra tem custo
+             * real, a média ponderada passa de R$ 0,01 e o produto inteiro era
+             * descartado — perdendo o faturamento das lojas sem custo.
+             *
+             * AGORA a régua é aplicada NO REGISTRO, como o N1/N2 fazem: só
+             * acumula o registro cujo custo unitário é ≤ R$ 0,01 (ou nulo, com
+             * quantidade zero = cadastro incompleto). Regra do dono: produto com
+             * venda no mês, M.A ou A.A entra (gestão de ruptura).
+             */
+            if (semCustoN3) {
+              const custoReg = Number(r.getFloat('custo')) || 0
+              const qtdReg = Number(r.getFloat('qtd')) || 0
+              const unitReg = qtdReg > 0 ? Math.round((custoReg / qtdReg) * 100) / 100 : null
+              if (unitReg !== null && unitReg > 0.01) continue
+              const vendReg =
+                (Number(r.getFloat('fat')) || 0) > 0 ||
+                (Number(r.getFloat('fat_aa')) || 0) > 0 ||
+                (Number(r.getFloat('fat_ma')) || 0) > 0
+              if (!vendReg) continue
+            }
             const cp = String(r.getInt('codprod'))
             if (!porProd[cp]) {
               /**
@@ -1357,7 +1386,6 @@ routerAdd(
                 return !(Number(cm) > 0.01)
               })
             : produtosLocais
-
           return e.json(200, {
             ok: true,
             empresa: 'Casafruti',
