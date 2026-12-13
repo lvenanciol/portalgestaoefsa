@@ -1188,6 +1188,23 @@ export function DetalheGruposNovo({
     setEtapaCarga(2)
     setDetalheCarga('recebendo produtos')
     setErro('')
+    /**
+     * ASSINATURA ANTES DO FETCH — TASK CFAT a, 13/12/2026
+     * =================================================
+     * `abrirFilho` já busca com os filtros atuais. Marcando a assinatura
+     * ANTES do fetch, o efeito de recarga (que observa os mesmos filtros)
+     * reconhece que nada mudou e sai — sem uma 2ª requisição idêntica na rota
+     * mais cara da tela.
+     */
+    assinaturaN3.current = [
+      fAno,
+      fMes,
+      g.codgrupo,
+      tipo,
+      fLoja.join(','),
+      fTipoLoja,
+      fSemCusto ? '1' : '0',
+    ].join('|')
     try {
       /**
        * ROTA DE PRODUTOS — 02/12/2026
