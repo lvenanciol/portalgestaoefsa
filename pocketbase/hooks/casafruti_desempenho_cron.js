@@ -355,6 +355,28 @@ cronAdd('casafruti_carga_out_nov_2026', '*/2 * * * *', () => {
   for (const a of alvos) {
     for (const emp of empresas) {
       try {
+        /* AUTO-RETOMADA — 13/12/2026. Cada execução de 2 min pula o par
+           (loja, mês) que JÁ tem carga em `produto_metricas`. Assim a carga de
+           20 pares avança sozinha, sem precisar de estado em memória e sem
+           refazer trabalho já feito.
+
+           POR QUE ISSO EXISTE: a rota leva ~100 s por loja (3 janelas no ERP).
+           Com 20 pares, o `$http.send` do cron estoura em 504 no meio — mas a
+           rota continua e GRAVA. A execução seguinte, sem esta guarda,
+           recomeçaria a lista do zero e nunca chegaria ao fim. */
+        let jaTem = false
+        try {
+          const per = String(a.ano) + String(a.mes).padStart(2, '0')
+          const ex = $app.findFirstRecordByFilter(
+            'casafruti_produto_metricas',
+            "periodo = '" + per + "' && codemp = " + emp,
+          )
+          jaTem = !!ex
+        } catch (_) {}
+        if (jaTem) {
+          ok++
+          continue
+        }
         const r = $http.send({
           url:
             pbUrl +
