@@ -5393,7 +5393,6 @@ routerAdd(
                    */
                   const urlMS = String($secrets.get('PB_INSTANCE_URL') || '')
                   const tokMS = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
-                  let pgMs = 1
                   /**
                    * RECORTE POR LOJA E TIPO — TASK CFAT c, 13/12/2026
                    * =================================================
@@ -5440,7 +5439,7 @@ routerAdd(
                         urlMS +
                         '/api/collections/casafruti_produto_metricas/records?perPage=1000&page=' +
                         pgMs +
-                        '&fields=codgrupai,codgrupo,custo,fat,fat_aa,fat_ma,qtd,cup,produto&filter=' +
+                        '&fields=codemp,codgrupai,codgrupo,custo,fat,fat_aa,fat_ma,qtd,cup,produto&filter=' +
                         encodeURIComponent(filtroMs),
                       method: 'GET',
                       headers: { Authorization: tokMS },
@@ -5478,6 +5477,17 @@ routerAdd(
                         (Number(xm.fat_aa) || 0) > 0 ||
                         (Number(xm.fat_ma) || 0) > 0
                       if (!vendM) continue
+                      /*
+                       * RECORTE POR LOJA EM MEMÓRIA — TASK CFAT c, 13/12/2026
+                       * ==================================================
+                       * Com UMA loja o filtro já vai no PocketBase (`filtroMs`).
+                       * Com VÁRIAS, montar `codemp = 1 || codemp = 2` dentro de
+                       * um filtro que já tem `&&` lança no JSVM
+                       * ("Invalid variable type: must be a pointer") e o catch
+                       * engoliria o recorte — o mesmo defeito que já custou três
+                       * rodadas neste arquivo. Então recorto aqui.
+                       */
+                      if (empsMs.length > 1 && empsMs.indexOf(String(xm.codemp)) < 0) continue
                       const kpM = String(xm.codgrupai)
                       const kfM = String(xm.codgrupo)
                       const alvosM = []
