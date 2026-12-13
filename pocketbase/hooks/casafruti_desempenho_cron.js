@@ -60,7 +60,7 @@ cronAdd('casafruti_desempenho_aquecer', '0 1 * * *', () => {
             '&mes=' +
             a.mes,
           method: 'GET',
-          headers: { Authorization: $app.superuserToken() },
+          headers: { Authorization: String($secrets.get('PB_SUPERUSER_TOKEN') || '') },
           timeout: 200,
         })
         if (resM.statusCode === 200) metricasOk++
@@ -112,7 +112,7 @@ cronAdd('casafruti_desempenho_aquecer', '0 1 * * *', () => {
             '&mes=' +
             a.mes,
           method: 'GET',
-          headers: { Authorization: $app.superuserToken() },
+          headers: { Authorization: String($secrets.get('PB_SUPERUSER_TOKEN') || '') },
           timeout: 200,
         })
         if (rG.statusCode === 200) grupoOk++
@@ -282,7 +282,7 @@ cronAdd('casafruti_carga_out_nov_2026', '* * * * *', () => {
             '&mes=' +
             a.mes,
           method: 'GET',
-          headers: { Authorization: $app.superuserToken() },
+          headers: { Authorization: String($secrets.get('PB_SUPERUSER_TOKEN') || '') },
           timeout: 200,
         })
         if (r.statusCode === 200) {
