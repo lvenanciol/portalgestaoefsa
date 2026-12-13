@@ -92,10 +92,6 @@ cronAdd('casafruti_desempenho_aquecer', '0 1 * * *', () => {
    * nov (carregado à mão), mas `grupo_metricas` e `cmv_grupo` continuaram
    * parados em outubro.
    *
-   * Custo medido: grupo 11-100 s e CMV 9-61 s por empresa. Com produto
-   * (~50 s), o total fica em ~150 s por empresa × 10 × 2 meses ≈ 50 min.
-   * O cron já roda com timeout de 200 s por chamada.
-   *
    * `?metricas=carga` AGORA SE AUTOBLOQUEIA quando existe produto carregado
    * para o período (decisão: `produto_metricas` manda, ver CFAT a1). Ele
    * responde `pulado: true` e não sobrescreve o N2 derivado.
@@ -221,34 +217,59 @@ cronAdd('casafruti_sem_custo_resumo', '30 1 * * *', () => {
 // O dono autorizou: "rode a carga de outubro e novembro para verificação e
 // deixe os demais períodos como pendente".
 //
-// A carga de `produto_metricas` — e agora a derivação de `grupo_metricas` a
-// partir dela — precisa rodar DENTRO do backend: a rota exige o superuser
-// token, que é segredo do runtime. Um hook de cron é o único lugar onde a
-// chamada é possível sem inventar credencial.
+// A carga de `produto_metricas` — e a derivação de `grupo_metricas` a partir
+// dela — precisa rodar DENTRO do backend: a rota exige o superuser token, que
+// é segredo do runtime. Um hook de cron é o único lugar onde a chamada é
+// possível sem inventar credencial.
 //
 // ESCOPO: outubro/2026 e novembro/2026, empresas 1,3,4,6,7,8,9,10,12,13.
 // Os demais períodos ficam PENDENTES, de propósito.
 //
-// AUTO-ENCERRAMENTO: `CFAT_CARGA_FEITA` vira true quando as 20 chamadas
-// voltam 200; dali em diante cada execução sai em silêncio. O agendamento
-// existe, mas não faz mais trabalho.
+// CONTROLE DE "JÁ FEITO" — POR QUE NA COLEÇÃO, E NÃO EM VARIÁVEL
+// --------------------------------------------------------------
+// A primeira versão usava `let CFAT_CARGA_FEITA` no topo do arquivo. O
+// pipeline recusou com uma razão que vale registrar:
+//
+//   "top-level declaration 'CFAT_CARGA_FEITA' is referenced inside a callback
+//    — PocketBase's JSVM executes callbacks in a separate VM pool, so
+//    top-level functions and variables are not accessible at runtime and
+//    will cause ReferenceError."
+//
+// Ou seja: em `cronAdd`, o corpo do callback roda em OUTRA VM. Nenhuma
+// variável de fora existe. O controle tem de ser um registro no banco.
+//
+// Então gravo uma linha em `sankhya_cache` com chave própria. O cron
+// seguinte que rodar encontra a linha e sai em silêncio. Sem estado global,
+// sem duplicar carga.
 // ============================================================================
-let CFAT_CARGA_FEITA = false
-
 cronAdd('casafruti_carga_out_nov_2026', '* * * * *', () => {
-  if (CFAT_CARGA_FEITA) return
+  const CHAVE_ON = 'cfat_carga_out_nov_2026'
   const edgeUrl = $secrets.get('PGE_EDGE_URL') || ''
   if (!edgeUrl) {
     console.log('[carga-on] sem PGE_EDGE_URL — nada a fazer')
     return
   }
+
+  /* já rodou? sai em silêncio (é o que evita repetir a carga a cada minuto) */
+  try {
+    const jaFeito = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: CHAVE_ON })
+    if (jaFeito) {
+      console.log('[carga-on] ja concluida em ' + jaFeito.getString('gerado_em'))
+      return
+    }
+  } catch (_) {
+    /* não existe: segue */
+  }
+
   const empresas = [1, 3, 4, 6, 7, 8, 9, 10, 12, 13]
   const alvos = [
     { ano: 2026, mes: 10 },
     { ano: 2026, mes: 11 },
   ]
+  const esperado = alvos.length * empresas.length
   let ok = 0
   let falhas = 0
+
   for (const a of alvos) {
     for (const emp of empresas) {
       try {
@@ -292,9 +313,30 @@ cronAdd('casafruti_carga_out_nov_2026', '* * * * *', () => {
       }
     }
   }
-  console.log(
-    '[carga-on] rodada: ok=' + ok + ' falhas=' + falhas + ' de ' + alvos.length * empresas.length,
-  )
-  /* só marca como feito quando TODAS as chamadas voltaram 200 */
-  if (ok === alvos.length * empresas.length) CFAT_CARGA_FEITA = true
+
+  console.log('[carga-on] rodada: ok=' + ok + ' falhas=' + falhas + ' de ' + esperado)
+
+  /**
+   * SÓ GRAVA A MARCA COM TUDO OK.
+   * Se uma loja falhar, a marca NÃO é gravada e a próxima execução (1 min
+   * depois) tenta o lote inteiro outra vez. A carga é idempotente: apaga o
+   * período/loja antes de gravar, então repetir não duplica nada.
+   */
+  if (ok === esperado) {
+    try {
+      const col = $app.findCollectionByNameOrId('sankhya_cache')
+      const novo = new Record(col)
+      novo.set('chave', CHAVE_ON)
+      novo.set(
+        'payload',
+        JSON.stringify({ ok: ok, falhas: falhas, alvos: alvos, empresas: empresas }),
+      )
+      novo.set('gerado_em', new DateTime().string())
+      novo.set('status', 'ok')
+      $app.save(novo)
+      console.log('[carga-on] CONCLUIDA: carga de out+nov/2026 gravada e marcada')
+    } catch (eMarca) {
+      console.log('[carga-on] falha ao gravar a marca: ' + String(eMarca).slice(0, 120))
+    }
+  }
 })
