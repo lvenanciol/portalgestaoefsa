@@ -5411,6 +5411,145 @@ routerAdd(
           }
           const listaM2 = Object.keys(accM2).map((k2) => accM2[k2])
           listaM2.sort((a2, b2) => (b2.f[0] || 0) - (a2.f[0] || 0))
+          /**
+           * A BASE DO N1/N2 VEM DO PRODUTO — 14/12/2026
+           * ==========================================
+           * O DONO (itens b, c e d do CMV): "os % de CMV dos níveis 1, 2 e 3
+           * devem ser os mesmos, tendo como origem primária o N3, ou seja,
+           * produtos"; "o N2 é o agrupamento de produtos por subgrupos e o N1 é
+           * o agrupamento de subgrupos por grupos".
+           *
+           * MEDIDO antes desta correção, em dez/2026:
+           *   N1 = N2 = 26,95%  (fat R$ 4.187.290,67 — de `grupo_metricas`)
+           *   N3      = 26,71%  (fat R$ 4.322.162,50 — de `produto_metricas`)
+           * Duas tabelas, dois instantes, dois números.
+           *
+           * A agregação de `produto_metricas` roda abaixo (em `porCodProd2`) e
+           * ANTES não era usada: a decisão de 06/12 mandava não substituir a
+           * base porque a varredura custava 93-179 s por página via
+           * `$http.send`. Agora a leitura é direta no banco (milissegundos),
+           * então não há motivo para manter duas fontes.
+           *
+           * Este bloco fica AQUI (e não no fim) porque `listaM2` é montada
+           * nesta linha: quem se consome depois precisa ser escrito antes.
+           *
+           * Sem produto carregado no período, nada é substituído e
+           * `grupo_metricas` continua valendo como reserva.
+           */
+          try {
+            const perS = String(ano) + String(mes).padStart(2, '0')
+            const campoChave = nivel === 'filho' ? 'codgrupo' : 'codgrupai'
+            const empsS = String(q.empresa || '')
+              .split(',')
+              .map(function (x) {
+                return x.trim()
+              })
+              .filter(function (x) {
+                return /^\d+$/.test(x)
+              })
+            let filtroS = "periodo = '" + perS + "'"
+            if (empsS.length === 1) filtroS += ' && codemp = ' + empsS[0]
+
+            /* acumula por grupo|empresa, igual à régua do card */
+            const accS = {}
+            let pgS = 0
+            let lidosS = 0
+            while (pgS < 60) {
+              let loteS = []
+              try {
+                loteS = $app.findRecordsByFilter(
+                  'casafruti_produto_metricas',
+                  filtroS,
+                  'id',
+                  1000,
+                  pgS * 1000,
+                )
+              } catch (_eL) {
+                break
+              }
+              if (!loteS || !loteS.length) break
+              for (const rS of loteS) {
+                const chS = String(rS.getInt(campoChave))
+                const ceS = String(rS.getInt('codemp'))
+                if (!accS[chS]) accS[chS] = {}
+                if (!accS[chS][ceS]) {
+                  accS[chS][ceS] = {
+                    f: [0, 0, 0],
+                    qd: [0, 0, 0],
+                    cu: [0, 0, 0],
+                  }
+                }
+                const sS = accS[chS][ceS]
+                sS.f[0] += Number(rS.getFloat('fat')) || 0
+                sS.f[1] += Number(rS.getFloat('fat_aa')) || 0
+                sS.f[2] += Number(rS.getFloat('fat_ma')) || 0
+                sS.qd[0] += Number(rS.getFloat('qtd')) || 0
+                sS.qd[1] += Number(rS.getFloat('qtd_aa')) || 0
+                sS.qd[2] += Number(rS.getFloat('qtd_ma')) || 0
+                sS.cu[0] += Number(rS.getInt('cup')) || 0
+                sS.cu[1] += Number(rS.getInt('cup_aa')) || 0
+                sS.cu[2] += Number(rS.getInt('cup_ma')) || 0
+                lidosS++
+              }
+              if (loteS.length < 1000) break
+              pgS++
+            }
+
+            /* consolida descartando loja sem faturamento no mês */
+            const baseS = {}
+            for (const chS of Object.keys(accS)) {
+              const gS = { f: [0, 0, 0], qd: [0, 0, 0], cu: [0, 0, 0] }
+              for (const ceS of Object.keys(accS[chS])) {
+                const sS = accS[chS][ceS]
+                if (!(sS.f[0] > 0)) continue
+                for (let i = 0; i < 3; i++) {
+                  gS.f[i] += sS.f[i]
+                  gS.qd[i] += sS.qd[i]
+                  gS.cu[i] += sS.cu[i]
+                }
+              }
+              if (gS.f[0] > 0) baseS[chS] = gS
+            }
+
+            const chavesS = Object.keys(baseS)
+            if (chavesS.length > 0) {
+              /* substitui os valores das linhas já montadas */
+              for (const lS of listaM2) {
+                const gS = baseS[String(lS.codgrupo)]
+                if (!gS) continue
+                lS.f = gS.f
+                lS.qd = gS.qd
+                lS.cu = gS.cu
+              }
+              /* cria linha para grupo que só existe no produto */
+              for (const chS of chavesS) {
+                const existe = listaM2.some(function (lS) {
+                  return String(lS.codgrupo) === chS
+                })
+                if (existe) continue
+                const gS = baseS[chS]
+                listaM2.push({
+                  codgrupo: Number(chS) || 0,
+                  nome: null,
+                  f: gS.f,
+                  qd: gS.qd,
+                  cu: gS.cu,
+                })
+              }
+            }
+            try {
+              console.log(
+                '[arv] base N1/N2 <- produto_metricas: grupos=' +
+                  chavesS.length +
+                  ' lidos=' +
+                  lidosS,
+              )
+            } catch (_) {}
+          } catch (eSub) {
+            try {
+              console.log('[arv] base produto falhou: ' + String(eSub).slice(0, 130))
+            } catch (_) {}
+          }
 
           /**
            * CONTADOR DE PRODUTOS SEM CUSTO POR GRUPO — compartilhado
