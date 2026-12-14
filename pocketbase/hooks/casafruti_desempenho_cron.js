@@ -831,5 +831,58 @@ cronAdd('casafruti_cmv_realinhar', '50 2 * * *', () => {
         ' gravados=' +
         gravados,
     )
+
+    /**
+     * APAGA OS REGISTROS SEM ORIGEM — 14/12/2026
+     * ==========================================
+     * MEDIDO: este cron recalculava os grupos que existem em
+     * `produto_metricas`, mas NUNCA apagava os que sumiram da origem. Em
+     * dez/2026 isso deixou R$ 636,09 de grupos fantasma na loja 6 (e R$ 22,21
+     * na loja 4) somando na tela sem nenhum produto por trás — era o
+     * "resíduo de R$ 658" entre N1 e N3.
+     *
+     * Agora, na mesma rodada: monta o conjunto de chaves válidas na origem e
+     * remove de `cmv_grupo` o que não tem produto correspondente.
+     *
+     * A lista é COLETADA INTEIRA antes de qualquer escrita — apagar dentro do
+     * laço de paginação desloca os registros e alguns são pulados (foi o que
+     * aconteceu na primeira tentativa de limpeza manual).
+     */
+    try {
+      let apagados = 0
+      const todos = []
+      let pgL = 0
+      while (pgL < 60) {
+        let loteL = []
+        try {
+          loteL = $app.findRecordsByFilter(
+            'casafruti_cmv_grupo',
+            "periodo = '" + per + "'",
+            'id',
+            500,
+            pgL * 500,
+          )
+        } catch (_) {
+          break
+        }
+        if (!loteL || !loteL.length) break
+        for (const y of loteL) todos.push(y)
+        if (loteL.length < 500) break
+        pgL++
+      }
+      for (const y of todos) {
+        const ce = y.getInt('codemp')
+        const cod = y.getInt('codgrupo')
+        const niv = String(y.getString('nivel'))
+        if (acc[niv + '_' + ce + '_' + cod]) continue
+        try {
+          $app.delete(y)
+          apagados++
+        } catch (_) {}
+      }
+      console.log('[cmv-realinhar] ' + per + ': fantasmas apagados=' + apagados)
+    } catch (eF) {
+      console.log('[cmv-realinhar] limpeza falhou: ' + String(eF).slice(0, 100))
+    }
   }
 })
