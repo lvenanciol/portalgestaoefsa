@@ -54,6 +54,7 @@ import { EmpresaIcon, useEmpresaLogos } from '@/components/common/EmpresaIcon'
 import pb from '@/lib/pocketbase/client'
 import { useAuth } from '@/hooks/use-auth'
 import { usePermissoes } from '@/hooks/use-permissoes'
+import { useFiltroPersistente } from '@/hooks/use-filtro-persistente'
 import { usuarioTemVinculoTarefa } from '@/lib/alertas-usuario'
 import { useGate } from '@/services/botoes-service'
 import { useApp } from '@/context/AppContext'
@@ -174,15 +175,35 @@ export default function TarefasKanbanPage() {
   /** pode excluir esta tarefa? Só Admin — o dono pediu: usuário NÃO exclui. */
   const podeExcluirTarefa = (t: any) => podeExcluir && souAdmin
   const { empresas, selectedCompany } = useApp()
-  const [filtroEmpresa, setFiltroEmpresa] = useState<string>('__default__')
+  /* ITEM 3 (14/12/2026): filtros do Kanban de Tarefas lembrados por usuário.
+     Antes, sair e voltar reabria a tela em 'todos' — o usuário perdia o
+     recorte que tinha montado (empresa, filtro rápido, busca, origem). */
+  const usuarioTk = (() => {
+    try {
+      return String((window as any).__pgeUserEmail || '')
+    } catch (_) {
+      return ''
+    }
+  })()
+  const [filtroEmpresa, setFiltroEmpresa] = useFiltroPersistente<string>(
+    'tarefas.kanban',
+    'empresa',
+    '__default__',
+    usuarioTk,
+  )
   const [itens, setItens] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [erro, setErro] = useState('')
   const [vista, setVista] = useState<'lista' | 'kanban' | 'calendario'>('kanban')
-  const [filtroRapido, setFiltroRapido] = useState<
+  const [filtroRapido, setFiltroRapido] = useFiltroPersistente<
     'todos' | 'hoje' | 'semana' | 'atrasadas' | 'minhas'
-  >('todos')
-  const [buscaTexto, setBuscaTexto] = useState('')
+  >('tarefas.kanban', 'filtroRapido', 'todos', usuarioTk)
+  const [buscaTexto, setBuscaTexto] = useFiltroPersistente<string>(
+    'tarefas.kanban',
+    'busca',
+    '',
+    usuarioTk,
+  )
   const [dialog, setDialog] = useState(false)
   const [editando, setEditando] = useState<any | null>(null)
   const [excluindoTarefa, setExcluindoTarefa] = useState<any | null>(null)
@@ -198,9 +219,9 @@ export default function TarefasKanbanPage() {
   const [filtroPeriodo, setFiltroPeriodo] = useState<{ from?: Date; to?: Date } | undefined>(
     undefined,
   )
-  const [filtroOrigem, setFiltroOrigem] = useState<
+  const [filtroOrigem, setFiltroOrigem] = useFiltroPersistente<
     'todos' | 'projeto' | 'contrato' | 'ata' | 'tarefa' | 'avulsa'
-  >('todos')
+  >('tarefas.kanban', 'origem', 'todos', usuarioTk)
   const [filtroParceiros, setFiltroParceiros] = useState<string[]>([])
   const [parceiros, setParceiros] = useState<any[]>([])
   const [dialogErro, setDialogErro] = useState('')
