@@ -14,8 +14,6 @@ import {
 import pb from '@/lib/pocketbase/client'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
 import { BarraProgresso } from '@/components/common/BarraProgresso'
-import { NuvemCarregando } from '@/components/casafruti/NuvemCarregando'
-import { cn } from '@/lib/utils'
 
 /**
  * CARD + DETALHE DE INVENTÁRIO — CASAFRUTI
@@ -47,6 +45,7 @@ interface LojaInv {
   sobras?: number | null
   ajuste_liquido?: number | null
   com_divergencia?: number | null
+  valor_estoque?: number | null
 }
 
 interface ItemInv {
@@ -60,10 +59,7 @@ interface ItemInv {
   custo_unit: number | null
   div_qtd: number | null
   div_valor: number | null
-  /** ITEM 7b — valor do estoque ANTES do inventário (qtd_sistema × custo).
-   *  Hoje é derivado no front; quando o hook novo subir, vem do backend. */
   custo_antes?: number | null
-  /** ITEM 7b — valor do estoque DEPOIS do inventário (qtd_inventario × custo) */
   custo_depois?: number | null
 }
 
@@ -72,11 +68,6 @@ const brl = (v?: number | null) =>
     ? '—'
     : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
-/**
- * Formato compacto para os cards do topo.
- * O sinal fica ANTES do "R$" e o número sai em módulo — convenção contábil
- * brasileira (-R$ 8,2 Mi), que evita o texto quebrar dentro de 1/5 de tela.
- */
 const brlMil = (v?: number | null) => {
   if (v === null || v === undefined) return '—'
   const abs = Math.abs(v)
@@ -140,19 +131,27 @@ export function CardInventarioCasafruti({ ano, mes }: { ano: number; mes: number
   if (carregando)
     return (
       <div className="bg-white rounded-xl border p-3" style={{ borderColor: '#e5e7eb' }}>
-        {/* item 2.0 — nuvem de palavras durante a carga */}
-        <NuvemCarregando
-          ativo={carregando}
-          alturaMin={150}
-          fonte={{
-            url: `/backend/v1/casafruti/inventario?ano=${ano}&mes=${mes}`,
-            campo: 'empresa',
-            rotulo: 'Inventário · lojas em carregamento',
-          }}
-        />
-        <div className="flex items-center gap-2 text-gray-500 text-[12px] mt-2">
+        {/*
+          ITEM (a) DO DONO — 14/12/2026
+          =============================
+          "ao carregar o card inventario nao exibir nuvem de palavras dentro do
+          CARD durante o carregamento".
+
+          ANTES: uma nuvem de palavras dentro do card, desenhando nomes de loja
+          enquanto a rota respondia.
+
+          AGORA: só texto e uma barra fina. A nuvem continua existindo FORA do
+          card — no modal aberto —, onde há espaço para ela.
+        */}
+        <div className="flex items-center gap-2 text-gray-500 text-[12px]">
           <Loader2 className="h-4 w-4 animate-spin" />
           Calculando o inventário das lojas…
+        </div>
+        <div className="mt-2 h-1.5 rounded-full overflow-hidden" style={{ background: '#f1f5f9' }}>
+          <div
+            className="h-full rounded-full animate-pulse"
+            style={{ width: '60%', background: '#14532d' }}
+          />
         </div>
       </div>
     )
@@ -193,33 +192,6 @@ export function CardInventarioCasafruti({ ano, mes }: { ano: number; mes: number
           </div>
         </div>
 
-        {/**
-         * VALORES DO INVENTÁRIO — CORRIGIDO 02/12/2026 (item c)
-         * ===================================================
-         * O DONO: "o card inventário está cortando valores".
-         *
-         * CAUSA: três colunas num card de 1/6 da largura, `px-1.5` e
-         * `whitespace-nowrap`. O valor negativo ("-R$ 8 Mi") é mais largo que
-         * o positivo do mesmo tamanho e estourava a célula — aparecia
-         * "-R$ 8 M" cortado.
-         *
-         * CORREÇÃO: fonte menor no valor e `truncate` desligado; padding
-         * horizontal reduzido; e o sinal é desenhado DENTRO do texto (não é
-         * elemento separado), então o `tabular-nums` mantém a largura estável.
-         * Se ainda não couber, encolhe a fonte em vez de cortar.
-         */}
-        {/**
-         * ITEM 6c — MELHOR EXIBIÇÃO DOS VALORES (02/12/2026)
-         * ==================================================
-         * O dono: "o card inventário melhorar exibição dos valores sobras,
-         * faltas, líquido".
-         *
-         * Três valores em 1/6 da largura com fonte de 9px e sinal negativo
-         * ficava ilegível. Agora: valor principal em linha própria, fonte
-         * 11px, com o rótulo acima em 8px; empilhado em 3 linhas quando o
-         * card é estreito e em 3 colunas quando há espaço (container query
-         * não é suportada aqui, então uso grid responsivo por breakpoint).
-         */}
         {cons && (
           <div className="mt-2 grid grid-cols-3 gap-1.5 shrink-0">
             <div
@@ -296,31 +268,9 @@ function DetalheInventario({
   const [erroItens, setErroItens] = useState('')
   const [busca, setBusca] = useState('')
 
-  /**
-   * NÍVEIS 2 E 3 DO INVENTÁRIO (item 10, 29/11/2026)
-   * ===============================================
-   * O dono pediu: loja → grupo PAI → grupo FILHO → itens.
-   *
-   * O backend já devolve `grupos_pai` e `grupos_filho` agregados com
-   * Faltas/Sobras/% quebra (calculado sobre o estoque da LOJA).
-   * Aqui guardo os dois e controlo qual está aberto.
-   */
   const [gruposPai, setGruposPai] = useState<any[] | null>(null)
   const [gruposFilho, setGruposFilho] = useState<any[] | null>(null)
   const [grupoPaiSel, setGrupoPaiSel] = useState<any | null>(null)
-  /**
-   * BUG DO ITEM 10 — CORRIGIDO EM 29/11/2026
-   *
-   * O dono relatou: "ao clicar na linha do grupo filho não está respondendo
-   * nem exibindo itens do grupo filho — exibe tela abaixo com produtos
-   * DIFERENTES do grupo filho/subgrupo que foi clicado".
-   *
-   * CAUSA: `filtrados` (a lista de itens) NUNCA era filtrada pelo grupo
-   * escolhido. Mostrava sempre os 5.000 itens da loja inteira, em qualquer
-   * nível — o número aparecia grande e errado.
-   *
-   * CORREÇÃO: guardo o grupo filho selecionado e filtro os itens por ele.
-   */
   const [grupoFilhoSel, setGrupoFilhoSel] = useState<any | null>(null)
 
   const abrirLoja = async (l: LojaInv) => {
@@ -344,7 +294,6 @@ function DetalheInventario({
         method: 'GET',
       })) as any
       setItens(r?.itens || [])
-      // nível 2 (grupo pai) e 3 (grupo filho) vêm na mesma resposta
       setGruposPai(r?.grupos_pai || [])
       setGruposFilho(r?.grupos_filho || [])
     } catch (e: any) {
@@ -354,20 +303,19 @@ function DetalheInventario({
     }
   }
 
-  // ITEM 7b — "R$ estoque antes" e "R$ estoque depois" do inventário.
-  //
-  // O hook do inventário já devolve `qtd_sistema`, `qtd_inventario` e
-  // `custo_unit`, mas NÃO devolve os dois valores em reais. O hook novo está
-  // pronto e bloqueado no deploy, então derivamos aqui:
-  //   antes  = qtd_sistema    × custo_unit
-  //   depois = qtd_inventario × custo_unit
-  // Quando o backend passar a mandar `custo_antes`/`custo_depois`, estes têm
-  // precedência e o cálculo local vira fallback.
+  /**
+   * "R$ estoque antes" e "R$ estoque depois" do inventário.
+   *
+   * O hook do inventário já devolve `qtd_sistema`, `qtd_inventario` e
+   * `custo_unit`, mas NÃO devolve os dois valores em reais. Derivamos aqui:
+   *   antes  = qtd_sistema    × custo_unit
+   *   depois = qtd_inventario × custo_unit
+   * Quando o backend mandar `custo_antes`/`custo_depois`, estes têm
+   * precedência e o cálculo local vira fallback.
+   */
   const filtrados = (itens || [])
     .filter((i: any) => {
-      // filtro por grupo pai escolhido (nível 2)
       if (grupoPaiSel && String(i.codgrupai) !== String(grupoPaiSel.cod)) return false
-      // filtro por grupo filho escolhido (nível 3)
       if (grupoFilhoSel && String(i.codgrupo) !== String(grupoFilhoSel.cod)) return false
       return true
     })
@@ -394,19 +342,7 @@ function DetalheInventario({
         : true,
     )
 
-  /**
-   * ITENS 7b, 7c e 0
-   *
-   * 7b) "Inserir coluna com R$ estoque antes e coluna com R$ Depois do
-   *      inventário".
-   * 7c) "As colunas da tela detalhe devem ser reorganizáveis, redimensionáveis,
-   *      ordenáveis e podem ser exibidas/ocultadas/renomeadas por botão no
-   *      canto superior direito" → GridConfiguravel faz as quatro coisas.
-   * 0)  Rodapé de TOTAL com somatório por coluna.
-   *
-   * As colunas ficam dentro do componente porque o rodapé depende de
-   * `filtrados`: buscar recalcula o total na hora.
-   */
+  /** Colunas do nível de itens (N4). */
   const COLUNAS_INV: ColunaGrid<ItemInv>[] = [
     {
       key: 'codprod',
@@ -554,18 +490,6 @@ function DetalheInventario({
     </tr>
   )
 
-  /**
-   * TELA CHEIA OPACA — item 3a/3b/3c (02/12/2026)
-   * =============================================
-   * O dono: "a tela anterior não deve ficar aberta... toda nova tela aberta
-   * deve ser em tela cheia... toda nova tela deve ter link para voltar".
-   *
-   * ANTES: `bg-black/40` deixava a tela de trás visível por baixo, e o card
-   * parecia estar processando junto com o drilldown.
-   *
-   * AGORA: fundo branco OPACO, cobrindo a viewport inteira. Nada de trás
-   * aparece. O link de voltar está na barra de trilha, abaixo do cabeçalho.
-   */
   return (
     <div className="fixed inset-0 z-[70] flex flex-col bg-white" role="dialog" aria-modal="true">
       <div className="w-full h-full flex flex-col bg-white overflow-hidden">
@@ -603,10 +527,8 @@ function DetalheInventario({
           </div>
 
           {/*
-            ITENS 7a e 7d — O RESUMO SEGUE A LINHA CLICADA
-            "os dados no resumo do cabeçalho devem se referir ao filtro/loja/
-             linha clicada"
-            ANTES: o cabeçalho sempre mostrava o CONSOLIDADO das 11 lojas, mesmo
+            O RESUMO SEGUE A LINHA CLICADA.
+            ANTES: o cabeçalho sempre mostrava o CONSOLIDADO das lojas, mesmo
             com uma loja aberta — o dono lia o total da rede achando que era a
             loja. Agora, com loja selecionada, o resumo é dela e o selo diz de
             quem é; sem seleção, volta ao consolidado.
@@ -690,17 +612,6 @@ function DetalheInventario({
                 </span>
               </span>
 
-              {/*
-                ITEM 7b (28/11/2026) — "Inserir no cabeçalho valor do estoque
-                antes e depois do inventário"
-
-                O cálculo é a soma das colunas que a grade já mostra:
-                  estoque antes  = Σ (qtd_sistema    × custo_unit)
-                  estoque depois = Σ (qtd_inventario × custo_unit)
-                Quando nenhuma loja está selecionada, o cabeçalho mostra o
-                consolidado E, por definição, os valores só fazem sentido por
-                loja — por isso o bloco aparece ligado ao `sel`.
-              */}
               {sel && itens && itens.length > 0 && (
                 <span
                   className="inline-flex items-center gap-3 rounded px-2 py-0.5"
@@ -743,13 +654,7 @@ function DetalheInventario({
         </div>
 
         <div className="flex-1 overflow-auto">
-          {/*
-            ITEM 10c — GRADE DE LOJAS COM GridConfiguravel (29/11/2026)
-            Era `<table>` direta. O dono pediu colunas reorganizáveis,
-            redimensionáveis, ordenáveis e exibir/ocultar/renomear "em todas as
-            telas em todos os níveis". O nível de itens já usava; a grade de
-            lojas não. Agora usa as duas.
-          */}
+          {/* NÍVEL 1 — LOJAS */}
           {!sel && (
             <div className="p-2">
               <GridConfiguravel
@@ -795,6 +700,27 @@ function DetalheInventario({
                       </span>
                     ),
                     valorOrdenacao: (l: any) => l.data || '',
+                  },
+                  /*
+                    EST. ANTES à esquerda de "Qtd itens" e EST. DEPOIS à direita
+                    de "Ajuste líquido" — item (b) do dono, 14/12/2026.
+                    `valor_estoque` é o estoque antes da loja (já vinha do
+                    backend); o depois é antes + ajuste líquido.
+                  */
+                  {
+                    key: 'est_antes',
+                    titulo: 'EST. ANTES',
+                    largura: 132,
+                    min: 100,
+                    alinhamento: 'right' as const,
+                    render: (l: any) => (
+                      <span className="tabular-nums text-gray-700">
+                        {l.valor_estoque === null || l.valor_estoque === undefined
+                          ? '—'
+                          : brl(l.valor_estoque)}
+                      </span>
+                    ),
+                    valorOrdenacao: (l: any) => l.valor_estoque || 0,
                   },
                   {
                     key: 'itens',
@@ -880,11 +806,30 @@ function DetalheInventario({
                     ),
                     valorOrdenacao: (l: any) => l.ajuste_liquido || 0,
                   },
+                  {
+                    key: 'est_depois',
+                    titulo: 'EST. DEPOIS',
+                    largura: 140,
+                    min: 105,
+                    alinhamento: 'right' as const,
+                    render: (l: any) => (
+                      <span className="tabular-nums font-semibold text-gray-800">
+                        {l.valor_estoque === null || l.valor_estoque === undefined
+                          ? '—'
+                          : brl((Number(l.valor_estoque) || 0) + (Number(l.ajuste_liquido) || 0))}
+                      </span>
+                    ),
+                    valorOrdenacao: (l: any) =>
+                      (Number(l.valor_estoque) || 0) + (Number(l.ajuste_liquido) || 0),
+                  },
                 ]}
                 rodapePorColuna={{
                   codemp: `TOTAL (${lojas.length})`,
                   empresa: '',
                   data: '',
+                  est_antes: brl(
+                    lojas.reduce((a: number, l: any) => a + (Number(l.valor_estoque) || 0), 0),
+                  ),
                   itens: num(
                     lojas.reduce((a: number, l: any) => a + (l.itens || 0), 0),
                     0,
@@ -901,6 +846,13 @@ function DetalheInventario({
                   })(),
                   ajuste_liquido: brl(
                     lojas.reduce((a: number, l: any) => a + (l.ajuste_liquido || 0), 0),
+                  ),
+                  est_depois: brl(
+                    lojas.reduce(
+                      (a: number, l: any) =>
+                        a + (Number(l.valor_estoque) || 0) + (Number(l.ajuste_liquido) || 0),
+                      0,
+                    ),
                   ),
                 }}
               />
@@ -942,7 +894,6 @@ function DetalheInventario({
 
               {carregandoItens && (
                 <div className="py-4">
-                  {/* item 10.1 / 8e: barra de progresso ao abrir um nível */}
                   <BarraProgresso
                     ativo={carregandoItens}
                     rotulo="Carregando os itens do inventário"
@@ -957,13 +908,8 @@ function DetalheInventario({
                 </div>
               )}
 
-              {/*
-                NÍVEL 2 — GRUPO PAI (item 10a, 29/11/2026)
-                Mostrado antes dos itens, como o dono pediu:
-                loja → grupo pai → grupo filho → itens.
-                Duplo clique no grupo desce para os filhos.
-              */}
-              {/* nível 2: só quando nenhum grupo pai está aberto */}
+              {/* NÍVEL 2 — GRUPO PAI. EST. ANTES à esquerda de "Qtd itens",
+                  EST. DEPOIS à direita de "Ajuste líquido" (item c1). */}
               {!carregandoItens &&
                 !grupoPaiSel &&
                 !grupoFilhoSel &&
@@ -988,6 +934,19 @@ function DetalheInventario({
                           <span className="text-gray-900 truncate block">{g.nome}</span>
                         ),
                         valorOrdenacao: (g: any) => g.nome || '',
+                      },
+                      {
+                        key: 'est_antes',
+                        titulo: 'EST. ANTES',
+                        largura: 132,
+                        min: 100,
+                        alinhamento: 'right' as const,
+                        render: (g: any) => (
+                          <span className="tabular-nums text-gray-700">
+                            {g.estoque_antes == null ? '—' : brl(g.estoque_antes)}
+                          </span>
+                        ),
+                        valorOrdenacao: (g: any) => g.estoque_antes || 0,
                       },
                       {
                         key: 'itens',
@@ -1057,12 +1016,29 @@ function DetalheInventario({
                         ),
                         valorOrdenacao: (g: any) => g.liquido || 0,
                       },
+                      {
+                        key: 'est_depois',
+                        titulo: 'EST. DEPOIS',
+                        largura: 140,
+                        min: 105,
+                        alinhamento: 'right' as const,
+                        render: (g: any) => (
+                          <span className="tabular-nums font-semibold text-gray-800">
+                            {g.estoque_antes == null
+                              ? '—'
+                              : brl((Number(g.estoque_antes) || 0) + (Number(g.liquido) || 0))}
+                          </span>
+                        ),
+                        valorOrdenacao: (g: any) =>
+                          (Number(g.estoque_antes) || 0) + (Number(g.liquido) || 0),
+                      },
                     ]}
                   />
                 )}
 
-              {/* NÍVEL 3 — GRUPO FILHO do pai escolhido */}
-              {!carregandoItens && grupoPaiSel && (
+              {/* NÍVEL 3 — GRUPO FILHO. EST. ANTES à esquerda de "Qtd itens",
+                  EST. DEPOIS à direita de "Sobras" (item d1). */}
+              {!carregandoItens && grupoPaiSel && !grupoFilhoSel && (
                 <>
                   <div className="flex items-center gap-2 mb-2 text-[11px]">
                     <button
@@ -1083,28 +1059,12 @@ function DetalheInventario({
                   <GridConfiguravel
                     generico={null as unknown as any}
                     id={'casafruti-inv-filho-' + sel.codemp + '-' + grupoPaiSel.cod}
-                    /*
-                      Os subgrupos vêm em `grupos_filho` (agregado próprio do
-                      backend). Filtro pelo grupo pai escolhido — o backend
-                      devolve os dois níveis prontos, sem nova consulta.
-                    */
-                    /*
-                      Filtro pelo `codpai` que o backend passou a devolver em
-                      `grupos_filho`. Antes eu tentava casar por NOME, o que é
-                      frágil (nomes repetem entre lojas e grupos).
-                    */
                     linhas={(gruposFilho || []).filter(
                       (f: any) => String(f.codpai) === String(grupoPaiSel.cod),
                     )}
                     alturaMax={380}
                     chaveLinha={(g: any, i: number) => String(g.cod) + '-' + i}
                     vazio="Sem subgrupos neste grupo."
-                    /**
-                     * ITEM 10 (29/11/2026): "ao clicar na linha do grupo filho
-                     * deve exibir nível produtos do subgrupo em nova tela".
-                     * Antes o duplo clique NÃO fazia nada — a lista de itens
-                     * abaixo continuava com a loja inteira.
-                     */
                     onDoubleClickLinha={(g: any) => setGrupoFilhoSel(g)}
                     colunas={[
                       {
@@ -1117,6 +1077,19 @@ function DetalheInventario({
                           <span className="text-gray-900 truncate block">{g.nome}</span>
                         ),
                         valorOrdenacao: (g: any) => g.nome || '',
+                      },
+                      {
+                        key: 'est_antes',
+                        titulo: 'EST. ANTES',
+                        largura: 132,
+                        min: 100,
+                        alinhamento: 'right' as const,
+                        render: (g: any) => (
+                          <span className="tabular-nums text-gray-700">
+                            {g.estoque_antes == null ? '—' : brl(g.estoque_antes)}
+                          </span>
+                        ),
+                        valorOrdenacao: (g: any) => g.estoque_antes || 0,
                       },
                       {
                         key: 'itens',
@@ -1152,6 +1125,22 @@ function DetalheInventario({
                         valorOrdenacao: (g: any) => g.sobras || 0,
                       },
                       {
+                        key: 'est_depois',
+                        titulo: 'EST. DEPOIS',
+                        largura: 140,
+                        min: 105,
+                        alinhamento: 'right' as const,
+                        render: (g: any) => (
+                          <span className="tabular-nums font-semibold text-gray-800">
+                            {g.estoque_antes == null
+                              ? '—'
+                              : brl((Number(g.estoque_antes) || 0) + (Number(g.liquido) || 0))}
+                          </span>
+                        ),
+                        valorOrdenacao: (g: any) =>
+                          (Number(g.estoque_antes) || 0) + (Number(g.liquido) || 0),
+                      },
+                      {
                         key: 'quebra',
                         titulo: '% de quebra',
                         largura: 110,
@@ -1175,48 +1164,45 @@ function DetalheInventario({
                 </>
               )}
 
-              {/* trilha do nível + voltar (item 10: o usuário precisa saber
-                  em qual grupo está e poder subir) */}
-              {!carregandoItens && grupoFilhoSel && (
-                <div className="flex items-center gap-2 mb-2 text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => setGrupoFilhoSel(null)}
-                    className="h-6 px-2 rounded border text-gray-600 hover:bg-gray-50"
-                    style={{ borderColor: '#d1d5db' }}
-                  >
-                    ← Subgrupos
-                  </button>
-                  <span className="text-gray-500">
-                    Produtos de <b className="text-gray-800">{grupoFilhoSel.nome}</b>
-                    {grupoPaiSel ? ` (${grupoPaiSel.nome})` : ''} · {filtrados.length} itens
-                  </span>
-                </div>
-              )}
-
               {/*
-                ITEM 10 — "O app PGE só deve exibir nível produtos do
-                subgrupo/grupo em nova tela, ao invés de abaixo da tela de
-                subgrupos, somente após clicar na linha do grupo filho."
+                NÍVEL 4 — ITENS.
 
-                ANTES: esta grade renderizava SEMPRE que a loja estava aberta,
-                empilhada abaixo dos grupos. Era ela que mostrava "produtos
-                diferentes do grupo clicado".
+                ITEM (e) DO DONO — 14/12/2026
+                =============================
+                "A grade exibida no N4 da tela inventario deve ser exibida no
+                local da tela do N3, ou seja, nao exibir abaixo de N3".
 
-                AGORA: só aparece quando há um grupo filho escolhido. Sem
-                escolha, a tela mostra apenas loja → grupo pai → grupo filho.
+                O bloco do N3 acima tem `!grupoFilhoSel` na condição: com um
+                subgrupo escolhido ele sai de cena e esta grade ocupa o lugar
+                dele, em vez de empilhar abaixo.
               */}
               {!carregandoItens && itens && grupoFilhoSel && (
-                <GridConfiguravel
-                  generico={null as unknown as ItemInv}
-                  id={'casafruti-inventario-' + sel.codemp}
-                  linhas={filtrados}
-                  alturaMax={520}
-                  chaveLinha={(i) => String(i.codprod)}
-                  vazio="Nenhum item neste grupo."
-                  rodape={rodapeInv(filtrados)}
-                  colunas={COLUNAS_INV}
-                />
+                <>
+                  <div className="flex items-center gap-2 mb-2 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setGrupoFilhoSel(null)}
+                      className="h-6 px-2 rounded border text-gray-600 hover:bg-gray-50"
+                      style={{ borderColor: '#d1d5db' }}
+                    >
+                      ← Subgrupos
+                    </button>
+                    <span className="text-gray-500">
+                      Produtos de <b className="text-gray-800">{grupoFilhoSel.nome}</b>
+                      {grupoPaiSel ? <> · {grupoPaiSel.nome}</> : null} · {filtrados.length} itens
+                    </span>
+                  </div>
+                  <GridConfiguravel
+                    generico={null as unknown as ItemInv}
+                    id={'casafruti-inventario-' + sel.codemp}
+                    linhas={filtrados}
+                    alturaMax={520}
+                    chaveLinha={(i) => String(i.codprod)}
+                    vazio="Nenhum item neste grupo."
+                    rodape={rodapeInv(filtrados)}
+                    colunas={COLUNAS_INV}
+                  />
+                </>
               )}
             </div>
           )}
