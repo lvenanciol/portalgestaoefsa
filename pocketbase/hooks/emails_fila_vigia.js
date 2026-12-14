@@ -22,50 +22,22 @@
 // ANTI-SPAM: 1 alerta por dia, marcado em `sankhya_cache` (`emails_fila_aviso`).
 // ROTA MANUAL: POST /backend/v1/emails/fila-testar — só para quem chama,
 // assunto [TESTE], para provar o caminho sem incomodar os admins.
+//
+// ARQUITETURA — POR QUE TUDO É INLINE
+// O JSVM do PocketBase executa cada callback em um VM separado: função ou
+// constante declarada no topo do arquivo NÃO existe dentro do callback
+// (`ReferenceError` em runtime, e o pipeline recusa com "Hook scoping error").
+// Por isso cada callback abaixo carrega a própria cópia da lógica. É
+// repetição feia, mas é o único formato que roda neste runtime.
 // ============================================================================
 
-const AVISO_CHAVE = 'emails_fila_aviso'
 const LIMITE_MIN_PENDENTE = 15
+const AVISO_CHAVE = 'emails_fila_aviso'
 
-/** ids do grupo Admin, sem depender de constante global entre VMs */
-function adminsDoGrupo() {
-  const destinos = []
-  try {
-    let gid = ''
-    try {
-      const g = $app.findFirstRecordByFilter('grupos_permissao', 'nome = {:n}', { n: 'Admin' })
-      if (g) gid = g.id
-    } catch (_) {}
-    if (!gid) return destinos
-    const us = $app.findRecordsByFilter('users', 'grupo_id = {:g}', 'email', 200, 0, { g: gid })
-    for (const u of us || []) {
-      const em = String(u.getString('email') || '').trim()
-      if (em && em.indexOf('@') > 0) destinos.push(em)
-    }
-  } catch (e) {
-    console.log('[fila-vigia] falha ao listar admins: ' + String(e).slice(0, 120))
-  }
-  return destinos
-}
-
-function remetentePadrao() {
-  let r = ''
-  try {
-    r = String($secrets.get('EMAIL_REMETENTE') || '').trim()
-  } catch (_) {}
-  if (!r) {
-    try {
-      r = String($app.settings().meta.senderAddress || '').trim()
-    } catch (_) {}
-  }
-  return r
-}
-
-/**
- * MEDE A FILA. Devolve o retrato que a rota e o cron usam — uma função só,
- * para o número do alerta e o número da rota nunca divergirem.
- */
-function medirFila() {
+// ============================================================================
+// CRON — a cada 2 horas
+// ============================================================================
+cronAdd('emails_fila_vigia', '0 */2 * * *', () => {
   const agora = new Date()
   const r = {
     pendentes: 0,
@@ -77,7 +49,7 @@ function medirFila() {
     erros_recentes: [],
   }
 
-  // pendentes
+  // --- pendentes
   try {
     const pend = $app.findRecordsByFilter('emails_fila', 'status = "pendente"', 'created', 200, 0)
     r.pendentes = (pend || []).length
@@ -90,7 +62,7 @@ function medirFila() {
       }
       if (quando && !isNaN(quando.getTime())) {
         const min = (agora.getTime() - quando.getTime()) / 60000
-        if (min > LIMITE_MIN_PENDENTE) r.pendentes_velhos++
+        if (min > 15) r.pendentes_velhos++
         if (
           !r.mais_antigo_pendente ||
           quando.getTime() < new Date(r.mais_antigo_pendente).getTime()
@@ -101,7 +73,7 @@ function medirFila() {
     }
   } catch (_) {}
 
-  // erros (últimos 7 dias — erro antigo já resolvido não deve alertar hoje)
+  // --- erros (últimos 7 dias)
   try {
     const desde = new Date(agora.getTime() - 7 * 24 * 3600 * 1000).toISOString()
     const errs = $app.findRecordsByFilter(
@@ -124,7 +96,7 @@ function medirFila() {
     }
   } catch (_) {}
 
-  // enviados nas últimas 24 h
+  // --- enviados nas últimas 24 h
   try {
     const desde24 = new Date(agora.getTime() - 24 * 3600 * 1000).toISOString()
     const env = $app.findRecordsByFilter(
@@ -138,7 +110,7 @@ function medirFila() {
     r.enviados_24h = (env || []).length
   } catch (_) {}
 
-  // fila movimentada nos últimos 7 dias (para separar "sem evento" de "parada")
+  // --- movimento dos últimos 7 dias
   try {
     const desde7 = new Date(agora.getTime() - 7 * 24 * 3600 * 1000).toISOString()
     const mov = $app.findRecordsByFilter('emails_fila', 'created >= {:d}', '-created', 500, 0, {
@@ -147,30 +119,24 @@ function medirFila() {
     r.movimentada_7d = (mov || []).length
   } catch (_) {}
 
-  return r
-}
-
-/** o que, no retrato, é problema de verdade */
-function problemasDe(r) {
-  const p = []
+  // --- o que é problema
+  const problemas = []
   if (r.pendentes_velhos > 0) {
-    p.push({
+    problemas.push({
       tipo: 'pendente_preso',
       detalhe:
         r.pendentes_velhos +
-        ' mensagem(ns) pendente(s) há mais de ' +
-        LIMITE_MIN_PENDENTE +
-        ' min' +
+        ' mensagem(ns) pendente(s) há mais de 15 min' +
         (r.mais_antigo_pendente
           ? ' (mais antiga: ' + r.mais_antigo_pendente.slice(0, 16).replace('T', ' ') + ' UTC)'
           : ''),
     })
   }
   if (r.erros > 0) {
-    p.push({ tipo: 'erro', detalhe: r.erros + ' mensagem(ns) em erro nos últimos 7 dias' })
+    problemas.push({ tipo: 'erro', detalhe: r.erros + ' mensagem(ns) em erro nos últimos 7 dias' })
   }
   if (r.movimentada_7d > 0 && r.enviados_24h === 0 && r.pendentes === 0) {
-    p.push({
+    problemas.push({
       tipo: 'dreno_parado',
       detalhe:
         'a fila teve movimento nos últimos 7 dias (' +
@@ -178,10 +144,62 @@ function problemasDe(r) {
         ' registros) mas nenhum envio nas últimas 24 h',
     })
   }
-  return p
-}
 
-function htmlDoAlerta(r, problemas) {
+  console.log(
+    '[fila-vigia] pendentes=' +
+      r.pendentes +
+      ' velhos=' +
+      r.pendentes_velhos +
+      ' erros=' +
+      r.erros +
+      ' enviados24h=' +
+      r.enviados_24h +
+      ' mov7d=' +
+      r.movimentada_7d +
+      ' problemas=' +
+      problemas.length,
+  )
+
+  if (!problemas.length) return
+
+  // --- anti-spam diário
+  try {
+    const m = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+      c: 'emails_fila_aviso',
+    })
+    if (
+      m &&
+      String(m.getString('gerado_em') || '').slice(0, 10) === new Date().toISOString().slice(0, 10)
+    ) {
+      console.log('[fila-vigia] ja alertado hoje — silencio')
+      return
+    }
+  } catch (_) {}
+
+  // --- destinatários: grupo Admin
+  const destinos = []
+  try {
+    let gid = ''
+    try {
+      const g = $app.findFirstRecordByFilter('grupos_permissao', 'nome = {:n}', { n: 'Admin' })
+      if (g) gid = g.id
+    } catch (_) {}
+    if (gid) {
+      const us = $app.findRecordsByFilter('users', 'grupo_id = {:g}', 'email', 200, 0, { g: gid })
+      for (const u of us || []) {
+        const em = String(u.getString('email') || '').trim()
+        if (em && em.indexOf('@') > 0) destinos.push(em)
+      }
+    }
+  } catch (eD) {
+    console.log('[fila-vigia] falha ao listar admins: ' + String(eD).slice(0, 120))
+  }
+  if (!destinos.length) {
+    console.log('[fila-vigia] nenhum admin com e-mail — nao consigo avisar')
+    return
+  }
+
+  // --- corpo do e-mail
   let linhas = ''
   for (const p of problemas) {
     linhas +=
@@ -196,25 +214,21 @@ function htmlDoAlerta(r, problemas) {
   }
   let errosHtml = ''
   if (r.erros_recentes.length) {
-    errosHtml =
-      '<p style="margin:18px 0 6px;font-size:13px"><strong>Últimos erros</strong></p>' +
-      '<table style="width:100%;border-collapse:collapse;font-size:12px"><tbody>' +
-      r.erros_recentes
-        .map(function (e) {
-          return (
-            '<tr><td style="padding:6px 10px;border-bottom:1px solid #f3f4f6">' +
-            e.para +
-            '<br><span style="color:#6b7280">' +
-            e.assunto +
-            '</span><br><span style="color:#b91c1c">' +
-            e.erro +
-            '</span></td></tr>'
-          )
-        })
-        .join('') +
-      '</tbody></table>'
+    errosHtml = '<p style="margin:18px 0 6px;font-size:13px"><strong>Últimos erros</strong></p>'
+    errosHtml += '<table style="width:100%;border-collapse:collapse;font-size:12px"><tbody>'
+    for (const e of r.erros_recentes) {
+      errosHtml +=
+        '<tr><td style="padding:6px 10px;border-bottom:1px solid #f3f4f6">' +
+        e.para +
+        '<br><span style="color:#6b7280">' +
+        e.assunto +
+        '</span><br><span style="color:#b91c1c">' +
+        e.erro +
+        '</span></td></tr>'
+    }
+    errosHtml += '</tbody></table>'
   }
-  return (
+  const html =
     '<div style="font-family:Arial,Helvetica,sans-serif;max-width:640px;margin:0 auto;color:#1f2937">' +
     '<div style="background:#B45309;color:#fff;padding:14px 20px;border-radius:8px 8px 0 0">' +
     '<strong style="font-size:15px">Portal de Gestão Executivo — fila de e-mail com problema</strong></div>' +
@@ -241,80 +255,6 @@ function htmlDoAlerta(r, problemas) {
     new Date().toISOString().slice(0, 16).replace('T', ' ') +
     ' UTC</p>' +
     '</div></div>'
-  )
-}
-
-function jaAlertouHoje() {
-  try {
-    const m = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: AVISO_CHAVE })
-    if (!m) return false
-    return (
-      String(m.getString('gerado_em') || '').slice(0, 10) === new Date().toISOString().slice(0, 10)
-    )
-  } catch (_) {
-    return false
-  }
-}
-
-function marcarAlerta(problemas) {
-  try {
-    const col = $app.findCollectionByNameOrId('sankhya_cache')
-    let m = null
-    try {
-      m = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: AVISO_CHAVE })
-    } catch (_) {}
-    const alvo = m || new Record(col)
-    alvo.set('chave', AVISO_CHAVE)
-    alvo.set(
-      'payload',
-      JSON.stringify({
-        problemas: problemas.map(function (p) {
-          return p.tipo
-        }),
-      }),
-    )
-    alvo.set('gerado_em', new DateTime().string())
-    alvo.set('status', 'ok')
-    $app.save(alvo)
-  } catch (_) {}
-}
-
-// ============================================================================
-// CRON — a cada 2 horas
-// ============================================================================
-cronAdd('emails_fila_vigia', '0 */2 * * *', () => {
-  const r = medirFila()
-  const problemas = problemasDe(r)
-
-  console.log(
-    '[fila-vigia] pendentes=' +
-      r.pendentes +
-      ' velhos=' +
-      r.pendentes_velhos +
-      ' erros=' +
-      r.erros +
-      ' enviados24h=' +
-      r.enviados_24h +
-      ' mov7d=' +
-      r.movimentada_7d +
-      ' problemas=' +
-      problemas.length,
-  )
-
-  if (!problemas.length) return
-
-  if (jaAlertouHoje()) {
-    console.log('[fila-vigia] ja alertado hoje — silencio')
-    return
-  }
-
-  const destinos = adminsDoGrupo()
-  if (!destinos.length) {
-    console.log('[fila-vigia] nenhum admin com e-mail — nao consigo avisar')
-    return
-  }
-
-  const html = htmlDoAlerta(r, problemas)
   const texto =
     'Portal de Gestão Executivo — fila de e-mail com problema\n\n' +
     problemas
@@ -323,7 +263,16 @@ cronAdd('emails_fila_vigia', '0 */2 * * *', () => {
       })
       .join('\n')
 
-  const remetente = remetentePadrao()
+  let remetente = ''
+  try {
+    remetente = String($secrets.get('EMAIL_REMETENTE') || '').trim()
+  } catch (_) {}
+  if (!remetente) {
+    try {
+      remetente = String($app.settings().meta.senderAddress || '').trim()
+    } catch (_) {}
+  }
+
   let enviados = 0
   for (const email of destinos) {
     try {
@@ -345,7 +294,31 @@ cronAdd('emails_fila_vigia', '0 */2 * * *', () => {
     }
   }
 
-  if (enviados > 0) marcarAlerta(problemas)
+  if (enviados > 0) {
+    try {
+      const col = $app.findCollectionByNameOrId('sankhya_cache')
+      let m = null
+      try {
+        m = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+          c: 'emails_fila_aviso',
+        })
+      } catch (_) {}
+      const alvo = m || new Record(col)
+      alvo.set('chave', 'emails_fila_aviso')
+      alvo.set(
+        'payload',
+        JSON.stringify({
+          problemas: problemas.map(function (p) {
+            return p.tipo
+          }),
+        }),
+      )
+      alvo.set('gerado_em', new DateTime().string())
+      alvo.set('status', 'ok')
+      $app.save(alvo)
+    } catch (_) {}
+  }
+
   console.log('[fila-vigia] rodada: problemas=' + problemas.length + ' avisados=' + enviados)
 })
 
@@ -356,8 +329,106 @@ routerAdd(
   'GET',
   '/backend/v1/emails/fila',
   (e) => {
-    const r = medirFila()
-    const problemas = problemasDe(r)
+    const agora = new Date()
+    const r = {
+      pendentes: 0,
+      pendentes_velhos: 0,
+      erros: 0,
+      enviados_24h: 0,
+      movimentada_7d: 0,
+      mais_antigo_pendente: null,
+      erros_recentes: [],
+    }
+
+    try {
+      const pend = $app.findRecordsByFilter('emails_fila', 'status = "pendente"', 'created', 200, 0)
+      r.pendentes = (pend || []).length
+      for (const p of pend || []) {
+        let quando = null
+        try {
+          quando = new Date(String(p.getString('created')))
+        } catch (_) {
+          quando = null
+        }
+        if (quando && !isNaN(quando.getTime())) {
+          const min = (agora.getTime() - quando.getTime()) / 60000
+          if (min > 15) r.pendentes_velhos++
+          if (
+            !r.mais_antigo_pendente ||
+            quando.getTime() < new Date(r.mais_antigo_pendente).getTime()
+          ) {
+            r.mais_antigo_pendente = quando.toISOString()
+          }
+        }
+      }
+    } catch (_) {}
+
+    try {
+      const desde = new Date(agora.getTime() - 7 * 24 * 3600 * 1000).toISOString()
+      const errs = $app.findRecordsByFilter(
+        'emails_fila',
+        'status = "erro" && created >= {:d}',
+        '-created',
+        50,
+        0,
+        { d: desde },
+      )
+      r.erros = (errs || []).length
+      for (const e2 of errs || []) {
+        if (r.erros_recentes.length >= 10) break
+        r.erros_recentes.push({
+          para: String(e2.getString('para') || ''),
+          assunto: String(e2.getString('assunto') || ''),
+          erro: String(e2.getString('erro') || '').slice(0, 160),
+          tentativas: e2.getInt('tentativas') || 0,
+        })
+      }
+    } catch (_) {}
+
+    try {
+      const desde24 = new Date(agora.getTime() - 24 * 3600 * 1000).toISOString()
+      const env = $app.findRecordsByFilter(
+        'emails_fila',
+        'status = "enviado" && enviado_em >= {:d}',
+        '-enviado_em',
+        500,
+        0,
+        { d: desde24 },
+      )
+      r.enviados_24h = (env || []).length
+    } catch (_) {}
+
+    try {
+      const desde7 = new Date(agora.getTime() - 7 * 24 * 3600 * 1000).toISOString()
+      const mov = $app.findRecordsByFilter('emails_fila', 'created >= {:d}', '-created', 500, 0, {
+        d: desde7,
+      })
+      r.movimentada_7d = (mov || []).length
+    } catch (_) {}
+
+    const problemas = []
+    if (r.pendentes_velhos > 0) {
+      problemas.push({
+        tipo: 'pendente_preso',
+        detalhe: r.pendentes_velhos + ' mensagem(ns) pendente(s) há mais de 15 min',
+      })
+    }
+    if (r.erros > 0) {
+      problemas.push({
+        tipo: 'erro',
+        detalhe: r.erros + ' mensagem(ns) em erro nos últimos 7 dias',
+      })
+    }
+    if (r.movimentada_7d > 0 && r.enviados_24h === 0 && r.pendentes === 0) {
+      problemas.push({
+        tipo: 'dreno_parado',
+        detalhe:
+          'a fila teve movimento nos últimos 7 dias (' +
+          r.movimentada_7d +
+          ' registros) mas nenhum envio nas últimas 24 h',
+      })
+    }
+
     return e.json(200, {
       ok: true,
       saudavel: problemas.length === 0,
@@ -385,9 +456,72 @@ routerAdd(
       return e.json(400, { ok: false, erro: 'sem e-mail no usuario autenticado' })
     }
 
-    const r = medirFila()
-    const problemas = problemasDe(r)
-    const remetente = remetentePadrao()
+    const agora = new Date()
+    let pendentes = 0
+    let pendentesVelhos = 0
+    let erros = 0
+    let enviados24h = 0
+    let mov7d = 0
+
+    try {
+      const pend = $app.findRecordsByFilter('emails_fila', 'status = "pendente"', 'created', 200, 0)
+      pendentes = (pend || []).length
+      for (const p of pend || []) {
+        let quando = null
+        try {
+          quando = new Date(String(p.getString('created')))
+        } catch (_) {
+          quando = null
+        }
+        if (quando && !isNaN(quando.getTime())) {
+          if ((agora.getTime() - quando.getTime()) / 60000 > 15) pendentesVelhos++
+        }
+      }
+    } catch (_) {}
+
+    try {
+      const desde = new Date(agora.getTime() - 7 * 24 * 3600 * 1000).toISOString()
+      const errs = $app.findRecordsByFilter(
+        'emails_fila',
+        'status = "erro" && created >= {:d}',
+        '-created',
+        50,
+        0,
+        { d: desde },
+      )
+      erros = (errs || []).length
+    } catch (_) {}
+
+    try {
+      const desde24 = new Date(agora.getTime() - 24 * 3600 * 1000).toISOString()
+      const env = $app.findRecordsByFilter(
+        'emails_fila',
+        'status = "enviado" && enviado_em >= {:d}',
+        '-enviado_em',
+        500,
+        0,
+        { d: desde24 },
+      )
+      enviados24h = (env || []).length
+    } catch (_) {}
+
+    try {
+      const desde7 = new Date(agora.getTime() - 7 * 24 * 3600 * 1000).toISOString()
+      const mov = $app.findRecordsByFilter('emails_fila', 'created >= {:d}', '-created', 500, 0, {
+        d: desde7,
+      })
+      mov7d = (mov || []).length
+    } catch (_) {}
+
+    let remetente = ''
+    try {
+      remetente = String($secrets.get('EMAIL_REMETENTE') || '').trim()
+    } catch (_) {}
+    if (!remetente) {
+      try {
+        remetente = String($app.settings().meta.senderAddress || '').trim()
+      } catch (_) {}
+    }
 
     try {
       const msg = new MailerMessage({
@@ -400,42 +534,45 @@ routerAdd(
           '<p>Estado medido agora:</p>' +
           '<ul style="font-size:13px">' +
           '<li>pendentes: <strong>' +
-          r.pendentes +
+          pendentes +
           '</strong> (' +
-          r.pendentes_velhos +
-          ' acima de ' +
-          LIMITE_MIN_PENDENTE +
-          ' min)</li>' +
+          pendentesVelhos +
+          ' acima de 15 min)</li>' +
           '<li>em erro (7 dias): <strong>' +
-          r.erros +
+          erros +
           '</strong></li>' +
           '<li>enviados em 24 h: <strong>' +
-          r.enviados_24h +
+          enviados24h +
           '</strong></li>' +
           '<li>registros em 7 dias: <strong>' +
-          r.movimentada_7d +
+          mov7d +
           '</strong></li>' +
           '</ul>' +
-          '<p>Problemas detectados: <strong>' +
-          (problemas.length || 'nenhum') +
-          '</strong></p>' +
           '<p>Recebendo este e-mail, o caminho de envio está funcional.</p>' +
           '<p style="font-size:11px;color:#9ca3af">' +
           new Date().toISOString().slice(0, 16).replace('T', ' ') +
           ' UTC</p></div>',
         text:
           'Teste do vigia da fila de e-mail. pendentes=' +
-          r.pendentes +
+          pendentes +
           ' erros=' +
-          r.erros +
+          erros +
           ' enviados24h=' +
-          r.enviados_24h +
-          ' problemas=' +
-          problemas.length,
+          enviados24h,
       })
       $app.newMailClient().send(msg)
       console.log('[fila-vigia] autoteste ENVIADO para ' + email)
-      return e.json(200, { ok: true, enviado_para: email, retrato: r, problemas: problemas })
+      return e.json(200, {
+        ok: true,
+        enviado_para: email,
+        retrato: {
+          pendentes: pendentes,
+          pendentes_velhos: pendentesVelhos,
+          erros: erros,
+          enviados_24h: enviados24h,
+          movimentada_7d: mov7d,
+        },
+      })
     } catch (err) {
       console.log('[fila-vigia] autoteste FALHOU: ' + String(err).slice(0, 160))
       return e.json(500, { ok: false, erro: String(err).slice(0, 300) })
