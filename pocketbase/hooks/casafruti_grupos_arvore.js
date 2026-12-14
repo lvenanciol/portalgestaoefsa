@@ -194,10 +194,6 @@ routerAdd(
       const mesF = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
       const empF = String(q.empresa || '').trim()
 
-      const edgeF = $secrets.get('PGE_EDGE_URL') || ''
-      const secF = $secrets.get('PGE_PROXY_SECRET') || ''
-      if (!edgeF || !secF) return e.json(502, { ok: false, erro: 'Proxy não configurado.' })
-
       /**
        * CACHE DO FLUXO DE CAIXA — 13/12/2026
        * ================================
