@@ -51,7 +51,7 @@
 // A checagem da marca vem ANTES de qualquer varredura: uma execução ociosa
 // custa UMA consulta por índice UNIQUE, não 150.
 // ============================================================================
-cronAdd('casafruti_backfill_periodos', '*/2 * * * *', () => {
+cronAdd('casafruti_backfill_periodos', '*/1 * * * *', () => {
   /* ---------------------------------------------------- portão da janela/manual */
   const agoraBf = new Date()
   const horaUTC = agoraBf.getUTCHours()
@@ -158,6 +158,18 @@ cronAdd('casafruti_backfill_periodos', '*/2 * * * *', () => {
    * cadeado processa; quem chega depois sai calado. A validade (10 min) é
    * maior que a carga pior (120 s) e menor que o tempo de recuperação se o
    * processo morrer no meio — nesse caso o par volta à fila sozinho.
+   *
+   * AJUSTE 14/12/2026 — PRAZO DE 08:30 BRT
+   * =====================================
+   * O dono pediu: "complete 2026 somente até 8:30 BRT". Faltavam 52 pares de
+   * 2026 e 195 min. Com cadeado de 10 min só caberiam ~19 — impossível.
+   *
+   * O par mais lento MEDIDO no log é 150 s (2,5 min). Cadeado de 3 min cobre
+   * com 30 s de folga e libera o ciclo seguinte logo após a carga terminar,
+   * em vez de esperar o relógio. 52 × 3 min = 156 min: cabe nos 195.
+   *
+   * O custo é mais pressão no Oracle no mesmo período — autorizado pelo
+   * dono ao pedir o prazo.
    */
   const agora = new Date()
   const CHAVE_TRAVA = 'cfat_bf_trava'
@@ -190,7 +202,7 @@ cronAdd('casafruti_backfill_periodos', '*/2 * * * *', () => {
       'payload',
       JSON.stringify({
         par: alvo.periodo + '/' + alvo.emp,
-        expira: new Date(agora.getTime() + 10 * 60 * 1000).toISOString(),
+        expira: new Date(agora.getTime() + 3 * 60 * 1000).toISOString(),
       }),
     )
     alvoT.set('gerado_em', agora.toISOString())
@@ -339,6 +351,29 @@ cronAdd('casafruti_backfill_periodos', '*/2 * * * *', () => {
       console.log('[backfill] gravou carga mas falhou a marca: ' + String(eM).slice(0, 120))
     }
   }
+
+  /**
+   * LIBERA O CADEADO AO TERMINAR — 14/12/2026
+   * =========================================
+   * Sem isso, o cadeado de 3 min fica ocupado até expirar mesmo depois de a
+   * carga acabar, e o ciclo seguinte (de 1 em 1 min) ainda o encontra válido:
+   * o ritmo real virava 4 min por par, e 52 pares de 2026 não cabiam nos
+   * 195 min do prazo das 08:30 BRT.
+   *
+   * Liberando aqui, o próximo ciclo pega imediatamente. Ritmo: ~3 min por
+   * par (o tempo da carga + 1 ciclo), o que projeta 156 min para os 52 —
+   * 39 min de folga contra o prazo.
+   */
+  try {
+    const tLib = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+      c: 'cfat_bf_trava',
+    })
+    if (tLib) {
+      tLib.set('payload', JSON.stringify({ par: '', expira: new Date(0).toISOString() }))
+      tLib.set('gerado_em', new Date().toISOString())
+      $app.save(tLib)
+    }
+  } catch (_) {}
 })
 
 // ============================================================================
