@@ -8,6 +8,7 @@ import { useGate } from '@/services/botoes-service'
 import { CotacaoFormDialog } from '@/components/cotacoes/CotacaoFormDialog'
 import { EmpresaIcon } from '@/components/common/EmpresaIcon'
 import { useApp } from '@/context/AppContext'
+import { useFiltroPersistente } from '@/hooks/use-filtro-persistente'
 import {
   Select,
   SelectContent,
@@ -67,10 +68,27 @@ export default function CotacoesPage() {
       return 'lista'
     }
   })
-  const [busca, setBusca] = useState('')
-  const [filtroStatus, setFiltroStatus] = useState('todos')
-  const [filtroEmpresa, setFiltroEmpresa] = useState('todas')
-  // item d: recarregar a lista sem sair da tela
+  /** ITEM 3 (14/12/2026): filtros de cotações persistidos por usuário. */
+  const usuarioCot = (() => {
+    try {
+      return String((window as any).__pgeUserEmail || '')
+    } catch (_) {
+      return ''
+    }
+  })()
+  const [busca, setBusca] = useFiltroPersistente<string>('cotacoes.lista', 'busca', '', usuarioCot)
+  const [filtroStatus, setFiltroStatus] = useFiltroPersistente<string>(
+    'cotacoes.lista',
+    'status',
+    'todos',
+    usuarioCot,
+  )
+  const [filtroEmpresa, setFiltroEmpresa] = useFiltroPersistente<string>(
+    'cotacoes.lista',
+    'empresa',
+    'todas',
+    usuarioCot,
+  )
   const [atualizando, setAtualizando] = useState(false)
   const [formAberto, setFormAberto] = useState(false)
 
