@@ -94,7 +94,7 @@ cronAdd('casafruti_desempenho_aquecer', '0 1 * * *', () => {
    * Agora roda todo dia às 22h para o mês corrente e o anterior, em todas as
    * empresas. Custo: ~50 s por empresa, em série, dentro do orçamento.
    */
-  const cfEmpresasMetrica = [1, 3, 4, 6, 7, 8, 9, 10, 12, 13]
+  const cfEmpresasMetrica = [1, 3, 4, 6, 7, 8, 9, 10, 12, 13, 14]
   let metricasOk = 0
   let metricasFalha = 0
   for (const a of alvos) {
