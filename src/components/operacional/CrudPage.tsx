@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Plus, Loader2, Search, Pencil, Trash2, Download, X, FileText } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
+import { useFiltroPersistente } from '@/hooks/use-filtro-persistente'
 import AditivosDialog from '@/components/operacional/AditivosDialog'
 import { fmtDataBR } from '@/components/operacional/aditivos-utils'
 import { useBotoes } from '@/services/botoes-service'
@@ -76,7 +77,33 @@ export default function CrudPage({ config }: { config: CrudConfig }) {
   const [itens, setItens] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [erro, setErro] = useState('')
-  const [busca, setBusca] = useState('')
+  /**
+   * BUSCA PERSISTIDA POR USUÁRIO — item 3 do dono (14/12/2026)
+   * ==========================================================
+   * "Memorizar e reexibir por usuário o último filtro utilizado em TODAS as
+   * telas."
+   *
+   * Este componente é o CRUD genérico: Tarefas, Projetos, Contratos, Atas e
+   * mais. Persistir a busca AQUI cobre todas essas telas de uma vez, com a
+   * chave separada por coleção (`crud.<colecao>`), para que o filtro de uma
+   * não vaze para a outra.
+   *
+   * A identidade vem de `window.__pgeUserEmail`, publicada pelo AuthProvider
+   * (mesmo caminho já usado pelas colunas e pela ordem dos cards).
+   */
+  const usuarioAtual = (() => {
+    try {
+      return String((window as any).__pgeUserEmail || '')
+    } catch (_) {
+      return ''
+    }
+  })()
+  const [busca, setBusca] = useFiltroPersistente<string>(
+    'crud.' + config.colecao,
+    'busca',
+    '',
+    usuarioAtual,
+  )
   const [dialogAberto, setDialogAberto] = useState(false)
   const [editando, setEditando] = useState<any | null>(null)
   const [form, setForm] = useState<Record<string, any>>({})
