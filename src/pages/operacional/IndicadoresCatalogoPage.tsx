@@ -12,6 +12,7 @@ import {
 import pb from '@/lib/pocketbase/client'
 import { useAuth } from '@/hooks/use-auth'
 import { useGate } from '@/services/botoes-service'
+import { useFiltroPersistente } from '@/hooks/use-filtro-persistente'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -78,8 +79,26 @@ export default function IndicadoresCatalogoPage() {
   const [itens, setItens] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [erro, setErro] = useState('')
-  const [fCat, setFCat] = useState('todas')
-  const [fEmp, setFEmp] = useState('todas')
+  /* ITEM 3 (14/12/2026): filtros de categoria e empresa lembrados por usuário. */
+  const usuarioIc = (() => {
+    try {
+      return String((window as any).__pgeUserEmail || '')
+    } catch (_) {
+      return ''
+    }
+  })()
+  const [fCat, setFCat] = useFiltroPersistente<string>(
+    'indicadores.catalogo',
+    'categoria',
+    'todas',
+    usuarioIc,
+  )
+  const [fEmp, setFEmp] = useFiltroPersistente<string>(
+    'indicadores.catalogo',
+    'empresa',
+    'todas',
+    usuarioIc,
+  )
   const [detalhe, setDetalhe] = useState<any | null>(null)
   const [parecer, setParecer] = useState<any>(null)
   const [gerando, setGerando] = useState(false)

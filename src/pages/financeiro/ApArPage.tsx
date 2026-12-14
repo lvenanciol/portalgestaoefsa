@@ -4,6 +4,7 @@ import { TITULOS_AP, TITULOS_AR, TituloAP, TituloAR } from '@/data/financeiroDat
 import { csvHeader, idiomaSalvo } from '@/lib/i18n'
 import { ParecerIaCard } from '@/components/ParecerIaCard'
 import { useBotoes } from '@/services/botoes-service'
+import { useFiltroPersistente } from '@/hooks/use-filtro-persistente'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -114,11 +115,26 @@ function AgingBuckets({ titulos }: { titulos: TituloComum[] }) {
 }
 
 function TabelaTitulos({ titulos, tipo }: { titulos: TituloComum[]; tipo: 'ap' | 'ar' }) {
-  const [busca, setBusca] = useState('')
-  const [empresa, setEmpresa] = useState('todas')
-  const [status, setStatus] = useState('todos')
+  /* ITEM 3 (14/12/2026): busca, empresa e status lembrados por usuário,
+     SEPARADOS entre A Pagar e A Receber — são recortes diferentes e misturar
+     os dois faria um sobrescrever o outro. */
+  const usuarioAp = (() => {
+    try {
+      return String((window as any).__pgeUserEmail || '')
+    } catch (_) {
+      return ''
+    }
+  })()
+  const escopoAp = 'financeiro.' + tipo
+  const [busca, setBusca] = useFiltroPersistente<string>(escopoAp, 'busca', '', usuarioAp)
+  const [empresa, setEmpresa] = useFiltroPersistente<string>(
+    escopoAp,
+    'empresa',
+    'todas',
+    usuarioAp,
+  )
+  const [status, setStatus] = useFiltroPersistente<string>(escopoAp, 'status', 'todos', usuarioAp)
   const { pode } = useBotoes()
-
   const filtrados = titulos.filter((t) => {
     if (busca && !(t.nome + t.documento).toLowerCase().includes(busca.toLowerCase())) return false
     if (empresa !== 'todas' && t.empresa !== empresa) return false
