@@ -5860,6 +5860,9 @@ routerAdd(
                   pgU * 1000,
                 )
               } catch (_eLU) {
+                console.log(
+                  '[arv] leitura local produto_metricas FALHOU: ' + String(_eLU).slice(0, 140),
+                )
                 break
               }
               if (!itensU || !itensU.length) break
