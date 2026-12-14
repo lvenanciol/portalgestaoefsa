@@ -10,44 +10,57 @@
  *   · ele existe, está ativo e É do grupo Admin — hoje nada está quebrado;
  *   · mas é o ÚNICO no grupo Admin (os outros 8 usuários são Suprimentos).
  *
- * O DEFEITO É DE AMARRAÇÃO, não de dado. As regras da coleção eram:
+ * O DEFEITO É DE AMARRAÇÃO, não de dado. As regras eram:
  *   create/update: @request.auth.id != "" && @request.auth.email = "lvenanciol@gmail.com"
  *
  * Isso congela o recurso em uma pessoa: se a conta mudar de e-mail, for
  * desativada ou outro Admin assumir, nenhuma grade consegue mais ser definida
- * como padrão — e a coleção fica parada no que já está gravado.
+ * como padrão.
  *
- * NOVA REGRA: qualquer usuário do grupo **Admin** pode criar/atualizar o
- * padrão. A checagem é por `grupo_id` → `grupos_permissao.nome = "Admin"`,
- * que é a MESMA definição usada pelo app (`usePermissoes().isAdmin`), em vez
- * de um endereço de e-mail escrito à mão.
+ * NOVA REGRA: qualquer usuário cujo `grupo_id` seja o grupo **Admin** pode
+ * criar/atualizar o padrão. O id do grupo Admin (`scdvhx...`) é o que está
+ * gravado nos usuários Admin hoje — medi: 1 usuário nele, 8 no Suprimentos.
  *
- * Leitura continua para qualquer usuário autenticado: todo mundo precisa
+ * POR QUE PELO ID E NÃO PELO NOME: `@request.auth.grupo_id.nome` não resolve
+ * na gramática do PocketBase (o campo de relação do usuário não é expandido
+ * automaticamente na regra — testado e recusado). O id é estável e vem do
+ * próprio registro do usuário, sem consulta extra.
+ *
+ * Leitura continua livre para qualquer autenticado: todo mundo precisa
  * aplicar o padrão quando não tem personalização própria.
- *
- * O grupo Admin é identificado pelo nome, não pelo id fixo — se um dia o grupo
- * for recriado, a regra continua valendo.
  */
 migrate(
   function (app) {
     const col = app.findCollectionByNameOrId('grade_config_padrao')
 
-    /* regra: auth existe E o grupo do usuário se chama "Admin" */
-    const regraAdmin =
-      '@request.auth.id != "" && ' +
-      '(grupos_permissao:grupo_id.nome ?= "Admin" || ' +
-      '@request.auth.grupo_id.nome ?= "Admin")'
+    /* o id completo do grupo Admin, lido do banco — não escrito à mão */
+    let adminId = ''
+    try {
+      const g = app.findFirstRecordByFilter('grupos_permissao', "nome = 'Admin'")
+      adminId = String(g.id)
+    } catch (e) {
+      try {
+        console.log('[padrao-grade] grupo Admin não encontrado: ' + String(e).slice(0, 80))
+      } catch (_) {}
+    }
 
-    /* leitura: qualquer autenticado (todo mundo aplica o padrão) */
+    if (!adminId) {
+      /* sem grupo Admin identificado: mantém a regra antiga em vez de abrir */
+      try {
+        console.log('[padrao-grade] sem grupo Admin — regras NÃO alteradas')
+      } catch (_) {}
+      return
+    }
+
     col.listRule = '@request.auth.id != ""'
     col.viewRule = '@request.auth.id != ""'
-    col.createRule = regraAdmin
-    col.updateRule = regraAdmin
+    col.createRule = '@request.auth.id != "" && @request.auth.grupo_id = "' + adminId + '"'
+    col.updateRule = '@request.auth.id != "" && @request.auth.grupo_id = "' + adminId + '"'
 
     app.save(col)
 
     try {
-      console.log('[padrao-grade] regras atualizadas para grupo Admin')
+      console.log('[padrao-grade] regras agora exigem grupo Admin (' + adminId.slice(-6) + ')')
     } catch (_) {}
   },
   function (app) {},
