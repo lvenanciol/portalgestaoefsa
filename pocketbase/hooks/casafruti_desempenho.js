@@ -238,10 +238,56 @@ routerAdd(
       return out
     }
     const periodoMes = String(ano) + String(mes).padStart(2, '0')
+    /*
+     * FONTE ÚNICA DO CMV — 14/12/2026 (item a do dono)
+     * =============================================
+     * O card dividia o custo LOCAL (`casafruti_cmv_grupo`) pelo faturamento do
+     * ERP AO VIVO (`TGFITE`): duas fontes, dois instantes. MEDIDO:
+     *   dez/2026  card = 8.390.930,20 de fat.  | local = 4.187.290,67  → 13,45% × 26,95%
+     * O custo é o MESMO (1.128.502,54); o denominador é que dobrava.
+     *
+     * Agora o CMV do card lê custo E faturamento de `casafruti_produto_metricas`
+     * — a origem primária N3 que o dono definiu —, a mesma tabela que o nível 3
+     * soma e que já alimenta `grupo_metricas` e `cmv_grupo`.
+     *
+     * O faturamento do card de FATURAMENTO continua vindo do ERP: aqui só se
+     * troca a base do indicador CMV, como pedido (item 2: não alterar outros
+     * indicadores).
+     */
+    const somaProd = function (periodo) {
+      const out = {}
+      for (const ce of Object.keys(nomeEmp)) {
+        try {
+          let cus = 0
+          let fat = 0
+          let pag = 0
+          while (pag < 40) {
+            const lote = $app.findRecordsByFilter(
+              'casafruti_produto_metricas',
+              "periodo = '" + periodo + "' && codemp = " + ce,
+              'id',
+              1000,
+              pag * 1000,
+            )
+            if (!lote || !lote.length) break
+            for (const r of lote) {
+              cus += Number(r.getFloat('custo')) || 0
+              fat += Number(r.getFloat('fat')) || 0
+            }
+            if (lote.length < 1000) break
+            pag++
+          }
+          if (fat || cus) out[ce] = { custo: cus, fat: fat }
+        } catch (_eSP) {}
+      }
+      return out
+    }
     const periodoMA =
       String(mes === 1 ? ano - 1 : ano) + String(mes === 1 ? 12 : mes - 1).padStart(2, '0')
     const periodoAA = String(ano - 1) + String(mes).padStart(2, '0')
     const cmvCache = somaCmv(periodoMes)
+    /** faturamento e custo da BASE LOCAL (N3/produtos) — base do % CMV do card */
+    const prodMes = somaProd(periodoMes)
     const mapaCmvMA = somaCmv(periodoMA)
     const mapaCmvAA = somaCmv(periodoAA)
     let cmvFaltando = 0
@@ -276,10 +322,18 @@ routerAdd(
       if (!fat || !fat.faturamento) continue
       const qd = mapaQtd[k] || { qtd: 0, vlrItens: 0 }
       const temExato = typeof cmvCache[k] === 'number'
-      const custo = temExato ? cmvCache[k] : 0
+      /**
+       * BASE DO % CMV = N3 (produtos) — item (a) do dono, 14/12/2026.
+       * Custo E denominador da MESMA tabela que o nível 3 soma. Fallback:
+       * custo de `cmv_grupo` ÷ faturamento do ERP, só para loja sem carga.
+       */
+      const pLocal = prodMes[k]
+      const custo = pLocal ? Number(pLocal.custo) || 0 : temExato ? cmvCache[k] : 0
+      const cmvFat =
+        pLocal && Number(pLocal.fat) > 0 ? Number(pLocal.fat) : Number(fat.faturamento) || 0
       const aa = mapaAA[k] || { cupons: 0, faturamento: 0 }
       const ma = mapaMA[k] || { cupons: 0, faturamento: 0 }
-      const cmvPct = temExato && fat.faturamento ? round2((custo / fat.faturamento) * 100) : null
+      const cmvPct = cmvFat ? round2((custo / cmvFat) * 100) : null
       // CMV A.A da LOJA: custo do ANO ANTERIOR / faturamento do ano anterior.
       // Antes usava o custo do MES — base trocada contra o consolidado.
       const custoAA2 = typeof mapaCmvAA[k] === 'number' ? mapaCmvAA[k] : null
@@ -345,6 +399,7 @@ routerAdd(
     }
 
     let tFat = 0
+    let tFatCmv = 0
     let tQtd = 0
     let tCup = 0
     let tCusto = 0
@@ -370,6 +425,7 @@ routerAdd(
       qtdLojas++
       if (l.cmv_fonte !== 'cfsa') lojasSemCarga++
       tFat += l.faturamento || 0
+      tFatCmv += (prodMes[k] && Number(prodMes[k].fat)) || 0
       tQtd += l.quantidade || 0
       tCup += l.cupons || 0
       tCusto += l.custo || 0
@@ -410,7 +466,7 @@ routerAdd(
         cupons: tCup,
         ticket_medio: tCup ? round2(tFat / tCup) : null,
         cmv_valor: round2(tCusto),
-        cmv_parcial: tFat ? round2((tCusto / tFat) * 100) : null,
+        cmv_parcial: tFatCmv ? round2((tCusto / tFatCmv) * 100) : null,
         cmv_exato_lojas: qtdLojas - lojasSemCarga,
         cmv_faltando: cmvFaltando,
         faturamento_aa: round2(tFatAA),
