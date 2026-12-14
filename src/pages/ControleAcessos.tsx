@@ -13,6 +13,7 @@ import {
   UserX,
 } from 'lucide-react'
 import { useAuth } from '@/hooks/use-auth'
+import { useFiltroPersistente } from '@/hooks/use-filtro-persistente'
 import {
   useBotoes,
   BUTTON_GATES,
@@ -168,7 +169,15 @@ export default function ControleAcessos() {
   const [auditoria, setAuditoria] = useState<RegistroAuditoria[]>([])
   const [loading, setLoading] = useState(true)
   const [erro, setErro] = useState('')
-  const [busca, setBusca] = useState('')
+  /* ITEM 3 (14/12/2026): a busca de usuários fica lembrada por usuário. */
+  const usuarioCa = (() => {
+    try {
+      return String((window as any).__pgeUserEmail || '')
+    } catch (_) {
+      return ''
+    }
+  })()
+  const [busca, setBusca] = useFiltroPersistente<string>('controle.acessos', 'busca', '', usuarioCa)
   const [isAdmin, setIsAdmin] = useState(false)
 
   const [dialogNovo, setDialogNovo] = useState(false)
