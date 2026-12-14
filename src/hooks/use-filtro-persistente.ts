@@ -17,6 +17,17 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 //
 // `userKey` deve ser o id do usuário autenticado. Quando ele ainda não
 // carregou, o hook funciona em memória e passa a persistir assim que chega.
+//
+// ATUALIZAÇÃO FUNCIONAL — 14/12/2026
+// ==================================
+// O setter aceita tanto o valor novo quanto uma função `(prev) => novo`,
+// igual ao `setState` do React. Várias telas usam
+// `setFiltros((prev) => ({ ...prev, busca: v }))`; sem isso, migrar a tela
+// para este hook exigiria reescrever toda a lógica de filtro.
+//
+// O `localStorage` é gravado DENTRO do updater, para não depender do valor
+// capturado no closure (que pode estar velho quando duas mudanças caem no
+// mesmo commit).
 // ============================================================================
 
 const PREFIXO = 'pge_filtro_v1'
@@ -25,12 +36,14 @@ function chaveFinal(escopo: string, campo: string, usuario: string): string {
   return `${PREFIXO}:${escopo}:${usuario || 'anon'}:${campo}`
 }
 
+type Setter<T> = (v: T | ((prev: T) => T)) => void
+
 export function useFiltroPersistente<T>(
   escopo: string,
   campo: string,
   inicial: T,
   usuario: string,
-): [T, (v: T) => void, () => void] {
+): [T, Setter<T>, () => void] {
   const chave = chaveFinal(escopo, campo, usuario)
 
   const [valor, setValor] = useState<T>(() => {
@@ -61,14 +74,17 @@ export function useFiltroPersistente<T>(
     }
   }, [chave])
 
-  const definir = useCallback(
-    (v: T) => {
-      setValor(v)
-      try {
-        localStorage.setItem(chave, JSON.stringify({ v }))
-      } catch (_e) {
-        // storage cheio/bloqueado: a tela segue funcionando
-      }
+  const definir = useCallback<Setter<T>>(
+    (v) => {
+      setValor((prev) => {
+        const novo = typeof v === 'function' ? (v as (p: T) => T)(prev) : v
+        try {
+          localStorage.setItem(chave, JSON.stringify({ v: novo }))
+        } catch (_e) {
+          // storage cheio/bloqueado: a tela segue funcionando
+        }
+        return novo
+      })
     },
     [chave],
   )

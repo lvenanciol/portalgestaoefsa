@@ -31,6 +31,7 @@ import {
   AlertTriangle,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { useFiltroPersistente } from '@/hooks/use-filtro-persistente'
 import { Badge } from '@/components/ui/badge'
 import {
   Dialog,
@@ -100,15 +101,33 @@ export function DocumentosPage() {
   const empresaInicial = getParam('empresa') || ''
   const validadeInicial = (getParam('validade') as FiltrosDocumentosState['validade']) || 'qualquer'
 
-  // Estados principais
-  const [abaAtiva, setAbaAtiva] = useState<TipoAbaDocumento>(abaInicial)
-  const [filtros, setFiltros] = useState<FiltrosDocumentosState>({
-    busca: buscaInicial,
-    statusFiltro: statusInicial,
-    empresa: empresaInicial,
-    validade: validadeInicial,
-  })
-
+  /* ITEM 3 (14/12/2026): filtros e aba persistidos por usuário.
+     A URL continua mandando quando vem preenchida (link compartilhado);
+     sem link, vale a última escolha do usuário neste navegador. */
+  const usuarioDoc = (() => {
+    try {
+      return String((window as any).__pgeUserEmail || '')
+    } catch (_) {
+      return ''
+    }
+  })()
+  const [abaAtiva, setAbaAtiva] = useFiltroPersistente<TipoAbaDocumento>(
+    'documentos',
+    'aba',
+    abaInicial,
+    usuarioDoc,
+  )
+  const [filtros, setFiltros] = useFiltroPersistente<FiltrosDocumentosState>(
+    'documentos',
+    'filtros',
+    {
+      busca: buscaInicial,
+      statusFiltro: statusInicial,
+      empresa: empresaInicial,
+      validade: validadeInicial,
+    },
+    usuarioDoc,
+  )
   // Sincronizar estados com Query Params na URL
   const atualizarUrl = useCallback(
     (novaAba: TipoAbaDocumento, novosFiltros: FiltrosDocumentosState) => {
