@@ -120,6 +120,7 @@ cronAdd('casafruti_backfill_periodos', '*/2 5-9 * * *', () => {
 
   let ok = false
   let detalhe = ''
+  let produtos = 0
   try {
     const r = $http.send({
       url:
@@ -138,7 +139,8 @@ cronAdd('casafruti_backfill_periodos', '*/2 5-9 * * *', () => {
     if (r.statusCode === 200) {
       ok = true
       const d = r.json || {}
-      detalhe = 'produtos=' + (d.produtos_gravados || 0) + ' grupos=' + (d.grupos_derivados || 0)
+      produtos = Number(d.produtos_gravados || 0)
+      detalhe = 'produtos=' + produtos + ' grupos=' + (d.grupos_derivados || 0)
     } else {
       detalhe = 'HTTP ' + r.statusCode
     }
@@ -146,8 +148,57 @@ cronAdd('casafruti_backfill_periodos', '*/2 5-9 * * *', () => {
     detalhe = String(e).slice(0, 140)
   }
 
+  /**
+   * PROVA POR NÚMERO — 13/12/2026
+   * ============================
+   * Não confio em HTTP 200 sozinho. O histórico deste projeto tem cron
+   * reportando `ok` sem ter feito nada: os crons do Casafruti usavam
+   * `$app.superuserToken()` inexistente, caíam no catch e o agendador gravava
+   * "finished, status ok".
+   *
+   * Então, antes de gravar a marca, conto os registros de fato gravados para
+   * aquele (período, loja) em `casafruti_produto_metricas`. Marca só se houver
+   * dado — nunca por causa do status HTTP.
+   */
+  let gravados = 0
+  let erroContagem = ''
+  if (ok) {
+    try {
+      const f = encodeURIComponent("periodo = '" + alvo.periodo + "' && codemp = " + alvo.emp)
+      const rc = $http.send({
+        url: pbUrl + '/api/collections/casafruti_produto_metricas/records?perPage=1&filter=' + f,
+        method: 'GET',
+        headers: { Authorization: tok },
+        timeout: 60,
+      })
+      if (rc.statusCode === 200) {
+        gravados = Number((rc.json && rc.json.totalItems) || 0)
+      } else {
+        erroContagem = 'HTTP ' + rc.statusCode
+      }
+    } catch (ec) {
+      erroContagem = String(ec).slice(0, 110)
+    }
+    if (gravados <= 0) {
+      ok = false
+      detalhe =
+        detalhe +
+        ' | SEM DADO na tabela gravados=' +
+        gravados +
+        (erroContagem ? ' ' + erroContagem : '')
+    }
+  }
+
   console.log(
-    '[backfill] ' + alvo.periodo + ' emp=' + alvo.emp + ' -> ' + (ok ? 'ok ' : 'FALHOU ') + detalhe,
+    '[backfill] ' +
+      alvo.periodo +
+      ' emp=' +
+      alvo.emp +
+      ' -> ' +
+      (ok ? 'ok ' : 'FALHOU ') +
+      detalhe +
+      ' | linhas=' +
+      gravados,
   )
 
   // marca só no sucesso: a carga é idempotente, então repetir não duplica
