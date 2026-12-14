@@ -273,6 +273,34 @@ function DetalheInventario({
   const [grupoPaiSel, setGrupoPaiSel] = useState<any | null>(null)
   const [grupoFilhoSel, setGrupoFilhoSel] = useState<any | null>(null)
 
+  /**
+   * CARDS-FILTRO DOS RESUMOS — ITENS (c) e (d) DO DONO — 14/12/2026
+   * ================================================================
+   * "converter em cards que devem funcionar como filtro ao clique os resumos
+   * exibidos acima da grade/tabela de grupos de produtos: ajustes a menos…,
+   * ajustes a mais…, líquido…"
+   *
+   * Sem escolha (`null`) a grade mostra tudo, como antes. Com um card ativo a
+   * grade passa a exibir só os grupos que têm aquele movimento. Clicar de novo
+   * no mesmo card volta a mostrar tudo — é toggle, não navegação.
+   */
+  const [fResumo, setFResumo] = useState<null | 'menos' | 'mais' | 'liquido'>(null)
+
+  /**
+   * Aplica o card-filtro escolhido a uma lista de grupos (N2 ou N3).
+   * `qtd_faltas`/`qtd_sobras` vêm do backend e são o critério "teve movimento";
+   * `liquido` é o ajuste consolidado do grupo.
+   */
+  const aplicaResumo = (arr: any[] | null) => {
+    const lista = arr || []
+    if (!fResumo) return lista
+    return lista.filter((g: any) => {
+      if (fResumo === 'menos') return (Number(g.qtd_faltas) || 0) > 0
+      if (fResumo === 'mais') return (Number(g.qtd_sobras) || 0) > 0
+      return Math.abs(Number(g.liquido) || 0) > 0
+    })
+  }
+
   const abrirLoja = async (l: LojaInv) => {
     if (sel?.codemp === l.codemp) {
       setSel(null)
@@ -892,6 +920,73 @@ function DetalheInventario({
                 </div>
               </div>
 
+              {/*
+                CARDS-FILTRO DOS RESUMOS — ITENS (c) e (d) DO DONO — 14/12/2026
+                =================================================================
+                "converter em cards que devem funcionar como filtro ao clique os
+                resumos exibidos acima da grade/tabela de grupos de produtos".
+
+                Eram texto no cabeçalho. Agora são três cards clicáveis acima da
+                grade: um clique filtra as linhas de N2/N3, outro clique no mesmo
+                card desliga. O contorno marca qual está ativo, para o usuário
+                nunca ficar em dúvida por que a grade encolheu.
+              */}
+              <div className="flex flex-wrap gap-2 mb-2">
+                {[
+                  {
+                    k: 'menos' as const,
+                    rotulo: 'Ajustes a menos',
+                    valor: sel.faltas,
+                    cor: '#b91c1c',
+                    bg: '#fef2f2',
+                    borda: '#fecaca',
+                  },
+                  {
+                    k: 'mais' as const,
+                    rotulo: 'Ajustes a mais',
+                    valor: sel.sobras,
+                    cor: '#047857',
+                    bg: '#f0fdf4',
+                    borda: '#bbf7d0',
+                  },
+                  {
+                    k: 'liquido' as const,
+                    rotulo: 'Líquido',
+                    valor: sel.ajuste_liquido,
+                    cor: (sel.ajuste_liquido || 0) < 0 ? '#b91c1c' : '#047857',
+                    bg: '#f8fafc',
+                    borda: '#e5e7eb',
+                  },
+                ].map((c) => {
+                  const ativo = fResumo === c.k
+                  return (
+                    <button
+                      key={c.k}
+                      type="button"
+                      onClick={() => setFResumo(ativo ? null : c.k)}
+                      className="text-left rounded-lg border px-2.5 py-1.5 hover:shadow-sm"
+                      style={{
+                        background: ativo ? c.bg : '#fff',
+                        borderColor: ativo ? c.cor : c.borda,
+                        outline: ativo ? '2px solid ' + c.cor : 'none',
+                        outlineOffset: 1,
+                      }}
+                      title={ativo ? 'Clique para limpar o filtro' : 'Clique para filtrar a grade'}
+                    >
+                      <div className="text-[9px] font-semibold uppercase tracking-wide text-gray-500 leading-none">
+                        {c.rotulo}
+                      </div>
+                      <div
+                        className="text-[12px] font-bold tabular-nums leading-tight mt-1"
+                        style={{ color: c.cor }}
+                      >
+                        {c.valor === null || c.valor === undefined ? '—' : brl(c.valor)}
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+
               {carregandoItens && (
                 <div className="py-4">
                   <BarraProgresso
@@ -918,7 +1013,7 @@ function DetalheInventario({
                   <GridConfiguravel
                     generico={null as unknown as any}
                     id={'casafruti-inv-pai-' + sel.codemp}
-                    linhas={gruposPai}
+                    linhas={aplicaResumo(gruposPai)}
                     alturaMax={420}
                     chaveLinha={(g: any) => String(g.cod)}
                     vazio="Sem grupos neste inventário."
@@ -1059,8 +1154,10 @@ function DetalheInventario({
                   <GridConfiguravel
                     generico={null as unknown as any}
                     id={'casafruti-inv-filho-' + sel.codemp + '-' + grupoPaiSel.cod}
-                    linhas={(gruposFilho || []).filter(
-                      (f: any) => String(f.codpai) === String(grupoPaiSel.cod),
+                    linhas={aplicaResumo(
+                      (gruposFilho || []).filter(
+                        (f: any) => String(f.codpai) === String(grupoPaiSel.cod),
+                      ),
                     )}
                     alturaMax={380}
                     chaveLinha={(g: any, i: number) => String(g.cod) + '-' + i}
