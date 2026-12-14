@@ -2505,6 +2505,7 @@ routerAdd(
               f: [0, 0, 0],
               q: [0, 0, 0],
               c: [0, 0, 0],
+              k: [0, 0, 0],
             }
           }
           const g = accG[chave]
@@ -2512,6 +2513,7 @@ routerAdd(
             g.f[i] += a.fat[i] || 0
             g.q[i] += a.qtd[i] || 0
             g.c[i] += a.cup[i] || 0
+            g.k[i] += a.custo[i] || 0
           }
         }
         for (const k in accP) {
@@ -2605,10 +2607,79 @@ routerAdd(
             gruposDerivados++
           } catch (_gDer) {}
         }
+
+        /**
+         * CUSTO DO GRUPO — GRAVADO NA MESMA PASSADA — 14/12/2026
+         * ===================================================
+         * O dono (item b do CMV): "os % de CMV dos níveis 1, 2 e 3 devem ser
+         * os mesmos, tendo como origem primária o N3, ou seja, produtos".
+         *
+         * MEDIDO em 14/12/2026 (sonda na base):
+         *   dez/2026  N3 (produto_metricas) = 26,71%
+         *             N1 (grupo_metricas + cmv_grupo) = 26,95%
+         *   nov/2026  N3 = 48,89%   N1 = 48,44%
+         *
+         * CAUSA: o N3 soma `custo` de `produto_metricas`; o N1 e o N2 somam
+         * `custo_mes` de `casafruti_cmv_grupo`, que é gravado pela carga
+         * `?cmv=carga` — com outra régua de custo (mapaC de
+         * `casafruti_custo`) e, em dezembro, uma quantidade de produto
+         * diferente (216.771 contra 262.106).
+         *
+         * CORREÇÃO: derivo `custo_mes/aa/ma` do próprio produto — a origem
+         * primária que o dono definiu — e gravo em `cmv_grupo` aqui, na
+         * mesma passada em que derivo o faturamento. Assim N1, N2 e N3 passam
+         * a somar exatamente as mesmas linhas.
+         */
+        let cmvDerivados = 0
+        try {
+          const colCmv = $app.findCollectionByNameOrId('casafruti_cmv_grupo')
+          for (const chaveC in accG) {
+            const gC = accG[chaveC]
+            try {
+              let regC = null
+              try {
+                regC = $app.findFirstRecordByFilter(
+                  'casafruti_cmv_grupo',
+                  "periodo = '" +
+                    periodoP +
+                    "' && codemp = " +
+                    empP +
+                    " && nivel = '" +
+                    gC.nivel +
+                    "' && codgrupo = " +
+                    gC.cod,
+                )
+              } catch (_fc) {}
+              const alvoC = regC || new Record(colCmv)
+              alvoC.set('periodo', periodoP)
+              alvoC.set('codemp', empP)
+              alvoC.set('nivel', gC.nivel)
+              alvoC.set('codgrupo', gC.cod)
+              const nomeC = nomeDe[gC.nivel + '_' + gC.cod]
+              if (nomeC) alvoC.set('grupo', nomeC)
+              else if (!regC) alvoC.set('grupo', '(sem grupo)')
+              if (gC.nivel === 'filho') {
+                const gpC = paiDoFilho[String(gC.cod)]
+                if (gpC !== undefined && gpC !== null) alvoC.set('codgrupai', gpC)
+              }
+              alvoC.set('custo_mes', Math.round(gC.k[0] * 100) / 100)
+              alvoC.set('custo_aa', Math.round(gC.k[1] * 100) / 100)
+              alvoC.set('custo_ma', Math.round(gC.k[2] * 100) / 100)
+              alvoC.set('qtd_mes', Math.round(gC.q[0] * 1000) / 1000)
+              alvoC.set('qtd_aa', Math.round(gC.q[1] * 1000) / 1000)
+              alvoC.set('qtd_ma', Math.round(gC.q[2] * 1000) / 1000)
+              alvoC.set('fonte', 'produto_metricas (CUSSEMICM)')
+              $app.save(alvoC)
+              cmvDerivados++
+            } catch (_gCmv) {}
+          }
+        } catch (_eCmv) {}
         try {
           console.log(
             '[prodmetricas] grupos derivados=' +
               gruposDerivados +
+              ' cmv=' +
+              cmvDerivados +
               ' emp=' +
               empP +
               ' per=' +
