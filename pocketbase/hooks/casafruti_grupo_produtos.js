@@ -1845,7 +1845,17 @@ routerAdd(
          * vendida — a razão é o custo unitário médio. Sem quantidade, `null`
          * (produto não vendido não tem custo médio a exibir).
          */
-        custo_medio_mes: p.qtd_mes ? Math.round((p.custo_mes / p.qtd_mes) * 100000) / 100000 : null,
+        /**
+         * CUSTO MÉDIO DO PRODUTO — declarado UMA vez só, aqui.
+         * ====================================================
+         * MEDIDO em 14/12/2026: este campo aparecia DUAS vezes no mesmo
+         * literal (aqui com 5 casas e 17 linhas abaixo com 2 casas). O
+         * segundo vencia por sobrescrita silenciosa — os dois davam o mesmo
+         * número hoje só porque ambos derivam de `custo_mes / qtd_mes`. Se
+         * alguém mudasse um, nada aconteceria e ninguém entenderia.
+         *
+         * Fica a versão de 2 casas (`round2`), que é a que a tela exibia.
+         */
         qtd_mes: p.qtd_mes,
         cupons_mes: p.cup_mes,
         cupons_aa: p.cup_aa,

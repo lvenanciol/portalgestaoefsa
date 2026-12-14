@@ -441,3 +441,139 @@ cronAdd('casafruti_carga_out_nov_2026', '*/2 * * * *', () => {
     }
   }
 })
+
+// ============================================================================
+// CRON — MANTER `casafruti_custo` VIVA (item 4 do dono, 14/12/2026)
+// ============================================================================
+//
+// PROBLEMA MEDIDO (sonda de 14/12, 800 mil linhas lidas):
+//   · a tabela `casafruti_custo` tem registros de SETE empresas (1, 3, 4, 6,
+//     7, 8, 9) e NENHUM das empresas 10, 12, 13 e 14;
+//   · NENHUM cron chamava `?custo=carga`. A rota existia em
+//     `casafruti_grupos_arvore.js` e ninguém a invocava: a tabela estava
+//     CONGELADA desde a última carga manual (nov/2026).
+//   · por isso as lojas 10/12/13/14 mostram custo ~zero e o % CMV delas sai
+//     errado — não é bug de tela, é dado que nunca foi carregado.
+//
+// O que este cron faz: chama a rota que JÁ EXISTE, com um orçamento curto por
+// empresa, e RODA A CADO — duas empresas por dia — em vez de tentar as onze
+// numa noite só. Motivo: cada empresa custa até ~60 s de ERP e o cron tem
+// limite de execução. Girando, todas são visitadas a cada ~6 dias, e as que
+// nunca foram carregadas entram primeiro porque a ordem é a da lista.
+//
+// HORÁRIO: 02:10 UTC = 23:10 BRT — depois do aquecimento das 01:00 UTC e
+// antes da madrugada, para não competir com o backfill (05:00-09:00 UTC).
+//
+// POR QUE NÃO TENTO O HISTÓRICO INTEIRO AQUI: a rota pede os últimos 400 dias
+// ordenados do mais recente para o mais antigo e PARA ao esgotar o orçamento.
+// Com uma empresa que já tem 140 mil linhas, ela gasta o orçamento relendo o
+// que já existe. Isso é um defeito da rota (não avança para trás), e corrigir
+// exige mudar o SQL — fica para decisão do dono, não para este cron.
+// ============================================================================
+cronAdd('casafruti_custo_manter', '10 2 * * *', () => {
+  let pbUrl = String($secrets.get('PGE_INTERNAL_URL') || '').replace(/\/$/, '')
+  if (!pbUrl || pbUrl.indexOf('http') !== 0) {
+    pbUrl = ''
+    try {
+      const st = $app.settings()
+      const host = String((st.meta && st.meta.appURL) || '').replace(/\/$/, '')
+      if (host && host.indexOf('http') === 0) {
+        const m = host.match(/^https?:\/\/([a-z0-9]+)\.goskip\.app$/i)
+        pbUrl = m ? 'https://' + m[1] + '.shrd01.internal.goskip.dev' : host
+      }
+    } catch (_) {}
+  }
+  const pbTok = String($secrets.get('PB_SUPERUSER_TOKEN') || '').trim()
+  if (!pbUrl || !pbTok) {
+    console.log('[custo-cron] sem host interno ou PB_SUPERUSER_TOKEN')
+    return
+  }
+
+  /* as quatro lojas que NUNCA tiveram custo entram primeiro */
+  const FILA = [10, 12, 13, 14, 1, 3, 4, 6, 7, 8, 9]
+  const POR_RODADA = 2
+
+  /* ponteiro em `sankhya_cache`: qual posição da fila atacar hoje */
+  const CHAVE = 'cfat_custo_ponteiro'
+  let pos = 0
+  try {
+    const p = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: CHAVE })
+    if (p) pos = Number(p.getString('payload') || '0') || 0
+  } catch (_) {}
+  if (pos < 0 || pos >= FILA.length) pos = 0
+
+  let ok = 0
+  let falhas = 0
+  const feitas = []
+  for (let i = 0; i < POR_RODADA; i++) {
+    const emp = FILA[(pos + i) % FILA.length]
+    feitas.push(emp)
+    try {
+      const r = $http.send({
+        url:
+          pbUrl +
+          '/backend/v1/casafruti/grupos-arvore?custo=carga&empresa=' +
+          emp +
+          '&dias=400&orcamento=55',
+        method: 'GET',
+        headers: { Authorization: pbTok },
+        timeout: 120,
+      })
+      if (r.statusCode === 200) {
+        ok++
+        const d = r.json || {}
+        console.log(
+          '[custo-cron] emp' +
+            emp +
+            ': gravadas=' +
+            (d.gravadas || 0) +
+            ' lidas=' +
+            (d.lidas || 0) +
+            ' seg=' +
+            (d.segundos || 0),
+        )
+      } else {
+        falhas++
+        console.log('[custo-cron] emp' + emp + ': HTTP ' + r.statusCode)
+      }
+    } catch (e) {
+      falhas++
+      console.log('[custo-cron] emp' + emp + ': ' + String(e).slice(0, 120))
+    }
+  }
+
+  /* avança o ponteiro para a próxima rodada */
+  try {
+    const col = $app.findCollectionByNameOrId('sankhya_cache')
+    const proximo = String((pos + POR_RODADA) % FILA.length)
+    let rec = null
+    try {
+      rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: CHAVE })
+    } catch (_) {}
+    if (rec) {
+      rec.set('payload', proximo)
+      rec.set('gerado_em', new DateTime().string())
+      $app.save(rec)
+    } else {
+      const novo = new Record(col)
+      novo.set('chave', CHAVE)
+      novo.set('payload', proximo)
+      novo.set('gerado_em', new DateTime().string())
+      novo.set('status', 'ok')
+      $app.save(novo)
+    }
+  } catch (eP) {
+    console.log('[custo-cron] falha ao mover o ponteiro: ' + String(eP).slice(0, 100))
+  }
+
+  console.log(
+    '[custo-cron] rodada: ' +
+      feitas.join(',') +
+      ' · ok=' +
+      ok +
+      ' falhas=' +
+      falhas +
+      ' · proximo=' +
+      FILA[(pos + POR_RODADA) % FILA.length],
+  )
+})
