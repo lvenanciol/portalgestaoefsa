@@ -36,11 +36,45 @@
 // ============================================================================
 
 // ============================================================================
-// CRON — BACKFILL NOTURNO, UM PAR POR EXECUÇÃO
-// Janela: 02:00–06:00 BRT = 05:00–09:00 UTC (`*/2 5-9 * * *`).
-// Fora dessa janela não roda: nada compete com o ERP em horário comercial.
+// CRON — BACKFILL, UM PAR POR EXECUÇÃO
+// ----------------------------------------------------------------------------
+// Janela automática: 02:00–07:00 BRT = 05:00–09:59 UTC.
+// FORA da janela o cron também roda (de 2 em 2 min), mas SAI na primeira
+// linha: nada compete com o ERP em horário comercial.
+//
+// GATILHO MANUAL — 13/12/2026
+// O dono pediu para iniciar a carga na hora, sem esperar a madrugada. A rota
+// POST /backend/v1/casafruti/backfill-iniciar grava a marca
+// `cfat_backfill_modo` com validade; enquanto ela estiver válida, o cron
+// processa mesmo fora da janela. `backfill-parar` encerra.
+//
+// A checagem da marca vem ANTES de qualquer varredura: uma execução ociosa
+// custa UMA consulta por índice UNIQUE, não 150.
 // ============================================================================
-cronAdd('casafruti_backfill_periodos', '*/2 5-9 * * *', () => {
+cronAdd('casafruti_backfill_periodos', '*/2 * * * *', () => {
+  /* ---------------------------------------------------- portão da janela/manual */
+  const agoraBf = new Date()
+  const horaUTC = agoraBf.getUTCHours()
+  const naJanela = horaUTC >= 5 && horaUTC <= 9
+  let forcarAgora = false
+  try {
+    const mM = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+      c: 'cfat_backfill_modo',
+    })
+    if (mM) {
+      let gM = null
+      try {
+        const tM = mM.getString('payload')
+        if (tM) gM = JSON.parse(String(tM))
+      } catch (_) {}
+      if (gM && gM.ativo && gM.expira) {
+        const exp = new Date(String(gM.expira).replace(' ', 'T'))
+        if (!isNaN(exp.getTime()) && exp.getTime() > agoraBf.getTime()) forcarAgora = true
+      }
+    }
+  } catch (_) {}
+  if (!naJanela && !forcarAgora) return
+
   let pbUrl = String($secrets.get('PGE_INTERNAL_URL') || '').replace(/\/$/, '')
   if (!pbUrl || pbUrl.indexOf('http') !== 0) {
     pbUrl = ''
@@ -229,6 +263,114 @@ cronAdd('casafruti_backfill_periodos', '*/2 5-9 * * *', () => {
 })
 
 // ============================================================================
+// ROTAS DE COMANDO MANUAL — 13/12/2026
+// ----------------------------------------------------------------------------
+// O dono pediu: "quero iniciar a carga agora de todo o período pendente".
+//
+// POST /backend/v1/casafruti/backfill-iniciar
+//   Coloca o cron em modo forçado por N horas (padrão 8). Enquanto a marca
+//   estiver válida, o cron processa um par a cada 2 min, mesmo fora da
+//   janela da madrugada. Use `horas` para ajustar.
+//
+// POST /backend/v1/casafruti/backfill-parar
+//   Desativa o modo forçado. O que já foi carregado permanece.
+//
+// As duas rotas respondem com o retrato atual, para não ser preciso abrir
+// outra chamada só para saber onde está.
+// ============================================================================
+routerAdd(
+  'POST',
+  '/backend/v1/casafruti/backfill-iniciar',
+  (e) => {
+    let horas = 8
+    try {
+      const q = e.requestInfo().query || {}
+      const h = parseInt(String(q.horas || ''), 10)
+      if (h > 0 && h <= 48) horas = h
+    } catch (_) {}
+
+    const agora = new Date()
+    const expira = new Date(agora.getTime() + horas * 3600 * 1000)
+
+    try {
+      const col = $app.findCollectionByNameOrId('sankhya_cache')
+      let rec = null
+      try {
+        rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+          c: 'cfat_backfill_modo',
+        })
+      } catch (_) {}
+      const alvo = rec || new Record(col)
+      alvo.set('chave', 'cfat_backfill_modo')
+      alvo.set(
+        'payload',
+        JSON.stringify({
+          ativo: true,
+          expira: expira.toISOString(),
+          ligado_em: agora.toISOString(),
+          horas: horas,
+        }),
+      )
+      alvo.set('gerado_em', new DateTime().string())
+      alvo.set('status', 'ok')
+      $app.save(alvo)
+    } catch (err) {
+      return e.json(500, {
+        ok: false,
+        erro: 'nao consegui gravar a marca: ' + String(err).slice(0, 200),
+      })
+    }
+
+    /* retrato imediato: quantos pares faltam */
+    const MESES = [
+      [2026, 9],
+      [2026, 8],
+      [2026, 7],
+      [2026, 6],
+      [2026, 5],
+      [2026, 4],
+      [2026, 3],
+      [2026, 2],
+      [2026, 1],
+      [2025, 12],
+      [2025, 11],
+      [2025, 10],
+      [2025, 9],
+      [2025, 8],
+      [2025, 7],
+    ]
+    const EMPRESAS = [1, 3, 4, 6, 7, 8, 9, 10, 12, 13]
+    let feitos = 0
+    let total = 0
+    for (const mm of MESES) {
+      const per = String(mm[0]) + String(mm[1]).padStart(2, '0')
+      for (const emp of EMPRESAS) {
+        total++
+        try {
+          const m = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+            c: 'cfat_per_' + per + '_' + emp,
+          })
+          if (m) feitos++
+        } catch (_) {}
+      }
+    }
+
+    return e.json(200, {
+      ok: true,
+      modo: 'forcado',
+      ligado_em: agora.toISOString(),
+      expira_em: expira.toISOString(),
+      horas: horas,
+      aviso:
+        'O cron roda a cada 2 min e processa 1 par (mes x loja) por execucao. ' +
+        'Cada par leva ~100 s no ERP. Acompanhe em GET /backend/v1/casafruti/cobertura.',
+      progresso: { pares_ok: feitos, pares_total: total, faltando: total - feitos },
+    })
+  },
+  $apis.requireAuth(),
+)
+
+// ============================================================================
 // ROTA — COBERTURA: o portão de aceite do backfill
 // Lista, período a período, quantos pares (mês × loja) já têm carga.
 // É a medida que decide se o backfill terminou — não o log do cron.
@@ -307,6 +449,43 @@ routerAdd(
         percentual: totalPares ? Math.round((totalFeitos / totalPares) * 1000) / 10 : 0,
       },
       periodos: periodos,
+    })
+  },
+  $apis.requireAuth(),
+)
+
+// ============================================================================
+// ROTA — PARAR O MODO FORÇADO
+// O que já foi carregado permanece: a marca de cada par continua gravada.
+// ============================================================================
+routerAdd(
+  'POST',
+  '/backend/v1/casafruti/backfill-parar',
+  (e) => {
+    try {
+      const col = $app.findCollectionByNameOrId('sankhya_cache')
+      let rec = null
+      try {
+        rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+          c: 'cfat_backfill_modo',
+        })
+      } catch (_) {}
+      const alvo = rec || new Record(col)
+      alvo.set('chave', 'cfat_backfill_modo')
+      alvo.set('payload', JSON.stringify({ ativo: false, desligado_em: new Date().toISOString() }))
+      alvo.set('gerado_em', new DateTime().string())
+      alvo.set('status', 'ok')
+      $app.save(alvo)
+    } catch (err) {
+      return e.json(500, { ok: false, erro: String(err).slice(0, 200) })
+    }
+
+    return e.json(200, {
+      ok: true,
+      modo: 'janela',
+      aviso:
+        'Modo forcado desligado. O cron volta a rodar so na janela da madrugada ' +
+        '(02:00-06:59 BRT). O que ja foi carregado permanece.',
     })
   },
   $apis.requireAuth(),
