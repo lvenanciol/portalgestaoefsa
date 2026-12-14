@@ -226,6 +226,7 @@ cronAdd('casafruti_backfill_periodos', '*/1 * * * *', () => {
   let ok = false
   let detalhe = ''
   let produtos = 0
+  let linhasErp = 0
   let respostaHttpon = false
   try {
     const r = $http.send({
@@ -244,7 +245,9 @@ cronAdd('casafruti_backfill_periodos', '*/1 * * * *', () => {
     if (r.statusCode === 200) {
       const d = r.json || {}
       produtos = Number(d.produtos_gravados || 0)
-      detalhe = 'produtos=' + produtos + ' grupos=' + (d.grupos_derivados || 0)
+      linhasErp = Number(d.linhas_erp || 0)
+      detalhe =
+        'produtos=' + produtos + ' grupos=' + (d.grupos_derivados || 0) + ' linhasERP=' + linhasErp
       respostaHttpon = true
     } else {
       detalhe = 'HTTP ' + r.statusCode
@@ -312,6 +315,86 @@ cronAdd('casafruti_backfill_periodos', '*/1 * * * *', () => {
     detalhe = (respostaHttpon ? detalhe : 'gravou sem resposta HTTP') + ' | linhas=' + gravados
   } else {
     detalhe = detalhe + ' | SEM DADO gravados=0' + (erroContagem ? ' ' + erroContagem : '')
+  }
+
+  /**
+   * VAZIO LEGÍTIMO x FALHA REAL — 14/12/2026
+   * =======================================
+   * MEDIDO: `202508/13` repetiu 5 vezes em 5 minutos, sempre `produtos=0`.
+   * A regra `ok = gravados > 0` (feita para pegar carga falsa) virou
+   * armadilha: "loja sem movimento no mês" e "a carga falhou" ficaram
+   * indistinguíveis, e o par nunca era marcado — gastando ERP para sempre.
+   *
+   * Agora o par tem CONTADOR DE TENTATIVAS. Depois de 3, ele é marcado como
+   * encerrado com status 'vazio' e a fila AVANÇA. O motivo fica gravado, então
+   * nada se perde em silêncio: "vazio" é um resultado, não um erro engolido.
+   *
+   * Isso mantém a proteção original (carga que responde 200 sem gravar NÃO é
+   * marcada como 'ok') e ao mesmo tempo impede o loop infinito.
+   */
+  let tentativas = 0
+  if (!ok) {
+    const chaveTent = 'cfat_bf_tent_' + alvo.periodo + '_' + alvo.emp
+    try {
+      const colT2 = $app.findCollectionByNameOrId('sankhya_cache')
+      let rT = null
+      try {
+        rT = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveTent })
+      } catch (_) {}
+      if (rT) {
+        let g = {}
+        try {
+          g = JSON.parse(String(rT.getString('payload') || '{}'))
+        } catch (_) {}
+        tentativas = Number(g.tentativas || 0) + 1
+      } else {
+        tentativas = 1
+      }
+      const rec = rT || new Record(colT2)
+      rec.set('chave', chaveTent)
+      rec.set('payload', JSON.stringify({ tentativas: tentativas, ultimo: detalhe.slice(0, 200) }))
+      rec.set('gerado_em', new Date().toISOString())
+      rec.set('status', 'ok')
+      $app.save(rec)
+    } catch (_) {}
+
+    if (tentativas >= 3) {
+      // encerra o par como VAZIO para a fila andar — registra o motivo
+      try {
+        const colV = $app.findCollectionByNameOrId('sankhya_cache')
+        let rV = null
+        try {
+          rV = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: alvo.chave })
+        } catch (_) {}
+        const recV = rV || new Record(colV)
+        recV.set('chave', alvo.chave)
+        recV.set(
+          'payload',
+          JSON.stringify({
+            periodo: alvo.periodo,
+            empresa: alvo.emp,
+            status: 'vazio',
+            tentativas: tentativas,
+            motivo: detalhe.slice(0, 240),
+          }),
+        )
+        recV.set('gerado_em', new Date().toISOString())
+        recV.set('status', 'vazio')
+        $app.save(recV)
+        console.log(
+          '[backfill] ' +
+            alvo.periodo +
+            ' emp=' +
+            alvo.emp +
+            ' -> VAZIO apos ' +
+            tentativas +
+            ' tentativas (fila avanca) | ' +
+            detalhe.slice(0, 90),
+        )
+      } catch (eV) {
+        console.log('[backfill] falhou ao marcar vazio: ' + String(eV).slice(0, 110))
+      }
+    }
   }
 
   console.log(
