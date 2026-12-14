@@ -577,3 +577,150 @@ cronAdd('casafruti_custo_manter', '10 2 * * *', () => {
       FILA[(pos + POR_RODADA) % FILA.length],
   )
 })
+
+// ============================================================================
+// CRON — RE-ALINHA `casafruti_cmv_grupo` COM `produto_metricas` (14/12/2026)
+// ============================================================================
+// POR QUE ISSO EXISTE: o cron das 01:00 UTC roda `?cmv=carga`, que grava
+// `casafruti_cmv_grupo` com o custo lido de `casafruti_custo` na DATA do
+// movimento — uma régua diferente da que o nível 3 usa, que soma
+// `produto_metricas`. Medido em 14/12: N1 26,73% × N3 26,71% com o dado
+// alinhado pela migration 0241, mas cada `cmv=carga` volta a divergir.
+//
+// Este cron roda DEPOIS dos dois (02:30 UTC = 23:30 BRT) e refaz o
+// `custo_mes/aa/ma` e `qtd_mes/aa/ma` de `cmv_grupo` somando
+// `produto_metricas` — a origem primária que o dono definiu. É o mesmo
+// cálculo da migration 0241, agora diário e idempotente.
+//
+// NÃO toca no ERP: só lê e escreve no banco. Sem isso, o alinhamento de hoje
+// seria desfeito toda noite pelo próprio cron de aquecimento.
+// ============================================================================
+cronAdd('casafruti_cmv_realinhar', '30 2 * * *', () => {
+  const agora = new Date()
+  const ano = agora.getFullYear()
+  const mes = agora.getMonth() + 1
+  const anoAnt = mes === 1 ? ano - 1 : ano
+  const mesAnt = mes === 1 ? 12 : mes - 1
+  const periodos = [
+    String(ano) + String(mes).padStart(2, '0'),
+    String(anoAnt) + String(mesAnt).padStart(2, '0'),
+  ]
+
+  let colG = null
+  try {
+    colG = $app.findCollectionByNameOrId('casafruti_cmv_grupo')
+  } catch (_) {
+    console.log('[cmv-realinhar] coleção casafruti_cmv_grupo não existe')
+    return
+  }
+
+  for (const per of periodos) {
+    const acc = {}
+    let pg = 0
+    let lidos = 0
+    while (pg < 60) {
+      let lote = []
+      try {
+        lote = $app.findRecordsByFilter(
+          'casafruti_produto_metricas',
+          "periodo = '" + per + "'",
+          'id',
+          1000,
+          pg * 1000,
+        )
+      } catch (_) {
+        break
+      }
+      if (!lote || !lote.length) break
+      for (const x of lote) {
+        const ce = x.getInt('codemp')
+        const fat = Number(x.getFloat('fat')) || 0
+        /* loja sem faturamento no mês não compõe — regra do card */
+        if (!(fat > 0)) continue
+        const gf = x.getInt('codgrupo')
+        const gp = x.getInt('codgrupai')
+        const custo = Number(x.getFloat('custo')) || 0
+        const custoAA = Number(x.getFloat('custo_aa')) || 0
+        const custoMA = Number(x.getFloat('custo_ma')) || 0
+        const qm = Number(x.getFloat('qtd')) || 0
+        const qaa = Number(x.getFloat('qtd_aa')) || 0
+        const qma = Number(x.getFloat('qtd_ma')) || 0
+        for (const alvo of [
+          { niv: 'filho', cod: gf },
+          { niv: 'pai', cod: gp },
+        ]) {
+          if (alvo.cod === null || alvo.cod === undefined) continue
+          const k = alvo.niv + '_' + ce + '_' + alvo.cod
+          if (!acc[k]) {
+            acc[k] = {
+              niv: alvo.niv,
+              ce: ce,
+              cod: alvo.cod,
+              cm: 0,
+              caa: 0,
+              cma: 0,
+              qm: 0,
+              qaa: 0,
+              qma: 0,
+            }
+          }
+          const z = acc[k]
+          z.cm += custo
+          z.caa += custoAA
+          z.cma += custoMA
+          z.qm += qm
+          z.qaa += qaa
+          z.qma += qma
+        }
+        lidos++
+      }
+      if (lote.length < 1000) break
+      pg++
+    }
+
+    let gravados = 0
+    for (const k in acc) {
+      const z = acc[k]
+      try {
+        let rec = null
+        try {
+          rec = $app.findFirstRecordByFilter(
+            'casafruti_cmv_grupo',
+            "periodo = '" +
+              per +
+              "' && codemp = " +
+              z.ce +
+              " && nivel = '" +
+              z.niv +
+              "' && codgrupo = " +
+              z.cod,
+          )
+        } catch (_) {}
+        const alvo = rec || new Record(colG)
+        alvo.set('periodo', per)
+        alvo.set('codemp', z.ce)
+        alvo.set('nivel', z.niv)
+        alvo.set('codgrupo', z.cod)
+        alvo.set('custo_mes', Math.round(z.cm * 100) / 100)
+        alvo.set('custo_aa', Math.round(z.caa * 100) / 100)
+        alvo.set('custo_ma', Math.round(z.cma * 100) / 100)
+        alvo.set('qtd_mes', Math.round(z.qm * 1000) / 1000)
+        alvo.set('qtd_aa', Math.round(z.qaa * 1000) / 1000)
+        alvo.set('qtd_ma', Math.round(z.qma * 1000) / 1000)
+        alvo.set('fonte', 'produto_metricas (CUSSEMICM)')
+        $app.save(alvo)
+        gravados++
+      } catch (_) {}
+    }
+    console.log(
+      '[cmv-realinhar] ' +
+        per +
+        ': lidos=' +
+        lidos +
+        ' chaves=' +
+        Object.keys(acc).length +
+        ' gravados=' +
+        gravados,
+    )
+  }
+})
