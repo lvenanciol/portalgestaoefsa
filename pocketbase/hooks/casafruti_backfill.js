@@ -1,0 +1,262 @@
+/// <reference path="../pb_data/types.d.ts" />
+// ============================================================================
+// BACKFILL DE PERÍODOS — CASAFRUTI (13/12/2026)
+//
+// PEDIDO DO DONO
+// "Definir e implementar a melhor estratégia para recarregar todo período
+// pendente de atualização dos cards e indicadores do app PGE vindo do ERP
+// Sankhya Casafruti."
+//
+// Decisões do dono nesta rodada:
+//  · escopo = os 16 meses faltantes (Jul/2025 a Set/2026)
+//  · janela = MADRUGADA (a carga compete com o ERP em horário comercial)
+//  · out/2026 e nov/2026 NÃO recarregam: já estão provados (1.780 pares,
+//    0 divergentes, R$ 0,00)
+//
+// POR QUE UMA FILA E NÃO UMA ROTA ÚNICA
+// Cada par (mês × loja) custa ~100 s no ERP: são 3 janelas de consulta
+// (mês, ano anterior, média anual). Uma rota que percorresse os 150 pares
+// levaria ~4 h e o gateway corta em ~200 s — ela morreria no meio e, sem
+// retomada, perderia o que já tinha sido gravado.
+//
+// Então: um cron de 2 min pega UM par por execução, do mais recente para o
+// mais antigo, e grava uma marca ao concluir. Se o gateway estourar no meio,
+// a execução seguinte retoma o mesmo par. O trabalho nunca se perde, e o que
+// o dono usa hoje (Dez/2026) fica pronto primeiro.
+//
+// POR QUE A MARCA FICA EM `sankhya_cache`
+// A guarda da carga antiga faz findFirstRecordByFilter em produto_metricas
+// por periodo+codemp: no PocketBase isso vira ORDER BY rowid LIMIT 1 sem
+// garantia de índice, e a tabela tem 108 mil linhas. A marca em sankhya_cache
+// tem índice UNIQUE em `chave` e resolve em O(log n).
+//
+// ARQUITETURA — LOGICA INLINE
+// O JSVM roda cada callback em um VM separado: função ou constante de topo
+// NÃO existe dentro do callback. Tudo abaixo é inline.
+// ============================================================================
+
+// ============================================================================
+// CRON — BACKFILL NOTURNO, UM PAR POR EXECUÇÃO
+// Janela: 02:00–06:00 BRT = 05:00–09:00 UTC (`*/2 5-9 * * *`).
+// Fora dessa janela não roda: nada compete com o ERP em horário comercial.
+// ============================================================================
+cronAdd('casafruti_backfill_periodos', '*/2 5-9 * * *', () => {
+  let pbUrl = String($secrets.get('PGE_INTERNAL_URL') || '').replace(/\/$/, '')
+  if (!pbUrl || pbUrl.indexOf('http') !== 0) {
+    pbUrl = ''
+    try {
+      const st = $app.settings()
+      const host = String((st.meta && st.meta.appURL) || '').replace(/\/$/, '')
+      if (host && host.indexOf('http') === 0) {
+        const m = host.match(/^https?:\/\/([a-z0-9]+)\.goskip\.app$/i)
+        pbUrl = m ? 'https://' + m[1] + '.shrd01.internal.goskip.dev' : host
+      }
+    } catch (_) {}
+  }
+  const tok = String($secrets.get('PB_SUPERUSER_TOKEN') || '').trim()
+  if (!pbUrl || !tok) {
+    console.log('[backfill] sem host interno ou PB_SUPERUSER_TOKEN — nada a fazer')
+    return
+  }
+
+  // Jul/2025 a Set/2026, do mais recente para o mais antigo.
+  // Out e Nov/2026 ficam de fora: já provados em 13/12.
+  const MESES = [
+    [2026, 9],
+    [2026, 8],
+    [2026, 7],
+    [2026, 6],
+    [2026, 5],
+    [2026, 4],
+    [2026, 3],
+    [2026, 2],
+    [2026, 1],
+    [2025, 12],
+    [2025, 11],
+    [2025, 10],
+    [2025, 9],
+    [2025, 8],
+    [2025, 7],
+  ]
+  const EMPRESAS = [1, 3, 4, 6, 7, 8, 9, 10, 12, 13]
+
+  // acha o primeiro par sem marca
+  let alvo = null
+  let feitos = 0
+  let totalPares = 0
+  for (const mm of MESES) {
+    const per = String(mm[0]) + String(mm[1]).padStart(2, '0')
+    for (const emp of EMPRESAS) {
+      totalPares++
+      const chave = 'cfat_per_' + per + '_' + emp
+      let tem = false
+      try {
+        const m = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chave })
+        tem = !!m
+      } catch (_) {}
+      if (tem) {
+        feitos++
+        continue
+      }
+      if (!alvo) alvo = { ano: mm[0], mes: mm[1], periodo: per, emp: emp, chave: chave }
+    }
+  }
+
+  if (!alvo) {
+    console.log('[backfill] COMPLETO: ' + feitos + '/' + totalPares + ' pares com carga')
+    return
+  }
+
+  console.log(
+    '[backfill] faltam ' +
+      (totalPares - feitos) +
+      ' de ' +
+      totalPares +
+      ' · carregando ' +
+      alvo.periodo +
+      ' emp=' +
+      alvo.emp,
+  )
+
+  let ok = false
+  let detalhe = ''
+  try {
+    const r = $http.send({
+      url:
+        pbUrl +
+        '/backend/v1/casafruti/grupos-arvore?prodmetricas=carga&empresa=' +
+        alvo.emp +
+        '&ano=' +
+        alvo.ano +
+        '&mes=' +
+        alvo.mes +
+        '&forcar=1',
+      method: 'GET',
+      headers: { Authorization: tok },
+      timeout: 200,
+    })
+    if (r.statusCode === 200) {
+      ok = true
+      const d = r.json || {}
+      detalhe = 'produtos=' + (d.produtos_gravados || 0) + ' grupos=' + (d.grupos_derivados || 0)
+    } else {
+      detalhe = 'HTTP ' + r.statusCode
+    }
+  } catch (e) {
+    detalhe = String(e).slice(0, 140)
+  }
+
+  console.log(
+    '[backfill] ' + alvo.periodo + ' emp=' + alvo.emp + ' -> ' + (ok ? 'ok ' : 'FALHOU ') + detalhe,
+  )
+
+  // marca só no sucesso: a carga é idempotente, então repetir não duplica
+  if (ok) {
+    try {
+      const col = $app.findCollectionByNameOrId('sankhya_cache')
+      let rec = null
+      try {
+        rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: alvo.chave })
+      } catch (_) {}
+      const novo = rec || new Record(col)
+      novo.set('chave', alvo.chave)
+      novo.set(
+        'payload',
+        JSON.stringify({ periodo: alvo.periodo, empresa: alvo.emp, detalhe: detalhe }),
+      )
+      novo.set('gerado_em', new DateTime().string())
+      novo.set('status', 'ok')
+      $app.save(novo)
+      feitos++
+      if (feitos >= totalPares) {
+        console.log('[backfill] COMPLETO nesta execucao: ' + feitos + '/' + totalPares)
+      }
+    } catch (eM) {
+      console.log('[backfill] gravou carga mas falhou a marca: ' + String(eM).slice(0, 120))
+    }
+  }
+})
+
+// ============================================================================
+// ROTA — COBERTURA: o portão de aceite do backfill
+// Lista, período a período, quantos pares (mês × loja) já têm carga.
+// É a medida que decide se o backfill terminou — não o log do cron.
+// ============================================================================
+routerAdd(
+  'GET',
+  '/backend/v1/casafruti/cobertura',
+  (e) => {
+    const MESES = [
+      [2026, 12],
+      [2026, 11],
+      [2026, 10],
+      [2026, 9],
+      [2026, 8],
+      [2026, 7],
+      [2026, 6],
+      [2026, 5],
+      [2026, 4],
+      [2026, 3],
+      [2026, 2],
+      [2026, 1],
+      [2025, 12],
+      [2025, 11],
+      [2025, 10],
+      [2025, 9],
+      [2025, 8],
+      [2025, 7],
+    ]
+    const EMPRESAS = [1, 3, 4, 6, 7, 8, 9, 10, 12, 13]
+
+    const periodos = []
+    let totalPares = 0
+    let totalFeitos = 0
+
+    for (const mm of MESES) {
+      const per = String(mm[0]) + String(mm[1]).padStart(2, '0')
+      const faltando = []
+      let feitos = 0
+      for (const emp of EMPRESAS) {
+        totalPares++
+        let tem = false
+        if (per === '202610' || per === '202611') {
+          tem = true // carga provada em 13/12 (1.780 pares, 0 divergentes)
+        } else {
+          try {
+            const m = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+              c: 'cfat_per_' + per + '_' + emp,
+            })
+            tem = !!m
+          } catch (_) {}
+        }
+        if (tem) {
+          feitos++
+          totalFeitos++
+        } else {
+          faltando.push(emp)
+        }
+      }
+      periodos.push({
+        periodo: per,
+        rotulo: String(mm[1]).padStart(2, '0') + '/' + mm[0],
+        lojas_ok: feitos,
+        lojas_total: EMPRESAS.length,
+        completo: feitos === EMPRESAS.length,
+        faltando: faltando,
+      })
+    }
+
+    return e.json(200, {
+      ok: true,
+      medido_em: new Date().toISOString(),
+      resumo: {
+        pares_total: totalPares,
+        pares_ok: totalFeitos,
+        pares_faltando: totalPares - totalFeitos,
+        percentual: totalPares ? Math.round((totalFeitos / totalPares) * 1000) / 10 : 0,
+      },
+      periodos: periodos,
+    })
+  },
+  $apis.requireAuth(),
+)

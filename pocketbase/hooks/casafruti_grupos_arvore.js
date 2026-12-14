@@ -198,6 +198,57 @@ routerAdd(
       const secF = $secrets.get('PGE_PROXY_SECRET') || ''
       if (!edgeF || !secF) return e.json(502, { ok: false, erro: 'Proxy não configurado.' })
 
+      /**
+       * CACHE DO FLUXO DE CAIXA — 13/12/2026
+       * ================================
+       * O item 4 do dono: "criar estratégias de carregamento/consulta em
+       * tabelas locais para o que hoje é consulta o ERP ao vivo".
+       *
+       * MEDIDO nesta rodada: dois dos três indicadores que batiam no ERP a
+       * cada abertura JÁ tinham cache em `sankhya_cache` com TTL de 12 h —
+       * Despesas (chave `casafruti_desp_*`, desde 04/12) e Investimentos
+       * (`casafruti_inv_*`). O FLUXO DE CAIXA não tinha nenhum: cada
+       * abertura disparava a CTE de 3 janelas sobre TGFFIN, que é a consulta
+       * mais pesada do conjunto (1,4-1,6 s por janela, medidas em 29/11).
+       *
+       * Este bloco aplica o MESMO padrão já provado no Despesas: chave por
+       * (ano, mês, modo, empresa), TTL de 720 min, `forcar=1` para ignorar.
+       * Grava a resposta crua, então qualquer campo novo que a rota passe a
+       * devolver entra no cache sem mudar a chave.
+       */
+      const chaveFluxo =
+        'casafruti_fluxo_' + anoF + '_' + mesF + '_' + modoF + '_' + (empF || 'todas')
+      if (String(q.forcar || '') !== '1') {
+        try {
+          const cFluxo = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+            c: chaveFluxo,
+          })
+          if (cFluxo) {
+            let idadeF = NaN
+            try {
+              const brutoF = String(cFluxo.getString('gerado_em') || '').replace(' ', 'T')
+              const msF = new Date(brutoF).getTime()
+              if (!isNaN(msF)) idadeF = (Date.now() - msF) / 60000
+            } catch (_) {}
+            if (!isNaN(idadeF) && idadeF < 720) {
+              let gF = null
+              try {
+                const txtF = cFluxo.getString('payload')
+                if (txtF) gF = JSON.parse(String(txtF))
+              } catch (_) {}
+              if (gF && typeof gF === 'object') {
+                gF.cache = { hit: true, idade_min: Math.round(idadeF) }
+                return e.json(200, gF)
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
+      const edgeF = $secrets.get('PGE_EDGE_URL') || ''
+      const secF = $secrets.get('PGE_PROXY_SECRET') || ''
+      if (!edgeF || !secF) return e.json(502, { ok: false, erro: 'Proxy não configurado.' })
+
       let credF = null
       try {
         const cfgF = $app.findFirstRecordByFilter(
@@ -615,7 +666,7 @@ routerAdd(
         return Math.round(((a - b) / b) * 1000) / 10
       }
 
-      return e.json(200, {
+      const payloadFluxo = {
         ok: true,
         modulo: modoF,
         periodo: 'Mês ' + mF + '/' + anoF,
@@ -625,17 +676,8 @@ routerAdd(
               mes: cardMes,
               ma: cardMA,
               aa: cardAA,
-              // variações do SALDO (é o número do card)
               var_ma: vp2(cardMes.saldo, cardMA ? cardMA.saldo : 0),
               var_aa: vp2(cardMes.saldo, cardAA ? cardAA.saldo : 0),
-              /**
-               * DIFERENÇA EM R$ — opção B do dono (01/12/2026)
-               *
-               * Quando a base é negativa (ou zero), `var_ma`/`var_aa` vêm
-               * `null` e o front não tem o que exibir. Mandamos a diferença
-               * absoluta para ele mostrar `+R$ 2,4 Mi` em vez de um
-               * percentual sem leitura.
-               */
               dif_ma: cardMA ? Math.round((cardMes.saldo - cardMA.saldo) * 100) / 100 : null,
               dif_aa: cardAA ? Math.round((cardMes.saldo - cardAA.saldo) * 100) / 100 : null,
               base_ma_negativa: !!(cardMA && cardMA.saldo <= 0),
@@ -644,7 +686,24 @@ routerAdd(
           : null,
         dias: dias,
         total_dias: dias.length,
-      })
+      }
+      try {
+        let recFluxo = null
+        try {
+          recFluxo = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+            c: chaveFluxo,
+          })
+        } catch (_) {}
+        if (!recFluxo) {
+          const colFluxo = $app.findCollectionByNameOrId('sankhya_cache')
+          recFluxo = new Record(colFluxo)
+          recFluxo.set('chave', chaveFluxo)
+        }
+        recFluxo.set('payload', JSON.stringify(payloadFluxo))
+        recFluxo.set('gerado_em', new Date().toISOString())
+        $app.save(recFluxo)
+      } catch (_) {}
+      return e.json(200, payloadFluxo)
     }
 
     // ======================================================================
