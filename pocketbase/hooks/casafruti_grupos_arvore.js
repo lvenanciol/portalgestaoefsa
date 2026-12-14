@@ -5815,22 +5815,54 @@ routerAdd(
              * empresa sem faturamento (emp7), igual ao card e ao `listaM2`.
              */
             const porEmp2 = {}
-            let pgU = 1
-            /* teto 0: a leitura foi desativada — não percorre página nenhuma */
-            while (pgU <= 0) {
-              const rU2 = $http.send({
-                url:
-                  urlU +
-                  '/api/collections/casafruti_produto_metricas/records?perPage=1000&page=' +
-                  pgU +
-                  '&filter=' +
-                  filtroU,
-                method: 'GET',
-                headers: { Authorization: tokU },
-                timeout: 60,
+            /**
+             * LEITURA LOCAL EM VEZ DE HTTP — 14/12/2026
+             * ======================================
+             * O DONO (item b do CMV): "os % de CMV dos níveis 1, 2 e 3 devem
+             * ser os mesmos, tendo como origem primária o N3, ou seja,
+             * produtos".
+             *
+             * DEFEITO MEDIDO: este bloco era o que faria o N2 somar produto a
+             * produto, igual ao N3 — e estava DESLIGADO:
+             *   `while (pgU <= 0)`  → nunca percorria página
+             * O log provava a cada requisição:
+             *   `[arv] fonte unica produto_metricas: grupos=0 fat=0.00`
+             * Com `porCodProd2` vazio, o N2 caía em `grupo_metricas` e o N3 em
+             * `produto_metricas` — duas fontes, dois % CMV:
+             *   dez/2026  N3 = 26,71%  ×  N1 = N2 = 26,95%
+             *
+             * POR QUE ESTAVA DESLIGADO: `$http.send` de dentro do hook levava
+             * 93-179 s POR PÁGINA (40 páginas = a tela caía em erro).
+             *
+             * AGORA: leitura direta no banco (`findRecordsByFilter`), que é
+             * local e milissegundos por página. Filtrando por período e, quando
+             * houver uma loja só, por `codemp`.
+             */
+            const empsU = String(empFiltro || '')
+              .split(',')
+              .map(function (x) {
+                return x.trim()
               })
-              const itensU = (rU2.json && rU2.json.items) || []
-              if (!itensU.length) break
+              .filter(function (x) {
+                return /^\d+$/.test(x)
+              })
+            let filtroLocal = "periodo = '" + String(ano) + String(mes).padStart(2, '0') + "'"
+            if (empsU.length === 1) filtroLocal += ' && codemp = ' + empsU[0]
+            let pgU = 0
+            while (pgU < 60) {
+              let itensU = []
+              try {
+                itensU = $app.findRecordsByFilter(
+                  'casafruti_produto_metricas',
+                  filtroLocal,
+                  'id',
+                  1000,
+                  pgU * 1000,
+                )
+              } catch (_eLU) {
+                break
+              }
+              if (!itensU || !itensU.length) break
               for (const rp of itensU) {
                 const chave = String(rp[nivel === 'filho' ? 'codgrupo' : 'codgrupai'] || '')
                 const ce = String(rp.codemp || '')
