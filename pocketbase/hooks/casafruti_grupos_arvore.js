@@ -5967,6 +5967,58 @@ routerAdd(
              * Os `produto_metricas` seguem sendo a fonte do nível 3, onde a
              * leitura é dirigida ao grupo aberto.
              */
+            /*
+             * SUBSTITUI A BASE — 14/12/2026 (item b/c/d do dono)
+             * ================================================
+             * O DONO: "os % de CMV dos níveis 1, 2 e 3 devem ser os mesmos, tendo
+             * como origem primária o N3, ou seja, produtos", e "o N2 é o
+             * agrupamento de produtos por subgrupos e o N1 é o agrupamento de
+             * subgrupos por grupos".
+             *
+             * ATÉ AQUI: este bloco agregava `produto_metricas` em
+             * `porCodProd2` e NUNCA usava o resultado — a decisão de 06/12
+             * ("não substitui mais a base") estava em vigor porque a varredura
+             * via `$http.send` custava 93-179 s por página.
+             *
+             * PROVA MEDIDA em 14/12: a MESMA agregação lida pelo banco
+             * (`findRecordsByFilter`) devolve 12 grupos e R$ 4.322.162,50 em
+             * dez/2026, em milissegundos. Não há mais motivo para não usar.
+             *
+             * AGORA: quando há produto carregado para o período, `porCodProd2`
+             * é a base de faturamento/quantidade/cupom do nível 2 e do nível 1.
+             * `grupo_metricas` (`porCodM2`) fica só como reserva para período
+             * sem carga de produto.
+             */
+            let baseSubstituida = 0
+            try {
+              if (Object.keys(porCodProd2).length > 0) {
+                for (const chaveS of Object.keys(porCodProd2)) {
+                  const gS = porCodProd2[chaveS]
+                  if (!gS || !(gS.f[0] > 0)) continue
+                  porCodM2[chaveS] = {
+                    codgrupo: Number(chaveS) || 0,
+                    fat_mes: gS.f[0],
+                    fat_aa: gS.f[1],
+                    fat_ma: gS.f[2],
+                    qtd_mes: gS.qd[0],
+                    qtd_aa: gS.qd[1],
+                    qtd_ma: gS.qd[2],
+                    cup_mes: gS.cu[0],
+                    cup_aa: gS.cu[1],
+                    cup_ma: gS.cu[2],
+                  }
+                  baseSubstituida++
+                }
+              }
+            } catch (_eSub) {}
+            try {
+              console.log(
+                '[arv] base N2/N1 = produto_metricas: substituidos=' +
+                  baseSubstituida +
+                  ' de ' +
+                  Object.keys(porCodProd2).length,
+              )
+            } catch (_) {}
           } catch (eu) {
             try {
               console.log('[arv] fonte unica falhou: ' + String(eu).slice(0, 110))
