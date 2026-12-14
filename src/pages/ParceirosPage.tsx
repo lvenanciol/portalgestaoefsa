@@ -3,6 +3,7 @@ import { Users, Plus, Loader2, Search, Pencil, Trash2, Download, Building2 } fro
 import pb from '@/lib/pocketbase/client'
 import { useAuth } from '@/hooks/use-auth'
 import { useApp } from '@/context/AppContext'
+import { useFiltroPersistente } from '@/hooks/use-filtro-persistente'
 import { idiomaSalvo, traduzir } from '@/lib/i18n'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -63,9 +64,22 @@ export default function ParceirosPage() {
   const [itens, setItens] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [erro, setErro] = useState('')
-  const [busca, setBusca] = useState('')
-  const [fTipo, setFTipo] = useState('todos')
-  const [fEmpresa, setFEmpresa] = useState('todas')
+  /* ITEM 3 (14/12/2026): busca, tipo e empresa dos Parceiros por usuário. */
+  const usuarioPa = (() => {
+    try {
+      return String((window as any).__pgeUserEmail || '')
+    } catch (_) {
+      return ''
+    }
+  })()
+  const [busca, setBusca] = useFiltroPersistente<string>('parceiros', 'busca', '', usuarioPa)
+  const [fTipo, setFTipo] = useFiltroPersistente<string>('parceiros', 'tipo', 'todos', usuarioPa)
+  const [fEmpresa, setFEmpresa] = useFiltroPersistente<string>(
+    'parceiros',
+    'empresa',
+    'todas',
+    usuarioPa,
+  )
   const [dialog, setDialog] = useState(false)
   const [editando, setEditando] = useState<any | null>(null)
   const [excluindo, setExcluindo] = useState<any | null>(null)
