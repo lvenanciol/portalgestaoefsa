@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { useAuth } from '@/hooks/use-auth'
+import { useFiltroPersistente } from '@/hooks/use-filtro-persistente'
 import { useGate } from '@/services/botoes-service'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -117,14 +118,34 @@ export default function EmailsPage() {
   const [corpo, setCorpo] = useState('')
   const [enviando, setEnviando] = useState(false)
   const [assinaturaUrl, setAssinaturaUrl] = useState('')
-  // T0f+T0j (22/10): pasta por aba — 'entrada' (default), enviados, excluídos, rascunhos
-  const [pastaPorAba, setPastaPorAba] = useState<Record<string, string>>({
-    google: 'entrada',
-    microsoft: 'entrada',
-  })
-  // T0h/T0k (22/10): ordenação estilo Outlook — campo + direção
-  const [ordemCampo, setOrdemCampo] = useState<'data' | 'de' | 'assunto'>('data')
-  const [ordemDesc, setOrdemDesc] = useState(true)
+  /* ITEM 3 (14/12/2026): pasta por aba e ordenação passam a ser lembradas
+     por usuário. Antes, voltar à tela reabria em 'entrada' e ordenado por
+     data — o usuário perdia a visão que tinha deixado montada. */
+  const usuarioEm = (() => {
+    try {
+      return String((window as any).__pgeUserEmail || '')
+    } catch (_) {
+      return ''
+    }
+  })()
+  const [pastaPorAba, setPastaPorAba] = useFiltroPersistente<Record<string, string>>(
+    'emails',
+    'pasta',
+    { google: 'entrada', microsoft: 'entrada' },
+    usuarioEm,
+  )
+  const [ordemCampo, setOrdemCampo] = useFiltroPersistente<'data' | 'de' | 'assunto'>(
+    'emails',
+    'ordemCampo',
+    'data',
+    usuarioEm,
+  )
+  const [ordemDesc, setOrdemDesc] = useFiltroPersistente<boolean>(
+    'emails',
+    'ordemDesc',
+    true,
+    usuarioEm,
+  )
   // T0c (22/10): altura da caixa redimensionável — MEMORIZADA
   const [alturaCaixa, setAlturaCaixa] = useState(() => {
     try {

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { useGate } from '@/services/botoes-service'
 import { useToast } from '@/hooks/use-toast'
 import { exportarGrade } from '@/lib/exportar-grade'
+import { useFiltroPersistente } from '@/hooks/use-filtro-persistente'
 import {
   ROTULO_STATUS,
   corStatus,
@@ -90,7 +91,21 @@ export default function PainelComprasPage() {
   const [itensProposta, setItensProposta] = useState<any[]>([])
   const [fornecedoresAtivos, setFornecedoresAtivos] = useState<number | null>(null)
   const [participantes, setParticipantes] = useState<Record<string, any>>({})
-  const [periodo, setPeriodo] = useState<'mes' | 'todos'>('mes')
+  /* ITEM 3 (14/12/2026): o filtro de período do painel passa a ser lembrado
+     por usuário — antes voltava a 'mes' a cada abertura da tela. */
+  const usuarioPc = (() => {
+    try {
+      return String((window as any).__pgeUserEmail || '')
+    } catch (_) {
+      return ''
+    }
+  })()
+  const [periodo, setPeriodo] = useFiltroPersistente<'mes' | 'todos'>(
+    'painel.compras',
+    'periodo',
+    'mes',
+    usuarioPc,
+  )
 
   const carregar = useCallback(async () => {
     setCarregando(true)
