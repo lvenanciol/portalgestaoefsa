@@ -155,6 +155,7 @@ cronAdd('casafruti_backfill_periodos', '*/2 * * * *', () => {
   let ok = false
   let detalhe = ''
   let produtos = 0
+  let respostaHttpon = false
   try {
     const r = $http.send({
       url:
@@ -164,22 +165,36 @@ cronAdd('casafruti_backfill_periodos', '*/2 * * * *', () => {
         '&ano=' +
         alvo.ano +
         '&mes=' +
-        alvo.mes +
-        '&forcar=1',
+        alvo.mes,
       method: 'GET',
       headers: { Authorization: tok },
-      timeout: 200,
+      timeout: 240,
     })
     if (r.statusCode === 200) {
-      ok = true
       const d = r.json || {}
       produtos = Number(d.produtos_gravados || 0)
       detalhe = 'produtos=' + produtos + ' grupos=' + (d.grupos_derivados || 0)
+      respostaHttpon = true
     } else {
       detalhe = 'HTTP ' + r.statusCode
     }
   } catch (e) {
-    detalhe = String(e).slice(0, 140)
+    /**
+     * TIMEOUT DO CLIENTE NÃO É FALHA DA CARGA — 13/12/2026
+     * ====================================================
+     * MEDIDO nesta rodada: a rota grava os dados no banco, mas a carga leva
+     * ~100 s e pode passar dos 200 s do `$http.send`. Quando isso acontece o
+     * `$http.send` lança, o cron cai no catch, NÃO grava a marca — e a
+     * execução seguinte recarrega o MESMO par, gastando ERP de novo.
+     *
+     * A prova: a sonda de leitura mostrou `202609@01:14:35` em
+     * `produto_metricas` com `pares_ok = 0`. Dado gravado, par não marcado.
+     *
+     * Correção: o resultado NÃO é decidido pelo HTTP. Logo abaixo o cron conta
+     * as linhas do par no banco; se houver dado, a carga aconteceu. O catch só
+     * guarda o motivo para o log.
+     */
+    detalhe = 'sem resposta (' + String(e).slice(0, 100) + ')'
   }
 
   /**
@@ -196,31 +211,36 @@ cronAdd('casafruti_backfill_periodos', '*/2 * * * *', () => {
    */
   let gravados = 0
   let erroContagem = ''
-  if (ok) {
-    try {
-      const f = encodeURIComponent("periodo = '" + alvo.periodo + "' && codemp = " + alvo.emp)
-      const rc = $http.send({
-        url: pbUrl + '/api/collections/casafruti_produto_metricas/records?perPage=1&filter=' + f,
-        method: 'GET',
-        headers: { Authorization: tok },
-        timeout: 60,
-      })
-      if (rc.statusCode === 200) {
-        gravados = Number((rc.json && rc.json.totalItems) || 0)
-      } else {
-        erroContagem = 'HTTP ' + rc.statusCode
-      }
-    } catch (ec) {
-      erroContagem = String(ec).slice(0, 110)
+
+  /**
+   * A MARCA DEPENDE DO BANCO, NÃO DO HTTP — 13/12/2026
+   * =================================================
+   * Conta SEMPRE, mesmo quando o `$http.send` estourou por timeout. É o
+   * critério final: se o par tem linhas em `produto_metricas`, a carga
+   * aconteceu — e o cron avança em vez de repetir o mesmo par para sempre.
+   */
+  try {
+    const f = encodeURIComponent("periodo = '" + alvo.periodo + "' && codemp = " + alvo.emp)
+    const rc = $http.send({
+      url: pbUrl + '/api/collections/casafruti_produto_metricas/records?perPage=1&filter=' + f,
+      method: 'GET',
+      headers: { Authorization: tok },
+      timeout: 90,
+    })
+    if (rc.statusCode === 200) {
+      gravados = Number((rc.json && rc.json.totalItems) || 0)
+    } else {
+      erroContagem = 'HTTP ' + rc.statusCode
     }
-    if (gravados <= 0) {
-      ok = false
-      detalhe =
-        detalhe +
-        ' | SEM DADO na tabela gravados=' +
-        gravados +
-        (erroContagem ? ' ' + erroContagem : '')
-    }
+  } catch (ec) {
+    erroContagem = String(ec).slice(0, 110)
+  }
+
+  ok = gravados > 0
+  if (gravados > 0) {
+    detalhe = (respostaHttpon ? detalhe : 'gravou sem resposta HTTP') + ' | linhas=' + gravados
+  } else {
+    detalhe = detalhe + ' | SEM DADO gravados=0' + (erroContagem ? ' ' + erroContagem : '')
   }
 
   console.log(
