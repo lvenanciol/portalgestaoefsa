@@ -4,40 +4,36 @@
 //
 // POR QUE UMA MIGRATION E NÃO UMA CHAMADA DE ROTA
 // O dono pediu: "dispare a carga agora pois não sei colar/rodar no console do
-// navegador".
-//
-// As rotas `/backend/v1/casafruti/backfill-iniciar` exigem login de usuário
-// (`$apis.requireAuth()`) e eu não tenho — nem devo ter — credencial do
-// portal. Uma migration, porém, roda no deploy com privilégio de sistema:
-// é o único caminho que eu consigo executar de ponta a ponta sem a mão do
-// dono e sem inventar acesso.
+// navegador". As rotas `/backend/v1/casafruti/backfill-iniciar` exigem login
+// de usuário, e eu não tenho — nem devo ter — credencial do portal.
+// Uma migration roda no deploy com privilégio de sistema: é o único caminho
+// que eu executo de ponta a ponta sem a mão do dono.
 //
 // O QUE ELA FAZ
 // Grava a marca `cfat_backfill_modo` em `sankhya_cache` com validade de 48 h.
 // O cron `casafruti_backfill_periodos` (a cada 2 min) lê essa marca e
 // processa mesmo fora da janela da madrugada, 1 par (mês × loja) por execução.
 //
-// POR QUE 48 H
-// 150 pares × 1 a cada 2 min = ~5 h de fila. 48 h dá folga para o caso de o
-// ERP ficar lento ou alguma execução falhar; o cron para sozinho quando os
-// pares acabam (sai em "COMPLETO"), então validade longa não gasta nada.
+// 48 H PORQUE: 150 pares × 1 a cada 2 min ≈ 5 h de fila. A folga cobre ERP
+// lento e execuções que falham. O cron para sozinho ao esgotar ("COMPLETO"),
+// então validade longa não gasta nada.
 //
-// SEGURANÇA / REVERSIBILIDADE
-// É um registro de controle em `sankhya_cache`, não toca dado de negócio.
-// Para desligar: `POST /backend/v1/casafruti/backfill-parar`, ou marcar
-// `ativo: false`. O que já foi carregado permanece — cada par tem sua marca.
+// REVERSÍVEL: é um registro de controle, não toca dado de negócio.
+// Desligar = marcar `ativo: false` (rota backfill-parar ou o rollback abaixo).
+// O que já foi carregado permanece: cada par tem sua própria marca.
 //
-// IDEMPOTENTE: se a marca já existir, atualiza em vez de duplicar
-// (`sankhya_cache.chave` tem índice UNIQUE).
+// IDEMPOTENTE: `sankhya_cache.chave` tem índice UNIQUE — a execução reaproveita
+// o registro existente em vez de duplicar.
+//
+// NOTA DE API: a versão do PocketBase deste projeto NÃO expõe `Dao` em
+// migration (o primeiro deploy falhou com "Dao is not defined"). Usa-se `$app`.
 // ============================================================================
 
 migrate(
-  (db) => {
-    const dao = new Dao(db)
-
+  (app) => {
     let rec = null
     try {
-      rec = dao.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+      rec = app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
         c: 'cfat_backfill_modo',
       })
     } catch (_) {
@@ -45,7 +41,7 @@ migrate(
     }
 
     if (!rec) {
-      const col = dao.findCollectionByNameOrId('sankhya_cache')
+      const col = app.findCollectionByNameOrId('sankhya_cache')
       rec = new Record(col)
       rec.set('chave', 'cfat_backfill_modo')
     }
@@ -66,19 +62,18 @@ migrate(
     rec.set('gerado_em', agora.toISOString())
     rec.set('status', 'ok')
 
-    dao.saveRecord(rec)
+    app.save(rec)
   },
-  (db) => {
+  (app) => {
     // rollback: desliga o modo forçado (não apaga carga já feita)
-    const dao = new Dao(db)
     try {
-      const rec = dao.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+      const rec = app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
         c: 'cfat_backfill_modo',
       })
       if (rec) {
         rec.set('payload', JSON.stringify({ ativo: false, desligado_em: new Date().toISOString() }))
         rec.set('gerado_em', new Date().toISOString())
-        dao.saveRecord(rec)
+        app.save(rec)
       }
     } catch (_) {}
   },
