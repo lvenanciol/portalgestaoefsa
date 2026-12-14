@@ -2282,6 +2282,16 @@ function DetalheGrupo({
             )}
             {!carregandoSub && (
               <GridConfiguravel
+                /*
+                 * KEY POR NÍVEL — 13/12/2026
+                 * ==========================
+                 * O `id` muda quando o drill-down abre o nível 2, mas sem
+                 * `key` o React reaproveita a MESMA instância: os `useState`
+                 * não releem e a grade herda a ordem/largura do nível
+                 * anterior. Com a `key`, o nível novo monta do zero e lê a
+                 * configuração que é dele.
+                 */
+                key={'grid-grupos-' + tipo + '-' + (paiAberto ? 'f' + paiAberto.codgrupo : 'p')}
                 generico={null as unknown as GrupoDes}
                 id={'casafruti-grupos-' + tipo + '-' + (paiAberto ? 'f' + paiAberto.codgrupo : 'p')}
                 linhas={listaAtiva}

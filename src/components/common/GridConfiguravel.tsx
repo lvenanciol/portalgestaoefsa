@@ -601,7 +601,7 @@ export function GridConfiguravel<T>({
   useEffect(() => {
     let vivo = true
     try {
-      const local = localStorage.getItem(PREFIXO + id)
+      const local = localStorage.getItem(PREFIXO + chaveDoUsuario(id))
       if (local) return
     } catch (_) {
       return
@@ -634,8 +634,56 @@ export function GridConfiguravel<T>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
 
+  /**
+   * TROCA DE ID — RELÊ A CONFIGURAÇÃO DO NÍVEL (13/12/2026)
+   * ======================================================
+   * O DONO: "ao reorganizar, redimensionar, ao alterar qualquer coluna
+   * persistir por usuário; volta ao estado anterior ao fechar a tela ou
+   * mudar o nível e retornar".
+   *
+   * CAUSA: os `useState` acima só leem o localStorage na PRIMEIRA montagem.
+   * Quando o drill-down troca o `id` (casafruti-grupos-...-p → ...-f10500),
+   * o React reaproveita a MESMA instância, nenhum inicializador roda de novo
+   * e a grade segue com a configuração do nível anterior. Ao voltar, o que
+   * aparece é o estado que sobrou — a ordem e a largura "voltam".
+   *
+   * Este efeito relê tudo quando o `id` muda, mas NUNCA na montagem (o
+   * useState já leu) — senão apagaria uma alteração recém-feita.
+   *
+   * `pularSalvar` existe porque o efeito que grava roda no MESMO commit, com
+   * o estado velho: sem a trava ele gravaria a configuração do nível anterior
+   * dentro da chave do nível novo e contaminaria a grade recém-aberta.
+   */
+  const idAnterior = useRef<string | null>(null)
+  const pularSalvar = useRef(false)
+  useEffect(() => {
+    if (idAnterior.current === null) {
+      idAnterior.current = id
+      return
+    }
+    if (idAnterior.current === id) return
+    idAnterior.current = id
+    pularSalvar.current = true
+    const c = carregar(id)
+    const existentes = colunas.map((x) => x.key)
+    const salva = (c.ordem || []).filter((k) => existentes.indexOf(k) >= 0)
+    const faltando = existentes.filter((k) => salva.indexOf(k) < 0)
+    setOrdem(salva.concat(faltando))
+    const base: Record<string, number> = {}
+    for (const col of colunas) base[col.key] = col.largura
+    setLarguras(Object.assign(base, c.larguras || {}))
+    setOcultas(limparFixas(c.ocultas || []))
+    setRotulos((c.rotulos as any) || {})
+    setOrdemAtiva(c.ordemAtiva || null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id])
+
   // persiste sempre que qualquer peça muda
   useEffect(() => {
+    if (pularSalvar.current) {
+      pularSalvar.current = false
+      return
+    }
     /**
      * SÓ GRAVA CHAVES QUE EXISTEM NESTA GRADE — 02/12/2026
      * ===================================================

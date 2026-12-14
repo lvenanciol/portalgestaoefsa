@@ -22,10 +22,54 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 
 const PREFIXO = 'ordem-cards:'
 
+/**
+ * CHAVE POR USUÁRIO — 13/12/2026
+ * ==============================
+ * O DONO: "na tela Gestão Casafruti em todos os cards, ao reorganizar,
+ * redimensionar ou alterar qualquer coluna, persistir a alteração POR
+ * USUÁRIO".
+ *
+ * CAUSA: a chave era `ordem-cards:<chave>`, sem identidade. Dois usuários no
+ * mesmo navegador (ou o mesmo usuário trocando de conta) herdavam a ordem um
+ * do outro, e a sensação era "a minha ordem não fica".
+ *
+ * Mesma resolução de identidade do GridConfiguravel: `window.__pgeUserEmail`
+ * quando existir; senão o e-mail do `pocketbase_auth` gravado pelo SDK do
+ * PocketBase (chave `pocketbase_auth`, campo `record`); senão `anon`.
+ *
+ * A chave ANTIGA continua sendo lida como migração, para a ordem que o dono
+ * já ajustou não se perder no primeiro carregamento após esta correção.
+ */
+function quemSou(): string {
+  let quem = 'anon'
+  try {
+    const u = (window as any).__pgeUserEmail
+    if (u) quem = String(u).toLowerCase()
+    else {
+      const bruto = localStorage.getItem('pocketbase_auth')
+      if (bruto) {
+        const j = JSON.parse(bruto)
+        const e = j?.record?.email || j?.model?.email
+        if (e) quem = String(e).toLowerCase()
+      }
+    }
+  } catch (_) {
+    /* sem identidade legível: usa anon */
+  }
+  return quem
+}
+
+function chaveDe(chave: string): string {
+  return PREFIXO + quemSou() + '@' + chave
+}
+
 function lerOrdem(chave: string): string[] {
   try {
-    const raw = localStorage.getItem(PREFIXO + chave)
-    return raw ? JSON.parse(raw) : []
+    const raw = localStorage.getItem(chaveDe(chave))
+    if (raw) return JSON.parse(raw)
+    /* migração: ordem gravada antes de existir usuário na chave */
+    const velha = localStorage.getItem(PREFIXO + chave)
+    return velha ? JSON.parse(velha) : []
   } catch (_) {
     return []
   }
@@ -33,7 +77,7 @@ function lerOrdem(chave: string): string[] {
 
 function salvarOrdem(chave: string, ordem: string[]) {
   try {
-    localStorage.setItem(PREFIXO + chave, JSON.stringify(ordem))
+    localStorage.setItem(chaveDe(chave), JSON.stringify(ordem))
   } catch (_) {
     /* sem localStorage: a ordem vale só nesta sessão */
   }
@@ -54,6 +98,9 @@ interface Ctx {
   soltar: (id: string, e: React.DragEvent) => void
   terminar: () => void
   ordemDe: (id: string) => number
+  spanDe: (id: string) => number
+  iniciarRedim: (id: string, e: React.MouseEvent) => void
+  redimindo: boolean
 }
 
 /**
@@ -76,6 +123,58 @@ export function CardsArrastaveis({ chave, ids, className, children }: Props) {
   useEffect(() => {
     salvarOrdem(chave, ordem)
   }, [chave, ordem])
+
+  /**
+   * LARGURA POR CARD — 13/12/2026
+   * ============================
+   * O dono pediu "redimensionar" junto com reorganizar. Até aqui o card só
+   * mudava de POSIÇÃO (CSS `order`); a largura era sempre a da coluna do grid.
+   *
+   * Como a grade usa `grid-template-columns` fixo, largura por card só faz
+   * sentido como SPAN: a alça na borda direita aumenta/diminui quantas colunas
+   * o card ocupa, e isso é o que muda a largura de verdade sem quebrar o
+   * alinhamento das linhas.
+   *
+   * Guardado por usuário junto com a ordem (mesma chave), então acompanha o
+   * layout pessoal.
+   */
+  const [spans, setSpans] = useState<Record<string, number>>(() => {
+    try {
+      const raw = localStorage.getItem(PREFIXO + 'spans@' + chaveDe(chave))
+      return raw ? JSON.parse(raw) : {}
+    } catch (_) {
+      return {}
+    }
+  })
+  const [redim, setRedim] = useState<{ id: string; inicioX: number; inicial: number } | null>(null)
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PREFIXO + 'spans@' + chaveDe(chave), JSON.stringify(spans))
+    } catch (_) {
+      /* sem localStorage: vale só nesta sessão */
+    }
+  }, [chave, spans])
+
+  useEffect(() => {
+    if (!redim) return
+    const mover = (ev: MouseEvent) => {
+      const delta = Math.round((ev.clientX - redim.inicioX) / 90)
+      const novo = Math.max(1, Math.min(6, redim.inicial + delta))
+      setSpans((p) => (p[redim.id] === novo ? p : { ...p, [redim.id]: novo }))
+    }
+    const soltar = () => {
+      setRedim(null)
+      document.body.style.cursor = ''
+      document.body.style.userSelect = ''
+    }
+    document.addEventListener('mousemove', mover)
+    document.addEventListener('mouseup', soltar)
+    return () => {
+      document.removeEventListener('mousemove', mover)
+      document.removeEventListener('mouseup', soltar)
+    }
+  }, [redim])
 
   const mover = useCallback((de: string, para: string) => {
     if (!de || !para || de === para) return
@@ -132,8 +231,21 @@ export function CardsArrastaveis({ chave, ids, className, children }: Props) {
         setSobre(null)
       },
       ordemDe,
+      spanDe: (id: string) => {
+        const s = spans[id]
+        if (s) return s
+        return 1
+      },
+      iniciarRedim: (id: string, e: React.MouseEvent) => {
+        e.preventDefault()
+        e.stopPropagation()
+        setRedim({ id: id, inicioX: e.clientX, inicial: spans[id] || 1 })
+        document.body.style.cursor = 'col-resize'
+        document.body.style.userSelect = 'none'
+      },
+      redimindo: !!redim,
     }),
-    [arrastando, sobre, mover, ordemDe],
+    [arrastando, sobre, mover, ordemDe, spans, redim],
   )
 
   // publica o contexto desta chave para as células encontrarem
@@ -192,9 +304,38 @@ export function CelulaCard({
         borderRadius: alvo ? 12 : undefined,
         cursor: ativo ? 'grabbing' : 'grab',
         transition: 'opacity 120ms ease-out',
+        /*
+         * SPAN — 13/12/2026
+         * `gridColumn` diz quantas colunas este card ocupa; é o que muda a
+         * largura. Sem span salvo, 1 coluna (o layout original).
+         */
+        gridColumn: ctx ? 'span ' + ctx.spanDe(id) + ' / span ' + ctx.spanDe(id) : undefined,
       }}
     >
-      {children}
+      <div className="relative h-full w-full min-w-0">
+        {children}
+
+        {/*
+          ALÇA DE LARGURA — 13/12/2026
+          Arrastar a borda direita faz o card ocupar mais ou menos colunas do
+          grid. É o "redimensionar" que o dono pediu, e persiste por usuário
+          junto com a ordem.
+        */}
+        <div
+          onMouseDown={(e) => ctx?.iniciarRedim(id, e)}
+          onClick={(e) => e.stopPropagation()}
+          title="Arraste para alterar a largura"
+          style={{
+            position: 'absolute',
+            top: 0,
+            right: 0,
+            width: 7,
+            height: '100%',
+            cursor: 'col-resize',
+            zIndex: 30,
+          }}
+        />
+      </div>
     </div>
   )
 }
