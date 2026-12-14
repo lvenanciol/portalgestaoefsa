@@ -36,9 +36,16 @@
 // `sankhya_cache`. Se estourar o tempo, a execução seguinte continua de onde
 // parou. Quando as 20 estão prontas, loga o confronto BEBIDAS N2 × N3 —
 // o caso do print do dono.
+//
+// VARREDURA — 2026
+// ----------------
+// Cada leitura é um `findRecordsByFilter` restrito a (período, loja), em lotes
+// de 200, avançando páginas até o lote voltar menor que 200. Sem teto cego de
+// páginas e sem lote de 500+ (que provocava 400/429 no backend).
 // ============================================================================
 cronAdd('casafruti_derivar_grupos', '0 * * * *', () => {
   const PREFIXO = 'cfat_deriv_'
+  const LOTE = 200
   const pares = []
   for (const per of ['202610', '202611']) {
     for (const emp of [1, 3, 4, 6, 7, 8, 9, 10, 12, 13]) {
@@ -48,17 +55,9 @@ cronAdd('casafruti_derivar_grupos', '0 * * * *', () => {
 
   /* ---- SAÍDA RÁPIDA — 13/12/2026
      ==============================
-     MEDIDO: depois de concluir os 20 pares, este cron continuava rodando a
-     cada 2 minutos e gastava ~60 s por execução lendo `grupo_metricas` (40
-     páginas) só para carregar nomes e reimprimir o confronto BEBIDAS —
-     trabalho de 60 s para dizer `feitos=0 jaFeitos=20`.
-
-     Agora: se TODOS os pares já têm marca, sai ANTES de qualquer varredura.
-     O agendamento também passou de 2 min para 1 h — ele é uma correção de
-     uma vez, não uma rotina.
-
-     O confronto BEBIDAS não se perde: continua sendo medido pela trava
-     `casafruti_trava_n2_n3`, que é o lugar próprio para isso. */
+     Se TODOS os pares já têm marca, sai ANTES de qualquer varredura.
+     O confronto BEBIDAS continua sendo medido pela trava
+     `casafruti_trava_n2_n3`. */
   let jaProntos = 0
   for (const par of pares) {
     try {
@@ -74,24 +73,25 @@ cronAdd('casafruti_derivar_grupos', '0 * * * *', () => {
   }
   console.log('[deriv] pares prontos=' + jaProntos + '/' + pares.length + ' — retomando')
 
-  /* nomes já gravados, para não trocar por "(sem grupo)" */
-  const nomeDe = {}
+  /* nomes já gravados, para não trocar por "(sem grupo)" — chave 'nivel_codgrupo' */
+  const nomeDe = new Map()
   try {
     let pg = 0
-    while (pg < 40) {
+    while (true) {
       const lote = $app.findRecordsByFilter(
         'casafruti_grupo_metricas',
-        "periodo = '202611'",
+        'periodo = {:p}',
         'id',
-        500,
-        pg * 500,
+        LOTE,
+        pg * LOTE,
+        { p: '202611' },
       )
       if (!lote || !lote.length) break
       for (const r of lote) {
         const n = r.getString('grupo')
-        if (n) nomeDe[r.getString('nivel') + '_' + r.getInt('codgrupo')] = n
+        if (n) nomeDe.set(r.getString('nivel') + '_' + r.getInt('codgrupo'), n)
       }
-      if (lote.length < 500) break
+      if (lote.length < LOTE) break
       pg++
     }
   } catch (_) {}
@@ -113,17 +113,18 @@ cronAdd('casafruti_derivar_grupos', '0 * * * *', () => {
 
     try {
       /* acumula por subgrupo (filho) e por grupo de topo (pai) */
-      const acc = {}
-      const paiDoFilho = {}
+      const acc = new Map()
+      const paiDoFilho = new Map()
       let pg = 0
       let lidos = 0
-      while (pg < 40) {
+      while (true) {
         const lote = $app.findRecordsByFilter(
           'casafruti_produto_metricas',
-          "periodo = '" + par.per + "' && codemp = " + par.emp,
+          'periodo = {:p} && codemp = {:e}',
           'id',
-          500,
-          pg * 500,
+          LOTE,
+          pg * LOTE,
+          { p: par.per, e: par.emp },
         )
         if (!lote || !lote.length) break
         for (const r of lote) {
@@ -141,53 +142,44 @@ cronAdd('casafruti_derivar_grupos', '0 * * * *', () => {
           const ca = Number(r.getInt('cup_aa')) || 0
           const cm = Number(r.getInt('cup_ma')) || 0
 
-          const kf = 'filho_' + gfi
-          if (!acc[kf]) acc[kf] = { n: 'filho', cod: gfi, f: [0, 0, 0], q: [0, 0, 0], c: [0, 0, 0] }
-          acc[kf].f[0] += f
-          acc[kf].f[1] += fa
-          acc[kf].f[2] += fm
-          acc[kf].q[0] += q
-          acc[kf].q[1] += qa
-          acc[kf].q[2] += qm
-          acc[kf].c[0] += c
-          acc[kf].c[1] += ca
-          acc[kf].c[2] += cm
+          const niveis = [
+            ['filho', gfi],
+            ['pai', gpi],
+          ]
+          for (const nc of niveis) {
+            const kk = nc[0] + '_' + nc[1]
+            let a = acc.get(kk)
+            if (!a) {
+              a = { n: nc[0], cod: nc[1], f: [0, 0, 0], q: [0, 0, 0], c: [0, 0, 0] }
+              acc.set(kk, a)
+            }
+            a.f[0] += f
+            a.f[1] += fa
+            a.f[2] += fm
+            a.q[0] += q
+            a.q[1] += qa
+            a.q[2] += qm
+            a.c[0] += c
+            a.c[1] += ca
+            a.c[2] += cm
+          }
 
-          const kp = 'pai_' + gpi
-          if (!acc[kp]) acc[kp] = { n: 'pai', cod: gpi, f: [0, 0, 0], q: [0, 0, 0], c: [0, 0, 0] }
-          acc[kp].f[0] += f
-          acc[kp].f[1] += fa
-          acc[kp].f[2] += fm
-          acc[kp].q[0] += q
-          acc[kp].q[1] += qa
-          acc[kp].q[2] += qm
-          acc[kp].c[0] += c
-          acc[kp].c[1] += ca
-          acc[kp].c[2] += cm
-
-          if (paiDoFilho[String(gfi)] === undefined) paiDoFilho[String(gfi)] = gpi
+          if (!paiDoFilho.has(String(gfi))) paiDoFilho.set(String(gfi), gpi)
           lidos++
         }
-        if (lote.length < 500) break
+        if (lote.length < LOTE) break
         pg++
       }
 
       let gravados = 0
-      for (const k in acc) {
-        const g = acc[k]
+      acc.forEach((g) => {
         try {
           let reg = null
           try {
             reg = $app.findFirstRecordByFilter(
               'casafruti_grupo_metricas',
-              "periodo = '" +
-                par.per +
-                "' && codemp = " +
-                par.emp +
-                " && nivel = '" +
-                g.n +
-                "' && codgrupo = " +
-                g.cod,
+              'periodo = {:p} && codemp = {:e} && nivel = {:n} && codgrupo = {:cg}',
+              { p: par.per, e: par.emp, n: g.n, cg: g.cod },
             )
           } catch (_) {}
           const alvo = reg || new Record(col)
@@ -195,11 +187,11 @@ cronAdd('casafruti_derivar_grupos', '0 * * * *', () => {
           alvo.set('codemp', par.emp)
           alvo.set('nivel', g.n)
           alvo.set('codgrupo', g.cod)
-          const nm = nomeDe[g.n + '_' + g.cod]
+          const nm = nomeDe.get(g.n + '_' + g.cod)
           if (nm) alvo.set('grupo', nm)
           else if (!reg) alvo.set('grupo', '(sem grupo)')
           if (g.n === 'filho') {
-            const pf = paiDoFilho[String(g.cod)]
+            const pf = paiDoFilho.get(String(g.cod))
             if (pf !== undefined) alvo.set('codgrupai', pf)
           }
           alvo.set('fat_mes', Math.round(g.f[0] * 100) / 100)
@@ -214,7 +206,7 @@ cronAdd('casafruti_derivar_grupos', '0 * * * *', () => {
           $app.save(alvo)
           gravados++
         } catch (_) {}
-      }
+      })
 
       /* marca o par como feito */
       try {
@@ -237,20 +229,22 @@ cronAdd('casafruti_derivar_grupos', '0 * * * *', () => {
 
   console.log('[deriv] rodada: feitos=' + feitos + ' jaFeitos=' + pulados + ' erros=' + erros)
 
-  /* ---- CONFRONTO BEBIDAS N2 × N3, o caso do print do dono ---- */
+  /* ---- CONFRONTO BEBIDAS N2 × N3, o caso do print do dono ----
+     Lido por (período, loja), no mesmo formato da derivação. */
   {
     for (const per of ['202610', '202611']) {
       let sN2 = 0
       let sN3 = 0
       try {
         let pg = 0
-        while (pg < 20) {
+        while (true) {
           const lote = $app.findRecordsByFilter(
             'casafruti_grupo_metricas',
-            "periodo = '" + per + "' && nivel = 'filho'",
+            "periodo = {:p} && nivel = 'filho'",
             'id',
-            500,
-            pg * 500,
+            LOTE,
+            pg * LOTE,
+            { p: per },
           )
           if (!lote || !lote.length) break
           for (const r of lote) {
@@ -259,27 +253,30 @@ cronAdd('casafruti_derivar_grupos', '0 * * * *', () => {
             /* só loja que faturou no mês, igual à régua do card */
             sN2 += Number(r.getFloat('fat_mes')) || 0
           }
-          if (lote.length < 500) break
+          if (lote.length < LOTE) break
           pg++
         }
-        pg = 0
-        while (pg < 200) {
-          const lote = $app.findRecordsByFilter(
-            'casafruti_produto_metricas',
-            "periodo = '" + per + "'",
-            'id',
-            500,
-            pg * 500,
-          )
-          if (!lote || !lote.length) break
-          for (const r of lote) {
-            const gf = r.getInt('codgrupo')
-            const nm = String(nomeDe['filho_' + gf] || '').toUpperCase()
-            if (nm.indexOf('BEBIDA') < 0) continue
-            sN3 += Number(r.getFloat('fat')) || 0
+        for (const emp of [1, 3, 4, 6, 7, 8, 9, 10, 12, 13]) {
+          let pgE = 0
+          while (true) {
+            const lote = $app.findRecordsByFilter(
+              'casafruti_produto_metricas',
+              'periodo = {:p} && codemp = {:e}',
+              'id',
+              LOTE,
+              pgE * LOTE,
+              { p: per, e: emp },
+            )
+            if (!lote || !lote.length) break
+            for (const r of lote) {
+              const gf = r.getInt('codgrupo')
+              const nm = String(nomeDe.get('filho_' + gf) || '').toUpperCase()
+              if (nm.indexOf('BEBIDA') < 0) continue
+              sN3 += Number(r.getFloat('fat')) || 0
+            }
+            if (lote.length < LOTE) break
+            pgE++
           }
-          if (lote.length < 500) break
-          pg++
         }
       } catch (_) {}
       console.log(

@@ -135,7 +135,9 @@
 // v74: api_gate volta a responder 403 Forbidden em listagem e visualização sem acesso
 // ao módulo (fim do loop de requisições em cascata); rotas de estoque da Casafruti
 // (resumo e limpar) passam a exigir Admin do grupo ou superusuário.
-const CACHE_NAME = 'pge-pwa-v74'
+// v75: cron de derivação de grupos da Casafruti com perPage 200 e varredura restrita
+// a (período, loja) — fim dos erros 400/429 por lotes de 500 em loop de 40 páginas.
+const CACHE_NAME = 'pge-pwa-v75'
 
 self.addEventListener('install', (event) => {
   // Ativação imediata da nova versão sem esperar fechamento das abas
