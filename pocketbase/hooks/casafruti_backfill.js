@@ -141,6 +141,65 @@ cronAdd('casafruti_backfill_periodos', '*/2 * * * *', () => {
     return
   }
 
+  /**
+   * TRAVA DE EXECUÇÃO ÚNICA — 14/12/2026
+   * ===================================
+   * MEDIDO nos logs de 13/12 01:08–01:31: o par `202609/1` foi DISPARADO 5
+   * VEZES, e `202609/3`, `/4`, `/6` duas vezes cada. Cada repetição custa
+   * ~100 s de ERP — quem paga a conta é o Sankhya, e o dono pediu
+   * explicitamente para não sobrecarregar.
+   *
+   * CAUSA: o cron roda a cada 2 min, mas a carga leva de 40 s a 120 s. Uma
+   * execução que começa às 01:26 e termina às 01:28 ainda não gravou a marca
+   * quando a de 01:28 começa — então as duas pegam o MESMO par e batem na
+   * mesma consulta.
+   *
+   * CORREÇÃO: um cadeado em `sankhya_cache` com validade curta. Quem pega o
+   * cadeado processa; quem chega depois sai calado. A validade (10 min) é
+   * maior que a carga pior (120 s) e menor que o tempo de recuperação se o
+   * processo morrer no meio — nesse caso o par volta à fila sozinho.
+   */
+  const agora = new Date()
+  const CHAVE_TRAVA = 'cfat_bf_trava'
+  try {
+    const t = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: CHAVE_TRAVA })
+    if (t) {
+      const payloadT = String(t.getString('payload') || '{}')
+      let gT = {}
+      try {
+        gT = JSON.parse(payloadT)
+      } catch (_) {}
+      const exp = gT && gT.expira ? new Date(String(gT.expira)) : null
+      if (exp && !isNaN(exp.getTime()) && exp.getTime() > agora.getTime()) {
+        console.log('[backfill] outra execucao em curso (' + (gT.par || '?') + ') — saio')
+        return
+      }
+    }
+  } catch (_) {}
+
+  // pega o cadeado para este par
+  try {
+    const colT = $app.findCollectionByNameOrId('sankhya_cache')
+    let recT = null
+    try {
+      recT = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: CHAVE_TRAVA })
+    } catch (_) {}
+    const alvoT = recT || new Record(colT)
+    alvoT.set('chave', CHAVE_TRAVA)
+    alvoT.set(
+      'payload',
+      JSON.stringify({
+        par: alvo.periodo + '/' + alvo.emp,
+        expira: new Date(agora.getTime() + 10 * 60 * 1000).toISOString(),
+      }),
+    )
+    alvoT.set('gerado_em', agora.toISOString())
+    alvoT.set('status', 'ok')
+    $app.save(alvoT)
+  } catch (_) {
+    /* sem cadeado: segue (pior caso, o comportamento antigo) */
+  }
+
   console.log(
     '[backfill] faltam ' +
       (totalPares - feitos) +
