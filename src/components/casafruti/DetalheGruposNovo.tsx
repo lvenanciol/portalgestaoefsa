@@ -3258,18 +3258,31 @@ export function DetalheGruposNovo({
                    */
                   urlLeve={
                     nivel === 3
-                      ? `/backend/v1/casafruti/grupo-produtos?ano=${fAno}&mes=${fMes}&grupo=${filho?.codgrupo || ''}&tipo=${tipo}&nuvem=1`
+                      ? `/backend/v1/casafruti/grupo-produtos?ano=${fAno}&mes=${fMes}&grupo=${filho?.codgrupo || ''}&tipo=${tipo}&nuvem=1${semCustoQ}`
                       : nivel === 2
-                        ? `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=filho&pai=${pai?.codgrupo || ''}&tipo=${tipo}&nuvem=1`
-                        : `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=pai&tipo=${tipo}&nuvem=1`
+                        ? `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=filho&pai=${pai?.codgrupo || ''}&tipo=${tipo}&nuvem=1${semCustoQ}`
+                        : `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=pai&tipo=${tipo}&nuvem=1${semCustoQ}`
                   }
+                  /**
+                   * ITEM (g) DO DONO — 14/12/2026
+                   * ==========================
+                   * "As nuvens de palavras no N1, N2, N3 devem considerar o
+                   * filtro aplicado".
+                   *
+                   * CAUSA: as duas URLs da nuvem eram montadas SEM `semCustoQ`.
+                   * Com "mostrar só produtos sem custo" marcado, a grade encolhia
+                   * e a nuvem continuava desenhando os grupos do universo
+                   * completo — duas populações diferentes na mesma tela.
+                   *
+                   * Agora a nuvem leva o mesmo recorte da grade.
+                   */
                   fonte={{
                     url:
                       nivel === 3
-                        ? `/backend/v1/casafruti/grupo-produtos?ano=${fAno}&mes=${fMes}&grupo=${filho?.codgrupo || ''}&tipo=${tipo}`
+                        ? `/backend/v1/casafruti/grupo-produtos?ano=${fAno}&mes=${fMes}&grupo=${filho?.codgrupo || ''}&tipo=${tipo}${semCustoQ}`
                         : nivel === 2
-                          ? `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=filho&pai=${pai?.codgrupo || ''}&tipo=${tipo}`
-                          : `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=pai&tipo=${tipo}`,
+                          ? `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=filho&pai=${pai?.codgrupo || ''}&tipo=${tipo}${semCustoQ}`
+                          : `/backend/v1/casafruti/grupos-arvore?ano=${fAno}&mes=${fMes}&nivel=pai&tipo=${tipo}${semCustoQ}`,
                     campo: nivel === 3 ? 'produto' : 'grupo',
                     rotulo:
                       nivel === 3
