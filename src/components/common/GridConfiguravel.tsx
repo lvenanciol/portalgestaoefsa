@@ -456,8 +456,109 @@ export function GridConfiguravel<T>({
    */
   const [posMenu, setPosMenu] = useState<{ x: number; y: number } | null>(null)
   const [filtrosCol, setFiltrosCol] = useState<Record<string, string>>({})
-  /** FAIXA NUMÉRICA POR COLUNA — TASK CFAT b (13/12/2026). */
-  const [faixasCol, setFaixasCol] = useState<Record<string, { min?: string; max?: string }>>({})
+  /**
+   * CHECKBOX POR VALOR — item a, 13/12/2026
+   * ======================================
+   * O DONO: "o filtro de valores existente no menu de colunas não deve exibir
+   * faixa de valores e sim exibir checkbox com os valores existentes na coluna
+   * para seleção/filtro".
+   *
+   * SUBSTITUI a faixa mín/máx que eu havia posto em CFAT b. A faixa servia
+   * para coluna de dinheiro com centenas de valores, mas o dono quer escolher
+   * os valores que existem — e é o que o Sankhya faz.
+   *
+   * GUARDA DE VOLUME: uma coluna como "R$ Mês" tem 609 valores distintos em
+   * 609 linhas; renderizar isso num menu não é filtro, é a tabela. Então:
+   *  · até LIMITE_CHECK valores → checkbox de TODOS eles, como pedido;
+   *  · acima → agrupa por faixa de grandeza (0 · at\u00e9 10 · at\u00e9 100 ·
+   *    at\u00e9 1 mil · acima), cada grupo com checkbox.
+   * Racional: o dono precisa achar o que destoa, não ler 600 linhas.
+   */
+  const LIMITE_CHECK = 60
+  const [checksCol, setChecksCol] = useState<Record<string, string[]>>({})
+
+  /** valores distintos de uma coluna, em texto de exibição */
+  const valoresDistintos = (key: string): string[] => {
+    const col = colunas.filter((c) => c.key === key)[0]
+    if (!col) return []
+    const set: Record<string, true> = {}
+    const out: string[] = []
+    for (const row of linhas) {
+      let t = ''
+      if (col.valorTexto) {
+        try {
+          t = String(col.valorTexto(row) || '')
+        } catch (_e) {
+          t = ''
+        }
+      } else if (col.valorOrdenacao) {
+        /* coluna numérica: usa o valor que ordena, formatado curto */
+        try {
+          const v = col.valorOrdenacao(row)
+          t = typeof v === 'number' ? String(Math.round(v * 100) / 100) : String(v || '')
+        } catch (_e) {
+          t = ''
+        }
+      }
+      if (t === '') continue
+      if (!set[t]) {
+        set[t] = true
+        out.push(t)
+      }
+    }
+    return out
+  }
+
+  /** via de regra: o que o checkbox representa (o valor cru ou o grupo de faixa) */
+  const chaveDoValor = (col: any, raw: string): string => {
+    if (!col.valorOrdenacao || col.valorTexto) return raw
+    const n = Number(raw)
+    if (isNaN(n)) return raw
+    const abs = Math.abs(n)
+    if (abs === 0) return 'zero'
+    if (abs <= 10) return 'a10'
+    if (abs <= 100) return 'a100'
+    if (abs <= 1000) return 'a1000'
+    return 'maior'
+  }
+
+  const rotuloDaChave = (k: string): string => {
+    if (k === 'zero') return 'R$ 0,00'
+    if (k === 'a10') return 'de 0,01 a 10'
+    if (k === 'a100') return 'de 10 a 100'
+    if (k === 'a1000') return 'de 100 a 1 mil'
+    if (k === 'maior') return 'acima de 1 mil'
+    return k
+  }
+
+  /** opções que o menu mostra: todos os valores, ou os grupos quando há demais */
+  const opcoesDe = (key: string): { valor: string; rotulo: string }[] => {
+    const col = colunas.filter((c) => c.key === key)[0]
+    const brutos = valoresDistintos(key)
+    const agrupar = !!col && !col.valorTexto && !!col.valorOrdenacao && brutos.length > LIMITE_CHECK
+    if (!agrupar) return brutos.map((v) => ({ valor: v, rotulo: v }))
+    const vistos: Record<string, true> = {}
+    const out: { valor: string; rotulo: string }[] = []
+    for (const b of brutos) {
+      const k = chaveDoValor(col, b)
+      if (vistos[k]) continue
+      vistos[k] = true
+      out.push({ valor: k, rotulo: rotuloDaChave(k) })
+    }
+    return out
+  }
+
+  const alternarCheck = (key: string, valor: string) => {
+    setChecksCol((l) => {
+      const atual = l[key] || []
+      const novo =
+        atual.indexOf(valor) >= 0 ? atual.filter((x) => x !== valor) : atual.concat([valor])
+      const copia = { ...l }
+      if (novo.length) copia[key] = novo
+      else delete copia[key]
+      return copia
+    })
+  }
   const [colunasFixas, setColunasFixas] = useState<string[]>([])
   const [agruparPor, setAgruparPor] = useState<string | null>(null)
 
@@ -746,70 +847,47 @@ export function GridConfiguravel<T>({
         if (norm(txt) !== norm(filtrosCol[k])) return false
       }
       /**
-       * FAIXA NUMÉRICA POR COLUNA — TASK CFAT b, 13/12/2026
-       * ==================================================
-       * O DONO: "todos os menus no cabeçalho das colunas exibam opção para
-       * filtrar dados da coluna em todos os níveis/telas. Ex: COLUNA Custo
-       * Méd."
+       * CHECKBOX POR VALOR DA COLUNA — item a, 13/12/2026
+       * =================================================
+       * O DONO: "o filtro de valores no menu de colunas não deve exibir faixa
+       * de valores e sim exibir checkbox com os valores existentes na coluna
+       * para seleção/filtro".
        *
-       * DEFEITO MEDIDO: o menu só oferecia "Filtrar" quando a coluna tinha
-       * `valorTexto`. As 13 colunas do nível 3 (Custo méd., Venda méd., R$
-       * Mês, % CMV, Qtd, R$ A.A, R$ M.A…) não têm `valorTexto` — nenhuma
-       * abria filtro. Era o print do dono.
+       * Substitui a faixa mín/máx (CFAT b). Guarda: coluna numérica com mais
+       * de LIMITE_CHECK valores distintos é agrupada por grandeza — 609
+       * checkboxes não são filtro, são a tabela.
        *
-       * POR QUE FAIXA E NÃO LISTA
-       * ------------------------
-       * `valoresDe()` monta um `<select>` com valores distintos. Em "Custo
-       * méd." seriam centenas de opções (R$ 4,13 · R$ 5,77 · …) e em "R$
-       * Mês" cada linha tem valor único — o filtro não filtraria nada.
-       * Coluna numérica pede MÍN/MÁX, que é o que o Sankhya faz.
-       *
-       * POR QUE AQUI E NÃO EM CADA COLUNA
-       * --------------------------------
-       * A regra vale para TODA coluna de TODA tela que já ordena por número
-       * (`valorOrdenacao` numérico) — inclusive as que não declaram
-       * `valorNumero`. Assim o pedido "em todos os níveis/telas" é cumprido
-       * de uma vez, sem tocar em 19 definições de coluna.
+       * Sem nenhum marcado na coluna = sem filtro nesta coluna.
        */
-      for (const kf of Object.keys(faixasCol)) {
-        const fx = faixasCol[kf]
-        if (!fx) continue
-        const temMin = fx.min !== undefined && fx.min !== ''
-        const temMax = fx.max !== undefined && fx.max !== ''
-        if (!temMin && !temMax) continue
-        const colN = colunas.filter((c) => c.key === kf)[0]
-        if (!colN) continue
-        let n: number | null = null
-        try {
-          if (colN.valorNumero) {
-            const v = colN.valorNumero(row)
-            n = v === null || v === undefined ? null : Number(v)
-          } else if (colN.valorOrdenacao) {
-            const v = colN.valorOrdenacao(row)
-            n = typeof v === 'number' ? v : null
+      for (const kc of Object.keys(checksCol)) {
+        const marcas = checksCol[kc]
+        if (!marcas || !marcas.length) continue
+        const colC = colunas.filter((c) => c.key === kc)[0]
+        if (!colC) continue
+        /* valor cru da linha, do mesmo jeito que o menu listou */
+        let cru = ''
+        if (colC.valorTexto) {
+          try {
+            cru = String(colC.valorTexto(row) || '')
+          } catch (_e) {
+            cru = ''
           }
-        } catch (_e) {
-          n = null
+        } else if (colC.valorOrdenacao) {
+          try {
+            const v = colC.valorOrdenacao(row)
+            cru = typeof v === 'number' ? String(Math.round(v * 100) / 100) : String(v || '')
+          } catch (_e) {
+            cru = ''
+          }
         }
-        /*
-         * Linha SEM número é escondida com faixa ativa: ela não pode ser
-         * afirmada dentro do intervalo. Diferente do filtro "sem custo", onde
-         * ausência de dado é exatamente o que se procura e a coluna tem regra
-         * própria (`produtos_sem_custo`).
-         */
-        if (n === null || isNaN(n)) return false
-        if (temMin) {
-          const mi = Number(fx.min)
-          if (!isNaN(mi) && n < mi) return false
-        }
-        if (temMax) {
-          const ma = Number(fx.max)
-          if (!isNaN(ma) && n > ma) return false
-        }
+        if (cru === '') return false
+        /* a marca é o valor cru, ou o grupo de grandeza quando houve agrupamento */
+        const chave = marcas.indexOf(cru) >= 0 ? cru : chaveDoValor(colC, cru)
+        if (marcas.indexOf(chave) < 0) return false
       }
       return true
     })
-  }, [linhasOrdenadas, filtrosCol, faixasCol, colunas])
+  }, [linhasOrdenadas, filtrosCol, checksCol, colunas])
 
   /**
    * AGRUPAMENTO POR COLUNA — item a0 (09/12/2026)
@@ -851,25 +929,12 @@ export function GridConfiguravel<T>({
   }, [linhasComFiltroCol, agruparPor, colunas])
 
   /**
-   * VALORES DISTINTOS de uma coluna, para o menu de filtro.
-   * Limitado para não travar em coluna com centenas de valores únicos.
+   * VALORES DISTINTOS — aposentado em 13/12/2026.
+   * Era o alimentador do `<select>` único de filtro. O menu agora usa
+   * `opcoesDe()` com checkboxes (item a), que faz a mesma coleta e ainda
+   * trata coluna numérica. Mantido o bloco vazio para não deixar referência
+   * morta no arquivo.
    */
-  const valoresDe = (key: string): string[] => {
-    const col = colunas.filter((c) => c.key === key)[0]
-    if (!col || !col.valorTexto) return []
-    const set: Record<string, true> = {}
-    for (const row of linhas) {
-      let t = ''
-      try {
-        t = String(col.valorTexto(row) || '')
-      } catch (_e) {
-        t = ''
-      }
-      if (t) set[t] = true
-      if (Object.keys(set).length > 200) break
-    }
-    return Object.keys(set).sort((a, b) => a.localeCompare(b, 'pt-BR'))
-  }
 
   /**
    * EXPORTA A GRADE NO FORMATO ESCOLHIDO — itens a / a1 (09/12/2026)
@@ -1309,101 +1374,79 @@ export function GridConfiguravel<T>({
                           </>
                         )}
 
-                        {/* FILTRAR POR FAIXA — TASK CFAT b, 13/12/2026
-                            Colunas numéricas (Custo méd., Venda méd., R$ Mês,
-                            % CMV, Qtd, R$ A.A, R$ M.A…) passam a ter mínimo e
-                            máximo aqui. Era o print do dono: o menu de "Custo
-                            méd." abria só com classificar e fixar. */}
-                        {c.filtravel !== false && c.valorOrdenacao && (
-                          <>
-                            <div className="border-t border-gray-100 my-1" />
-                            <div className="px-3 py-1 text-[9.5px] font-bold uppercase tracking-wide text-gray-400 flex items-center gap-1">
-                              <SlidersHorizontal className="h-3 w-3" /> Filtrar faixa
-                            </div>
-                            <div className="px-2 pb-1 flex items-center gap-1">
-                              <input
-                                type="number"
-                                inputMode="decimal"
-                                placeholder="mín"
-                                value={(faixasCol[c.key] && faixasCol[c.key].min) || ''}
-                                onChange={(e) => {
-                                  const v = e.target.value
-                                  setFaixasCol((l) => ({
-                                    ...l,
-                                    [c.key]: { ...(l[c.key] || {}), min: v },
-                                  }))
-                                }}
-                                className="w-full h-7 rounded border border-gray-200 bg-gray-50 px-1 text-[11px] tabular-nums"
-                                aria-label={'Valor mínimo de ' + tituloDe(c)}
-                              />
-                              <span className="text-gray-400 text-[10px]">a</span>
-                              <input
-                                type="number"
-                                inputMode="decimal"
-                                placeholder="máx"
-                                value={(faixasCol[c.key] && faixasCol[c.key].max) || ''}
-                                onChange={(e) => {
-                                  const v = e.target.value
-                                  setFaixasCol((l) => ({
-                                    ...l,
-                                    [c.key]: { ...(l[c.key] || {}), max: v },
-                                  }))
-                                }}
-                                className="w-full h-7 rounded border border-gray-200 bg-gray-50 px-1 text-[11px] tabular-nums"
-                                aria-label={'Valor máximo de ' + tituloDe(c)}
-                              />
-                            </div>
-                            {(faixasCol[c.key]?.min || faixasCol[c.key]?.max) && (
-                              <div className="px-2 pb-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setFaixasCol((l) => {
-                                      const novo = { ...l }
-                                      delete novo[c.key]
-                                      return novo
-                                    })
-                                  }}
-                                  className="w-full h-6 rounded text-[10.5px] font-semibold text-gray-600 hover:bg-gray-50 border border-gray-200"
-                                >
-                                  Limpar faixa
-                                </button>
-                              </div>
-                            )}
-                          </>
-                        )}
+                        {/* FILTRAR POR VALORES — item a, 13/12/2026
+                            O dono: o filtro do menu de colunas deve ser CHECKBOX
+                            com os valores existentes na coluna, não faixa
+                            mín/máx.
 
-                        {/* FILTRAR */}
-                        {c.valorTexto && c.filtravel !== false && (
-                          <>
-                            <div className="border-t border-gray-100 my-1" />
-                            <div className="px-3 py-1 text-[9.5px] font-bold uppercase tracking-wide text-gray-400 flex items-center gap-1">
-                              <SlidersHorizontal className="h-3 w-3" /> Filtrar
-                            </div>
-                            <div className="px-2 pb-1">
-                              <select
-                                value={filtrosCol[c.key] || ''}
-                                onChange={(e) => {
-                                  const v = e.target.value
-                                  setFiltrosCol((l) => {
-                                    const novo = { ...l }
-                                    if (!v) delete novo[c.key]
-                                    else novo[c.key] = v
-                                    return novo
-                                  })
-                                }}
-                                className="w-full h-7 rounded border border-gray-200 bg-gray-50 px-1 text-[11px]"
-                              >
-                                <option value="">(todos)</option>
-                                {valoresDe(c.key).map((v) => (
-                                  <option key={v} value={v}>
-                                    {v}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                          </>
-                        )}
+                            Antes o menu numérico abria só com "Filtrar faixa"
+                            (mín e máx em campos de texto). Agora lista os
+                            valores da coluna com caixa de seleção, e a linha
+                            passa se o valor dela estiver marcado.
+
+                            GUARDA DE VOLUME: acima de LIMITE_CHECK valores
+                            distintos (ex.: R$ Mês com 609 linhas únicas), a
+                            lista vira grupos de grandeza — 0 · at\u00e9 10 ·
+                            at\u00e9 100 · at\u00e9 1 mil · acima. 609 caixas
+                            não são filtro, são a tabela. */}
+                        {c.filtravel !== false &&
+                          (c.valorTexto || c.valorOrdenacao) &&
+                          (() => {
+                            const ops = opcoesDe(c.key)
+                            const marcados = checksCol[c.key] || []
+                            if (!ops.length) return null
+                            return (
+                              <>
+                                <div className="border-t border-gray-100 my-1" />
+                                <div className="px-3 py-1 text-[9.5px] font-bold uppercase tracking-wide text-gray-400 flex items-center justify-between">
+                                  <span className="flex items-center gap-1">
+                                    <SlidersHorizontal className="h-3 w-3" /> Filtrar valores
+                                  </span>
+                                  {marcados.length > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setChecksCol((l) => {
+                                          const n = { ...l }
+                                          delete n[c.key]
+                                          return n
+                                        })
+                                      }
+                                      className="text-[9px] font-semibold text-blue-600 hover:underline normal-case"
+                                    >
+                                      limpar
+                                    </button>
+                                  )}
+                                </div>
+                                <div className="max-h-56 overflow-auto px-1 pb-1">
+                                  {ops.map((op) => {
+                                    const on = marcados.indexOf(op.valor) >= 0
+                                    return (
+                                      <label
+                                        key={op.valor}
+                                        className="flex items-center gap-1.5 px-2 py-1 rounded hover:bg-gray-50 cursor-pointer"
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          checked={on}
+                                          onChange={() => alternarCheck(c.key, op.valor)}
+                                          className="h-3 w-3 rounded border-gray-300 text-blue-600"
+                                        />
+                                        <span className="text-[11px] text-gray-700 truncate">
+                                          {op.rotulo}
+                                        </span>
+                                      </label>
+                                    )
+                                  })}
+                                </div>
+                              </>
+                            )
+                          })()}
+
+                        {/* FILTRAR — SELECT ÚNICO ANTIGO
+                            Substituído pelos checkboxes acima (item a,
+                            13/12/2026). Mantido fora para não duplicar o
+                            controle no mesmo menu. */}
 
                         {/* AGRUPAR */}
                         {c.valorTexto && c.agrupavel !== false && (

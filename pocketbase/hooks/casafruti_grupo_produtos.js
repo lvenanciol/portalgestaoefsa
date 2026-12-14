@@ -1167,16 +1167,45 @@ routerAdd(
              * quantidade zero = cadastro incompleto). Regra do dono: produto com
              * venda no mês, M.A ou A.A entra (gestão de ruptura).
              */
+            /* ================================================================
+             * RÉGUA DO DONO — LOJA A LOJA, 13/12/2026 (item c)
+             * ================================================================
+             * O DONO, textualmente:
+             *
+             *   "se loja 1 tem R$ Mês > 0 e custo méd. <= 0,01, soma no
+             *    acumulado; se loja 2 tem R$ Mês = 0 e custo méd. <= 0,01,
+             *    NÃO soma no acumulado; se loja 3 tem R$ Mês > 0 e custo
+             *    méd. > 0,01, NÃO soma no acumulado."
+             *
+             * Traduzindo para duas condições, e as duas são necessárias:
+             *   (1) fat_mes > 0          — a loja VENDEU neste mês
+             *   (2) custo unitário <= 0,01 — a loja está SEM custo
+             *
+             * O DEFEITO QUE ISSO CORRIGE (print de 13/12 20:08):
+             * o N3 mostrava "609 produtos · R$ 0,00" com 144 itens e todas as
+             * linhas em R$ Mês = R$ 0,00.
+             *
+             * CAUSA: a versão anterior aceitava venda em QUALQUER janela —
+             *
+             *   vendReg = fat > 0 || fat_aa > 0 || fat_ma > 0
+             *
+             * O registro de um produto SEM movimento em nov/26 mas COM venda
+             * no ano anterior passava por `fat_aa > 0`, entrava no acumulador
+             * com `fat` = 0, e a linha aparecia com R$ Mês = 0,00. Era
+             * exatamente o que o dono viu.
+             *
+             * A regra anterior ("venda no mês, M.A ou A.A") valia para a tela
+             * cheia, onde faz sentido mostrar ruptura. Sob o filtro "sem
+             * custo" ela produz linhas de R$ 0,00 — ruído que esconde o que
+             * importa. Aqui a janela é SÓ o mês.
+             */
             if (String(q.sem_custo || '') === '1') {
               const custoReg = Number(r.getFloat('custo')) || 0
               const qtdReg = Number(r.getFloat('qtd')) || 0
               const unitReg = qtdReg > 0 ? Math.round((custoReg / qtdReg) * 100) / 100 : null
-              if (unitReg !== null && unitReg > 0.01) continue
-              const vendReg =
-                (Number(r.getFloat('fat')) || 0) > 0 ||
-                (Number(r.getFloat('fat_aa')) || 0) > 0 ||
-                (Number(r.getFloat('fat_ma')) || 0) > 0
-              if (!vendReg) continue
+              const semCustoReg = unitReg === null || !(unitReg > 0.01)
+              const vendeuNoMes = (Number(r.getFloat('fat')) || 0) > 0
+              if (!semCustoReg || !vendeuNoMes) continue
             }
             const cp = String(r.getInt('codprod'))
             if (!porProd[cp]) {
@@ -1450,11 +1479,10 @@ routerAdd(
               const c2 = Number(x.custo_mes) || 0
               const unit = q2 > 0 ? Math.round((c2 / q2) * 100) / 100 : null
               if (unit !== null && unit > 0.01) return false
-              const vendeu =
-                (Number(x.faturamento_mes) || 0) > 0 ||
-                (Number(x.faturamento_ma) || 0) > 0 ||
-                (Number(x.faturamento_aa) || 0) > 0
-              return vendeu
+              /* RÉGUA "C" DO DONO (13/12): só a LOJA com fat_mes > 0 E
+                 custo <= R$ 0,01 entra no acumulado. M.A e A.A NÃO valem
+                 aqui — era o que produzia as linhas de R$ 0,00. */
+              return (Number(x.faturamento_mes) || 0) > 0
             })
           })()
           return e.json(200, {
