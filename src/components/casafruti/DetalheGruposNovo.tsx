@@ -1809,11 +1809,30 @@ export function DetalheGruposNovo({
     },
     {
       key: 'partic',
-      titulo: 'Participação',
+      titulo: ehCmv ? '% CMV Mês' : 'Participação',
       largura: 150,
       min: 120,
       alinhamento: 'right',
       render: (g) => {
+        /**
+         * ITEM (g) DO DONO — 14/12/2026
+         * ==========================
+         * "substituir onde constar '% participação' por '% CMV Mês'".
+         *
+         * No card CMV a coluna passa a se chamar `% CMV Mês` e mostra a taxa
+         * do grupo, não a fatia do faturamento. Nos demais cards continua
+         * `Participação`, como sempre foi.
+         */
+        if (ehCmv) {
+          const fat = Number(g.faturamento_mes) || 0
+          const cus = Number(g.custo_mes) || 0
+          const v = fat ? (cus / fat) * 100 : null
+          return (
+            <span className="tabular-nums font-semibold text-gray-800">
+              {v === null ? '—' : `${v.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`}
+            </span>
+          )
+        }
         const v = totais.mes ? ((Number(g.faturamento_mes) || 0) / totais.mes) * 100 : 0
         return <MicroBarra pctValor={v} maximo={maxPart} />
       },
@@ -3430,8 +3449,23 @@ export function DetalheGruposNovo({
                   codprod: `TOTAL (${lista.length})`,
                   produto: '',
                   qtd: num(totais.qtd, 2),
-                  custo_medio: totaisAA.qtd ? brl(totaisAA.cmv / totaisAA.qtd) : '—',
-                  venda_media: totaisAA.qtd ? brl(totaisAA.mes / totaisAA.qtd) : '—',
+                  /**
+                   * ITEM (f) DO DONO — 14/12/2026
+                   * ==========================
+                   * "Os totais no rodapé do N3 não estão exibindo custo méd. e
+                   * venda méd. Verificar e garantir que os totais no rodapé de
+                   * N1, N2 e N3 possuam valores".
+                   *
+                   * CAUSA (medida no código): as duas colunas liam `totaisAA`
+                   * — a janela do ANO ANTERIOR. Quando A.A. não tem quantidade
+                   * para o recorte, a divisão caía no `: '—'` e o rodapé saía
+                   * vazio, mesmo com o mês cheio na tela.
+                   *
+                   * AGORA: usam `totais` (a janela do MÊS, a mesma do rodapé de
+                   * N1 e N2): custo méd. = R$ CMV ÷ qtd, venda méd. = R$ Mês ÷ qtd.
+                   */
+                  custo_medio: totais.qtd ? brl(totais.cmv / totais.qtd) : '—',
+                  venda_media: totais.qtd ? brl(totais.mes / totais.qtd) : '—',
                   partic: '100,00%',
                   cmv_reais: brl(totais.cmv),
                   /**
