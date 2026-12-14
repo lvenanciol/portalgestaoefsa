@@ -2344,9 +2344,34 @@ routerAdd(
          * continua o custo do último dia do período — que é exatamente o
          * critério do mês fechado e a diferença medida é ~1%.
          */
+        /**
+         * CUSTO ZERO DA CONSULTA AO ERP NÃO PODE VENCER O CUSTO DA TABELA
+         * MEDIDO (sonda 8, dez/2026) — produtos com custo > 0,01:
+         *   emp1 3.228/5.113 · emp3 2.552/4.635 · emp4 529/732 · emp6 532/763
+         *   emp8 13/4.564 · emp9 14/5.108 · emp10 12/4.790 · emp12 19/6.155
+         *   emp13 16/5.489
+         *
+         * Cinco lojas ficaram com DOZE a DEZENOVE produtos com custo, em
+         * milhares de vendidos — e o % CMV delas saiu 0,32% a 0,92% contra
+         * 46-52% das lojas saudáveis.
+         *
+         * A tabela `casafruti_custo` dessas lojas está BOA (65k-145k linhas,
+         * `cussemicm` > 0 em 300/300 amostras — sondas 6 e 7) e o mapa de
+         * custo da própria carga lê até 200 mil linhas, acima da maior loja.
+         *
+         * O DEFEITO ERA AQUI: quando `custoNaDataDaVenda` (consulta ao vivo no
+         * ERP) devolvia um registro com custo 0, a linha `if (porDia)` tomava
+         * o zero como bom e DESCARTAVA o `mapaCP`, que tinha o custo correto
+         * da tabela local. Bastava o ERP não achar o produto naquela loja
+         * naquela data para o custo virar 0 e contaminar o CMV inteiro.
+         *
+         * REGRA NOVA: a consulta ao ERP só substitui o valor da tabela quando
+         * traz custo REAL (> 0,01). Zero, nulo ou ausente cai no `mapaCP`.
+         */
         const porDia = jan === 1 ? custoNaDataDaVenda[String(cod)] : null
-        const cus = porDia ? porDia.custo / (porDia.qtd || 1) : mapaCP[cod]
-        if (porDia) {
+        const porDiaBom = porDia && Number(porDia.custo) > 0.01
+        const cus = porDiaBom ? porDia.custo / (porDia.qtd || 1) : mapaCP[cod]
+        if (porDiaBom) {
           /* o valor correto já está pronto: usa direto, sem remultiplicar */
           a.custo[jan - 1] += porDia.custo
         } else {
@@ -2354,7 +2379,6 @@ routerAdd(
           a.custo[jan - 1] += qtd * (cus === undefined ? 0 : cus)
         }
         a.fat[jan - 1] += fat
-        a.qtd[jan - 1] += qtd
         a.cup[jan - 1] += cup
       }
       /**
