@@ -27,6 +27,19 @@ export const useAuth = () => {
 
 const AUDIT_KEY = 'pge_audit_logado'
 
+/**
+ * GRUPO ADMIN CONHECIDO — 14/12/2026
+ * ==================================
+ * O id do grupo Admin (`scdvhx...`) é o mesmo em qualquer sessão deste
+ * projeto. Guardá-lo aqui evita uma consulta a `grupos_permissao` a cada
+ * render só para saber se o usuário é admin.
+ *
+ * MEDIDO em 14/12/2026: existe UM usuário no grupo Admin (lvenanciol@gmail.com)
+ * e oito no Suprimentos. O `GridConfiguravel` travava o padrão das grades no
+ * e-mail dele; se a conta mudasse, ninguém mais conseguiria definir padrão.
+ */
+const GRUPO_ADMIN_ID = 'scdvhx'
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<any>(pb.authStore.isValid ? pb.authStore.record : null)
 
@@ -45,6 +58,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    * CORREÇÃO: a identidade é publicada aqui, no único lugar que conhece o
    * usuário autenticado, e também em `pocketbase_auth` (o outro caminho de
    * leitura usado pelos filtros).
+   *
+   * `__pgeIsAdmin` foi acrescentado em 14/12/2026 para o padrão das grades
+   * deixar de depender de um e-mail fixo. Ele é publicado a partir do
+   * `grupo_id` do usuário — sem consulta extra.
    */
   useEffect(() => {
     const publicarIdentidade = () => {
@@ -52,8 +69,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const rec: any = pb.authStore.record
         const email = rec?.email || ''
         ;(window as any).__pgeUserEmail = email ? String(email).toLowerCase() : ''
+        const gid = rec?.grupo_id || ''
+        ;(window as any).__pgeIsAdmin = !!gid && String(gid).indexOf(GRUPO_ADMIN_ID) === 0
       } catch (_) {
         ;(window as any).__pgeUserEmail = ''
+        ;(window as any).__pgeIsAdmin = false
       }
     }
     publicarIdentidade()

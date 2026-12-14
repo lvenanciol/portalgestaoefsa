@@ -145,10 +145,19 @@ function salvar(id: string, cfg: ConfigSalva) {
   } catch (_) {
     /* localStorage indisponível — segue sem persistir */
   }
-  // se quem personalizou é o admin, essa config vira o PADRÃO de todos
+  // se quem personalizou é o ADMIN, essa config vira o PADRÃO de todos
+  //
+  // Antes a condição era o e-mail `lvenanciol@gmail.com` fixo no código. Isso
+  // funciona enquanto ele for o único Admin — mas trava o recurso no dia em
+  // que a conta mudar, e a coleção fica congelada (114 grades gravadas, nenhuma
+  // atualização possível). MEDIDO em 14/12/2026: ele É o único do grupo Admin
+  // (os outros 8 usuários são Suprimentos), então nada está quebrado hoje; a
+  // trava só não pode ficar amarrada a uma pessoa.
+  //
+  // Agora vale para QUALQUER usuário do grupo Admin. A autorização de verdade
+  // continua no servidor (regra da coleção), que também passa a checar o grupo.
   try {
-    const email = (window as any).__pgeUserEmail || ''
-    if (email === 'lvenanciol@gmail.com') {
+    if ((window as any).__pgeIsAdmin === true) {
       import('@/lib/pocketbase/client').then(({ default: pb }) => {
         cobrarPadrao(pb, id, cfg)
       })
