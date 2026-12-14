@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { useAuth } from '@/hooks/use-auth'
+import { useFiltroPersistente } from '@/hooks/use-filtro-persistente'
 import { useGate } from '@/services/botoes-service'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -131,12 +132,41 @@ export default function ProjetosBoardPage() {
     }
   }
 
-  const [buscaTexto, setBuscaTexto] = useState('')
-  const [chipAtivo, setChipAtivo] = useState<ChipFiltro>('todos')
+  /* ITEM 3 (14/12/2026): busca, chip e multisseleções do board de Projetos
+     lembrados por usuário. As multisseleções são listas, por isso a chave
+     guarda um array — o hook serializa qualquer JSON. */
+  const usuarioPj = (() => {
+    try {
+      return String((window as any).__pgeUserEmail || '')
+    } catch (_) {
+      return ''
+    }
+  })()
+  const [buscaTexto, setBuscaTexto] = useFiltroPersistente<string>(
+    'projetos.board',
+    'busca',
+    '',
+    usuarioPj,
+  )
+  const [chipAtivo, setChipAtivo] = useFiltroPersistente<ChipFiltro>(
+    'projetos.board',
+    'chip',
+    'todos',
+    usuarioPj,
+  )
   // Multiseleção: listas de empresas e responsáveis marcados no filtro
-  const [filtroEmpresa, setFiltroEmpresa] = useState<string[]>([])
-  const [filtroResponsavel, setFiltroResponsavel] = useState<string[]>([])
-
+  const [filtroEmpresa, setFiltroEmpresa] = useFiltroPersistente<string[]>(
+    'projetos.board',
+    'empresas',
+    [],
+    usuarioPj,
+  )
+  const [filtroResponsavel, setFiltroResponsavel] = useFiltroPersistente<string[]>(
+    'projetos.board',
+    'responsaveis',
+    [],
+    usuarioPj,
+  )
   // Estados dos Popovers de filtro da toolbar
   const [popoverEmpresaAberto, setPopoverEmpresaAberto] = useState(false)
   const [buscaEmpresaFiltro, setBuscaEmpresaFiltro] = useState('')
