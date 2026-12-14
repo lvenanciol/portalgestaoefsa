@@ -5662,7 +5662,7 @@ routerAdd(
                 const k = String(x.codgrupo)
                 for (const a2 of listaM2) {
                   if (String(a2.codgrupo) === k) {
-                    if (!a2.c) a2.c = Number(x.custo_mes) || 0
+                    a2.c = Number(a2.c) || Number(x.custo_mes) || 0
                     if (!a2.qd[0]) a2.qd[0] = Number(x.qtd_mes) || 0
                   }
                 }
