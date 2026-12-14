@@ -579,6 +579,115 @@ cronAdd('casafruti_custo_manter', '10 2 * * *', () => {
 })
 
 // ============================================================================
+// CRON — RETOMA A CARGA DE PRODUTO DAS LOJAS AFETADAS (14/12/2026)
+// ============================================================================
+// O que aconteceu: até 14/12, cinco lojas gravavam custo ~zero em
+// `casafruti_produto_metricas` (emp8 0,33% · emp9 0,92% · emp10 0,38% ·
+// emp12 0,77% · emp13 0,44%). A causa foi corrigida no hook em v0.0.2148,
+// mas o DADO antigo continua lá: recarregar é o que aplica a correção.
+//
+// A loja 12 já foi recarregada e provou o efeito (0,74% → 48,67%). As outras
+// quatro ficam nesta fila, UMA por rodada, porque cada uma custa ~5 min de
+// ERP e o cron grande das 01:00 UTC já tem 22 cargas para fazer — se ele não
+// terminar, estas nunca seriam refeitas.
+//
+// HORÁRIO: 02:20 UTC = 23:20 BRT, entre a carga do custo (02:10) e o
+// realinhamento do CMV (02:50). Quando a fila termina, a execução sai em
+// silêncio (o ponteiro passa do fim e volta, mas as lojas já estarão boas).
+// ============================================================================
+cronAdd('casafruti_prodmetricas_retomar', '20 2 * * *', () => {
+  let pbUrl = String($secrets.get('PGE_INTERNAL_URL') || '').replace(/\/$/, '')
+  if (!pbUrl || pbUrl.indexOf('http') !== 0) {
+    pbUrl = ''
+    try {
+      const st = $app.settings()
+      const host = String((st.meta && st.meta.appURL) || '').replace(/\/$/, '')
+      if (host && host.indexOf('http') === 0) {
+        const m = host.match(/^https?:\/\/([a-z0-9]+)\.goskip\.app$/i)
+        pbUrl = m ? 'https://' + m[1] + '.shrd01.internal.goskip.dev' : host
+      }
+    } catch (_) {}
+  }
+  const pbTok = String($secrets.get('PB_SUPERUSER_TOKEN') || '').trim()
+  if (!pbUrl || !pbTok) {
+    console.log('[prod-retomar] sem host interno ou PB_SUPERUSER_TOKEN')
+    return
+  }
+
+  const FILA = [8, 9, 10, 13, 14]
+  const CHAVE = 'cfat_prod_retomar'
+  let pos = 0
+  try {
+    const p = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: CHAVE })
+    if (p) pos = Number(p.getString('payload') || '0') || 0
+  } catch (_) {}
+  if (pos < 0 || pos >= FILA.length) pos = 0
+
+  const agora = new Date()
+  const ano = agora.getFullYear()
+  const mes = agora.getMonth() + 1
+  const emp = FILA[pos]
+  let ok = false
+
+  try {
+    const r = $http.send({
+      url:
+        pbUrl +
+        '/backend/v1/casafruti/grupos-arvore?prodmetricas=carga&empresa=' +
+        emp +
+        '&ano=' +
+        ano +
+        '&mes=' +
+        mes,
+      method: 'GET',
+      headers: { Authorization: pbTok },
+      timeout: 240,
+    })
+    ok = r.statusCode === 200
+    console.log(
+      '[prod-retomar] emp' +
+        emp +
+        ' ' +
+        ano +
+        '/' +
+        mes +
+        ': HTTP ' +
+        r.statusCode +
+        ' produtos=' +
+        ((r.json && r.json.produtos_gravados) || 0),
+    )
+  } catch (e) {
+    console.log('[prod-retomar] emp' + emp + ': ' + String(e).slice(0, 120))
+  }
+
+  /* avança o ponteiro só quando a carga respondeu bem */
+  if (ok) {
+    try {
+      const col = $app.findCollectionByNameOrId('sankhya_cache')
+      const proximo = String((pos + 1) % FILA.length)
+      let rec = null
+      try {
+        rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: CHAVE })
+      } catch (_) {}
+      if (rec) {
+        rec.set('payload', proximo)
+        rec.set('gerado_em', new DateTime().string())
+        $app.save(rec)
+      } else {
+        const novo = new Record(col)
+        novo.set('chave', CHAVE)
+        novo.set('payload', proximo)
+        novo.set('gerado_em', new DateTime().string())
+        novo.set('status', 'ok')
+        $app.save(novo)
+      }
+    } catch (eP) {
+      console.log('[prod-retomar] ponteiro: ' + String(eP).slice(0, 100))
+    }
+  }
+})
+
+// ============================================================================
 // CRON — RE-ALINHA `casafruti_cmv_grupo` COM `produto_metricas` (14/12/2026)
 // ============================================================================
 // POR QUE ISSO EXISTE: o cron das 01:00 UTC roda `?cmv=carga`, que grava
@@ -595,7 +704,7 @@ cronAdd('casafruti_custo_manter', '10 2 * * *', () => {
 // NÃO toca no ERP: só lê e escreve no banco. Sem isso, o alinhamento de hoje
 // seria desfeito toda noite pelo próprio cron de aquecimento.
 // ============================================================================
-cronAdd('casafruti_cmv_realinhar', '30 2 * * *', () => {
+cronAdd('casafruti_cmv_realinhar', '50 2 * * *', () => {
   const agora = new Date()
   const ano = agora.getFullYear()
   const mes = agora.getMonth() + 1
