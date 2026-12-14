@@ -4,6 +4,7 @@ import { DRE_LINHAS, MESES_12 } from '@/data/financeiroData'
 import { csvHeader, idiomaSalvo } from '@/lib/i18n'
 import { ParecerIaCard } from '@/components/ParecerIaCard'
 import { useBotoes } from '@/services/botoes-service'
+import { useFiltroPersistente } from '@/hooks/use-filtro-persistente'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
@@ -22,7 +23,21 @@ const fmtPct = (v: number) =>
   v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%'
 
 export default function DrePage() {
-  const [mesSelecionado, setMesSelecionado] = useState(11) // Out/26 (índice)
+  /* ITEM 3 (14/12/2026): o mês destacado da DRE fica lembrado por usuário —
+     antes a tela sempre reabria em novembro. */
+  const usuarioDr = (() => {
+    try {
+      return String((window as any).__pgeUserEmail || '')
+    } catch (_) {
+      return ''
+    }
+  })()
+  const [mesSelecionado, setMesSelecionado] = useFiltroPersistente<number>(
+    'financeiro.dre',
+    'mes',
+    11,
+    usuarioDr,
+  )
   const { pode } = useBotoes()
 
   const idx = useMemo(() => {
