@@ -18,6 +18,7 @@ import {
 import * as XLSX from 'xlsx'
 import pb from '@/lib/pocketbase/client'
 import { useAuth } from '@/hooks/use-auth'
+import { useFiltroPersistente } from '@/hooks/use-filtro-persistente'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -166,11 +167,45 @@ export default function DocumentosImportacoesPage() {
   // biblioteca
   const [regs, setRegs] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
-  const [busca, setBusca] = useState('')
-  const [fTipo, setFTipo] = useState('todos')
-  const [fEmpresa, setFEmpresa] = useState('todas')
-  const [fPeriodo, setFPeriodo] = useState('')
-  const [fStatus, setFStatus] = useState('todos')
+  /* ITEM 3 (14/12/2026): os cinco filtros da biblioteca de importações
+     ficam lembrados por usuário. Antes, voltar à tela zerava tudo. */
+  const usuarioDi = (() => {
+    try {
+      return String((window as any).__pgeUserEmail || '')
+    } catch (_) {
+      return ''
+    }
+  })()
+  const [busca, setBusca] = useFiltroPersistente<string>(
+    'documentos.importacoes',
+    'busca',
+    '',
+    usuarioDi,
+  )
+  const [fTipo, setFTipo] = useFiltroPersistente<string>(
+    'documentos.importacoes',
+    'tipo',
+    'todos',
+    usuarioDi,
+  )
+  const [fEmpresa, setFEmpresa] = useFiltroPersistente<string>(
+    'documentos.importacoes',
+    'empresa',
+    'todas',
+    usuarioDi,
+  )
+  const [fPeriodo, setFPeriodo] = useFiltroPersistente<string>(
+    'documentos.importacoes',
+    'periodo',
+    '',
+    usuarioDi,
+  )
+  const [fStatus, setFStatus] = useFiltroPersistente<string>(
+    'documentos.importacoes',
+    'status',
+    'todos',
+    usuarioDi,
+  )
   const [detalhe, setDetalhe] = useState<any | null>(null)
   const [linhasDetalhe, setLinhasDetalhe] = useState<any[]>([])
   // wizard
