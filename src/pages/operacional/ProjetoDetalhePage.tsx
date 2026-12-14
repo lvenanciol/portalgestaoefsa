@@ -28,6 +28,7 @@ import {
 import pb from '@/lib/pocketbase/client'
 import { useAuth } from '@/hooks/use-auth'
 import { useApp } from '@/context/AppContext'
+import { useFiltroPersistente } from '@/hooks/use-filtro-persistente'
 import { ProjetoCotacoesTab } from '@/components/cotacoes/ProjetoCotacoesTab'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -142,7 +143,17 @@ export default function ProjetoDetalhePage() {
   const [erro, setErro] = useState('')
 
   // Aba ativa: 7 abas funcionais
-  const [abaAtiva, setAbaAtiva] = useState<
+  /* ITEM 3 (14/12/2026): a aba aberta do projeto fica lembrada por usuário.
+     Chave inclui o id do projeto: cada projeto reabre na aba em que foi
+     deixado, sem um contaminar o outro. */
+  const usuarioPd = (() => {
+    try {
+      return String((window as any).__pgeUserEmail || '')
+    } catch (_) {
+      return ''
+    }
+  })()
+  const [abaAtiva, setAbaAtiva] = useFiltroPersistente<
     | 'visao_geral'
     | 'marcos'
     | 'tarefas'
@@ -151,7 +162,7 @@ export default function ProjetoDetalhePage() {
     | 'riscos'
     | 'documentos'
     | 'cotacoes'
-  >('visao_geral')
+  >('projeto.detalhe.' + String(id || ''), 'aba', 'visao_geral', usuarioPd)
 
   // Tarefas vinculadas (lidas do PocketBase e atualizáveis)
   const [tarefasDoProjeto, setTarefasDoProjeto] = useState<any[]>([])
