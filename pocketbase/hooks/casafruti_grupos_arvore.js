@@ -5489,6 +5489,9 @@ routerAdd(
                 sS.cu[0] += Number(rS.getInt('cup')) || 0
                 sS.cu[1] += Number(rS.getInt('cup_aa')) || 0
                 sS.cu[2] += Number(rS.getInt('cup_ma')) || 0
+                /** CUSTO somado do produto — a MESMA grandeza que o N3 soma.
+                    Item (b) do dono: origem primária é o produto. */
+                sS.k = (sS.k || 0) + (Number(rS.getFloat('custo')) || 0)
                 lidosS++
               }
               if (loteS.length < 1000) break
@@ -5507,6 +5510,7 @@ routerAdd(
                   gS.qd[i] += sS.qd[i]
                   gS.cu[i] += sS.cu[i]
                 }
+                gS.k = (gS.k || 0) + (sS.k || 0)
               }
               if (gS.f[0] > 0) baseS[chS] = gS
             }
@@ -5520,6 +5524,13 @@ routerAdd(
                 lS.f = gS.f
                 lS.qd = gS.qd
                 lS.cu = gS.cu
+                /**
+                 * CUSTO TAMBÉM VEM DO PRODUTO — item (b), 14/12/2026.
+                 * Antes vinha de `casafruti_cmv_grupo`, outra carga e outra
+                 * régua: MEDIDO em dez/2026, N3 R$ 1.154.606,48 contra
+                 * N1 R$ 1.128.502,54 (26,71% × 26,11%).
+                 */
+                lS.c = gS.k || 0
               }
               /* cria linha para grupo que só existe no produto */
               for (const chS of chavesS) {
@@ -5651,7 +5662,7 @@ routerAdd(
                 const k = String(x.codgrupo)
                 for (const a2 of listaM2) {
                   if (String(a2.codgrupo) === k) {
-                    a2.c = Number(x.custo_mes) || 0
+                    if (!a2.c) a2.c = Number(x.custo_mes) || 0
                     if (!a2.qd[0]) a2.qd[0] = Number(x.qtd_mes) || 0
                   }
                 }
