@@ -1,0 +1,19 @@
+/// <reference path="../pb_data/types.d.ts" />
+/** SONDA — nomes reais dos campos das tabelas derivadas. Temporária. */
+migrate(
+  function (app) {
+    const out = {}
+    for (const nome of ['casafruti_grupo_metricas', 'casafruti_cmv_grupo']) {
+      try {
+        const c = app.findCollectionByNameOrId(nome)
+        out[nome] = c.fields.map(function (f) {
+          return f.name
+        })
+      } catch (e) {
+        out[nome] = { erro: String(e).slice(0, 60) }
+      }
+    }
+    throw new Error('CAMPOS::' + JSON.stringify(out))
+  },
+  function (app) {},
+)
