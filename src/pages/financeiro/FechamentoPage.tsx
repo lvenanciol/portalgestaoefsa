@@ -18,6 +18,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
+import { useFiltroPersistente } from '@/hooks/use-filtro-persistente'
 
 // Fase 4 — Checklist de Fechamento: progresso do mês, status por item
 // (pendente/em andamento/concluído/bloqueado), seletor de mês de fechamento.
@@ -41,7 +42,20 @@ const STATUS_META: Record<
 }
 
 export default function FechamentoPage() {
-  const [mesKey, setMesKey] = useState('out26')
+  /* ITEM 3 (14/12/2026): o mês do fechamento fica lembrado por usuário. */
+  const usuarioFe = (() => {
+    try {
+      return String((window as any).__pgeUserEmail || '')
+    } catch (_) {
+      return ''
+    }
+  })()
+  const [mesKey, setMesKey] = useFiltroPersistente<string>(
+    'financeiro.fechamento',
+    'mes',
+    'out26',
+    usuarioFe,
+  )
   const [itens, setItens] = useState<ChecklistItem[]>(CHECKLIST_FECHAMENTO)
   const [salvando, setSalvando] = useState(false)
 
