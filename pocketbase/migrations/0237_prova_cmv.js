@@ -1,4 +1,8 @@
 /// <reference path="../pb_data/types.d.ts" />
+/**
+ * PROVA DO CMV — 14/12/2026 (sonda temporária; apagar depois)
+ * Compara os três níveis da rota com a soma direta de produto_metricas.
+ */
 migrate(
   function (app) {
     let pbUrl = String($secrets.get('PGE_INTERNAL_URL') || '').replace(/\/$/, '')
@@ -15,6 +19,7 @@ migrate(
     }
     const tok = String($secrets.get('PB_SUPERUSER_TOKEN') || '').trim()
     const out = {}
+
     for (const niv of ['pai', 'filho']) {
       let url =
         pbUrl +
@@ -48,6 +53,7 @@ migrate(
         out[niv] = { erro: String(e).slice(0, 80) }
       }
     }
+
     try {
       let c = 0
       let f = 0
@@ -76,6 +82,7 @@ migrate(
     } catch (e) {
       out.N3 = { erro: String(e).slice(0, 80) }
     }
+
     throw new Error('PROVA::' + JSON.stringify(out))
   },
   function (app) {},
