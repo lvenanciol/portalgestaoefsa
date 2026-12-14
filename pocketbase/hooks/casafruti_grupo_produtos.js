@@ -1276,15 +1276,39 @@ routerAdd(
              * contrário, usa o custo gravado no registro. Nunca os dois
              * zerados por falta de tentativa.
              */
-            const custoAgora = custoLocalGp[cp]
+            /**
+             * ITEM (e) DO DONO — 14/12/2026
+             * ==========================
+             * "Igualar e garantir que o funcionamento/critério do filtro
+             * 'mostrar só produtos sem custo' seja igual ao filtro do N3 do
+             * card faturamento".
+             *
+             * CAUSA DA DIVERGÊNCIA ENTRE OS NÍVEIS DO CMV:
+             * este nível (N3) RECALCULAVA o custo lendo `casafruti_custo` na
+             * data de referência, enquanto o N1 e o N2 somam `custo_mes`
+             * derivado de `produto_metricas` na carga.
+             *
+             * Duas réguas de custo = dois % CMV. MEDIDO em 14/12:
+             *   dez/2026  N3 = 26,71%  ×  N1 = N2 = 26,95%
+             *   nov/2026  N3 = 48,89%  ×  N1 = N2 = 48,44%
+             *
+             * E o filtro "sem custo" herdava a mesma diferença: o nível 3
+             * testava o custo RECALCULADO, o N1/N2 testavam o derivado.
+             *
+             * AGORA: usa o custo GRAVADO em `produto_metricas` — a origem
+             * primária, como N1 e N2. O recálculo por `casafruti_custo` fica
+             * só como reserva para registro sem custo gravado.
+             */
             const custoGravado = Number(r.getFloat('custo')) || 0
             const qtdReg = Number(r.getFloat('qtd')) || 0
+            const unitarioGravado = qtdReg > 0 ? custoGravado / qtdReg : 0
+            const custoAgora = custoLocalGp[cp]
             const unitarioUsado =
-              custoAgora !== undefined && custoAgora > 0
-                ? custoAgora
-                : qtdReg > 0
-                  ? custoGravado / qtdReg
-                  : custoAgora || 0
+              unitarioGravado > 0
+                ? unitarioGravado
+                : custoAgora !== undefined && custoAgora > 0
+                  ? custoAgora
+                  : 0
             p.custo += unitarioUsado * qtdReg
             p.qtd += Number(r.getFloat('qtd')) || 0
             p.cup += Number(r.getInt('cup')) || 0
@@ -1294,12 +1318,13 @@ routerAdd(
             const custoAAagora = custoLocalGPorPeriodo(ano - 1, mes)[cp]
             const qtdAAreg = Number(r.getFloat('qtd_aa')) || 0
             const custoAAgrav = Number(r.getFloat('custo_aa')) || 0
+            const unitGravAA = qtdAAreg > 0 ? custoAAgrav / qtdAAreg : 0
             const unitAA =
-              custoAAagora !== undefined && custoAAagora > 0
-                ? custoAAagora
-                : qtdAAreg > 0
-                  ? custoAAgrav / qtdAAreg
-                  : custoAAagora || 0
+              unitGravAA > 0
+                ? unitGravAA
+                : custoAAagora !== undefined && custoAAagora > 0
+                  ? custoAAagora
+                  : 0
             p.custoAA += unitAA * qtdAAreg
             p.qtdAA += Number(r.getFloat('qtd_aa')) || 0
             p.cupAA += Number(r.getInt('cup_aa')) || 0
@@ -1311,12 +1336,13 @@ routerAdd(
             )[cp]
             const qtdMAreg = Number(r.getFloat('qtd_ma')) || 0
             const custoMAgrav = Number(r.getFloat('custo_ma')) || 0
+            const unitGravMA = qtdMAreg > 0 ? custoMAgrav / qtdMAreg : 0
             const unitMA =
-              custoMAagora !== undefined && custoMAagora > 0
-                ? custoMAagora
-                : qtdMAreg > 0
-                  ? custoMAgrav / qtdMAreg
-                  : custoMAagora || 0
+              unitGravMA > 0
+                ? unitGravMA
+                : custoMAagora !== undefined && custoMAagora > 0
+                  ? custoMAagora
+                  : 0
             p.custoMA += unitMA * qtdMAreg
             p.qtdMA += Number(r.getFloat('qtd_ma')) || 0
             p.cupMA += Number(r.getInt('cup_ma')) || 0
