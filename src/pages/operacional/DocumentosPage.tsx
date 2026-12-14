@@ -128,6 +128,39 @@ export function DocumentosPage() {
     },
     usuarioDoc,
   )
+  /**
+   * LINK COMPARTILHADO VENCE A PREFERÊNCIA SALVA — 14/12/2026
+   * ======================================================
+   * O hook lê o `localStorage` na primeira renderização. Se o usuário já tem
+   * uma preferência salva, o `valorInicial` derivado da URL é IGNORADO — e
+   * um link do tipo `/documentos?status=vencido` abriria com o filtro antigo
+   * do usuário. O item 3 pedia o contrário: URL preenchida manda.
+   *
+   * Este efeito roda UMA vez na montagem e, quando houver QUALQUER parâmetro
+   * de filtro na URL, sobrescreve a preferência salva com ele.
+   */
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const url = new URL(window.location.href)
+    const temParam = ['aba', 'q', 'status', 'empresa', 'validade'].some((k) =>
+      url.searchParams.has(k),
+    )
+    if (!temParam) return
+    const abaUrl = url.searchParams.get('aba') as TipoAbaDocumento | null
+    if (abaUrl) setAbaAtiva(abaUrl)
+    setFiltros((prev) => ({
+      ...prev,
+      busca: url.searchParams.get('q') ?? prev.busca,
+      statusFiltro:
+        (url.searchParams.get('status') as FiltrosDocumentosState['statusFiltro']) ??
+        prev.statusFiltro,
+      empresa: url.searchParams.get('empresa') ?? prev.empresa,
+      validade:
+        (url.searchParams.get('validade') as FiltrosDocumentosState['validade']) ?? prev.validade,
+    }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   // Sincronizar estados com Query Params na URL
   const atualizarUrl = useCallback(
     (novaAba: TipoAbaDocumento, novosFiltros: FiltrosDocumentosState) => {
