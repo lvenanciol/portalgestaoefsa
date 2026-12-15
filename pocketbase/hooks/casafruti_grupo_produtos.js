@@ -385,9 +385,6 @@ routerAdd(
       const x = Number(v)
       return isNaN(x) ? null : x
     }
-    const round2 = function (v) {
-      return v === null || v === undefined ? null : Math.round(v * 100) / 100
-    }
     /**
      * `varPct` BLINDADO — 15/12/2026
      * ============================
