@@ -5985,6 +5985,9 @@ routerAdd(
               if (itCm.length < 500) break
               pgCm++
             }
+            try {
+              console.log('[ms] PA=' + (new Date().getTime() - globalThis.__tM))
+            } catch (_) {}
 
             try {
               console.log(
