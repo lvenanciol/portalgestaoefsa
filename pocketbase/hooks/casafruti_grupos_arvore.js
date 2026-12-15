@@ -5801,6 +5801,7 @@ routerAdd(
            * feito uma vez aqui, a partir de `casafruti_produto_metricas`.
            */
           const semCustoPorGrupo = {}
+          const __tSC = new Date().getTime()
           try {
             /**
              * PRÉ-AGREGADO — item (g), 12/12/2026
@@ -5901,6 +5902,9 @@ routerAdd(
               if (itCm.length < 500) break
               pgCm++
             }
+            try {
+              console.log('[ms] custo_grupo=' + (new Date().getTime() - __tSC) + 'ms')
+            } catch (_) {}
             /**
              * PRODUTOS SEM CUSTO POR GRUPO — CFAT/CMV a,b (08/12/2026)
              * ======================================================
