@@ -5615,6 +5615,7 @@ routerAdd(
                   pgD++
                 }
                 /* custo vem de cmv_grupo, mesma chave */
+                __marco('antes_cmv_grupo')
                 let pgC = 0
                 while (pgC < 8) {
                   let loteC = []
@@ -5919,6 +5920,7 @@ routerAdd(
               if (itCm.length < 500) break
               pgCm++
             }
+            __marco('depois_custo_grupo')
             /**
              * PRODUTOS SEM CUSTO POR GRUPO — CFAT/CMV a,b (08/12/2026)
              * ======================================================
