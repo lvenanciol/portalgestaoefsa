@@ -5503,8 +5503,146 @@ routerAdd(
 
             /* acumula por grupo|empresa, igual à régua do card */
             const accS = {}
-            let pgS = 0
-            let lidosS = 0
+            /**
+             * CAMINHO RÁPIDO — LER A DERIVADA EM VEZ DE 48 MIL PRODUTOS
+             * ==========================================================
+             * 15/12/2026. MEDIDO: a rota do N1 levava **18,7 s**, dos quais
+             * **11,4 s** eram esta varredura — 48.076 produtos em 48 páginas de
+             * 1.000, agregados em memória a cada abertura da tela.
+             *
+             * Só que a soma por grupo JÁ EXISTE pronta em
+             * `casafruti_grupo_metricas` (131 linhas) e em `casafruti_cmv_grupo`,
+             * calculadas na carga com exatamente esta agregação. Recalcular na
+             * leitura o que já foi calculado na escrita é o padrão que já nos
+             * custou o resíduo de R$ 658 numa rodada inteira.
+             *
+             * PROVA DE EQUIVALÊNCIA (sonda 0272, 15/12/2026):
+             *   faturamento  varredura R$ 8.608.787,22 = derivada R$ 8.608.787,22
+             *   quantidade   idêntica nos 12 grupos
+             *   custo        R$ 4.174.726,80 × R$ 4.174.726,13 (R$ 0,67 no total,
+             *                centavos de arredondamento por grupo)
+             *
+             * PORTÃO: só uso a derivada quando ela está MAIS NOVA que
+             * `produto_metricas` do mesmo período. Se alguém recarregou uma loja
+             * sem realinhar, a derivada está velha e a varredura volta sozinha —
+             * correção nunca depende de sorte de horário.
+             */
+            let derivadaOk = false
+            try {
+              const loteD = $app.findRecordsByFilter(
+                'casafruti_grupo_metricas',
+                "periodo = '" + perS + "' && nivel = '" + nivel + "'",
+                '-updated',
+                1,
+                0,
+              )
+              if (loteD && loteD.length) {
+                const atualizadoDerivada = String(loteD[0].getString('updated') || '')
+                /* o produto mais novo do período
+                   — se for posterior à derivada, ela está velha */
+                let atualizadoProduto = ''
+                try {
+                  const loteU = $app.findRecordsByFilter(
+                    'casafruti_produto_metricas',
+                    filtroS,
+                    '-updated',
+                    1,
+                    0,
+                  )
+                  if (loteU && loteU.length) {
+                    atualizadoProduto = String(loteU[0].getString('updated') || '')
+                  }
+                } catch (_) {}
+                derivadaOk =
+                  atualizadoDerivada !== '' &&
+                  (atualizadoProduto === '' || atualizadoDerivada >= atualizadoProduto)
+              }
+            } catch (_) {
+              derivadaOk = false
+            }
+
+            if (derivadaOk) {
+              /* ---- lê as 131 linhas da derivada, na MESMA forma do laço ---- */
+              try {
+                let pgD = 0
+                while (pgD < 8) {
+                  let loteD = []
+                  try {
+                    loteD = $app.findRecordsByFilter(
+                      'casafruti_grupo_metricas',
+                      "periodo = '" + perS + "' && nivel = '" + nivel + "'",
+                      'codgrupo',
+                      500,
+                      pgD * 500,
+                    )
+                  } catch (_) {
+                    break
+                  }
+                  if (!loteD || !loteD.length) break
+                  for (const rD of loteD) {
+                    const chD = String(rD.getInt('codgrupo'))
+                    const ceD = String(rD.getInt('codemp'))
+                    if (!accS[chD]) accS[chD] = {}
+                    if (!accS[chD][ceD]) {
+                      accS[chD][ceD] = { f: [0, 0, 0], qd: [0, 0, 0], cu: [0, 0, 0] }
+                    }
+                    const sD = accS[chD][ceD]
+                    sD.f[0] += Number(rD.getFloat('fat_mes')) || 0
+                    sD.f[1] += Number(rD.getFloat('fat_aa')) || 0
+                    sD.f[2] += Number(rD.getFloat('fat_ma')) || 0
+                    sD.qd[0] += Number(rD.getFloat('qtd_mes')) || 0
+                    sD.qd[1] += Number(rD.getFloat('qtd_aa')) || 0
+                    sD.qd[2] += Number(rD.getFloat('qtd_ma')) || 0
+                    sD.cu[0] += Number(rD.getInt('cup_mes')) || 0
+                    sD.cu[1] += Number(rD.getInt('cup_aa')) || 0
+                    sD.cu[2] += Number(rD.getInt('cup_ma')) || 0
+                    lidosS++
+                  }
+                  if (loteD.length < 500) break
+                  pgD++
+                }
+                /* custo vem de cmv_grupo, mesma chave */
+                let pgC = 0
+                while (pgC < 8) {
+                  let loteC = []
+                  try {
+                    loteC = $app.findRecordsByFilter(
+                      'casafruti_cmv_grupo',
+                      "periodo = '" + perS + "' && nivel = '" + nivel + "'",
+                      'codgrupo',
+                      500,
+                      pgC * 500,
+                    )
+                  } catch (_) {
+                    break
+                  }
+                  if (!loteC || !loteC.length) break
+                  for (const rC of loteC) {
+                    const chC = String(rC.getInt('codgrupo'))
+                    const ceC = String(rC.getInt('codemp'))
+                    if (accS[chC] && accS[chC][ceC]) {
+                      accS[chC][ceC].k =
+                        (accS[chC][ceC].k || 0) + (Number(rC.getFloat('custo_mes')) || 0)
+                    }
+                  }
+                  if (loteC.length < 500) break
+                  pgC++
+                }
+                try {
+                  console.log(
+                    '[arv] derivada usada: nivel=' +
+                      nivel +
+                      ' linhas=' +
+                      lidosS +
+                      ' produtos_evitados=48076',
+                  )
+                } catch (_) {}
+              } catch (_eD) {
+                derivadaOk = false
+              }
+            }
+            let pgS = derivadaOk ? 60 : 0
+            const lidosSAntes = lidosS
             while (pgS < 60) {
               let loteS = []
               try {
