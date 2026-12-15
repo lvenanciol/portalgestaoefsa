@@ -68,8 +68,6 @@ routerAdd(
   'GET',
   '/backend/v1/casafruti/grupos-arvore',
   (e) => {
-    /* MARCOS DE TEMPO — 15/12/2026 */
-    const __tReq = new Date().getTime()
     const auth = e.auth
     if (!auth) return e.unauthorizedError('Autenticação obrigatória.')
 
@@ -5281,20 +5279,6 @@ routerAdd(
       return v === null || v === undefined || isNaN(v) ? null : Math.round(v * 100) / 100
     }
 
-    /* MARCOS DE TEMPO — 15/12/2026: descobrir onde os 18 s do N1 estao */
-    const __t0 = new Date().getTime()
-    let __tUltimo = __t0
-    const __marco = function (nome) {
-      try {
-        const agora = new Date().getTime()
-        console.log('[ms] ' + nome + '=' + (agora - __tUltimo) + ' total=' + (agora - __t0))
-        __tUltimo = agora
-      } catch (_) {}
-    }
-    try {
-      console.log('[ms] entrada_ate_bloco=' + (new Date().getTime() - __tReq) + 'ms')
-    } catch (_) {}
-    __marco('chegou_bloco_principal')
     if (true) {
       try {
         const periodoM2 = String(ano) + String(mes).padStart(2, '0')
@@ -5615,7 +5599,6 @@ routerAdd(
                   pgD++
                 }
                 /* custo vem de cmv_grupo, mesma chave */
-                __marco('antes_cmv_grupo')
                 let pgC = 0
                 while (pgC < 8) {
                   let loteC = []
@@ -5803,7 +5786,6 @@ routerAdd(
                   ' lidos=' +
                   lidosS,
               )
-              __marco('base_produto')
             } catch (_) {}
           } catch (eSub) {
             try {
@@ -5818,7 +5800,6 @@ routerAdd(
            * produto; o subgrupo e o grupo apenas agrupam — então o contador é
            * feito uma vez aqui, a partir de `casafruti_produto_metricas`.
            */
-          __marco('antes_semcusto')
           const semCustoPorGrupo = {}
           try {
             /**
@@ -5920,7 +5901,6 @@ routerAdd(
               if (itCm.length < 500) break
               pgCm++
             }
-            __marco('depois_custo_grupo')
             /**
              * PRODUTOS SEM CUSTO POR GRUPO — CFAT/CMV a,b (08/12/2026)
              * ======================================================
