@@ -5506,15 +5506,9 @@ routerAdd(
             let pgS = 0
             let lidosS = 0
             while (pgS < 60) {
-              let loteS = []
               try {
-                loteS = $app.findRecordsByFilter(
-                  'casafruti_produto_metricas',
-                  filtroS,
-                  'id',
-                  1000,
-                  pgS * 1000,
-                )
+                let loteS = []
+                loteS = $app.findRecordsByFilter(filtroS, 'id', 1000, pgS * 1000)
               } catch (_eL) {
                 break
               }
