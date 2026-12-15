@@ -5903,8 +5903,9 @@ routerAdd(
               pgCm++
             }
             try {
-              console.log('[ms] custo_grupo=' + (new Date().getTime() - __tSC) + 'ms')
+              console.log('[ms] A_custo_grupo=' + (new Date().getTime() - __tSC) + 'ms')
             } catch (_) {}
+            __tSC = new Date().getTime()
             /**
              * PRODUTOS SEM CUSTO POR GRUPO — CFAT/CMV a,b (08/12/2026)
              * ======================================================
@@ -5930,6 +5931,10 @@ routerAdd(
               for (const a2 of listaM2) {
                 a2.semCusto = semCustoPorGrupo[String(a2.codgrupo)] || 0
               }
+              try {
+                console.log('[ms] B_semcusto=' + (new Date().getTime() - __tSC) + 'ms')
+              } catch (_) {}
+              __tSC = new Date().getTime()
 
               /**
                * MÉTRICAS RECALCULADAS SÓ COM PRODUTOS SEM CUSTO
