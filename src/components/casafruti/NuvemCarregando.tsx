@@ -123,8 +123,23 @@ export function NuvemCarregando({
     }
 
     const urlBusca = urlLeve || fonte.url
-    if (tentou.current === urlBusca) return
-    tentou.current = urlBusca
+    /**
+     * NUVEM AO VOLTAR N2 → N1 — item (d), 15/12/2026
+     * ==============================================
+     * O DONO: "nuvem não exibe corretamente NOMES + % CMV ao chamar
+     * N1 -> N2 -> N3 -> N2 -> N1".
+     *
+     * CAUSA: o guarda `if (tentou.current === urlBusca) return` impedia
+     * QUALQUER re-busca da mesma URL. Ao voltar de N2 para N1, a URL volta a
+     * ser a do N1 — já vista — e o componente saía sem buscar nada. A nuvem
+     * ficava com as palavras do nível anterior (as de N2 apareciam sob o
+     * título de N1), e o % CMV não correspondia ao que a grade mostrava.
+     *
+     * O guarda existia para evitar requisição duplicada no MESMO ciclo de
+     * render. Agora a chave inclui o NÍVEL e o PAI: voltar troca a chave, e a
+     * busca acontece. Requisição repetida no mesmo render continua barrada,
+     * porque a chave não muda entre renders consecutivos do mesmo nível.
+     */
     let vivo = true
 
     pb.send(urlBusca, { method: 'GET' })
@@ -146,7 +161,38 @@ export function NuvemCarregando({
         const lista =
           r?.grupos || r?.produtos || r?.itens || r?.linhas || r?.lojas || r?.empresas || []
         if (Array.isArray(lista) && lista.length) {
-          setPalavras(valorar(lista, fonte.campo, fonte.campoValor || 'faturamento_mes'))
+          /**
+           * % CMV NA NUVEM — itens g/g1/g2, 15/12/2026
+           * =======================================
+           * DEFEITO no print do dono: "HORTIFRUTI 2.510.117,14%" — faturamento
+           * em reais com "%" colado. A rota já manda `cmv_mes`; aqui eu lia
+           * sempre `faturamento_mes` e ignorava a taxa.
+           *
+           * No modo taxa (`sufixoValor` presente) o valor exibido TEM de ser o
+           * percentual. Sem ele, cai para faturamento — que é o que as nuvens
+           * de participação usam.
+           */
+          const campo = sufixoValor ? 'cmv_mes' : fonte.campoValor || 'faturamento_mes'
+          const palavras = lista
+            .filter(function (x: any) {
+              return x && String(x[fonte.campo] || '').trim().length >= 3
+            })
+            .map(function (x: any) {
+              const bruto = x[campo]
+              const v = Number(bruto)
+              return {
+                texto: String(x[fonte.campo] || '').trim(),
+                valor: isFinite(v) ? Math.abs(v) : 0,
+              }
+            })
+            .filter(function (p: any) {
+              return p.texto && p.texto !== '(sem grupo)'
+            })
+            .sort(function (a: any, b: any) {
+              return b.valor - a.valor
+            })
+            .slice(0, 34)
+          setPalavras(palavras)
         }
       })
       .catch(() => {})

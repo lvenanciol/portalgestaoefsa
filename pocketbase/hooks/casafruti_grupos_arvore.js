@@ -5207,40 +5207,109 @@ routerAdd(
      * tabela carrega. Não calcula custo nem compara período.
      */
     if (String(q.nuvem || '') === '1') {
+      /**
+       * NUVEM DEVOLVE O % CMV, NÃO SÓ O FATURAMENTO — itens g/g1/g2, 15/12/2026
+       * ======================================================================
+       * DEFEITO MEDIDO no print do dono: a nuvem exibia
+       *   "HORTIFRUTI 2.510.117,14%"  e  "MERCEARIA 1.590.012,01%"
+       * — o FATURAMENTO em reais com o símbolo de "%" colado.
+       *
+       * A CAUSA ESTAVA AQUI: esta rota devolvia só `faturamento_mes` (e nenhum
+       * custo). O front, ao receber uma lista sem taxa, usava o único número
+       * que havia — o faturamento — e imprimia como se fosse percentual.
+       *
+       * O dono pediu NOME + "% CMV" (AÇOUGUE 55,77%). Então a rota precisa
+       * mandar o CMV calculado, não o faturamento bruto.
+       *
+       * Leio `casafruti_cmv_grupo` (114 linhas do nível pai / 849 do filho) e
+       * divido custo pelo faturamento do MESMO recorte — a mesma régua da
+       * coluna `% CMV Mês` da grade, para nuvem e tabela nunca discordarem.
+       */
       const perNu = String(ano) + String(mes).padStart(2, '0')
       const nivelNu = nivel === 'filho' ? 'filho' : 'pai'
-      const out = []
+      const filtroNu =
+        "periodo = '" +
+        perNu +
+        "' && nivel = '" +
+        nivelNu +
+        "'" +
+        (nivelNu === 'filho' && !isNaN(pai) ? ' && codgrupai = ' + pai : '')
+
+      /* 1) custo por grupo|empresa, do cmv_grupo */
+      const custoNu = {}
+      try {
+        let pgC = 0
+        while (pgC < 8) {
+          const loteC = $app.findRecordsByFilter(
+            'casafruti_cmv_grupo',
+            filtroNu,
+            'codgrupo',
+            500,
+            pgC * 500,
+          )
+          if (!loteC || !loteC.length) break
+          for (const rc of loteC) {
+            const ch = String(rc.getInt('codgrupo'))
+            if (!custoNu[ch]) custoNu[ch] = { cus: 0, qtd: 0 }
+            custoNu[ch].cus += Number(rc.getFloat('custo_mes')) || 0
+            custoNu[ch].qtd += Number(rc.getFloat('qtd_mes')) || 0
+          }
+          if (loteC.length < 500) break
+          pgC++
+        }
+      } catch (ec) {
+        try {
+          console.log('[arv] nuvem custo falhou: ' + String(ec).slice(0, 100))
+        } catch (_) {}
+      }
+
+      /* 2) faturamento por grupo|empresa, da grupo_metricas */
+      const fatNu = {}
+      const nomeNu = {}
       try {
         let pgNu = 0
-        while (pgNu < 6) {
+        while (pgNu < 8) {
           const loteNu = $app.findRecordsByFilter(
             'casafruti_grupo_metricas',
-            "periodo = '" +
-              perNu +
-              "' && nivel = '" +
-              nivelNu +
-              "'" +
-              (nivelNu === 'filho' && !isNaN(pai) ? ' && codgrupai = ' + pai : ''),
+            filtroNu,
             'codgrupo',
             500,
             pgNu * 500,
           )
           if (!loteNu || !loteNu.length) break
           for (const rn of loteNu) {
-            out.push({
-              codgrupo: rn.getInt('codgrupo'),
-              grupo: rn.getString('grupo'),
-              faturamento_mes: rn.getFloat('fat_mes'),
-            })
+            const ch = String(rn.getInt('codgrupo'))
+            fatNu[ch] = (fatNu[ch] || 0) + (Number(rn.getFloat('fat_mes')) || 0)
+            if (!nomeNu[ch]) nomeNu[ch] = String(rn.getString('grupo') || '')
           }
           if (loteNu.length < 500) break
           pgNu++
         }
       } catch (en) {
         try {
-          console.log('[arv] nuvem falhou: ' + String(en).slice(0, 100))
+          console.log('[arv] nuvem fat falhou: ' + String(en).slice(0, 100))
         } catch (_) {}
       }
+
+      /* 3) monta a lista com o % CMV — é o que a nuvem imprime */
+      const out = []
+      for (const ch in fatNu) {
+        const fat = fatNu[ch] || 0
+        if (!(fat > 0)) continue
+        const cus = (custoNu[ch] && custoNu[ch].cus) || 0
+        const cmv = fat ? Math.round((cus / fat) * 10000) / 100 : null
+        out.push({
+          codgrupo: Number(ch),
+          grupo: nomeNu[ch] || '(sem grupo)',
+          faturamento_mes: Math.round(fat * 100) / 100,
+          custo_mes: Math.round(cus * 100) / 100,
+          /* a nuvem lê esta chave: nome + % CMV */
+          cmv_mes: cmv !== null && isFinite(cmv) ? cmv : null,
+        })
+      }
+      out.sort(function (a, b) {
+        return Number(b.faturamento_mes || 0) - Number(a.faturamento_mes || 0)
+      })
       return e.json(200, { ok: true, nuvem: true, grupos: out })
     }
     let porDetalheProduto = {}
@@ -5281,6 +5350,7 @@ routerAdd(
 
     if (true) {
       try {
+        globalThis.__tMarca = new Date().getTime()
         const periodoM2 = String(ano) + String(mes).padStart(2, '0')
         // O nível desta tabela é o MESMO pedido (pai/filho) — não confundir
         // com o tipo de card.
@@ -5901,6 +5971,9 @@ routerAdd(
               if (itCm.length < 500) break
               pgCm++
             }
+            try {
+              console.log('[ms] P2_apos_custoGrupo=' + (new Date().getTime() - globalThis.__tMarca))
+            } catch (_) {}
 
             /**
              * PRODUTOS SEM CUSTO POR GRUPO — CFAT/CMV a,b (08/12/2026)
@@ -5927,6 +6000,9 @@ routerAdd(
               for (const a2 of listaM2) {
                 a2.semCusto = semCustoPorGrupo[String(a2.codgrupo)] || 0
               }
+              try {
+                console.log('[ms] P1_apos_semCusto=' + (new Date().getTime() - globalThis.__tMarca))
+              } catch (_) {}
 
               /**
                * MÉTRICAS RECALCULADAS SÓ COM PRODUTOS SEM CUSTO
