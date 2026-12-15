@@ -68,6 +68,8 @@ routerAdd(
   'GET',
   '/backend/v1/casafruti/grupos-arvore',
   (e) => {
+    /* MARCOS DE TEMPO — 15/12/2026 */
+    const __tReq = new Date().getTime()
     const auth = e.auth
     if (!auth) return e.unauthorizedError('Autenticação obrigatória.')
 
@@ -5289,6 +5291,9 @@ routerAdd(
         __tUltimo = agora
       } catch (_) {}
     }
+    try {
+      console.log('[ms] entrada_ate_bloco=' + (new Date().getTime() - __tReq) + 'ms')
+    } catch (_) {}
     __marco('chegou_bloco_principal')
     if (true) {
       try {
