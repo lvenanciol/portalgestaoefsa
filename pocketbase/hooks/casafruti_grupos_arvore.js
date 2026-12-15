@@ -5503,7 +5503,6 @@ routerAdd(
 
             /* acumula por grupo|empresa, igual à régua do card */
             const accS = {}
-            let lidosS = 0
             /**
              * CAMINHO RÁPIDO — LER A DERIVADA EM VEZ DE 48 MIL PRODUTOS
              * ==========================================================
@@ -5595,7 +5594,6 @@ routerAdd(
                     sD.cu[0] += Number(rD.getInt('cup_mes')) || 0
                     sD.cu[1] += Number(rD.getInt('cup_aa')) || 0
                     sD.cu[2] += Number(rD.getInt('cup_ma')) || 0
-                    lidosS++
                   }
                   if (loteD.length < 500) break
                   pgD++
@@ -5628,20 +5626,14 @@ routerAdd(
                   pgC++
                 }
                 try {
-                  console.log(
-                    '[arv] derivada usada: nivel=' +
-                      nivel +
-                      ' linhas=' +
-                      lidosS +
-                      ' produtos_evitados=48076',
-                  )
+                  console.log('[arv] derivada usada: nivel=' + nivel + ' produtos_evitados=48076')
                 } catch (_) {}
               } catch (_eD) {
                 derivadaOk = false
               }
             }
             let pgS = derivadaOk ? 60 : 0
-            const lidosSAntes = lidosS
+            let lidosS = 0
             while (pgS < 60) {
               let loteS = []
               try {
