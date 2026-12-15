@@ -5609,6 +5609,10 @@ routerAdd(
                  * N1 R$ 1.128.502,54 (26,71% × 26,11%).
                  */
                 lS.c = gS.k || 0
+                /* CUSTO_TB: o front lê `custo_mes` (é o nome que a coluna
+                   `% CMV Mês` consome). Gravar só em `c` deixava a coluna
+                   lendo `undefined` e exibindo 0,00% — o BOVINO do print. */
+                lS.custo_mes = gS.k || 0
               }
               /* cria linha para grupo que só existe no produto */
               for (const chS of chavesS) {
@@ -5641,6 +5645,7 @@ routerAdd(
                   qd: gS.qd,
                   cu: gS.cu,
                   c: gS.k || 0,
+                  custo_mes: gS.k || 0,
                 })
               }
             }

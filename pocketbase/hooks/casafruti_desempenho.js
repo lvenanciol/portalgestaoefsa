@@ -17,7 +17,7 @@ routerAdd(
     const mes = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
     const lojaFiltro = String(q.loja || '').trim()
     const forcar = String(q.forcar || '') === '1'
-    const chaveCacheDes = 'casafruti_des8_' + ano + '_' + mes + '_' + (lojaFiltro || 'todas')
+    const chaveCacheDes = 'casafruti_des9_' + ano + '_' + mes + '_' + (lojaFiltro || 'todas')
 
     if (!forcar) {
       try {
