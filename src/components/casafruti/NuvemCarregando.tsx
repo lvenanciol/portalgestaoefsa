@@ -8,16 +8,33 @@ import pb from '@/lib/pocketbase/client'
  * (referência Mentimeter). Sem hexágono, sem fundo.
  *
  *  · cor por palavra (paleta estável por hash)
- *  · tamanho da fonte proporcional ao VALOR de R$ Mês de cada item
- *  · PARTICIPAÇÃO % ao lado do nome — itens (d)(e)(f), 12/12/2026
- *    ("JARDIM 26,76%"). É a mesma conta da coluna "% Part." da grade:
- *    valor do item ÷ total do nível.
+ *  · tamanho da fonte proporcional ao VALOR de cada item
+ *  · número ao lado do nome, com o sufixo que o nível pedir
  *  · aparecem progressivamente, começando pelas maiores
+ *
+ * O QUE MUDOU EM 15/12/2026 — itens g, g1 e g2
+ * ============================================
+ * O DONO: "a nuvem de palavras no N1 deve exibir nome dos grupos + '% CMV' ao
+ * invés de nome dos grupos + '% participação'. EX: AÇOUGUE 55,77%" — e o
+ * mesmo para o N2 (SUÍNO 43,54%) e o N3 (AZEITE 35%).
+ *
+ * DEFEITO MEDIDO NO CÓDIGO: o número ao lado do nome NÃO vinha do chamador.
+ * Este componente calculava sempre `parte = valor ÷ total do nível` e imprimia
+ * `fmtPct(p.parte) + '%'`. Ou seja: mesmo quando a tela passava o % CMV, a
+ * nuvem sobrescrevia com a participação. Era por isso que o print mostrava
+ * HORTIFRUTI 29,16% (a fatia de venda) em vez do CMV do grupo.
+ *
+ * AGORA:
+ *  · `sufixoValor='%'` → o valor recebido é impresso como está (é uma taxa);
+ *  · sem `sufixoValor` → comportamento antigo (participação), para não mudar
+ *    as nuvens que ainda usam faturamento;
+ *  · o tamanho continua proporcional ao valor — no modo taxa, a escala usa o
+ *    próprio % CMV, que é o que o dono quer ver destacado.
  */
 
 export interface PalavraValor {
   texto: string
-  /** valor em R$ do mês — define o tamanho da palavra */
+  /** valor do item — define o tamanho da palavra (R$ ou %) */
   valor: number
 }
 
@@ -69,6 +86,8 @@ export function NuvemCarregando({
   alturaMin = 260,
   palavrasValoradas,
   urlLeve,
+  sufixoValor,
+  rotuloValor,
 }: {
   fonte: Fonte
   ativo: boolean
@@ -76,6 +95,13 @@ export function NuvemCarregando({
   palavrasValoradas?: PalavraValor[]
   /** rota LEVE só com nomes/valores dos grupos — carrega em milissegundos */
   urlLeve?: string
+  /**
+   * Quando informado, o número ao lado do nome é o VALOR RECEBIDO com este
+   * sufixo (ex.: "%" para % CMV). Ausente = participação calculada aqui.
+   */
+  sufixoValor?: string
+  /** dica de leitura no title: "AÇOUGUE · % CMV 55,77%" */
+  rotuloValor?: string
 }) {
   const [palavras, setPalavras] = useState<PalavraValor[]>([])
   const [reveladas, setReveladas] = useState(0)
@@ -155,27 +181,33 @@ export function NuvemCarregando({
    * ESCALA PELO VALOR — raiz quadrada sobre a razão ao maior.
    * Fonte de 13px (menor valor) a 44px (maior). A raiz evita que uma palavra
    * com 100× o valor de outra vire 100× maior — a nuvem continuaria legível.
+   *
+   * No modo TAXA (`sufixoValor`), a escala parte do % CMV: sem o ajuste, um
+   * grupo com 55% e outro com 0,3% ficariam ambos colados no tamanho máximo
+   * (a razão ia a 1) e a nuvem perderia a hierarquia que o dono quer ver.
    */
   const escala = useMemo(() => {
     const visiveis = palavras.slice(0, reveladas || palavras.length)
     if (!visiveis.length) return []
     const max = Math.max(...palavras.map((p) => p.valor), 1)
     const total = palavras.reduce((a, p) => a + (p.valor || 0), 0)
+    const ehTaxa = !!sufixoValor
     return visiveis.map((p) => {
       const razao = Math.min(1, Math.max(0.06, p.valor / max))
       const lado = Math.sqrt(razao)
       return {
         ...p,
-        tamanho: Math.round(13 + lado * 31),
+        tamanho: Math.round(ehTaxa ? 15 + lado * 26 : 13 + lado * 31),
         opacidade: 0.75 + lado * 0.25,
         /**
-         * PARTICIPAÇÃO % — itens (d)(e)(f), 12/12/2026
-         * valor do item ÷ total do nível — a mesma conta da coluna "% Part."
+         * PARTICIPAÇÃO % — item (d)(e)(f), 12/12/2026
+         * valor do item ÷ total do nível. Só é exibida quando o chamador NÃO
+         * pediu um sufixo (ver `sufixoValor`).
          */
         parte: total > 0 ? (p.valor / total) * 100 : 0,
       }
     })
-  }, [palavras, reveladas])
+  }, [palavras, reveladas, sufixoValor])
 
   const PALETA = [
     '#1F7A4D',
@@ -202,6 +234,16 @@ export function NuvemCarregando({
   }
   const fmtPct = (v: number) =>
     v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+  /** número exibido ao lado do nome: a taxa recebida ou a participação */
+  const numeroDe = (p: any) => {
+    if (sufixoValor) return fmtPct(p.valor) + sufixoValor
+    return fmtPct(p.parte) + '%'
+  }
+  const dicaDe = (p: any) => {
+    if (sufixoValor) return p.texto + ' · ' + (rotuloValor || 'valor') + ' ' + numeroDe(p)
+    return p.texto + ' · ' + brlCompacto(p.valor) + ' · ' + numeroDe(p)
+  }
 
   if (!ativo) return null
 
@@ -231,7 +273,7 @@ export function NuvemCarregando({
             {escala.map((p, idx) => (
               <span
                 key={p.texto}
-                title={p.texto + ' · ' + brlCompacto(p.valor) + ' · ' + fmtPct(p.parte) + '%'}
+                title={dicaDe(p)}
                 style={{
                   color: corDa(p.texto),
                   fontSize: p.tamanho + 'px',
@@ -258,7 +300,7 @@ export function NuvemCarregando({
                     marginLeft: '0.22em',
                   }}
                 >
-                  {fmtPct(p.parte)}%
+                  {numeroDe(p)}
                 </span>
               </span>
             ))}

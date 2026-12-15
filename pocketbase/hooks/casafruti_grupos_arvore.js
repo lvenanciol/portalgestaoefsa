@@ -5067,11 +5067,17 @@ routerAdd(
       return isNaN(x) ? null : x
     }
     const round2 = function (v) {
-      return v === null || v === undefined ? null : Math.round(v * 100) / 100
+      if (v === null || v === undefined) return null
+      const x = Math.round(v * 100) / 100
+      return isFinite(x) ? x : null
     }
     const varPct = function (atual, anterior) {
       if (!anterior) return null
-      return Math.round(((atual - anterior) / anterior) * 1000) / 10
+      const a = Number(atual)
+      const b = Number(anterior)
+      if (!isFinite(a) || !isFinite(b) || b === 0) return null
+      const x = Math.round(((a - b) / b) * 1000) / 10
+      return isFinite(x) ? x : null
     }
 
     // ==================================================================

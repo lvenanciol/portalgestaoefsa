@@ -388,9 +388,43 @@ routerAdd(
     const round2 = function (v) {
       return v === null || v === undefined ? null : Math.round(v * 100) / 100
     }
+    /**
+     * `varPct` BLINDADO — 15/12/2026
+     * ============================
+     * ERRO MEDIDO EM PRODUÇÃO (log do Skip, 22:24 a 22:34):
+     *
+     *   [cmv] leitura local falhou: GoError: json: cannot marshal from Go
+     *   float64 within "/grupos/0/preco_var_ma": unsupported value: +Inf
+     *
+     * CONSEQUÊNCIA: a rota do nível 1 respondia ERRO em vez da lista. A tela
+     * ficava na barra de progresso, com a grade em R$ 0,00 e traços — foi
+     * exatamente o que o dono fotografou ("33% · etapa 1 de 3").
+     *
+     * CAUSA: `preco = faturamento ÷ quantidade`. Quando a quantidade é 0 e o
+     * faturamento não é, a divisão dá `Infinity`. `round2` devolvia
+     * `Infinity` (Math.round(Infinity) = Infinity), `varPct` propagava e o
+     * `JSON.stringify` do Go recusa `+Inf` — derrubando a RESPOSTA INTEIRA,
+     * não só a célula.
+     *
+     * O `qtd = 0` era comum: até hoje a carga nunca somava quantidade (o
+     * defeito corrigido nesta mesma data). Mas a blindagem vale para sempre:
+     * um produto com venda e sem quantidade pode acontecer de novo.
+     *
+     * REGRA: número que não é finito vira `null`. Ausência é honesta; `+Inf`
+     * não tem representação em JSON e derruba a rota.
+     */
+    const round2 = function (v) {
+      if (v === null || v === undefined) return null
+      const x = Math.round(v * 100) / 100
+      return isFinite(x) ? x : null
+    }
     const varPct = function (atual, anterior) {
       if (!anterior) return null
-      return Math.round(((atual - anterior) / anterior) * 1000) / 10
+      const a = Number(atual)
+      const b = Number(anterior)
+      if (!isFinite(a) || !isFinite(b) || b === 0) return null
+      const x = Math.round(((a - b) / b) * 1000) / 10
+      return isFinite(x) ? x : null
     }
 
     /**

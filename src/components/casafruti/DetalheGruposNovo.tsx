@@ -1063,12 +1063,20 @@ export function DetalheGruposNovo({
     let vivo = true
     setCarregando(true)
     setErro('')
+    setEtapaCarga(1)
+    setDetalheCarga('consultando os grupos')
     buscarGrupos(1)
       .then((l) => {
-        if (vivo) setPais(l)
+        if (!vivo) return
+        setEtapaCarga(2)
+        setPais(l)
       })
       .catch((e) => vivo && setErro(e?.message || String(e)))
-      .finally(() => vivo && setCarregando(false))
+      .finally(() => {
+        if (!vivo) return
+        setEtapaCarga(3)
+        setCarregando(false)
+      })
     return () => {
       vivo = false
     }
@@ -3315,18 +3323,31 @@ export function DetalheGruposNovo({
                    * O nível define a fonte: 1 → grupos, 2 → subgrupos,
                    * 3 → produtos. Exatamente o que a grade vai mostrar.
                    */
+                  sufixoValor="%"
+                  rotuloValor="% CMV"
                   palavrasValoradas={(() => {
                     const base: any[] =
                       nivel === 1 ? pais || [] : nivel === 2 ? filhos || [] : produtos || []
                     return base
-                      .map((x) => ({
-                        texto: String(
-                          nivel === 3 ? x?.produto || '' : x?.grupo || x?.empresa || x?.nome || '',
-                        ),
-                        valor: Number(
-                          x?.faturamento_mes ?? x?.valor ?? x?.mes ?? x?.custo_mes ?? 0,
-                        ),
-                      }))
+                      .map((x) => {
+                        const fat = Number(x?.faturamento_mes) || 0
+                        let taxa: number | null = null
+                        if (x?.cmv_mes !== undefined && x?.cmv_mes !== null) {
+                          taxa = Number(x.cmv_mes)
+                        } else if (x?.custo_mes !== undefined && x?.custo_mes !== null && fat) {
+                          taxa = (Number(x.custo_mes) / fat) * 100
+                        } else if (x?.c !== undefined && x?.c !== null && fat) {
+                          taxa = (Number(x.c) / fat) * 100
+                        }
+                        return {
+                          texto: String(
+                            nivel === 3
+                              ? x?.produto || ''
+                              : x?.grupo || x?.empresa || x?.nome || '',
+                          ),
+                          valor: taxa !== null && isFinite(taxa) ? taxa : 0,
+                        }
+                      })
                       .filter((p) => p.texto && p.texto !== '(sem grupo)')
                   })()}
                 />
