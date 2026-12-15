@@ -5503,12 +5503,11 @@ routerAdd(
 
             /* acumula por grupo|empresa, igual à régua do card */
             const accS = {}
+            let lidosS = 0
             /**
              * CAMINHO RÁPIDO — LER A DERIVADA EM VEZ DE 48 MIL PRODUTOS
              * ==========================================================
              * 15/12/2026. MEDIDO: a rota do N1 levava **18,7 s**, dos quais
-             * **11,4 s** eram esta varredura — 48.076 produtos em 48 páginas de
-             * 1.000, agregados em memória a cada abertura da tela.
              *
              * Só que a soma por grupo JÁ EXISTE pronta em
              * `casafruti_grupo_metricas` (131 linhas) e em `casafruti_cmv_grupo`,
@@ -5668,6 +5667,7 @@ routerAdd(
                 const sS = accS[chS][ceS]
                 sS.f[0] += Number(rS.getFloat('fat')) || 0
                 sS.f[1] += Number(rS.getFloat('fat_aa')) || 0
+                sS.f[2] += Number(rS.getFloat('fat_ma')) || 0
                 sS.qd[0] += Number(rS.getFloat('qtd')) || 0
                 sS.qd[1] += Number(rS.getFloat('qtd_aa')) || 0
                 sS.qd[2] += Number(rS.getFloat('qtd_ma')) || 0
