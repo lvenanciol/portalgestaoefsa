@@ -5350,7 +5350,6 @@ routerAdd(
 
     if (true) {
       try {
-        globalThis.__tMarca = new Date().getTime()
         const periodoM2 = String(ano) + String(mes).padStart(2, '0')
         // O nível desta tabela é o MESMO pedido (pai/filho) — não confundir
         // com o tipo de card.
@@ -5921,7 +5920,21 @@ routerAdd(
             const urlCm = String($secrets.get('PB_INSTANCE_URL') || '')
             /* usa o MESMO período já resolvido acima (`periodoM2`) */
             const perCm = String(periodoM2)
-            let pgCm = 1
+            /**
+             * `pgCm` COMEÇAVA EM 1 E MULTIPLICAVA POR 500 NA POSIÇÃO —
+             * 15/12/2026. O offset era `pgCm * 500 - 500`, então o laço
+             * lia as posições 0, 500, 1000... e o critério de parada era
+             * `itCm.length < 500`. Como `cmv_grupo` do período tem 114
+             * linhas de nível pai e o filtro é feito DEPOIS da leitura, cada
+             * iteração trazia 500 registros — nunca menos que 500 — e o laço
+             * rodava as 6 páginas sempre, relendo o mesmo bloco inicial.
+             *
+             * MEDIDO: P2_apos_custoGrupo=95 ms, e o próximo marco só 12 s
+             * depois. Este laço era o custo.
+             *
+             * Agora começa em 0 e para na primeira página menor que 500.
+             */
+            let pgCm = 0
             while (pgCm <= 6) {
               /**
                * `findRecordsByFilter` COM FILTRO SIMPLES — 08/12/2026
@@ -5942,7 +5955,7 @@ routerAdd(
                   "periodo = '" + perCm + "'",
                   '',
                   500,
-                  pgCm * 500 - 500,
+                  pgCm * 500,
                 )
                 itCm = (loteCg || [])
                   .filter(function (rcg) {
@@ -5971,9 +5984,6 @@ routerAdd(
               if (itCm.length < 500) break
               pgCm++
             }
-            try {
-              console.log('[ms] P2_apos_custoGrupo=' + (new Date().getTime() - globalThis.__tMarca))
-            } catch (_) {}
 
             /**
              * PRODUTOS SEM CUSTO POR GRUPO — CFAT/CMV a,b (08/12/2026)
@@ -6000,9 +6010,6 @@ routerAdd(
               for (const a2 of listaM2) {
                 a2.semCusto = semCustoPorGrupo[String(a2.codgrupo)] || 0
               }
-              try {
-                console.log('[ms] P1_apos_semCusto=' + (new Date().getTime() - globalThis.__tMarca))
-              } catch (_) {}
 
               /**
                * MÉTRICAS RECALCULADAS SÓ COM PRODUTOS SEM CUSTO
