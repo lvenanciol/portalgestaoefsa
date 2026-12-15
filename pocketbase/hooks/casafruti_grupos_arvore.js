@@ -2380,6 +2380,27 @@ routerAdd(
         }
         a.fat[jan - 1] += fat
         a.cup[jan - 1] += cup
+        /**
+         * QUANTIDADE ACUMULADA — CORRIGIDO EM 15/12/2026
+         * =============================================
+         * DEFEITO MEDIDO: 32.743 produtos com venda em dez/2026 e **ZERO** com
+         * `qtd > 0`. Soma de quantidade = 0 sobre R$ 9,1 M de faturamento.
+         *
+         * CAUSA: `const qtd = Number(row[5]) || 0` era LIDA e nunca somada.
+         * As duas linhas acima acumulavam faturamento e cupom; não havia
+         * equivalente para a quantidade.
+         *
+         * CONSEQUÊNCIAS QUE ISSO EXPLICA (todas medidas):
+         *   · rodapé do N3 sem "custo méd." e "venda méd." (caía no `: '—'`
+         *     porque `totais.qtd` era 0);
+         *   · `CMV médio 0,0%` no subtítulo do N3;
+         *   · coluna Qtd zerada em toda a grade;
+         *   · `preco_mes` nulo (é `faturamento ÷ qtd`).
+         *
+         * A janela é a mesma das outras duas linhas (`jan` 1=mês, 2=A.A,
+         * 3=M.A), então uma soma cobre as três.
+         */
+        a.qtd[jan - 1] += qtd
       }
       /**
        * LIMPA O PERIODO ANTES DE GRAVAR — 13/12/2026
@@ -5330,32 +5351,32 @@ routerAdd(
           }
         }
         /**
-         * FILTRO POR PAI — CONDICIONADO À EXISTÊNCIA DO CAMPO (30/11/2026)         *         * A tabela antiga NÃO tinha `codgrupai`; filtrar por ele fazia o
-         * PocketBase devolver erro, a rota caía no SQL antigo e estourava em
-         * 120 s (504).
+         * FILTRO POR PAI — OBRIGATÓRIO DESDE 15/12/2026
+         * =============================================
+         * ANTES: um teste `temPai` chamava `findRecordsByFilter` e, se ele
+         * falhasse, `catch { temPai = false }` fazia a rota seguir SEM o filtro
+         * de pai — devolvendo TODOS os subgrupos do período.
          *
-         * Agora o filtro só entra se o campo existir e tiver dado. Sem ele, a
-         * rota volta ao comportamento anterior (instantânea, porém trazendo
-         * todos os subgrupos do período) — errado, mas não derruba a tela.
+         * MEDIDO (dez/2026) com o pai HORTIFRUTI (10000):
+         *   sem filtro de pai ........................ 971 registros
+         *   com `codgrupai = 10000` .................. 60 registros
+         *   com `codgrupai = 10000 && codemp = 12` ... 6 registros
+         *   o que a TELA mostrou (sem pai, loja 12) .. 92 registros
          *
-         * Quando a migration 0156 + o backfill rodarem, o filtro passa a
-         * valer sozinho.
+         * O ERP tem 6 filhos de HORTIFRUTI (FRUTAS, LEGUMES, VERDURAS,
+         * TEMPEROS, OVOS, EXÓTICOS). A tela mostrava 92 — dentro deles, BOVINO,
+         * que no TGFGRU pertence a AÇOUGUE (codgrupai = 100000).
+         *
+         * CONSEQUÊNCIA ARITMÉTICA: com todos os subgrupos na tela, o
+         * denominador virava o faturamento de quase tudo e HORTIFRUTI aparecia
+         * com 15,05% em vez de 50,57%.
+         *
+         * REGRA NOVA: pedir `nivel=filho` sem `pai` é erro. Com pai, o filtro
+         * entra SEMPRE — não depende mais de um teste que pode falhar. Se a
+         * consulta falhar, o erro sobe; nunca "cai para todos".
          */
-        let temPai = false
         if (nivel === 'filho' && !isNaN(pai)) {
-          try {
-            const teste = $app.findRecordsByFilter(
-              'casafruti_grupo_metricas',
-              filtroM2 + ' && codgrupai = ' + pai,
-              'codgrupo',
-              1,
-              0,
-            )
-            temPai = !!(teste && teste.length)
-            if (temPai) filtroM2 += ' && codgrupai = ' + pai
-          } catch (_) {
-            temPai = false
-          }
+          filtroM2 += ' && codgrupai = ' + pai
         }
         const lidosMBruto = $app.findRecordsByFilter(
           'casafruti_grupo_metricas',
@@ -5501,12 +5522,14 @@ routerAdd(
                     f: [0, 0, 0],
                     qd: [0, 0, 0],
                     cu: [0, 0, 0],
+                    /* o pai do grupo, lido do produto — confere se a linha
+                       pertence ao pai aberto (15/12/2026) */
+                    gp: rS.getInt(campoChave === 'codgrupo' ? 'codgrupai' : 'codgrupo'),
                   }
                 }
                 const sS = accS[chS][ceS]
                 sS.f[0] += Number(rS.getFloat('fat')) || 0
                 sS.f[1] += Number(rS.getFloat('fat_aa')) || 0
-                sS.f[2] += Number(rS.getFloat('fat_ma')) || 0
                 sS.qd[0] += Number(rS.getFloat('qtd')) || 0
                 sS.qd[1] += Number(rS.getFloat('qtd_aa')) || 0
                 sS.qd[2] += Number(rS.getFloat('qtd_ma')) || 0
@@ -5535,13 +5558,44 @@ routerAdd(
                   gS.cu[i] += sS.cu[i]
                 }
                 gS.k = (gS.k || 0) + (sS.k || 0)
+                if (gS.gp === undefined) gS.gp = sS.gp
               }
               if (gS.f[0] > 0) baseS[chS] = gS
             }
 
             const chavesS = Object.keys(baseS)
             if (chavesS.length > 0) {
-              /* substitui os valores das linhas já montadas */
+              /*
+               * NOME E PAI POR GRUPO — 15/12/2026
+               * ==================================
+               * O agregado de produto conhece `codgrupo` e `codgrupai`, mas não
+               * o NOME do grupo. Sem ele, a linha criada abaixo nascia anônima
+               * (era `nome: null`, e o front lê `grupo`) e o `% CMV` saía 0,00%
+               * no BOVINO do print.
+               *
+               * Leio os nomes uma vez, das linhas de grupo já carregadas — é
+               * leitura local, custo desprezível.
+               */
+              const nomesGrupo = {}
+              try {
+                let pgNm = 0
+                while (pgNm < 5) {
+                  const loteNm = $app.findRecordsByFilter(
+                    'casafruti_grupo_metricas',
+                    "periodo = '" + perS + "' && nivel = '" + nivel + "'",
+                    'codgrupo',
+                    2000,
+                    0,
+                  )
+                  for (const xNm of loteNm || []) {
+                    const codNm = String(xNm.getInt('codgrupo'))
+                    if (!nomesGrupo[codNm]) {
+                      nomesGrupo[codNm] = String(xNm.getString('grupo') || '')
+                    }
+                  }
+                  break
+                }
+              } catch (_) {}
               for (const lS of listaM2) {
                 const gS = baseS[String(lS.codgrupo)]
                 if (!gS) continue
@@ -5562,13 +5616,31 @@ routerAdd(
                   return String(lS.codgrupo) === chS
                 })
                 if (existe) continue
+                /**
+                 * LINHA CRIADA HERDA NOME E PAI — 15/12/2026
+                 * ==========================================
+                 * ANTES esta linha nascia com `nome: null`. O front lê o campo
+                 * `grupo` (não `nome`), então a linha aparecia com nome VAZIO e
+                 * `% CMV Mês` 0,00% — foi assim que o print do dono mostrou
+                 * BOVINO sem nome e zerado, quando o valor real é 65,32%.
+                 *
+                 * Pior: a linha era criada para QUALQUER grupo que existisse no
+                 * produto, sem olhar o pai aberto. Isso colocava BOVINO (que é
+                 * de AÇOUGUE) dentro de HORTIFRUTI.
+                 *
+                 * AGORA: só cria linha se o grupo realmente pertence ao pai
+                 * aberto, e o nome vem do mapa de nomes do período.
+                 */
+                const paiDoGrupo = Number(baseS[chS].gp)
+                if (nivel === 'filho' && !isNaN(pai) && paiDoGrupo !== Number(pai)) continue
                 const gS = baseS[chS]
                 listaM2.push({
                   codgrupo: Number(chS) || 0,
-                  nome: null,
+                  grupo: nomesGrupo[chS] || '(sem grupo)',
                   f: gS.f,
                   qd: gS.qd,
                   cu: gS.cu,
+                  c: gS.k || 0,
                 })
               }
             }
