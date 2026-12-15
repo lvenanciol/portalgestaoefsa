@@ -5350,7 +5350,6 @@ routerAdd(
 
     if (true) {
       try {
-        globalThis.__tM = new Date().getTime()
         const periodoM2 = String(ano) + String(mes).padStart(2, '0')
         // O nível desta tabela é o MESMO pedido (pai/filho) — não confundir
         // com o tipo de card.
@@ -5985,15 +5984,7 @@ routerAdd(
               if (itCm.length < 500) break
               pgCm++
             }
-            try {
-              console.log('[ms] PA=' + (new Date().getTime() - globalThis.__tM))
-            } catch (_) {}
 
-            try {
-              console.log(
-                '[ms] P3_apos_metricasSemCusto=' + (new Date().getTime() - (globalThis.__tM || 0)),
-              )
-            } catch (_) {}
             /**
              * PRODUTOS SEM CUSTO POR GRUPO — CFAT/CMV a,b (08/12/2026)
              * ======================================================
