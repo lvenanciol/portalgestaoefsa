@@ -12,4 +12,4 @@
 // bundle antigo.
 // ============================================================================
 export const APP_VERSION = '0.0.2220'
-export const APP_BUILD = 'eb40433'
+export const APP_BUILD = 'a65b647'
