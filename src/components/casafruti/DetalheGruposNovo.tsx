@@ -609,6 +609,61 @@ export function DetalheGruposNovo({
   const [filhos, setFilhos] = useState<LinhaGrupo[] | null>(null)
   const [produtos, setProdutos] = useState<any[] | null>(null)
   const [carregando, setCarregando] = useState(true)
+  /**
+   * DATA DA ÚLTIMA ATUALIZAÇÃO DOS DADOS — item (a3), 16/12/2026
+   * ===========================================================
+   * Vem da rota leve da nuvem (`atualizado_em`) e aparece sob o título da
+   * caixa verde. Fica vazia até a primeira resposta — nunca mostro data
+   * estimada. É o `updated` mais recente de `produto_metricas` do período,
+   * convertido de UTC para BRT.
+   */
+  const [atualizadoEm, setAtualizadoEm] = useState<string>('')
+  /**
+   * BUSCA A DATA DA ÚLTIMA ATUALIZAÇÃO — item (a3), 16/12/2026
+   * =========================================================
+   * A rota leve da nuvem (`?nuvem=1`) já é chamada em todos os níveis e custa
+   * poucos milissegundos; ela agora devolve `atualizado_em`. Uma chamada por
+   * mudança de período/loja basta — e o valor é o mesmo para os três níveis,
+   * porque todos leem a mesma base (`casafruti_produto_metricas`).
+   *
+   * Formato exibido: `16/12/2026 02:24` em BRT (UTC-3), como todo horário do
+   * PGE. O backend manda em UTC; a conversão é feita aqui.
+   */
+  const [atualizadoBruto, setAtualizadoBruto] = useState<string>('')
+  useEffect(() => {
+    let vivo = true
+    const q = new URLSearchParams({ ano: String(fAno), mes: String(fMes), tipo: 'cmv', nuvem: '1' })
+    pb.send('/backend/v1/casafruti/grupos-arvore?nivel=pai&' + q.toString(), { method: 'GET' })
+      .then((r: any) => {
+        if (!vivo) return
+        const bruto = String(r?.atualizado_em || '')
+        if (!bruto) return
+        setAtualizadoBruto(bruto)
+        /* UTC → BRT: subtrai 3 h. O formato do PocketBase é `YYYY-MM-DD HH:MM:SS.mmmZ`. */
+        try {
+          const d = new Date(bruto.replace(' ', 'T'))
+          if (!isNaN(d.getTime())) {
+            const brt = new Date(d.getTime() - 3 * 60 * 60 * 1000)
+            const p2 = (x: number) => String(x).padStart(2, '0')
+            setAtualizadoEm(
+              p2(brt.getUTCDate()) +
+                '/' +
+                p2(brt.getUTCMonth() + 1) +
+                '/' +
+                brt.getUTCFullYear() +
+                ' ' +
+                p2(brt.getUTCHours()) +
+                ':' +
+                p2(brt.getUTCMinutes()),
+            )
+          }
+        } catch (_) {}
+      })
+      .catch(() => {})
+    return () => {
+      vivo = false
+    }
+  }, [fAno, fMes])
   const [erro, setErro] = useState('')
   const [segundos, setSegundos] = useState(0)
   /**
@@ -2821,6 +2876,25 @@ export function DetalheGruposNovo({
           <div className="min-w-0">
             <div className="text-[14px] font-bold leading-tight">{rotuloNivel}</div>
             <div className="text-[12px] text-gray-500 mt-0.5">{subtitulo}</div>
+            {/*
+             * DATA DA ÚLTIMA ATUALIZAÇÃO — item (a3), 16/12/2026
+             * ===============================================
+             * O DONO: "exiba informação da data/hora da última atualização
+             * dos dados exibidos na tela dos níveis 1, 2 e 3 abaixo do título
+             * da caixa verde".
+             *
+             * A data vem da rota leve da nuvem (`atualizado_em`), que é o
+             * `updated` mais recente de `produto_metricas` do período. Vem em
+             * UTC e é exibida em BRT (UTC-3), como todo horário do PGE.
+             *
+             * Enquanto a nuvem não respondeu, a linha simplesmente não
+             * aparece — nunca mostro data inventada.
+             */}
+            {atualizadoEm && (
+              <div className="text-[11px] mt-0.5" style={{ color: '#4B7C63' }}>
+                Dados atualizados em {atualizadoEm}
+              </div>
+            )}
           </div>
           <div className="ml-auto flex items-center h-11">
             {/**

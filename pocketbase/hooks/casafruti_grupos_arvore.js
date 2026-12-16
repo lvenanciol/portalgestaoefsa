@@ -5321,7 +5321,38 @@ routerAdd(
       out.sort(function (a, b) {
         return Number(b.faturamento_mes || 0) - Number(a.faturamento_mes || 0)
       })
-      return e.json(200, { ok: true, nuvem: true, grupos: out })
+      /**
+       * DATA DA ÚLTIMA ATUALIZAÇÃO — item (a3), 16/12/2026
+       * =================================================
+       * O DONO: "exiba informação da data/hora da última atualização dos
+       * dados exibidos na tela dos níveis 1, 2 e 3 abaixo do título da caixa
+       * verde".
+       *
+       * A nuvem já é a rota leve que o front chama em TODOS os níveis antes da
+       * grade, então é o lugar certo para levar a data: ela chega junto com as
+       * palavras e o rodapé consegue exibir antes da grade terminar.
+       *
+       * A fonte é o `updated` mais recente de `casafruti_produto_metricas` do
+       * período — o instante em que a carga tocou o dado pela última vez.
+       * Formato ISO em UTC; o front converte para BRT (UTC-3).
+       */
+      let atualizadoEm = null
+      try {
+        const ultRec = $app.findRecordsByFilter(
+          'casafruti_produto_metricas',
+          "periodo = '" + perNu + "'",
+          '-updated',
+          1,
+          0,
+        )
+        if (ultRec && ultRec.length) atualizadoEm = String(ultRec[0].getString('updated') || '')
+      } catch (_) {}
+      return e.json(200, {
+        ok: true,
+        nuvem: true,
+        atualizado_em: atualizadoEm,
+        grupos: out,
+      })
     }
     let porDetalheProduto = {}
     let mapaCustoMes = {}

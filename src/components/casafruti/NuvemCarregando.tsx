@@ -146,13 +146,36 @@ export function NuvemCarregando({
       .then((r: any) => {
         if (!vivo) return
         if (Array.isArray(r?.palavras) && r.palavras.length) {
+          /**
+           * NUVEM DO N3 NO MODO TAXA — item (g), 16/12/2026
+           * ============================================
+           * Esta lista (`r.palavras`) vem da rota `grupo-produtos?nuvem=1`.
+           * Antes ela só trazia `{palavra, valor}` e o `valor` era FATURAMENTO
+           * — no modo taxa o componente imprimia `3.796,98%`, que é o número
+           * do print do dono (faturamento com "%" colado).
+           *
+           * A rota agora manda `cmv_mes` por produto. No modo taxa o valor
+           * exibido passa a ser essa taxa; no modo participação continua o
+           * faturamento. O TAMANHO da palavra segue o mesmo número — quem tem
+           * CMV maior aparece maior, que é o que o dono pediu.
+           */
           setPalavras(
             r.palavras
               .filter((p: any) => p && String(p.palavra || p.texto || '').trim().length >= 3)
-              .map((p: any) => ({
-                texto: String(p.palavra || p.texto || '').trim(),
-                valor: Math.abs(Number(p.valor) || 0),
-              }))
+              .map((p: any) => {
+                const bruto = sufixoValor
+                  ? p.cmv_mes !== undefined && p.cmv_mes !== null
+                    ? p.cmv_mes
+                    : p.valor
+                  : p.faturamento_mes !== undefined && p.faturamento_mes !== null
+                    ? p.faturamento_mes
+                    : p.valor
+                const v = Number(bruto)
+                return {
+                  texto: String(p.palavra || p.texto || '').trim(),
+                  valor: isFinite(v) ? Math.abs(v) : 0,
+                }
+              })
               .sort((a: any, b: any) => b.valor - a.valor)
               .slice(0, 34),
           )

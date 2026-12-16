@@ -187,12 +187,33 @@ routerAdd(
 
         let pgN = 1
         while (pgN <= 12) {
+          /**
+           * NUVEM DO N3 COM % CMV — item (g), 16/12/2026
+           * ==========================================
+           * O DONO: "As nuvens de palavras no N3 (Produtos) deve considerar o
+           * filtro aplicado e deve substituir onde constar '% participação' por
+           * '% CMV Mês' ".
+           *
+           * DEFEITO MEDIDO: esta rota devolvia `{palavra, valor}` com `valor` =
+           * FATURAMENTO. O componente recebia `sufixoValor="%"` e imprimia
+           * `3.796,98%` — faturamento em reais com "%" colado. É exatamente o
+           * defeito que corrigi no N1/N2 em 15/12, que ficou faltando aqui
+           * porque esta rota é outra.
+           *
+           * AGORA: peço também `custo` e devolvo `faturamento_mes`, `custo_mes`
+           * e `cmv_mes` (custo ÷ faturamento) por produto, com as MESMAS chaves
+           * do N1/N2 — assim o componente não precisa saber de onde veio.
+           *
+           * O filtro de recorte (`sem_custo`, loja) continua sendo aplicado
+           * pelo mesmo `montarFiltro` que a grade usa, então nuvem e tabela
+           * mostram a mesma população.
+           */
           const rN = $http.send({
             url:
               urlN +
               '/api/collections/casafruti_produto_metricas/records?perPage=500&page=' +
               pgN +
-              '&sort=-fat&fields=produto,fat&filter=' +
+              '&sort=-fat&fields=produto,fat,custo,qtd&filter=' +
               encodeURIComponent(montarFiltro(campo)),
             method: 'GET',
             headers: { Authorization: tokN },
@@ -201,7 +222,16 @@ routerAdd(
           const itensN = (rN.json && rN.json.items) || []
           if (!itensN.length) break
           for (const pN of itensN) {
-            palavras.push({ palavra: String(pN.produto || ''), valor: Number(pN.fat) || 0 })
+            const fatN = Number(pN.fat) || 0
+            const cusN = Number(pN.custo) || 0
+            const cmvN = fatN > 0 ? Math.round((cusN / fatN) * 10000) / 100 : null
+            palavras.push({
+              palavra: String(pN.produto || ''),
+              valor: fatN,
+              faturamento_mes: Math.round(fatN * 100) / 100,
+              custo_mes: Math.round(cusN * 100) / 100,
+              cmv_mes: cmvN !== null && isFinite(cmvN) ? cmvN : null,
+            })
           }
           if (itensN.length < 500) break
           pgN++
