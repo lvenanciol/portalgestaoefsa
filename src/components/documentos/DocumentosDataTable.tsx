@@ -35,11 +35,45 @@ export function DocumentosDataTable<T>({
   onLinhaClick,
   emptyMessage = 'Nenhum documento encontrado.',
 }: DocumentosDataTableProps<T>) {
-  // Chaves de localStorage com versão v4
-  // 1) Ordem das colunas
-  const storageOrdemKey = `pge_colunas_ordem_v4_${tabelaId}`
-  // 2) Visibilidade das colunas (quais colunas estão visíveis)
-  const storageVisibilidadeKey = `pge_colunas_visibilidade_v4_${tabelaId}`
+  /**
+   * PERSONALIZAÇÃO DE COLUNAS POR USUÁRIO — item 3, 16/12/2026
+   * ==========================================================
+   * O DONO: "As personalizações de colunas de todas as telas de todos os cards
+   * do app PGE, ou seja, redimensionar, reorganizar, mover, renomear colunas,
+   * devem ser memorizadas e persistidas por usuários". E, ao ser perguntado se
+   * incluía as telas com grade própria: "TODAS".
+   *
+   * DEFEITO: esta tabela já guardava ordem e visibilidade das colunas, mas a
+   * chave era `..._v4_${tabelaId}` — SEM o usuário. Numa máquina usada por duas
+   * pessoas (ou no balcão), a última que arrastasse uma coluna reescrevia a
+   * configuração de todos. Configuração que é de um virava de todos.
+   *
+   * O `GridConfiguravel` já usa `grid:<email>@<id>`. Aqui adoto o mesmo padrão,
+   * com prefixo próprio para não colidir: `pge_colunas_*_v5_<email>_<tabelaId>`.
+   *
+   * A versão vira v5 porque a chave muda: a v4 não tem dono e não pode ser
+   * herdada por um usuário que nunca personalizou nada (herdaria a escolha de
+   * outra pessoa e acharia que era a sua).
+   */
+  const donoDaConfig = (() => {
+    try {
+      const u = (window as any).__pgeUserEmail
+      if (u) return String(u).toLowerCase()
+      const bruto = localStorage.getItem('pocketbase_auth')
+      if (bruto) {
+        const j = JSON.parse(bruto)
+        const e = j?.model?.email || j?.record?.email
+        if (e) return String(e).toLowerCase()
+      }
+    } catch (_) {
+      /* sem identidade legível: cai em anon, que ainda separa por navegador */
+    }
+    return 'anon'
+  })()
+  // 1) Ordem das colunas — por usuário
+  const storageOrdemKey = `pge_colunas_ordem_v5_${donoDaConfig}_${tabelaId}`
+  // 2) Visibilidade das colunas (quais colunas estão visíveis) — por usuário
+  const storageVisibilidadeKey = `pge_colunas_visibilidade_v5_${donoDaConfig}_${tabelaId}`
 
   // Inicializa ordem das colunas garantindo validação contra as colunas padrão
   const [colunasOrdem, setColunasOrdem] = useState<string[]>(() => {
