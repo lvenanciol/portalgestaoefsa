@@ -5147,33 +5147,36 @@ routerAdd(
      * Resultado típico: ~8 mil linhas (produtos distintos), carregadas em
      * poucos ms e reaproveitadas por todas as linhas da consulta principal.
      */
-    let mapaCusto = null
-    if (tipo === 'cmv') {
-      try {
-        const dataRef = String(ano) + '-' + String(mes).padStart(2, '0') + '-01'
-        const rowsC = $app
-          .db()
-          .newQuery(
-            'SELECT codprod, codemp, cussemicm FROM casafruti_custo c1 ' +
-              'WHERE data_ref <= {:d} AND data_ref = ( ' +
-              '  SELECT MAX(data_ref) FROM casafruti_custo c2 ' +
-              '  WHERE c2.codprod = c1.codprod AND c2.codemp = c1.codemp ' +
-              '    AND c2.data_ref <= {:d} )',
-          )
-          .bind({ d: dataRef })
-          .all()
-        mapaCusto = {}
-        for (const r of rowsC) {
-          const k = String(r.getInt('codprod')) + '_' + String(r.getInt('codemp'))
-          mapaCusto[k] = Number(r.getFloat('cussemicm')) || 0
-        }
-      } catch (eCusto) {
-        mapaCusto = null
-        try {
-          console.log('[custo] leitura falhou: ' + String(eCusto).slice(0, 140))
-        } catch (_) {}
-      }
-    }
+    /**
+     * SELF-JOIN EM `casafruti_custo` REMOVIDO — item (a), 16/12/2026
+     * =============================================================
+     * O DONO: "Melhorar performance de carregamento do N1, N2 e N3 pois estão
+     * muito lentos, a barra de progressão trava em 33% ou 67%".
+     *
+     * MEDIDO: N1 20,5 s · N2 20,6 s · N3 2,6 s. Os marcos mostraram que a rota
+     * gastava 85 ms até o fim da agregação — e depois ficava 13 s parada.
+     *
+     * CAUSA, aqui: esta query rodava SEMPRE que `tipo === 'cmv'` e montava
+     * `mapaCusto` — o custo mais recente de cada (produto, empresa). É um
+     * SELF-JOIN CORRELACIONADO sobre `casafruti_custo`, que tem ~153 mil linhas
+     * por empresa: para cada linha, uma subconsulta que varre a tabela de novo.
+     * O plano é quadrático e o tempo é justamente esses 13 segundos.
+     *
+     * E O RESULTADO NUNCA ERA LIDO. Conferi o arquivo inteiro: `mapaCusto` era
+     * escrito na linha seguinte ao laço e não aparecia em nenhum outro lugar.
+     * O custo que o N1/N2 realmente usa vem de `cmv_grupo` (bloco do
+     * `custo_grupo`) e, quando há derivada, de `produto_metricas.custo` — que é
+     * a régua oficial definida pelo dono em 16/12 (CFSA_GET_CUS_MED_SEM_ICMS).
+     *
+     * Ou seja: 13 s por abertura de N1 e de N2, calculando algo que ninguém lia
+     * e que, se fosse lido, estaria fora da régua oficial.
+     *
+     * O `catch` também engolia o erro (`Invalid variable type: must be a
+     * pointer`) e seguia — mais um motivo para nunca ter sido notado: a rota
+     * funcionava, só demorava.
+     *
+     * REMOVIDO. Nada mais no arquivo referencia `mapaCusto`.
+     */
 
     const precisoCusto = tipo === 'cmv'
     const filtroEmp = /^\d+$/.test(empFiltro) ? ' AND CAB.CODEMP = ' + empFiltro + ' ' : ''
