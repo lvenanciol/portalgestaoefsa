@@ -5977,6 +5977,9 @@ routerAdd(
               const cod = String(rsc.getInt('codgrupo'))
               semCustoPorGrupo[cod] = rsc.getFloat('qtd_sem_custo') || 0
             }
+            try {
+              console.log('[ms] MY_fim_resumoSC=' + (new Date().getTime() - globalThis.__t0))
+            } catch (_) {}
           } catch (eSC) {
             try {
               console.log('[arv] resumo sem-custo falhou: ' + String(eSC).slice(0, 120))
@@ -6063,6 +6066,9 @@ routerAdd(
             }
             try {
               console.log('[ms] MX_fimPgCm=' + (new Date().getTime() - globalThis.__t0))
+            } catch (_) {}
+            try {
+              console.log('[ms] MZ_marca=' + (new Date().getTime() - globalThis.__t0))
             } catch (_) {}
             try {
               console.log('[ms] M3_fim_custoGrupo=' + (new Date().getTime() - globalThis.__t0))
