@@ -722,7 +722,9 @@ export function DesempenhoCasafruti({
         let p: any = {}
         try {
           p = JSON.parse(reg.payload || '{}')
-        } catch (_) {}
+        } catch (_) {
+          /* payload corrompido: segue sem progresso, o recalculo nao para */
+        }
         if (typeof p.pct === 'number') {
           /* nunca anda para tras: a rota grava em ordem crescente */
           setRecalcPct((prev) => Math.max(prev, Math.min(99, p.pct)))
