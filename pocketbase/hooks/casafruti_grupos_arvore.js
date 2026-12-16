@@ -6062,6 +6062,9 @@ routerAdd(
               pgCm++
             }
             try {
+              console.log('[ms] MX_fimPgCm=' + (new Date().getTime() - globalThis.__t0))
+            } catch (_) {}
+            try {
               console.log('[ms] M3_fim_custoGrupo=' + (new Date().getTime() - globalThis.__t0))
             } catch (_) {}
 
