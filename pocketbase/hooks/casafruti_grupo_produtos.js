@@ -1332,15 +1332,39 @@ routerAdd(
              */
             const custoGravado = Number(r.getFloat('custo')) || 0
             const qtdReg = Number(r.getFloat('qtd')) || 0
-            const unitarioGravado = qtdReg > 0 ? custoGravado / qtdReg : 0
-            const custoAgora = custoLocalGp[cp]
-            const unitarioUsado =
-              unitarioGravado > 0
-                ? unitarioGravado
-                : custoAgora !== undefined && custoAgora > 0
-                  ? custoAgora
-                  : 0
-            p.custo += unitarioUsado * qtdReg
+            /**
+             * NÃO EMPRESTAR CUSTO DE OUTRA LOJA — item (a2), 16/12/2026
+             * ========================================================
+             * O DONO: "BOVINO no N2 = 64,42% está diferente do total 65,73%
+             * do N3". E confirmou: a régua oficial é a BASE LOCAL, que usa
+             * `CFSA_GET_CUS_MED_SEM_ICMS` da API Sankhya Casafruti.
+             *
+             * CAUSA MEDIDA (BOVINO, dez/2026, produto 239 FILE MIGNON):
+             *   base 235,302 kg · R$ 22.175,28
+             *   rota 235,302 kg · R$ 23.287,32   (+R$ 1.112,04)
+             *
+             * A diferença é EXATAMENTE 12,988 kg × R$ 85,62. A loja 14 tem
+             * 12,988 kg do produto com **custo 0** na base (sem custo). O
+             * código antigo, ao ver `custo = 0`, caía em `custoLocalGp[cp]` —
+             * o unitário de OUTRA loja, que estava na posição do mapa por ter
+             * sido lida por último. Emprestava R$ 85,62/kg de uma loja para
+             * preencher a quantidade de outra.
+             *
+             * Varrendo os 140 produtos: TODOS com a rota acima da base, e
+             * nenhum produto fora da base (medido: 0). O total fechava
+             * R$ 428.444,45 em vez de R$ 419.952,96 → 65,73% em vez de 64,42%.
+             *
+             * REGRA (a do dono): `sem custo` = custo ≤ R$ 0,01 E quantidade > 0.
+             * Quem não tem custo na base FICA sem custo — não herda o de outra
+             * loja. É assim que o N1 e o N2 já calculam, e é o que faz o filtro
+             * "mostrar só produtos sem custo" significar a mesma coisa nos três
+             * níveis.
+             *
+             * `custoLocalGp` continua existindo para o caminho do ERP (quando a
+             * base não tem o período) e para o A.A./M.A. — mas nunca para
+             * preencher o custo de uma loja com o unitário de outra.
+             */
+            p.custo += custoGravado
             p.qtd += Number(r.getFloat('qtd')) || 0
             p.cup += Number(r.getInt('cup')) || 0
             p.fatAA += Number(r.getFloat('fat_aa')) || 0
