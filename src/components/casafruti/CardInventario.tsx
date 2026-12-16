@@ -367,9 +367,23 @@ function DetalheInventario({
   const aplicaResumo = (arr: any[] | null) => {
     const lista = arr || []
     if (!fResumo) return lista
+    /**
+     * FILTRO PELO VALOR, NÃO PELA QUANTIDADE — corrigido em 16/12/2026
+     * =============================================================
+     * A prova mediu: "Ajustes a menos" devolvia 0 de 12 grupos no N2 e 0 de 6
+     * no N3 — clicar no link esvaziava a grade.
+     *
+     * CAUSA: em `agruparInv`, `qtd_faltas` soma `div_qtd` dos itens que
+     * faltaram, e `div_qtd` de falta é NEGATIVO (qtd inventariada menor que a
+     * do sistema). Então `qtd_faltas > 0` nunca era verdade. `qtd_sobras`
+     * funcionava por acidente, porque falta e sobra têm sinais opostos.
+     *
+     * `faltas`/`sobras` são acumulados de `div_valor`, com o sinal certo por
+     * construção: `faltas < 0` e `sobras > 0`.
+     */
     return lista.filter((g: any) => {
-      if (fResumo === 'menos') return (Number(g.qtd_faltas) || 0) > 0
-      if (fResumo === 'mais') return (Number(g.qtd_sobras) || 0) > 0
+      if (fResumo === 'menos') return (Number(g.faltas) || 0) < 0
+      if (fResumo === 'mais') return (Number(g.sobras) || 0) > 0
       return Math.abs(Number(g.liquido) || 0) > 0
     })
   }
