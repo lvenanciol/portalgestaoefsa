@@ -630,40 +630,6 @@ export function DetalheGruposNovo({
    * PGE. O backend manda em UTC; a conversão é feita aqui.
    */
   const [atualizadoBruto, setAtualizadoBruto] = useState<string>('')
-  useEffect(() => {
-    let vivo = true
-    const q = new URLSearchParams({ ano: String(fAno), mes: String(fMes), tipo: 'cmv', nuvem: '1' })
-    pb.send('/backend/v1/casafruti/grupos-arvore?nivel=pai&' + q.toString(), { method: 'GET' })
-      .then((r: any) => {
-        if (!vivo) return
-        const bruto = String(r?.atualizado_em || '')
-        if (!bruto) return
-        setAtualizadoBruto(bruto)
-        /* UTC → BRT: subtrai 3 h. O formato do PocketBase é `YYYY-MM-DD HH:MM:SS.mmmZ`. */
-        try {
-          const d = new Date(bruto.replace(' ', 'T'))
-          if (!isNaN(d.getTime())) {
-            const brt = new Date(d.getTime() - 3 * 60 * 60 * 1000)
-            const p2 = (x: number) => String(x).padStart(2, '0')
-            setAtualizadoEm(
-              p2(brt.getUTCDate()) +
-                '/' +
-                p2(brt.getUTCMonth() + 1) +
-                '/' +
-                brt.getUTCFullYear() +
-                ' ' +
-                p2(brt.getUTCHours()) +
-                ':' +
-                p2(brt.getUTCMinutes()),
-            )
-          }
-        } catch (_) {}
-      })
-      .catch(() => {})
-    return () => {
-      vivo = false
-    }
-  }, [fAno, fMes])
   const [erro, setErro] = useState('')
   const [segundos, setSegundos] = useState(0)
   /**
@@ -744,6 +710,53 @@ export function DetalheGruposNovo({
   const [fLoja, setFLoja] = useState<number[]>(salvo.fLoja || [])
   const [fAno, setFAno] = useState<number>(salvo.fAno || ano)
   const [fMes, setFMes] = useState<number>(salvo.fMes || mes)
+  /**
+   * DATA DA ÚLTIMA ATUALIZAÇÃO — busca e converte para BRT, item (a3), 16/12/2026
+   * ============================================================================
+   * Fica DEPOIS de `fAno`/`fMes` porque depende deles: declarado antes, o
+   * typecheck barra com TS2448 ("used before its declaration") — foi o erro
+   * que a primeira tentativa produziu.
+   *
+   * A rota leve da nuvem custa poucos milissegundos e devolve `atualizado_em`
+   * (o `updated` mais recente de `produto_metricas` do período). O valor é o
+   * mesmo nos três níveis, porque todos leem a mesma base.
+   */
+  useEffect(() => {
+    let vivo = true
+    const q = new URLSearchParams({ ano: String(fAno), mes: String(fMes), tipo: 'cmv', nuvem: '1' })
+    pb.send('/backend/v1/casafruti/grupos-arvore?nivel=pai&' + q.toString(), { method: 'GET' })
+      .then((r: any) => {
+        if (!vivo) return
+        const bruto = String(r?.atualizado_em || '')
+        if (!bruto) return
+        setAtualizadoBruto(bruto)
+        try {
+          const d = new Date(bruto.replace(' ', 'T'))
+          if (isNaN(d.getTime())) return
+          const brt = new Date(d.getTime() - 3 * 60 * 60 * 1000)
+          const p2 = (x: number) => String(x).padStart(2, '0')
+          setAtualizadoEm(
+            p2(brt.getUTCDate()) +
+              '/' +
+              p2(brt.getUTCMonth() + 1) +
+              '/' +
+              brt.getUTCFullYear() +
+              ' ' +
+              p2(brt.getUTCHours()) +
+              ':' +
+              p2(brt.getUTCMinutes()),
+          )
+        } catch (eConv) {
+          /* data em formato inesperado: a linha não aparece, nunca invento */
+          setAtualizadoBruto('')
+        }
+      })
+      .catch(() => {})
+    return () => {
+      vivo = false
+    }
+  }, [fAno, fMes])
+
   const [fComparacao, setFComparacao] = useState<'ambos' | 'aa' | 'ma'>(
     salvo.fComparacao || 'ambos',
   )
