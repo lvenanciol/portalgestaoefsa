@@ -25,15 +25,19 @@ migrate(
     let ms = 0
     try {
       const t = new Date().getTime()
+      /* EMP e DT sao numeros/data controlados por mim: interpolar e seguro
+         e evita o `Invalid variable type: must be a pointer` do .bind() */
       const rows = app
         .db()
         .newQuery(
           'SELECT codprod, cussemicm, MAX(data_ref) AS d FROM casafruti_custo ' +
-            'WHERE codemp = {:e} AND data_ref <= {:d} GROUP BY codprod',
+            'WHERE codemp = ' +
+            EMP +
+            " AND data_ref <= '" +
+            DT +
+            "' GROUP BY codprod",
         )
-        .bind({ e: EMP, d: DT })
-        .all()
-      ms = new Date().getTime() - t
+        .all()      ms = new Date().getTime() - t
       for (const r of rows) {
         mapa[String(r.getInt('codprod'))] = Number(r.getFloat('cussemicm')) || 0
       }
