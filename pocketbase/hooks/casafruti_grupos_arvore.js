@@ -6474,7 +6474,9 @@ routerAdd(
             }
             try {
               console.log(
-                '[arv] fonte unica produto_metricas: grupos=' +
+                '[ms] ZFONTE=' +
+                  new Date().getTime() +
+                  ' [arv] fonte unica produto_metricas: grupos=' +
                   Object.keys(porCodProd2).length +
                   ' fat=' +
                   Object.keys(porCodProd2)
