@@ -924,103 +924,150 @@ function DetalheInventario({
                 <div className="py-4">
                   <BarraProgresso
                     ativo={carregandoItens}
-                    rotulo="Carregando os itens do inventário"
+                    rotulo={
+                      grupoFilhoSel
+                        ? 'Carregando os produtos do grupo'
+                        : grupoPaiSel
+                          ? 'Carregando os subgrupos'
+                          : sel
+                            ? 'Carregando os grupos de produtos'
+                            : 'Carregando o inventário das lojas'
+                    }
                     estimativaMs={30000}
                   >
                     {/*
-                      NUVEM ACIMA DA BARRA — itens (a), (b) e (b1), 16/12/2026
-                      =======================================================
-                      O DONO pediu, para cada nível, uma nuvem enquanto a grade
-                      não aparece:
-                        N1 "nuvem de grupos de produtos + % de quebra"  (lojas)
-                        N2 "nuvem de subgrupos de produtos + % de quebra"
-                        N3 "nuvem de produtos + Div. Valor"
+                      NUVEM ACIMA DA BARRA, UMA POR NÍVEL — itens a0/a/b/b1, 16/12/2026
+                      =================================================================
+                      O DONO pediu uma nuvem diferente em cada nível, com o
+                      tamanho da fonte proporcional ao EST. DEPOIS:
 
-                      POR QUE "% de quebra" E NÃO "EST. DEPOIS" NO TAMANHO: o
-                      dono pediu DUAS coisas — a nuvem mostra o % de quebra no
-                      texto, e o TAMANHO da fonte é proporcional ao EST. DEPOIS.
-                      São grandezas diferentes: a quebra é percentual (pequena),
-                      o EST. DEPOIS é o valor absoluto que dá a escala.
+                        N1  lojas      + "est. Depois"    (ex.: Rio 2 R$ 834.665,97)
+                        N2  grupos     + "% de quebra"    (ex.: Outros 32,45%)
+                        N3  subgrupos  + "% de quebra"    (ex.: Frutas 3,39%)
+                        N4  produtos   + "Div. Valor"     (ex.: Ovos Brancos R$ -55,20)
 
-                      A quebra de cada linha é o seu próprio ajuste líquido sobre
-                      o estoque: `(est_depois − est_antes) / est_antes`. Quando
-                      est_antes é zero, a quebra não é definida e a palavra entra
-                      sem número — nunca com "0,00%" inventado.
+                      O nível em exibição é decidido pelo que está aberto:
+                      `sel` = loja escolhida → N2; `grupoPaiSel` → N3;
+                      `grupoFilhoSel` → N4.
+
+                      A quebra de cada linha é `(depois − antes) / antes`. Quando
+                      `antes` é zero a quebra não existe e a palavra entra SEM
+                      número — nunca com "0,00%" inventado.
+
+                      ENQUANTO A LOJA NÃO ESTÁ ABERTA (N1), a nuvem usa as LOJAS
+                      do período, com o EST. DEPOIS de cada uma. É a única nuvem
+                      que mostra R$ em vez de %: no N1 o que interessa é o tamanho
+                      do estoque de cada loja.
                     */}
                     {(() => {
+                      const nivelNuvem = grupoFilhoSel ? 4 : grupoPaiSel ? 3 : sel ? 2 : 1
+                      const ehMoeda = nivelNuvem === 1
+
                       const baseNuvem: any[] =
-                        grupoFilhoSel && itens
-                          ? itens
-                          : grupoPaiSel && gruposFilho
-                            ? gruposFilho.filter(
-                                (f: any) => String(f.codpai) === String(grupoPaiSel.cod),
+                        nivelNuvem === 4
+                          ? itens || []
+                          : nivelNuvem === 3
+                            ? (gruposFilho || []).filter(
+                                (f: any) => String(f.codpai) === String(grupoPaiSel?.cod),
                               )
-                            : gruposPai || []
+                            : nivelNuvem === 2
+                              ? gruposPai || []
+                              : lojas || []
+
                       const nomeDe = (x: any): string =>
                         String(
-                          grupoFilhoSel
-                            ? x?.produto || x?.nome || ''
-                            : grupoPaiSel
-                              ? x?.nome || ''
+                          nivelNuvem === 4
+                            ? x?.descrprod || x?.produto || ''
+                            : nivelNuvem === 1
+                              ? x?.empresa || ''
                               : x?.nome || '',
                         ).trim()
+
+                      const depoisDe = (x: any): number => {
+                        if (nivelNuvem === 1) {
+                          /* loja: estoque antes + ajuste líquido */
+                          return (Number(x?.valor_estoque) || 0) + (Number(x?.ajuste_liquido) || 0)
+                        }
+                        if (nivelNuvem === 4) {
+                          const qInv = Number(x?.qtd_inventario)
+                          const cu = Number(x?.custo_unit) || 0
+                          if (isFinite(qInv) && cu) return qInv * cu
+                          return Number(x?.est_depois) || 0
+                        }
+                        return Number(x?.est_depois) || 0
+                      }
+
+                      const antesDe = (x: any): number => {
+                        if (nivelNuvem === 1) return Number(x?.valor_estoque) || 0
+                        if (nivelNuvem === 4) {
+                          const qSis = Number(x?.qtd_sistema)
+                          const cu = Number(x?.custo_unit) || 0
+                          if (isFinite(qSis) && cu) return qSis * cu
+                          return Number(x?.est_antes) || 0
+                        }
+                        return Number(x?.est_antes) || 0
+                      }
+
+                      /* N4 mostra a DIVERGÊNCIA em R$, não a quebra em % */
+                      const divValorDe = (x: any): number => {
+                        const qd = Number(x?.div_qtd)
+                        const cu = Number(x?.custo_unit) || 0
+                        if (isFinite(qd) && cu) return qd * cu
+                        return depoisDe(x) - antesDe(x)
+                      }
+
                       const palavrasNuvem = baseNuvem
                         .map((x: any) => {
-                          const depois = Number(
-                            grupoFilhoSel ? x?.est_depois : (x?.est_depois ?? x?.valor_depois),
-                          )
-                          const antes = Number(grupoFilhoSel ? x?.est_antes : x?.est_antes)
+                          const depois = depoisDe(x)
+                          const antes = antesDe(x)
                           const quebra = antes > 0 ? ((depois - antes) / antes) * 100 : null
                           return {
                             texto: nomeDe(x),
                             valor: isFinite(depois) ? Math.abs(depois) : 0,
                             quebra,
+                            div: divValorDe(x),
                           }
                         })
-                        .filter((p: any) => p.texto && p.texto.length >= 3 && p.valor > 0)
+                        .filter((p: any) => p.texto && p.texto.length >= 2 && p.valor > 0)
                         .sort((a: any, b: any) => b.valor - a.valor)
                         .slice(0, 30)
+
                       if (!palavrasNuvem.length) return null
-                      /* tamanho da fonte proporcional ao EST. DEPOIS (raiz
-                         quadrada para achatara escala — o maior não engole os
-                         outros), entre 10 e 30px */
+
                       const maior = palavrasNuvem[0].valor || 1
+                      const fmtBR = (v: number, casas = 0) =>
+                        v.toLocaleString('pt-BR', { maximumFractionDigits: casas })
+
                       return (
                         <div className="flex flex-wrap items-baseline justify-center gap-x-2 gap-y-1">
                           {palavrasNuvem.map((p: any, i: number) => {
-                            const razao = Math.sqrt(p.valor / maior)
+                            const razao = Math.sqrt(Math.min(1, p.valor / maior))
                             const fonte = Math.max(10, Math.min(30, 10 + razao * 20))
+                            /* vermelho quando o ajuste reduz o estoque */
+                            const reduz =
+                              nivelNuvem === 4 ? p.div < 0 : p.quebra !== null && p.quebra < 0
                             return (
                               <span
                                 key={p.texto + i}
                                 style={{
                                   fontSize: fonte,
-                                  color: (p.quebra || 0) < 0 ? '#b91c1c' : '#047857',
+                                  color: reduz ? '#b91c1c' : '#047857',
                                   fontWeight: fonte > 18 ? 700 : 600,
                                   lineHeight: 1.1,
                                 }}
-                                title={
-                                  p.quebra === null
-                                    ? p.texto
-                                    : p.texto +
-                                      ' · ' +
-                                      (p.quebra > 0 ? '+' : '') +
-                                      p.quebra.toLocaleString('pt-BR', {
-                                        maximumFractionDigits: 2,
-                                      }) +
-                                      '%'
-                                }
+                                title={p.texto}
                               >
                                 {p.texto}
-                                {p.quebra !== null && (
-                                  <span className="ml-0.5" style={{ fontSize: fonte * 0.62 }}>
-                                    {p.quebra > 0 ? '+' : ''}
-                                    {p.quebra.toLocaleString('pt-BR', {
-                                      maximumFractionDigits: 1,
-                                    })}
-                                    %
-                                  </span>
-                                )}
+                                {/* N1: EST. DEPOIS em R$ · N4: Div. Valor · N2/N3: % de quebra */}
+                                <span className="ml-1" style={{ fontSize: fonte * 0.62 }}>
+                                  {ehMoeda
+                                    ? 'R$ ' + fmtBR(p.valor)
+                                    : nivelNuvem === 4
+                                      ? (p.div > 0 ? '+R$ ' : 'R$ ') + fmtBR(p.div, 2)
+                                      : p.quebra === null
+                                        ? ''
+                                        : (p.quebra > 0 ? '+' : '') + fmtBR(p.quebra, 1) + '%'}
+                                </span>
                               </span>
                             )
                           })}
