@@ -920,82 +920,6 @@ function DetalheInventario({
                 </div>
               </div>
 
-              {/*
-                RESUMOS COMO LINKS-FILTRO NO CABEÇALHO — itens (c) e (d), 16/12/2026
-                ====================================================================
-                O DONO:
-                  (c) "converter em links que devem funcionar como filtro ao
-                       clique os resumos exibidos acima da grade/tabela de
-                       grupos de produtos: ajustes a menos…, ajustes a mais…,
-                       líquido… etc."
-                  (d) "Remova os cards dos resumos nas telas de 'inventário'
-                       dos níveis 1, 2 e 3".
-
-                Os resumos eram três CARDS com borda, fundo e contorno — pesavam
-                visualmente mais que a grade, que é o conteúdo. Agora são uma
-                linha de LINKS sublinhados, discretos, acima da grade, no mesmo
-                tamanho do texto de apoio. O filtro é o mesmo de antes
-                (`fResumo` → `aplicaResumo`): o clique liga, o segundo clique no
-                mesmo link desliga.
-
-                O valor de cada resumo continua visível ao lado do rótulo — o
-                que o dono quer é que ele caiba no cabeçalho e não dispute
-                atenção com a tabela.
-              */}
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mb-1.5 text-[11.5px]">
-                <span className="text-gray-400">Resumos:</span>
-                {[
-                  {
-                    k: 'menos' as const,
-                    rotulo: 'Ajustes a menos',
-                    valor: sel.faltas,
-                    cor: '#b91c1c',
-                  },
-                  {
-                    k: 'mais' as const,
-                    rotulo: 'Ajustes a mais',
-                    valor: sel.sobras,
-                    cor: '#047857',
-                  },
-                  {
-                    k: 'liquido' as const,
-                    rotulo: 'Líquido',
-                    valor: sel.ajuste_liquido,
-                    cor: (sel.ajuste_liquido || 0) < 0 ? '#b91c1c' : '#047857',
-                  },
-                ].map((c) => {
-                  const ativo = fResumo === c.k
-                  return (
-                    <button
-                      key={c.k}
-                      type="button"
-                      onClick={() => setFResumo(ativo ? null : c.k)}
-                      className={
-                        'underline underline-offset-2 decoration-dotted hover:decoration-solid ' +
-                        (ativo ? 'font-bold' : 'font-semibold')
-                      }
-                      style={{ color: ativo ? c.cor : undefined }}
-                      title={ativo ? 'Clique para limpar o filtro' : 'Clique para filtrar a grade'}
-                    >
-                      {c.rotulo}
-                      <span className="tabular-nums ml-1" style={{ color: c.cor }}>
-                        {c.valor === null || c.valor === undefined ? '—' : brl(c.valor)}
-                      </span>
-                      {ativo && <span className="ml-1 text-[9px] align-top">●</span>}
-                    </button>
-                  )
-                })}
-                {fResumo && (
-                  <button
-                    type="button"
-                    onClick={() => setFResumo(null)}
-                    className="text-[10px] text-blue-600 hover:underline"
-                  >
-                    limpar filtro
-                  </button>
-                )}
-              </div>
-
               {carregandoItens && (
                 <div className="py-4">
                   <BarraProgresso
@@ -1123,7 +1047,62 @@ function DetalheInventario({
                   <GridConfiguravel
                     generico={null as unknown as any}
                     id={'casafruti-inv-pai-' + sel.codemp}
+                    barraTopo={null}
                     linhas={aplicaResumo(gruposPai)}
+                    barraTopo={
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
+                        <span className="text-gray-400">Resumos:</span>
+                        {[
+                          {
+                            k: 'menos' as const,
+                            r: 'Ajustes a menos',
+                            v: sel.faltas,
+                            c: '#b91c1c',
+                          },
+                          { k: 'mais' as const, r: 'Ajustes a mais', v: sel.sobras, c: '#047857' },
+                          {
+                            k: 'liquido' as const,
+                            r: 'Líquido',
+                            v: sel.ajuste_liquido,
+                            c: (sel.ajuste_liquido || 0) < 0 ? '#b91c1c' : '#047857',
+                          },
+                        ].map((x) => {
+                          const ativo = fResumo === x.k
+                          return (
+                            <button
+                              key={x.k}
+                              type="button"
+                              onClick={() => setFResumo(ativo ? null : x.k)}
+                              className={
+                                'underline underline-offset-2 decoration-dotted hover:decoration-solid ' +
+                                (ativo ? 'font-bold' : 'font-semibold')
+                              }
+                              style={{ color: ativo ? x.c : undefined }}
+                              title={
+                                ativo
+                                  ? 'Clique para limpar o filtro'
+                                  : 'Clique para filtrar a grade'
+                              }
+                            >
+                              {x.r}
+                              <span className="tabular-nums ml-1" style={{ color: x.c }}>
+                                {x.v === null || x.v === undefined ? '—' : brl(x.v)}
+                              </span>
+                              {ativo && <span className="ml-1 text-[9px] align-top">●</span>}
+                            </button>
+                          )
+                        })}
+                        {fResumo && (
+                          <button
+                            type="button"
+                            onClick={() => setFResumo(null)}
+                            className="text-[10px] text-blue-600 hover:underline"
+                          >
+                            limpar filtro
+                          </button>
+                        )}
+                      </div>
+                    }
                     alturaMax={420}
                     chaveLinha={(g: any) => String(g.cod)}
                     vazio="Sem grupos neste inventário."

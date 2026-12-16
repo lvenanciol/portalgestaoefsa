@@ -233,6 +233,7 @@ export function GridConfiguravel<T>({
   chaveLinha,
   rodape,
   rodapePorColuna,
+  barraTopo,
   alturaMax,
   vazio = 'Nenhum registro.',
   onDoubleClickLinha,
@@ -303,6 +304,23 @@ export function GridConfiguravel<T>({
    * "R$ M.A".
    */
   rodapePorColuna?: Record<string, ReactNode>
+  /**
+   * FAIXA NO CABEÇALHO DA GRADE — item (c), 16/12/2026
+   * =================================================
+   * O DONO: "Na grade exibida no cabeçalho das telas de inventário converter
+   * em links que devem funcionar como filtro ao clique os resumos exibidos
+   * acima da grade: ajustes a menos…, ajustes a mais…, líquido… etc."
+   *
+   * E, junto: "Remova os cards/links dos resumos nas telas de inventário dos
+   * níveis 1, 2 e 3 que estão imediatamente acima da grade".
+   *
+   * Ou seja: o resumo não some — ele MUDA DE LUGAR. Sai de uma linha solta
+   * acima da grade e passa a viver no cabeçalho dela, onde lê-se junto com as
+   * colunas que ele filtra.
+   *
+   * O conteúdo é livre (ReactNode): quem usa monta os links.
+   */
+  barraTopo?: ReactNode
   alturaMax?: number
   vazio?: string
   /** duplo clique na linha (usado para descer de nível na árvore de grupos) */
@@ -1284,6 +1302,20 @@ export function GridConfiguravel<T>({
           </div>
         </div>
       )}
+
+      {/* FAIXA NO CABEÇALHO DA GRADE — item (c), 16/12/2026
+          ================================================
+          Fica imediatamente acima do <thead>, colada nas colunas que filtra.
+          Antes o resumo era uma linha solta acima da grade; o dono pediu que
+          ele viesse PARA cá e que a linha solta saísse (item d). */}
+      {barraTopo ? (
+        <div
+          className="px-2 py-1 border-b"
+          style={{ borderColor: '#E5E7EB', background: '#FCFDFC' }}
+        >
+          {barraTopo}
+        </div>
+      ) : null}
 
       <div
         style={{
