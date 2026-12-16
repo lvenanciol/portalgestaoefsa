@@ -4864,7 +4864,32 @@ routerAdd(
         .trim()
         .toLowerCase()
 
-    if (!forcar) {
+    /**
+     * A NUVEM NÃO PASSA PELO CACHE — item (a4), 16/12/2026
+     * ==================================================
+     * O DONO: "exiba informação da data/hora da última atualização dos dados
+     * nas telas dos níveis 1, 2 e 3 abaixo do título da caixa verde".
+     *
+     * CAUSA MEDIDA: a rota respondia com TRÊS chaves — `["ok","nuvem","grupos"]`
+     * — e `atualizado_em` nunca chegava, embora o campo exista no bloco da
+     * nuvem (mais abaixo neste arquivo).
+     *
+     * Porque ESTE bloco de cache vem ANTES do bloco da nuvem, e a chave do
+     * cache NÃO inclui `nuvem`:
+     *   'casafruti_arv_v11_' + nivel + '_' + ano + '_' + mes + '_' + pai + ...
+     * A requisição `?nuvem=1` cai no MESMO slot da grade cheia. O cache
+     * respondia primeiro, com o payload da grade (ou com o payload `{ok, nuvem,
+     * grupos}` gravado por uma requisição de nuvem anterior), e o código nunca
+     * alcançava o bloco que monta a lista com `atualizado_em`.
+     *
+     * CORREÇÃO: a nuvem é uma rota LEVE (lê duas coleções pequenas e responde
+     * em milissegundos) — não faz sentido passar por cache de grade, e passar
+     * por ele é o que escondia a data. Agora `?nuvem=1` vai direto ao seu bloco.
+     *
+     * Isso também elimina o risco de a nuvem GRAVAR payload no slot da grade e
+     * a grade devolver depois uma resposta sem `grupos` completos.
+     */
+    if (!forcar && String(q.nuvem || '') !== '1') {
       try {
         const rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chave })
         if (rec) {

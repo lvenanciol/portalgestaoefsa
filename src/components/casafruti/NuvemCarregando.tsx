@@ -159,25 +159,61 @@ export function NuvemCarregando({
            * faturamento. O TAMANHO da palavra segue o mesmo número — quem tem
            * CMV maior aparece maior, que é o que o dono pediu.
            */
+          /**
+           * NUVEM DO N3: QUEM APARECE E EM QUE ORDEM — item (g), 16/12/2026
+           * =================================================================
+           * O DONO, ao ser perguntado se o tamanho deveria seguir o faturamento:
+           * **"o tamanho deve seguir o % CMV"**. Então o tamanho fica na taxa —
+           * o problema é OUTRO.
+           *
+           * DEFEITO MEDIDO (AVES, dez/2026) no print: a nuvem abria com
+           *   CHESTER TRADICIONAL ... 95,60%   (faturamento R$ 61,35)
+           *   PEITO DE PERU ......... 94,69%   (faturamento R$ 63,31)
+           * enquanto o produto que mais vende no subgrupo — FILE DE PEITO DE
+           * FRANGO, R$ 7.954,33 — aparecia pequeno, com 51,92%.
+           *
+           * CAUSA: eu lia a taxa certa, mas ORDENAVA por ela e cortava em 34.
+           * Num subgrupo com 556 produtos, os 34 primeiros por TAXA são os de
+           * maior CMV — quase sempre itens de venda residual, onde qualquer
+           * centavo de custo vira 90%. A nuvem ficava dominada por produto que
+           * não importa, e o produto relevante nem entrava na lista.
+           *
+           * CORREÇÃO: a nuvem mostra os 34 produtos de MAIOR FATURAMENTO (a
+           * população que o dono reconhece da grade) e o tamanho da fonte segue
+           * o % CMV, como ele decidiu. Assim a palavra grande é grande por ter
+           * CMV alto ENTRE os que vendem — não por ter vendido R$ 61.
+           *
+           * Também arredondo a taxa a 2 casas aqui: o print mostrava
+           * `89,125%`, com três casas, porque o valor vinha cru do registro.
+           */
           setPalavras(
             r.palavras
               .filter((p: any) => p && String(p.palavra || p.texto || '').trim().length >= 3)
+              .sort((a: any, b: any) => {
+                /* 1º critério: faturamento — define QUEM entra na nuvem */
+                const fa =
+                  Number(a.faturamento_mes !== undefined ? a.faturamento_mes : a.valor) || 0
+                const fb =
+                  Number(b.faturamento_mes !== undefined ? b.faturamento_mes : b.valor) || 0
+                return fb - fa
+              })
+              .slice(0, 34)
               .map((p: any) => {
                 const bruto = sufixoValor
                   ? p.cmv_mes !== undefined && p.cmv_mes !== null
                     ? p.cmv_mes
-                    : p.valor
+                    : 0
                   : p.faturamento_mes !== undefined && p.faturamento_mes !== null
                     ? p.faturamento_mes
                     : p.valor
                 const v = Number(bruto)
                 return {
                   texto: String(p.palavra || p.texto || '').trim(),
-                  valor: isFinite(v) ? Math.abs(v) : 0,
+                  valor: isFinite(v) ? Math.abs(Math.round(v * 100) / 100) : 0,
                 }
               })
-              .sort((a: any, b: any) => b.valor - a.valor)
-              .slice(0, 34),
+              /* no modo taxa, os de maior CMV primeiro DENTRO dos que vendem */
+              .sort((a: any, b: any) => b.valor - a.valor),
           )
           return
         }
