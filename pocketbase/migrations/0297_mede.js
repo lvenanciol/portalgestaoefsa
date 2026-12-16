@@ -1,5 +1,5 @@
 /// <reference path="../pb_data/types.d.ts" />
-/** MEDE N1 depois da otimização. Só leitura. */
+/** MEDE N1 sem forcar (cache quente) — separa custo real de concorrência. */
 migrate(
   function (app) {
     let pbUrl = ''
@@ -12,23 +12,25 @@ migrate(
       }
     } catch (_) {}
     const tok = String($secrets.get('PB_SUPERUSER_TOKEN') || '').trim()
-    let ms = 0
-    let n = 0
-    try {
-      const t = new Date().getTime()
-      const r = $http.send({
-        url:
-          pbUrl + '/backend/v1/casafruti/grupos-arvore?ano=2026&mes=12&nivel=pai&tipo=cmv&forcar=1',
-        method: 'GET',
-        headers: { Authorization: tok },
-        timeout: 190,
-      })
-      ms = new Date().getTime() - t
-      n = ((r.json && r.json.grupos) || []).length
-    } catch (e) {
-      throw new Error('MED::{"erro":"' + String(e).slice(0, 50) + '"}')
+    const out = []
+    for (let i = 0; i < 3; i++) {
+      try {
+        const t = new Date().getTime()
+        const r = $http.send({
+          url: pbUrl + '/backend/v1/casafruti/grupos-arvore?ano=2026&mes=12&nivel=pai&tipo=cmv',
+          method: 'GET',
+          headers: { Authorization: tok },
+          timeout: 120,
+        })
+        out.push({
+          ms: new Date().getTime() - t,
+          n: ((r.json && r.json.grupos) || []).length,
+        })
+      } catch (e) {
+        out.push({ erro: String(e).slice(0, 40) })
+      }
     }
-    throw new Error('MED::{"ms":' + ms + ',"linhas":' + n + '}')
+    throw new Error('MED::' + JSON.stringify(out))
   },
   function (app) {},
 )
