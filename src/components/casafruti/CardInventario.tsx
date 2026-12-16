@@ -1014,6 +1014,20 @@ function DetalheInventario({
                               : x?.nome || '',
                         ).trim()
 
+                      /**
+                       * CAMPOS REAIS DO AGREGADO — 16/12/2026
+                       * ====================================
+                       * MEDIDO: a nuvem lia `est_depois`/`est_antes`, que NAO
+                       * EXISTEM no agregado de grupos que a rota devolve. Ela
+                       * devolve `estoque_antes`, `liquido` e `perc_quebra`.
+                       * `Number(undefined) || 0` dava 0 em tudo, o filtro
+                       * `.valor > 0` esvaziava a lista e o componente fazia
+                       * `return null` — a nuvem NUNCA aparecia, mesmo depois da
+                       * resposta chegar.
+                       *
+                       * N1 (lojas) e N4 (produtos) TEM est_antes/est_depois e
+                       * seguem como estavam.
+                       */
                       const depoisDe = (x: any): number => {
                         if (nivelNuvem === 1) {
                           /* loja: estoque antes + ajuste líquido */
@@ -1025,6 +1039,10 @@ function DetalheInventario({
                           if (isFinite(qInv) && cu) return qInv * cu
                           return Number(x?.est_depois) || 0
                         }
+                        /* N2/N3: estoque antes + líquido do grupo */
+                        const ea = Number(x?.estoque_antes) || 0
+                        const lq = Number(x?.liquido) || 0
+                        if (ea) return ea + lq
                         return Number(x?.est_depois) || 0
                       }
 
@@ -1036,6 +1054,8 @@ function DetalheInventario({
                           if (isFinite(qSis) && cu) return qSis * cu
                           return Number(x?.est_antes) || 0
                         }
+                        const ea = Number(x?.estoque_antes) || 0
+                        if (ea) return ea
                         return Number(x?.est_antes) || 0
                       }
 
@@ -1051,7 +1071,16 @@ function DetalheInventario({
                         .map((x: any) => {
                           const depois = depoisDe(x)
                           const antes = antesDe(x)
-                          const quebra = antes > 0 ? ((depois - antes) / antes) * 100 : null
+                          /* `perc_quebra` da rota usa a base correta (estoque
+                             da loja); o calculo local e a reserva */
+                          const pct = Number(x?.perc_quebra)
+                          const quebra = isFinite(pct)
+                            ? (Number(x?.liquido) || 0) < 0
+                              ? -pct
+                              : pct
+                            : antes > 0
+                              ? ((depois - antes) / antes) * 100
+                              : null
                           return {
                             texto: nomeDe(x),
                             valor: isFinite(depois) ? Math.abs(depois) : 0,
