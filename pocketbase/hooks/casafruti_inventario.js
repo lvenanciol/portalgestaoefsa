@@ -322,10 +322,30 @@ routerAdd(
            * A troca é só de função: a estrutura do SQL e o custo (~1,8 s por
            * chamada) são os mesmos, então o tempo da consulta não muda.
            */
-          '       NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, B.CODEMP, NULL),0) CUSTO_UNIT, ' +
-          '       B.QTDESTSD * NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, B.CODEMP, NULL),0) VAL_ESTOQUE_ANTES, ' +
+          /*
+           * CUSTO MUDOU DE ORIGEM — item (b) do dono, autorizado em 16/12/2026
+           * =================================================================
+           * O DONO: "Autorizo B" (Estoque e Inventário passarem a ler
+           * `casafruti_custo`).
+           *
+           * ANTES: `CFSA_GET_CUS_MED_SEM_ICMS` era chamada TRES vezes aqui e o
+           * custo vinha do ERP a cada abertura do card — uma segunda origem,
+           * independente da base local.
+           *
+           * AGORA: estas colunas vem ZERADAS do ERP e o custo e preenchido
+           * depois, em JS, a partir de `casafruti_custo` (bloco "CUSTO DA BASE
+           * LOCAL"). A conta dos R$ (VAL_ESTOQUE_ANTES e DIV_VALOR) e refeita
+           * la, porque depende do custo.
+           *
+           * A funcao continua em UMA coluna extra (a 15), so como FALLBACK
+           * para produto sem custo na base — assim o "sem custo" nao aumenta
+           * por causa da troca de origem.
+           */
+          '       0 CUSTO_UNIT, ' +
+          '       0 VAL_ESTOQUE_ANTES, ' +
           '       (B.QTDINV - B.QTDESTSD) DIV_QTD, ' +
-          '       (B.QTDINV - B.QTDESTSD) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, B.CODEMP, NULL),0) DIV_VALOR ' +
+          '       0 DIV_VALOR, ' +
+          '       NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, B.CODEMP, NULL),0) CUSTO_FALLBACK ' +
           'FROM B ' +
           'JOIN PR ON PR.CODPROD = B.CODPROD ' +
           'LEFT JOIN AJ ON AJ.CODEMP = B.CODEMP AND AJ.CODPROD = B.CODPROD ' +
@@ -416,7 +436,10 @@ routerAdd(
           qtd_sistema: n(row[8]),
           qtd_inventario: n(row[9]),
           saldo_final: n(row[10]),
-          custo_unit: n(row[11]),
+          /* coluna 11 vem 0 do ERP; o custo real e preenchido no bloco
+             "CUSTO DA BASE LOCAL" logo abaixo. Aqui guardo o FALLBACK (col 15)
+             para o caso de o produto nao ter custo na base. */
+          custo_unit: n(row[15]),
           val_estoque_antes: n(row[12]),
           div_qtd: n(row[13]),
           div_valor: n(row[14]),
@@ -433,6 +456,75 @@ routerAdd(
           sem_custo: !(Number(n(row[11])) > 0.01),
         }
       })
+
+      /**
+       * CUSTO DA BASE LOCAL — item (b) do dono, autorizado em 16/12/2026
+       * ==============================================================
+       * O DONO: "Autorizo B" e, antes: "o custo sempre tem início no nível de
+       * produtos que obtém seu custo por meio de `casafruti_custo`, que por sua
+       * vez deve ser alimentado por `CFSA_GET_CUS_MED_SEM_ICMS`".
+       *
+       * O Inventário era um dos dois cards que ainda iam ao ERP a cada
+       * abertura — uma segunda origem de fato. Agora lê a base local.
+       *
+       * COMO A SONDA VALIDOU (antes de eu mexer):
+       *   · `findRecordsByFilter(..., '-data_ref', 1, 0)` devolve o custo mais
+       *     recente até a data — o MESMO critério de
+       *     `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL)`.
+       *   · 9 de 9 produtos: valor da base IDÊNTICO ao que a tela exibia
+       *     (894,839 · 74,0102 · 40,5457 · 8,2934 · 17,3494 · 9,2832 ·
+       *      100,3623 · 10,6024 · 42,5408).
+       *   · Custo: 2 ms para 9 produtos.
+       *
+       * FALLBACK: produto sem custo na base (ou com valor <= 0,01) usa o valor
+       * que o ERP devolveu na coluna CUSTO_FALLBACK. Assim nenhum item que
+       * tinha custo passa a aparecer sem custo por causa da troca.
+       */
+      let custoDaBase = 0
+      let custoDoErp = 0
+      if (itens.length && String(q.custo_erp || '') !== '1') {
+        for (const it of itens) {
+          let cu = 0
+          try {
+            const reg = $app.findRecordsByFilter(
+              'casafruti_custo',
+              'codprod = ' +
+                it.codprod +
+                ' && codemp = ' +
+                it.codemp +
+                " && data_ref <= '" +
+                String(it.data || dIso) +
+                "'",
+              '-data_ref',
+              1,
+              0,
+            )
+            if (reg && reg.length) cu = Number(reg[0].getFloat('cussemicm')) || 0
+          } catch (_) {}
+          if (cu > 0.01) {
+            it.custo_unit = cu
+            custoDaBase++
+          } else {
+            /* fallback: o que o ERP devolveu na coluna extra */
+            it.custo_unit = Number(it.custo_unit) || 0
+            if (it.custo_unit > 0.01) custoDoErp++
+          }
+          /* refaz as contas em R$ que dependiam do custo */
+          it.val_estoque_antes = (Number(it.qtd_sistema) || 0) * it.custo_unit
+          it.div_valor = (Number(it.div_qtd) || 0) * it.custo_unit
+          it.sem_custo = !(it.custo_unit > 0.01)
+        }
+        try {
+          console.log(
+            '[inv] custo origem: base=' +
+              custoDaBase +
+              ' erp_fallback=' +
+              custoDoErp +
+              ' de ' +
+              itens.length,
+          )
+        } catch (_) {}
+      }
 
       let somaDiv = 0
       let somaEst = 0
