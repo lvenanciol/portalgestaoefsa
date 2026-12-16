@@ -845,7 +845,6 @@ export function DesempenhoCasafruti({
   const k: Kpis | null = dados?.kpis || null
   const cd: CdResumo | null = dados?.cd_resumo || null
   const lojas: LojaDes[] = (dados?.lojas || []).filter((l: LojaDes) => l.tipo === 'LOJA')
-  const cacheHit = dados?.cache?.hit
 
   const tot = lojas.reduce(
     (a, l) => {
@@ -871,12 +870,32 @@ export function DesempenhoCasafruti({
 
   return (
     <div className="space-y-3">
-      {carregando && !dados ? (
+      {/*
+        BARRA DE PROGRESSO REAL — bloco próprio, 16/12/2026
+        ===================================================
+        O DONO: "ao clicar/rodar o link Recalcular não está funcionando e não
+        exibe barra de progressão real".
+
+        CAUSA MEDIDA: a barra estava dentro de `{carregando && !dados ? ...}`.
+        `!dados` só é verdadeiro no PRIMEIRO carregamento. Ao clicar em
+        Recalcular, `dados` já existe — a condição é falsa e a barra nem entra
+        no DOM. O backend grava o progresso corretamente (medi:
+        `{"pct":90,"etapa":"quantidade do ano anterior"}` na chave
+        `casafruti_des_prog_2026_12`), só o front não mostrava.
+
+        AGORA: este bloco existe sempre que há carga em andamento — primeira
+        abertura OU recálculo. O conteúdo abaixo continua visível durante o
+        recálculo (o dono vê o número anterior enquanto o novo é calculado,
+        em vez de tela em branco).
+      */}
+      {carregando && (
         <div className="bg-white rounded-xl border p-4" style={{ borderColor: '#e5e7eb' }}>
           <div className="flex items-center justify-between gap-2 mb-2">
             <div className="flex items-center gap-2 text-gray-600 text-[12px] font-semibold">
               <Loader2 className="h-4 w-4 animate-spin" />
-              Calculando o desempenho das lojas…
+              {dados
+                ? 'Recalculando o desempenho das lojas…'
+                : 'Calculando o desempenho das lojas…'}
             </div>
             {/*
               PROGRESSO REAL — 16/12/2026. Antes: `segundos/75`, um numero
@@ -911,7 +930,9 @@ export function DesempenhoCasafruti({
             min; depois fica em cache e abre na hora.
           </div>
         </div>
-      ) : erro && !dados ? (
+      )}
+
+      {erro && !dados ? (
         <div className="bg-white rounded-xl border p-4" style={{ borderColor: '#fecaca' }}>
           <div className="flex items-start gap-2 text-[12px] text-red-700">
             <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
@@ -1097,7 +1118,15 @@ export function DesempenhoCasafruti({
           className="inline-flex items-center gap-1 underline hover:text-gray-700"
         >
           <RefreshCw className="h-3 w-3" />
-          {cacheHit ? 'Recalcular' : 'Atualizar'}
+          {/*
+            RÓTULO FIXO — 16/12/2026. Antes era `cacheHit ? 'Recalcular' :
+            'Atualizar'`. Como o cache do desempenho expira, na maior parte do
+            tempo o texto era "Atualizar" — o dono clicava em "Atualizar"
+            procurando o "Recalcular", e concluía que o link não funcionava.
+            Os dois caminhos chamam `carregar(true)`, isto é, os dois recalculam.
+            Agora o rótulo diz o que o clique realmente faz.
+          */}
+          Recalcular
         </button>
 
         {/*
