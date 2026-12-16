@@ -317,7 +317,16 @@ routerAdd(
      *
      * `v3` → `v4` para descartar as chaves gravadas sem o parâmetro.
      */
-    const VERSAO_GP = 'v4'
+    /**
+     * v5 — 16/12/2026: o custo do N3 passou a vir da BASE
+     * (`produto_metricas.custo`, régua CFSA_GET_CUS_MED_SEM_ICMS decidida pelo
+     * dono) em vez de emprestar o unitário de `casafruti_custo`.
+     *
+     * Subir a versão é obrigatório: o cache v4 guardou o payload com o custo
+     * antigo (BOVINO 65,73%) e continuaria servindo por até 12 h, fazendo a
+     * correção "não pegar" na tela.
+     */
+    const VERSAO_GP = 'v5'
     const chaveProd =
       'casafruti_gp_' +
       VERSAO_GP +
