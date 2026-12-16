@@ -272,6 +272,20 @@ function DetalheInventario({
   const [gruposFilho, setGruposFilho] = useState<any[] | null>(null)
   const [grupoPaiSel, setGrupoPaiSel] = useState<any | null>(null)
   const [grupoFilhoSel, setGrupoFilhoSel] = useState<any | null>(null)
+  /**
+   * TRANSIÇÃO DE NÍVEL — itens (b) e (b1), 16/12/2026
+   * ================================================
+   * O DONO: "Corrigir igual ao n1". No N1 existe uma espera real (a rota leva
+   * segundos), então a barra com % dentro e a nuvem acima dela aparecem
+   * sozinhas. No N3 e no N4 os dados JÁ ESTÃO em memória (filtro sobre
+   * `gruposFilho` e sobre `filtrados`), a troca de nível é instantânea e nunca
+   * havia "carregamento" para mostrar.
+   *
+   * Este estado cria a janela de transição: liga no clique e desliga no quadro
+   * seguinte, quando a grade do nível já foi pintada. É o mesmo contrato do N1
+   * — barra com % dentro + nuvem acima, só enquanto a grade não aparece.
+   */
+  const [transicaoNivel, setTransicaoNivel] = useState<0 | 3 | 4>(0)
 
   /**
    * CARDS-FILTRO DOS RESUMOS — ITENS (c) e (d) DO DONO — 14/12/2026
@@ -300,6 +314,23 @@ function DetalheInventario({
       return Math.abs(Number(g.liquido) || 0) > 0
     })
   }
+
+  /**
+   * Fecha a janela de transição assim que a grade do nível está pronta.
+   * Dois quadros: o primeiro pinta a tela, o segundo libera a barra. Sem isso
+   * a barra nunca sumiria (ou sumiria antes de ser vista).
+   */
+  useEffect(() => {
+    if (!transicaoNivel) return
+    let id2 = 0
+    const id1 = window.setTimeout(() => {
+      id2 = window.setTimeout(() => setTransicaoNivel(0), 260)
+    }, 90)
+    return () => {
+      window.clearTimeout(id1)
+      window.clearTimeout(id2)
+    }
+  }, [transicaoNivel])
 
   const abrirLoja = async (l: LojaInv) => {
     if (sel?.codemp === l.codemp) {
@@ -1212,7 +1243,10 @@ function DetalheInventario({
                     alturaMax={420}
                     chaveLinha={(g: any) => String(g.cod)}
                     vazio="Sem grupos neste inventário."
-                    onDoubleClickLinha={(g: any) => setGrupoPaiSel(g)}
+                    onDoubleClickLinha={(g: any) => {
+                      setGrupoPaiSel(g)
+                      setTransicaoNivel(3)
+                    }}
                     colunas={[
                       {
                         key: 'nome',
@@ -1328,6 +1362,75 @@ function DetalheInventario({
 
               {/* NÍVEL 3 — GRUPO FILHO. EST. ANTES à esquerda de "Qtd itens",
                   EST. DEPOIS à direita de "Sobras" (item d1). */}
+              {/* BARRA + NUVEM DO N3 — item (b), 16/12/2026 ("corrigir igual ao n1") */}
+              {transicaoNivel === 3 && grupoPaiSel && !grupoFilhoSel && (
+                <div className="py-4">
+                  <BarraProgresso ativo rotulo="Carregando os subgrupos" estimativaMs={800}>
+                    {(() => {
+                      const subs = (gruposFilho || []).filter(
+                        (f: any) => String(f.codpai) === String(grupoPaiSel?.cod),
+                      )
+                      /* a nuvem do N3: subgrupos + % de quebra, tamanho pelo
+                         EST. DEPOIS = estoque_antes + liquido */
+                      const pal = subs
+                        .map((x: any) => {
+                          const ea = Number(x?.estoque_antes) || 0
+                          const lq = Number(x?.liquido) || 0
+                          const depois = ea ? ea + lq : Number(x?.est_depois) || 0
+                          const pct = Number(x?.perc_quebra)
+                          return {
+                            texto: String(x?.nome || '').trim(),
+                            valor: Math.abs(depois),
+                            quebra: isFinite(pct)
+                              ? lq < 0
+                                ? -pct
+                                : pct
+                              : ea
+                                ? (lq / ea) * 100
+                                : null,
+                          }
+                        })
+                        .filter((p: any) => p.texto.length >= 2 && p.valor > 0)
+                        .sort((a: any, b: any) => b.valor - a.valor)
+                        .slice(0, 24)
+                      if (!pal.length) return null
+                      const maior = pal[0].valor || 1
+                      return (
+                        <div className="flex flex-wrap items-baseline justify-center gap-x-2 gap-y-1">
+                          {pal.map((p: any, i: number) => {
+                            const razao = Math.sqrt(Math.min(1, p.valor / maior))
+                            const fonte = Math.max(10, Math.min(30, 10 + razao * 20))
+                            const reduz = p.quebra !== null && p.quebra < 0
+                            return (
+                              <span
+                                key={i}
+                                className="whitespace-nowrap tabular-nums"
+                                style={{
+                                  fontSize: fonte + 'px',
+                                  lineHeight: 1.15,
+                                  fontWeight: 700,
+                                  color: reduz ? '#b91c1c' : '#047857',
+                                }}
+                              >
+                                {p.texto}
+                                {p.quebra !== null ? (
+                                  <span className="font-semibold" style={{ fontSize: '0.7em' }}>
+                                    {' '}
+                                    {p.quebra.toLocaleString('pt-BR', {
+                                      maximumFractionDigits: 2,
+                                    })}
+                                    %
+                                  </span>
+                                ) : null}
+                              </span>
+                            )
+                          })}
+                        </div>
+                      )
+                    })()}
+                  </BarraProgresso>
+                </div>
+              )}
               {!carregandoItens && grupoPaiSel && !grupoFilhoSel && (
                 <>
                   <div className="flex items-center gap-2 mb-2 text-[11px]">
@@ -1357,7 +1460,10 @@ function DetalheInventario({
                     alturaMax={380}
                     chaveLinha={(g: any, i: number) => String(g.cod) + '-' + i}
                     vazio="Sem subgrupos neste grupo."
-                    onDoubleClickLinha={(g: any) => setGrupoFilhoSel(g)}
+                    onDoubleClickLinha={(g: any) => {
+                      setGrupoFilhoSel(g)
+                      setTransicaoNivel(4)
+                    }}
                     colunas={[
                       {
                         key: 'nome',
@@ -1468,6 +1574,70 @@ function DetalheInventario({
                 subgrupo escolhido ele sai de cena e esta grade ocupa o lugar
                 dele, em vez de empilhar abaixo.
               */}
+              {/* BARRA + NUVEM DO N4 — item (b1), 16/12/2026 ("corrigir igual ao n1") */}
+              {transicaoNivel === 4 && itens && grupoFilhoSel && (
+                <div className="py-4">
+                  <BarraProgresso ativo rotulo="Carregando os produtos do grupo" estimativaMs={800}>
+                    {(() => {
+                      const prods = (itens || []).filter(
+                        (x: any) => String(x.codgrupo) === String(grupoFilhoSel?.cod),
+                      )
+                      /* a nuvem do N4: produtos + Div. Valor em R$ */
+                      const pal = prods
+                        .map((x: any) => {
+                          const qd = Number(x?.div_qtd)
+                          const cu = Number(x?.custo_unit) || 0
+                          const div = isFinite(qd) && cu ? qd * cu : Number(x?.div_valor) || 0
+                          const qInv = Number(x?.qtd_inventario)
+                          const depois =
+                            isFinite(qInv) && cu ? qInv * cu : Number(x?.est_depois) || 0
+                          return {
+                            texto: String(x?.descrprod || x?.produto || '').trim(),
+                            valor: Math.abs(depois),
+                            div,
+                          }
+                        })
+                        .filter((p: any) => p.texto.length >= 2 && p.valor > 0)
+                        .sort((a: any, b: any) => b.valor - a.valor)
+                        .slice(0, 24)
+                      if (!pal.length) return null
+                      const maior = pal[0].valor || 1
+                      const brl = (v: number) =>
+                        v.toLocaleString('pt-BR', {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })
+                      return (
+                        <div className="flex flex-wrap items-baseline justify-center gap-x-2 gap-y-1">
+                          {pal.map((p: any, i: number) => {
+                            const razao = Math.sqrt(Math.min(1, p.valor / maior))
+                            const fonte = Math.max(10, Math.min(30, 10 + razao * 20))
+                            const reduz = p.div < 0
+                            return (
+                              <span
+                                key={i}
+                                className="whitespace-nowrap tabular-nums"
+                                style={{
+                                  fontSize: fonte + 'px',
+                                  lineHeight: 1.15,
+                                  fontWeight: 700,
+                                  color: reduz ? '#b91c1c' : '#047857',
+                                }}
+                              >
+                                {p.texto}
+                                <span className="font-semibold" style={{ fontSize: '0.7em' }}>
+                                  {' '}
+                                  R$ {brl(p.div)}
+                                </span>
+                              </span>
+                            )
+                          })}
+                        </div>
+                      )
+                    })()}
+                  </BarraProgresso>
+                </div>
+              )}
               {!carregandoItens && itens && grupoFilhoSel && (
                 <>
                   <div className="flex items-center gap-2 mb-2 text-[11px]">
