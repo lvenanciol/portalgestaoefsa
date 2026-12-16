@@ -921,41 +921,47 @@ function DetalheInventario({
               </div>
 
               {/*
-                CARDS-FILTRO DOS RESUMOS — ITENS (c) e (d) DO DONO — 14/12/2026
-                =================================================================
-                "converter em cards que devem funcionar como filtro ao clique os
-                resumos exibidos acima da grade/tabela de grupos de produtos".
+                RESUMOS COMO LINKS-FILTRO NO CABEÇALHO — itens (c) e (d), 16/12/2026
+                ====================================================================
+                O DONO:
+                  (c) "converter em links que devem funcionar como filtro ao
+                       clique os resumos exibidos acima da grade/tabela de
+                       grupos de produtos: ajustes a menos…, ajustes a mais…,
+                       líquido… etc."
+                  (d) "Remova os cards dos resumos nas telas de 'inventário'
+                       dos níveis 1, 2 e 3".
 
-                Eram texto no cabeçalho. Agora são três cards clicáveis acima da
-                grade: um clique filtra as linhas de N2/N3, outro clique no mesmo
-                card desliga. O contorno marca qual está ativo, para o usuário
-                nunca ficar em dúvida por que a grade encolheu.
+                Os resumos eram três CARDS com borda, fundo e contorno — pesavam
+                visualmente mais que a grade, que é o conteúdo. Agora são uma
+                linha de LINKS sublinhados, discretos, acima da grade, no mesmo
+                tamanho do texto de apoio. O filtro é o mesmo de antes
+                (`fResumo` → `aplicaResumo`): o clique liga, o segundo clique no
+                mesmo link desliga.
+
+                O valor de cada resumo continua visível ao lado do rótulo — o
+                que o dono quer é que ele caiba no cabeçalho e não dispute
+                atenção com a tabela.
               */}
-              <div className="flex flex-wrap gap-2 mb-2">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mb-1.5 text-[11.5px]">
+                <span className="text-gray-400">Resumos:</span>
                 {[
                   {
                     k: 'menos' as const,
                     rotulo: 'Ajustes a menos',
                     valor: sel.faltas,
                     cor: '#b91c1c',
-                    bg: '#fef2f2',
-                    borda: '#fecaca',
                   },
                   {
                     k: 'mais' as const,
                     rotulo: 'Ajustes a mais',
                     valor: sel.sobras,
                     cor: '#047857',
-                    bg: '#f0fdf4',
-                    borda: '#bbf7d0',
                   },
                   {
                     k: 'liquido' as const,
                     rotulo: 'Líquido',
                     valor: sel.ajuste_liquido,
                     cor: (sel.ajuste_liquido || 0) < 0 ? '#b91c1c' : '#047857',
-                    bg: '#f8fafc',
-                    borda: '#e5e7eb',
                   },
                 ].map((c) => {
                   const ativo = fResumo === c.k
@@ -964,27 +970,30 @@ function DetalheInventario({
                       key={c.k}
                       type="button"
                       onClick={() => setFResumo(ativo ? null : c.k)}
-                      className="text-left rounded-lg border px-2.5 py-1.5 hover:shadow-sm"
-                      style={{
-                        background: ativo ? c.bg : '#fff',
-                        borderColor: ativo ? c.cor : c.borda,
-                        outline: ativo ? '2px solid ' + c.cor : 'none',
-                        outlineOffset: 1,
-                      }}
+                      className={
+                        'underline underline-offset-2 decoration-dotted hover:decoration-solid ' +
+                        (ativo ? 'font-bold' : 'font-semibold')
+                      }
+                      style={{ color: ativo ? c.cor : undefined }}
                       title={ativo ? 'Clique para limpar o filtro' : 'Clique para filtrar a grade'}
                     >
-                      <div className="text-[9px] font-semibold uppercase tracking-wide text-gray-500 leading-none">
-                        {c.rotulo}
-                      </div>
-                      <div
-                        className="text-[12px] font-bold tabular-nums leading-tight mt-1"
-                        style={{ color: c.cor }}
-                      >
+                      {c.rotulo}
+                      <span className="tabular-nums ml-1" style={{ color: c.cor }}>
                         {c.valor === null || c.valor === undefined ? '—' : brl(c.valor)}
-                      </div>
+                      </span>
+                      {ativo && <span className="ml-1 text-[9px] align-top">●</span>}
                     </button>
                   )
                 })}
+                {fResumo && (
+                  <button
+                    type="button"
+                    onClick={() => setFResumo(null)}
+                    className="text-[10px] text-blue-600 hover:underline"
+                  >
+                    limpar filtro
+                  </button>
+                )}
               </div>
 
               {carregandoItens && (
@@ -993,7 +1002,108 @@ function DetalheInventario({
                     ativo={carregandoItens}
                     rotulo="Carregando os itens do inventário"
                     estimativaMs={30000}
-                  />
+                  >
+                    {/*
+                      NUVEM ACIMA DA BARRA — itens (a), (b) e (b1), 16/12/2026
+                      =======================================================
+                      O DONO pediu, para cada nível, uma nuvem enquanto a grade
+                      não aparece:
+                        N1 "nuvem de grupos de produtos + % de quebra"  (lojas)
+                        N2 "nuvem de subgrupos de produtos + % de quebra"
+                        N3 "nuvem de produtos + Div. Valor"
+
+                      POR QUE "% de quebra" E NÃO "EST. DEPOIS" NO TAMANHO: o
+                      dono pediu DUAS coisas — a nuvem mostra o % de quebra no
+                      texto, e o TAMANHO da fonte é proporcional ao EST. DEPOIS.
+                      São grandezas diferentes: a quebra é percentual (pequena),
+                      o EST. DEPOIS é o valor absoluto que dá a escala.
+
+                      A quebra de cada linha é o seu próprio ajuste líquido sobre
+                      o estoque: `(est_depois − est_antes) / est_antes`. Quando
+                      est_antes é zero, a quebra não é definida e a palavra entra
+                      sem número — nunca com "0,00%" inventado.
+                    */}
+                    {(() => {
+                      const baseNuvem: any[] =
+                        grupoFilhoSel && itens
+                          ? itens
+                          : grupoPaiSel && gruposFilho
+                            ? gruposFilho.filter(
+                                (f: any) => String(f.codpai) === String(grupoPaiSel.cod),
+                              )
+                            : gruposPai || []
+                      const nomeDe = (x: any): string =>
+                        String(
+                          grupoFilhoSel
+                            ? x?.produto || x?.nome || ''
+                            : grupoPaiSel
+                              ? x?.nome || ''
+                              : x?.nome || '',
+                        ).trim()
+                      const palavrasNuvem = baseNuvem
+                        .map((x: any) => {
+                          const depois = Number(
+                            grupoFilhoSel ? x?.est_depois : (x?.est_depois ?? x?.valor_depois),
+                          )
+                          const antes = Number(grupoFilhoSel ? x?.est_antes : x?.est_antes)
+                          const quebra = antes > 0 ? ((depois - antes) / antes) * 100 : null
+                          return {
+                            texto: nomeDe(x),
+                            valor: isFinite(depois) ? Math.abs(depois) : 0,
+                            quebra,
+                          }
+                        })
+                        .filter((p: any) => p.texto && p.texto.length >= 3 && p.valor > 0)
+                        .sort((a: any, b: any) => b.valor - a.valor)
+                        .slice(0, 30)
+                      if (!palavrasNuvem.length) return null
+                      /* tamanho da fonte proporcional ao EST. DEPOIS (raiz
+                         quadrada para achatara escala — o maior não engole os
+                         outros), entre 10 e 30px */
+                      const maior = palavrasNuvem[0].valor || 1
+                      return (
+                        <div className="flex flex-wrap items-baseline justify-center gap-x-2 gap-y-1">
+                          {palavrasNuvem.map((p: any, i: number) => {
+                            const razao = Math.sqrt(p.valor / maior)
+                            const fonte = Math.max(10, Math.min(30, 10 + razao * 20))
+                            return (
+                              <span
+                                key={p.texto + i}
+                                style={{
+                                  fontSize: fonte,
+                                  color: (p.quebra || 0) < 0 ? '#b91c1c' : '#047857',
+                                  fontWeight: fonte > 18 ? 700 : 600,
+                                  lineHeight: 1.1,
+                                }}
+                                title={
+                                  p.quebra === null
+                                    ? p.texto
+                                    : p.texto +
+                                      ' · ' +
+                                      (p.quebra > 0 ? '+' : '') +
+                                      p.quebra.toLocaleString('pt-BR', {
+                                        maximumFractionDigits: 2,
+                                      }) +
+                                      '%'
+                                }
+                              >
+                                {p.texto}
+                                {p.quebra !== null && (
+                                  <span className="ml-0.5" style={{ fontSize: fonte * 0.62 }}>
+                                    {p.quebra > 0 ? '+' : ''}
+                                    {p.quebra.toLocaleString('pt-BR', {
+                                      maximumFractionDigits: 1,
+                                    })}
+                                    %
+                                  </span>
+                                )}
+                              </span>
+                            )
+                          })}
+                        </div>
+                      )
+                    })()}
+                  </BarraProgresso>
                 </div>
               )}
 

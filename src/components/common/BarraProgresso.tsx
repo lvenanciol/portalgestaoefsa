@@ -38,6 +38,20 @@ interface Props {
   cor?: string
   /** mostra o texto de apoio abaixo da barra */
   detalhe?: boolean
+  /**
+   * NUVEM ACIMA DA BARRA — itens (a), (b) e (b1) do INVENTÁRIO, 16/12/2026
+   * ======================================================================
+   * O DONO: "durante o carregamento da tela/nível 1 exibir barra de progressão
+   * com % de carregamento dentro da barra, somente enquanto a tela/tabela/grade
+   * não é exibida, exiba ACIMA da barra de progressão 'nuvem de grupos de
+   * produtos + % de quebra' coloridas com tamanho da fonte proporcional ao
+   * valor de 'EST. DEPOIS' de cada loja do filtro".
+   *
+   * Era o único lugar onde o padrão barra+nuvem do card CMV não existia: o
+   * inventário mostrava só a barra. O slot entra aqui, e as três telas de
+   * inventário (N1 lojas, N2 grupos, N3 produtos) passam a preenchê-lo.
+   */
+  children?: React.ReactNode
 }
 
 export function BarraProgresso({
@@ -48,6 +62,7 @@ export function BarraProgresso({
   etapasTotal = 1,
   cor = '#1F7A4D',
   detalhe = true,
+  children,
 }: Props) {
   const [pct, setPct] = useState(6)
   const [segundos, setSegundos] = useState(0)
@@ -84,6 +99,8 @@ export function BarraProgresso({
 
   return (
     <div className="w-full" role="status" aria-live="polite">
+      {/* NUVEM ACIMA DA BARRA — itens (a)/(b)/(b1) do inventário */}
+      {children ? <div className="mb-2">{children}</div> : null}
       <div className="flex items-center gap-2 mb-1">
         <Loader2 className="h-3 w-3 animate-spin text-gray-400 shrink-0" />
         <span className="text-[11px] text-gray-700 truncate flex-1">{rotulo}</span>
