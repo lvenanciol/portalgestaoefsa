@@ -890,7 +890,29 @@ export function GridConfiguravel<T>({
    */
   const linhasComFiltroCol = useMemo(() => {
     const ativos = Object.keys(filtrosCol).filter((k) => !!filtrosCol[k])
-    if (!ativos.length) return linhasOrdenadas
+    /**
+     * FILTRO POR CHECKBOX NUNCA APLICAVA — item (d), 16/12/2026
+     * ========================================================
+     * O DONO: "o FILTRO de valores no menu de coluna existente no cabeçalho
+     * das colunas não está sendo aplicado após seleção".
+     *
+     * CAUSA MEDIDA: `if (!ativos.length) return linhasOrdenadas` saía da
+     * função quando não havia filtro de TEXTO (`filtrosCol`) — e o laço de
+     * `checksCol`, que vem DEPOIS, nunca rodava. Resultado: marcar qualquer
+     * checkbox no menu não filtrava NADA, porque o único caminho que chega
+     * ao laço exige um filtro de texto ativo.
+     *
+     * O usuário via o menu aceitar a marca (o estado mudava, o checkbox ficava
+     * azul) e a grade continuava inteira — sem erro, sem aviso.
+     *
+     * AGORA a saída antecipada só acontece quando NÃO há nenhum dos dois
+     * filtros. Com checkbox marcado, a função filtra.
+     */
+    const temChecks = Object.keys(checksCol).some((k) => {
+      const m = checksCol[k]
+      return !!m && m.length > 0
+    })
+    if (!ativos.length && !temChecks) return linhasOrdenadas
     return linhasOrdenadas.filter((row) => {
       for (const k of ativos) {
         const col = colunas.filter((c) => c.key === k)[0]
