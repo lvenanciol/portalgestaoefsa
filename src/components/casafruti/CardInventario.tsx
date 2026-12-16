@@ -1047,7 +1047,6 @@ function DetalheInventario({
                   <GridConfiguravel
                     generico={null as unknown as any}
                     id={'casafruti-inv-pai-' + sel.codemp}
-                    barraTopo={null}
                     linhas={aplicaResumo(gruposPai)}
                     barraTopo={
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
