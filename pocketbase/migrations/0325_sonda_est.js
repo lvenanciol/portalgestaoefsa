@@ -1,8 +1,7 @@
 /// <reference path="../pb_data/types.d.ts" />
 /**
- * SONDA 33 — custo do mapaCusto atual (HTTP paginado) vs findRecordsByFilter.
- * A rota /estoques monta `mapaCusto` com ate 80 paginas de 1000 via $http.
- * Aqui comparo com a leitura local que usei no inventario.
+ * SONDA 34 — montar o mapa de custo com findRecordsByFilter paginado,
+ * que e o caminho que funciona neste PocketBase (newQuery().all() lanca).
  */
 migrate(
   function (app) {
@@ -10,61 +9,56 @@ migrate(
     const EMP = 1
     const DT = '2026-11-10'
 
-    /* 1) como a rota faz hoje: HTTP paginado */
-    let msHttp = 0
-    let nHttp = 0
+    let ms = 0
+    let linhas = 0
+    const mapa = {}
     try {
-      const tokC = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
-      const urlC = String($secrets.get('PB_INSTANCE_URL') || '')
       const t = new Date().getTime()
-      let pg = 1
-      while (pg <= 80) {
-        const rC = $http.send({
-          url:
-            urlC +
-            '/api/collections/casafruti_custo/records?perPage=1000&page=' +
-            pg +
-            '&sort=-data_ref&fields=codprod,cussemicm,data_ref&filter=' +
-            encodeURIComponent('codemp = ' + EMP + " && data_ref <= '" + DT + "'"),
-          method: 'GET',
-          headers: { Authorization: tokC },
-          timeout: 60,
-        })
-        const it = (rC.json && rC.json.items) || []
-        if (!it.length) break
-        nHttp += it.length
-        if (it.length < 1000) break
+      let pg = 0
+      while (pg < 40) {
+        let lote = []
+        try {
+          lote = app.findRecordsByFilter(
+            'casafruti_custo',
+            'codemp = ' + EMP + " && data_ref <= '" + DT + "'",
+            'codprod, -data_ref',
+            1000,
+            pg * 1000,
+          )
+        } catch (e) {
+          out.erroLote = String(e).slice(0, 70)
+          break
+        }
+        if (!lote || !lote.length) break
+        linhas += lote.length
+        for (const r of lote) {
+          const k = String(r.getInt('codprod'))
+          if (mapa[k] === undefined) mapa[k] = Number(r.getFloat('cussemicm')) || 0
+        }
+        if (lote.length < 1000) break
         pg++
       }
-      msHttp = new Date().getTime() - t
+      ms = new Date().getTime() - t
     } catch (e) {
-      out.http = { erro: String(e).slice(0, 60) }
+      out.erro = String(e).slice(0, 80)
     }
-    out.http = { ms: msHttp, linhas: nHttp }
+    out.local = { ms: ms, linhas: linhas, produtos: Object.keys(mapa).length }
 
-    /* 2) a alternativa: query agregada no SQLite, 1 linha por produto */
-    let msLocal = 0
-    let nLocal = 0
-    try {
-      const t = new Date().getTime()
-      /* GROUP BY com MAX(data_ref) no SELECT: o SQLite devolve as colunas da
-         linha que tem o maior data_ref */
-      const sql =
-        'SELECT codprod, cussemicm, MAX(data_ref) AS dr FROM casafruti_custo ' +
-        'WHERE codemp = ' +
-        EMP +
-        " AND data_ref <= '" +
-        DT +
-        "' GROUP BY codprod"
-      const rows = app.db().newQuery(sql).all()
-      nLocal = rows ? rows.length : 0
-      msLocal = new Date().getTime() - t
-    } catch (e) {
-      out.local = { erro: String(e).slice(0, 80) }
+    /* confere contra os 9 produtos conhecidos */
+    const esperado = { 20010679: 894.839, 791: 8.2934, 344: 74.0102, 327: 40.5457 }
+    const comp = []
+    for (const k of Object.keys(esperado)) {
+      const v = mapa[k]
+      comp.push({
+        cod: Number(k),
+        base: v === undefined ? null : Math.round(v * 10000) / 10000,
+        esp: esperado[k],
+        igual: v !== undefined && Math.abs(v - esperado[k]) < 0.01,
+      })
     }
-    out.local = { ms: msLocal, produtos: nLocal }
+    out.conferencia = comp
 
-    throw new Error('S33::' + JSON.stringify(out))
+    throw new Error('S34::' + JSON.stringify(out))
   },
   function (app) {},
 )
