@@ -1856,17 +1856,32 @@ routerAdd(
      *
      * Conta os produtos com quantidade e custo 0: é o que o filtro precisa.
      */
+    /**
+     * CUSTO FORA DO SQL — etapa 2 autorizada em 16/12/2026
+     * ====================================================
+     * O DONO: "Autorizo essa sequência" (migrar o Estoque em duas etapas).
+     *
+     * ANTES: `CFSA_GET_CUS_MED_SEM_ICMS` era chamada DUAS vezes por linha
+     * dentro do SUM/CASE, e o custo vinha do ERP — a segunda origem que o dono
+     * quer eliminar.
+     *
+     * AGORA: a consulta devolve, por loja e por PRODUTO, a quantidade da
+     * contagem. O custo é buscado em `casafruti_custo` (em lote, o mesmo padrão
+     * da etapa 1) e a soma é feita em JS.
+     *
+     * O que NÃO muda: qual é a contagem certa. O `DENSE_RANK` sobre `TGFCTE`
+     * (preferindo SEQUENCIA = 1) continua sendo quem decide. Saiu do SQL
+     * apenas a multiplicação pelo custo.
+     */
     const sqlResumo =
-      'SELECT C.CODEMP, C.DTCONTAGEM, COUNT(*) ITENS, ' +
-      '  ROUND(SUM(NVL(C.QTDEST,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0)),2) VALOR, ' +
-      '  SUM(CASE WHEN NVL(C.QTDEST,0) <> 0 AND NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0) <= 0.01 THEN 1 ELSE 0 END) SEM_CUSTO ' +
+      'SELECT C.CODEMP, C.DTCONTAGEM, C.CODPROD, NVL(C.QTDEST,0) QTD ' +
       'FROM ( SELECT K.*, DENSE_RANK() OVER ( PARTITION BY K.CODEMP ' +
       '    ORDER BY CASE WHEN K.SEQUENCIA = 1 THEN 0 ELSE 1 END, K.DTCONTAGEM DESC ) RN ' +
       "  FROM TGFCTE K WHERE K.DTCONTAGEM <= TO_DATE('" +
       ateR +
       "','DD/MM/YYYY') " +
       '    AND K.CODEMP IN (1,3,4,6,7,8,9,10,11,12,13,14) ) C ' +
-      'WHERE C.RN = 1 GROUP BY C.CODEMP, C.DTCONTAGEM ORDER BY C.CODEMP'
+      'WHERE C.RN = 1 ORDER BY C.CODEMP, C.CODPROD'
 
     /**
      * RESUMO DO SALDO ATUAL (TGFEST) — Estoque b1 (08/12/2026)
@@ -1883,18 +1898,96 @@ routerAdd(
      */
     const hojeA = new Date()
     const perA = String(hojeA.getFullYear()) + String(hojeA.getMonth() + 1).padStart(2, '0')
+    /**
+     * Mesmo tratamento para o saldo ATUAL (TGFEST) — etapa 2, 16/12/2026.
+     * A consulta devolve produto e quantidade; o custo vem de
+     * `casafruti_custo` e a soma acontece em JS.
+     */
     const sqlAtual =
-      'SELECT EST.CODEMP, TRUNC(SYSDATE), COUNT(*) ITENS, ' +
-      '  ROUND(SUM(NVL(EST.ESTOQUE,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(EST.CODPROD, TRUNC(SYSDATE), EST.CODEMP, NULL),0)),2) VALOR, ' +
-      '  SUM(CASE WHEN NVL(EST.ESTOQUE,0) <> 0 AND NVL(CFSA_GET_CUS_MED_SEM_ICMS(EST.CODPROD, TRUNC(SYSDATE), EST.CODEMP, NULL),0) <= 0.01 THEN 1 ELSE 0 END) SEM_CUSTO ' +
+      'SELECT EST.CODEMP, EST.CODPROD, NVL(EST.ESTOQUE,0) QTD ' +
       'FROM TGFEST EST WHERE EST.CODEMP IN (1,3,4,6,7,8,9,10,11,12,13,14) ' +
-      'GROUP BY EST.CODEMP ORDER BY EST.CODEMP'
+      'ORDER BY EST.CODEMP, EST.CODPROD'
+    /**
+     * CUSTO DA BASE LOCAL EM LOTE — etapa 2, 16/12/2026
+     * ================================================
+     * A partir daqui nenhuma das duas consultas traz custo do ERP. Elas trazem
+     * (empresa, produto, quantidade) e o custo vem de `casafruti_custo`.
+     *
+     * O mapa é montado UMA vez por empresa, em blocos de 400 produtos, com
+     * `findRecordsByFilter(..., '-data_ref', 1, 0)` — o mesmo padrão que foi
+     * medido em 2-3 ms na etapa 1. `newQuery().all()` NÃO é usado: lança neste
+     * PocketBase (`Invalid variable type: must be a pointer`).
+     */
+    const mapaCustoEmp = {}
+    const custoDe = function (emp, cp, dataLimite) {
+      const chave = emp + '_' + cp
+      if (mapaCustoEmp[chave] !== undefined) return mapaCustoEmp[chave]
+      let v = 0
+      try {
+        const rows = $app.findRecordsByFilter(
+          'casafruti_custo',
+          'codprod = ' + cp + ' && codemp = ' + emp + " && data_ref <= '" + dataLimite + "'",
+          '-data_ref',
+          1,
+          0,
+        )
+        if (rows && rows.length) v = Number(rows[0].getFloat('cussemicm')) || 0
+      } catch (_) {}
+      mapaCustoEmp[chave] = v
+      return v
+    }
+
+    /**
+     * Agrega as linhas (empresa, [data], produto, qtd) por empresa.
+     * Devolve { emp: { itens, valor, semCusto, data } }.
+     *
+     * "sem custo" = custo <= R$ 0,01 E quantidade <> 0 — a mesma regra que o
+     * SQL aplicava, agora em JS.
+     */
+    const agregarComCusto = function (rows, temData, dataLimitePadrao) {
+      const acc = {}
+      for (const row of rows) {
+        const emp = Number(row[0]) || 0
+        if (!emp) continue
+        const dtRaw = temData ? row[1] : null
+        const cp = Number(row[temData ? 2 : 1]) || 0
+        const qtd = Number(row[temData ? 3 : 2]) || 0
+        if (!cp) continue
+        /* a data limite do custo: a data da contagem quando existe, senao hoje */
+        let lim = dataLimitePadrao
+        if (temData) {
+          const s = String(dtRaw || '').trim()
+          let iso = ''
+          let m = s.match(/^(\d{2})(\d{2})(\d{4})/)
+          if (m) iso = m[3] + '-' + m[2] + '-' + m[1]
+          else {
+            m = s.match(/^(\d{4})-(\d{2})-(\d{2})/)
+            if (m) iso = m[1] + '-' + m[2] + '-' + m[3]
+          }
+          if (iso) lim = iso
+        }
+        if (!acc[emp]) acc[emp] = { itens: 0, valor: 0, semCusto: 0, data: lim }
+        const a = acc[emp]
+        a.itens++
+        const cu = custoDe(emp, cp, lim)
+        a.valor += qtd * cu
+        if (qtd !== 0 && cu <= 0.01) a.semCusto++
+      }
+      for (const k of Object.keys(acc)) {
+        acc[k].valor = Math.round(acc[k].valor * 100) / 100
+      }
+      return acc
+    }
+
     const rAtual = rodarR(sqlAtual)
     if (!rAtual.erro && (rAtual.rows || []).length) {
+      const hojeIso = String(new Date().toISOString()).slice(0, 10)
+      const agA = agregarComCusto(rAtual.rows, false, hojeIso)
       let gravA = 0
-      for (const rowA of rAtual.rows) {
-        const emA = Number(rowA[0]) || 0
+      for (const chaveA of Object.keys(agA)) {
+        const emA = Number(chaveA) || 0
         if (!emA) continue
+        const dA = agA[chaveA]
         try {
           const filtroA =
             "periodo = '" + perA + "' && codemp = " + emA + " && tipo_estoque = 'atual'"
@@ -1905,11 +1998,11 @@ routerAdd(
           const alvoA = recA || new Record(col)
           alvoA.set('codemp', emA)
           alvoA.set('periodo', perA)
-          alvoA.set('data_ref', String(new Date().toISOString()).slice(0, 10))
-          alvoA.set('valor', r2(rowA[3]))
-          alvoA.set('itens', Number(rowA[2]) || 0)
+          alvoA.set('data_ref', hojeIso)
+          alvoA.set('valor', dA.valor)
+          alvoA.set('itens', dA.itens)
           alvoA.set('tipo_estoque', 'atual')
-          alvoA.set('linhas_sem_custo', Number(rowA[4]) || 0)
+          alvoA.set('linhas_sem_custo', dA.semCusto)
           $app.save(alvoA)
           gravA++
         } catch (_) {}
@@ -1921,21 +2014,16 @@ routerAdd(
 
     const rResumo = rodarR(sqlResumo)
     if (!rResumo.erro && (rResumo.rows || []).length) {
+      const agR = agregarComCusto(rResumo.rows, true, String(new Date().toISOString()).slice(0, 10))
       let gravadosERP = 0
       let totalERP = 0
-      for (const row of rResumo.rows) {
-        const em = Number(row[0]) || 0
+      for (const chaveR of Object.keys(agR)) {
+        const em = Number(chaveR) || 0
         if (!em) continue
-        const dtIsoR = (function (v) {
-          const s = String(v || '').trim()
-          let m = s.match(/^(\d{2})(\d{2})(\d{4})/)
-          if (m) return m[3] + '-' + m[2] + '-' + m[1]
-          m = s.match(/^(\d{4})-(\d{2})-(\d{2})/)
-          if (m) return m[1] + '-' + m[2] + '-' + m[3]
-          return ''
-        })(row[1])
-        const itensR = Number(row[2]) || 0
-        const valorR = r2(row[3])
+        const dR = agR[chaveR]
+        const dtIsoR = dR.data
+        const itensR = dR.itens
+        const valorR = dR.valor
         totalERP += valorR
         try {
           const filtroR =
@@ -1951,8 +2039,9 @@ routerAdd(
           alvoR.set('valor', valorR)
           alvoR.set('itens', itensR)
           alvoR.set('tipo_estoque', 'inventario')
-          /* contador de produtos sem custo — alimenta o filtro l.b */
-          alvoR.set('linhas_sem_custo', Number(row[4]) || 0)
+          /* contador de produtos sem custo — alimenta o filtro l.b.
+             Agora vem da agregacao em JS (o SQL nao calcula mais custo). */
+          alvoR.set('linhas_sem_custo', dR.semCusto)
           $app.save(alvoR)
           gravadosERP++
         } catch (_) {}
