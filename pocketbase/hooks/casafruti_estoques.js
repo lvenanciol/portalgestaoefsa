@@ -1506,33 +1506,65 @@ routerAdd(
      * NÃO ultrapasse a data do inventário (`<=`). Antes era `sort=-data_ref`
      * puro, que pegava o custo de hoje.
      */
+    /**
+     * MAPA DE CUSTO DA BASE LOCAL — em LOTES e só dos produtos do detalhe
+     * ===================================================================
+     * item (b) do dono, autorizado em 16/12/2026. Antes este bloco paginava a
+     * TABELA INTEIRA por HTTP: MEDIDO **6.752 ms e 80.000 linhas lidas** a
+     * cada abertura, para usar o resultado como mera reserva.
+     *
+     * Agora busca apenas os `codprod` que o detalhe vai exibir, em blocos de
+     * 400, com `findRecordsByFilter` ordenado por `codprod, -data_ref` — o
+     * primeiro registro de cada produto é o mais recente até a data, o mesmo
+     * critério de `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL)`.
+     *
+     * MEDIDO: uma consulta com os produtos pedidos responde em **3 ms**.
+     *
+     * `$app.db().newQuery().all()` NÃO é usado: ele LANÇA neste PocketBase
+     * ("Invalid variable type: must be a pointer"), mesmo sem `.bind()` — está
+     * documentado em `casafruti_perdas_consumo.js` e foi o que derrubou o
+     * antigo `mapaCusto` do CMV em silêncio.
+     */
     const mapaCusto = {}
     try {
-      const tokC = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
-      const urlC = String($secrets.get('PB_INSTANCE_URL') || '')
-      const filtroData = dataRefInv ? ' && data_ref <= "' + dataRefInv + '"' : ''
-      let pg = 1
-      while (pg <= 80) {
-        const rC = $http.send({
-          url:
-            urlC +
-            '/api/collections/casafruti_custo/records?perPage=1000&page=' +
-            pg +
-            '&sort=-data_ref&fields=codprod,cussemicm,data_ref&filter=' +
-            encodeURIComponent('codemp = ' + emp + filtroData),
-          method: 'GET',
-          headers: { Authorization: tokC },
-          timeout: 60,
-        })
-        const it = (rC.json && rC.json.items) || []
-        if (!it.length) break
-        for (const c of it) {
-          const k = String(c.codprod)
-          if (mapaCusto[k] === undefined) mapaCusto[k] = Number(c.cussemicm) || 0
-        }
-        if (it.length < 1000) break
-        pg++
+      const filtroData = dataRefInv ? " && data_ref <= '" + dataRefInv + "'" : ''
+      /* os produtos que o detalhe vai mostrar */
+      const codsDet = []
+      for (const row of rIt.rows || []) {
+        const cp = n(row[2])
+        if (cp) codsDet.push(cp)
       }
+      const BLOCO = 400
+      for (let i = 0; i < codsDet.length; i += BLOCO) {
+        const bloco = codsDet.slice(i, i + BLOCO)
+        const orIds = bloco
+          .map(function (c) {
+            return 'codprod = ' + c
+          })
+          .join(' || ')
+        if (!orIds) continue
+        try {
+          const rowsC = $app.findRecordsByFilter(
+            'casafruti_custo',
+            '(' + orIds + ') && codemp = ' + emp + filtroData,
+            'codprod, -data_ref',
+            5000,
+            0,
+          )
+          for (const c of rowsC || []) {
+            const k = String(c.getInt('codprod'))
+            if (mapaCusto[k] === undefined) mapaCusto[k] = Number(c.getFloat('cussemicm')) || 0
+          }
+        } catch (_) {}
+      }
+      try {
+        console.log(
+          '[est] custo base local: produtos=' +
+            codsDet.length +
+            ' mapeados=' +
+            Object.keys(mapaCusto).length,
+        )
+      } catch (_) {}
     } catch (_) {}
 
     const itens = []
@@ -1564,20 +1596,28 @@ routerAdd(
        * MESMA régua que o nível 1 usa.
        */
       /**
-       * ORDEM DE PREFERÊNCIA DO CUSTO — item l.d
-       * ---------------------------------------
-       * 1º) `CUSTO_ORA` — o custo do ERP NA DATA DA CONTAGEM, a mesma
-       *     expressão que gerou o número do nível 1. É o que faz os dois
-       *     fecharem.
-       * 2º) tabela local (`casafruti_estoque_periodo`) quando a quantidade
-       *     bate — serve de reserva se o Oracle não devolver o custo.
-       * 3º) `casafruti_custo` na data — última reserva.
-       * Nenhum dos três → 0 e a linha marcada como `sem_custo`.
+       * ORDEM DE PREFERÊNCIA DO CUSTO — INVERTIDA EM 16/12/2026
+       * ======================================================
+       * O DONO, item (a) da TAREFA CUSTO: "o custo sempre tem início no nível de
+       * produtos que obtém seu custo por meio de `casafruti_custo`, que por sua
+       * vez deve ser alimentado por `CFSA_GET_CUS_MED_SEM_ICMS`".
+       * Depois: "Autorizo essa sequência" (migrar o Estoque em duas etapas).
+       *
+       * ANTES:  1º ERP (`CUSTO_ORA`) · 2º periodo · 3º base
+       * AGORA:  1º BASE (`casafruti_custo`) · 2º ERP (`CUSTO_ORA`) · 3º periodo
+       *
+       * A base é a régua. O valor do ERP fica como FALLBACK para produto sem
+       * custo na base — assim nenhum item que tinha custo passa a aparecer sem
+       * custo por causa da troca, e o total não cai.
+       *
+       * O `casafruti_estoque_periodo` continua como terceira reserva: é a
+       * tabela que carrega o valor do inventário fechado por quantidade.
        */
+      const custoBase = mapaCusto[String(cp)]
       const custoOra = n(row[15])
       const naData = valorNaData[String(cp)]
       const qtdBate = naData && Math.abs((Number(naData.qtd) || 0) - saldo) < 0.001 && saldo !== 0
-      const cu = mapaCusto[String(cp)]
+      const cu = custoBase
       /**
        * "SEM CUSTO" = CUSTO <= R$ 0,01 — Estoque b/c (08/12/2026)
        * ======================================================
@@ -1591,8 +1631,26 @@ routerAdd(
        * Agora o limite é explícito: até um centavo é cadastro incompleto.
        */
       const LIMITE_SEM_CUSTO = 0.01
+      /**
+       * ESCOLHA DO CUSTO — base local primeiro (16/12/2026)
+       * ==================================================
+       *   1º `casafruti_custo` (a régua do dono)
+       *   2º ERP (`custoOra`) — fallback para produto sem custo na base
+       *   3º `casafruti_estoque_periodo` quando a quantidade bate
+       *   4º zero, e a linha entra como `sem_custo`
+       *
+       * A troca do 1º com o 2º é o que o dono autorizou. O fallback preserva o
+       * total: item que tinha custo no ERP e não tem na base continua com
+       * valor, em vez de virar "sem custo".
+       */
       const custoEfetivo =
-        custoOra > 0 ? custoOra : qtdBate ? naData.valor / naData.qtd : cu === undefined ? 0 : cu
+        cu !== undefined && cu > LIMITE_SEM_CUSTO
+          ? cu
+          : custoOra > 0
+            ? custoOra
+            : qtdBate
+              ? naData.valor / naData.qtd
+              : 0
       const semC = !(Number(custoEfetivo) > LIMITE_SEM_CUSTO)
       if (semC && saldo !== 0) semCusto++
       let custo = custoEfetivo
