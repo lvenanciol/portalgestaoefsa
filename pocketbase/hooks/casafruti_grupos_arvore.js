@@ -4619,6 +4619,35 @@ routerAdd(
             novo.set('codemp', ce)
             novo.set('data_ref', dr)
             novo.set('cussemicm', row[3] === null ? 0 : Number(row[3]))
+            /*
+             * `cusmed` - DOCUMENTADO EM 16/12/2026, A PEDIDO DO DONO
+             * ==================================================
+             * O DONO PERGUNTOU: "qual o objetivo de casafruti_custo trazer
+             * CUSMED da TGFCUS do SANKHYA?"
+             *
+             * RESPOSTA MEDIDA: NENHUM. Esta coluna e gravada e NUNCA e lida.
+             * Conferi o hook de carga, o de grupos-arvore, o de
+             * grupo-produtos, o de inventario e todo o front: zero leituras.
+             * So existe esta escrita.
+             *
+             * O QUE ELA E: `CUSMED` e o custo medio COM ICMS. A regra do dono
+             * e `TGFCUS.CUSSEMICM` (sem ICMS). Medido em 4 lojas, 8.000
+             * comparacoes: 4.245 divergem, e a diferenca e SEMPRE para cima -
+             * exatamente o ICMS.
+             *   emp1  prod 325    27,1368 x  30,3712   (+11,9%)
+             *   emp3  prod 1371   55,5348 x  69,4185   (+25,0%)
+             *   emp12 prod 119    93,8400 x 117,3000   (+25,0%)
+             *   emp13 prod 10902   4,1233 x   4,4109   (+7,0%)
+             *
+             * POR QUE CONTINUA SENDO GRAVADA: a consulta ao TGFCUS ja traz as
+             * duas colunas na mesma linha - nao ha consulta extra nem tempo
+             * extra. A coluna serve como CONFERENCIA: se um dia o `cussemicm`
+             * vier zerado e o `cusmed` nao, o problema e de coluna no ERP, nao
+             * de carga.
+             *
+             * NAO USAR COMO FONTE DE CUSTO. A regua oficial e `cussemicm`
+             * (decisao do dono, 16/12/2026).
+             */
             novo.set('cusmed', row[4] === null ? 0 : Number(row[4]))
             novo.set('qtdneg', row[5] === null ? 0 : Number(row[5]))
             $app.save(novo)

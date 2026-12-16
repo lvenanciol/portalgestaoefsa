@@ -341,31 +341,105 @@ export function preAquecerGrupos(ano: number, mes: number) {
  * estourar, o que já entrou fica gravado e a próxima chamada continua — o
  * índice único (codprod, codemp, data_ref) impede duplicar.
  */
+/*
+ * carregarCustoAgora — MELHORADO EM 16/12/2026 (aprovado pelo dono)
+ * ==================================================================
+ * O que faz: para cada loja pede `?custo=carga` (busca o CUSSEMICM no TGFCUS
+ * e grava em `casafruti_custo`) e, em seguida, `?cmv=carga` (cruza a
+ * quantidade vendida com o custo recem-gravado e regrava `casafruti_cmv_grupo`).
+ *
+ * AS QUATRO MELHORIAS APROVADAS
+ * -----------------------------
+ * 1) O CONTADOR NAO MENTE MAIS. Antes, o `catch` fazia `feitas++`, entao uma
+ *    loja que falhava era contada como concluida e a tela dizia "11/11".
+ *    Agora `feitas` conta so sucesso, e as lojas que falharam sao devolvidas
+ *    em `falhas` para a tela poder dizer QUAIS.
+ *
+ * 2) LOTES EM PARALELO. Antes eram 22 chamadas em serie (11 lojas x 2). Duas
+ *    lojas por vez cortam o tempo quase pela metade sem afogar o PocketBase.
+ *    Nao uso mais que 2: cada `?custo=carga` ja e uma consulta pesada no ERP,
+ *    e paralelismo demais foi o que saturou o banco em 16/12.
+ *
+ * 3) PULA O `?cmv=carga` QUANDO NAO HOUVE CUSTO. Se a loja nao gravou nenhuma
+ *    linha de custo, recalcular o CMV dela e trabalho sem efeito: o CMV le o
+ *    custo que acabou de nao existir. Antes rodava sempre.
+ *
+ * 4) DIZ O QUE FICOU PENDENTE. O `?custo=carga` tem orcamento de tempo (45 s);
+ *    o que nao couber fica para a proxima. Antes a tela dizia "100%" e o dono
+ *    nao tinha como saber que faltava dado. Agora a mensagem final informa
+ *    quantas lojas ficaram pendentes.
+ */
+
+/** quantas lojas processar em paralelo (cada uma e uma consulta pesada no ERP) */
+const CUSTO_LOTE = 2
+
 export async function carregarCustoAgora(
   empresas: number[],
+  ano: number,
+  mes: number,
   aoProgresso?: (feitas: number, total: number, msg: string) => void,
-): Promise<{ gravadas: number; empresas: number }> {
+): Promise<{
+  gravadas: number
+  empresas: number
+  falhas: number[]
+  pendentes: number[]
+}> {
   let gravadas = 0
   let feitas = 0
-  for (const emp of empresas) {
-    try {
-      const r = (await pb.send(
-        `/backend/v1/casafruti/grupos-arvore?custo=carga&empresa=${emp}&orcamento=45`,
-        { method: 'GET' },
-      )) as any
-      gravadas += Number(r?.gravadas || 0)
-      feitas++
-      aoProgresso?.(
-        feitas,
-        empresas.length,
-        `${feitas}/${empresas.length} empresas · ${gravadas} linhas`,
-      )
-    } catch (_e: any) {
-      feitas++
-      aoProgresso?.(feitas, empresas.length, `empresa ${emp} falhou`)
+  const falhas: number[] = []
+  /** lojas que responderam 200 mas sem gravar linha — o custo pode ter ficado pendente */
+  const pendentes: number[] = []
+
+  for (let i = 0; i < empresas.length; i += CUSTO_LOTE) {
+    const lote = empresas.slice(i, i + CUSTO_LOTE)
+
+    /* (2) duas lojas por vez */
+    const resCusto = await Promise.all(
+      lote.map(async (emp) => {
+        try {
+          const r = (await pb.send(
+            `/backend/v1/casafruti/grupos-arvore?custo=carga&empresa=${emp}&orcamento=45`,
+            { method: 'GET' },
+          )) as any
+          return { emp, ok: true, gravadas: Number(r?.gravadas || 0) }
+        } catch (_e: any) {
+          return { emp, ok: false, gravadas: 0 }
+        }
+      }),
+    )
+
+    for (const rc of resCusto) {
+      /* (1) so conta como feita quem realmente gravou */
+      if (rc.ok) {
+        gravadas += rc.gravadas
+        feitas++
+        if (rc.gravadas === 0) pendentes.push(rc.emp)
+        aoProgresso?.(
+          feitas,
+          empresas.length,
+          `${feitas}/${empresas.length} empresas · ${gravadas} linhas`,
+        )
+      } else {
+        falhas.push(rc.emp)
+        aoProgresso?.(feitas, empresas.length, `empresa ${rc.emp} falhou`)
+      }
+    }
+
+    /* (3) o CMV so para as lojas que trouxeram custo */
+    const comCusto = resCusto.filter((rc) => rc.ok && rc.gravadas > 0).map((rc) => rc.emp)
+    for (const emp of comCusto) {
+      try {
+        await pb.send(
+          `/backend/v1/casafruti/grupos-arvore?cmv=carga&empresa=${emp}&ano=${ano}&mes=${mes}`,
+          { method: 'GET' },
+        )
+      } catch (_e) {
+        /* uma loja que falhe no CMV nao impede as outras */
+      }
     }
   }
-  return { gravadas, empresas: feitas }
+
+  return { gravadas, empresas: feitas, falhas, pendentes }
 }
 
 /** limpa o cache das DUAS camadas — usado pelo botão "Recalcular" */
@@ -662,28 +736,24 @@ export function DesempenhoCasafruti({
     try {
       const lista = (lojas || []).map((l) => Number(l.codemp)).filter((x) => x > 0)
       const alvos = lista.length ? lista : [1]
-      const r = await carregarCustoAgora(alvos, (feitas, total, msg) => {
+      /*
+       * `carregarCustoAgora` ja faz os DOIS passos (custo e, por loja, o CMV
+       * dela) — o laco de CMV que ficava aqui foi removido em 16/12/2026 para
+       * nao recalcular tudo duas vezes.
+       */
+      const r = await carregarCustoAgora(alvos, ano, mes, (feitas, total, msg) => {
         setCustoPct(Math.round((feitas / total) * 100))
         setCustoMsg(msg)
       })
-      // Segundo passo: cruza a QTD vendida (ERP) com o custo acabado de
-      // carregar e grava o CMV somado por grupo em `casafruti_cmv_grupo`.
-      // Sem isso o card CMV continuaria no AVG(CUSMED) antigo.
-      setCustoMsg(`custo ok (${r.gravadas} linhas) · calculando CMV…`)
-      for (let i = 0; i < alvos.length; i++) {
-        try {
-          await pb.send(
-            `/backend/v1/casafruti/grupos-arvore?cmv=carga&empresa=${alvos[i]}&ano=${ano}&mes=${mes}`,
-            { method: 'GET' },
-          )
-        } catch (_e) {
-          /* uma empresa que falhe não impede as outras */
-        }
-        const pct = Math.round(((i + 1) / alvos.length) * 100)
-        setCustoPct(pct)
-        setCustoMsg(`CMV calculado · ${i + 1}/${alvos.length} empresas`)
-      }
-      setCustoMsg(`${r.gravadas} linhas de custo · CMV por grupo atualizado`)
+      /* (4) diz o que ficou de fora, em vez de anunciar 100% e calar */
+      const partes: string[] = [`${r.gravadas} linhas de custo`]
+      if (r.falhas.length)
+        partes.push(`${r.falhas.length} loja(s) falharam: ${r.falhas.join(', ')}`)
+      if (r.pendentes.length)
+        partes.push(
+          `${r.pendentes.length} sem linha nova (custo em dia ou orcamento esgotado): ${r.pendentes.join(', ')}`,
+        )
+      setCustoMsg(partes.join(' · '))
       setCustoPct(100)
       // o CMV passa a ler a tabela nova: descarta o cache e recalcula
       cacheFront.clear()

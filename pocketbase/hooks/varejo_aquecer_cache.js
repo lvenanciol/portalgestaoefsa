@@ -17,9 +17,11 @@
 //
 // O QUE ELE FAZ
 // -------------
-// Chama as PRÓPRIAS rotas com `forcar=1` (HTTP interno). A rota continua
-// sendo a única fonte da lógica: este hook não recalcula nada, só "pede" e
-// deixa a rota gravar em `sankhya_cache`.
+// Chama as PRÓPRIAS rotas por HTTP interno, SEM `forcar=1` (mudado em
+// 16/12/2026, ver o bloco A+B+C mais abaixo neste arquivo). A rota continua
+// sendo a única fonte da lógica: este hook não recalcula nada, só "pede", e
+// se ela já estiver quente em `sankhya_cache` a própria rota responde do
+// cache em milissegundos.
 //
 // Por que não duplicar o SQL aqui: seria dois lugares mantendo a mesma regra
 // de negócio — exatamente o que já me fez servir número divergente em 21/11
@@ -34,10 +36,10 @@
 //
 // JANELA AQUECIDA
 // ---------------
-// Os 3 meses mais recentes por rodada (mês corrente, -1, -2), nas três
-// métricas de canais + a quebra. Rodando de hora em hora, em 4 rodadas o
-// ano inteiro está quente. Limite de 3 meses porque o pior caso medido é
-// 228 s e o cron não deve ficar pendurado.
+// Mês corrente (e, na rodada das 03:15 UTC, também -1 e -2), nas três
+// métricas de canais + a quebra. Desde 16/12/2026 (opção C): o mês corrente
+// é aquecido de hora em hora, porque é o único que muda; os dois fechados
+// entram uma vez por dia.
 // ============================================================================
 
 cronAdd('varejo_aquecer_cache', '15 * * * *', () => {
@@ -124,12 +126,60 @@ cronAdd('varejo_aquecer_cache', '15 * * * *', () => {
   }
   log('auth=' + (superToken ? 'superuser' : 'segredo'))
 
-  // ------------------------------------------------------------------
-  // MESES ALVO: corrente, -1 e -2
-  // ------------------------------------------------------------------
+  /*
+   * A + B + C — APROVADO PELO DONO EM 16/12/2026
+   * ============================================
+   * O DONO, medindo comigo:
+   *   "varejo_aquecer_cache rodar as oportunidades de melhoria identificadas"
+   *   "A + B + C juntos"
+   *
+   * O DEFEITO MEDIDO
+   * ----------------
+   * A rota `/varejo/canais` JA TEM cache proprio, com TTL:
+   *   - mes corrente:  6 horas
+   *   - meses fechados: 24 horas
+   * Mas este cron chamava SEMPRE com `&forcar=1`, que PULA essa verificacao.
+   * Medido agora, mesma rota, mesmo instante:
+   *   sem forcar (usa cache):  48 ms (dez)  ·  22 ms (nov)
+   *   com forcar (o cron): 34.000 a 105.000 ms
+   * Eram 12 chamadas por hora, cada uma de 34-105 s: 10 a 12 minutos de banco
+   * saturado a cada hora, derrubando junto as telas do Casafruti.
+   *
+   * O QUE MUDA (as tres opcoes que o dono aprovou)
+   * ----------------------------------------------
+   * A) NAO forcar os meses FECHADOS. Mes fechado nao muda: recarregar de hora
+   *    em hora e trabalho jogado fora. O cache de 24 h da rota basta.
+   *
+   * B) DEIXAR O TTL DA ROTA DECIDIR. Em vez de `forcar=1` cego, pergunto a
+   *    rota sem forcar primeiro. Se ela responder do cache (`do_cache: true`),
+   *    esta quente e nao faco nada. Se ela tiver de calcular, o proprio
+   *    request aquece - que e exatamente o objetivo deste cron. Assim o cron
+   *    fica IDEMPOTENTE: rodar de novo no mesmo minuto nao custa nada.
+   *
+   * C) MES CORRENTE de hora em hora; os DOIS FECHADOS uma vez por dia. O mes
+   *    corrente e o unico que muda de verdade, e merece frescor de 1 h.
+   *
+   * RESULTADO ESPERADO
+   * ------------------
+   * De 12 chamadas de 34-105 s por hora para:
+   *   - 1 a 4 chamadas do mes corrente por hora (so quando o cache venceu)
+   *   - 4 chamadas dos fechados, UMA vez ao dia (na rodada das 03:15 UTC)
+   * Sem perder frescor em nada que mude.
+   *
+   * O QUE NAO MUDA
+   * --------------
+   * - A rota continua sendo a unica fonte da logica. Este hook nao recalcula.
+   * - As chaves de cache continuam as mesmas.
+   * - A janela continua sendo corrente, -1 e -2.
+   */
   const agora = new Date()
   const anoAtual = agora.getUTCFullYear()
   const mesAtual = agora.getUTCMonth() + 1
+  const horaUTC = agora.getUTCHours()
+
+  /* C) os fechados so entram na rodada das 03:15 UTC (00:15 BRT) */
+  const HORA_DOS_FECHADOS = 3
+  const rodadaDosFechados = horaUTC === HORA_DOS_FECHADOS
 
   const alvos = []
   for (let i = 0; i < 3; i++) {
@@ -139,14 +189,32 @@ cronAdd('varejo_aquecer_cache', '15 * * * *', () => {
       m += 12
       a -= 1
     }
-    alvos.push({ ano: a, mes: m })
+    const ehCorrente = i === 0
+    /* C) mes fechado entra so na rodada diaria */
+    if (!ehCorrente && !rodadaDosFechados) continue
+    alvos.push({ ano: a, mes: m, corrente: ehCorrente })
   }
 
+  log(
+    'alvos desta rodada: ' +
+      alvos
+        .map(function (x) {
+          return x.ano + '/' + x.mes + (x.corrente ? '(corrente)' : '(fechado)')
+        })
+        .join(', ') +
+      (rodadaDosFechados ? '' : ' — fechados ficam para a rodada das 03:15 UTC'),
+  )
+
+  /*
+   * B) SEM forcar: pergunto a rota. Se ela vem do cache, esta quente e saiu.
+   * Se ela tiver de calcular, este proprio request faz o aquecimento — e o
+   * que este cron existe para fazer, sem forcar nada.
+   *
+   * `rotulo` entra no log; `ms` e devolvido para eu medir o efeito.
+   */
   const chamar = function (url, rotulo) {
     const t0 = Date.now()
     try {
-      // Authorization com o superuser token: padrão comprovado no
-      // `varejo_aquecer_comercial`. O header próprio fica de reserva.
       const headers = { 'Content-Type': 'application/json' }
       if (superToken) headers.Authorization = superToken
       if (segredo) headers['x-pge-cron-secret'] = segredo
@@ -154,11 +222,22 @@ cronAdd('varejo_aquecer_cache', '15 * * * *', () => {
         url: url,
         method: 'GET',
         headers: headers,
-        // 240 s: o pior caso medido foi 228 s. O cron tem folga.
         timeout: 240,
       })
       const ms = Date.now() - t0
-      log(rotulo + ' -> HTTP ' + r.statusCode + ' em ' + Math.round(ms) + 'ms')
+      let doCache = false
+      try {
+        doCache = r.json && r.json.do_cache === true
+      } catch (_) {}
+      log(
+        rotulo +
+          ' -> HTTP ' +
+          r.statusCode +
+          ' em ' +
+          Math.round(ms) +
+          'ms' +
+          (doCache ? ' (cache quente)' : ' (calculado agora)'),
+      )
       return r.statusCode === 200
     } catch (e) {
       log(rotulo + ' EXCECAO em ' + Math.round(Date.now() - t0) + 'ms: ' + String(e).slice(0, 100))
@@ -168,23 +247,32 @@ cronAdd('varejo_aquecer_cache', '15 * * * *', () => {
 
   let ok = 0
   let erro = 0
+  const tInicio = Date.now()
 
   for (let i = 0; i < alvos.length; i++) {
     const ano = alvos[i].ano
     const mes = alvos[i].mes
+    /* A) sem `forcar=1` — o TTL da rota decide (opcao B) */
     const base = projetoBase + '/backend/v1/varejo/canais?ano=' + ano + '&mes=' + mes + '&metrica='
 
     const metricas = ['faturamento', 'cmv', 'quantidade']
     for (let k = 0; k < metricas.length; k++) {
-      if (chamar(base + metricas[k] + '&forcar=1', 'canais ' + ano + '/' + mes + ' ' + metricas[k]))
-        ok++
+      if (chamar(base + metricas[k], 'canais ' + ano + '/' + mes + ' ' + metricas[k])) ok++
       else erro++
     }
 
-    const urlQ = projetoBase + '/backend/v1/varejo/quebra?ano=' + ano + '&mes=' + mes + '&forcar=1'
+    const urlQ = projetoBase + '/backend/v1/varejo/quebra?ano=' + ano + '&mes=' + mes
     if (chamar(urlQ, 'quebra ' + ano + '/' + mes)) ok++
     else erro++
   }
 
-  log('rodada concluida: ok=' + ok + ' erro=' + erro)
+  log(
+    'rodada concluida: ok=' +
+      ok +
+      ' erro=' +
+      erro +
+      ' em ' +
+      Math.round((Date.now() - tInicio) / 1000) +
+      's',
+  )
 })
