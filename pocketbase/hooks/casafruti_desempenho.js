@@ -466,7 +466,30 @@ routerAdd(
         cupons: tCup,
         ticket_medio: tCup ? round2(tFat / tCup) : null,
         cmv_valor: round2(tCusto),
-        cmv_parcial: tFatCmv ? round2((tCusto / tFatCmv) * 100) : null,
+        /**
+         * CARD = RODAPÉ DO N1 — item (a), 16/12/2026
+         * =========================================
+         * O DONO: "ao filtrar período dez/26, o valor no card CMV = 48,49%
+         * está diferente do exibido no rodapé da tela do card CMV no N1 =
+         * 48,55%, sendo que o card deve exibir o total do rodapé do N1".
+         *
+         * CAUSA MEDIDA: o numerador somava o custo de TODAS as lojas
+         * (R$ 4.460.057,51), mas o denominador `tFatCmv` somava o faturamento
+         * apenas das lojas COM carga de CMV (R$ 8.608.787,15). O faturamento
+         * das outras lojas (R$ 578.622,79) ficava de fora da conta e derrubava
+         * a taxa: 48,49% em vez de 48,55%.
+         *
+         * O campo `cmv_faltando` do próprio payload denunciava: 8 lojas sem
+         * carga. O card sabia que faltavam lojas e dividia pelas que tinha.
+         *
+         * AGORA: o denominador é o faturamento TOTAL (`tFat`) — a mesma base
+         * que o rodapé do N1 e o N3 usam. Custo e faturamento passam a ser
+         * grandezas do MESMO conjunto, e o card fecha com o N1 por construção.
+         *
+         * `tFatCmv` continua calculado porque `cmv_exato_lojas` e
+         * `cmv_faltando` o usam como diagnóstico de cobertura da carga.
+         */
+        cmv_parcial: tFat ? round2((tCusto / tFat) * 100) : null,
         cmv_exato_lojas: qtdLojas - lojasSemCarga,
         cmv_faltando: cmvFaltando,
         faturamento_aa: round2(tFatAA),

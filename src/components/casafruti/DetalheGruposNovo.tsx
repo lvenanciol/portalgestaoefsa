@@ -1647,18 +1647,45 @@ export function DetalheGruposNovo({
      * depois, o resultado é o mesmo do cálculo direto — e nunca é arrastado
      * por um grupo pequeno com CMV extremo.
      */
+    /**
+     * RODAPÉ SOMA O CUSTO REAL, NÃO RECONSTRÓI — item (a1), 16/12/2026
+     * ===============================================================
+     * O DONO: "HORTIFRUTI no N1 = 50,56% está diferente do total 49,87%
+     * exibido no rodapé da tela N2".
+     *
+     * CAUSA MEDIDA: o rodapé do N2 reconstruía o custo de cada linha como
+     * `faturamento × cmv% / 100`. Como o `cmv%` de cada linha vem arredondado
+     * a 2 casas, o erro de arredondamento de 6 linhas somava R$ 18.856,44:
+     *   reconstruído R$ 1.365.376,93  ×  real R$ 1.384.233,37
+     *   → 49,87% em vez de 50,56%
+     *
+     * A rota JÁ devolve `custo_mes` (grandeza aditiva, sem arredondamento
+     * prévio) — e agora devolve também quando o cache está velho (a chave do
+     * cache foi elevada nesta mesma entrega). Somar o valor real é exato e
+     * faz o rodapé fechar com o N1 e com o N3.
+     *
+     * A reconstrução fica só como RESERVA, para linha antiga em que a rota
+     * não mandou o custo (ex.: cache gravado por versão anterior).
+     */
+    const custoDe = (g: any, fat: number, cmv: number | null): number => {
+      const c = g?.custo_mes
+      if (c !== undefined && c !== null && isFinite(Number(c))) return Number(c)
+      return fat * ((cmv || 0) / 100)
+    }
     const custoMes = arr.reduce(
-      (a, g) => a + (Number(g.faturamento_mes) || 0) * ((Number(g.cmv_mes) || 0) / 100),
+      (a, g) => a + custoDe(g, Number(g.faturamento_mes) || 0, g.cmv_mes),
       0,
     )
-    const custoAA = arr.reduce(
-      (a, g) => a + (Number(g.faturamento_aa) || 0) * ((Number(g.cmv_aa) || 0) / 100),
-      0,
-    )
-    const custoMA = arr.reduce(
-      (a, g) => a + (Number(g.faturamento_ma) || 0) * ((Number(g.cmv_ma) || 0) / 100),
-      0,
-    )
+    const custoAA = arr.reduce((a, g) => {
+      const c = g?.custo_aa
+      if (c !== undefined && c !== null && isFinite(Number(c))) return a + Number(c)
+      return a + (Number(g.faturamento_aa) || 0) * ((Number(g.cmv_aa) || 0) / 100)
+    }, 0)
+    const custoMA = arr.reduce((a, g) => {
+      const c = g?.custo_ma
+      if (c !== undefined && c !== null && isFinite(Number(c))) return a + Number(c)
+      return a + (Number(g.faturamento_ma) || 0) * ((Number(g.cmv_ma) || 0) / 100)
+    }, 0)
     return {
       mes: m,
       aa,
@@ -1815,37 +1842,43 @@ export function DetalheGruposNovo({
        */
       valorTexto: (g) => String(g.grupo || ''),
     },
-    {
-      key: 'partic',
-      titulo: ehCmv ? '% CMV Mês' : 'Participação',
-      largura: 150,
-      min: 120,
-      alinhamento: 'right',
-      render: (g) => {
-        /**
-         * ITEM (g) DO DONO — 14/12/2026
-         * ==========================
-         * "substituir onde constar '% participação' por '% CMV Mês'".
-         *
-         * No card CMV a coluna passa a se chamar `% CMV Mês` e mostra a taxa
-         * do grupo, não a fatia do faturamento. Nos demais cards continua
-         * `Participação`, como sempre foi.
-         */
-        if (ehCmv) {
-          const fat = Number(g.faturamento_mes) || 0
-          const cus = Number(g.custo_mes) || 0
-          const v = fat ? (cus / fat) * 100 : null
-          return (
-            <span className="tabular-nums font-semibold text-gray-800">
-              {v === null ? '—' : `${v.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`}
-            </span>
-          )
-        }
-        const v = totais.mes ? ((Number(g.faturamento_mes) || 0) / totais.mes) * 100 : 0
-        return <MicroBarra pctValor={v} maximo={maxPart} />
-      },
-      valorOrdenacao: (g) => g.faturamento_mes,
-    },
+    /**
+     * COLUNA DE PARTICIPAÇÃO SUPRIMIDA NO MODO CMV — item (a.01), 16/12/2026
+     * ======================================================================
+     * O DONO: "remover somente a coluna 2 do N1 e N2 '% CMV Mês' cujo total
+     * no rodapé exibe total = 100%. Não remover a coluna '% CMV Mês' cujo
+     * total no rodapé exibe total DIFERENTE DE 100%".
+     *
+     * CAUSA: havia DUAS colunas chamadas `% CMV Mês` no modo CMV.
+     *  · a de chave `mes` — a taxa real do grupo, rodapé fechava em 48,55%;
+     *  · esta, de chave `partic` — a FATIA do faturamento, que no modo CMV
+     *    passou a ser rotulada `% CMV Mês` mas continuava somando 100,00%,
+     *    porque participação é sempre 100% por definição.
+     *
+     * Duas colunas com o mesmo título e rodapés diferentes (48,55% e 100,00%)
+     * é o que o print mostra. Aqui a coluna deixa de existir quando o card é
+     * de CMV — e continua existindo, como `Participação`, nos demais cards,
+     * onde ela é a métrica correta.
+     *
+     * A regra do dono é melhor que "remover a coluna 2": remove a coluna cujo
+     * rodapé dá 100,00%, independente de posição.
+     */
+    ...(ehCmv
+      ? []
+      : [
+          {
+            key: 'partic',
+            titulo: 'Participação',
+            largura: 150,
+            min: 120,
+            alinhamento: 'right' as const,
+            render: (g: any) => {
+              const v = totais.mes ? ((Number(g.faturamento_mes) || 0) / totais.mes) * 100 : 0
+              return <MicroBarra pctValor={v} maximo={maxPart} />
+            },
+            valorOrdenacao: (g: any) => g.faturamento_mes,
+          },
+        ]),
     /**
      * COLUNAS EM PERCENTUAL NO MODO CMV — 02/12/2026 (item 2b)
      * =======================================================

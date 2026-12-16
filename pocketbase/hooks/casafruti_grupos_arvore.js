@@ -4836,7 +4836,18 @@ routerAdd(
      */
     // ------- cache -------
     const chave =
-      'casafruti_arv_v10_' +
+      /**
+       * CACHE v11 — 16/12/2026
+       * ======================
+       * A chave v10 guardou payload SEM `custo_mes` nas linhas do N2 (a rota
+       * daquela versão não anexava o campo). O rodapé então reconstruía o
+       * custo e o HORTIFRUTI saía 49,87% contra 50,56% no N1.
+       *
+       * Subir a versão da chave é obrigatório sempre que muda o CONTEÚDO da
+       * resposta: sem isso, o cache antigo serve a resposta velha por até 12 h
+       * e a correção "não pega" — foi o que aconteceu aqui.
+       */
+      'casafruti_arv_v11_' +
       nivel +
       '_' +
       ano +
