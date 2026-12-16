@@ -17,7 +17,20 @@ routerAdd(
     const mes = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
     const lojaFiltro = String(q.loja || '').trim()
     const forcar = String(q.forcar || '') === '1'
-    const chaveCacheDes = 'casafruti_des9_' + ano + '_' + mes + '_' + (lojaFiltro || 'todas')
+    /**
+     * CACHE des10 — 16/12/2026
+     * ========================
+     * O `cmv_parcial` do card passou a dividir pelo faturamento TOTAL (`tFat`)
+     * em vez do faturamento só das lojas com CMV carregado (`tFatCmv`), para o
+     * card fechar com o rodapé do N1 (item a do dono: 48,49% → 48,55%).
+     *
+     * Subir a chave é OBRIGATÓRIO e não é cosmético: o cache des9 guardava o
+     * payload calculado com a régua antiga e tem validade de 720 min. Sem a
+     * troca, a correção não apareceria na tela por até 12 h e o dono veria o
+     * mesmo 48,49% — exatamente a armadilha que já custou uma rodada neste
+     * projeto ("mudou cálculo → sobe a chave na MESMA entrega").
+     */
+    const chaveCacheDes = 'casafruti_des10_' + ano + '_' + mes + '_' + (lojaFiltro || 'todas')
 
     if (!forcar) {
       try {
