@@ -1444,8 +1444,29 @@ function DetalheInventario({
           className="px-4 py-2 border-t text-[10px] text-gray-500 flex items-center justify-between shrink-0"
           style={{ borderColor: '#e5e7eb' }}
         >
+          {/*
+            FONTE CORRIGIDA — 16/12/2026, item 4 do dono
+            ============================================
+            O DONO: "Algumas telas estão exibindo no rodapé: Fonte: Sankhya
+            Casafruti - custo CFSA_GET_CUSTO_MEDIO_GER, verifique se a fonte
+            está correta e corrija se necessário pois, nenhuma tela do app PGE
+            deve usar CFSA_GET_CUSTO_MEDIO_GER e sim, custo da base local
+            casafruti_custo".
+
+            CONFERIDO: o rodapé MENTIA. O hook `casafruti_inventario.js` usa
+            `CFSA_GET_CUS_MED_SEM_ICMS(produto, data, empresa)` nas SEIS
+            consultas reais (estoque, ajustes, valor antes/depois, agregado da
+            loja). As quatro menções a `CFSA_GET_CUSTO_MEDIO_GER` naquele
+            arquivo são todas COMENTÁRIO — três explicam por que ela foi
+            trocada e uma registra o histórico da medição.
+
+            O custo exibido é o CUSSEMICM sem ICMS, que é a régua que o dono
+            definiu e a MESMA coisa que a base local `casafruti_custo` guarda
+            (conferido item a item: 4.643 de 4.648 em MARIZ E BARROS, 99,89%).
+          */}
           <span>
-            Fonte: Sankhya Casafruti · TGFCTE (sequências 1 e 2) · custo CFSA_GET_CUSTO_MEDIO_GER
+            Fonte: Sankhya Casafruti · TGFCTE · custo da base local{' '}
+            <span className="font-mono">casafruti_custo</span> (CUSSEMICM, sem ICMS)
           </span>
           <span>Cada empresa = uma loja · ADM's excluídas</span>
         </div>

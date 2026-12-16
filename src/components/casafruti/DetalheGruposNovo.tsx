@@ -3780,7 +3780,9 @@ export function DetalheGruposNovo({
           </div>
         )}
         <div className="mt-2 text-[10px] text-gray-400">
-          Fonte: ERP · valores = total − desconto · clique na linha desce de nível
+          {/* B) PADRONIZADO — 16/12/2026. Antes era omisso sobre o custo. */}
+          Fonte: Sankhya Casafruti · faturamento = total − desconto · custo do produto da base local
+          casafruti_custo (CUSSEMICM, sem ICMS) · clique na linha desce de nível
         </div>
       </div>
     </div>

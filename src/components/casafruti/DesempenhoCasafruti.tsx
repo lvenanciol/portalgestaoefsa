@@ -687,6 +687,59 @@ export function DesempenhoCasafruti({
   const [custoPct, setCustoPct] = useState(0)
   const [custoMsg, setCustoMsg] = useState('')
 
+  /**
+   * PROGRESSO REAL DO RECALCULAR — 16/12/2026 (TAREFA LINKS, autorizada)
+   * ===================================================================
+   * O DONO: "exibir barra de progressao real do recalculo/atualizacao somente
+   * durante a execucao com % de evolucao dentro da barra".
+   *
+   * ANTES: `Recalcular` chamava `carregar(true)` e o componente mostrava
+   * `segundos` com `% = segundos/75` — um numero INVENTADO. Passava de 100%
+   * mesmo faltando metade do trabalho, e travava em 95% (o `Math.min(95, ...)`).
+   *
+   * AGORA: o backend grava o andamento em `sankhya_cache` (chave
+   * `casafruti_des_prog_<ano>_<mes>`) em cada uma das suas 8 consultas ao ERP,
+   * e este efeito le essa chave a cada 700 ms enquanto o recalculo roda.
+   * O % que aparece na barra e o trabalho REAL que a rota ja concluiu.
+   */
+  const [recalcRodando, setRecalcRodando] = useState(false)
+  const [recalcPct, setRecalcPct] = useState(0)
+  const [recalcEtapa, setRecalcEtapa] = useState('')
+
+  useEffect(() => {
+    if (!recalcRodando) return
+    let vivo = true
+    const ler = async () => {
+      try {
+        const r = (await pb.send(
+          `/api/collections/sankhya_cache/records?filter=${encodeURIComponent(
+            `chave='casafruti_des_prog_${ano}_${mes}'`,
+          )}&perPage=1`,
+          { method: 'GET' },
+        )) as any
+        const reg = r?.items?.[0]
+        if (!vivo || !reg) return
+        let p: any = {}
+        try {
+          p = JSON.parse(reg.payload || '{}')
+        } catch (_) {}
+        if (typeof p.pct === 'number') {
+          /* nunca anda para tras: a rota grava em ordem crescente */
+          setRecalcPct((prev) => Math.max(prev, Math.min(99, p.pct)))
+        }
+        if (p.etapa) setRecalcEtapa(String(p.etapa))
+      } catch (_) {
+        /* leitura de progresso e best-effort: nunca derruba o recalculo */
+      }
+    }
+    void ler()
+    const t = setInterval(() => void ler(), 700)
+    return () => {
+      vivo = false
+      clearInterval(t)
+    }
+  }, [recalcRodando, ano, mes])
+
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
   const [dados, setDados] = useState<any>(null)
@@ -696,8 +749,16 @@ export function DesempenhoCasafruti({
   const carregar = async (forcar = false) => {
     setCarregando(true)
     setErro('')
+    /* o `&progresso=1` faz a rota gravar as etapas; só no Recalcular */
+    if (forcar) {
+      setRecalcRodando(true)
+      setRecalcPct(0)
+      setRecalcEtapa('iniciando…')
+    }
     try {
-      const url = `/backend/v1/casafruti/desempenho?ano=${ano}&mes=${mes}${forcar ? '&forcar=1' : ''}`
+      const url = `/backend/v1/casafruti/desempenho?ano=${ano}&mes=${mes}${
+        forcar ? '&forcar=1&progresso=1' : ''
+      }`
       // "Recalcular" descarta as DUAS camadas (memória e disco)
       if (forcar) limparCacheCasafruti()
       const r = await buscarComCache(url)
@@ -706,6 +767,8 @@ export function DesempenhoCasafruti({
       setErro(e?.message || String(e))
     } finally {
       setCarregando(false)
+      setRecalcRodando(false)
+      setRecalcPct(100)
     }
   }
 
@@ -813,21 +876,33 @@ export function DesempenhoCasafruti({
               <Loader2 className="h-4 w-4 animate-spin" />
               Calculando o desempenho das lojas…
             </div>
+            {/*
+              PROGRESSO REAL — 16/12/2026. Antes: `segundos/75`, um numero
+              inventado que passava de 100% e travava em 95%. Agora: o % vem da
+              rota, etapa por etapa (faturamento, quantidade, comparativos…).
+              `segundos` fica ao lado só como tempo decorrido, sem fingir ser %.
+            */}
             <span className="text-[10.5px] text-gray-500 tabular-nums">
-              {segundos}s · {Math.min(95, Math.round((segundos / 75) * 100))}%
+              {recalcRodando
+                ? `${Math.min(99, recalcPct)}%${recalcEtapa ? ' · ' + recalcEtapa : ''}`
+                : `${segundos}s`}
             </span>
           </div>
           <div
-            className="h-1.5 w-full rounded-full overflow-hidden"
+            className="relative h-4 w-full rounded-full overflow-hidden"
             style={{ background: '#e5e7eb' }}
           >
             <div
-              className="h-full rounded-full transition-all duration-300"
+              className="h-full rounded-full transition-all duration-300 flex items-center justify-center"
               style={{
-                width: Math.min(95, Math.round((segundos / 75) * 100)) + '%',
+                width: Math.max(8, Math.min(99, recalcPct)) + '%',
                 background: '#14532d',
               }}
-            />
+            >
+              <span className="text-[9.5px] font-bold text-white tabular-nums">
+                {Math.min(99, recalcPct)}%
+              </span>
+            </div>
           </div>
           <div className="mt-1.5 text-[10px] text-gray-400">
             Lendo TGFCAB + TGFITE e calculando os 5 indicadores. A primeira abertura do mês leva ~1

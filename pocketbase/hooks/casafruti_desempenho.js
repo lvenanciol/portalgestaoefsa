@@ -118,6 +118,43 @@ routerAdd(
       })
     }
 
+    /**
+     * PROGRESSO REAL DO RECALCULO — 16/12/2026 (TAREFA LINKS, autorizada)
+     * =================================================================
+     * O DONO: "ao clicar/rodar os links Recalcular ou atualizar custo agora,
+     * exibir barra de progressao real do recalculo/atualizacao somente durante
+     * a execucao com % de evolucao dentro da barra".
+     *
+     * ANTES: a tela mostrava `segundos` com `% = segundos/75` — um numero
+     * INVENTADO, que nao media nada. Em 75 s dizia 100% mesmo faltando metade.
+     *
+     * AGORA: esta rota tem 8 consultas ao ERP em sequencia. Cada uma vale um
+     * peso (as de faturamento/quantidade sao as mais caras) e o andamento vai
+     * sendo gravado em `sankhya_cache`, na chave `casafruti_des_prog_<ano>_<mes>`.
+     * O front le essa chave a cada 700 ms enquanto o botao esta ativo.
+     *
+     * ESCRITA SO QUANDO PEDIDO (`&progresso=1`), para nao custar nada na
+     * abertura normal da tela.
+     */
+    const chaveProg = 'casafruti_des_prog_' + ano + '_' + mes
+    const gravaProg = function (pct, etapa) {
+      if (String(q.progresso || '') !== '1') return
+      try {
+        const colP = $app.findCollectionByNameOrId('sankhya_cache')
+        let recP = null
+        try {
+          recP = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveProg })
+        } catch (_) {}
+        if (!recP) {
+          recP = new Record(colP)
+          recP.set('chave', chaveProg)
+        }
+        recP.set('payload', JSON.stringify({ pct: pct, etapa: etapa }))
+        recP.set('gerado_em', new Date().toISOString())
+        $app.save(recP)
+      } catch (_) {}
+    }
+
     const rodar = function (sql) {
       try {
         const res = $http.send({
@@ -221,12 +258,18 @@ routerAdd(
       nomeEmp[String(ce)] = nome
     }
 
+    gravaProg(15, 'faturamento do mês')
     const rFat = rodar(sqlFat(ini, fim))
     if (rFat.erro) return e.json(502, { ok: false, erro: 'faturamento: ' + rFat.erro })
+    gravaProg(32, 'quantidade vendida')
     const rQtd = rodar(sqlQtd(ini, fim))
+    gravaProg(50, 'faturamento do ano anterior')
     const rAA = rodar(sqlFat(iniAA, fimAA))
+    gravaProg(66, 'faturamento do mês anterior')
     const rMA = rodar(sqlFat(iniMA, fimMA))
+    gravaProg(80, 'quantidade do mês anterior')
     const rQtdMA = rodar(sqlQtd(iniMA, fimMA))
+    gravaProg(90, 'quantidade do ano anterior')
     const rQtdAA = rodar(sqlQtd(iniAA, fimAA))
 
     // CUSTO — fonte unica: casafruti_cmv_grupo (CUSSEMICM)
