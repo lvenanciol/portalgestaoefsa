@@ -5420,7 +5420,6 @@ routerAdd(
 
     if (true) {
       try {
-        globalThis.__t0 = new Date().getTime()
         const periodoM2 = String(ano) + String(mes).padStart(2, '0')
         // O nível desta tabela é o MESMO pedido (pai/filho) — não confundir
         // com o tipo de card.
@@ -5932,9 +5931,6 @@ routerAdd(
               console.log('[arv] base produto falhou: ' + String(eSub).slice(0, 130))
             } catch (_) {}
           }
-          try {
-            console.log('[ms] M1_fim_baseProduto=' + (new Date().getTime() - globalThis.__t0))
-          } catch (_) {}
 
           /**
            * CONTADOR DE PRODUTOS SEM CUSTO POR GRUPO — compartilhado
@@ -5963,9 +5959,7 @@ routerAdd(
              * CONFERIDO contra a contagem manual dos 54.476 produtos:
              *   ACOUGUE 1122=1122 · BOVINO 337=337 · HORTIFRUTI 1439=1439
              */
-            try {
-              console.log('[ms] M2_antes_resumoSC=' + (new Date().getTime() - globalThis.__t0))
-            } catch (_) {}
+
             const resumoSC = $app.findRecordsByFilter(
               'casafruti_sem_custo_resumo',
               "periodo = '" + String(periodoM2 || '') + "'",
@@ -5977,9 +5971,6 @@ routerAdd(
               const cod = String(rsc.getInt('codgrupo'))
               semCustoPorGrupo[cod] = rsc.getFloat('qtd_sem_custo') || 0
             }
-            try {
-              console.log('[ms] MY_fim_resumoSC=' + (new Date().getTime() - globalThis.__t0))
-            } catch (_) {}
           } catch (eSC) {
             try {
               console.log('[arv] resumo sem-custo falhou: ' + String(eSC).slice(0, 120))
@@ -6064,15 +6055,6 @@ routerAdd(
               if (itCm.length < 500) break
               pgCm++
             }
-            try {
-              console.log('[ms] MX_fimPgCm=' + (new Date().getTime() - globalThis.__t0))
-            } catch (_) {}
-            try {
-              console.log('[ms] MZ_marca=' + (new Date().getTime() - globalThis.__t0))
-            } catch (_) {}
-            try {
-              console.log('[ms] M3_fim_custoGrupo=' + (new Date().getTime() - globalThis.__t0))
-            } catch (_) {}
 
             /**
              * PRODUTOS SEM CUSTO POR GRUPO — CFAT/CMV a,b (08/12/2026)
