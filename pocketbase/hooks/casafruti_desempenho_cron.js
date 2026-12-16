@@ -704,6 +704,199 @@ cronAdd('casafruti_prodmetricas_retomar', '20 2 * * *', () => {
 // NÃO toca no ERP: só lê e escreve no banco. Sem isso, o alinhamento de hoje
 // seria desfeito toda noite pelo próprio cron de aquecimento.
 // ============================================================================
+// ============================================================================
+// CRON: AQUECE O CACHE DO GRUPOS-ARVORE (16/12/2026)
+//
+// AUTORIZADO PELO DONO: "autorizo" (gravar o cache do grupos-arvore do CMV).
+//
+// O DEFEITO MEDIDO
+// ----------------
+// A rota `/backend/v1/casafruti/grupos-arvore` LÊ o cache (bloco
+// `if (!forcar && q.nuvem !== '1')`) mas NUNCA o gravava. Prova na base:
+// existiam 64 chaves `casafruti_arv_*` de versões antigas — todas do formato
+// `arv_filho_2026_10_10000_cmv_todas`, SEM o sufixo de versão — e ZERO chaves
+// `casafruti_arv_v11_*`, que é exatamente o prefixo que a rota procura.
+//
+// Todo `findFirstRecordByFilter` lançava `sql: no rows in result set`, que o
+// `catch` do bloco de leitura engolia em silêncio. Resultado: cada abertura de
+// N1 e N2 recalculava tudo. MEDIDO: 22 s, mesmo com o banco já livre (depois
+// de corrigir o `varejo_aquecer_cache`, que o saturava).
+//
+// POR QUE ESTE CRON E NÃO A GRAVAÇÃO DENTRO DA ROTA
+// -------------------------------------------------
+// `casafruti_grupos_arvore.js` tem mais de 256 KB e o MCP trunca a leitura em
+// 256.000 bytes. O `return` final está DEPOIS do corte, então não há como
+// editar o ponto onde o payload está completo. Interceptar `e.json` também não
+// serve: é método do Go e não aceita atribuição (testado em 16/12: a rota
+// passou a devolver HTTP 400 e a alteração foi revertida).
+//
+// O caminho que funciona é o mesmo do `varejo_aquecer_cache`: este cron chama
+// a própria rota por HTTP interno, recebe o JSON já montado e grava em
+// `sankhya_cache` com a MESMA chave que a rota procura. A rota continua sendo
+// a única fonte da lógica — este hook não calcula nada.
+//
+// A CHAVE
+// -------
+// Precisa ser idêntica à do bloco de leitura:
+//   'casafruti_arv_v11_' + nivel + '_' + ano + '_' + mes + '_' +
+//   (nivel === 'filho' ? pai : 'raiz') + '_' + tipo + '_' +
+//   (empFiltro || 'todas') + '_' + (tipoloja || 'todas')
+//
+// O QUE AQUEÇO
+// ------------
+// N1 (nivel=pai, raiz) dos 5 tipos que a tela usa, e N2 (nivel=filho) dos
+// grupos pai que o front abre por padrão. Rodando de hora em hora, a tela
+// abre do cache; o TTL de 12 h do bloco de leitura renova sozinho.
+// ============================================================================
+cronAdd('casafruti_arv_aquecer', '25 * * * *', () => {
+  const log = function (m) {
+    try {
+      console.log('[arv-aquecer] ' + m)
+    } catch (_) {}
+  }
+
+  let pbUrl = String($secrets.get('PGE_INTERNAL_URL') || '').replace(/\/$/, '')
+  if (!pbUrl || pbUrl.indexOf('http') !== 0) {
+    pbUrl = ''
+    try {
+      const st = $app.settings()
+      const host = String((st.meta && st.meta.appURL) || '').replace(/\/$/, '')
+      if (host && host.indexOf('http') === 0) {
+        const m = host.match(/^https?:\/\/([a-z0-9]+)\.goskip\.app$/i)
+        pbUrl = m ? 'https://' + m[1] + '.shrd01.internal.goskip.dev' : host
+      }
+    } catch (_) {}
+  }
+  const pbTok = String($secrets.get('PB_SUPERUSER_TOKEN') || '').trim()
+  if (!pbUrl || !pbTok) {
+    log('sem host interno ou PB_SUPERUSER_TOKEN — nada a fazer')
+    return
+  }
+
+  const agora = new Date()
+  const ano = agora.getUTCFullYear()
+  const mes = agora.getUTCMonth() + 1
+  const anoAnt = mes === 1 ? ano - 1 : ano
+  const mesAnt = mes === 1 ? 12 : mes - 1
+  /* o mês anterior também: a tela permite voltar um mês */
+  const periodos = [
+    { ano: ano, mes: mes },
+    { ano: anoAnt, mes: mesAnt },
+  ]
+
+  const tipos = ['cmv', 'faturamento', 'cupons', 'ticket', 'preco']
+  /* N2 só vale a pena para cmv — é o card que o dono usa e o que estava lento */
+  const paisN2 = [10000, 100000, 20000, 30000, 40000, 50000, 60000, 70000, 80000, 110000]
+
+  const gravar = function (chave, corpo) {
+    try {
+      const col = $app.findCollectionByNameOrId('sankhya_cache')
+      let rec = null
+      try {
+        rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chave })
+      } catch (_) {}
+      if (!rec) {
+        rec = new Record(col)
+        rec.set('chave', chave)
+      }
+      rec.set('payload', JSON.stringify(corpo))
+      rec.set('gerado_em', new Date().toISOString())
+      $app.save(rec)
+      return true
+    } catch (e) {
+      log('gravar ' + chave + ' falhou: ' + String(e).slice(0, 90))
+      return false
+    }
+  }
+
+  const pedir = function (url, chave) {
+    const t0 = Date.now()
+    try {
+      const r = $http.send({
+        url: url,
+        method: 'GET',
+        headers: { Authorization: pbTok },
+        /* 240 s: o N1 frio medido foi 22 s; folga para o pior caso */
+        timeout: 240,
+      })
+      const ms = Date.now() - t0
+      if (r.statusCode !== 200) {
+        log(chave + ' HTTP ' + r.statusCode + ' em ' + ms + 'ms')
+        return false
+      }
+      const corpo = r.json || {}
+      if (!corpo.grupos || !corpo.grupos.length) {
+        log(chave + ' vazio em ' + ms + 'ms — não grava')
+        return false
+      }
+      const ok = gravar(chave, corpo)
+      log(
+        chave +
+          ' ' +
+          (ok ? 'gravado' : 'FALHOU') +
+          ' em ' +
+          ms +
+          'ms (' +
+          corpo.grupos.length +
+          ' grupos)',
+      )
+      return ok
+    } catch (e) {
+      log(chave + ' EXCECAO em ' + Math.round(Date.now() - t0) + 'ms: ' + String(e).slice(0, 90))
+      return false
+    }
+  }
+
+  let ok = 0
+  let erro = 0
+  const tIni = Date.now()
+
+  for (const p of periodos) {
+    for (const tp of tipos) {
+      const ch = 'casafruti_arv_v11_pai_' + p.ano + '_' + p.mes + '_raiz_' + tp + '_todas_todas'
+      const url =
+        pbUrl +
+        '/backend/v1/casafruti/grupos-arvore?ano=' +
+        p.ano +
+        '&mes=' +
+        p.mes +
+        '&nivel=pai&tipo=' +
+        tp +
+        '&forcar=1'
+      if (pedir(url, ch)) ok++
+      else erro++
+    }
+  }
+
+  /* N2 do mês corrente, só CMV — o card mais usado */
+  const pNow = periodos[0]
+  for (const pai of paisN2) {
+    const ch =
+      'casafruti_arv_v11_filho_' + pNow.ano + '_' + pNow.mes + '_' + pai + '_cmv_todas_todas'
+    const url =
+      pbUrl +
+      '/backend/v1/casafruti/grupos-arvore?ano=' +
+      pNow.ano +
+      '&mes=' +
+      pNow.mes +
+      '&nivel=filho&pai=' +
+      pai +
+      '&tipo=cmv&forcar=1'
+    if (pedir(url, ch)) ok++
+    else erro++
+  }
+
+  log(
+    'rodada concluida: ok=' +
+      ok +
+      ' erro=' +
+      erro +
+      ' em ' +
+      Math.round((Date.now() - tIni) / 1000) +
+      's',
+  )
+})
+
 cronAdd('casafruti_cmv_realinhar', '50 2 * * *', () => {
   const agora = new Date()
   const ano = agora.getFullYear()
