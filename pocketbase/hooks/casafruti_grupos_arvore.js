@@ -6058,6 +6058,9 @@ routerAdd(
               if (itCm.length < 500) break
               pgCm++
             }
+            try {
+              console.log('[ms] M3_fim_custoGrupo=' + (new Date().getTime() - globalThis.__t0))
+            } catch (_) {}
 
             /**
              * PRODUTOS SEM CUSTO POR GRUPO — CFAT/CMV a,b (08/12/2026)
