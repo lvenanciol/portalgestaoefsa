@@ -305,6 +305,65 @@ function DetalheInventario({
    * `qtd_faltas`/`qtd_sobras` vêm do backend e são o critério "teve movimento";
    * `liquido` é o ajuste consolidado do grupo.
    */
+  /**
+   * LINKS DE RESUMO NO CABEÇALHO DA GRADE — item (c), 16/12/2026
+   * ===========================================================
+   * O DONO: "na grade exibida no cabeçalho das telas de inventário converter
+   * em links que devem funcionar como filtro ao clique os resumos: ajustes a
+   * menos, ajustes a mais, líquido etc."
+   *
+   * Este bloco já existia, mas só na grade do N2. Agora é um componente e vai
+   * nos três níveis (N2 grupos, N3 subgrupos, N4 produtos).
+   *
+   * Os valores vêm da LOJA selecionada (`sel`), não da lista do nível: o
+   * resumo é o mesmo em qualquer nível — o que muda é a grade que ele filtra.
+   */
+  const LinksResumo = () => (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
+      <span className="text-gray-400">Resumos:</span>
+      {[
+        { k: 'menos' as const, r: 'Ajustes a menos', v: sel?.faltas, c: '#b91c1c' },
+        { k: 'mais' as const, r: 'Ajustes a mais', v: sel?.sobras, c: '#047857' },
+        {
+          k: 'liquido' as const,
+          r: 'Líquido',
+          v: sel?.ajuste_liquido,
+          c: (Number(sel?.ajuste_liquido) || 0) < 0 ? '#b91c1c' : '#047857',
+        },
+      ].map((x) => {
+        const ativo = fResumo === x.k
+        return (
+          <button
+            key={x.k}
+            type="button"
+            onClick={() => setFResumo(ativo ? null : x.k)}
+            className={
+              'underline underline-offset-2 decoration-dotted hover:decoration-solid ' +
+              (ativo ? 'font-bold' : 'font-semibold')
+            }
+            style={{ color: ativo ? x.c : undefined }}
+            title={ativo ? 'Clique para limpar o filtro' : 'Clique para filtrar a grade'}
+          >
+            {x.r}
+            <span className="tabular-nums ml-1" style={{ color: x.c }}>
+              {x.v === null || x.v === undefined ? '—' : brl(Number(x.v))}
+            </span>
+            {ativo && <span className="ml-1 text-[9px] align-top">●</span>}
+          </button>
+        )
+      })}
+      {fResumo && (
+        <button
+          type="button"
+          onClick={() => setFResumo(null)}
+          className="text-[10px] text-blue-600 hover:underline"
+        >
+          limpar filtro
+        </button>
+      )}
+    </div>
+  )
+
   const aplicaResumo = (arr: any[] | null) => {
     const lista = arr || []
     if (!fResumo) return lista
@@ -312,6 +371,32 @@ function DetalheInventario({
       if (fResumo === 'menos') return (Number(g.qtd_faltas) || 0) > 0
       if (fResumo === 'mais') return (Number(g.qtd_sobras) || 0) > 0
       return Math.abs(Number(g.liquido) || 0) > 0
+    })
+  }
+
+  /**
+   * MESMO FILTRO, PARA PRODUTO — item (c) no nível 4, 16/12/2026
+   * ============================================================
+   * O N4 lista PRODUTOS, e o produto não tem `qtd_faltas`, `qtd_sobras` nem
+   * `liquido` — esses campos só existem no agregado de grupo. O equivalente é
+   * `div_qtd` (quantidade da divergência) e `div_valor` (valor dela):
+   *
+   *   Ajustes a menos  → div_valor < 0  (o produto faltou)
+   *   Ajustes a mais   → div_valor > 0  (o produto sobrou)
+   *   Líquido          → div_valor ≠ 0  (teve qualquer divergência)
+   *
+   * Sem isso, clicar no link para o N4 devolveria a lista vazia — filtro que
+   * esconde tudo é pior que filtro nenhum.
+   */
+  const aplicaResumoProd = (arr: any[] | null) => {
+    const lista = arr || []
+    if (!fResumo) return lista
+    return lista.filter((i: any) => {
+      const qd = Number(i?.div_qtd)
+      const dv = Number(i?.div_valor)
+      if (fResumo === 'menos') return (isFinite(dv) ? dv : 0) < 0
+      if (fResumo === 'mais') return (isFinite(dv) ? dv : 0) > 0
+      return (isFinite(qd) ? qd : 0) !== 0 || (isFinite(dv) ? dv : 0) !== 0
     })
   }
 
@@ -623,7 +708,14 @@ function DetalheInventario({
             loja. Agora, com loja selecionada, o resumo é dela e o selo diz de
             quem é; sem seleção, volta ao consolidado.
           */}
-          {(sel || consolidado) && (
+          {/*
+            item (d) — 16/12/2026: resumos FORA do nível 1.
+            Antes era `{(sel || consolidado) && (...)}`: com o card aberto sem
+            loja escolhida (nível 1) o bloco mostrava o consolidado acima da
+            grade, que é exatamente o que o dono pediu para remover. Com loja
+            aberta (N2/N3/N4) o resumo é o da loja e continua no lugar.
+          */}
+          {sel && (
             <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[11.5px]">
               <span
                 className="inline-flex items-center gap-1 rounded px-1.5 py-0.5"
@@ -1186,60 +1278,7 @@ function DetalheInventario({
                     generico={null as unknown as any}
                     id={'casafruti-inv-pai-' + sel.codemp}
                     linhas={aplicaResumo(gruposPai)}
-                    barraTopo={
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
-                        <span className="text-gray-400">Resumos:</span>
-                        {[
-                          {
-                            k: 'menos' as const,
-                            r: 'Ajustes a menos',
-                            v: sel.faltas,
-                            c: '#b91c1c',
-                          },
-                          { k: 'mais' as const, r: 'Ajustes a mais', v: sel.sobras, c: '#047857' },
-                          {
-                            k: 'liquido' as const,
-                            r: 'Líquido',
-                            v: sel.ajuste_liquido,
-                            c: (sel.ajuste_liquido || 0) < 0 ? '#b91c1c' : '#047857',
-                          },
-                        ].map((x) => {
-                          const ativo = fResumo === x.k
-                          return (
-                            <button
-                              key={x.k}
-                              type="button"
-                              onClick={() => setFResumo(ativo ? null : x.k)}
-                              className={
-                                'underline underline-offset-2 decoration-dotted hover:decoration-solid ' +
-                                (ativo ? 'font-bold' : 'font-semibold')
-                              }
-                              style={{ color: ativo ? x.c : undefined }}
-                              title={
-                                ativo
-                                  ? 'Clique para limpar o filtro'
-                                  : 'Clique para filtrar a grade'
-                              }
-                            >
-                              {x.r}
-                              <span className="tabular-nums ml-1" style={{ color: x.c }}>
-                                {x.v === null || x.v === undefined ? '—' : brl(x.v)}
-                              </span>
-                              {ativo && <span className="ml-1 text-[9px] align-top">●</span>}
-                            </button>
-                          )
-                        })}
-                        {fResumo && (
-                          <button
-                            type="button"
-                            onClick={() => setFResumo(null)}
-                            className="text-[10px] text-blue-600 hover:underline"
-                          >
-                            limpar filtro
-                          </button>
-                        )}
-                      </div>
-                    }
+                    barraTopo={<LinksResumo />}
                     alturaMax={420}
                     chaveLinha={(g: any) => String(g.cod)}
                     vazio="Sem grupos neste inventário."
@@ -1452,6 +1491,8 @@ function DetalheInventario({
                   <GridConfiguravel
                     generico={null as unknown as any}
                     id={'casafruti-inv-filho-' + sel.codemp + '-' + grupoPaiSel.cod}
+                    /* item (c): os resumos viram filtro tambem no N3 — 16/12/2026 */
+                    barraTopo={<LinksResumo />}
                     linhas={aplicaResumo(
                       (gruposFilho || []).filter(
                         (f: any) => String(f.codpai) === String(grupoPaiSel.cod),
@@ -1657,7 +1698,13 @@ function DetalheInventario({
                   <GridConfiguravel
                     generico={null as unknown as ItemInv}
                     id={'casafruti-inventario-' + sel.codemp}
-                    linhas={filtrados}
+                    /* item (c): os resumos viram filtro tambem no N4 — 16/12/2026.
+                       O N4 filtra PRODUTO, nao grupo: por isso `aplicaResumoProd`
+                       usa `div_valor` (o ajuste de cada produto) no lugar de
+                       `qtd_faltas`/`qtd_sobras`/`liquido`, que so existem no
+                       agregado de grupo. */
+                    barraTopo={<LinksResumo />}
+                    linhas={aplicaResumoProd(filtrados)}
                     alturaMax={520}
                     chaveLinha={(i) => String(i.codprod)}
                     vazio="Nenhum item neste grupo."
