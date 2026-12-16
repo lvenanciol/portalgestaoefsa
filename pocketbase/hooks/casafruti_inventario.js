@@ -591,6 +591,41 @@ routerAdd(
         )
       } catch (_) {}
 
+      /**
+       * `?resumo=1` — VERSAO LEVE PARA A NUVEM (16/12/2026)
+       * ==================================================
+       * O DONO, print das 19:15: "durante o carregamento do nivel 2/N2 do card
+       * INVENTARIO grupos de produtos, o app deve exibir barra de progressao com
+       * % dentro da barra e, somente enquanto a tabela/grade nao e exibida,
+       * exiba acima da barra de progressao nuvem de grupos de produtos + % de
+       * quebra".
+       *
+       * CAUSA MEDIDA: a nuvem e montada de `gruposPai`, que o front so recebe
+       * junto com os 4.000 itens, no fim da chamada (~9 s). A barra aparece
+       * justamente nesse intervalo — com `gruposPai` ainda `null`, a nuvem nao
+       * tem o que desenhar e o componente devolve `null`. Nunca aparecia.
+       *
+       * Com `?resumo=1` a rota para depois de agregar os grupos e devolve o
+       * mesmo `grupos_pai`/`grupos_filho` SEM o array de itens. O front dispara
+       * esta em paralelo com a completa: a nuvem surge em ~2 s e a grade
+       * continua carregando atras.
+       *
+       * NAO muda nenhum numero: `agruparInv` ja foi calculado acima com os
+       * itens completos. So deixa de serializar 4.000 linhas.
+       */
+      if (String(q.resumo || '') === '1') {
+        return e.json(200, {
+          ok: true,
+          resumo_apenas: true,
+          empresa: alvo.empresa,
+          codemp: alvo.codemp,
+          data: dIso,
+          grupos_pai: gruposPai,
+          grupos_filho: gruposFilho,
+          itens: [],
+        })
+      }
+
       const resposta = {
         ok: true,
         empresa: alvo.empresa,

@@ -94,8 +94,6 @@ export function BarraProgresso({
   if (!ativo) return null
 
   const numero = Math.round(Math.max(pisoEtapas, pct))
-  /* a barra só recebe texto branco quando tem cor suficiente por baixo */
-  const cabeTexto = numero >= 18
 
   return (
     <div className="w-full" role="status" aria-live="polite">
@@ -122,25 +120,32 @@ export function BarraProgresso({
         aria-valuenow={numero}
         aria-valuetext={`${numero} por cento`}
       >
+        {/*
+          O % SEMPRE DENTRO DA BARRA — 16/12/2026
+          ======================================
+          O DONO, print das 19:15: "a barra de progressao com % de carregamento
+          DENTRO da barra". No print o "12%" aparecia FORA, a direita do
+          preenchimento: a barra estava em 12% e o numero era desenhado sobre a
+          parte cinza, porque o componente caia no ramo `!cabeTexto`.
+
+          Agora o numero vai sempre DENTRO do preenchimento. Enquanto a barra e
+          curta (numero < 14%), ele ancora a ESQUERDA com um respiro, para nao
+          ser cortado pelo `overflow-hidden` nem sair do preenchimento verde.
+        */}
         <div
-          className="h-full rounded-full flex items-center justify-center transition-[width] duration-200 ease-out"
-          style={{ width: numero + '%', background: cor }}
+          className="h-full rounded-full flex items-center transition-[width] duration-200 ease-out"
+          style={{
+            width: numero + '%',
+            background: cor,
+            justifyContent: numero < 14 ? 'flex-start' : 'center',
+            paddingLeft: numero < 14 ? 6 : 0,
+            minWidth: 28,
+          }}
         >
-          {cabeTexto && (
-            <span className="text-[10px] font-bold text-white tabular-nums leading-none">
-              {numero}%
-            </span>
-          )}
-        </div>
-        {/* fora da parte preenchida, o número continua legível */}
-        {!cabeTexto && (
-          <span
-            className="absolute inset-0 flex items-center justify-center text-[10px] font-bold tabular-nums leading-none"
-            style={{ color: '#374151' }}
-          >
+          <span className="text-[10px] font-bold text-white tabular-nums leading-none">
             {numero}%
           </span>
-        )}
+        </div>
       </div>
 
       {detalhe && (

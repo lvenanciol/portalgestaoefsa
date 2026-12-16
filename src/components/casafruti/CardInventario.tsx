@@ -317,6 +317,37 @@ function DetalheInventario({
     setGrupoFilhoSel(null)
     setErroItens('')
     setCarregandoItens(true)
+    /**
+     * DUAS CHAMADAS EM PARALELO — item (a) do dono, 16/12/2026
+     * ======================================================
+     * O print das 19:15 mostrou a barra em 12% e NADA acima dela.
+     *
+     * CAUSA MEDIDA: a nuvem e montada de `gruposPai`, que so chegava junto com
+     * os ~4.000 itens, no fim da chamada (~9 s). A barra aparece exatamente
+     * nesse intervalo, quando `gruposPai` ainda e `null` — a nuvem fazia
+     * `return null` e nunca aparecia.
+     *
+     * AGORA:
+     *   · `?resumo=1` (leve, ~2 s) preenche `gruposPai` e a NUVEM aparece;
+     *   · a chamada completa continua e libera a GRADE quando chega.
+     * A nuvem fica visivel durante o carregamento, que e o pedido.
+     *
+     * Se a leve falhar, a completa ainda preenche tudo — a nuvem so aparece
+     * mais tarde, nunca quebra o fluxo.
+     */
+    void pb
+      .send(`/backend/v1/casafruti/inventario?empresa=${l.codemp}&resumo=1`, {
+        method: 'GET',
+      })
+      .then((rv: any) => {
+        /* so aplica se esta loja ainda e a selecionada */
+        if (String(rv?.codemp) !== String(l.codemp)) return
+        if (rv?.grupos_pai) setGruposPai(rv.grupos_pai || [])
+        if (rv?.grupos_filho) setGruposFilho(rv.grupos_filho || [])
+      })
+      .catch(() => {
+        /* a chamada completa preenche depois; nao e erro fatal */
+      })
     try {
       const r = (await pb.send(`/backend/v1/casafruti/inventario?empresa=${l.codemp}`, {
         method: 'GET',
