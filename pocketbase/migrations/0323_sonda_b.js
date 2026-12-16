@@ -25,7 +25,7 @@ migrate(
     let ms = 0
     try {
       const t = new Date().getTime()
-      const rows = $app
+      const rows = app
         .db()
         .newQuery(
           'SELECT codprod, cussemicm, MAX(data_ref) AS d FROM casafruti_custo ' +
