@@ -9,13 +9,15 @@
  * Este é o mesmo trabalho do cron `casafruti_cmv_realinhar`, rodado agora para
  * o período 202612. Regrava `grupo_metricas` e `cmv_grupo` somando
  * `produto_metricas` — nada é inventado, tudo vem da base.
+ *
+ * NÃO termina com `throw`: migration que grava e lança erro sofre ROLLBACK e
+ * desfaz o que acabou de ser salvo. O resultado vai para `sankhya_cache`.
  */
 migrate(
   function (app) {
     const PER = '202612'
-    const out = { periodo: PER, gravados_grupo: 0, gravados_cmv: 0, apagados: 0 }
+    const out = { periodo: PER, gravados_grupo: 0, gravados_cmv: 0 }
 
-    /* 1) ler produto_metricas e agregar por (codemp, codgrupo) e (codemp, codgrupai) */
     const porFilho = {}
     const porPai = {}
     const nomes = {}
@@ -35,25 +37,26 @@ migrate(
         const emp = r.getInt('codemp')
         const cf = r.getInt('codgrupo')
         const cp = r.getInt('codgrupai')
-        const nome = String(r.getString('produto') || '')
+        const fat = Number(r.getFloat('fat')) || 0
+        const cus = Number(r.getFloat('custo')) || 0
+        const qtd = Number(r.getFloat('qtd')) || 0
         if (cf) {
           const k = emp + '|' + cf
           if (!porFilho[k])
             porFilho[k] = { emp: emp, cod: cf, pai: cp, fat: 0, cus: 0, qtd: 0, n: 0 }
-          porFilho[k].fat += Number(r.getFloat('fat')) || 0
-          porFilho[k].cus += Number(r.getFloat('custo')) || 0
-          porFilho[k].qtd += Number(r.getFloat('qtd')) || 0
+          porFilho[k].fat += fat
+          porFilho[k].cus += cus
+          porFilho[k].qtd += qtd
           porFilho[k].n++
         }
         if (cp) {
           const k2 = emp + '|' + cp
           if (!porPai[k2]) porPai[k2] = { emp: emp, cod: cp, fat: 0, cus: 0, qtd: 0, n: 0 }
-          porPai[k2].fat += Number(r.getFloat('fat')) || 0
-          porPai[k2].cus += Number(r.getFloat('custo')) || 0
-          porPai[k2].qtd += Number(r.getFloat('qtd')) || 0
+          porPai[k2].fat += fat
+          porPai[k2].cus += cus
+          porPai[k2].qtd += qtd
           porPai[k2].n++
         }
-        if (nome.length > 2) out.amostraProduto = nome
       }
       if (lote.length < 1000) break
       pg++
@@ -62,7 +65,6 @@ migrate(
     out.grupos_filho = Object.keys(porFilho).length
     out.grupos_pai = Object.keys(porPai).length
 
-    /* 2) nomes dos grupos: do cadastro local (grupo_metricas já os tem) */
     try {
       let pgN = 0
       while (pgN < 6) {
@@ -83,13 +85,10 @@ migrate(
         pgN++
       }
     } catch (_) {}
-    out.nomes = Object.keys(nomes).length
 
-    /* 3) gravar grupo_metricas (fat/qtd) por (periodo, codemp, nivel, codgrupo) */
-    const gravaGrupo = function (app, mapa, nivel) {
+    const gravaGrupo = function (mapa, nivel) {
       let ok = 0
-      const chaves = Object.keys(mapa)
-      for (const k of chaves) {
+      for (const k of Object.keys(mapa)) {
         const x = mapa[k]
         try {
           const filtro =
@@ -115,7 +114,7 @@ migrate(
             rec.set('codgrupo', x.cod)
             rec.set('codgrupai', x.pai || null)
           }
-          rec.set('grupo', nomes[x.cod] || x.cod)
+          rec.set('grupo', nomes[x.cod] || String(x.cod))
           rec.set('fat_mes', Math.round(x.fat * 100) / 100)
           rec.set('qtd_mes', Math.round(x.qtd * 1000) / 1000)
           app.save(rec)
@@ -125,7 +124,7 @@ migrate(
       return ok
     }
 
-    const gravaCmv = function (app, mapa, nivel) {
+    const gravaCmv = function (mapa, nivel) {
       let ok = 0
       for (const k of Object.keys(mapa)) {
         const x = mapa[k]
@@ -163,10 +162,36 @@ migrate(
       return ok
     }
 
-    out.gravados_grupo = gravaGrupo(app, porFilho, 'filho') + gravaGrupo(app, porPai, 'pai')
-    out.gravados_cmv = gravaCmv(app, porFilho, 'filho') + gravaCmv(app, porPai, 'pai')
+    out.gravados_grupo = gravaGrupo(porFilho, 'filho') + gravaGrupo(porPai, 'pai')
+    out.gravados_cmv = gravaCmv(porFilho, 'filho') + gravaCmv(porPai, 'pai')
 
-    throw new Error('REAL::' + JSON.stringify(out))
+    /* total conferido contra a base, para provar o efeito */
+    let somaFat = 0
+    let somaCus = 0
+    for (const k in porPai) {
+      somaFat += porPai[k].fat
+      somaCus += porPai[k].cus
+    }
+    out.n1_fat = Math.round(somaFat * 100) / 100
+    out.n1_cus = Math.round(somaCus * 100) / 100
+    out.n1_cmv = somaFat ? Math.round((somaCus / somaFat) * 10000) / 100 : null
+
+    try {
+      const col = app.findCollectionByNameOrId('sankhya_cache')
+      const chave = 'realinha_202612_resultado'
+      let rec = null
+      try {
+        rec = app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chave })
+      } catch (_) {}
+      if (!rec) {
+        rec = new Record(col)
+        rec.set('chave', chave)
+      }
+      rec.set('payload', JSON.stringify(out))
+      rec.set('gerado_em', new DateTime().string())
+      rec.set('status', 'ok')
+      app.save(rec)
+    } catch (_) {}
   },
   function (app) {},
 )
