@@ -453,7 +453,7 @@ export function ProjetosListaView({
        * por usuario: tudo vem do `GridConfiguravel`. O agrupamento por status
        * do accordion antigo continua vivo via `agruparPor`.
        */}
-      <GridConfiguravel<ProjetoItem>
+      <GridConfiguravel
         generico={null as unknown as ProjetoItem}
         id="projetos-lista"
         colunas={colunas}
