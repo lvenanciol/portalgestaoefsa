@@ -27,6 +27,8 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, Loader2, AlertTriangle } from 'lucide-react'
+import { BarraProgresso } from '@/components/casafruti/BarraProgresso'
+import { NuvemCarregando } from '@/components/casafruti/NuvemCarregando'
 import pb from '@/lib/pocketbase/client'
 
 /** formata R$ com 2 casas, tolerando nulo */
@@ -255,10 +257,42 @@ export function PainelTodosSemCusto({
         {/* corpo */}
         <div className="flex-1 overflow-auto">
           {carregando ? (
-            <div className="flex items-center gap-2 justify-center py-16 text-[12px] text-gray-500">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Buscando os produtos sem custo…
-            </div>
+            /**
+             * BARRA + NUVEM PADRÃO — itens (c) e (d) do dono (18/12/2026).
+             * "o app deve exibir barra de progressão padrão do sistema, ou
+             *  seja, com % de evolução dentro da barra durante o carregamento
+             *  da tela e, durante o carregamento, exibir nuvem de produtos no
+             *  formato padrão das demais telas que utilizam nuvem, ou seja,
+             *  cores e tamanho da fonte proporcional ao R$ Mês".
+             *
+             * A `BarraProgresso` é a mesma das outras telas e calcula o % por
+             * etapas reais. A `NuvemCarregando` recebe `palavrasValoradas`
+             * com o faturamento de cada loja, então o tamanho e a cor seguem a
+             * mesma régua do resto do app.
+             */
+            <BarraProgresso
+              rotulo="Todos sem custo"
+              etapa={carregando ? 2 : 3}
+              total={3}
+              alturaMin={300}
+            >
+              <div className="px-4 pt-2">
+                <NuvemCarregando
+                  ativo={carregando}
+                  alturaMin={220}
+                  fonte={{ url: '', campo: 'nome', rotulo: 'lojas' }}
+                  palavrasValoradas={lojas.map((l) => ({
+                    texto: NOMES_LOJA[l.codemp] || `LOJA ${l.codemp}`,
+                    valor: l.faturamento || 0,
+                  }))}
+                  sufixoValor=""
+                  rotuloValor="R$ Mês"
+                />
+              </div>
+              <div className="flex items-center gap-2 justify-center pb-6 text-[11.5px] text-gray-500">
+                Buscando os produtos sem custo…
+              </div>
+            </BarraProgresso>
           ) : !lojaAberta ? (
             <>
               {/* N1 — POR LOJA */}

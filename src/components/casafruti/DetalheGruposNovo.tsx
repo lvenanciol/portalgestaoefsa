@@ -805,7 +805,15 @@ export function DetalheGruposNovo({
    * Checkbox dentro de "faixa de CMV" + seletor de meses próprio (mesma
    * faixa 1..24, padrão 3 do filtro existente). Marcar ABRE a tela nova.
    */
+  /**
+   * TODOS SEM CUSTO — dois estados (item c, 18/12/2026).
+   * O DONO: "ao marcar o checkbox 'todos sem custo' só aplicar o filtro após
+   * clicar no botão aplicar".
+   *  · `fTodosSemCusto` = a INTENÇÃO (o que está marcado na caixa)
+   *  · `todosAplicado`  = o que a TELA está exibindo (só muda no Aplicar)
+   */
   const [fTodosSemCusto, setFTodosSemCusto] = useState(false)
+  const [todosAplicado, setTodosAplicado] = useState(false)
   const [mesesTodos, setMesesTodos] = useState<number>(3)
   /**
    * ASSINATURA DA ÚLTIMA BUSCA DO NÍVEL 3 — TASK CFAT a, 13/12/2026
@@ -2849,7 +2857,15 @@ export function DetalheGruposNovo({
             </button>
             <button
               type="button"
-              onClick={() => setMenu(null)}
+              onClick={() => {
+                /**
+                 * O APLICAR É QUEM TROCA A TELA — item (c), 18/12/2026.
+                 * Antes, marcar a caixa já abria o painel; o dono pediu que
+                 * o filtro só valha depois deste clique.
+                 */
+                setTodosAplicado(fTodosSemCusto)
+                setMenu(null)
+              }}
               className="h-8 px-3 rounded-lg text-[12px] font-semibold text-white"
               style={{ background: '#1F7A4D' }}
             >
@@ -3542,7 +3558,7 @@ export function DetalheGruposNovo({
           >
             {erro}
           </div>
-        ) : fTodosSemCusto ? (
+        ) : todosAplicado ? (
           /**
            * TODOS SEM CUSTO — itens (c) e (d), 18/12/2026.
            * O DONO: "o app deve exibir tela SEM ABRIR NOVA TELA SOBREPOSTA".
@@ -3555,7 +3571,12 @@ export function DetalheGruposNovo({
             ano={fAno}
             mes={fMes}
             meses={mesesTodos}
-            onFechar={() => setFTodosSemCusto(false)}
+            onFechar={() => {
+              /* fechar tambem desmarca a caixa, senao ela fica marcada
+                 sem o painel aberto — estado impossivel de explicar */
+              setTodosAplicado(false)
+              setFTodosSemCusto(false)
+            }}
           />
         ) : lista.length === 0 ? (
           <div className="py-10 text-center text-[12px] text-gray-400">
