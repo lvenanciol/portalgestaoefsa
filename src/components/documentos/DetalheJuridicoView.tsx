@@ -191,6 +191,40 @@ export function DetalheJuridicoView({
 
   const formatarMoedaTabela = (val: any) => formatarBRL(val)
 
+  /**
+   * VALOR ATUALIZADO = Base + Correção + Juros + Multa — 18/12/2026.
+   * ==============================================================
+   * O DONO confirmou a formula ("no Juridico, Total e a soma de
+   * base+correcao+juros+multa") e mandou CORRIGIR a coluna para somar de fato.
+   *
+   * O QUE ESTAVA ACONTECENDO (medido em 40 processos)
+   *   A coluna exibia `doc.valor_atualizado || doc.valor_base || doc.valor_causa`
+   *   — um campo GRAVADO no banco, com fallback. Nao somava nada.
+   *   Resultado da medicao: 25 processos com valor gravado,
+   *     · 20 batiam com a soma por coincidencia (juros e multa zerados);
+   *     ·  5 DIVERGIAVAM da propria soma das parcelas exibidas acima delas.
+   *   Ou seja: a coluna podia contradizer as 4 colunas a sua esquerda.
+   *
+   * AGORA
+   *   Soma SEMPRE as parcelas. O campo gravado deixa de mandar no que aparece.
+   *   Quando todas as parcelas sao zero, cai no valor de base (linha vazia de
+   *   processo sem desdobramento) para nao exibir R$ 0,00 onde havia valor.
+   */
+  const somarAtualizado = (base: any, corrigido: any, juros: any, multa: any): number => {
+    const n = (v: any) => {
+      const x = Number(v)
+      return isFinite(x) ? x : 0
+    }
+    const b = n(base)
+    const c = n(corrigido)
+    const j = n(juros)
+    const m = n(multa)
+    const soma = b + c + j + m
+    /* sem nenhuma parcela informada: preserva a base (nao inventa zero) */
+    if (c === 0 && j === 0 && m === 0) return b
+    return soma
+  }
+
   // Risco em escala de 3 níveis
   const riscoCanonico = String(doc.risco || doc.probabilidade || 'Médio').toLowerCase()
   const nivelRisco: 'Baixo' | 'Médio' | 'Alto' =
@@ -883,7 +917,12 @@ export function DetalheJuridicoView({
                         </td>
                         <td className="py-2.5 px-3 text-right font-bold text-slate-950 whitespace-nowrap">
                           {formatarMoedaTabela(
-                            doc.valor_atualizado || doc.valor_base || doc.valor_causa,
+                            somarAtualizado(
+                              doc.valor_base || doc.valor_causa,
+                              doc.valor_corrigido,
+                              doc.juros,
+                              doc.multa,
+                            ),
                           )}
                         </td>
                         <td className="py-2.5 px-3 text-right text-slate-500 whitespace-nowrap">
@@ -912,7 +951,12 @@ export function DetalheJuridicoView({
                         </td>
                         <td className="py-2.5 px-3 text-right font-bold text-slate-950 whitespace-nowrap">
                           {formatarMoedaTabela(
-                            doc.valor_atualizado || doc.valor_envolvido || doc.valor_base,
+                            somarAtualizado(
+                              doc.valor_envolvido || doc.valor_base || doc.valor_causa,
+                              doc.valor_corrigido,
+                              doc.juros,
+                              doc.multa,
+                            ),
                           )}
                         </td>
                         <td className="py-2.5 px-3 text-right text-slate-500 whitespace-nowrap">
