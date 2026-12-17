@@ -1534,7 +1534,19 @@ routerAdd(
         const cp = n(row[2])
         if (cp) codsDet.push(cp)
       }
-      const BLOCO = 400
+      /**
+       * BLOCO DE 40 — o PocketBase recusa filtros muito longos
+       * =====================================================
+       * MEDIDO: com 400 `codprod = N` unidos por `||`, a consulta falha com
+       * `invalid filter expression: max filter expressions limit reached` e
+       * NADA é devolvido — o mapa fica vazio e todo produto cai no fallback.
+       *
+       * 40 fica folgado abaixo do teto. O `catch` LOGA: um mapa vazio não pode
+       * mais passar em silêncio por "produto sem custo".
+       */
+      const BLOCO = 40
+      let lotesOk = 0
+      let lotesErro = 0
       for (let i = 0; i < codsDet.length; i += BLOCO) {
         const bloco = codsDet.slice(i, i + BLOCO)
         const orIds = bloco
@@ -1548,15 +1560,16 @@ routerAdd(
             'casafruti_custo',
             '(' + orIds + ') && codemp = ' + emp + filtroData,
             'codprod, -data_ref',
-            5000,
+            2000,
             0,
           )
+          lotesOk++
           for (const c of rowsC || []) {
             const k = String(c.getInt('codprod'))
             if (mapaCusto[k] === undefined) mapaCusto[k] = Number(c.getFloat('cussemicm')) || 0
           }
         } catch (eC) {
-          /* sem `catch` mudo: sem a mensagem, um mapa vazio passa por "sem custo" */
+          lotesErro++
           try {
             console.log('[est] custo lote falhou: ' + String(eC).slice(0, 160))
           } catch (_) {}
@@ -1568,6 +1581,10 @@ routerAdd(
             codsDet.length +
             ' mapeados=' +
             Object.keys(mapaCusto).length +
+            ' lotes_ok=' +
+            lotesOk +
+            ' lotes_erro=' +
+            lotesErro +
             ' dataRef=' +
             String(dataRefInv || '-'),
         )
