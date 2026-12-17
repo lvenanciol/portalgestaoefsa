@@ -110,13 +110,12 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-lojas', (e) => {
    * Guardo 30 min; `?forcar=1` ignora.
    */
   const forcarC = String(q.forcar || '') === '1'
-  const chaveC = 'semcusto_lojas_v2_' + periodo + '_' + meses'
+  const chaveC = 'semcusto_lojas_v2_' + periodo + '_' + meses
   if (!forcarC) {
     try {
       const regC = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveC })
       if (regC) {
-        const idadeMin =
-          (Date.now() - new Date(regC.getString('gerado_em') || 0).getTime()) / 60000
+        const idadeMin = (Date.now() - new Date(regC.getString('gerado_em') || 0).getTime()) / 60000
         if (idadeMin >= 0 && idadeMin < 30) {
           const g = JSON.parse(regC.getString('payload') || '{}')
           if (g && g.ok) {
@@ -410,13 +409,12 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-itens', (e) => {
    * Guardo 30 min; `?forcar=1` ignora.
    */
   const forcarC = String(q.forcar || '') === '1'
-  const chaveC = 'semcusto_itens_v2_' + periodo + '_' + meses + '_' + emp'
+  const chaveC = 'semcusto_itens_v2_' + periodo + '_' + meses + '_' + emp
   if (!forcarC) {
     try {
       const regC = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveC })
       if (regC) {
-        const idadeMin =
-          (Date.now() - new Date(regC.getString('gerado_em') || 0).getTime()) / 60000
+        const idadeMin = (Date.now() - new Date(regC.getString('gerado_em') || 0).getTime()) / 60000
         if (idadeMin >= 0 && idadeMin < 30) {
           const g = JSON.parse(regC.getString('payload') || '{}')
           if (g && g.ok) {
@@ -429,7 +427,6 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-itens', (e) => {
       /* sem cache: segue calculando */
     }
   }
-
 
   const edge = String($secrets.get('PGE_EDGE_URL') || '')
   const sec = String($secrets.get('PGE_PROXY_SECRET') || '')
