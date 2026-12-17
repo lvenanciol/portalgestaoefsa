@@ -48,6 +48,21 @@ export interface ProjetosListaViewProps {
   onExcluir?: (p: ProjetoItem) => Promise<void> | void
 }
 
+const STATUS_OPCOES = [
+  { key: 'em_andamento', label: 'Em andamento' },
+  { key: 'em_risco', label: 'Em risco' },
+  { key: 'planejamento', label: 'Planejamento' },
+  { key: 'concluido', label: 'Concluído' },
+]
+
+const STATUS_BADGE_STYLE: Record<string, string> = {
+  em_andamento: 'bg-amber-50 text-amber-700 border-amber-200/80',
+  em_risco: 'bg-red-50 text-red-700 border-red-200/80',
+  planejamento: 'bg-gray-100 text-gray-700 border-gray-200/80',
+  concluido: 'bg-emerald-50 text-emerald-700 border-emerald-200/80',
+  pausado: 'bg-orange-50 text-orange-700 border-orange-200/80',
+}
+
 const fmtBRLCurto = (v?: number) => {
   if (typeof v !== 'number' || isNaN(v) || v === 0) return 'R$ 0'
   return v.toLocaleString('pt-BR', {
@@ -446,7 +461,6 @@ export function ProjetosListaView({
         chaveLinha={(p) => p.id}
         onRowClick={(p) => onAbrirDetalhe(p)}
         vazio="Nenhum projeto com os filtros atuais"
-        alturaMax="calc(100vh - 260px)"
         barraTopo={
           <div className="flex items-center gap-2">
             <button
