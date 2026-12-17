@@ -169,12 +169,12 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-lojas', (e) => {
   }
 
   /**
-   * VENDAS POR PRODUTO E LOJA no periodo. `VLRLIQUID` e o faturamento;
+   * VENDAS POR PRODUTO E LOJA no periodo. `VLRTOT` e o faturamento do item
    * `QTDNEG` a quantidade vendida. So TIPMOV='V' (venda).
    */
   const sqlV =
     'SELECT CAB.CODEMP, ITE.CODPROD, P.DESCRPROD, ' +
-    '  SUM(ITE.QTDNEG) QTD, SUM(ITE.VLRLIQUID) FAT, COUNT(DISTINCT CAB.NUNOTA) NFS ' +
+    '  SUM(ITE.QTDNEG) QTD, SUM(ITE.VLRTOT) FAT, COUNT(DISTINCT CAB.NUNOTA) NFS ' +
     'FROM TGFCAB CAB ' +
     'JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
     'JOIN TGFPRO P ON P.CODPROD = ITE.CODPROD ' +
@@ -417,7 +417,7 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-itens', (e) => {
   /* N2 — uma linha por PRODUTO da loja escolhida */
   const sqlV =
     'SELECT ITE.CODPROD, P.DESCRPROD, ' +
-    '  SUM(ITE.QTDNEG) QTD, SUM(ITE.VLRLIQUID) FAT, COUNT(DISTINCT CAB.NUNOTA) NFS ' +
+    '  SUM(ITE.QTDNEG) QTD, SUM(ITE.VLRTOT) FAT, COUNT(DISTINCT CAB.NUNOTA) NFS ' +
     'FROM TGFCAB CAB ' +
     'JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
     'JOIN TGFPRO P ON P.CODPROD = ITE.CODPROD ' +
