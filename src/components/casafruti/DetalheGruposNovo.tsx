@@ -2628,7 +2628,6 @@ export function DetalheGruposNovo({
           </div>
         </MenuFlutuante>
       )}
-
       {menu === 'periodo' && (
         <MenuFlutuante aoFechar={() => setMenu(null)} titulo="Período" largura={260}>
           <div className="p-2.5 flex gap-2">
@@ -3051,55 +3050,60 @@ export function DetalheGruposNovo({
           </div>
         </div>
       </div>
-      {/* --------- BREADCRUMB --------- */}
-      <nav className="h-10 shrink-0 flex items-center px-5 gap-1.5 text-[12px] text-gray-500">
-        <button type="button" onClick={() => setNivel(1)} className="hover:text-gray-900">
-          Início
-        </button>
-        <span className="text-gray-300">›</span>
-        <button
-          type="button"
-          onClick={voltar}
-          disabled={nivel === 1}
-          className={cn(nivel === 1 ? 'text-gray-900 font-semibold' : 'hover:text-gray-900')}
-        >
-          Grupos
-        </button>
-        {pai && (
-          <>
-            <span className="text-gray-300">›</span>
-            <button
-              type="button"
-              onClick={() => {
-                setFilho(null)
-                setNivel(2)
-              }}
-              className={cn(nivel === 2 ? 'text-gray-900 font-semibold' : 'hover:text-gray-900')}
-            >
-              {pai.grupo}
-            </button>
-          </>
-        )}
-        {filho && (
-          <>
-            <span className="text-gray-300">›</span>
-            <span className="text-gray-900 font-semibold">{filho.grupo}</span>
-          </>
-        )}
+      {/* breadcrumb unico, dentro da barra — ver a toolbar abaixo */}{' '}
+      {/* --------- TOOLBAR: breadcrumb + busca + colunas + modo ---------
+          ITENS (a), (b1), (b3), (c1), (c3) — 17/12/2026
+          ====================================================
+          O DONO pediu: breadcrumb à ESQUERDA da busca em N1, N2 e N3; e nos
+          níveis 2 e 3 o "← Voltar" à ESQUERDA do breadcrumb.
+
+          Antes o breadcrumb vivia num <nav> próprio, ACIMA desta barra, e o
+          "Voltar" ficava dentro dele empurrado para a direita (`ml-auto`).
+          Agora tudo mora numa linha só: Voltar, breadcrumb, busca, colunas. */}
+      <div className="h-14 shrink-0 flex items-center gap-2.5 px-5">
         {nivel > 1 && (
           <button
             type="button"
             onClick={voltar}
-            className="ml-auto inline-flex items-center gap-1 text-[11px] text-gray-600 hover:text-gray-900 px-2 py-1 rounded border"
+            className="inline-flex items-center gap-1 text-[11px] text-gray-600 hover:text-gray-900 px-2 py-1 rounded border shrink-0"
             style={{ borderColor: '#E5E7EB' }}
           >
             <ArrowLeft className="h-3 w-3" />
             Voltar
           </button>
         )}
-      </nav>
-      {/* --------- TOOLBAR: busca + colunas + modo --------- */}
-      <div className="h-14 shrink-0 flex items-center gap-2.5 px-5">
+        {/* BREADCRUMB à ESQUERDA DA BUSCA — itens (a), (b1), (c1), 17/12/2026 */}
+        <nav className="flex items-center gap-1.5 text-[12px] text-gray-500 shrink-0">
+          <button
+            type="button"
+            onClick={voltar}
+            disabled={nivel === 1}
+            className={cn(nivel === 1 ? 'text-gray-900 font-semibold' : 'hover:text-gray-900')}
+          >
+            Grupos
+          </button>
+          {pai && (
+            <>
+              <span className="text-gray-300">›</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setFilho(null)
+                  setNivel(2)
+                }}
+                className={cn(nivel === 2 ? 'text-gray-900 font-semibold' : 'hover:text-gray-900')}
+              >
+                {pai.grupo}
+              </button>
+            </>
+          )}
+          {filho && (
+            <>
+              <span className="text-gray-300">›</span>
+              <span className="text-gray-900 font-semibold">{filho.grupo}</span>
+            </>
+          )}
+        </nav>
         <div className="relative w-[320px] shrink-0">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
           <input
@@ -3117,9 +3121,8 @@ export function DetalheGruposNovo({
             style={{ border: '1px solid #E5E7EB' }}
           />
         </div>
-        <span className="text-[11px] text-gray-400">
-          escopo: {nivel === 3 ? filho?.grupo || '' : nivel === 2 ? pai?.grupo || '' : 'todos'}
-        </span>
+        {/* ITENS (a), (b2), (c2) — 17/12/2026: o texto "escopo: ..." saiu,
+            a pedido do dono. O mesmo recorte já está no breadcrumb. */}
         <div className="ml-auto flex items-center gap-3">
           <span className="text-[12px] text-gray-500">Colunas · 12 de 12</span>
           {/* item 1a: o botão de configuração de colunas foi movido para cá,

@@ -137,7 +137,7 @@ routerAdd(
             urlBase +
             '/api/collections/casafruti_produto_metricas/records?perPage=1000&page=' +
             pg +
-            '&fields=codgrupai,codgrupo,custo,fat,qtd&filter=' +
+            '&fields=codgrupai,codgrupo,codprod,custo,fat,qtd&filter=' +
             encodeURIComponent('periodo="' + periodo + '"'),
           method: 'GET',
           headers: { Authorization: tok },
@@ -151,7 +151,18 @@ routerAdd(
           const custo = Number(p.custo) || 0
           const kp = String(p.codgrupai)
           const kf = String(p.codgrupo)
-          const semCusto = custo <= 0.01
+          /**
+           * REGRA DO DONO (17/12/2026): "se lojas = todas, exibir produtos em
+           * que PELO MENOS 1 LOJA tem R$ > 0 e custo médio = 0 ou sem custo".
+           *
+           * `semCusto` continua olhando a LINHA (produto × loja), porque a
+           * pergunta é por loja: aquela loja tem custo zerado E vendeu?
+           * O que muda é que ele passa a somar num CONJUNTO de CODPROD, então
+           * o mesmo produto em 5 lojas conta UMA vez — antes contava 5 e
+           * inflava `qtd_sem_custo`, o que fazia a grade mostrar produto que
+           * não satisfaz a regra.
+           */
+          const semCusto = custo <= 0.01 && (Number(p.fat) || 0) > 0
 
           // nível PAI (grupo)
           if (kp !== 'null' && kp !== 'undefined' && kp !== '') {
@@ -170,7 +181,16 @@ routerAdd(
             const gp = acc[chaveP]
             gp.qtd_produtos++
             if (semCusto) {
-              gp.qtd_sem_custo++
+              /**
+               * CONTA PRODUTO DISTINTO — 17/12/2026
+               * ==================================
+               * `_prodsSemCusto` é um conjunto de CODPROD. O mesmo produto em
+               * 3 lojas com custo 0 entra UMA vez (antes entrava 3 e inflava
+               * o contador). `qtd_sem_custo` passa a ser o tamanho do
+               * conjunto, gravado no fim.
+               */
+              if (!gp._prodsSemCusto) gp._prodsSemCusto = {}
+              gp._prodsSemCusto[String(p.codprod)] = 1
               gp.fat_sem_custo += Number(p.fat) || 0
               gp.custo_sem_custo += custo
               gp.qtd_vendida_sem_custo += Number(p.qtd) || 0
@@ -194,7 +214,9 @@ routerAdd(
             const gf = acc[chaveF]
             gf.qtd_produtos++
             if (semCusto) {
-              gf.qtd_sem_custo++
+              /* produto distinto também no subgrupo — ver comentário no pai */
+              if (!gf._prodsSemCusto) gf._prodsSemCusto = {}
+              gf._prodsSemCusto[String(p.codprod)] = 1
               gf.fat_sem_custo += Number(p.fat) || 0
               gf.custo_sem_custo += custo
               gf.qtd_vendida_sem_custo += Number(p.qtd) || 0
@@ -246,7 +268,17 @@ routerAdd(
             reg.set('nivel', v.nivel)
             reg.set('codgrupo', v.codgrupo)
           }
-          reg.set('qtd_sem_custo', v.qtd_sem_custo)
+          /**
+           * `qtd_sem_custo` = TAMANHO DO CONJUNTO de CODPROD — 17/12/2026.
+           * Durante a varredura eu acumulo os produtos distintos em
+           * `_prodsSemCusto` (ver comentário acima). Aqui converto para o
+           * número gravado. Sem isso, o valor sairia 0 e o filtro "sem custo"
+           * esconderia tudo no N1 e no N2.
+           */
+          const nDistintos = v._prodsSemCusto
+            ? Object.keys(v._prodsSemCusto).length
+            : v.qtd_sem_custo
+          reg.set('qtd_sem_custo', nDistintos)
           reg.set('qtd_produtos', v.qtd_produtos)
           reg.set('fat_sem_custo', Math.round(v.fat_sem_custo * 100) / 100)
           reg.set('custo_sem_custo', Math.round(v.custo_sem_custo * 100) / 100)

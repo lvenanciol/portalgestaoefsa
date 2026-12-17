@@ -362,6 +362,59 @@ routerAdd(
     const mapaFat = map(rFat, 'fat')
     const mapaAA = map(rAA, 'fat')
     const mapaMA = map(rMA, 'fat')
+
+    /**
+     * COMPLETA O A.A COM A BASE LOCAL — 17/12/2026 (GRADE9)
+     * =====================================================
+     * O DONO: "ao filtrar dez/26 a coluna R$ A.A na grade de lojas está com
+     * valores zerados".
+     *
+     * MEDIDO: `casafruti_grupo_metricas` tem `fat_aa` = **R$ 36.954.894,40**
+     * para 202612 (993 de 1.102 registros). A tela mostrava R$ 0,00 porque o
+     * A.A vinha SÓ da consulta ao vivo ao ERP (`rAA`), no intervalo de
+     * dez/2025 — e dez/2025 não está carregado, então a consulta não tem o
+     * que devolver.
+     *
+     * Aqui completo o mapa com a base local APENAS onde o ERP não trouxe
+     * valor: o ERP continua tendo prioridade quando responde, e a loja que
+     * ele cobriu nunca é sobrescrita.
+     */
+    let aaDaBaseLocal = 0
+    try {
+      const perAA = String(ano - 1) + String(mes).padStart(2, '0')
+      let pgAA = 0
+      while (pgAA < 12) {
+        const loteAA = $app.findRecordsByFilter(
+          'casafruti_grupo_metricas',
+          "periodo = '" + periodoMes + "'",
+          'codemp',
+          500,
+          pgAA * 500,
+        )
+        if (!loteAA || !loteAA.length) break
+        for (const rAA2 of loteAA) {
+          const ceAA = String(rAA2.getInt('codemp'))
+          const vAA = Number(rAA2.getFloat('fat_aa')) || 0
+          if (vAA <= 0) continue
+          const atual = mapaAA[ceAA]
+          /* só preenche o que o ERP não trouxe */
+          if (!atual || !(Number(atual.faturamento) > 0)) {
+            mapaAA[ceAA] = {
+              cupons: (atual && Number(atual.cupons)) || 0,
+              faturamento: vAA,
+              fonte: 'base_local',
+            }
+            aaDaBaseLocal++
+          }
+        }
+        if (loteAA.length < 500) break
+        pgAA++
+      }
+    } catch (eAA2) {
+      try {
+        console.log('[des] A.A da base local falhou: ' + String(eAA2).slice(0, 90))
+      } catch (_) {}
+    }
     const mapaQtd = {}
     for (const row of rQtd.rows || []) {
       mapaQtd[String(n(row[0]))] = { qtd: n(row[1]) || 0, vlrItens: n(row[2]) || 0 }
