@@ -52,6 +52,24 @@ routerAdd(
     const mes = n(q.mes) || new Date().getMonth() + 1
     const per = String(ano) + String(mes).padStart(2, '0')
     const __t0 = new Date().getTime()
+    /**
+     * ESTA ROTA COBRE O INVENTÁRIO — 17/12/2026
+     * ========================================
+     * A fonte dela é o agregado que a CARGA grava, e a carga grava somente o
+     * inventário. O saldo ATUAL vem de TGFEST ao vivo e é responsabilidade de
+     * `estoque-resumo-v2` (SQL agregado, 1 linha por loja, segundos).
+     *
+     * Sem esta guarda, o cron do saldo atual escreveria o resumo de 'atual' a
+     * partir de linhas que não existem.
+     */
+    const tipo = String(q.tipo_estoque || 'inventario') === 'atual' ? 'atual' : 'inventario'
+    if (tipo !== 'inventario') {
+      return e.json(409, {
+        ok: false,
+        erro: 'esta rota cobre o inventario; o saldo atual usa estoque-resumo-v2',
+        tipo_pedido: tipo,
+      })
+    }
 
     let col = null
     try {

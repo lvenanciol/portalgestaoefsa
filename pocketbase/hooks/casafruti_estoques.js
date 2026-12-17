@@ -2428,7 +2428,15 @@ cronAdd('casafruti_estoque_atual_diario', '10 23 * * *', () => {
       const rD = $http.send({
         url:
           base +
-          '/backend/v1/casafruti/estoque-resumo?ano=' +
+          /**
+           * SALDO ATUAL VOLTA PARA A v2 — 17/12/2026
+           * ======================================
+           * A rota `/estoque-resumo` cobre o INVENTÁRIO (lê o agregado da
+           * carga, que grava só inventário). O saldo atual vem de TGFEST ao
+           * vivo e vive na `estoque-resumo-v2`, cujo SQL agrega por loja e
+           * devolve 1 linha — roda em segundos.
+           */
+          '/backend/v1/casafruti/estoque-resumo-v2?ano=' +
           anoD +
           '&mes=' +
           mesD +
