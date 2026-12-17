@@ -756,6 +756,44 @@ export function GridConfiguravel<T>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
 
+  /**
+   * O EDITOR AVISOU QUE GRAVOU — 18/12/2026 (item 4, print do dono)
+   * ==============================================================
+   * O DONO: "Coluna 'Faturamento' alterada para 'R$ Mês' e ao salvar, não
+   * persiste a coluna alterada".
+   *
+   * O dado SEMPRE foi gravado certo: a chave `grid:<email>@<id>` recebia
+   * `rotulos = {"faturamento":{"texto":"R$ Mês",...}}`. Mas esta grade lê a
+   * configuração UMA vez, no mount — e o diálogo "Editar colunas" grava
+   * direto no localStorage sem remontar a tela. Resultado: recarregando a
+   * página o nome novo aparecia, e sem recarregar não. Era só isso.
+   *
+   * Aqui a grade passa a escutar o aviso do editor e relê a PRÓPRIA config.
+   * Nada é recalculado nem sobrescrito: só reflete o que já foi gravado.
+   * `pularSalvar` evita que essa releitura vire uma gravação de volta.
+   */
+  useEffect(() => {
+    const aoGravar = (ev: Event) => {
+      const det = (ev as CustomEvent).detail || {}
+      if (det.id && det.id !== id) return
+      pularSalvar.current = true
+      const c = carregar(id)
+      const existentes = colunas.map((x) => x.key)
+      const salva = (c.ordem || []).filter((k) => existentes.indexOf(k) >= 0)
+      const faltando = existentes.filter((k) => salva.indexOf(k) < 0)
+      setOrdem(salva.concat(faltando))
+      const base: Record<string, number> = {}
+      for (const col of colunas) base[col.key] = col.largura
+      setLarguras(Object.assign(base, c.larguras || {}))
+      setOcultas(limparFixas(c.ocultas || []))
+      setRotulos((c.rotulos as any) || {})
+      setOrdemAtiva(c.ordemAtiva || null)
+    }
+    window.addEventListener('pge:grid-config', aoGravar)
+    return () => window.removeEventListener('pge:grid-config', aoGravar)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, colunas])
+
   // persiste sempre que qualquer peça muda
   useEffect(() => {
     if (pularSalvar.current) {

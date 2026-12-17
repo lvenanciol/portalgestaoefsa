@@ -161,6 +161,17 @@ export function EditorColunasCards({
       }
       cfg.rotulos = r
       localStorage.setItem(chaveG, JSON.stringify(cfg))
+      /**
+       * AVISA A GRADE NA HORA — 18/12/2026.
+       * O `GridConfiguravel` lê a config no mount e não escuta nada; sem este
+       * evento o nome salvo só aparecia depois de recarregar a página — foi
+       * exatamente o "não persiste a coluna alterada" do print do dono.
+       */
+      try {
+        window.dispatchEvent(new CustomEvent('pge:grid-config', { detail: { id: gradeId } }))
+      } catch (_) {
+        /* sem window: o próximo carregamento lê do localStorage */
+      }
     } catch (_) {
       /* sem localStorage: nada persiste, e a tela avisa no rodape */
     }
