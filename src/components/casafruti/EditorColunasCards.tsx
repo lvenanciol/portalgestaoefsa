@@ -36,7 +36,9 @@ function quemSou(): string {
       const e = j?.model?.email || j?.record?.email
       if (e) return String(e).toLowerCase()
     }
-  } catch (_) {}
+  } catch (_) {
+    /* sem localStorage legivel: cai em anon */
+  }
   return 'anon'
 }
 
@@ -116,7 +118,9 @@ export function EditorColunasCards({
       try {
         const obj = JSON.parse(localStorage.getItem(chaveC + ':rotulos') || '{}')
         for (const k of Object.keys(obj)) rc[k] = String(obj[k] || '')
-      } catch (_) {}
+      } catch (_) {
+        /* sem rotulos de card: fica o titulo do codigo */
+      }
       setRotC(rc)
     } catch (_) {
       setOrdemC(cards.map((c) => c.key))
@@ -157,7 +161,9 @@ export function EditorColunasCards({
       }
       cfg.rotulos = r
       localStorage.setItem(chaveG, JSON.stringify(cfg))
-    } catch (_) {}
+    } catch (_) {
+      /* sem localStorage: nada persiste, e a tela avisa no rodape */
+    }
     /* ---- cards ---- */
     try {
       localStorage.setItem(chaveC, JSON.stringify(ordemC))
@@ -168,7 +174,9 @@ export function EditorColunasCards({
         }
       }
       localStorage.setItem(chaveC + ':rotulos', JSON.stringify(rc))
-    } catch (_) {}
+    } catch (_) {
+      /* sem localStorage: idem */
+    }
     setSalvo('Salvo. A tela já usa esta configuração.')
     if (onAplicar) onAplicar()
   }
