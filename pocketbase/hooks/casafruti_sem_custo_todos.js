@@ -37,82 +37,13 @@
  */
 
 /**
- * MESES DO SELETOR — mesma faixa do que ja existe (1 a 24, padrao 3).
- * O dono pediu "igual ao seletor de meses do filtro Mostrar so produtos sem
- * custo", entao reaproveito o MESMO contrato em vez de inventar outro.
- */
-function lerMeses(q) {
-  const n = parseInt(String(q.meses || '3'), 10)
-  if (isNaN(n) || n < 1) return 3
-  return Math.min(24, n)
-}
-
-/**
- * Junta as entradas de NF por produto, DENTRO DE UMA EMPRESA.
+ * NOTA DE SCOPING — o JSVM do PocketBase roda cada callback numa VM separada,
+ * entao `function foo()` no topo deste arquivo NAO existe dentro dos
+ * handlers. O pipeline recusa com "Hook scoping error".
  *
- * Uma consulta so para todos os produtos da lista: nunca uma por produto
- * (seriam centenas de chamadas ao gateway).
- *
- * `QTDNEG > 0` e `VLRTOT > 0`: item sem quantidade ou sem valor nao e preco,
- * e entra na media como zero — o que puxaria a media para baixo sem motivo.
+ * Por isso cada rota leva a sua PROPRIA copia de `lerMeses`, `sqlEntradas` e
+ * `custoAtual`. E o mesmo padrao do `emails_fila_vigia.js`.
  */
-function sqlEntradas(lista, meses, emp) {
-  return (
-    'SELECT ITE.CODPROD, ' +
-    '  ROUND(MIN(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MENOR, ' +
-    '  ROUND(MAX(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MAIOR, ' +
-    '  ROUND(AVG(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MEDIA, ' +
-    '  COUNT(*) N ' +
-    'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
-    "WHERE CAB.TIPMOV = 'C' " +
-    ' AND CAB.DTNEG >= ADD_MONTHS(TRUNC(SYSDATE),-' +
-    String(meses) +
-    ') ' +
-    ' AND CAB.CODEMP = ' +
-    String(emp) +
-    ' AND ITE.QTDNEG > 0 ' +
-    ' AND ITE.VLRTOT > 0 ' +
-    ' AND ITE.CODPROD IN (' +
-    lista +
-    ') ' +
-    'GROUP BY ITE.CODPROD'
-  )
-}
-
-/** custo medio atual por produto, lido da base local (casafruti_custo) */
-function custoAtual(app, cods) {
-  const out = {}
-  /**
-   * BLOCO DE 40 — teto medido neste PocketBase: 400 expressoes `||` no filtro
-   * estouram ("max filter expressions limit reached") e devolvem NADA, sem
-   * erro de sintaxe. 40 e o bloco seguro.
-   */
-  for (let i = 0; i < cods.length; i += 40) {
-    const bloco = cods.slice(i, i + 40)
-    const or = []
-    for (const c of bloco) or.push('codprod = ' + Number(c))
-    try {
-      const rs = app.findRecordsByFilter(
-        'casafruti_custo',
-        '(' + or.join(' || ') + ')',
-        '-data_ref',
-        2000,
-        0,
-      )
-      for (const r of rs || []) {
-        const cp = String(r.getInt('codprod'))
-        /* fica com a data mais recente de cada produto (ordenado desc) */
-        if (out[cp] === undefined) out[cp] = r.getFloat('cussemicm') || 0
-      }
-    } catch (e) {
-      try {
-        console.log('[tsc] custo bloco falhou: ' + String(e).slice(0, 90))
-      } catch (_) {}
-    }
-  }
-  return out
-}
-
 routerAdd(
   'GET',
   '/backend/v1/casafruti/sem-custo-lojas',
@@ -123,6 +54,53 @@ routerAdd(
     const q = e.requestInfo().query || {}
     const ano = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
     const mes = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
+
+    /**
+     * MESES DO SELETOR — mesma faixa do que ja existe (1 a 24, padrao 3).
+     * Copia inline: o JSVM separa as VMs, entao funcao top-level nao vale
+     * aqui dentro. O dono pediu "igual ao seletor de meses do Mostrar so
+     * produtos sem custo", e este e o mesmo contrato.
+     */
+    const lerMeses = function (qq) {
+      const n = parseInt(String(qq.meses || '3'), 10)
+      if (isNaN(n) || n < 1) return 3
+      return Math.min(24, n)
+    }
+
+    /** custo medio atual por produto, da base local (casafruti_custo) */
+    const custoAtual = function (app, cods) {
+      const out = {}
+      /**
+       * BLOCO DE 40 — teto medido: 400 expressoes `||` no filtro estouram
+       * ("max filter expressions limit reached") e devolvem NADA, sem erro
+       * de sintaxe. 40 e o bloco seguro.
+       */
+      for (let i = 0; i < cods.length; i += 40) {
+        const bloco = cods.slice(i, i + 40)
+        const or = []
+        for (const c of bloco) or.push('codprod = ' + Number(c))
+        try {
+          const rs = app.findRecordsByFilter(
+            'casafruti_custo',
+            '(' + or.join(' || ') + ')',
+            '-data_ref',
+            2000,
+            0,
+          )
+          for (const r of rs || []) {
+            const cp = String(r.getInt('codprod'))
+            /* fica com a data mais recente (ordenado desc) */
+            if (out[cp] === undefined) out[cp] = r.getFloat('cussemicm') || 0
+          }
+        } catch (e) {
+          try {
+            console.log('[tsc] custo bloco falhou: ' + String(e).slice(0, 90))
+          } catch (_) {}
+        }
+      }
+      return out
+    }
+
     const meses = lerMeses(q)
     const periodo = String(ano) + String(mes).padStart(2, '0')
 
@@ -300,6 +278,85 @@ routerAdd(
     const q = e.requestInfo().query || {}
     const ano = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
     const mes = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
+
+    /**
+     * MESES DO SELETOR — mesma faixa do que ja existe (1 a 24, padrao 3).
+     * Copia inline: o JSVM separa as VMs, entao funcao top-level nao vale
+     * aqui dentro. O dono pediu "igual ao seletor de meses do Mostrar so
+     * produtos sem custo", e este e o mesmo contrato.
+     */
+    const lerMeses = function (qq) {
+      const n = parseInt(String(qq.meses || '3'), 10)
+      if (isNaN(n) || n < 1) return 3
+      return Math.min(24, n)
+    }
+
+    /** custo medio atual por produto, da base local (casafruti_custo) */
+    const custoAtual = function (app, cods) {
+      const out = {}
+      /**
+       * BLOCO DE 40 — teto medido: 400 expressoes `||` no filtro estouram
+       * ("max filter expressions limit reached") e devolvem NADA, sem erro
+       * de sintaxe. 40 e o bloco seguro.
+       */
+      for (let i = 0; i < cods.length; i += 40) {
+        const bloco = cods.slice(i, i + 40)
+        const or = []
+        for (const c of bloco) or.push('codprod = ' + Number(c))
+        try {
+          const rs = app.findRecordsByFilter(
+            'casafruti_custo',
+            '(' + or.join(' || ') + ')',
+            '-data_ref',
+            2000,
+            0,
+          )
+          for (const r of rs || []) {
+            const cp = String(r.getInt('codprod'))
+            /* fica com a data mais recente (ordenado desc) */
+            if (out[cp] === undefined) out[cp] = r.getFloat('cussemicm') || 0
+          }
+        } catch (e) {
+          try {
+            console.log('[tsc] custo bloco falhou: ' + String(e).slice(0, 90))
+          } catch (_) {}
+        }
+      }
+      return out
+    }
+
+    /**
+     * ENTRADAS DE NF — DENTRO DA LOJA (resposta do dono, 17/12/2026).
+     * "a compra da propria loja ou qualquer entrada da loja, inclusive por
+     *  transferencia do CD"
+     * → toda entrada conta, MAS com o preco praticado na PROPRIA loja:
+     *   `CAB.CODEMP = <loja>`. Sem isso o preco de uma empresa aparecia em
+     *   outra (medido: produto 862 na loja 1 mostrava R$ 1,20 vindo de fora,
+     *   quando o menor real dela e R$ 2,00).
+     */
+    const sqlEntradas = function (lista, mm, ee) {
+      return (
+        'SELECT ITE.CODPROD, ' +
+        '  ROUND(MIN(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MENOR, ' +
+        '  ROUND(MAX(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MAIOR, ' +
+        '  ROUND(AVG(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MEDIA, ' +
+        '  COUNT(*) N ' +
+        'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+        "WHERE CAB.TIPMOV = 'C' " +
+        ' AND CAB.DTNEG >= ADD_MONTHS(TRUNC(SYSDATE),-' +
+        String(mm) +
+        ') ' +
+        ' AND CAB.CODEMP = ' +
+        String(ee) +
+        ' AND ITE.QTDNEG > 0 ' +
+        ' AND ITE.VLRTOT > 0 ' +
+        ' AND ITE.CODPROD IN (' +
+        lista +
+        ') ' +
+        'GROUP BY ITE.CODPROD'
+      )
+    }
+
     const meses = lerMeses(q)
     const emp = parseInt(String(q.empresa || ''), 10)
     if (!/^\d+$/.test(String(emp))) {
