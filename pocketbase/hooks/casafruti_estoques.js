@@ -1555,14 +1555,21 @@ routerAdd(
             const k = String(c.getInt('codprod'))
             if (mapaCusto[k] === undefined) mapaCusto[k] = Number(c.getFloat('cussemicm')) || 0
           }
-        } catch (_) {}
+        } catch (eC) {
+          /* sem `catch` mudo: sem a mensagem, um mapa vazio passa por "sem custo" */
+          try {
+            console.log('[est] custo lote falhou: ' + String(eC).slice(0, 160))
+          } catch (_) {}
+        }
       }
       try {
         console.log(
           '[est] custo base local: produtos=' +
             codsDet.length +
             ' mapeados=' +
-            Object.keys(mapaCusto).length,
+            Object.keys(mapaCusto).length +
+            ' dataRef=' +
+            String(dataRefInv || '-'),
         )
       } catch (_) {}
     } catch (_) {}
