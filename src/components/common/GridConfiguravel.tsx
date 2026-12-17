@@ -689,13 +689,31 @@ export function GridConfiguravel<T>({
           for (const k of noPadrao) if (resultado.indexOf(k) < 0) resultado.push(k)
           if (!mexeu.current) setOrdem(resultado)
         }
-        if (padrao.larguras) {
-          const base: Record<string, number> = {}
-          for (const c of colunas) base[c.key] = c.largura
-          setLarguras(Object.assign(base, padrao.larguras))
+        /**
+         * O PADRAO NAO PODE DESFAZER O QUE O USUARIO JA AJUSTOU — 18/12/2026
+         * =================================================================
+         * O DONO: "as colunas dos niveis nao estao persistindo as alteracoes
+         * nas colunas, ou seja, o app deve memorizar os ajustes de colunas por
+         * usuario logado ao sair e voltar da tela ou do sistema".
+         *
+         * CAUSA MEDIDA: so a ORDEM estava protegida por `mexeu.current`.
+         * LARGURA, COLUNAS OCULTAS e ROTULOS eram sobrescritos pelo padrao do
+         * servidor, que chega de forma ASSINCRONA — depois do gesto.
+         * Efeito: o usuario redimensiona ou renomeia, a tela mostra o novo, e
+         * na proxima abertura o padrao apaga. Nada parecia persistir.
+         *
+         * AGORA os tres respeitam a mesma trava da ordem: se o usuario mexeu
+         * nesta sessao, o padrao nao toca no que ele escolheu.
+         */
+        if (!mexeu.current) {
+          if (padrao.larguras) {
+            const base: Record<string, number> = {}
+            for (const c of colunas) base[c.key] = c.largura
+            setLarguras(Object.assign(base, padrao.larguras))
+          }
+          if (padrao.ocultas) setOcultas(limparFixas(padrao.ocultas))
+          if (padrao.rotulos) setRotulos(padrao.rotulos)
         }
-        if (padrao.ocultas) setOcultas(limparFixas(padrao.ocultas))
-        if (padrao.rotulos) setRotulos(padrao.rotulos)
       } catch (_) {
         /* sem servidor: fica o default do código */
       }

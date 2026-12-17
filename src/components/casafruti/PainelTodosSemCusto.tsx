@@ -26,7 +26,7 @@
  *   código menor e não arrisca a grade de lojas que o dono já personalizou.
  */
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Loader2, AlertTriangle } from 'lucide-react'
+import { ArrowLeft, AlertTriangle } from 'lucide-react'
 import { BarraProgresso } from '@/components/casafruti/BarraProgresso'
 import { NuvemCarregando } from '@/components/casafruti/NuvemCarregando'
 import pb from '@/lib/pocketbase/client'
@@ -364,9 +364,7 @@ export function PainelTodosSemCusto({
                 style={{ borderColor: '#F3F4F6' }}
               >
                 {carregandoItens ? (
-                  <>
-                    <Loader2 className="h-3 w-3 animate-spin" /> carregando os itens…
-                  </>
+                  <span className="text-gray-500">carregando os itens…</span>
                 ) : (
                   <>
                     <span className="font-semibold text-gray-700">{itens.length}</span> produto(s)
@@ -374,7 +372,39 @@ export function PainelTodosSemCusto({
                   </>
                 )}
               </div>
-              <table className="w-full text-[11.5px]">
+              {/**
+               * BARRA + NUVEM NO N2 — item (d) do dono (18/12/2026).
+               * "Ao clicar na loja do agrupamento e durante o carregamento do
+               *  N2, o app deve exibir barra de progressão padrão do sistema,
+               *  com % de evolução dentro da barra, e durante o carregamento
+               *  exibir nuvem de palavras com produtos no formato padrão das
+               *  demais telas, ou seja, cores e tamanho da fonte proporcional
+               *  ao 'R$ Mês'."
+               *
+               * Antes havia so um spinner girando: era o unico nivel do CMV
+               * que não seguia o padrão de barra e nuvem.
+               */}
+              {carregandoItens && (
+                <BarraProgresso rotulo="Todos sem custo" etapa={2} total={3} alturaMin={300}>
+                  <div className="px-4 pt-2">
+                    <NuvemCarregando
+                      ativo={carregandoItens}
+                      alturaMin={220}
+                      fonte={{ url: '', campo: 'produto', rotulo: 'produtos' }}
+                      palavrasValoradas={(lojaAberta ? itens : []).map((it) => ({
+                        texto: it.produto,
+                        valor: it.faturamento || 0,
+                      }))}
+                      sufixoValor=""
+                      rotuloValor="R$ Mês"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2 justify-center pb-6 text-[11.5px] text-gray-500">
+                    Buscando os itens da loja…
+                  </div>
+                </BarraProgresso>
+              )}
+              <table className={`w-full text-[11.5px] ${carregandoItens ? 'hidden' : ''}`}>
                 <thead className="sticky top-0 bg-white">
                   <tr
                     className="text-gray-500 text-[10.5px]"
