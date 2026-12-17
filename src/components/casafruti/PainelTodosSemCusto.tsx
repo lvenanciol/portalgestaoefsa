@@ -27,6 +27,7 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, Loader2, AlertTriangle } from 'lucide-react'
+import pb from '@/lib/pocketbase/client'
 
 /** formata R$ com 2 casas, tolerando nulo */
 function brl(v: number | null | undefined): string {
@@ -107,7 +108,6 @@ export function PainelTodosSemCusto({
     setErro('')
     ;(async () => {
       try {
-        const { default: pb } = await import('@/lib/pocketbase/client')
         const r = await pb.send(
           `/backend/v1/casafruti/sem-custo-lojas?ano=${ano}&mes=${mes}&meses=${meses}`,
           { method: 'GET' },
@@ -132,7 +132,6 @@ export function PainelTodosSemCusto({
     setCarregandoItens(true)
     setItens([])
     try {
-      const { default: pb } = await import('@/lib/pocketbase/client')
       const r = await pb.send(
         `/backend/v1/casafruti/sem-custo-itens?ano=${ano}&mes=${mes}&empresa=${l.codemp}&meses=${meses}`,
         { method: 'GET' },
