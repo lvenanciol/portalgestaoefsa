@@ -102,6 +102,35 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-lojas', (e) => {
   const periodo = String(ano) + String(mes).padStart(2, '0')
 
   /**
+   * CACHE — item (a) do dono (18/12/2026): "melhorar performance de
+   * carregamento da tela todos sem custo".
+   *
+   * MEDIDO antes: 11,6 s. A conta nao muda dentro do dia (o custo muda no maximo
+   * uma vez por dia) nem dentro de um mes fechado (a venda nao muda mais).
+   * Guardo 30 min; `?forcar=1` ignora.
+   */
+  const forcarC = String(q.forcar || '') === '1'
+  const chaveC = 'semcusto_lojas_v2_' + periodo + '_' + meses'
+  if (!forcarC) {
+    try {
+      const regC = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveC })
+      if (regC) {
+        const idadeMin =
+          (Date.now() - new Date(regC.getString('gerado_em') || 0).getTime()) / 60000
+        if (idadeMin >= 0 && idadeMin < 30) {
+          const g = JSON.parse(regC.getString('payload') || '{}')
+          if (g && g.ok) {
+            g.cache = { hit: true, idade_min: Math.round(idadeMin) }
+            return e.json(200, g)
+          }
+        }
+      }
+    } catch (_) {
+      /* sem cache: segue calculando */
+    }
+  }
+
+  /**
    * N1 — uma linha por LOJA.
    *
    * A conta e feita aqui e nao no SQL do ERP porque a regua e por PRODUTO
@@ -253,14 +282,30 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-lojas', (e) => {
     return b.qtd_produtos - a.qtd_produtos
   })
 
-  return e.json(200, {
+  const respostaN1 = {
     ok: true,
     periodo: periodo,
     meses: meses,
     total_produtos_distintos: Object.keys(semCustoTotal).length,
     lojas: lojas,
     gerado_em: new Date().toISOString(),
-  })
+  }
+
+  try {
+    const colC = $app.findCollectionByNameOrId('sankhya_cache')
+    let regC2 = null
+    try {
+      regC2 = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveC })
+    } catch (_) {}
+    if (!regC2) regC2 = new Record(colC)
+    regC2.set('chave', chaveC)
+    regC2.set('payload', JSON.stringify(respostaN1))
+    regC2.set('gerado_em', new Date().toISOString())
+    $app.save(regC2)
+  } catch (_) {
+    /* cache e otimizacao, nunca bloqueio */
+  }
+  return e.json(200, respostaN1)
 })
 
 routerAdd('GET', '/backend/v1/casafruti/sem-custo-itens', (e) => {
@@ -355,6 +400,36 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-itens', (e) => {
     return e.json(400, { ok: false, erro: 'Informe empresa=<codemp>.' })
   }
   const periodo = String(ano) + String(mes).padStart(2, '0')
+
+  /**
+   * CACHE — item (a) do dono (18/12/2026): "melhorar performance de
+   * carregamento da tela todos sem custo".
+   *
+   * MEDIDO antes: 10,5 s. A conta nao muda dentro do dia (o custo muda no maximo
+   * uma vez por dia) nem dentro de um mes fechado (a venda nao muda mais).
+   * Guardo 30 min; `?forcar=1` ignora.
+   */
+  const forcarC = String(q.forcar || '') === '1'
+  const chaveC = 'semcusto_itens_v2_' + periodo + '_' + meses + '_' + emp'
+  if (!forcarC) {
+    try {
+      const regC = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveC })
+      if (regC) {
+        const idadeMin =
+          (Date.now() - new Date(regC.getString('gerado_em') || 0).getTime()) / 60000
+        if (idadeMin >= 0 && idadeMin < 30) {
+          const g = JSON.parse(regC.getString('payload') || '{}')
+          if (g && g.ok) {
+            g.cache = { hit: true, idade_min: Math.round(idadeMin) }
+            return e.json(200, g)
+          }
+        }
+      }
+    } catch (_) {
+      /* sem cache: segue calculando */
+    }
+  }
+
 
   const edge = String($secrets.get('PGE_EDGE_URL') || '')
   const sec = String($secrets.get('PGE_PROXY_SECRET') || '')
@@ -509,7 +584,7 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-itens', (e) => {
     return b.faturamento - a.faturamento
   })
 
-  return e.json(200, {
+  const respostaN2 = {
     ok: true,
     periodo: periodo,
     empresa: emp,
@@ -517,5 +592,21 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-itens', (e) => {
     qtd: itens.length,
     itens: itens,
     gerado_em: new Date().toISOString(),
-  })
+  }
+
+  try {
+    const colC = $app.findCollectionByNameOrId('sankhya_cache')
+    let regC2 = null
+    try {
+      regC2 = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveC })
+    } catch (_) {}
+    if (!regC2) regC2 = new Record(colC)
+    regC2.set('chave', chaveC)
+    regC2.set('payload', JSON.stringify(respostaN2))
+    regC2.set('gerado_em', new Date().toISOString())
+    $app.save(regC2)
+  } catch (_) {
+    /* cache e otimizacao, nunca bloqueio */
+  }
+  return e.json(200, respostaN2)
 })
