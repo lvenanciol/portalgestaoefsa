@@ -798,7 +798,7 @@ function DetalheEstoque({
             <div className="min-w-0">
               <h3 className="text-[15px] font-bold text-gray-900 flex items-center gap-2">
                 <Boxes className="h-4 w-4" style={{ color: '#1d4ed8' }} />
-                {nome('estoques', 'Estoques — Casafruti')}
+                Estoques — Casafruti
               </h3>
               <p className="text-[11px] text-gray-500 mt-0.5">
                 {lojas.length} lojas ·{' '}
@@ -1633,7 +1633,7 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
           <div className="flex items-center gap-1.5 min-w-0">
             <Boxes className="h-3.5 w-3.5 shrink-0" style={{ color: COR }} />
             <span className="text-[10px] font-bold uppercase tracking-wide text-gray-600 truncate">
-              Estoque
+              {nome('estoques', 'Estoque')}
             </span>
           </div>
           <span className="text-[9px] text-gray-400 tabular-nums shrink-0">{nLojas} lojas</span>
