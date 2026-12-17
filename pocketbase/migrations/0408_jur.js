@@ -2,10 +2,10 @@
 /** SONDA: o que a coluna "Valor atualizado" do Juridico mostra hoje. SO MEDICAO. */
 migrate(
   function (app) {
-    const out = { total: 0, amostras: [], divergentes: 0, confere_gravado: 0, confere_soma_cjm: 0 }
+    const out = { total: 0, amostras: [], divergentes: 0, confere_gravado: 0, com_gravado: 0 }
     let regs = []
     try {
-      regs = app.findRecordsByFilter('juridicos', '', '-created', 40, 0)
+      regs = app.findRecordsByFilter('processos_juridicos', '', '-created', 40, 0)
     } catch (e) {
       throw new Error('ERR::' + String(e))
     }
@@ -21,12 +21,11 @@ migrate(
       const juros = n(r.get('juros'))
       const multa = n(r.get('multa'))
       const gravado = n(r.get('valor_atualizado'))
-      const somaCJM = corrig + juros + multa
       const somaBaseCJM = base + corrig + juros + multa
       if (gravado > 0) {
+        out.com_gravado++
         if (Math.abs(gravado - somaBaseCJM) <= 0.01) out.confere_gravado++
-        if (Math.abs(somaBaseCJM - somaCJM) <= 0.01) out.confere_soma_cjm++
-        if (Math.abs(gravado - somaBaseCJM) > 0.01) out.divergentes++
+        else out.divergentes++
       }
       if (i < 6) {
         out.amostras.push({
@@ -36,7 +35,6 @@ migrate(
           juros: juros,
           multa: multa,
           gravado: gravado,
-          soma_cjm: Math.round(somaCJM * 100) / 100,
           soma_base_cjm: Math.round(somaBaseCJM * 100) / 100,
         })
       }
