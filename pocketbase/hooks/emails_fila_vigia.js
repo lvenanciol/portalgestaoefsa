@@ -75,7 +75,20 @@ cronAdd('emails_fila_vigia', '0 */2 * * *', () => {
 
   // --- erros (últimos 7 dias)
   try {
-    const desde = new Date(agora.getTime() - 7 * 24 * 3600 * 1000).toISOString()
+    /**
+     * FORMATO DO BANCO, NÃO ISO COM "T" — 17/12/2026
+     * ==============================================
+     * MEDIDO: o PocketBase grava `2026-12-16 18:43:06.782Z` (ESPAÇO entre a
+     * data e a hora), e `toISOString()` produz `2026-12-16T18:43:06.782Z`
+     * (com "T"). Na comparação de texto do filtro, espaço (0x20) < "T"
+     * (0x54), então TODA data gravada é "menor" que o corte e o filtro
+     * devolve ZERO. Prova: corte com "T" → 0 registros; corte com espaço →
+     * 4 registros, no mesmo instante.
+     *
+     * Efeito: `enviados_24h` era sempre 0 e a regra `dreno_parado` alertava
+     * todo dia. Era o e-mail "fila de e-mail com problema".
+     */
+    const desde = new Date(agora.getTime() - 7 * 24 * 3600 * 1000).toISOString().replace('T', ' ')
     const errs = $app.findRecordsByFilter(
       'emails_fila',
       'status = "erro" && created >= {:d}',
@@ -98,7 +111,7 @@ cronAdd('emails_fila_vigia', '0 */2 * * *', () => {
 
   // --- enviados nas últimas 24 h
   try {
-    const desde24 = new Date(agora.getTime() - 24 * 3600 * 1000).toISOString()
+    const desde24 = new Date(agora.getTime() - 24 * 3600 * 1000).toISOString().replace('T', ' ')
     const env = $app.findRecordsByFilter(
       'emails_fila',
       'status = "enviado" && enviado_em >= {:d}',
@@ -112,7 +125,7 @@ cronAdd('emails_fila_vigia', '0 */2 * * *', () => {
 
   // --- movimento dos últimos 7 dias
   try {
-    const desde7 = new Date(agora.getTime() - 7 * 24 * 3600 * 1000).toISOString()
+    const desde7 = new Date(agora.getTime() - 7 * 24 * 3600 * 1000).toISOString().replace('T', ' ')
     const mov = $app.findRecordsByFilter('emails_fila', 'created >= {:d}', '-created', 500, 0, {
       d: desde7,
     })
@@ -364,7 +377,7 @@ routerAdd(
     } catch (_) {}
 
     try {
-      const desde = new Date(agora.getTime() - 7 * 24 * 3600 * 1000).toISOString()
+      const desde = new Date(agora.getTime() - 7 * 24 * 3600 * 1000).toISOString().replace('T', ' ')
       const errs = $app.findRecordsByFilter(
         'emails_fila',
         'status = "erro" && created >= {:d}',
@@ -386,7 +399,7 @@ routerAdd(
     } catch (_) {}
 
     try {
-      const desde24 = new Date(agora.getTime() - 24 * 3600 * 1000).toISOString()
+      const desde24 = new Date(agora.getTime() - 24 * 3600 * 1000).toISOString().replace('T', ' ')
       const env = $app.findRecordsByFilter(
         'emails_fila',
         'status = "enviado" && enviado_em >= {:d}',
@@ -399,7 +412,9 @@ routerAdd(
     } catch (_) {}
 
     try {
-      const desde7 = new Date(agora.getTime() - 7 * 24 * 3600 * 1000).toISOString()
+      const desde7 = new Date(agora.getTime() - 7 * 24 * 3600 * 1000)
+        .toISOString()
+        .replace('T', ' ')
       const mov = $app.findRecordsByFilter('emails_fila', 'created >= {:d}', '-created', 500, 0, {
         d: desde7,
       })
@@ -480,7 +495,8 @@ routerAdd(
     } catch (_) {}
 
     try {
-      const desde = new Date(agora.getTime() - 7 * 24 * 3600 * 1000).toISOString()
+      /* mesmo formato do banco (espaco, sem "T") — ver comentario no painel */
+      const desde = new Date(agora.getTime() - 7 * 24 * 3600 * 1000).toISOString().replace('T', ' ')
       const errs = $app.findRecordsByFilter(
         'emails_fila',
         'status = "erro" && created >= {:d}',

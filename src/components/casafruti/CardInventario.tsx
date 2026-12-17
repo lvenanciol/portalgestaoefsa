@@ -739,7 +739,8 @@ function DetalheInventario({
                 }}
               >
                 {sel
-                  ? `Loja selecionada: ${sel.codemp} · ${sel.empresa}`
+                  ? `Loja selecionada: ${sel.codemp} · ${sel.empresa}` +
+                    (sel.data ? ` · inventário de ${dtBr(sel.data)}` : '')
                   : `Consolidado · ${lojas.length} lojas`}
               </span>
               <span className="inline-flex items-center gap-1.5">
@@ -1057,35 +1058,33 @@ function DetalheInventario({
 
           {sel && (
             <div className="p-3">
+              {/* ITEM (b) — 17/12/2026: a linha "Nome · inventário de data ·
+                  N itens" saiu. O nome e a data ficam na caixa amarela (item a)
+                  e a contagem de itens aparece no rodapé de cada nível. */}
+              {/* ITENS (c) e (c1) — 17/12/2026
+                  Mesmo desenho das barras dos níveis 2 e 3:
+                  [ ← Voltar às lojas ]   ............   [ Buscar produto… ]
+                  O "Voltar" à esquerda; a busca à direita. */}
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                <div className="text-[12px]">
-                  <span className="font-bold text-gray-900">{sel.empresa}</span>
-                  <span className="text-gray-500">
-                    {' '}
-                    · inventário de {dtBr(sel.data)} · {num(sel.itens, 0)} itens
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <input
-                    value={busca}
-                    onChange={(e) => setBusca(e.target.value)}
-                    placeholder="Buscar produto…"
-                    className="h-7 px-2 rounded border text-[11px] w-56"
-                    style={{ borderColor: '#d1d5db' }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSel(null)
-                      setItens(null)
-                      setBusca('')
-                    }}
-                    className="h-7 px-2 rounded border text-[11px] text-gray-600 hover:bg-gray-50"
-                    style={{ borderColor: '#d1d5db' }}
-                  >
-                    ← Voltar às lojas
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSel(null)
+                    setItens(null)
+                    setBusca('')
+                  }}
+                  className="h-7 px-2 rounded border text-[11px] text-gray-600 hover:bg-gray-50"
+                  style={{ borderColor: '#d1d5db' }}
+                >
+                  ← Voltar às lojas
+                </button>
+                <input
+                  value={busca}
+                  onChange={(e) => setBusca(e.target.value)}
+                  placeholder="Buscar produto…"
+                  className="h-7 px-2 rounded border text-[11px] w-56"
+                  style={{ borderColor: '#d1d5db' }}
+                />
               </div>
 
               {carregandoItens && (
@@ -1292,7 +1291,7 @@ function DetalheInventario({
                     generico={null as unknown as any}
                     id={'casafruti-inv-pai-' + sel.codemp}
                     linhas={aplicaResumo(gruposPai)}
-                    barraTopo={<LinksResumo />}
+                    /* ITEM (d) — 17/12/2026: os links de resumo saíram daqui. */
                     alturaMax={420}
                     chaveLinha={(g: any) => String(g.cod)}
                     vazio="Sem grupos neste inventário."
@@ -1505,8 +1504,7 @@ function DetalheInventario({
                   <GridConfiguravel
                     generico={null as unknown as any}
                     id={'casafruti-inv-filho-' + sel.codemp + '-' + grupoPaiSel.cod}
-                    /* item (c): os resumos viram filtro tambem no N3 — 16/12/2026 */
-                    barraTopo={<LinksResumo />}
+                    /* ITEM (d) — 17/12/2026: os links de resumo saíram daqui. */
                     linhas={aplicaResumo(
                       (gruposFilho || []).filter(
                         (f: any) => String(f.codpai) === String(grupoPaiSel.cod),
@@ -1716,8 +1714,8 @@ function DetalheInventario({
                        O N4 filtra PRODUTO, nao grupo: por isso `aplicaResumoProd`
                        usa `div_valor` (o ajuste de cada produto) no lugar de
                        `qtd_faltas`/`qtd_sobras`/`liquido`, que so existem no
-                       agregado de grupo. */
-                    barraTopo={<LinksResumo />}
+                       agregado de grupo.
+                       ITEM (d) — 17/12/2026: os links de resumo saíram daqui. */
                     linhas={aplicaResumoProd(filtrados)}
                     alturaMax={520}
                     chaveLinha={(i) => String(i.codprod)}

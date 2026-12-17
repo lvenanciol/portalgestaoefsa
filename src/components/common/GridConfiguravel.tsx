@@ -633,16 +633,61 @@ export function GridConfiguravel<T>({
     } catch (_) {
       return
     }
+    /**
+     * TRAVA DE INTERAÇÃO — 17/12/2026 (item 3 do dono)
+     * ===============================================
+     * O DONO: "movi a coluna EST. ANTES para antes de Local, fechei e reabri,
+     * e ela não persistiu no novo local".
+     *
+     * CAUSA: este efeito aplica o PADRÃO do servidor, e a busca é
+     * assíncrona. Se a pessoa arrastar uma coluna ANTES da resposta chegar,
+     * o `setOrdem(padrao.ordem)` desfaz o arrasto — e o efeito que salva
+     * grava a ordem do padrão por cima.
+     *
+     * AGORA: a chegada do padrão não pode mais desfazer uma escolha feita
+     * enquanto ele vinha. `mexeu.current` é ligado no primeiro gesto de
+     * coluna (arrastar, largura, ocultar, renomear) e o padrão desiste.
+     */
     ;(async () => {
       try {
         const { default: pb } = await import('@/lib/pocketbase/client')
         const padrao = await carregarPadrao(pb, id)
         if (!vivo || !padrao || !Object.keys(padrao).length) return
+        /**
+         * COLUNA FORA DO PADRÃO FICA NA POSIÇÃO DO CÓDIGO — 17/12/2026
+         * ==========================================================
+         * ANTES: `salva.concat(faltando)` jogava toda coluna ausente do
+         * padrão para o FIM. O `est_antes` é a 4ª do código e não estava no
+         * padrão gravado em 14/12 — então ele ia para o fim da grade.
+         *
+         * AGORA: percorro a ordem do CÓDIGO e, para cada coluna, decido:
+         * se ela está no padrão, uso a posição do padrão; se não está, ela
+         * mantém a posição relativa que tem no código.
+         */
         const existentes = colunas.map((x) => x.key)
         if (padrao.ordem) {
-          const salva = padrao.ordem.filter((k) => existentes.indexOf(k) >= 0)
-          const faltando = existentes.filter((k) => salva.indexOf(k) < 0)
-          setOrdem(salva.concat(faltando))
+          const noPadrao = padrao.ordem.filter((k) => existentes.indexOf(k) >= 0)
+          const fora = existentes.filter((k) => noPadrao.indexOf(k) < 0)
+          /* reconstroi: anda a ordem do padrão e insere as ausentes na
+             posição que elas ocupam no código */
+          const resultado = []
+          let cursor = 0
+          for (let i = 0; i < existentes.length; i++) {
+            const chave = existentes[i]
+            if (fora.indexOf(chave) >= 0) {
+              resultado.push(chave)
+            } else {
+              while (cursor < noPadrao.length && noPadrao[cursor] !== chave) {
+                const cand = noPadrao[cursor]
+                if (fora.indexOf(cand) < 0 && resultado.indexOf(cand) < 0) resultado.push(cand)
+                cursor++
+              }
+              if (resultado.indexOf(chave) < 0) resultado.push(chave)
+              cursor++
+            }
+          }
+          for (const k of noPadrao) if (resultado.indexOf(k) < 0) resultado.push(k)
+          if (!mexeu.current) setOrdem(resultado)
         }
         if (padrao.larguras) {
           const base: Record<string, number> = {}
@@ -683,6 +728,12 @@ export function GridConfiguravel<T>({
    */
   const idAnterior = useRef<string | null>(null)
   const pularSalvar = useRef(false)
+  /**
+   * `mexeu` — a pessoa já ajustou coluna nesta grade? (17/12/2026)
+   * O padrão do servidor chega por rede e NÃO pode desfazer um arrasto que
+   * aconteceu enquanto ele vinha. Ligado no primeiro gesto de coluna.
+   */
+  const mexeu = useRef(false)
   useEffect(() => {
     if (idAnterior.current === null) {
       idAnterior.current = id
@@ -739,6 +790,7 @@ export function GridConfiguravel<T>({
       const col = colunas.filter((c) => c.key === r.key)[0]
       const min = (col && col.min) || 60
       const novo = Math.max(min, r.larguraInicial + delta)
+      mexeu.current = true
       setLarguras((prev) => Object.assign({}, prev, { [r.key]: novo }))
     }
     const soltar = () => {
@@ -860,6 +912,7 @@ export function GridConfiguravel<T>({
 
   const moverColuna = (de: string, para: string) => {
     if (de === para) return
+    mexeu.current = true
     setOrdem((prev) => {
       const copia = prev.slice()
       const iDe = copia.indexOf(de)
@@ -872,6 +925,7 @@ export function GridConfiguravel<T>({
   }
 
   const resetar = () => {
+    mexeu.current = true
     const base: Record<string, number> = {}
     for (const c of colunas) base[c.key] = c.largura
     setOrdem(colunas.map((c) => c.key))

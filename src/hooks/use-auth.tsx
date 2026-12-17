@@ -69,8 +69,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const rec: any = pb.authStore.record
         const email = rec?.email || ''
         ;(window as any).__pgeUserEmail = email ? String(email).toLowerCase() : ''
-        const gid = rec?.grupo_id || ''
-        ;(window as any).__pgeIsAdmin = !!gid && String(gid).indexOf(GRUPO_ADMIN_ID) === 0
+        const gid = String(rec?.grupo_id || '')
+        /**
+         * DEFEITO CORRIGIDO — 17/12/2026 (item 3)
+         * ======================================
+         * `GRUPO_ADMIN_ID = 'scdvhx'` é o SUFIXO do id do grupo Admin, cujo
+         * id completo é `shq5ts4dhscdvhx`. O teste era
+         * `gid.indexOf(GRUPO_ADMIN_ID) === 0`, isto é, "começa com scdvhx" —
+         * e o id começa com `shq5ts4d`. Dava SEMPRE falso, então
+         * `__pgeIsAdmin` nunca era true e o padrão das grades nunca era
+         * republicado: ficou congelado em 14/12 e voltava a brigar com a
+         * ordem do usuário a cada montagem.
+         *
+         * Agora compara o id INTEIRO quando a constante for longa e aceita
+         * o sufixo quando for curta.
+         */
+        const bateAdmin =
+          !!gid &&
+          (gid === String((window as any).__pgeGrupoAdminId || '') ||
+            (GRUPO_ADMIN_ID.length >= 15
+              ? gid === GRUPO_ADMIN_ID
+              : gid.slice(-GRUPO_ADMIN_ID.length) === GRUPO_ADMIN_ID))
+        ;(window as any).__pgeIsAdmin = bateAdmin
       } catch (_) {
         ;(window as any).__pgeUserEmail = ''
         ;(window as any).__pgeIsAdmin = false
