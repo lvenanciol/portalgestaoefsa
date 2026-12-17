@@ -48,7 +48,7 @@ migrate(
     if (!cred || !cred.x_token) throw new Error('S::sem credencial casafruti')
 
     const edge = String($secrets.get('PGE_EDGE_URL') || '')
-    const sec = String($secrets.get('PGE_EDGE_SECRET') || '')
+    const sec = String($secrets.get('PGE_PROXY_SECRET') || '')
     if (!edge) throw new Error('S::sem PGE_EDGE_URL')
 
     const rodar = function (sql) {
