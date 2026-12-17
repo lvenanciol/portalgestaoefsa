@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
+import { useRotuloCard } from '@/components/casafruti/useRotuloCard'
 import { BarraProgresso } from '@/components/common/BarraProgresso'
 
 /**
@@ -95,6 +96,8 @@ const dtBr = (iso?: string | null) => {
 }
 
 export function CardInventarioCasafruti({ ano, mes }: { ano: number; mes: number }) {
+  /* ITEM 4 — 18/12/2026: titulo vindo do editor de colunas */
+  const nome = useRotuloCard('casafruti-todos-cards')
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
   const [cons, setCons] = useState<Consolidado | null>(null)
@@ -183,7 +186,9 @@ export function CardInventarioCasafruti({ ano, mes }: { ano: number; mes: number
               <ClipboardList className="h-3.5 w-3.5" />
             </span>
             <div className="min-w-0">
-              <div className="text-[11.5px] font-bold text-gray-900 leading-tight">Inventário</div>
+              <div className="text-[11.5px] font-bold text-gray-900 leading-tight">
+                {nome('inventario', 'Inventário')}
+              </div>
               <div className="text-[9.5px] text-gray-500 leading-tight">
                 {cons ? `${cons.total_lojas} lojas` : '—'}
                 {ultima ? ` · ${dtBr(ultima)}` : ''}

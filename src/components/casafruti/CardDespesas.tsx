@@ -5,6 +5,7 @@ import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfi
 import { DrilldownModal, type TrilhaItem } from '@/components/common/DrilldownModal'
 import { BarraProgresso } from '@/components/common/BarraProgresso'
 import { cn } from '@/lib/utils'
+import { useRotuloCard } from '@/components/casafruti/useRotuloCard'
 
 /**
  * CARD DESPESAS — 4 NÍVEIS (29/11/2026)
@@ -288,6 +289,8 @@ const COLUNAS_DOC: ColunaGrid<DocDespesa>[] = [
 // CARD
 // ============================================================================
 export function CardDespesas({ ano, mes }: { ano: number; mes: number }) {
+  /* ITEM 4 — 18/12/2026: titulo vindo do editor de colunas */
+  const nome = useRotuloCard('casafruti-todos-cards')
   const [card, setCard] = useState<CardDesp | null>(null)
   const [orc, setOrc] = useState<boolean | null>(null)
   const [carregando, setCarregando] = useState(true)
@@ -342,7 +345,9 @@ export function CardDespesas({ ano, mes }: { ano: number; mes: number }) {
             <Wallet className="h-3 w-3" />
           </span>
           <div className="min-w-0">
-            <div className="text-[11px] font-bold text-gray-900 leading-tight">Despesas</div>
+            <div className="text-[11px] font-bold text-gray-900 leading-tight">
+              {nome('despesas', 'Despesas')}
+            </div>
             <div className="text-[8.5px] text-gray-500 leading-tight">
               TGFFIN · por natureza{orc === false ? ' · sem orçamento' : ''}
             </div>

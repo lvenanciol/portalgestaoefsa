@@ -4,6 +4,7 @@ import { Loader2, TrendingUp, X, ArrowLeft } from 'lucide-react'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
 import { DrilldownModal, type TrilhaItem } from '@/components/common/DrilldownModal'
 import { cn } from '@/lib/utils'
+import { useRotuloCard } from '@/components/casafruti/useRotuloCard'
 
 /**
  * CARD INVESTIMENTOS — item 13 (30/11/2026)
@@ -102,6 +103,8 @@ const BASE = '/backend/v1/casafruti/grupos-arvore'
 const COR = '#7c3aed'
 
 export function CardInvestimentos({ ano, mes }: { ano: number; mes: number }) {
+  /* ITEM 4 — 18/12/2026: titulo vindo do editor de colunas */
+  const nome = useRotuloCard('casafruti-todos-cards')
   const [card, setCard] = useState<any>(null)
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
@@ -147,7 +150,9 @@ export function CardInvestimentos({ ano, mes }: { ano: number; mes: number }) {
             <TrendingUp className="h-3 w-3" />
           </span>
           <div className="min-w-0">
-            <div className="text-[11px] font-bold text-gray-900 leading-tight">Investimentos</div>
+            <div className="text-[11px] font-bold text-gray-900 leading-tight">
+              {nome('investimentos', 'Investimentos')}
+            </div>
             <div className="text-[8.5px] text-gray-500 leading-tight">
               naturezas sob 3.00.00 · TGFFIN
             </div>

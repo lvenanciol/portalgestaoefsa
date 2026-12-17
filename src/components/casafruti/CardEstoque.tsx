@@ -19,6 +19,7 @@ import { cn } from '@/lib/utils'
 import { NuvemCarregando } from '@/components/casafruti/NuvemCarregando'
 import { BarraProgresso } from '@/components/casafruti/BarraProgresso'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
+import { useRotuloCard } from '@/components/casafruti/useRotuloCard'
 
 /**
  * CARD ESTOQUE — CASAFRUTI
@@ -1553,6 +1554,8 @@ function DetalheEstoque({
  * aparece depois do clique — nunca `fixed inset-0` sem a condição `aberto`.
  */
 export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number }) {
+  /* ITEM 4 — 18/12/2026: titulo vindo do editor de colunas */
+  const nome = useRotuloCard('casafruti-todos-cards')
   const [aberto, setAberto] = useState(false)
   /**
    * O CARD COMPACTO TAMBÉM PRECISA SABER A BASE — item l.f (08/12/2026)

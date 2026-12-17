@@ -4,6 +4,7 @@ import pb from '@/lib/pocketbase/client'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
 import { DrilldownModal } from '@/components/common/DrilldownModal'
 import { cn } from '@/lib/utils'
+import { useRotuloCard } from '@/components/casafruti/useRotuloCard'
 
 /**
  * CARD FLUXO DE CAIXA — 29/11/2026 (item 13 do dono)
@@ -520,6 +521,8 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
 ]
 
 export function CardFluxoCaixa({ ano, mes }: { ano: number; mes: number }) {
+  /* ITEM 4 — 18/12/2026: titulo vindo do editor de colunas */
+  const nome = useRotuloCard('casafruti-todos-cards')
   const [card, setCard] = useState<any>(null)
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
@@ -569,7 +572,9 @@ export function CardFluxoCaixa({ ano, mes }: { ano: number; mes: number }) {
             <Wallet className="h-3 w-3" />
           </span>
           <div className="min-w-0">
-            <div className="text-[11px] font-bold text-gray-900 leading-tight">Fluxo de Caixa</div>
+            <div className="text-[11px] font-bold text-gray-900 leading-tight">
+              {nome('fluxo', 'Fluxo de Caixa')}
+            </div>
             <div className="text-[8.5px] text-gray-500 leading-tight">TGFFIN · recebido − pago</div>
           </div>
         </div>
