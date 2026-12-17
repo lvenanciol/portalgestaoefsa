@@ -177,6 +177,72 @@ routerAdd(
       }
     }
 
+    /**
+     * ACUMULA O AGREGADO DA FAIXA — 17/12/2026
+     * ========================================
+     * O resumo precisa de um número por loja, e somar 50 mil linhas na
+     * LEITURA dá HTTP 504 (medido). Aqui, na CARGA, os valores já estão em
+     * memória — então cada faixa grava o seu pedaço e o resumo vira uma soma
+     * de 8 pedaços por loja.
+     *
+     * `por_faixa` guarda {de-ate: {v,i,s}} e `faixas` lista quais já foram
+     * contadas. Recarregar a mesma faixa SUBSTITUI o pedaço, nunca soma duas
+     * vezes.
+     */
+    try {
+      const colAg = $app.findCollectionByNameOrId('casafruti_estoque_agregado')
+      const chaveF = deFx + '-' + ateFx
+      let recAg = null
+      try {
+        recAg = $app.findFirstRecordByFilter(
+          'casafruti_estoque_agregado',
+          "periodo = '" + periodoC + "' && codemp = " + empC + " && tipo_estoque = 'inventario'",
+        )
+      } catch (_) {}
+      const novoAg = recAg || new Record(colAg)
+
+      let mapaF = {}
+      try {
+        const s = String(novoAg.getString('por_faixa') || '')
+        if (s) mapaF = JSON.parse(s) || {}
+      } catch (_) {
+        mapaF = {}
+      }
+      mapaF[chaveF] = {
+        v: Math.round(valorTotal * 100) / 100,
+        i: gravados,
+        s: semCusto,
+      }
+
+      let somaV = 0
+      let somaI = 0
+      let somaS = 0
+      const listaF = Object.keys(mapaF)
+      for (const kf of listaF) {
+        somaV += Number(mapaF[kf].v) || 0
+        somaI += Number(mapaF[kf].i) || 0
+        somaS += Number(mapaF[kf].s) || 0
+      }
+
+      novoAg.set('periodo', periodoC)
+      novoAg.set('codemp', Number(empC) || 0)
+      novoAg.set('tipo_estoque', 'inventario')
+      novoAg.set('valor', Math.round(somaV * 100) / 100)
+      novoAg.set('itens', somaI)
+      novoAg.set('linhas_sem_custo', somaS)
+      novoAg.set(
+        'data_ref',
+        String((rFx.rows && rFx.rows[0] && normalizarData(rFx.rows[0][1])) || ''),
+      )
+      novoAg.set('faixas', listaF.join(','))
+      novoAg.set('por_faixa', JSON.stringify(mapaF))
+      $app.save(novoAg)
+    } catch (eag) {
+      try {
+        console.log('[carga] agregado falhou: ' + String(eag).slice(0, 90))
+      } catch (_) {}
+    }
+
     return e.json(200, {
       ok: true,
       periodo: periodoC,
