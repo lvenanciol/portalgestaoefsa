@@ -187,15 +187,16 @@ export function PainelTodosSemCusto({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-[70] flex items-start justify-center pt-10 pb-10 overflow-auto"
-      style={{ background: 'rgba(15,23,42,0.45)' }}
-      onClick={onFechar}
-    >
-      <div
-        className="w-[1180px] max-w-[96vw] bg-white rounded-xl shadow-xl flex flex-col max-h-[88vh]"
-        onClick={(ev) => ev.stopPropagation()}
-      >
+    /**
+     * SEM SOBREPOSIÇÃO — itens (c) e (d) do dono (18/12/2026).
+     * "o app deve exibir tela sem abrir nova tela sobreposta".
+     *
+     * Antes: `fixed inset-0` + fundo escuro = modal por cima de tudo.
+     * Agora: um bloco comum que ocupa o lugar da grade, dentro do card.
+     * A barra de cima (breadcrumb, meses, Fechar) continua igual.
+     */
+    <div className="flex-1 min-h-0 flex flex-col bg-white">
+      <div className="flex-1 min-h-0 bg-white flex flex-col overflow-hidden">
         {/* cabeçalho */}
         <div
           className="flex items-center gap-3 px-4 py-3 border-b shrink-0"

@@ -3542,6 +3542,21 @@ export function DetalheGruposNovo({
           >
             {erro}
           </div>
+        ) : fTodosSemCusto ? (
+          /**
+           * TODOS SEM CUSTO — itens (c) e (d), 18/12/2026.
+           * O DONO: "o app deve exibir tela SEM ABRIR NOVA TELA SOBREPOSTA".
+           *
+           * Por isso o painel entra AQUI, como ramo do corpo: ele ocupa o
+           * lugar da grade, dentro do card, em vez de flutuar por cima. Ao
+           * desmarcar o checkbox, cai no CMV normal (o ramo seguinte).
+           */
+          <PainelTodosSemCusto
+            ano={fAno}
+            mes={fMes}
+            meses={mesesTodos}
+            onFechar={() => setFTodosSemCusto(false)}
+          />
         ) : lista.length === 0 ? (
           <div className="py-10 text-center text-[12px] text-gray-400">
             Nenhum resultado para o filtro selecionado. Ajuste o período, a loja ou o tipo de loja.
@@ -3837,17 +3852,8 @@ export function DetalheGruposNovo({
           casafruti_custo (CUSSEMICM, sem ICMS) · clique na linha desce de nível
         </div>
       </div>
-      {/* TODOS SEM CUSTO — itens c e d do dono (17/12/2026).
-          Marcado o checkbox dentro de "faixa de CMV", a tela nova abre por
-          cima: N1 agrupado por LOJA, e N2 por ITEM ao clicar na loja. */}
-      {fTodosSemCusto && (
-        <PainelTodosSemCusto
-          ano={fAno}
-          mes={fMes}
-          meses={mesesTodos}
-          onFechar={() => setFTodosSemCusto(false)}
-        />
-      )}
+      {/* TODOS SEM CUSTO agora vive DENTRO do corpo, substituindo a grade —
+          itens (c)/(d) de 18/12/2026: sem tela sobreposta. */}
     </div>
   )
 }
