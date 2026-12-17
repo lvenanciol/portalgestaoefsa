@@ -798,7 +798,7 @@ function DetalheEstoque({
             <div className="min-w-0">
               <h3 className="text-[15px] font-bold text-gray-900 flex items-center gap-2">
                 <Boxes className="h-4 w-4" style={{ color: '#1d4ed8' }} />
-                Estoques — Casafruti
+                {nome('estoques', 'Estoques — Casafruti')}
               </h3>
               <p className="text-[11px] text-gray-500 mt-0.5">
                 {lojas.length} lojas ·{' '}
