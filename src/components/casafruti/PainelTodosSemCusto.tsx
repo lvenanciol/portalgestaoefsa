@@ -116,17 +116,7 @@ export function PainelTodosSemCusto({
         setLojas(r.lojas || [])
         setTotalDistintos(r.total_produtos_distintos || 0)
       } catch (e: any) {
-        if (vivo) {
-          /* diagnostico temporario: mostra o erro real, nao o generico */
-          const msg = String((e && (e.message || e.error || e.status)) || e)
-          const st = e && e.status ? ' [HTTP ' + e.status + ']' : ''
-          setErro('DIAG' + st + ': ' + msg.slice(0, 180))
-          try {
-            console.log('[tsc] falha N1: ' + msg)
-          } catch (_) {
-            /* sem console */
-          }
-        }
+        if (vivo) setErro(String((e && (e.message || e.error)) || e).slice(0, 200))
       } finally {
         if (vivo) setCarregando(false)
       }
