@@ -174,6 +174,17 @@ export function EditorColunasCards({
         }
       }
       localStorage.setItem(chaveC + ':rotulos', JSON.stringify(rc))
+      /**
+       * AVISA OS CARDS NA HORA — 18/12/2026.
+       * Sem isto o nome novo so aparecia depois de recarregar a pagina, e o
+       * dono concluia que "nao salvou". Cada card escuta este evento pelo
+       * `useRotuloCard`.
+       */
+      try {
+        window.dispatchEvent(new CustomEvent('pge:cards-rotulos'))
+      } catch (_) {
+        /* sem window (SSR): o proximo carregamento le do localStorage */
+      }
     } catch (_) {
       /* sem localStorage: idem */
     }

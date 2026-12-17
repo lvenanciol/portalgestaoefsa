@@ -4,6 +4,7 @@ import pb from '@/lib/pocketbase/client'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
 import { DrilldownModal, type TrilhaItem } from '@/components/common/DrilldownModal'
 import { BarraProgresso } from '@/components/common/BarraProgresso'
+import { useRotuloCard } from '@/components/casafruti/useRotuloCard'
 import { NuvemCarregando } from '@/components/casafruti/NuvemCarregando'
 import { cn } from '@/lib/utils'
 
@@ -73,6 +74,13 @@ function buscarDetalhe(ano: number, mes: number, tipo: string, extra = ''): Prom
   cacheDet.set(k, p)
   return p
 }
+
+/**
+ * ITEM 4 — 18/12/2026: o titulo passa a vir do mapa de rotulos do editor.
+ * Antes era `titulo="Perdas"` fixo, e renomear no "Editar colunas" nao mudava
+ * nada na tela — o que o dono relatou como "nao salva".
+ */
+const CHAVE_CARDS = 'casafruti-todos-cards'
 
 function usePerdasConsumo(ano: number, mes: number) {
   const [carregando, setCarregando] = useState(true)
@@ -232,10 +240,11 @@ function CardBase({
 export function CardPerdas({ ano, mes }: { ano: number; mes: number }) {
   const { carregando, erro, perdas } = usePerdasConsumo(ano, mes)
   const [aberto, setAberto] = useState(false)
+  const nome = useRotuloCard(CHAVE_CARDS)
   return (
     <>
       <CardBase
-        titulo="Perdas"
+        titulo={nome('perdas', 'Perdas')}
         descTop="1111 · NF PERDA/DESCARTE"
         dados={perdas}
         cor="#b91c1c"
@@ -252,10 +261,11 @@ export function CardPerdas({ ano, mes }: { ano: number; mes: number }) {
 export function CardConsumo({ ano, mes }: { ano: number; mes: number }) {
   const { carregando, erro, consumo } = usePerdasConsumo(ano, mes)
   const [aberto, setAberto] = useState(false)
+  const nome = useRotuloCard(CHAVE_CARDS)
   return (
     <>
       <CardBase
-        titulo="Consumo"
+        titulo={nome('consumo', 'Consumo')}
         descTop="1109 · NF CONSUMO"
         dados={consumo}
         cor="#b45309"
