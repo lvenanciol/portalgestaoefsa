@@ -15,11 +15,13 @@ import {
   Maximize2,
   Minimize2,
   ArrowLeft,
+  SlidersHorizontal,
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
 import { DrilldownModal, type TrilhaItem } from '@/components/common/DrilldownModal'
 import { CardsArrastaveis, CelulaCard } from '@/components/common/CardsArrastaveis'
+import { EditorColunasCards, type ItemEditor } from '@/components/casafruti/EditorColunasCards'
 import { DetalheGruposNovo } from '@/components/casafruti/DetalheGruposNovo'
 import { cn } from '@/lib/utils'
 
@@ -682,6 +684,8 @@ export function DesempenhoCasafruti({
   CardInvestimentosSlot?: React.ComponentType<{ ano: number; mes: number }>
   CardFluxoSlot?: React.ComponentType<{ ano: number; mes: number }>
 }) {
+  /** ITEM 4 — 17/12/2026: editor central de colunas e de cards */
+  const [editorAberto, setEditorAberto] = useState(false)
   // estado do botão "Atualizar custo agora" (29/11/2026)
   const [custoRodando, setCustoRodando] = useState(false)
   const [custoPct, setCustoPct] = useState(0)
@@ -1148,7 +1152,60 @@ export function DesempenhoCasafruti({
           <Database className="h-3 w-3" />
           {custoRodando ? `Atualizando custo… ${custoPct}%` : 'Atualizar custo agora'}
         </button>
+        {/* ITEM 4 — 17/12/2026: editor central de colunas e de cards */}
+        <button
+          type="button"
+          onClick={() => setEditorAberto(true)}
+          className="inline-flex items-center gap-1 underline hover:text-gray-700"
+          title="Editar nome e posição das colunas da grade e dos cards desta tela"
+        >
+          <SlidersHorizontal className="h-3 w-3" />
+          Editar colunas
+        </button>
         {!custoRodando && custoMsg && <span className="text-[10px] text-gray-400">{custoMsg}</span>}
+
+        {/*
+        ITEM 4 — 17/12/2026: editor central. A aba COLUNAS mexe na grade de
+        lojas (id `casafruti-lojas`); a aba CARDS mexe no arranjo dos cards
+        (`casafruti-todos-cards`). Ambas usam as chaves que os componentes
+        já leem, então o efeito é imediato e por usuário.
+      */}
+        <EditorColunasCards
+          aberto={editorAberto}
+          onFechar={() => setEditorAberto(false)}
+          gradeId="casafruti-lojas"
+          colunas={[
+            { key: 'codemp', titulo: 'Loja' },
+            { key: 'faturamento', titulo: 'Faturamento' },
+            { key: 'var', titulo: '% Var' },
+            { key: 'faturamento_ma', titulo: 'R$ M.A' },
+            { key: 'faturamento_aa', titulo: 'R$ A.A' },
+            { key: 'var_aa', titulo: '% Var A.A' },
+            { key: 'cupons', titulo: 'Cupons' },
+            { key: 'var_cf', titulo: '% Var CF' },
+            { key: 'cupons_ma', titulo: 'Cup. M.A' },
+            { key: 'ticket', titulo: 'Ticket' },
+            { key: 'ticket_ma', titulo: 'Ticket M.A' },
+            { key: 'cmv', titulo: 'CMV' },
+            { key: 'cmv_ma', titulo: 'CMV M.A' },
+          ]}
+          chaveCards="casafruti-todos-cards"
+          cards={[
+            { key: 'faturamento', titulo: 'Faturamento' },
+            { key: 'cmv', titulo: 'CMV' },
+            { key: 'cupons', titulo: 'Cupons' },
+            { key: 'ticket', titulo: 'Ticket médio' },
+            { key: 'preco', titulo: 'Preço médio' },
+            { key: 'perdas', titulo: 'Perdas' },
+            { key: 'consumo', titulo: 'Consumo' },
+            { key: 'inventario', titulo: 'Inventário' },
+            { key: 'estoques', titulo: 'Estoques' },
+            { key: 'despesas', titulo: 'Despesas' },
+            { key: 'investimentos', titulo: 'Investimentos' },
+            { key: 'fluxo', titulo: 'Fluxo de Caixa' },
+          ]}
+          onAplicar={() => void carregar(false)}
+        />
       </div>
 
       {/*
