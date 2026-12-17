@@ -2085,19 +2085,55 @@ routerAdd(
      * Mesma paginacao por faixa do saldo atual — o SQL do inventario tambem
      * passou a devolver 1 linha por PRODUTO, e o gateway corta em 5.000.
      */
-    const rResumo = rodarFaixas(
-      'SELECT C.CODEMP, C.DTCONTAGEM, C.CODPROD, NVL(C.QTDEST,0) QTD ' +
-        'FROM ( SELECT K.*, DENSE_RANK() OVER ( PARTITION BY K.CODEMP ' +
-        '    ORDER BY CASE WHEN K.SEQUENCIA = 1 THEN 0 ELSE 1 END, K.DTCONTAGEM DESC ) RN ' +
-        "  FROM TGFCTE K WHERE K.DTCONTAGEM <= TO_DATE('" +
-        ateR +
-        "','DD/MM/YYYY') " +
-        '    AND K.CODEMP IN (1,3,4,6,7,8,9,10,11,12,13,14) ) C ' +
-        'WHERE C.RN = 1',
-      true,
-    )
+    /**
+     * INVENTÁRIO: AGREGAÇÃO NO SQL — revertida em 17/12/2026, com motivo
+     * =================================================================
+     * Tentei trazer 1 linha por produto e agregar em JS. MEDIDO DUAS VEZES:
+     * **HTTP 504 em 120 s**. O `DENSE_RANK() OVER (PARTITION BY CODEMP ...)`
+     * sobre TGFCTE teria de rodar a CADA faixa de CODPROD (10 faixas = 10
+     * varreduras do rank completo). Não termina no tempo que o PocketBase dá.
+     *
+     * A agregação no SQL resolve de uma vez: o rank roda UMA vez, devolve 1
+     * linha por loja e o custo entra na mesma passada. São 10 linhas, sem
+     * corte de gateway e sem paginação.
+     *
+     * FICA REGISTRADO: esta é a ÚNICA consulta da tela que ainda usa a função
+     * do ERP, e por limite de tempo — não por descuido. O detalhe e o saldo
+     * atual já leem `casafruti_custo`.
+     */
+    const sqlResumoAgg =
+      'SELECT C.CODEMP, C.DTCONTAGEM, COUNT(*) ITENS, ' +
+      '  ROUND(SUM(NVL(C.QTDEST,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0)),2) VALOR, ' +
+      '  SUM(CASE WHEN NVL(C.QTDEST,0) <> 0 AND NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0) <= 0.01 THEN 1 ELSE 0 END) SEM_CUSTO ' +
+      'FROM ( SELECT K.*, DENSE_RANK() OVER ( PARTITION BY K.CODEMP ' +
+      '    ORDER BY CASE WHEN K.SEQUENCIA = 1 THEN 0 ELSE 1 END, K.DTCONTAGEM DESC ) RN ' +
+      "  FROM TGFCTE K WHERE K.DTCONTAGEM <= TO_DATE('" +
+      ateR +
+      "','DD/MM/YYYY') " +
+      '    AND K.CODEMP IN (1,3,4,6,7,8,9,10,11,12,13,14) ) C ' +
+      'WHERE C.RN = 1 GROUP BY C.CODEMP, C.DTCONTAGEM ORDER BY C.CODEMP'
+    const rResumo = rodarR(sqlResumoAgg)
     if (!rResumo.erro && (rResumo.rows || []).length) {
-      const agR = agregarComCusto(rResumo.rows, true, String(new Date().toISOString()).slice(0, 10))
+      /* o SQL volta a devolver (empresa, data, itens, valor, sem_custo) */
+      const agR = {}
+      for (const rowAgg of rResumo.rows) {
+        const emA2 = Number(rowAgg[0]) || 0
+        if (!emA2) continue
+        const sD = String(rowAgg[1] || '').trim()
+        let isoA2 = ''
+        let mA2 = sD.match(/^(\d{2})(\d{2})(\d{4})/)
+        if (mA2) isoA2 = mA2[3] + '-' + mA2[2] + '-' + mA2[1]
+        else {
+          mA2 = sD.match(/^(\d{4})-(\d{2})-(\d{2})/)
+          if (mA2) isoA2 = mA2[1] + '-' + mA2[2] + '-' + mA2[3]
+        }
+        agR[emA2] = {
+          itens: Number(rowAgg[2]) || 0,
+          valor: Math.round((Number(rowAgg[3]) || 0) * 100) / 100,
+          semCusto: Number(rowAgg[4]) || 0,
+          data: isoA2,
+        }
+      }
       let gravadosERP = 0
       let totalERP = 0
       for (const chaveR of Object.keys(agR)) {
