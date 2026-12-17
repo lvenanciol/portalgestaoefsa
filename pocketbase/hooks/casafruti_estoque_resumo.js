@@ -51,6 +51,7 @@ routerAdd(
     const ano = n(q.ano) || new Date().getFullYear()
     const mes = n(q.mes) || new Date().getMonth() + 1
     const per = String(ano) + String(mes).padStart(2, '0')
+    const __t0 = new Date().getTime()
 
     let col = null
     try {
@@ -161,7 +162,9 @@ routerAdd(
           ' total=' +
           r2(total) +
           ' per=' +
-          per,
+          per +
+          ' ms=' +
+          (new Date().getTime() - __t0),
       )
     } catch (_) {}
 
