@@ -3354,6 +3354,26 @@ routerAdd(
             ' AND CAB.DTNEG >= ADD_MONTHS(TRUNC(SYSDATE),-' +
             String(mesesEntrada && mesesEntrada > 0 ? Math.min(24, mesesEntrada) : 3) +
             ') ' +
+            /**
+             * FILTRO POR EMPRESA — 17/12/2026 (item A do dono)
+             * ===============================================
+             * O DONO, ao responder qual e a "entrada de NF":
+             *   "a compra da propria loja ou qualquer entrada da loja,
+             *    inclusive por transferencia do CD".
+             *
+             * LEITURA: toda entrada conta (compra E transferencia), mas cada
+             * loja usa o preco praticado NA PROPRIA loja. Nao somar empresas.
+             *
+             * MEDIDO antes desta correcao, para a loja 1:
+             *   produto 862 -> menor R$ 1,20 (de OUTRA empresa) x R$ 2,00 na
+             *   loja 1; produto 855 -> R$ 1,30 x R$ 2,00; produto 56 ->
+             *   R$ 1,88 x R$ 2,30. Sao 5.000 produtos com entrada em mais de
+             *   uma empresa — o preco de uma aparecia na outra.
+             *
+             * Com TOOAS as lojas (`empresa` vazio), o consolidado soma o
+             * periodo inteiro, que e o comportamento certo para a visao total.
+             */
+            (/^\d+$/.test(empFiltro) ? ' AND CAB.CODEMP = ' + empFiltro + ' ' : ' ') +
             ' AND ITE.QTDNEG > 0 ' +
             ' AND ITE.CODPROD IN (' +
             lista +

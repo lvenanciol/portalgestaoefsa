@@ -13,6 +13,7 @@ import {
   Columns3,
 } from 'lucide-react'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
+import { PainelTodosSemCusto } from '@/components/casafruti/PainelTodosSemCusto'
 import { cn } from '@/lib/utils'
 import pb from '@/lib/pocketbase/client'
 import { MarcaCasaFrutti, LogoCasaFrutti } from '@/components/casafruti/LogoCasaFrutti'
@@ -799,6 +800,13 @@ export function DetalheGruposNovo({
    */
   const semCustoQ = fSemCusto ? '&sem_custo=1' : ''
   const [semCustoDados, setSemCustoDados] = useState<any[]>([])
+  /**
+   * TODOS SEM CUSTO — itens a e b do dono (17/12/2026).
+   * Checkbox dentro de "faixa de CMV" + seletor de meses próprio (mesma
+   * faixa 1..24, padrão 3 do filtro existente). Marcar ABRE a tela nova.
+   */
+  const [fTodosSemCusto, setFTodosSemCusto] = useState(false)
+  const [mesesTodos, setMesesTodos] = useState<number>(3)
   /**
    * ASSINATURA DA ÚLTIMA BUSCA DO NÍVEL 3 — TASK CFAT a, 13/12/2026
    * ==============================================================
@@ -2781,6 +2789,47 @@ export function DetalheGruposNovo({
                 <span className="text-[10px] text-gray-400">1 a 24</span>
               </div>
             )}
+
+            {/**
+             * TODOS SEM CUSTO — itens a e b do dono (17/12/2026)
+             * ===============================================
+             * Fica DENTRO de "faixa de CMV", logo ABAIXO de "Mostrar só
+             * produtos sem custo", como pedido. Marcar abre a tela nova
+             * (N1 por loja, N2 por item) com o MESMO seletor de meses.
+             */}
+            <div className="mt-3 pt-3" style={{ borderTop: '1px solid #F3F4F6' }}>
+              <label className="flex items-start gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={fTodosSemCusto}
+                  onChange={(e) => setFTodosSemCusto(e.target.checked)}
+                  className="mt-0.5 h-3.5 w-3.5"
+                />
+                <span className="text-[11px] leading-tight">
+                  <span className="font-semibold text-gray-800">Todos sem custo</span>
+                  <span className="block text-[10px] text-gray-500 mt-0.5">
+                    Abre a tela por LOJA (e por ITEM) com a faixa de entrada de NF
+                  </span>
+                </span>
+              </label>
+              {fTodosSemCusto && (
+                <div className="mt-2 pl-5 flex items-center gap-2">
+                  <label className="text-[10.5px] text-gray-600">Meses de busca nas entradas</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={24}
+                    value={mesesTodos}
+                    onChange={(e) => {
+                      const n = parseInt(e.target.value, 10)
+                      setMesesTodos(isNaN(n) ? 1 : Math.max(1, Math.min(24, n)))
+                    }}
+                    className="h-6 w-14 rounded border border-gray-200 bg-white px-1 text-[11px] tabular-nums"
+                  />
+                  <span className="text-[10px] text-gray-400">1 a 24</span>
+                </div>
+              )}
+            </div>
           </div>
           <div
             className="flex justify-end gap-2 px-3 py-2"
@@ -3788,6 +3837,17 @@ export function DetalheGruposNovo({
           casafruti_custo (CUSSEMICM, sem ICMS) · clique na linha desce de nível
         </div>
       </div>
+      {/* TODOS SEM CUSTO — itens c e d do dono (17/12/2026).
+          Marcado o checkbox dentro de "faixa de CMV", a tela nova abre por
+          cima: N1 agrupado por LOJA, e N2 por ITEM ao clicar na loja. */}
+      {fTodosSemCusto && (
+        <PainelTodosSemCusto
+          ano={fAno}
+          mes={fMes}
+          meses={mesesTodos}
+          onFechar={() => setFTodosSemCusto(false)}
+        />
+      )}
     </div>
   )
 }

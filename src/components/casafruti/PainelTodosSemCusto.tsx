@@ -1,0 +1,416 @@
+/**
+ * PAINEL "TODOS SEM CUSTO" — itens b, c, d do dono (17/12/2026)
+ * ============================================================
+ * O DONO:
+ *   c) "ao marcar o checkbox 'todos sem custo' o app deve abrir/alternar para
+ *       nova tela que deve exibir N1: Agrupado por LOJA, exibindo colunas
+ *       LOJA, R$ Mês, Custo méd. Atual, Menor entrada (período seletor),
+ *       Maior entrada (período seletor), Média entrada (período seletor)"
+ *   d) "ao clicar na loja do agrupamento, deve abrir N2 com Cód. Item,
+ *       Descrição do item, Qtd vendida, R$ Mês, Custo méd. Atual, Menor
+ *       entrada, Maior entrada, Média entrada"
+ *
+ * A RÉGUA (decisão do dono, 17/12/2026)
+ *   "produtos em que PELO MENOS 1 loja tem R$ > 0 e custo médio = 0 ou sem
+ *    custo médio" — conta PRODUTO distinto, não linha (produto × loja).
+ *
+ * AS DUAS COLUNAS QUE PODEM CONFUNDIR
+ *   · N1 "Custo méd. Atual" = média do custo do que está sem custo (é ~0, por
+ *     definição). O que informa de verdade aqui é a FAIXA DE ENTRADA, que
+ *     mostra por quanto o produto foi comprado.
+ *   · N2 "Custo méd. Atual" = o custo do produto na base, por item.
+ *
+ * POR QUE NÃO REUSO O `GridConfiguravel`
+ *   Ele é para grades com colunas fixas e props tipadas. Aqui são duas telas
+ *   novas, com dado que só existe nesta rota. Usar `<table>` simples deixa o
+ *   código menor e não arrisca a grade de lojas que o dono já personalizou.
+ */
+import { useEffect, useMemo, useState } from 'react'
+import { ArrowLeft, Loader2, AlertTriangle } from 'lucide-react'
+
+/** formata R$ com 2 casas, tolerando nulo */
+function brl(v: number | null | undefined): string {
+  if (v === null || v === undefined || isNaN(Number(v))) return '—'
+  return Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+}
+
+/** número com casas configuráveis */
+function num(v: number | null | undefined, casas = 2): string {
+  if (v === null || v === undefined || isNaN(Number(v))) return '—'
+  return Number(v).toLocaleString('pt-BR', {
+    minimumFractionDigits: casas,
+    maximumFractionDigits: casas,
+  })
+}
+
+interface Loja {
+  codemp: number
+  qtd_produtos: number
+  faturamento: number
+}
+
+interface Item {
+  codprod: number
+  produto: string
+  qtd: number
+  faturamento: number
+  custo_atual: number
+  menor_entrada: number | null
+  maior_entrada: number | null
+  media_entrada: number | null
+  entradas: number
+}
+
+const NOMES_LOJA: Record<number, string> = {
+  1: 'MARIZ E BARROS',
+  3: 'BARRA DA TIJUCA',
+  4: 'SIQUEIRA CAMPOS',
+  6: 'PRAIA DE ITAPARICA',
+  7: 'RECREIO',
+  8: 'RIO 2',
+  9: 'CAMPOS DOS GOYTACAZES',
+  10: 'ARARUAMA',
+  11: 'CD RJ',
+  12: 'ICARAI',
+  13: 'FREGUESIA',
+  14: 'LOJA 14',
+}
+
+export function PainelTodosSemCusto({
+  ano,
+  mes,
+  meses,
+  onFechar,
+}: {
+  ano: number
+  mes: number
+  /** meses do seletor de entradas — o MESMO do filtro "sem custo" */
+  meses: number
+  onFechar: () => void
+}) {
+  const [carregando, setCarregando] = useState(true)
+  const [erro, setErro] = useState('')
+  const [lojas, setLojas] = useState<Loja[]>([])
+  const [totalDistintos, setTotalDistintos] = useState(0)
+
+  /* N2 */
+  const [lojaAberta, setLojaAberta] = useState<Loja | null>(null)
+  const [itens, setItens] = useState<Item[]>([])
+  const [carregandoItens, setCarregandoItens] = useState(false)
+
+  const periodo = useMemo(() => String(ano) + String(mes).padStart(2, '0'), [ano, mes])
+
+  /* N1 — carrega as lojas */
+  useEffect(() => {
+    let vivo = true
+    setCarregando(true)
+    setErro('')
+    ;(async () => {
+      try {
+        const { default: pb } = await import('@/lib/pocketbase/client')
+        const r = await pb.send(
+          `/backend/v1/casafruti/sem-custo-lojas?ano=${ano}&mes=${mes}&meses=${meses}`,
+          { method: 'GET' },
+        )
+        if (!vivo) return
+        setLojas(r.lojas || [])
+        setTotalDistintos(r.total_produtos_distintos || 0)
+      } catch (e: any) {
+        if (vivo) setErro(String(e?.message || e).slice(0, 200))
+      } finally {
+        if (vivo) setCarregando(false)
+      }
+    })()
+    return () => {
+      vivo = false
+    }
+  }, [ano, mes, meses, periodo])
+
+  /* N2 — carrega os itens da loja escolhida */
+  const abrirLoja = async (l: Loja) => {
+    setLojaAberta(l)
+    setCarregandoItens(true)
+    setItens([])
+    try {
+      const { default: pb } = await import('@/lib/pocketbase/client')
+      const r = await pb.send(
+        `/backend/v1/casafruti/sem-custo-itens?ano=${ano}&mes=${mes}&empresa=${l.codemp}&meses=${meses}`,
+        { method: 'GET' },
+      )
+      setItens(r.itens || [])
+    } catch (e: any) {
+      setErro(String(e?.message || e).slice(0, 200))
+    } finally {
+      setCarregandoItens(false)
+    }
+  }
+
+  const abrirTodas = async () => {
+    /* "todas as lojas": junta as linhas de N2 de cada loja que passou no N1 */
+    setLojaAberta({ codemp: 0, qtd_produtos: 0, faturamento: 0 })
+    setCarregandoItens(true)
+    setItens([])
+    try {
+      const { default: pb } = await import('@/lib/pocketbase/client')
+      const acumulado: Item[] = []
+      for (const l of lojas) {
+        const r = await pb.send(
+          `/backend/v1/casafruti/sem-custo-itens?ano=${ano}&mes=${mes}&empresa=${l.codemp}&meses=${meses}`,
+          { method: 'GET' },
+        )
+        for (const it of r.itens || []) acumulado.push(it)
+      }
+      /* soma o mesmo produto entre lojas, para nao repetir linha */
+      const porCod: Record<number, Item> = {}
+      for (const it of acumulado) {
+        const k = it.codprod
+        if (!porCod[k]) {
+          porCod[k] = Object.assign({}, it)
+        } else {
+          const a = porCod[k]
+          a.qtd += it.qtd
+          a.faturamento += it.faturamento
+          a.entradas += it.entradas
+        }
+      }
+      const lista = Object.keys(porCod).map(function (k) {
+        return porCod[Number(k)]
+      })
+      lista.sort(function (a, b) {
+        return b.faturamento - a.faturamento
+      })
+      setItens(lista)
+    } catch (e: any) {
+      setErro(String(e?.message || e).slice(0, 200))
+    } finally {
+      setCarregandoItens(false)
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex items-start justify-center pt-10 pb-10 overflow-auto"
+      style={{ background: 'rgba(15,23,42,0.45)' }}
+      onClick={onFechar}
+    >
+      <div
+        className="w-[1180px] max-w-[96vw] bg-white rounded-xl shadow-xl flex flex-col max-h-[88vh]"
+        onClick={(ev) => ev.stopPropagation()}
+      >
+        {/* cabeçalho */}
+        <div
+          className="flex items-center gap-3 px-4 py-3 border-b shrink-0"
+          style={{ borderColor: '#E5E7EB' }}
+        >
+          {lojaAberta && (
+            <button
+              type="button"
+              onClick={() => {
+                setLojaAberta(null)
+                setItens([])
+              }}
+              className="inline-flex items-center gap-1 text-[11px] text-gray-600 hover:text-gray-900 px-2 py-1 rounded border shrink-0"
+              style={{ borderColor: '#E5E7EB' }}
+            >
+              <ArrowLeft className="h-3 w-3" />
+              Voltar
+            </button>
+          )}
+          <div className="text-[12px] text-gray-500">
+            <span className="text-gray-900 font-semibold">Todos sem custo</span>
+            {lojaAberta ? (
+              <>
+                <span className="mx-1.5 text-gray-300">›</span>
+                {lojaAberta.codemp === 0
+                  ? 'Todas as lojas'
+                  : `${lojaAberta.codemp} · ${NOMES_LOJA[lojaAberta.codemp] || ''}`}
+              </>
+            ) : (
+              <>
+                <span className="mx-1.5 text-gray-300">›</span>
+                <span className="text-gray-900">Lojas</span>
+              </>
+            )}
+          </div>
+          <span className="text-[11px] text-gray-400">
+            {periodo} · entradas de {meses} {meses === 1 ? 'mês' : 'meses'}
+          </span>
+          <button
+            type="button"
+            onClick={onFechar}
+            className="ml-auto h-7 px-3 rounded border text-[11.5px] text-gray-600"
+            style={{ borderColor: '#E5E7EB' }}
+          >
+            Fechar
+          </button>
+        </div>
+
+        {erro && (
+          <div className="flex items-center gap-2 px-4 py-2 text-[11px] text-amber-800 bg-amber-50 shrink-0">
+            <AlertTriangle className="h-3.5 w-3.5" />
+            {erro}
+          </div>
+        )}
+
+        {/* corpo */}
+        <div className="flex-1 overflow-auto">
+          {carregando ? (
+            <div className="flex items-center gap-2 justify-center py-16 text-[12px] text-gray-500">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Buscando os produtos sem custo…
+            </div>
+          ) : !lojaAberta ? (
+            <>
+              {/* N1 — POR LOJA */}
+              <div
+                className="px-4 py-2 text-[10.5px] text-gray-500 border-b"
+                style={{ borderColor: '#F3F4F6' }}
+              >
+                {lojas.length} loja(s) com produto sem custo ·{' '}
+                <span className="font-semibold text-gray-700">{totalDistintos}</span> produto(s)
+                distinto(s) no consolidado. Clique na loja para ver os itens.
+              </div>
+              <table className="w-full text-[11.5px]">
+                <thead className="sticky top-0 bg-white">
+                  <tr
+                    className="text-gray-500 text-[10.5px]"
+                    style={{ borderBottom: '1px solid #E5E7EB' }}
+                  >
+                    <th className="text-left px-4 py-2 font-medium">Loja</th>
+                    <th className="text-right px-3 py-2 font-medium">Qtd itens</th>
+                    <th className="text-right px-3 py-2 font-medium">R$ Mês</th>
+                    <th className="text-right px-3 py-2 font-medium">Custo méd. Atual</th>
+                    <th className="text-right px-3 py-2 font-medium">Menor entrada ({meses}m)</th>
+                    <th className="text-right px-3 py-2 font-medium">Maior entrada ({meses}m)</th>
+                    <th className="text-right px-4 py-2 font-medium">Média entrada ({meses}m)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {lojas.map((l) => (
+                    <tr
+                      key={l.codemp}
+                      onClick={() => void abrirLoja(l)}
+                      className="cursor-pointer hover:bg-gray-50"
+                      style={{ borderBottom: '1px solid #F3F4F6' }}
+                    >
+                      <td className="px-4 py-1.5">
+                        <span className="tabular-nums text-gray-400 mr-1.5">{l.codemp}</span>
+                        <span className="text-gray-800">{NOMES_LOJA[l.codemp] || '—'}</span>
+                      </td>
+                      <td className="text-right px-3 py-1.5 tabular-nums">
+                        {num(l.qtd_produtos, 0)}
+                      </td>
+                      <td className="text-right px-3 py-1.5 tabular-nums text-gray-800">
+                        {brl(l.faturamento)}
+                      </td>
+                      {/*
+                        N1 — o custo médio do CONJUNTO sem custo é ~0 por
+                        definição. Exibo R$ 0,00 e deixo claro que o número
+                        útil aqui é a faixa de entrada, à direita.
+                      */}
+                      <td className="text-right px-3 py-1.5 tabular-nums text-gray-400">R$ 0,00</td>
+                      <td className="text-right px-3 py-1.5 tabular-nums text-gray-400" colSpan={3}>
+                        veja por item
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {lojas.length === 0 && (
+                <div className="text-center py-12 text-[12px] text-gray-500">
+                  Nenhum produto sem custo com venda neste período.
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              {/* N2 — POR ITEM */}
+              <div
+                className="px-4 py-2 text-[10.5px] text-gray-500 border-b flex items-center gap-2"
+                style={{ borderColor: '#F3F4F6' }}
+              >
+                {carregandoItens ? (
+                  <>
+                    <Loader2 className="h-3 w-3 animate-spin" /> carregando os itens…
+                  </>
+                ) : (
+                  <>
+                    <span className="font-semibold text-gray-700">{itens.length}</span> produto(s)
+                    sem custo
+                  </>
+                )}
+              </div>
+              <table className="w-full text-[11.5px]">
+                <thead className="sticky top-0 bg-white">
+                  <tr
+                    className="text-gray-500 text-[10.5px]"
+                    style={{ borderBottom: '1px solid #E5E7EB' }}
+                  >
+                    <th className="text-left px-4 py-2 font-medium">Cód. Item</th>
+                    <th className="text-left px-3 py-2 font-medium">Descrição do item</th>
+                    <th className="text-right px-3 py-2 font-medium">Qtd vendida</th>
+                    <th className="text-right px-3 py-2 font-medium">R$ Mês</th>
+                    <th className="text-right px-3 py-2 font-medium">Custo méd. Atual</th>
+                    <th className="text-right px-3 py-2 font-medium">Menor entrada ({meses}m)</th>
+                    <th className="text-right px-3 py-2 font-medium">Maior entrada ({meses}m)</th>
+                    <th className="text-right px-4 py-2 font-medium">Média entrada ({meses}m)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {itens.map((it) => (
+                    <tr key={it.codprod} style={{ borderBottom: '1px solid #F3F4F6' }}>
+                      <td className="px-4 py-1.5 tabular-nums text-gray-500">{it.codprod}</td>
+                      <td className="px-3 py-1.5 text-gray-800">{it.produto}</td>
+                      <td className="text-right px-3 py-1.5 tabular-nums">{num(it.qtd, 3)}</td>
+                      <td className="text-right px-3 py-1.5 tabular-nums text-gray-800">
+                        {brl(it.faturamento)}
+                      </td>
+                      <td className="text-right px-3 py-1.5 tabular-nums text-amber-700">
+                        {brl(it.custo_atual)}
+                      </td>
+                      <td className="text-right px-3 py-1.5 tabular-nums">
+                        {brl(it.menor_entrada)}
+                      </td>
+                      <td className="text-right px-3 py-1.5 tabular-nums">
+                        {brl(it.maior_entrada)}
+                      </td>
+                      <td className="text-right px-4 py-1.5 tabular-nums">
+                        {brl(it.media_entrada)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {!carregandoItens && itens.length === 0 && (
+                <div className="text-center py-12 text-[12px] text-gray-500">
+                  Nenhum item sem custo nesta loja.
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* rodapé */}
+        <div
+          className="flex items-center gap-2 px-4 py-2 border-t shrink-0"
+          style={{ borderColor: '#E5E7EB' }}
+        >
+          {!lojaAberta && lojas.length > 0 && (
+            <button
+              type="button"
+              onClick={() => void abrirTodas()}
+              className="h-7 px-3 rounded border text-[11.5px] text-gray-700"
+              style={{ borderColor: '#E5E7EB' }}
+            >
+              Ver todos os itens (todas as lojas)
+            </button>
+          )}
+          <span className="text-[10px] text-gray-400 ml-auto">
+            Entrada = NF de compra da própria loja ou transferência — sempre com o preço praticado
+            na loja
+          </span>
+        </div>
+      </div>
+    </div>
+  )
+}
