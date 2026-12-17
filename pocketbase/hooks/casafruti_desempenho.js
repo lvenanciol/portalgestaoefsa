@@ -381,12 +381,30 @@ routerAdd(
      */
     let aaDaBaseLocal = 0
     try {
-      const perAA = String(ano - 1) + String(mes).padStart(2, '0')
+      /**
+       * SOMA POR LOJA — corrigido em 17/12/2026 (rodada da tarde)
+       * =======================================================
+       * A versao anterior ATRIBUIA a cada linha, e a loja ficava com o valor
+       * de UM grupo. MEDIDO: loja 12 tem 12 linhas de nivel pai somando
+       * R$ 4.143.973,79; a primeira linha sozinha da R$ 1.049.498,14 — e era
+       * esse valor errado que ia para a grade, fazendo o "R$ A.A" parecer
+       * igual ao proprio mes.
+       *
+       * Aqui acumulo em `somaAA` (fora do mapaAA, para nao misturar com o
+       * que veio do ERP) e so aplico depois.
+       *
+       * NIVEL: `grupo_metricas` guarda `pai` e `filho` na MESMA tabela.
+       * Somar os dois dobraria o valor — uso so `pai`, que e o nivel da
+       * grade de lojas. Conferido: soma(pai) por loja = soma(filho) por
+       * loja (1.862.806,09 nas duas), entao qualquer um dos dois serve;
+       * `pai` tem menos linhas e e mais rapido.
+       */
+      const somaAA = {}
       let pgAA = 0
       while (pgAA < 12) {
         const loteAA = $app.findRecordsByFilter(
           'casafruti_grupo_metricas',
-          "periodo = '" + periodoMes + "'",
+          "periodo = '" + periodoMes + "' && nivel = 'pai'",
           'codemp',
           500,
           pgAA * 500,
@@ -396,20 +414,38 @@ routerAdd(
           const ceAA = String(rAA2.getInt('codemp'))
           const vAA = Number(rAA2.getFloat('fat_aa')) || 0
           if (vAA <= 0) continue
-          const atual = mapaAA[ceAA]
-          /* só preenche o que o ERP não trouxe */
-          if (!atual || !(Number(atual.faturamento) > 0)) {
-            mapaAA[ceAA] = {
-              cupons: (atual && Number(atual.cupons)) || 0,
-              faturamento: vAA,
-              fonte: 'base_local',
-            }
-            aaDaBaseLocal++
-          }
+          somaAA[ceAA] = (somaAA[ceAA] || 0) + vAA
         }
         if (loteAA.length < 500) break
         pgAA++
       }
+      /* aplica a soma, so onde o ERP nao trouxe valor */
+      for (const ceAA of Object.keys(somaAA)) {
+        const atual = mapaAA[ceAA]
+        if (!atual || !(Number(atual.faturamento) > 0)) {
+          mapaAA[ceAA] = {
+            cupons: (atual && Number(atual.cupons)) || 0,
+            faturamento: somaAA[ceAA],
+            fonte: 'base_local',
+          }
+          aaDaBaseLocal++
+        }
+      }
+      try {
+        console.log(
+          '[des] A.A da base local: lojas=' +
+            Object.keys(somaAA).length +
+            ' aplicadas=' +
+            aaDaBaseLocal +
+            ' total=' +
+            Math.round(
+              Object.keys(somaAA).reduce(function (s, k) {
+                return s + somaAA[k]
+              }, 0) * 100,
+            ) /
+              100,
+        )
+      } catch (_) {}
     } catch (eAA2) {
       try {
         console.log('[des] A.A da base local falhou: ' + String(eAA2).slice(0, 90))

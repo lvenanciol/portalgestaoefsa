@@ -459,6 +459,41 @@ export function limparCacheCasafruti() {
   }
 }
 
+/**
+ * ROTULO DO CARD — item 4 do dono, 17/12/2026
+ * ==========================================
+ * O DONO: "aba para editar nome e posição dos cards/indicadores".
+ *
+ * O `CardsArrastaveis` sempre guardou so a ORDEM. Para permitir renomear sem
+ * quebrar o array que ja esta gravado, o mapa de nomes vive numa chave ao
+ * lado: `ordem-cards:<email>@<chave>:rotulos`.
+ *
+ * Sem nome salvo, devolve o titulo do codigo — quem nunca renomeou nao ve
+ * diferenca nenhuma.
+ */
+function rotuloDoCard(id: string, titulo: string): string {
+  try {
+    const u = (window as any).__pgeUserEmail
+    let quem = 'anon'
+    if (u) quem = String(u).toLowerCase()
+    else {
+      const bruto = localStorage.getItem('pocketbase_auth')
+      if (bruto) {
+        const j = JSON.parse(bruto)
+        const e = j?.model?.email || j?.record?.email
+        if (e) quem = String(e).toLowerCase()
+      }
+    }
+    const mapa = JSON.parse(
+      localStorage.getItem('ordem-cards:' + quem + '@casafruti-todos-cards:rotulos') || '{}',
+    )
+    const v = mapa[id]
+    return v && String(v).trim() ? String(v).trim() : titulo
+  } catch (_) {
+    return titulo
+  }
+}
+
 /** Card do topo: altura uniforme, sem corte. */
 function Card({
   titulo,
@@ -975,7 +1010,7 @@ export function DesempenhoCasafruti({
           >
             <CelulaCard id="faturamento" grade="casafruti-todos-cards">
               <Card
-                titulo="Faturamento"
+                titulo={rotuloDoCard('faturamento', 'Faturamento')}
                 valor={brlMil(k.faturamento)}
                 ma={brlMil(k.faturamento_ma)}
                 varMA={k.cresc_ma}
@@ -1005,7 +1040,7 @@ export function DesempenhoCasafruti({
                * O M.A/A.A do rodapé do nível 1 já usa p.p.
                */}
               <Card
-                titulo="CMV"
+                titulo={rotuloDoCard('cmv', 'CMV')}
                 valor={pctTxt(k.cmv_parcial)}
                 subValor={brlMil(k.cmv_valor)}
                 sufixoVar=" pp"
@@ -1030,7 +1065,7 @@ export function DesempenhoCasafruti({
             </CelulaCard>
             <CelulaCard id="cupons" grade="casafruti-todos-cards">
               <Card
-                titulo="Cupons"
+                titulo={rotuloDoCard('cupons', 'Cupons')}
                 valor={num(k.cupons)}
                 ma={num(k.cupons_ma)}
                 varMA={k.cupons_var_ma}
@@ -1045,7 +1080,7 @@ export function DesempenhoCasafruti({
             </CelulaCard>
             <CelulaCard id="ticket" grade="casafruti-todos-cards">
               <Card
-                titulo="Ticket médio"
+                titulo={rotuloDoCard('ticket', 'Ticket médio')}
                 valor={brl(k.ticket_medio)}
                 ma={brl(k.ticket_ma)}
                 varMA={
@@ -1088,7 +1123,7 @@ export function DesempenhoCasafruti({
             </CelulaCard>
             <CelulaCard id="preco" grade="casafruti-todos-cards">
               <Card
-                titulo="Preço médio"
+                titulo={rotuloDoCard('preco', 'Preço médio')}
                 valor={brl(k.preco_medio)}
                 ma={brl(k.preco_ma)}
                 varMA={
@@ -1174,20 +1209,23 @@ export function DesempenhoCasafruti({
           aberto={editorAberto}
           onFechar={() => setEditorAberto(false)}
           gradeId="casafruti-lojas"
+          /* CHAVES REAIS da grade id="casafruti-lojas" — 17/12/2026.
+             Antes eu passei chaves inventadas (`var`, `var_cf`, `cupons_ma`) e o
+             `GridConfiguravel`, que filtra por chave existente ao gravar,
+             DESCARTAVA metade da ordem — por isso "não salvava". */
           colunas={[
-            { key: 'codemp', titulo: 'Loja' },
+            { key: 'loja', titulo: 'Loja' },
             { key: 'faturamento', titulo: 'Faturamento' },
-            { key: 'var', titulo: '% Var' },
+            { key: 'var_ma', titulo: '% Var' },
             { key: 'faturamento_ma', titulo: 'R$ M.A' },
             { key: 'faturamento_aa', titulo: 'R$ A.A' },
             { key: 'var_aa', titulo: '% Var A.A' },
             { key: 'cupons', titulo: 'Cupons' },
-            { key: 'var_cf', titulo: '% Var CF' },
+            { key: 'cupons_var_ma', titulo: '% Var CF' },
             { key: 'cupons_ma', titulo: 'Cup. M.A' },
             { key: 'ticket', titulo: 'Ticket' },
             { key: 'ticket_ma', titulo: 'Ticket M.A' },
             { key: 'cmv', titulo: 'CMV' },
-            { key: 'cmv_ma', titulo: 'CMV M.A' },
           ]}
           chaveCards="casafruti-todos-cards"
           cards={[
