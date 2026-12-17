@@ -2003,7 +2003,52 @@ routerAdd(
       return acc
     }
 
-    const rAtual = rodarR(sqlAtual)
+    /**
+     * PAGINACAO POR FAIXA — CORRECAO DE 17/12/2026
+     * ============================================
+     * O gateway `DbExplorerSP` corta em **5.000 linhas por requisicao**. O SQL
+     * antigo devolvia 1 linha por loja (agregado no Oracle) e cabia; o novo
+     * devolve 1 linha por PRODUTO e nao cabe — a prova mediu loja 3 com 356
+     * itens quando o inventario tem 4.369, e HTTP 504 em 120 s.
+     *
+     * Aqui a consulta e fatiada por faixa de CODPROD, do mesmo jeito que o
+     * detalhe do Estoque ja faz (`UMA FAIXA DE 4.900 POR REQUISICAO`). A
+     * agregacao em JS nao muda: passa a receber todas as linhas.
+     */
+    const rodarFaixas = function (sqlBase, comData) {
+      const todas = []
+      let de = 0
+      const PASSO = 4999
+      let guarda = 0
+      while (guarda < 30) {
+        guarda++
+        const ate = de + PASSO
+        const sql =
+          sqlBase +
+          ' AND ' +
+          (comData ? 'C.' : 'EST.') +
+          'CODPROD >= ' +
+          de +
+          ' AND ' +
+          (comData ? 'C.' : 'EST.') +
+          'CODPROD <= ' +
+          ate
+        const r = rodarR(sql)
+        if (r.erro) return { erro: r.erro, rows: todas }
+        const rows = r.rows || []
+        for (const x of rows) todas.push(x)
+        /* faixa vazia ou incompleta = acabou */
+        if (rows.length < PASSO) break
+        de = ate + 1
+      }
+      return { rows: todas }
+    }
+
+    const rAtual = rodarFaixas(
+      'SELECT EST.CODEMP, EST.CODPROD, NVL(EST.ESTOQUE,0) QTD ' +
+        'FROM TGFEST EST WHERE EST.CODEMP IN (1,3,4,6,7,8,9,10,11,12,13,14)',
+      false,
+    )
     if (!rAtual.erro && (rAtual.rows || []).length) {
       const hojeIso = String(new Date().toISOString()).slice(0, 10)
       const agA = agregarComCusto(rAtual.rows, false, hojeIso)
@@ -2036,7 +2081,21 @@ routerAdd(
       } catch (_) {}
     }
 
-    const rResumo = rodarR(sqlResumo)
+    /**
+     * Mesma paginacao por faixa do saldo atual — o SQL do inventario tambem
+     * passou a devolver 1 linha por PRODUTO, e o gateway corta em 5.000.
+     */
+    const rResumo = rodarFaixas(
+      'SELECT C.CODEMP, C.DTCONTAGEM, C.CODPROD, NVL(C.QTDEST,0) QTD ' +
+        'FROM ( SELECT K.*, DENSE_RANK() OVER ( PARTITION BY K.CODEMP ' +
+        '    ORDER BY CASE WHEN K.SEQUENCIA = 1 THEN 0 ELSE 1 END, K.DTCONTAGEM DESC ) RN ' +
+        "  FROM TGFCTE K WHERE K.DTCONTAGEM <= TO_DATE('" +
+        ateR +
+        "','DD/MM/YYYY') " +
+        '    AND K.CODEMP IN (1,3,4,6,7,8,9,10,11,12,13,14) ) C ' +
+        'WHERE C.RN = 1',
+      true,
+    )
     if (!rResumo.erro && (rResumo.rows || []).length) {
       const agR = agregarComCusto(rResumo.rows, true, String(new Date().toISOString()).slice(0, 10))
       let gravadosERP = 0
