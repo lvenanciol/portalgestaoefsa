@@ -876,7 +876,56 @@ export function TarefaDetalheModal({
 
   if (!detalhe) return null
 
-  const subtarefas: any[] = Array.isArray(detalhe.subtarefas) ? detalhe.subtarefas : []
+  /**
+   * SUBTAREFAS INVISÍVEIS — corrigido em 18/12/2026 (TAREFA TASK b)
+   * ==============================================================
+   * O campo `subtarefas` é JSON guardado como BYTES no PocketBase. O que a
+   * tela recebia era `[91,123,34,...]` — um array de NÚMEROS. O teste
+   * `Array.isArray(...)` passava, mas `s.ok` de um número é `undefined`, e o
+   * `map` desenhava linhas vazias: nada aparecia.
+   *
+   * MEDIDO: 20 tarefas com subtarefas gravadas, nenhuma visível.
+   *
+   * Agora aceito os três formatos e devolvo sempre `[{texto, ok}]`. O texto
+   * vem em `texto` numas tarefas e em `t` noutras — os dois convivem na base.
+   */
+  const normalizarSubs = (bruto: any): any[] => {
+    if (!bruto) return []
+    let arr: any = bruto
+    /* array de bytes -> string JSON -> parse */
+    if (Array.isArray(bruto) && bruto.length && typeof bruto[0] === 'number') {
+      try {
+        let s = ''
+        for (const b of bruto) s += String.fromCharCode(b)
+        /* bytes UTF-8: decodifica de verdade, senão acento vira lixo */
+        const utf8 = decodeURIComponent(escape(s))
+        arr = JSON.parse(utf8)
+      } catch (_) {
+        try {
+          arr = JSON.parse(String.fromCharCode.apply(null, bruto))
+        } catch (_e) {
+          arr = []
+        }
+      }
+    } else if (typeof bruto === 'string') {
+      try {
+        arr = JSON.parse(bruto)
+      } catch (_) {
+        arr = []
+      }
+    }
+    if (!Array.isArray(arr)) return []
+    return arr
+      .map((s: any) => {
+        if (!s || typeof s !== 'object') return null
+        const texto = String(s.texto || s.t || s.titulo || '').trim()
+        if (!texto) return null
+        return { texto, ok: !!s.ok }
+      })
+      .filter(Boolean) as any[]
+  }
+
+  const subtarefas: any[] = normalizarSubs(detalhe.subtarefas)
   const totalSubs = subtarefas.length
   const concluidasCount = subtarefas.filter((s) => s.ok).length
 
