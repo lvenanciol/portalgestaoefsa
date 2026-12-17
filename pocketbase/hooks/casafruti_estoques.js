@@ -2044,19 +2044,30 @@ routerAdd(
       return { rows: todas }
     }
 
-    const rAtual = rodarFaixas(
-      'SELECT EST.CODEMP, EST.CODPROD, NVL(EST.ESTOQUE,0) QTD ' +
-        'FROM TGFEST EST WHERE EST.CODEMP IN (1,3,4,6,7,8,9,10,11,12,13,14)',
-      false,
-    )
+    /**
+     * SALDO ATUAL: AGREGAÇÃO NO SQL — revertida em 17/12/2026
+     * ======================================================
+     * MEDIDO: trazer 1 linha por produto e agregar em JS dá **HTTP 504 em
+     * 120 s** e, pior, GRAVA PARCIAL — a loja 1 foi de R$ 1.059.713 para
+     * R$ 225.511 com 733 de 4.644 itens. Agregar no PocketBase uma base de
+     * ~50 mil linhas não cabe no tempo do request.
+     *
+     * A agregação no SQL resolve de uma vez: 1 linha por loja, sem gateway
+     * cortando, sem paginação, sem gravação parcial.
+     */
+    const sqlAtualAgg =
+      'SELECT EST.CODEMP, TRUNC(SYSDATE), COUNT(*) ITENS, ' +
+      '  ROUND(SUM(NVL(EST.ESTOQUE,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(EST.CODPROD, TRUNC(SYSDATE), EST.CODEMP, NULL),0)),2) VALOR, ' +
+      '  SUM(CASE WHEN NVL(EST.ESTOQUE,0) <> 0 AND NVL(CFSA_GET_CUS_MED_SEM_ICMS(EST.CODPROD, TRUNC(SYSDATE), EST.CODEMP, NULL),0) <= 0.01 THEN 1 ELSE 0 END) SEM_CUSTO ' +
+      'FROM TGFEST EST WHERE EST.CODEMP IN (1,3,4,6,7,8,9,10,11,12,13,14) ' +
+      'GROUP BY EST.CODEMP ORDER BY EST.CODEMP'
+    const rAtual = rodarR(sqlAtualAgg)
     if (!rAtual.erro && (rAtual.rows || []).length) {
       const hojeIso = String(new Date().toISOString()).slice(0, 10)
-      const agA = agregarComCusto(rAtual.rows, false, hojeIso)
       let gravA = 0
-      for (const chaveA of Object.keys(agA)) {
-        const emA = Number(chaveA) || 0
+      for (const rowA of rAtual.rows) {
+        const emA = Number(rowA[0]) || 0
         if (!emA) continue
-        const dA = agA[chaveA]
         try {
           const filtroA =
             "periodo = '" + perA + "' && codemp = " + emA + " && tipo_estoque = 'atual'"
@@ -2068,10 +2079,10 @@ routerAdd(
           alvoA.set('codemp', emA)
           alvoA.set('periodo', perA)
           alvoA.set('data_ref', hojeIso)
-          alvoA.set('valor', dA.valor)
-          alvoA.set('itens', dA.itens)
+          alvoA.set('valor', r2(rowA[3]))
+          alvoA.set('itens', Number(rowA[2]) || 0)
           alvoA.set('tipo_estoque', 'atual')
-          alvoA.set('linhas_sem_custo', dA.semCusto)
+          alvoA.set('linhas_sem_custo', Number(rowA[4]) || 0)
           $app.save(alvoA)
           gravA++
         } catch (_) {}
