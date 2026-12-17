@@ -2362,7 +2362,7 @@ cronAdd('casafruti_estoque_atual_diario', '10 23 * * *', () => {
       const rD = $http.send({
         url:
           base +
-          '/backend/v1/casafruti/estoque-resumo-v2?ano=' +
+          '/backend/v1/casafruti/estoque-resumo?ano=' +
           anoD +
           '&mes=' +
           mesD +
@@ -2485,7 +2485,7 @@ cronAdd('casafruti_estoque_inventario_diario', '40 6 * * *', () => {
       /* remonta o resumo da competência logo após carregá-la */
       try {
         chamarI(
-          '/backend/v1/casafruti/estoque-resumo-v2?ano=' +
+          '/backend/v1/casafruti/estoque-resumo?ano=' +
             cI.ano +
             '&mes=' +
             cI.mes +
