@@ -78,7 +78,7 @@ routerAdd(
       try {
         const ag = $app.findFirstRecordByFilter(
           'casafruti_estoque_agregado',
-          "periodo = '" + per + "' && codemp = " + emp + " && tipo_estoque = 'inventario'",
+          "periodo = '" + per + "' && codemp = " + emp + " && tipo_estoque = '" + tipo + "'",
         )
         valor = Number(ag.getFloat('valor')) || 0
         itens = ag.getInt('itens') || 0
@@ -100,7 +100,7 @@ routerAdd(
           try {
             lote = $app.findRecordsByFilter(
               'casafruti_estoque_periodo',
-              "periodo = '" + per + "' && codemp = " + emp + " && tipo_estoque = 'inventario'",
+              "periodo = '" + per + "' && codemp = " + emp + " && tipo_estoque = '" + tipo + "'",
               'codprod',
               1000,
               pg * 1000,
@@ -133,7 +133,7 @@ routerAdd(
 
       try {
         const fRes =
-          "periodo = '" + per + "' && codemp = " + emp + " && tipo_estoque = 'inventario'"
+          "periodo = '" + per + "' && codemp = " + emp + " && tipo_estoque = '" + tipo + "'"
         let rec = null
         try {
           rec = $app.findFirstRecordByFilter('casafruti_estoque_resumo', fRes)
