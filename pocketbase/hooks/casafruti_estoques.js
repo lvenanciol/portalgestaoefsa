@@ -1577,6 +1577,7 @@ routerAdd(
         '          AND ITE2.CODPROD = B.CODPROD ' +
         fV.replace(/CAB\./g, 'CAB2.') +
         '      ),0) QTD_VENDAS ' +
+        'FROM B ' +
         'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = B.CODPROD ' +
         'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
         'LEFT JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
