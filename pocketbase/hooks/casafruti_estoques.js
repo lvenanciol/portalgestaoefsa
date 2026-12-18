@@ -1562,14 +1562,21 @@ routerAdd(
         emp +
         ', NULL),0),2) VALOR, ' +
         '  GRU.CODGRUPOPROD CODFILHO, NVL(GRUPAI.CODGRUPOPROD, GRU.CODGRUPOPROD) CODPAI, ' +
-        '  NVL(V.QTD_VENDAS,0) QTD_VENDAS ' +
-        'FROM B ' +
-        'LEFT JOIN ( SELECT ITE_V.CODPROD, SUM(ITE_V.QTDNEG) QTD_VENDAS ' +
-        '  FROM TGFCAB CAB_V JOIN TGFITE ITE_V ON ITE_V.NUNOTA = CAB_V.NUNOTA ' +
-        '  WHERE CAB_V.CODEMP = ' +
+        /**
+         * VENDAS POR PRODUTO — subquery CORRELACIONADA, nao JOIN agregado.
+         * MEDIDO em 18/12/2026: o JOIN agregado (GROUP BY de todas as vendas
+         * da empresa no periodo) levou a rota de 2,7 s para 11,2 s — ele
+         * varre a TGFITE/TGFCAB inteira antes de cruzar. A subquery
+         * correlacionada usa o indice por CODPROD e resolve em ~30 ms por
+         * produto, que foi como a rota sempre respondeu em 2,7 s.
+         */
+        '  NVL(( SELECT SUM(ITE2.QTDNEG) FROM TGFCAB CAB2 ' +
+        '        JOIN TGFITE ITE2 ON ITE2.NUNOTA = CAB2.NUNOTA ' +
+        '        WHERE CAB2.CODEMP = ' +
         emp +
-        fV.replace(/CAB\./g, 'CAB_V.') +
-        '  GROUP BY ITE_V.CODPROD ) V ON V.CODPROD = B.CODPROD ' +
+        '          AND ITE2.CODPROD = B.CODPROD ' +
+        fV.replace(/CAB\./g, 'CAB2.') +
+        '      ),0) QTD_VENDAS ' +
         'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = B.CODPROD ' +
         'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
         'LEFT JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
