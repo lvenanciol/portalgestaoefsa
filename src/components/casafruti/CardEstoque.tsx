@@ -487,6 +487,19 @@ function DetalheEstoque({
     )
 
   const nivelInterno = filtroGrupo ? (filtroSubgrupo ? 4 : 3) : 2
+  /**
+   * AO ENTRAR NO N4, BUSCA O DETALHE — 18/12/2026.
+   * O N2/N3 vem agregado do servidor (`?grupos=1`) e nao traz produto, entao
+   * o N4 abria com "0 produtos". Aqui, quando o subgrupo e escolhido, refaco
+   * a consulta no modo antigo (com produto) — e o N4 passa a ter o que
+   * mostrar. Uma vez por subgrupo, sem laco.
+   */
+  useEffect(() => {
+    if (!sel || !filtroSubgrupo) return
+    if (itens && itens.length) return
+    void consultar(sel, cobertura)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sel, filtroSubgrupo])
 
   /**
    * RE-CONSULTA A LOJA ABERTA QUANDO O CHECKBOX MUDA — item l.f
