@@ -84,7 +84,23 @@ routerAdd(
     const faixaSql = ateFx > 0 ? ' AND K.CODPROD > ' + deFx + ' AND K.CODPROD <= ' + ateFx : ''
 
     const sqlCarga =
-      'SELECT C.CODEMP, C.DTCONTAGEM, C.CODPROD, NVL(SUM(C.QTDEST),0) QTD, ' +
+      /**
+       * CARGA TRAZ AS DUAS CONTAGENS — 18/12/2026 (TAREFA ESTOQUE).
+       * ==========================================================
+       * O DONO: "o card estoques deve exibir EST. DEPOIS quando a flag estiver
+       * desmarcada, pois hoje considera EST. ANTES".
+       *
+       * CAUSA DE FUNDO: esta carga somava `SUM(C.QTDEST)` — sem separar
+       * `SEQUENCIA` — e gravava `sequencia = 1` FIXO em toda linha. Então a
+       * tabela local nunca teve o EST. DEPOIS: `qtd` era sempre o ANTES, e
+       * todas as telas que leem dela (Estoques N1) repetiam esse número.
+       *
+       * No ERP: `TGFCTE.SEQUENCIA = 1` é o EST. ANTES e `= 2` é o DEPOIS,
+       * já apurado pela contagem física. Agora as duas vêm na mesma passada,
+       * e a gravação abaixo respeita a sequência de cada linha.
+       */
+      'SELECT C.CODEMP, C.DTCONTAGEM, C.CODPROD, NVL(C.SEQUENCIA,1) SEQ, ' +
+      '  NVL(SUM(C.QTDEST),0) QTD, ' +
       '  NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0) CUSTO ' +
       'FROM ( SELECT K.*, DENSE_RANK() OVER ( PARTITION BY K.CODEMP ' +
       '  ORDER BY CASE WHEN K.SEQUENCIA = 1 THEN 0 ELSE 1 END, K.DTCONTAGEM DESC ) RN ' +
@@ -93,7 +109,7 @@ routerAdd(
       "','DD/MM/YYYY') " +
       filtroEmp +
       faixaSql +
-      ' ) C WHERE C.RN = 1 GROUP BY C.CODEMP, C.DTCONTAGEM, C.CODPROD'
+      ' ) C WHERE C.RN = 1 GROUP BY C.CODEMP, C.DTCONTAGEM, C.CODPROD, C.SEQUENCIA'
 
     const normalizarData = function (v) {
       const s = String(v || '').trim()
@@ -154,11 +170,21 @@ routerAdd(
       const ce = n(row[0])
       const dt = normalizarData(row[1])
       const cp = n(row[2])
-      const qtd = n(row[3])
-      const custo = n(row[4])
-      if (qtd !== 0 && custo === 0) semCusto++
+      const seq = n(row[3]) === 2 ? 2 : 1
+      const qtd = n(row[4])
+      const custo = n(row[5])
       const valor = Math.round(qtd * custo * 100) / 100
-      valorTotal += valor
+      /**
+       * O AGREGADO CONTA SÓ O EST. DEPOIS — 18/12/2026.
+       * Agora a carga grava as DUAS sequências (ANTES e DEPOIS). Se as duas
+       * entrassem em `valorTotal`, o resumo do N1 dobraria. O número que a
+       * tela exibe é o DEPOIS (contagem física), então é ele que acumula.
+       */
+      if (seq === 2) {
+        if (qtd !== 0 && custo === 0) semCusto++
+        valorTotal += valor
+        gravados++
+      }
       try {
         const rec = new Record(colFx)
         rec.set('codemp', ce)
@@ -169,9 +195,8 @@ routerAdd(
         rec.set('custo', custo)
         rec.set('valor', valor)
         rec.set('tipo_estoque', 'inventario')
-        rec.set('sequencia', 1)
+        rec.set('sequencia', seq)
         $app.save(rec)
-        gravados++
       } catch (ef) {
         if (!primeiroErro) primeiroErro = String(ef).slice(0, 160)
       }
@@ -1036,7 +1061,13 @@ routerAdd(
               '/api/collections/casafruti_estoque_periodo/records?perPage=1000&page=' +
               pg +
               '&fields=codprod,valor&filter=' +
-              encodeURIComponent('periodo="' + per + '" && codemp=' + emp),
+              /**
+               * SÓ A SEQUÊNCIA 2 (EST. DEPOIS) — 18/12/2026.
+               * A partir desta data `casafruti_estoque_periodo` guarda as DUAS
+               * contagens (1 = EST. ANTES, 2 = EST. DEPOIS). Sem este filtro a
+               * soma por grupo dobraria e a nuvem mostraria o dobro do valor.
+               */
+              encodeURIComponent('periodo="' + per + '" && codemp=' + emp + ' && sequencia=2'),
             method: 'GET',
             headers: { Authorization: tok },
             timeout: 45,
@@ -1226,8 +1257,30 @@ routerAdd(
           '  FROM TGFEST EST WHERE EST.CODEMP = ' +
           emp +
           '  GROUP BY EST.CODEMP, EST.CODPROD ), '
-        : 'WITH B AS ( SELECT CTE.CODEMP, CTE.DTCONTAGEM DTREF, CTE.CODPROD, ' +
-          '  NVL(SUM(CTE.QTDEST),0) QTDESTSD, NVL(SUM(CTE.QTDEST),0) QTDINV ' +
+        : /**
+           * EST. ANTES × EST. DEPOIS — 18/12/2026 (TAREFA ESTOQUE do dono).
+           * =============================================================
+           * O DONO: "os níveis N1..N4 do card estoques devem exibir como
+           * 'R$ Estoque', 'R$ Estoque M.A' e 'R$ Estoque A.A' a quantidade e
+           * os valores de EST. DEPOIS quando a flag 'usar saldo atual' estiver
+           * DESMARCADA, pois hoje está considerando EST. ANTES".
+           *
+           * CAUSA MEDIDA: as duas expressões eram `SUM(CTE.QTDEST)` — o mesmo
+           * campo. `qtd_sistema` e `qtd_inventario` saíam IDÊNTICOS em todo
+           * produto (medido: 84,9932 nos dois, produto 1 ABACATE KG), porque
+           * `QTDINV` nunca era lido de verdade.
+           *
+           * No ERP a diferença está em `TGFCTE.SEQUENCIA` (o mesmo critério
+           * que o hook do Inventário usa há rodadas):
+           *   SEQUENCIA = 1 → EST. ANTES  (o que o sistema dizia ter)
+           *   SEQUENCIA = 2 → EST. DEPOIS (o que a contagem encontrou)
+           *
+           * Agora cada um tem a sua expressão. `SALDO` continua sendo o
+           * DEPOIS, que é o valor físico realmente apurado.
+           */
+          'WITH B AS ( SELECT CTE.CODEMP, CTE.DTCONTAGEM DTREF, CTE.CODPROD, ' +
+          '  NVL(SUM(CASE WHEN CTE.SEQUENCIA = 1 THEN CTE.QTDEST ELSE 0 END),0) QTDESTSD, ' +
+          '  NVL(SUM(CASE WHEN CTE.SEQUENCIA = 2 THEN CTE.QTDEST ELSE 0 END),0) QTDINV ' +
           '  FROM TGFCTE CTE WHERE CTE.CODEMP = ' +
           emp +
           '    AND CTE.SEQUENCIA = 1 ' +
@@ -1553,15 +1606,26 @@ routerAdd(
       const CTE_P =
         tipo === 'atual'
           ? 'WITH B AS ( SELECT EST.CODEMP, TRUNC(SYSDATE) DTREF, EST.CODPROD, ' +
-            '  NVL(SUM(EST.ESTOQUE),0) QTDESTSD ' +
+            '  NVL(SUM(EST.ESTOQUE),0) QTDESTSD, NVL(SUM(EST.ESTOQUE),0) QTDINV ' +
             '  FROM TGFEST EST WHERE EST.CODEMP = ' +
             emp +
             '  GROUP BY EST.CODEMP, EST.CODPROD ) '
-          : 'WITH B AS ( SELECT CTE.CODEMP, CTE.DTCONTAGEM DTREF, CTE.CODPROD, ' +
-            '  NVL(SUM(CTE.QTDEST),0) QTDESTSD ' +
+          : /**
+             * EST. DEPOIS NO N4 — 18/12/2026 (TAREFA ESTOQUE do dono).
+             * ======================================================
+             * O nível 4 listava produto e valor com `QTDESTSD` (SEQUENCIA=1,
+             * o EST. ANTES). Com a flag desmarcada o dono quer o EST. DEPOIS,
+             * que é a contagem física: `TGFCTE.SEQUENCIA = 2`.
+             *
+             * Guardo as duas quantidades e o SELECT abaixo escolhe a de
+             * `SALDO`: DEPOIS no inventário, ESTOQUE no saldo atual.
+             */
+            'WITH B AS ( SELECT CTE.CODEMP, CTE.DTCONTAGEM DTREF, CTE.CODPROD, ' +
+            '  NVL(SUM(CASE WHEN CTE.SEQUENCIA = 1 THEN CTE.QTDEST ELSE 0 END),0) QTDESTSD, ' +
+            '  NVL(SUM(CASE WHEN CTE.SEQUENCIA = 2 THEN CTE.QTDEST ELSE 0 END),0) QTDINV ' +
             '  FROM TGFCTE CTE WHERE CTE.CODEMP = ' +
             emp +
-            '    AND CTE.SEQUENCIA = 1 ' +
+            '    AND CTE.SEQUENCIA IN (1,2) ' +
             (dataPedida
               ? "    AND CTE.DTCONTAGEM = TO_DATE('" + dataPedida + "','DD/MM/YYYY') "
               : '    AND CTE.DTCONTAGEM = ( SELECT MAX(C2.DTCONTAGEM) FROM TGFCTE C2 ' +
@@ -1577,11 +1641,12 @@ routerAdd(
       const sqlProdN4 =
         CTE_P +
         "SELECT B.CODPROD, NVL(PRO.DESCRPROD,'') DESCRPROD, " +
-        '  ROUND(NVL(B.QTDESTSD,0),4) SALDO, ' +
+        /* SALDO = EST. DEPOIS (QTDINV) — ver comentário do CTE_P acima */
+        '  ROUND(NVL(B.QTDINV,0),4) SALDO, ' +
         '  ROUND(NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, ' +
         emp +
         ', NULL),0),5) CUSTO, ' +
-        '  ROUND(NVL(B.QTDESTSD,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, ' +
+        '  ROUND(NVL(B.QTDINV,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, ' +
         emp +
         ', NULL),0),2) VALOR, ' +
         '  GRU.CODGRUPOPROD CODFILHO, NVL(GRUPAI.CODGRUPOPROD, GRU.CODGRUPOPROD) CODPAI, ' +
@@ -1706,7 +1771,8 @@ routerAdd(
             emp +
             '  GROUP BY EST.CODEMP, EST.CODPROD ) '
           : 'WITH B AS ( SELECT CTE.CODEMP, CTE.DTCONTAGEM DTREF, CTE.CODPROD, ' +
-            '  NVL(SUM(CTE.QTDEST),0) QTDESTSD, NVL(SUM(CTE.QTDEST),0) QTDINV ' +
+            '  NVL(SUM(CASE WHEN CTE.SEQUENCIA = 1 THEN CTE.QTDEST ELSE 0 END),0) QTDESTSD, ' +
+            '  NVL(SUM(CASE WHEN CTE.SEQUENCIA = 2 THEN CTE.QTDEST ELSE 0 END),0) QTDINV ' +
             '  FROM TGFCTE CTE WHERE CTE.CODEMP = ' +
             emp +
             '    AND CTE.SEQUENCIA = 1 ' +
@@ -1738,11 +1804,13 @@ routerAdd(
          * 1.065.893,39). Para o N2 fechar no CENTAVO com o N1, a conta tem
          * de ser a mesma: ROUND por produto, depois SUM.
          */
-        '  SUM(ROUND(NVL(B.QTDESTSD,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, ' +
+        /* EST. DEPOIS (QTDINV) — TAREFA ESTOQUE 18/12/2026: a quantidade e o
+           valor do nível passam a ser a contagem física, não o EST. ANTES. */
+        '  SUM(ROUND(NVL(B.QTDINV,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, ' +
         emp +
         ', NULL),0),2)) VALOR, ' +
-        '  ROUND(SUM(NVL(B.QTDESTSD,0)),4) SALDO, ' +
-        '  SUM(CASE WHEN NVL(B.QTDESTSD,0) <> 0 AND NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, ' +
+        '  ROUND(SUM(NVL(B.QTDINV,0)),4) SALDO, ' +
+        '  SUM(CASE WHEN NVL(B.QTDINV,0) <> 0 AND NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, ' +
         emp +
         ', NULL),0) <= 0.01 THEN 1 ELSE 0 END) SEM_CUSTO ' +
         'FROM B ' +

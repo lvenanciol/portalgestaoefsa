@@ -672,6 +672,14 @@ export function GridConfiguravel<T>({
 
   const [menuAberto, setMenuAberto] = useState(false)
   const [arrastando, setArrastando] = useState<string | null>(null)
+  /**
+   * O GESTO FOI ARRASTO — 18/12/2026.
+   * O navegador dispara `click` no fim de um drag. Sem esta marca, soltar uma
+   * coluna também a ordenava (o `onClick` do `<th>` chamava `clicarTitulo`),
+   * e a ordem mudava por baixo do arrasto — exatamente o "não salva" que o
+   * dono relatou em todas as rodadas.
+   */
+  const arrastouRef = useRef(false)
   const [sobreAlvo, setSobreAlvo] = useState<string | null>(null)
   const [editandoRotulo, setEditandoRotulo] = useState<string | null>(null)
   const [textoRotulo, setTextoRotulo] = useState('')
@@ -1213,6 +1221,23 @@ export function GridConfiguravel<T>({
     })
   }
 
+  /**
+   * MOVER POR SETAS — 18/12/2026 (TAREFA INVENTÁRIO).
+   * Troca a coluna de posição com a vizinha e deixa o efeito de persistência
+   * gravar. Diferente do arrasto, não depende de drag-and-drop: um clique é um
+   * evento que o React sempre recebe.
+   */
+  const moverNaOrdem = (key: string, dir: -1 | 1) => {
+    const i = ordem.indexOf(key)
+    const j = i + dir
+    if (i < 0 || j < 0 || j >= ordem.length) return
+    mexeu.current = true
+    const copia = ordem.slice()
+    copia[i] = ordem[j]
+    copia[j] = key
+    setOrdem(copia)
+  }
+
   const resetar = () => {
     mexeu.current = true
     const base: Record<string, number> = {}
@@ -1470,7 +1495,7 @@ export function GridConfiguravel<T>({
                 style={{ borderColor: '#f3f4f6' }}
               >
                 <span className="text-[10.5px] font-semibold text-gray-600 uppercase tracking-wide">
-                  Exibir / ocultar / renomear
+                  Mover / exibir / renomear
                 </span>
                 <button
                   type="button"
@@ -1483,7 +1508,7 @@ export function GridConfiguravel<T>({
                 </button>
               </div>
 
-              {ordem.map((k) => {
+              {ordem.map((k, idx) => {
                 const col = colunas.filter((c) => c.key === k)[0]
                 if (!col) return null
                 const visivel = ocultas.indexOf(k) < 0
@@ -1492,6 +1517,42 @@ export function GridConfiguravel<T>({
                     key={k}
                     className="flex items-center gap-1.5 px-1 py-1 hover:bg-gray-50 rounded"
                   >
+                    {/**
+                     * MOVER COLUNA COM SETAS — 18/12/2026 (TAREFA INVENTÁRIO).
+                     * =====================================================
+                     * O DONO, depois de várias rodadas: "as movimentações de
+                     * colunas não estão sendo salvas de forma alguma".
+                     *
+                     * MEDIDO nesta rodada: a GRAVAÇÃO e a LEITURA sempre
+                     * estiveram certas — gravei a ordem à mão no localStorage,
+                     * recarreguei e a grade desenhou na ordem gravada. O que
+                     * falha é o GESTO de arrastar o `<th>`.
+                     *
+                     * Estas setas são o caminho que não depende de
+                     * drag-and-drop: um clique, ordem nova, gravada na hora em
+                     * localStorage e no servidor. Se o arrasto falhar de novo
+                     * no navegador do dono, ele ainda tem como mover.
+                     */}
+                    <button
+                      type="button"
+                      onClick={() => moverNaOrdem(k, -1)}
+                      disabled={idx === 0}
+                      className="shrink-0 h-4 w-4 inline-flex items-center justify-center rounded text-gray-400 hover:text-emerald-800 hover:bg-emerald-50 disabled:opacity-25 disabled:hover:bg-transparent"
+                      title="Mover para a esquerda"
+                      aria-label={'Mover ' + tituloDe(col) + ' para a esquerda'}
+                    >
+                      <ArrowUp className="h-3 w-3 -rotate-90" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => moverNaOrdem(k, 1)}
+                      disabled={idx === ordem.length - 1}
+                      className="shrink-0 h-4 w-4 inline-flex items-center justify-center rounded text-gray-400 hover:text-emerald-800 hover:bg-emerald-50 disabled:opacity-25 disabled:hover:bg-transparent"
+                      title="Mover para a direita"
+                      aria-label={'Mover ' + tituloDe(col) + ' para a direita'}
+                    >
+                      <ArrowUp className="h-3 w-3 rotate-90" />
+                    </button>
                     <input
                       type="checkbox"
                       checked={visivel}
@@ -1680,7 +1741,10 @@ export function GridConfiguravel<T>({
                   <th
                     key={c.key}
                     draggable
-                    onDragStart={() => setArrastando(c.key)}
+                    onDragStart={() => {
+                      arrastouRef.current = true
+                      setArrastando(c.key)
+                    }}
                     onDragOver={(e) => {
                       e.preventDefault()
                       setSobreAlvo(c.key)
@@ -1707,7 +1771,21 @@ export function GridConfiguravel<T>({
                         ? 'Clique para ordenar · arraste para mover'
                         : 'Arraste para mover'
                     }
-                    onClick={() => clicarTitulo(c)}
+                    /**
+                     * NÃO ORDENAR QUANDO O GESTO FOI ARRASTO — 18/12/2026.
+                     * O `<th>` é `draggable` E tem `onClick` que ordena. Num
+                     * arrasto real o navegador dispara `click` ao soltar a
+                     * coluna, então mover uma coluna também a ORDENAVA — e a
+                     * ordem mudava por baixo do arrasto, dando a impressão de
+                     * que "não salva". `arrastouRef` marca o gesto.
+                     */
+                    onClick={() => {
+                      if (arrastouRef.current) {
+                        arrastouRef.current = false
+                        return
+                      }
+                      clicarTitulo(c)
+                    }}
                   >
                     {/**
                      * TÍTULO COM ESPAÇO RESERVADO PARA O MENU — item a (09/12/2026)
