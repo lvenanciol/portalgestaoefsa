@@ -2912,7 +2912,15 @@ routerAdd(
             '/api/collections/casafruti_estoque_periodo/records?perPage=1000&page=' +
             pg +
             '&fields=valor,qtd,data_ref&filter=' +
-            encodeURIComponent('periodo="' + per + '" && codemp=' + em),
+            /**
+             * SÓ A SEQUÊNCIA 2 (EST. DEPOIS) — 18/12/2026 (TAREFA ESTOQUE).
+             * Esta é a reconstrução do agregado via HTTP. Ela somava as duas
+             * contagens gravadas por `0420` (1 = ANTES, 2 = DEPOIS) e
+             * sobrescrevia o agregado com o DOBRO. As telas leem este
+             * agregado, então o N1 voltava a mostrar R$ 1.065.893,13 em vez
+             * de R$ 563.064,13.
+             */
+            encodeURIComponent('periodo="' + per + '" && codemp=' + em + ' && sequencia=2'),
           method: 'GET',
           headers: { Authorization: tok },
           timeout: 60,
