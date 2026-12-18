@@ -3372,9 +3372,20 @@ routerAdd(
       while (pg <= 60) {
         let lote = []
         try {
+          /**
+           * SÓ A SEQUÊNCIA 2 (EST. DEPOIS) — 18/12/2026 (TAREFA ESTOQUE).
+           * ==========================================================
+           * A partir de 0420 esta tabela guarda as DUAS contagens: 1 = EST.
+           * ANTES e 2 = EST. DEPOIS. A primeira versão desta reconstrução
+           * somava as duas e o agregado da loja 1 foi para R$ 1.639.897,17
+           * com 9.237 itens (4.646 + 4.591) — o DOBRO.
+           *
+           * O número que as telas exibem é o EST. DEPOIS, a contagem física.
+           * `sequencia = 2` é obrigatório aqui.
+           */
           lote = $app.findRecordsByFilter(
             'casafruti_estoque_periodo',
-            "periodo = '" + per + "' && codemp = " + emp,
+            "periodo = '" + per + "' && codemp = " + emp + ' && sequencia = 2',
             '',
             500,
             (pg - 1) * 500,
