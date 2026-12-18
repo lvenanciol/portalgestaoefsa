@@ -1351,9 +1351,16 @@ routerAdd(
           'WITH B AS ( SELECT CTE.CODEMP, CTE.DTCONTAGEM DTREF, CTE.CODPROD, ' +
           '  NVL(SUM(CASE WHEN CTE.SEQUENCIA = 1 THEN CTE.QTDEST ELSE 0 END),0) QTDESTSD, ' +
           '  NVL(SUM(CASE WHEN CTE.SEQUENCIA = 2 THEN CTE.QTDEST ELSE 0 END),0) QTDINV ' +
+          /**
+           * `SEQUENCIA IN (1,2)` — 18/12/2026.
+           * O WHERE filtrava `SEQUENCIA = 1`, então o `CASE WHEN SEQUENCIA = 2`
+           * do SELECT acima NUNCA casava: QTDINV saía sempre 0 e o nível 2
+           * mostrava R$ 0,00 (medido). Para ler as duas contagens é preciso
+           * deixar as duas passarem pelo WHERE.
+           */
           '  FROM TGFCTE CTE WHERE CTE.CODEMP = ' +
           emp +
-          '    AND CTE.SEQUENCIA = 1 ' +
+          '    AND CTE.SEQUENCIA IN (1,2) ' +
           (dataPedida
             ? "    AND CTE.DTCONTAGEM = TO_DATE('" + dataPedida + "','DD/MM/YYYY') "
             : '    AND CTE.DTCONTAGEM = ( SELECT MAX(C2.DTCONTAGEM) FROM TGFCTE C2 ' +
@@ -1845,7 +1852,8 @@ routerAdd(
             '  NVL(SUM(CASE WHEN CTE.SEQUENCIA = 2 THEN CTE.QTDEST ELSE 0 END),0) QTDINV ' +
             '  FROM TGFCTE CTE WHERE CTE.CODEMP = ' +
             emp +
-            '    AND CTE.SEQUENCIA = 1 ' +
+            /* SEQUENCIA IN (1,2): senão o CASE da sequência 2 nunca casa (18/12/2026) */
+            '    AND CTE.SEQUENCIA IN (1,2) ' +
             (dataPedida
               ? "    AND CTE.DTCONTAGEM = TO_DATE('" + dataPedida + "','DD/MM/YYYY') "
               : '    AND CTE.DTCONTAGEM = ( SELECT MAX(C2.DTCONTAGEM) FROM TGFCTE C2 ' +
