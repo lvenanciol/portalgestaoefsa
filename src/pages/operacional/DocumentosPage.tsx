@@ -1009,6 +1009,13 @@ export function DocumentosPage() {
           </div>
         ) : (
           <DocumentosTabelaGenerica
+            /**
+             * IDENTIDADE DA GRADE POR ABA — item 4 (18/12/2026).
+             * Cada aba tem colunas completamente diferentes (~25 por tipo),
+             * então a configuração é guardada separada: largura/ordem/rótulo
+             * ajustados em ALVARÁS não podem aparecer em CONTRATOS.
+             */
+            idGrade={abaAtiva}
             dados={dadosFiltrados}
             colunas={CONFIG_COLUNAS_POR_TIPO[abaAtiva]}
             totalRegistros={dadosFiltrados.length}

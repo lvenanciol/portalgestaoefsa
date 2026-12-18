@@ -42,8 +42,16 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { ColunaTipoConfig } from './documentos-colunas-config'
+import { AlcadoLargura, useConfigCabecalho } from '@/components/common/useConfigCabecalho'
 
 export interface DocumentosTabelaGenericaProps<T = any> {
+  /**
+   * IDENTIDADE DA GRADE — 18/12/2026 (item 4).
+   * A configuração de colunas (ordem, largura e rótulo) é persistida por
+   * usuário sob este id, na mesma coleção das outras telas. Cada aba de
+   * documento tem o seu, porque as colunas são completamente diferentes.
+   */
+  idGrade: string
   dados: T[]
   colunas: ColunaTipoConfig<T>[]
   totalRegistros: number
@@ -63,6 +71,7 @@ export interface DocumentosTabelaGenericaProps<T = any> {
 }
 
 export function DocumentosTabelaGenerica<T extends Record<string, any>>({
+  idGrade,
   dados,
   colunas,
   totalRegistros,
@@ -83,6 +92,40 @@ export function DocumentosTabelaGenerica<T extends Record<string, any>>({
   // Ordenação local da tabela
   const [sortColId, setSortColId] = useState<string | null>(null)
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc')
+
+  /**
+   * CABEÇALHO CONFIGURÁVEL — item 4 da varredura (18/12/2026)
+   * ========================================================
+   * O dono, em toda rodada: "colunas das telas redimensionáveis e
+   * reorganizáveis por arrasto, ordenáveis por clique, persistidas por
+   * usuário logado".
+   *
+   * Aqui a tabela ganha EXATAMENTE isso sem perder o que ela já tem de
+   * próprio — checkbox de seleção em lote, menu de ações por linha, linha
+   * clicável e o modal de exclusão segura. Trocar a tabela pelo
+   * `GridConfiguravel` jogaria esses quatro fora.
+   *
+   * `colunasPorId` + `ordemEfetiva` traduzem a ordem salva (lista de ids) na
+   * lista de colunas a desenhar, ignorando id que não existe mais no código.
+   */
+  const idsColunas = React.useMemo(() => colunas.map((c) => c.id), [colunas])
+  const cfg = useConfigCabecalho(`documentos-${idGrade}`, idsColunas)
+  const colunasOrdenadas = React.useMemo(() => {
+    const mapa = new Map(colunas.map((c) => [c.id, c]))
+    const saida: ColunaTipoConfig<T>[] = []
+    for (const id of cfg.ordem) {
+      const c = mapa.get(id)
+      if (c) saida.push(c)
+    }
+    for (const c of colunas) if (saida.indexOf(c) < 0) saida.push(c)
+    return saida
+  }, [colunas, cfg.ordem])
+
+  /** coluna sendo arrastada para reordenar */
+  const [arrastando, setArrastando] = useState<string | null>(null)
+  /** rótulo em edição (duplo clique no título) */
+  const [editando, setEditando] = useState<string | null>(null)
+  const [textoRotulo, setTextoRotulo] = useState('')
 
   // Modal de Exclusão Segura (exige digitar o número do documento)
   const [itemParaExcluir, setItemParaExcluir] = useState<T | null>(null)
@@ -183,47 +226,106 @@ export function DocumentosTabelaGenerica<T extends Record<string, any>>({
                 )}
               </th>
 
-              {/* Colunas dinâmicas */}
-              {colunas.map((col) => {
+              {/* Colunas dinâmicas — ordem/largura/rótulo do usuário */}
+              {colunasOrdenadas.map((col) => {
                 const isSorting = sortColId === col.id
+                const larguraBase = parseInt(String(col.width || '160'), 10) || 160
+                const larguraAtual = cfg.largura(col.id, larguraBase)
                 return (
                   <th
                     key={col.id}
                     scope="col"
-                    style={{ width: col.width, minWidth: col.width }}
-                    className={`px-3 py-3 text-gray-600 select-none whitespace-nowrap ${
+                    style={{ width: larguraAtual, minWidth: larguraAtual }}
+                    draggable={editando !== col.id}
+                    onDragStart={(e) => {
+                      /**
+                       * REORDENAR POR ARRASTO — o arrasto é do TÍTULO.
+                       * `text/plain` é o que o navegador leva de uma coluna
+                       * para outra; o id viaja nele.
+                       */
+                      setArrastando(col.id)
+                      e.dataTransfer.effectAllowed = 'move'
+                      e.dataTransfer.setData('text/plain', col.id)
+                    }}
+                    onDragOver={(e) => {
+                      if (!arrastando || arrastando === col.id) return
+                      e.preventDefault()
+                      e.dataTransfer.dropEffect = 'move'
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault()
+                      const de = e.dataTransfer.getData('text/plain') || arrastando
+                      if (de && de !== col.id) cfg.mover(de, col.id)
+                      setArrastando(null)
+                    }}
+                    onDragEnd={() => setArrastando(null)}
+                    className={`relative px-3 py-3 text-gray-600 select-none whitespace-nowrap ${
                       col.align === 'center'
                         ? 'text-center'
                         : col.align === 'right'
                           ? 'text-right'
                           : 'text-left'
-                    } ${col.sortable ? 'cursor-pointer hover:text-gray-900 transition-colors' : ''}`}
+                    } ${col.sortable ? 'cursor-pointer hover:text-gray-900 transition-colors' : ''} ${
+                      arrastando === col.id ? 'opacity-40' : ''
+                    }`}
                     onClick={() => col.sortable && handleSort(col.id)}
+                    title="Arraste para reordenar · duplo clique no nome para renomear"
                   >
-                    <div
-                      className={`inline-flex items-center gap-1.5 ${
-                        col.align === 'center'
-                          ? 'justify-center'
-                          : col.align === 'right'
-                            ? 'justify-end'
-                            : 'justify-start'
-                      }`}
-                    >
-                      <span>{col.label}</span>
-                      {col.sortable && (
-                        <span className="text-gray-400">
-                          {isSorting ? (
-                            sortDirection === 'asc' ? (
-                              <ArrowUp className="h-3 w-3 text-emerald-700" />
+                    {editando === col.id ? (
+                      /** RENOMEAR — duplo clique no título */
+                      <input
+                        autoFocus
+                        value={textoRotulo}
+                        onChange={(e) => setTextoRotulo(e.target.value)}
+                        onBlur={() => {
+                          cfg.renomear(col.id, textoRotulo)
+                          setEditando(null)
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            cfg.renomear(col.id, textoRotulo)
+                            setEditando(null)
+                          }
+                          if (e.key === 'Escape') setEditando(null)
+                        }}
+                        onClick={(e) => e.stopPropagation()}
+                        className="w-full rounded border border-emerald-300 bg-white px-1 py-0.5 text-[11px] font-bold uppercase tracking-[0.04em] outline-none"
+                      />
+                    ) : (
+                      <div
+                        className={`inline-flex items-center gap-1.5 ${
+                          col.align === 'center'
+                            ? 'justify-center'
+                            : col.align === 'right'
+                              ? 'justify-end'
+                              : 'justify-start'
+                        }`}
+                        onDoubleClick={(e) => {
+                          e.stopPropagation()
+                          setTextoRotulo(cfg.rotulo(col.id, col.label))
+                          setEditando(col.id)
+                        }}
+                      >
+                        <span>{cfg.rotulo(col.id, col.label)}</span>
+                        {col.sortable && (
+                          <span className="text-gray-400">
+                            {isSorting ? (
+                              sortDirection === 'asc' ? (
+                                <ArrowUp className="h-3 w-3 text-emerald-700" />
+                              ) : (
+                                <ArrowDown className="h-3 w-3 text-emerald-700" />
+                              )
                             ) : (
-                              <ArrowDown className="h-3 w-3 text-emerald-700" />
-                            )
-                          ) : (
-                            <ArrowUpDown className="h-3 w-3 opacity-40 hover:opacity-100" />
-                          )}
-                        </span>
-                      )}
-                    </div>
+                              <ArrowUpDown className="h-3 w-3 opacity-40 hover:opacity-100" />
+                            )}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    <AlcadoLargura
+                      onArrastar={(px) => cfg.definirLargura(col.id, px)}
+                      onResetar={() => cfg.limparLargura(col.id)}
+                    />
                   </th>
                 )
               })}
@@ -246,7 +348,7 @@ export function DocumentosTabelaGenerica<T extends Record<string, any>>({
                   <td className="px-3.5 py-3.5 text-center">
                     <div className="h-4 w-4 bg-gray-200 rounded mx-auto" />
                   </td>
-                  {colunas.map((col) => (
+                  {colunasOrdenadas.map((col) => (
                     <td key={`skel-col-${col.id}`} className="px-3 py-3.5">
                       <div className="h-4 bg-gray-100 rounded w-4/5" />
                     </td>
@@ -285,8 +387,8 @@ export function DocumentosTabelaGenerica<T extends Record<string, any>>({
                       />
                     </td>
 
-                    {/* Células dinâmicas */}
-                    {colunas.map((col) => (
+                    {/* Células dinâmicas — mesma ordem do cabeçalho */}
+                    {colunasOrdenadas.map((col) => (
                       <td
                         key={col.id}
                         className={`px-3 py-3 align-middle ${
