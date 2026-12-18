@@ -1101,9 +1101,33 @@ function DetalheInventario({
                   [ ← Voltar às lojas ]   ............   [ Buscar produto… ]
                   O "Voltar" à esquerda; a busca à direita. */}
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                {/*
+                 * VOLTAR SOBE **UM** NÍVEL — 18/12/2026 (TAREFA INVENTÁRIO).
+                 * =====================================================
+                 * O DONO: "ao mudar N1 -> N2 -> N3 -> N2 -> N1 a alteração não
+                 * está sendo salva".
+                 *
+                 * CAUSA MEDIDA: este botão vivia dentro de `{sel && (...)}`, que
+                 * envolve os níveis 2, 3 e 4. Em QUALQUER nível ele fazia
+                 * `setSel(null)` e caía direto no N1 (pulava o N2), e ao
+                 * remontar a grade do nível intermediário, a ordem voltava.
+                 *
+                 * AGORA: limpa o nível mais fundo aberto — N4 -> N3 -> N2 -> N1.
+                 * O rótulo diz para onde vai.
+                 */}
                 <button
                   type="button"
                   onClick={() => {
+                    if (grupoFilhoSel) {
+                      setGrupoFilhoSel(null)
+                      setBusca('')
+                      return
+                    }
+                    if (grupoPaiSel) {
+                      setGrupoPaiSel(null)
+                      setBusca('')
+                      return
+                    }
                     setSel(null)
                     setItens(null)
                     setBusca('')
@@ -1111,7 +1135,7 @@ function DetalheInventario({
                   className="h-7 px-2 rounded border text-[11px] text-gray-600 hover:bg-gray-50"
                   style={{ borderColor: '#d1d5db' }}
                 >
-                  ← Voltar às lojas
+                  {grupoFilhoSel ? '← Subgrupos' : grupoPaiSel ? '← Grupos' : '← Voltar às lojas'}
                 </button>
                 <input
                   value={busca}

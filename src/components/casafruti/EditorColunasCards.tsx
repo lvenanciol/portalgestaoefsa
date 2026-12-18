@@ -58,8 +58,21 @@ interface Props {
   chaveCards: string
   /** cards reais, na ordem do código */
   cards: ItemEditor[]
-  /** chamado depois de gravar, para a tela reler */
-  onAplicar?: () => void
+  /**
+   * NÃO EXISTE MAIS `onAplicar` — 18/12/2026 (TAREFA GRADE b, do dono).
+   * ===============================================================
+   * O DONO: "ao clicar em salvar, o sistema recalcula o desempenho das
+   * lojas sem solicitação para isto ... e volta para os nomes padrão".
+   *
+   * CAUSA MEDIDA: o Salvar chamava `onAplicar()`, e em DesempenhoCasafruti
+   * esse prop era `() => void carregar(false)` — uma recarga COMPLETA do
+   * servidor. Salvar um rótulo de coluna não é motivo para refazer os KPIs,
+   * e ao remontar a grade perdia a trava `mexeu` e o padrão do Admin
+   * sobrescrevia o nome recém-gravado.
+   *
+   * O editor já avisa a tela pelos eventos `pge:grid-config` e
+   * `pge:cards-rotulos`: é o suficiente, e sem recalcular nada.
+   */
 }
 
 export function EditorColunasCards({
@@ -69,7 +82,6 @@ export function EditorColunasCards({
   colunas,
   chaveCards,
   cards,
-  onAplicar,
 }: Props) {
   const [aba, setAba] = useState<'colunas' | 'cards'>('colunas')
 
@@ -240,8 +252,12 @@ export function EditorColunasCards({
     } catch (_) {
       /* sem localStorage: idem */
     }
+    /*
+     * NADA DE RECARREGAR AQUI — 18/12/2026 (TAREFA GRADE b).
+     * A gravação já avisou a tela por `pge:grid-config` / `pge:cards-rotulos`.
+     * Chamar a recarga do pai refazia os KPIs e desfazia o nome salvo.
+     */
     setSalvo('Salvo. A tela já usa esta configuração.')
-    if (onAplicar) onAplicar()
   }
 
   const restaurar = () => {

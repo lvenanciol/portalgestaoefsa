@@ -88,6 +88,22 @@ interface ConfigSalva {
   /** rótulo renomeado pode ser string (formato antigo) ou {texto, origem} */
   rotulos: Record<string, string | { texto: string; origem: string }>
   ordemAtiva: { key: string; dir: 'asc' | 'desc' } | null
+  /**
+   * O usuário JÁ ajustou esta grade — 18/12/2026 (TAREFA INVENTÁRIO).
+   * ===============================================================
+   * O DONO: "ao mudar N1 -> N2 -> N3 -> N2 -> N1 a alteração não está
+   * sendo salva".
+   *
+   * CAUSA MEDIDA: a trava `mexeu` era só um `useRef`. Ela morria quando a
+   * grade REMONTAVA — e é exatamente o que o drill-down faz: sai do N2 para o
+   * N3 e volta. Ao remontar, `mexeu.current` valia `false`, o PADRÃO do Admin
+   * chegava do servidor e sobrescrevia ordem, largura, ocultas e rótulos.
+   * Resultado: a alteração "não persistia" mesmo estando gravada.
+   *
+   * AGORA a trava é GRAVADA junto da configuração: se este usuário já ajustou
+   * esta grade, o padrão do Admin nunca mais manda nela.
+   */
+  personalizada?: boolean
 }
 
 const PREFIXO = 'grid:'
@@ -752,7 +768,7 @@ export function GridConfiguravel<T>({
             }
           }
           for (const k of noPadrao) if (resultado.indexOf(k) < 0) resultado.push(k)
-          if (!mexeu.current) setOrdem(resultado)
+          if (!mexeu.current && !personalizadaRef.current) setOrdem(resultado)
         }
         /**
          * O PADRAO NAO PODE DESFAZER O QUE O USUARIO JA AJUSTOU — 18/12/2026
@@ -770,7 +786,7 @@ export function GridConfiguravel<T>({
          * AGORA os tres respeitam a mesma trava da ordem: se o usuario mexeu
          * nesta sessao, o padrao nao toca no que ele escolheu.
          */
-        if (!mexeu.current) {
+        if (!mexeu.current && !personalizadaRef.current) {
           if (padrao.larguras) {
             const base: Record<string, number> = {}
             for (const c of colunas) base[c.key] = c.largura
@@ -817,6 +833,18 @@ export function GridConfiguravel<T>({
    * aconteceu enquanto ele vinha. Ligado no primeiro gesto de coluna.
    */
   const mexeu = useRef(false)
+  /**
+   * TRAVA PERSISTIDA — 18/12/2026 (TAREFA INVENTÁRIO).
+   * `mexeu` é um `useRef` e morre quando a grade REMONTA (drill-down
+   * N2 -> N3 -> N2). Este ref diz se a configuração GRAVADA já é uma escolha
+   * explícita do usuário, e sobrevive ao remonte porque vem do localStorage
+   * (e do servidor, na resposta de `carregarServidor`).
+   */
+  const personalizadaRef = useRef<boolean>(!!carregar(id).personalizada)
+  // sobe o nível da trava: quem arrastar nesta sessão passa a ser "personalizada"
+  useEffect(() => {
+    if (mexeu.current) personalizadaRef.current = true
+  }, [ordem, larguras, ocultas, rotulos])
   useEffect(() => {
     if (idAnterior.current === null) {
       idAnterior.current = id
@@ -826,6 +854,9 @@ export function GridConfiguravel<T>({
     idAnterior.current = id
     pularSalvar.current = true
     const c = carregar(id)
+    /* a trava acompanha o NÍVEL: cada id tem a sua escolha gravada */
+    mexeu.current = false
+    personalizadaRef.current = !!(c as any).personalizada
     const existentes = colunas.map((x) => x.key)
     const salva = (c.ordem || []).filter((k) => existentes.indexOf(k) >= 0)
     const faltando = existentes.filter((k) => salva.indexOf(k) < 0)
@@ -848,6 +879,8 @@ export function GridConfiguravel<T>({
       const doServidor = await carregarServidor(id)
       if (!doServidor || !Object.keys(doServidor).length) return
       if (mexeu.current) return
+      // se o servidor já tem uma escolha explícita deste usuário, a trava sobe
+      if ((doServidor as any).personalizada) personalizadaRef.current = true
       const existentes = colunas.map((x) => x.key)
       const salva = (doServidor.ordem || []).filter((k) => existentes.indexOf(k) >= 0)
       if (salva.length) {
@@ -930,12 +963,20 @@ export function GridConfiguravel<T>({
      * configuração. Agora o que sai é filtrado contra as colunas reais.
      */
     const existentes = colunas.map((c) => c.key)
+    /**
+     * A MARCA DE ESCOLHA EXPLÍCITA — 18/12/2026.
+     * Só vira `true` quando a pessoa faz um gesto (arrastar, redimensionar,
+     * ocultar, renomear, resetar). Sem isso, a simples troca de nível marcaria
+     * a grade como personalizada e o padrão do Admin nunca mais se aplicaria.
+     */
+    const escolha = mexeu.current || personalizadaRef.current === true
     const cfg: ConfigSalva = {
       ordem: ordem.filter((k) => existentes.indexOf(k) >= 0),
       larguras,
       ocultas: limparFixas(ocultas.filter((k) => existentes.indexOf(k) >= 0)),
       rotulos,
       ordemAtiva,
+      personalizada: escolha,
     }
     salvar(id, cfg)
     /**

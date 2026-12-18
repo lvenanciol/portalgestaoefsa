@@ -1251,7 +1251,6 @@ export function DesempenhoCasafruti({
             { key: 'investimentos', titulo: 'Investimentos' },
             { key: 'fluxo', titulo: 'Fluxo de Caixa' },
           ]}
-          onAplicar={() => void carregar(false)}
         />
       </div>
 
