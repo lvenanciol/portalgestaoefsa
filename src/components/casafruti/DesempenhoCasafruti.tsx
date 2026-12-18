@@ -1235,6 +1235,17 @@ export function DesempenhoCasafruti({
             { key: 'ticket', titulo: 'Ticket' },
             { key: 'ticket_ma', titulo: 'Ticket M.A' },
             { key: 'cmv', titulo: 'CMV' },
+            /**
+             * `cmv_ma` FALTAVA AQUI — 18/12/2026 (TAREFA GRADE b).
+             * A grade desenha 13 colunas e este editor listava 12: a coluna
+             * "CMV M.A" existia na tela e não podia ser renomeada nem
+             * reordenada por ninguém. É o mesmo defeito de chave inventada
+             * que já apareceu aqui em 17/12, agora na direção oposta
+             * (chave que existe na grade e falta no editor).
+             * Regra que fica: o editor lista as chaves do próprio
+             * `colunas={[...]}` da grade, nunca uma lista paralela.
+             */
+            { key: 'cmv_ma', titulo: 'CMV M.A' },
           ]}
           chaveCards="casafruti-todos-cards"
           cards={[

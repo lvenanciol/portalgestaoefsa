@@ -699,6 +699,21 @@ export function GridConfiguravel<T>({
   )
 
   /**
+   * TRAVA PERSISTIDA — 18/12/2026 (TAREFA INVENTÁRIO).
+   * `mexeu` é um `useRef` e morre quando a grade REMONTA (drill-down
+   * N2 -> N3 -> N2). Este ref diz se a configuração GRAVADA já é uma escolha
+   * explícita do usuário, e sobrevive ao remonte porque vem do localStorage
+   * (e do servidor, na resposta de `carregarServidor`).
+   *
+   * DECLARADO AQUI, ANTES DO EFEITO DO PADRÃO DO ADMIN — 18/12/2026.
+   * Ele é usado lá dentro (guarda `jaPersonalizada`) e estava declarado
+   * 100 linhas ABAIXO. `const` não sofre hoisting utilizável: seria
+   * `ReferenceError: Cannot access 'personalizadaRef' before initialization`
+   * em runtime, derrubando a tela do Desempenho. O build não pega isso.
+   */
+  const personalizadaRef = useRef<boolean>(!!carregar(id).personalizada)
+
+  /**
    * PADRÃO DO ADMIN — só se este navegador NÃO tem personalização (29/11/2026)
    *
    * Roda uma vez. Se `grid:<id>` existe no localStorage, respeita a escolha do
@@ -734,6 +749,24 @@ export function GridConfiguravel<T>({
         const { default: pb } = await import('@/lib/pocketbase/client')
         const padrao = await carregarPadrao(pb, id)
         if (!vivo || !padrao || !Object.keys(padrao).length) return
+        /**
+         * O PADRÃO DO ADMIN NÃO MANDA EM QUEM JÁ PERSONALIZOU — 18/12/2026.
+         * =================================================================
+         * TAREFA GRADE (b) do dono: "altero uma coluna e o app diz que salvou
+         * mas mantém os nomes padrão".
+         *
+         * MEDIDO: o padrão do Admin (`grade_config_padrao` de
+         * `casafruti-lojas`) contém `rotulos: {"faturamento":"R$ Mes"}` — a
+         * versão ANTIGA do rótulo. A guarda acima só consulta o
+         * `localStorage`; quando ele está vazio (outro navegador, cache
+         * limpo, primeira visita), o padrão chega e `setRotulos(padrao.rotulos)`
+         * repõe o nome antigo por cima do que a pessoa acabou de salvar.
+         *
+         * Agora, se a config gravada já marca `personalizada`, o padrão não
+         * toca em ordem, largura, ocultas nem rótulos.
+         */
+        const jaPersonalizada = personalizadaRef.current === true || mexeu.current === true
+        if (jaPersonalizada) return
         /**
          * COLUNA FORA DO PADRÃO FICA NA POSIÇÃO DO CÓDIGO — 17/12/2026
          * ==========================================================
@@ -833,14 +866,6 @@ export function GridConfiguravel<T>({
    * aconteceu enquanto ele vinha. Ligado no primeiro gesto de coluna.
    */
   const mexeu = useRef(false)
-  /**
-   * TRAVA PERSISTIDA — 18/12/2026 (TAREFA INVENTÁRIO).
-   * `mexeu` é um `useRef` e morre quando a grade REMONTA (drill-down
-   * N2 -> N3 -> N2). Este ref diz se a configuração GRAVADA já é uma escolha
-   * explícita do usuário, e sobrevive ao remonte porque vem do localStorage
-   * (e do servidor, na resposta de `carregarServidor`).
-   */
-  const personalizadaRef = useRef<boolean>(!!carregar(id).personalizada)
   // sobe o nível da trava: quem arrastar nesta sessão passa a ser "personalizada"
   useEffect(() => {
     if (mexeu.current) personalizadaRef.current = true
@@ -996,11 +1021,42 @@ export function GridConfiguravel<T>({
      * a grade como personalizada e o padrão do Admin nunca mais se aplicaria.
      */
     const escolha = mexeu.current || personalizadaRef.current === true
+    /**
+     * RELÊ O RÓTULO GRAVADO ANTES DE REGRAVAR — 18/12/2026.
+     * =====================================================
+     * TAREFA GRADE (b): "altero uma coluna, o app diz que salvou e mantém o
+     * nome padrão".
+     *
+     * CAUSA MEDIDA: este efeito roda a cada mudança de `ordem`, `larguras`,
+     * `ocultas`, `rotulos` ou `ordemAtiva` e grava o objeto `cfg` inteiro.
+     * O `rotulos` que ele grava vem do ESTADO REACT. O diálogo "Editar
+     * colunas" grava DIRETO no localStorage e avisa por evento — mas se
+     * qualquer outra peça mudar depois (chegada de dados, ordenação, cache),
+     * este efeito roda com o `rotulos` velho e SOBRESCREVE o rótulo novo
+     * pelo antigo.
+     *
+     * MEDIDO na tela: `localStorage` ficava com `{"texto":"DIGITADO"}` e a
+     * grade continuava desenhando o título anterior.
+     *
+     * AGORA: antes de gravar, o rótulo é relido do storage. Quem renomeou foi
+     * o editor, e o storage é a fonte da verdade dele.
+     */
+    let rotulosParaGravar = rotulos
+    try {
+      const gravado = JSON.parse(
+        localStorage.getItem(PREFIXO + chaveDoUsuario(id)) || '{}',
+      ) as Partial<ConfigSalva>
+      if (gravado && gravado.rotulos && Object.keys(gravado.rotulos).length) {
+        rotulosParaGravar = gravado.rotulos as any
+      }
+    } catch (_) {
+      /* sem storage legível: grava o estado, como antes */
+    }
     const cfg: ConfigSalva = {
       ordem: ordem.filter((k) => existentes.indexOf(k) >= 0),
       larguras,
       ocultas: limparFixas(ocultas.filter((k) => existentes.indexOf(k) >= 0)),
-      rotulos,
+      rotulos: rotulosParaGravar,
       ordemAtiva,
       personalizada: escolha,
     }

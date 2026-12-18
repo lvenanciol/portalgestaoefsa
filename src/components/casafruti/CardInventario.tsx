@@ -1348,7 +1348,27 @@ function DetalheInventario({
                 gruposPai.length > 0 && (
                   <GridConfiguravel
                     generico={null as unknown as any}
-                    id={'casafruti-inv-pai-' + sel.codemp}
+                    /**
+                     * ID POR NÍVEL, NÃO POR LOJA — 18/12/2026 (TAREFA INVENTÁRIO).
+                     * ==========================================================
+                     * O DONO: "ao mover a coluna EST. ANTES para a direita de
+                     * Qtd itens em N2, a alteração não está sendo salva
+                     * INCLUSIVE ao mudar N1 -> N2 -> N3 -> N2 -> N1".
+                     *
+                     * CAUSA MEDIDA (servidor, 18/12): a configuração do N2 vivia
+                     * em `casafruti-inv-pai-<codemp>` e a do N3 em
+                     * `casafruti-inv-filho-<codemp>-<codgrupo>`. Ou seja, existia
+                     * UMA configuração por LOJA (e uma por loja×grupo no N3).
+                     * O ajuste feito na loja 1 não existia na loja 3, e cada
+                     * loja nova era uma grade nova com a ordem do código.
+                     * Enquanto os 11 são 11 grades, "mover a coluna em N2" nunca
+                     * é um ajuste só — e ao trocar de loja a coluna voltava.
+                     *
+                     * AGORA o id é o NÍVEL: um ajuste vale para todos os N2 e
+                     * sobrevive ao ciclo N1 -> N2 -> N3 -> N2 -> N1 e a sair e
+                     * voltar da tela.
+                     */
+                    id="casafruti-inv-pai"
                     linhas={aplicaResumo(gruposPai)}
                     /* ITEM (d) — 17/12/2026: os links de resumo saíram daqui. */
                     alturaMax={420}
@@ -1562,7 +1582,14 @@ function DetalheInventario({
                   </div>
                   <GridConfiguravel
                     generico={null as unknown as any}
-                    id={'casafruti-inv-filho-' + sel.codemp + '-' + grupoPaiSel.cod}
+                    /**
+                     * ID POR NÍVEL + GRUPO PAI — 18/12/2026.
+                     * A loja SAI do id pelo mesmo motivo do N2. O grupo PAI
+                     * fica: os subgrupos de AÇOUGUE não são os de MERCEARIA,
+                     * então ocultar/ordenar precisa ser por pai — mas deixa de
+                     * ser por pai×loja, que multiplicava tudo por 11.
+                     */
+                    id={'casafruti-inv-filho-' + grupoPaiSel.cod}
                     /* ITEM (d) — 17/12/2026: os links de resumo saíram daqui. */
                     linhas={aplicaResumo(
                       (gruposFilho || []).filter(
@@ -1768,7 +1795,8 @@ function DetalheInventario({
                   </div>
                   <GridConfiguravel
                     generico={null as unknown as ItemInv}
-                    id={'casafruti-inventario-' + sel.codemp}
+                    /* ID POR NÍVEL, NÃO POR LOJA — mesma causa do N2 (18/12/2026). */
+                    id="casafruti-inventario"
                     /* item (c): os resumos viram filtro tambem no N4 — 16/12/2026.
                        O N4 filtra PRODUTO, nao grupo: por isso `aplicaResumoProd`
                        usa `div_valor` (o ajuste de cada produto) no lugar de

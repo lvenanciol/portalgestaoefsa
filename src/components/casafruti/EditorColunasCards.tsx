@@ -87,6 +87,13 @@ export function EditorColunasCards({
 
   const chaveG = useMemo(() => PREFIXO_GRID + quemSou() + '@' + gradeId, [gradeId])
   const chaveC = useMemo(() => PREFIXO_CARDS + quemSou() + '@' + chaveCards, [chaveCards])
+  /**
+   * ASSINATURA ESTÁVEL DAS LISTAS — 18/12/2026.
+   * `colunas.join(',')` sobre as chaves: string, comparável por valor. É o
+   * que impede o efeito de recarregar e apagar a digitação a cada render.
+   */
+  const assinaturaColunas = useMemo(() => colunas.map((c) => c.key).join(','), [colunas])
+  const assinaturaCards = useMemo(() => cards.map((c) => c.key).join(','), [cards])
 
   /** ordem + rótulos em edição */
   const [ordemG, setOrdemG] = useState<string[]>([])
@@ -138,7 +145,28 @@ export function EditorColunasCards({
       setOrdemC(cards.map((c) => c.key))
       setRotC({})
     }
-  }, [aberto, chaveG, chaveC, colunas, cards])
+    /**
+     * DEPENDÊNCIAS ESTÁVEIS — 18/12/2026 (TAREFA GRADE b, do dono).
+     * ===========================================================
+     * O DONO: "altero o nome de UMA coluna, clico em Salvar, o app diz
+     * 'Salvo. A tela já usa esta configuração' e mantém os nomes padrão".
+     *
+     * CAUSA MEDIDA: `colunas` e `cards` chegam do pai como arrays LITERAIS
+     * (`colunas={[{key:'loja',...}, ...]}`), recriados a cada render. Como
+     * este efeito dependia deles, ele rodava de novo em TODO render do pai —
+     * e o corpo do efeito RECARREGA `rotG`/`ordemG` do localStorage,
+     * apagando o que a pessoa acabou de digitar.
+     *
+     * A tela do Desempenho re-renderiza sozinha (chegada do cache, dos KPIs,
+     * da barra de progresso). Se isso acontecesse entre a digitação e o
+     * clique em Salvar, o campo voltava ao valor antigo e o Salvar gravava o
+     * valor antigo — com a mensagem de sucesso. Era exatamente o "não salva
+     * de forma alguma".
+     *
+     * AGORA as dependências são a ASSINATURA (lista de chaves em texto):
+     * ela só muda quando as colunas realmente mudam, não a cada render.
+     */
+  }, [aberto, chaveG, chaveC, assinaturaColunas, assinaturaCards])
 
   if (!aberto) return null
 
