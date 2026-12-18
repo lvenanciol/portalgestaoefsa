@@ -1252,7 +1252,21 @@ routerAdd(
       const pd = mesD === 12 ? '01' : String(mesD + 1).padStart(2, '0')
       const afd = mesD === 12 ? anoD + 1 : anoD
       const d1 = ['01/' + mD + '/' + anoD, '01/' + pd + '/' + afd]
-      const d2 = ['01/' + mD + '/' + (anoD - 1), '01/' + pd + '/' + (anoD - 1)]
+      /**
+       * JANELA DO ANO ANTERIOR — CORRIGIDA 18/12/2026 (TAREFA CARDS)
+       * ============================================================
+       * O DONO: "cards sem valores de A.A ao filtrar dez/26".
+       *
+       * `afd` (fim do mes corrente) ja tratava dezembro, mas o `d2` usava
+       * `(anoD - 1)` nas DUAS pontas. Em dezembro isso monta
+       *   01/12/2025 ate 01/01/2025
+       * — intervalo invertido: o Oracle devolve zero linhas e o card mostra
+       * A.A = 0 sem erro nenhum. Era o caso de Despesas e Fluxo de Caixa.
+       *
+       * Agora o fim acompanha o mes: dezembro fecha em 01/01/2026.
+       */
+      const afdAA = mesD === 12 ? anoD : anoD - 1
+      const d2 = ['01/' + mD + '/' + (anoD - 1), '01/' + pd + '/' + afdAA]
       const anoMAd = mesD === 1 ? anoD - 1 : anoD
       const mesMAd = mesD === 1 ? 12 : mesD - 1
       const mmMAd = String(mesMAd).padStart(2, '0')
