@@ -155,6 +155,19 @@ export function useConfigCabecalho(id: string, ids: string[]) {
   const [ordem, setOrdem] = useState<string[]>(ids)
   const [larguras, setLarguras] = useState<Record<string, number>>({})
   const [rotulos, setRotulos] = useState<Record<string, string>>({})
+  /**
+   * ESPELHO DO ESTADO EM REF — 18/12/2026.
+   * As mutações precisam do valor ATUAL fora do render. Antes eu chamava
+   * `persistir` DENTRO do updater do `setState` (`setOrdem(atual => {...})`),
+   * o que é efeito colateral em updater: o React pode executar o updater duas
+   * vezes, e a gravação lia estado velho. MEDIDO no navegador: o arrasto de
+   * coluna não gravava a nova ordem, enquanto largura e rótulo gravavam.
+   * Agora cada mutação calcula o próximo valor a partir do ref e persiste UMA
+   * vez, fora do updater.
+   */
+  const refOrdem = useRef<string[]>(ids)
+  const refLarguras = useRef<Record<string, number>>({})
+  const refRotulos = useRef<Record<string, string>>({})
   /** já buscou do servidor uma vez — evita laço */
   const buscou = useRef(false)
   /** o usuário mexeu: o servidor não pode mais sobrescrever */
@@ -165,10 +178,20 @@ export function useConfigCabecalho(id: string, ids: string[]) {
       if (Array.isArray(cfg.ordem) && cfg.ordem.length) {
         const validos = cfg.ordem.filter((k) => ids.indexOf(k) >= 0)
         const faltando = ids.filter((k) => validos.indexOf(k) < 0)
-        if (validos.length) setOrdem(validos.concat(faltando))
+        if (validos.length) {
+          const efetiva = validos.concat(faltando)
+          setOrdem(efetiva)
+          refOrdem.current = efetiva
+        }
       }
-      if (cfg.larguras && Object.keys(cfg.larguras).length) setLarguras(cfg.larguras)
-      if (cfg.rotulos && Object.keys(cfg.rotulos).length) setRotulos(cfg.rotulos)
+      if (cfg.larguras && Object.keys(cfg.larguras).length) {
+        setLarguras(cfg.larguras)
+        refLarguras.current = cfg.larguras
+      }
+      if (cfg.rotulos && Object.keys(cfg.rotulos).length) {
+        setRotulos(cfg.rotulos)
+        refRotulos.current = cfg.rotulos
+      }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [ids.join(',')],
@@ -212,78 +235,71 @@ export function useConfigCabecalho(id: string, ids: string[]) {
   const mover = useCallback(
     (de: string, para: string) => {
       if (de === para) return
-      setOrdem((atual) => {
-        const idx = atual.indexOf(de)
-        const alvo = atual.indexOf(para)
-        if (idx < 0 || alvo < 0) return atual
-        const proximo = atual.slice()
-        proximo.splice(idx, 1)
-        proximo.splice(alvo, 0, de)
-        persistir({ ordem: proximo, larguras, rotulos })
-        return proximo
-      })
+      const atual = refOrdem.current
+      const idx = atual.indexOf(de)
+      const alvo = atual.indexOf(para)
+      if (idx < 0 || alvo < 0) return
+      const proximo = atual.slice()
+      proximo.splice(idx, 1)
+      proximo.splice(alvo, 0, de)
+      refOrdem.current = proximo
+      setOrdem(proximo)
+      persistir({ ordem: proximo, larguras: refLarguras.current, rotulos: refRotulos.current })
     },
-    [larguras, rotulos, persistir],
+    [persistir],
   )
 
-  const largura = useCallback(
-    (col: string, padrao: number) => {
-      const v = larguras[col]
-      return typeof v === 'number' && v > 0 ? v : padrao
-    },
-    [larguras],
-  )
+  const largura = useCallback((col: string, padrao: number) => {
+    const v = refLarguras.current[col]
+    return typeof v === 'number' && v > 0 ? v : padrao
+  }, [])
 
   const definirLargura = useCallback(
     (col: string, px: number) => {
       const valor = Math.max(48, Math.round(px))
-      setLarguras((atual) => {
-        const proximo = { ...atual, [col]: valor }
-        persistir({ ordem, larguras: proximo, rotulos })
-        return proximo
-      })
+      const proximo = { ...refLarguras.current, [col]: valor }
+      refLarguras.current = proximo
+      setLarguras(proximo)
+      persistir({ ordem: refOrdem.current, larguras: proximo, rotulos: refRotulos.current })
     },
-    [ordem, rotulos, persistir],
+    [persistir],
   )
 
   const limparLargura = useCallback(
     (col: string) => {
-      setLarguras((atual) => {
-        if (!(col in atual)) return atual
-        const proximo = { ...atual }
-        delete proximo[col]
-        persistir({ ordem, larguras: proximo, rotulos })
-        return proximo
-      })
+      if (!(col in refLarguras.current)) return
+      const proximo = { ...refLarguras.current }
+      delete proximo[col]
+      refLarguras.current = proximo
+      setLarguras(proximo)
+      persistir({ ordem: refOrdem.current, larguras: proximo, rotulos: refRotulos.current })
     },
-    [ordem, rotulos, persistir],
+    [persistir],
   )
 
   const renomear = useCallback(
     (col: string, texto: string) => {
       const limpo = String(texto || '').trim()
-      setRotulos((atual) => {
-        const proximo = { ...atual }
-        if (limpo) proximo[col] = limpo
-        else delete proximo[col]
-        persistir({ ordem, larguras, rotulos: proximo })
-        return proximo
-      })
+      const proximo = { ...refRotulos.current }
+      if (limpo) proximo[col] = limpo
+      else delete proximo[col]
+      refRotulos.current = proximo
+      setRotulos(proximo)
+      persistir({ ordem: refOrdem.current, larguras: refLarguras.current, rotulos: proximo })
     },
-    [ordem, larguras, persistir],
+    [persistir],
   )
 
-  const rotulo = useCallback(
-    (col: string, padrao: string) => {
-      const v = rotulos[col]
-      return v && String(v).trim() ? String(v) : padrao
-    },
-    [rotulos],
-  )
+  const rotulo = useCallback((col: string, padrao: string) => {
+    const v = refRotulos.current[col]
+    return v && String(v).trim() ? String(v) : padrao
+  }, [])
 
   /** restaurar tudo ao padrão do código */
   const resetar = useCallback(() => {
-    mexeu.current = true
+    refOrdem.current = ids
+    refLarguras.current = {}
+    refRotulos.current = {}
     setOrdem(ids)
     setLarguras({})
     setRotulos({})
