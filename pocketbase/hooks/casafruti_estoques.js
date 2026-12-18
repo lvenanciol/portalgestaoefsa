@@ -1510,6 +1510,129 @@ routerAdd(
      * CODGRUPO (N3) no proprio SQL e devolve dezenas de linhas. O N4 continua
      * usando o modo antigo, que precisa do produto.
      */
+    /**
+     * MODO `?produtos=<codgrupo>` — N4 SEM TRAFEGAR A LOJA INTEIRA (18/12/2026)
+     * =======================================================================
+     * O DONO: "N3 = SOMA DOS PRODUTOS DE N4".
+     *
+     * CAUSA MEDIDA: ao abrir um subgrupo, o N4 caia no caminho antigo (lista
+     * de codigos + detalhe por faixa + total) — o mesmo que levava 20-27 s e
+     * morria com "write: broke". O nivel 4 mostra UM subgrupo, nao a loja:
+     * trazer os ~4.644 produtos para depois filtrar em memoria e desperdicio
+     * que quebra a tela.
+     *
+     * AGORA: quando vem `produtos=<CODGRUPO>`, o SQL filtra pelo subgrupo e
+     * devolve SO os produtos dele (dezenas), com o mesmo custo na data do
+     * inventario. Sem lista de codigos, sem faixa, sem total separado.
+     */
+    const codGrupoN4 = String(q.produtos || '').trim()
+    if (/^\d+$/.test(codGrupoN4)) {
+      const CTE_P =
+        tipo === 'atual'
+          ? 'WITH B AS ( SELECT EST.CODEMP, TRUNC(SYSDATE) DTREF, EST.CODPROD, ' +
+            '  NVL(SUM(EST.ESTOQUE),0) QTDESTSD ' +
+            '  FROM TGFEST EST WHERE EST.CODEMP = ' +
+            emp +
+            '  GROUP BY EST.CODEMP, EST.CODPROD ) '
+          : 'WITH B AS ( SELECT CTE.CODEMP, CTE.DTCONTAGEM DTREF, CTE.CODPROD, ' +
+            '  NVL(SUM(CTE.QTDEST),0) QTDESTSD ' +
+            '  FROM TGFCTE CTE WHERE CTE.CODEMP = ' +
+            emp +
+            '    AND CTE.SEQUENCIA = 1 ' +
+            (dataPedida
+              ? "    AND CTE.DTCONTAGEM = TO_DATE('" + dataPedida + "','DD/MM/YYYY') "
+              : '    AND CTE.DTCONTAGEM = ( SELECT MAX(C2.DTCONTAGEM) FROM TGFCTE C2 ' +
+                '      WHERE C2.CODEMP = ' +
+                emp +
+                '        AND C2.SEQUENCIA = 1 ' +
+                "        AND C2.DTCONTAGEM < TO_DATE('01/" +
+                proxM +
+                '/' +
+                anoFim +
+                "','DD/MM/YYYY') ) ") +
+            '  GROUP BY CTE.CODEMP, CTE.DTCONTAGEM, CTE.CODPROD ) '
+      const sqlProdN4 =
+        CTE_P +
+        "SELECT B.CODPROD, NVL(PRO.DESCRPROD,'') DESCRPROD, " +
+        '  ROUND(NVL(B.QTDESTSD,0),4) SALDO, ' +
+        '  ROUND(NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, ' +
+        emp +
+        ', NULL),0),5) CUSTO, ' +
+        '  ROUND(NVL(B.QTDESTSD,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, ' +
+        emp +
+        ', NULL),0),2) VALOR, ' +
+        '  GRU.CODGRUPOPROD CODFILHO, NVL(GRUPAI.CODGRUPOPROD, GRU.CODGRUPOPROD) CODPAI ' +
+        'FROM B ' +
+        'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = B.CODPROD ' +
+        'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
+        'LEFT JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
+        'WHERE GRU.CODGRUPOPROD = ' +
+        codGrupoN4 +
+        ' ORDER BY 5 DESC'
+      const rP = rodar(sqlProdN4)
+      if (rP.erro) return e.json(502, { ok: false, erro: 'produtos do subgrupo: ' + rP.erro })
+      const listaP = []
+      let somaP = 0
+      let nP = 0
+      let semP = 0
+      for (const row of rP.rows || []) {
+        const qtdP = n(row[2])
+        const custoP = n(row[3])
+        const valorP = n(row[4])
+        listaP.push({
+          codprod: n(row[0]),
+          descrprod: row[1] ? String(row[1]) : '',
+          saldo: qtdP,
+          custo: custoP,
+          valor_estoque: valorP,
+          codgrupo: row[5] === null ? null : n(row[5]),
+          codgrupai: row[6] === null ? null : n(row[6]),
+          sem_custo: !(custoP > 0.01),
+          qtd_vendas: 0,
+        })
+        somaP += valorP
+        nP++
+        if (!(custoP > 0.01) && qtdP !== 0) semP++
+      }
+      try {
+        console.log(
+          '[estoque] produtos-n4 emp=' +
+            emp +
+            ' codgrupo=' +
+            codGrupoN4 +
+            ' itens=' +
+            nP +
+            ' valor=' +
+            r2(somaP),
+        )
+      } catch (_) {}
+      return e.json(200, {
+        ok: true,
+        empresa: emp,
+        ano: ano,
+        mes: mes,
+        tipo_estoque: tipo,
+        modo: 'produtos',
+        grupos_pai: [],
+        grupos_filho: [],
+        resumo: {
+          itens: nP,
+          valor: r2(somaP),
+          valor_lista: r2(somaP),
+          valor_soma_grupos: r2(somaP),
+          linhas_lista: nP,
+          truncada: false,
+          tem_mais: false,
+          sem_custo: semP,
+          ruptura: { itens: 0, valor: 0 },
+          sem_giro: { itens: 0, valor: 0 },
+          excesso: { itens: 0, valor: 0 },
+          normal: { itens: nP, valor: r2(somaP) },
+        },
+        itens: listaP,
+      })
+    }
+
     const modoGrupos = String(q.grupos || '') === '1'
     if (modoGrupos) {
       const CTE_G =
