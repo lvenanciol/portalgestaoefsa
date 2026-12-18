@@ -1935,36 +1935,246 @@ routerAdd(
         'GROUP BY NVL(GRUPAI.CODGRUPOPROD, GRU.CODGRUPOPROD), ' +
         "  NVL(GRUPAI.DESCRGRUPOPROD, NVL(GRU.DESCRGRUPOPROD,'(sem grupo)')), " +
         "  GRU.CODGRUPOPROD, NVL(GRU.DESCRGRUPOPROD,'(sem grupo)')"
-      const rG = rodar(sqlGrupos)
+      /**
+       * N2/N3 AGREGAM DO DETALHE LOCAL — 18/12/2026 (opção A, do dono).
+       * ==============================================================
+       * O DONO: "os níveis N1..N4 devem exibir EST. DEPOIS quando a flag
+       * estiver desmarcada". E a régua: "N1 = SOMA DOS GRUPOS DE N2".
+       *
+       * MEDIDO antes desta correção: N1 = R$ 563.064,13 / 4.591 itens e
+       * N2 = R$ 576.292,75 / 4.709 itens. A diferença de R$ 13.228,62 vinha
+       * de 118 produtos que existem no ERP ao vivo e não na tabela local.
+       * Duas FONTES, duas fotos — nenhuma conta fecha no centavo assim.
+       *
+       * OPÇÃO A (autorizada): o N2/N3 passa a agregar de
+       * `casafruti_estoque_periodo` — a MESMA tabela que alimenta o agregado
+       * do N1. Assim N1 = soma de N2 por construção, não por coincidência.
+       *
+       * O ERP continua como RECURSO: se a competência não estiver carregada
+       * (tabela local vazia), a consulta ao vivo de sempre é usada. Nenhuma
+       * tela fica vazia.
+       *
+       * Só vale para `inventario`: o saldo atual (`atual`) não é gravado no
+       * detalhe — a carga grava inventário —, e ali o TGFEST é a fonte certa.
+       */
+      let rG = null
+      let fonteGrupos = 'erp'
+      if (tipo === 'inventario') {
+        try {
+          const tokL = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+          const urlL = String($secrets.get('PB_INSTANCE_URL') || '')
+          const gruposPaiLocal = {}
+          const gruposFilhoLocal = {}
+          let lidas = 0
+          let pgL = 1
+          while (pgL <= 20) {
+            const rL = $http.send({
+              url:
+                urlL +
+                '/api/collections/casafruti_estoque_periodo/records?perPage=1000&page=' +
+                pgL +
+                '&fields=codprod,codgrupo,codgrupai,valor,qtd,custo&filter=' +
+                encodeURIComponent('periodo="' + per + '" && codemp=' + emp + ' && sequencia=2'),
+              method: 'GET',
+              headers: { Authorization: tokL },
+              timeout: 60,
+            })
+            const itL = (rL.json && rL.json.items) || []
+            if (!itL.length) break
+            for (const xL of itL) {
+              const codFilho =
+                xL.codgrupo === null || xL.codgrupo === undefined ? null : Number(xL.codgrupo)
+              const codPai =
+                xL.codgrupai === null || xL.codgrupai === undefined
+                  ? codFilho
+                  : Number(xL.codgrupai)
+              /**
+               * MESMOS GRUPOS EXCLUÍDOS DO N1 — despesa, serviço e ativo fixo
+               * não são mercadoria em prateleira (decisão do dono 09/12).
+               * Aplico aqui para o N2 falar do mesmo universo do N1.
+               */
+              const excluidos = [130300, 140000, 150000, 160000]
+              const excluidosPai = [140000, 150000, 160000]
+              if (excluidos.indexOf(codFilho) >= 0) continue
+              if (codPai !== null && excluidosPai.indexOf(codPai) >= 0) continue
+              if (codPai !== null && excluidos.indexOf(codPai) >= 0) continue
+              const vL = Number(xL.valor) || 0
+              const qL = Number(xL.qtd) || 0
+              const cP = String(codPai === null ? 'sem' : codPai)
+              const cF = String(codFilho === null ? 'sem' : codFilho)
+              if (!gruposPaiLocal[cP]) {
+                gruposPaiLocal[cP] = { valor: 0, saldo: 0, itens: 0, sem_custo: 0 }
+              }
+              if (!gruposFilhoLocal[cF]) {
+                gruposFilhoLocal[cF] = { valor: 0, saldo: 0, itens: 0, sem_custo: 0, pai: codPai }
+              }
+              for (const alvoL of [gruposPaiLocal[cP], gruposFilhoLocal[cF]]) {
+                alvoL.valor += vL
+                alvoL.saldo += qL
+                alvoL.itens += 1
+                if (!(Number(xL.custo) > 0.01) && qL !== 0) alvoL.sem_custo += 1
+              }
+              lidas++
+            }
+            if (itL.length < 1000) break
+            pgL++
+          }
+          if (lidas > 0) {
+            /**
+             * A tabela local não guarda o NOME do grupo, e o N2 precisa dele.
+             * Os nomes vêm do cadastro `grupos` do PocketBase (mesma fonte que
+             * o resto do PGE usa), com o código como recurso quando faltar.
+             */
+            const nomeGrupo = {}
+            try {
+              const recs = $app.findRecordsByFilter('grupos', '', '', 2000, 0)
+              for (const rGp of recs) {
+                const cod = rGp.getInt('codigo')
+                const nom = String(rGp.getString('nome') || '')
+                if (cod) nomeGrupo[String(cod)] = nom
+              }
+            } catch (_) {}
+            const achatar = function (mapa, comPai) {
+              const out = []
+              for (const k of Object.keys(mapa)) {
+                const a = mapa[k]
+                const cod = k === 'sem' ? null : Number(k)
+                out.push({
+                  cod: cod,
+                  nome: nomeGrupo[k] || '(' + k + ')',
+                  pai: comPai ? a.pai : undefined,
+                  itens: a.itens,
+                  saldo: Math.round(a.saldo * 10000) / 10000,
+                  valor_estoque: Math.round(a.valor * 100) / 100,
+                  sem_custo: a.sem_custo,
+                  custo_medio: a.saldo ? Math.round((a.valor / a.saldo) * 100000) / 100000 : 0,
+                })
+              }
+              return out
+            }
+            rG = {
+              rows: [],
+              local: {
+                pai: achatar(gruposPaiLocal, false),
+                filho: achatar(gruposFilhoLocal, true),
+              },
+            }
+            fonteGrupos = 'detalhe'
+          }
+        } catch (eL) {
+          try {
+            console.log('[estoque] grupos local falhou: ' + String(eL).slice(0, 120))
+          } catch (_) {}
+        }
+      }
+      if (!rG) rG = rodar(sqlGrupos)
       if (rG.erro) return e.json(502, { ok: false, erro: 'agregado de grupos: ' + rG.erro })
       const mPai = {}
       const mFilho = {}
       let somaPai = 0
       let itensPai = 0
       let semPai = 0
-      for (const row of rG.rows || []) {
-        const codPai = row[0] === null ? null : n(row[0])
-        const nomPai = row[1] ? String(row[1]) : '(sem grupo)'
-        const codFilho = row[2] === null ? null : n(row[2])
-        const nomFilho = row[3] ? String(row[3]) : '(sem grupo)'
-        const itensG = n(row[4])
-        const valorG = n(row[5])
-        const saldoG = n(row[6])
-        const semG = n(row[7])
-        const kP = String(codPai === null ? 'sem' : codPai)
-        const kF = String(codFilho === null ? 'sem' : codFilho)
+      /**
+       * DUAS FORMAS DE `rG` — 18/12/2026.
+       * `local` vem do detalhe (opção A) já agregado e com os valores finais;
+       * `rows` vem do ERP, uma linha por (pai, filho) que ainda precisa ser
+       * acumulada. Normalizo as duas aqui para o resto do código não mudar.
+       */
+      const linhasG = []
+      if (rG.local) {
+        for (const p of rG.local.pai) {
+          linhasG.push({
+            codPai: p.cod,
+            nomPai: p.nome,
+            codFilho: p.cod,
+            nomFilho: p.nome,
+            itens: p.itens,
+            valor: p.valor_estoque,
+            saldo: p.saldo,
+            sem: p.sem_custo,
+          })
+        }
+        /**
+         * No local, pai e filho são somas independentes do MESMO detalhe: o
+         * laço abaixo acumula `filho` nos dois mapas. Para não dobrar o pai,
+         * marco os filhos com valor 0 e transfiro só os itens.
+         */
+        for (const f of rG.local.filho) {
+          linhasG.push({
+            codPai: f.pai,
+            nomPai: '',
+            codFilho: f.cod,
+            nomFilho: f.nome,
+            itens: f.itens,
+            valor: 0,
+            saldo: f.saldo,
+            sem: f.sem_custo,
+            somenteFilho: true,
+          })
+        }
+      } else {
+        for (const row of rG.rows || []) {
+          linhasG.push({
+            codPai: row[0] === null ? null : n(row[0]),
+            nomPai: row[1] ? String(row[1]) : '(sem grupo)',
+            codFilho: row[2] === null ? null : n(row[2]),
+            nomFilho: row[3] ? String(row[3]) : '(sem grupo)',
+            itens: n(row[4]),
+            valor: n(row[5]),
+            saldo: n(row[6]),
+            sem: n(row[7]),
+          })
+        }
+      }
+      for (const L of linhasG) {
+        const codPai = L.codPai
+        const nomPai = L.nomPai
+        const codFilho = L.codFilho
+        const nomFilho = L.nomFilho
+        const itensG = L.itens
+        const valorG = L.valor
+        const saldoG = L.saldo
+        const semG = L.sem
+        const kP = String(codPai === null || codPai === undefined ? 'sem' : codPai)
+        const kF = String(codFilho === null || codFilho === undefined ? 'sem' : codFilho)
         if (!mPai[kP])
           mPai[kP] = { cod: codPai, nome: nomPai, itens: 0, saldo: 0, valor: 0, sem_custo: 0 }
         if (!mFilho[kF]) {
           mFilho[kF] = {
             cod: codFilho,
-            pai: codPai,
+            /* no modo local o filho carrega o próprio pai (ver `achatar`) */
+            pai: L.somenteFilho ? codPai : codPai,
             nome: nomFilho,
             itens: 0,
             saldo: 0,
             valor: 0,
             sem_custo: 0,
           }
+        }
+        /**
+         * QUANDO VEM DO DETALHE, O PAI JÁ É SOMA PRONTA — 18/12/2026.
+         * No modo `local` o pai já traz o total do detalhe. Acumular o valor
+         * do pai E dos filhos dobraria. Então:
+         *  · linha de PAI (sem `somenteFilho`): grava valor/saldo/itens direto;
+         *  · linha de FILHO: acumula só no mapa de filho.
+         */
+        if (rG.local) {
+          if (!L.somenteFilho) {
+            mPai[kP].itens = itensG
+            mPai[kP].saldo = saldoG
+            mPai[kP].valor = valorG
+            mPai[kP].sem_custo = semG
+            if (!mPai[kP].nome || mPai[kP].nome === '') mPai[kP].nome = nomPai
+            somaPai += valorG
+            itensPai += itensG
+            semPai += semG
+          } else {
+            mFilho[kF].itens = itensG
+            mFilho[kF].saldo = saldoG
+            mFilho[kF].valor = valorG
+            mFilho[kF].sem_custo = semG
+          }
+          continue
         }
         for (const alvo of [mPai[kP], mFilho[kF]]) {
           alvo.itens += itensG
