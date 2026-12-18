@@ -1930,6 +1930,132 @@ routerAdd(
       }
     }
 
+    /**
+     * MODO `?grupos=1` — AGREGA NO SERVIDOR, SEM TRAFEGAR PRODUTO (18/12/2026)
+     * =====================================================================
+     * O DONO: "N1 = SOMA DOS GRUPOS DE N2; N2 = SOMA DOS SUBGRUPOS DE N3".
+     *
+     * CAUSA MEDIDA: o N2 devolvia TODOS os ~4.644 produtos da loja (payload
+     * grande) e o front agrupava em MEMORIA. Medido em 18/12: a rota levava
+     * 29,6 s e a conexao morria antes (`jsontext: write error ... write:
+     * broke`, status 200 no log) -> "Something went wrong" na tela.
+     *
+     * AGORA existe este modo: o servidor agrega por CODGRUPAI (N2) e por
+     * CODGRUPO (N3) e devolve dezenas de linhas em vez de milhares. O modo
+     * antigo (sem `grupos=1`) continua igual, para nao quebrar o N4, que
+     * precisa do produto.
+     */
+    const modoGrupos = String(q.grupos || '') === '1'
+    if (modoGrupos) {
+      const porPai = {}
+      const porFilho = {}
+      let somaG = 0
+      for (const it of itens) {
+        somaG += Number(it.valor_estoque) || 0
+        const kP = String(
+          it.codgrupai === null || it.codgrupai === undefined ? 'sem' : it.codgrupai,
+        )
+        const kF = String(it.codgrupo === null || it.codgrupo === undefined ? 'sem' : it.codgrupo)
+        if (!porPai[kP]) {
+          porPai[kP] = {
+            cod: it.codgrupai,
+            nome: it.descrgrupai || '(sem grupo)',
+            itens: 0,
+            saldo: 0,
+            valor: 0,
+            custoTotal: 0,
+            qtd_vendas: 0,
+            sem_custo: 0,
+          }
+        }
+        if (!porFilho[kF]) {
+          porFilho[kF] = {
+            cod: it.codgrupo,
+            pai: it.codgrupai,
+            nome: it.descrgrupo || '(sem grupo)',
+            itens: 0,
+            saldo: 0,
+            valor: 0,
+            custoTotal: 0,
+            qtd_vendas: 0,
+            sem_custo: 0,
+          }
+        }
+        for (const alvo of [porPai[kP], porFilho[kF]]) {
+          alvo.itens += 1
+          alvo.saldo += Number(it.saldo) || 0
+          alvo.valor += Number(it.valor_estoque) || 0
+          alvo.custoTotal += (Number(it.custo) || 0) * (Number(it.saldo) || 0)
+          alvo.qtd_vendas += Number(it.qtd_vendas) || 0
+          if (it.sem_custo) alvo.sem_custo += 1
+        }
+      }
+      const fechar = function (m) {
+        const out = []
+        for (const k of Object.keys(m)) {
+          const a = m[k]
+          out.push({
+            cod: a.cod,
+            pai: a.pai === undefined ? null : a.pai,
+            nome: a.nome,
+            itens: a.itens,
+            saldo: Math.round(a.saldo * 10000) / 10000,
+            valor_estoque: Math.round(a.valor * 100) / 100,
+            custo_medio: a.saldo ? Math.round((a.custoTotal / a.saldo) * 100000) / 100000 : null,
+            qtd_vendas: a.qtd_vendas,
+            sem_custo: a.sem_custo,
+          })
+        }
+        out.sort(function (x, y) {
+          return y.valor_estoque - x.valor_estoque
+        })
+        return out
+      }
+      const gruposPai = fechar(porPai)
+      const gruposFilho = fechar(porFilho)
+      let somaPai = 0
+      for (const g of gruposPai) somaPai += g.valor_estoque
+      try {
+        console.log(
+          '[estoque] grupos emp=' +
+            emp +
+            ' pais=' +
+            gruposPai.length +
+            ' filhos=' +
+            gruposFilho.length +
+            ' valorPai=' +
+            Math.round(somaPai * 100) / 100 +
+            ' valorItens=' +
+            Math.round(somaG * 100) / 100,
+        )
+      } catch (_) {}
+      return e.json(200, {
+        ok: true,
+        empresa: emp,
+        ano: ano,
+        mes: mes,
+        tipo_estoque: tipo,
+        modo: 'grupos',
+        grupos_pai: gruposPai,
+        grupos_filho: gruposFilho,
+        resumo: {
+          itens: itensOracle || itens.length,
+          valor: totalOracle !== null ? r2(totalOracle) : r2(somaPai),
+          valor_lista: r2(somaPai),
+          valor_soma_grupos: r2(somaPai),
+          linhas_lista: itens.length,
+          truncada: false,
+          tem_mais: false,
+          sem_custo: semCusto,
+          ruptura: { itens: nR, valor: r2(vR) },
+          sem_giro: { itens: nS, valor: r2(vS) },
+          excesso: { itens: nE, valor: r2(vE) },
+          normal: { itens: nN, valor: r2(vN) },
+        },
+        itens: [],
+      })
+    }
+
     return e.json(200, {
       ok: true,
       empresa: emp,
