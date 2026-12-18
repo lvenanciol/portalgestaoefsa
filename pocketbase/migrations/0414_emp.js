@@ -1,5 +1,8 @@
 /// <reference path="../pb_data/types.d.ts" />
-/** SONDA: TSIEMP tem nome para as empresas que aparecem em dez/2025? SO MEDICAO. */
+/**
+ * SONDA FINAL: replica o `montar` do hook, linha por linha, para achar onde
+ * o total_valor_aa se perde. SO MEDICAO.
+ */
 migrate(
   function (app) {
     const edgeUrl = $secrets.get('PGE_EDGE_URL') || ''
@@ -47,21 +50,74 @@ migrate(
         })
         const d = res.json || {}
         const rb = (d.data && d.data.responseBody) || {}
-        return rb.rows || []
+        return { rows: rb.rows || [] }
       } catch (e) {
-        return []
+        return { rows: [], err: String(e) }
       }
     }
-    const emp = rodar('SELECT CODEMP, RAZAOABREV FROM SANKHYA.TSIEMP ORDER BY CODEMP')
-    const out = { tsiemp_n: emp.length, empresas: [] }
-    for (let i = 0; i < emp.length; i++) {
-      const ce = emp[i][0]
-      const nome = String(emp[i][1] || '')
-      const t = nome.toUpperCase().trim()
-      const adm = t === 'ADM' || t.indexOf('ADM ') === 0 || t.indexOf('ADMINISTRAT') === 0
-      out.empresas.push({ codemp: ce, nome: nome.slice(0, 18), adm: adm })
+    const n = function (v) {
+      if (v === null || v === undefined || v === '') return null
+      const x = Number(v)
+      return isNaN(x) ? null : x
     }
-    throw new Error('EMP::' + JSON.stringify(out))
+    const sqlPorEmpresa = function (tops, iniD, fimD) {
+      return (
+        'SELECT CAB.CODEMP, COUNT(DISTINCT CAB.NUNOTA) NOTAS, ' +
+        '       ROUND(SUM(ITE.QTDNEG),2) QTD, ' +
+        '       ROUND(SUM(ITE.VLRTOT),2) VALOR ' +
+        'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+        "WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER IN (" +
+        tops +
+        ') ' +
+        '  AND CAB.DTNEG >= ' +
+        iniD +
+        ' AND CAB.DTNEG < ' +
+        fimD +
+        'GROUP BY CAB.CODEMP ORDER BY CAB.CODEMP'
+      )
+    }
+    const rEmp = rodar('SELECT CODEMP, RAZAOABREV FROM SANKHYA.TSIEMP ORDER BY CODEMP')
+    const nomeEmp = {}
+    for (let i = 0; i < (rEmp.rows || []).length; i++) {
+      const row = rEmp.rows[i]
+      const ce = n(row[0])
+      const nome = row[1] ? String(row[1]) : ''
+      if (ce === null) continue
+      const t = nome.toUpperCase().trim()
+      if (t === 'ADM' || t.indexOf('ADM ') === 0 || t.indexOf('ADMINISTRAT') === 0) continue
+      nomeEmp[String(ce)] = nome
+    }
+    const rAA = rodar(
+      sqlPorEmpresa(
+        '1111',
+        "TO_DATE('01/12/2025','DD/MM/YYYY')",
+        "TO_DATE('01/01/2026','DD/MM/YYYY')",
+      ),
+    )
+    let tValorAA = 0
+    let tQtdAA = 0
+    const det = []
+    for (let i = 0; i < (rAA.rows || []).length; i++) {
+      const row = rAA.rows[i]
+      const ce = n(row[0])
+      if (ce === null) continue
+      const temNome = !!nomeEmp[String(ce)]
+      const v = n(row[3]) || 0
+      if (det.length < 12) det.push({ ce: ce, temNome: temNome, valor: v })
+      if (!temNome) continue
+      tValorAA += v
+      tQtdAA += n(row[2]) || 0
+    }
+    throw new Error(
+      'FIM::rows=' +
+        (rAA.rows || []).length +
+        ' tValorAA=' +
+        Math.round(tValorAA * 100) / 100 +
+        ' tQtdAA=' +
+        Math.round(tQtdAA * 100) / 100 +
+        ' det=' +
+        JSON.stringify(det),
+    )
   },
   function (app) {},
 )
