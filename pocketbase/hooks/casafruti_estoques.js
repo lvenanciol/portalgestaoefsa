@@ -255,14 +255,66 @@ routerAdd(
         s: semCusto,
       }
 
+      /**
+       * RECONTA DO DETALHE EM VEZ DE ACUMULAR PEDAÇOS — 18/12/2026.
+       * ========================================================
+       * TAREFA ESTOQUE do dono: "os níveis do card estoques devem exibir EST.
+       * DEPOIS quando a flag estiver desmarcada".
+       *
+       * O MECANISMO ANTIGO: cada faixa de CODPROD somava o seu pedaço e o
+       * total era a soma de todos os pedaços em `por_faixa`. Ele quebrou duas
+       * vezes na mesma tarde:
+       *  · a carga mudou de régua (sequência 1 → 2) e os pedaços antigos
+       *    continuaram no dicionário, somando números de duas réguas;
+       *  · uma faixa recarregada depois de uma reconstrução deixava o mapa
+       *    inconsistente.
+       * MEDIDO: a reconstrução gravava R$ 563.064,13 (certo) e a carga
+       * seguinte devolvia o agregado para R$ 1.065.893,13.
+       *
+       * AGORA a carga não acumula nada: ela LÊ o que acabou de gravar em
+       * `casafruti_estoque_periodo` (só a sequência 2) e grava a soma no
+       * agregado. O detalhe é a fonte da verdade — é ele que o N2 e o N4
+       * somam —, então N1 FECHA com N2 por construção, e não por coincidência
+       * de pedaços que se somam certo.
+       *
+       * Custo: algumas leituras locais por faixa (paginado, indexado). É a
+       * mesma leitura que a reconstrução já faz.
+       */
       let somaV = 0
       let somaI = 0
       let somaS = 0
-      const listaF = Object.keys(mapaF)
-      for (const kf of listaF) {
-        somaV += Number(mapaF[kf].v) || 0
-        somaI += Number(mapaF[kf].i) || 0
-        somaS += Number(mapaF[kf].s) || 0
+      let dataAg = ''
+      try {
+        let pgAg = 1
+        while (pgAg <= 60) {
+          const loteAg = $app.findRecordsByFilter(
+            'casafruti_estoque_periodo',
+            "periodo = '" + periodoC + "' && codemp = " + empC + ' && sequencia = 2',
+            '',
+            500,
+            (pgAg - 1) * 500,
+          )
+          if (!loteAg || !loteAg.length) break
+          for (const L of loteAg) {
+            somaV += Number(L.getFloat('valor')) || 0
+            somaI += 1
+            if (!dataAg) {
+              const dL = String(L.getString('data_ref') || '')
+              if (dL) dataAg = dL
+            }
+          }
+          if (loteAg.length < 500) break
+          pgAg++
+        }
+      } catch (_) {
+        /* sem leitura: mantém o acumulado por faixa como recurso */
+        somaV = 0
+        somaI = 0
+        for (const kf of Object.keys(mapaF)) {
+          somaV += Number(mapaF[kf].v) || 0
+          somaI += Number(mapaF[kf].i) || 0
+          somaS += Number(mapaF[kf].s) || 0
+        }
       }
 
       novoAg.set('periodo', periodoC)
@@ -273,10 +325,12 @@ routerAdd(
       novoAg.set('linhas_sem_custo', somaS)
       novoAg.set(
         'data_ref',
-        String((rFx.rows && rFx.rows[0] && normalizarData(rFx.rows[0][1])) || ''),
+        dataAg || String((rFx.rows && rFx.rows[0] && normalizarData(rFx.rows[0][1])) || ''),
       )
-      novoAg.set('faixas', listaF.join(','))
-      novoAg.set('por_faixa', JSON.stringify(mapaF))
+      /* `por_faixa` não é mais a fonte do total: fica zerado e `faixas` marca
+         que o número veio do detalhe, para nenhuma leitura antiga somar pedaço. */
+      novoAg.set('faixas', 'detalhe')
+      novoAg.set('por_faixa', '{}')
       $app.save(novoAg)
     } catch (eag) {
       try {
