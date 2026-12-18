@@ -1070,6 +1070,16 @@ routerAdd(
     const ano = n(q.ano) || new Date().getFullYear()
     const mes = n(q.mes) || new Date().getMonth() + 1
     const tipo = String(q.tipo_estoque || 'inventario') === 'atual' ? 'atual' : 'inventario'
+    /**
+     * COMPETÊNCIA NO FORMATO AAAAMM — 18/12/2026.
+     * A leitura do detalhe local (opção A do dono) usa este valor no filtro
+     * `periodo="..."`. Ele existia só dentro de `lerResumo`, 700 linhas
+     * acima, e no escopo do detalhe não havia `per`: a leitura local falhava
+     * com `ReferenceError: per is not defined`, caía no catch mudo e o N2
+     * continuava vindo do ERP — sem nenhum sintoma na tela além do número
+     * divergente.
+     */
+    const per = String(ano) + String(mes).padStart(2, '0')
     const cobertura = n(q.cobertura)
 
     /**
