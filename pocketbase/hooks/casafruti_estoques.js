@@ -548,6 +548,24 @@ routerAdd(
            * O que importa e ter valor e itens — data ausente numa loja sem
            * movimento nao invalida a soma.
            */
+          /**
+           * LOJA SEM MOVIMENTO NAO ENTRA NO CONSOLIDADO — 18/12/2026.
+           * O agregado da loja 14 (CONDE DE BONFIM) existe com itens=0: ela
+           * nao tem contagem nessa competencia. Incluir o registro vazio fez o
+           * rodape anunciar "12 lojas" numa competencia com 11. Registro sem
+           * item e sem valor nao e loja do consolidado.
+           */
+          for (const kZero of Object.keys(porEmp)) {
+            const dZero = porEmp[kZero] || {}
+            if (!(Number(dZero.itens) > 0) && !(Number(dZero.valor) > 0)) {
+              delete porEmp[kZero]
+              delete mapa[kZero]
+              somaAg -= Number(dZero.valor) || 0
+              itensAg -= Number(dZero.itens) || 0
+              semAg -= Number(dZero.sem_custo) || 0
+              nAg--
+            }
+          }
           if (nAg > 0 && itensAg > 0) {
             try {
               console.log(
