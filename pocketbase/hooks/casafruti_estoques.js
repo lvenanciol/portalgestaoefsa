@@ -115,7 +115,17 @@ routerAdd(
        */
       'SELECT C.CODEMP, C.DTCONTAGEM, C.CODPROD, NVL(C.SEQUENCIA,1) SEQ, ' +
       '  NVL(SUM(C.QTDEST),0) QTD, ' +
-      '  NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0) CUSTO ' +
+      '  NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0) CUSTO, ' +
+      /**
+       * GRUPO DO PRODUTO NA CARGA — 18/12/2026 (opção A, do dono).
+       * A coleção TEM `codgrupo`/`codgrupai` desde a 0181, mas a carga nunca
+       * os preenchia. Consequência: o detalhe local não sabia a que grupo cada
+       * produto pertence, e o N2 agregado dele saía com UM grupo só, "(0)".
+       * Com as colunas aqui, o nível 2 passa a montar os 12 grupos reais a
+       * partir da MESMA fonte do N1 (que é o que faz N1 = N2).
+       */
+      '  NVL(MAX(GRU.CODGRUPOPROD),0) CODGRUPO, ' +
+      '  NVL(MAX(GRUPAI.CODGRUPOPROD), NVL(MAX(GRU.CODGRUPOPROD),0)) CODGRUPAI ' +
       'FROM ( SELECT K.*, ' +
       '  MAX(CASE WHEN K.SEQUENCIA = 1 THEN K.DTCONTAGEM END) ' +
       '    OVER ( PARTITION BY K.CODEMP ) MAXDT ' +
@@ -124,7 +134,11 @@ routerAdd(
       "','DD/MM/YYYY') " +
       filtroEmp +
       faixaSql +
-      ' ) C WHERE C.DTCONTAGEM = C.MAXDT ' +
+      ' ) C ' +
+      'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = C.CODPROD ' +
+      'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
+      'LEFT JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
+      'WHERE C.DTCONTAGEM = C.MAXDT ' +
       'GROUP BY C.CODEMP, C.DTCONTAGEM, C.CODPROD, C.SEQUENCIA'
 
     const normalizarData = function (v) {
@@ -189,6 +203,8 @@ routerAdd(
       const seq = n(row[3]) === 2 ? 2 : 1
       const qtd = n(row[4])
       const custo = n(row[5])
+      const codGrupoF = n(row[6])
+      const codGrupoPaiF = n(row[7])
       const valor = Math.round(qtd * custo * 100) / 100
       /**
        * O AGREGADO CONTA SÓ O EST. DEPOIS — 18/12/2026.
@@ -212,6 +228,8 @@ routerAdd(
         rec.set('valor', valor)
         rec.set('tipo_estoque', 'inventario')
         rec.set('sequencia', seq)
+        rec.set('codgrupo', codGrupoF)
+        rec.set('codgrupai', codGrupoPaiF)
         $app.save(rec)
       } catch (ef) {
         if (!primeiroErro) primeiroErro = String(ef).slice(0, 160)
