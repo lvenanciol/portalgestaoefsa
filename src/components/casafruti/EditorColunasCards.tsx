@@ -172,6 +172,13 @@ export function EditorColunasCards({
         }
       }
       cfg.rotulos = r
+      /**
+       * MARCA ESCOLHA EXPLÍCITA — 18/12/2026 (TAREFA GRADE b).
+       * Sem esta marca, o padrão do Admin (que chega do servidor por rede)
+       * sobrescrevia o rótulo recém-salvo na próxima montagem — e o dono via
+       * o nome voltar para o padrão. Renomear coluna É uma escolha explícita.
+       */
+      cfg.personalizada = true
       localStorage.setItem(chaveG, JSON.stringify(cfg))
 
       /**
