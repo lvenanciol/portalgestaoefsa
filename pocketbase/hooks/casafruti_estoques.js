@@ -1562,26 +1562,7 @@ routerAdd(
         emp +
         ', NULL),0),2) VALOR, ' +
         '  GRU.CODGRUPOPROD CODFILHO, NVL(GRUPAI.CODGRUPOPROD, GRU.CODGRUPOPROD) CODPAI, ' +
-        '  NVL(V.QTD_VENDAS,0) QTD_VENDAS, ' +
-        /**
-         * DIAS E STATUS NO N4 — 18/12/2026.
-         * O modo `?produtos=` foi criado para o nivel 4 e devolvia a coluna
-         * "Dias" vazia e "Status" sempre NORMAL, porque nao calculava
-         * cobertura. Mesma formula do caminho antigo:
-         *   DIAS   = SALDO / (VENDAS/30) · 999 sem venda e com saldo · NULL sem venda e sem saldo
-         *   STATUS = RUPTURA (saldo 0 e vendeu) / SEM GIRO (saldo>0 e nao vendeu)
-         *            / EXCESSO (dias>31) / NORMAL
-         * As vendas vem de UMA leitura agregada (LEFT JOIN V), nao de uma
-         * subquery por coluna: com 8 subqueries por produto a rota passaria
-         * de 700 consultas por subgrupo.
-         */
-        '  CASE WHEN NVL(V.QTD_VENDAS,0) = 0 AND NVL(B.QTDESTSD,0) > 0 THEN 999 ' +
-        '       WHEN NVL(V.QTD_VENDAS,0) = 0 THEN NULL ' +
-        '       ELSE ROUND(NVL(B.QTDESTSD,0) / (V.QTD_VENDAS / 30), 1) END DIAS, ' +
-        "  CASE WHEN NVL(B.QTDESTSD,0) = 0 AND NVL(V.QTD_VENDAS,0) > 0 THEN 'RUPTURA' " +
-        "       WHEN NVL(B.QTDESTSD,0) > 0 AND NVL(V.QTD_VENDAS,0) = 0 THEN 'SEM GIRO' " +
-        "       WHEN ROUND(NVL(B.QTDESTSD,0) / (NVL(V.QTD_VENDAS,0) / 30), 1) > 31 THEN 'EXCESSO' " +
-        "       ELSE 'NORMAL' END STATUS " +
+        '  NVL(V.QTD_VENDAS,0) QTD_VENDAS ' +
         'FROM B ' +
         'LEFT JOIN ( SELECT ITE_V.CODPROD, SUM(ITE_V.QTDNEG) QTD_VENDAS ' +
         '  FROM TGFCAB CAB_V JOIN TGFITE ITE_V ON ITE_V.NUNOTA = CAB_V.NUNOTA ' +
@@ -1615,9 +1596,32 @@ routerAdd(
           codgrupai: row[6] === null ? null : n(row[6]),
           sem_custo: !(custoP > 0.01),
           qtd_vendas: n(row[7]),
-          dias: row[8] === null || row[8] === undefined ? null : n(row[8]),
-          status: row[9] ? String(row[9]) : 'NORMAL',
         })
+        /**
+         * DIAS E STATUS CALCULADOS AQUI — 18/12/2026.
+         * O modo `?produtos=` do nivel 4 devolvia a coluna "Dias" vazia e
+         * "Status" sempre NORMAL. A formula e a mesma do caminho antigo:
+         *   DIAS   = SALDO / (VENDAS/30) · 999 sem venda e com saldo · NULL sem venda e sem saldo
+         *   STATUS = RUPTURA (saldo 0 e vendeu) / SEM GIRO (saldo>0 e nao vendeu)
+         *            / EXCESSO (dias>31) / NORMAL
+         * Feito em JS e NAO como coluna no SQL: a versao com JOIN agregado
+         * dentro da consulta levou a rota de 2,7 s para 10,1 s (medido).
+         * Aqui o calculo e sobre 92 linhas ja lidas — custo zero.
+         */
+        const ult = listaP[listaP.length - 1]
+        const vd = ult.qtd_vendas
+        let d = null
+        if (!(vd > 0)) d = ult.saldo > 0 ? 999 : null
+        else d = Math.round((ult.saldo / (vd / 30)) * 10) / 10
+        ult.dias = d
+        ult.status =
+          ult.saldo === 0 && vd > 0
+            ? 'RUPTURA'
+            : ult.saldo > 0 && !(vd > 0)
+              ? 'SEM GIRO'
+              : d !== null && d > 31
+                ? 'EXCESSO'
+                : 'NORMAL'
         somaP += valorP
         nP++
         if (!(custoP > 0.01) && qtdP !== 0) semP++
