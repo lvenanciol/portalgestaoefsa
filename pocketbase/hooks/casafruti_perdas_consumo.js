@@ -85,7 +85,10 @@ routerAdd(
       // pc7 (29/11/2026): `total_valor` deixou de ser 0 (somava `itens`, que
       // agora vêm sob demanda). Sem subir a chave, o cache serve o resumo
       // antigo e a coluna "% Perda" segue vazia na tela.
-      'casafruti_pc7_' +
+      // pc8 (18/12/2026): a janela do A.A estava invertida em dezembro.
+      // Regra do projeto: mudou o CÁLCULO -> sobe a chave na MESMA entrega,
+      // senão o cache serve o resultado antigo (A.A = 0) e a correção some.
+      'casafruti_pc8_' +
       ano +
       '_' +
       mes +
@@ -174,8 +177,30 @@ routerAdd(
     const anoFim = mes === 12 ? ano + 1 : ano
     const ini = "TO_DATE('01/" + mm + '/' + ano + "','DD/MM/YYYY')"
     const fim = "TO_DATE('01/" + proxMes + '/' + anoFim + "','DD/MM/YYYY')"
+    /**
+     * JANELA DO ANO ANTERIOR — CORRIGIDA 18/12/2026 (TAREFA CARDS)
+     * ============================================================
+     * O DONO: "verificar e corrigir por que existem cards sem valores de A.A,
+     * ao filtrar dez/26 como período".
+     *
+     * CAUSA RAIZ MEDIDA: em DEZEMBRO o fim da janela caía no ANO ERRADO.
+     *   mes = 12, ano = 2026
+     *     iniAA = 01/12/2025
+     *     fimAA = 01/01/2025   <-- proxMes vira '01', mas o ANO ficou (ano-1)
+     *   Intervalo ">= 01/12/2025 E < 01/01/2025" é INVERTIDO: o Oracle não
+     *   devolve linha nenhuma e o card mostra A.A = 0 sem erro algum.
+     *
+     * PROVA (sonda no ERP, 18/12/2026): a MESMA consulta com a janela certa
+     * devolve 11 lojas e R$ 527.548,19 de perda em dez/2025. O dado sempre
+     * existiu — o intervalo é que estava vazio.
+     *
+     * Só dezembro era afetado: de janeiro a novembro o fim cai no mesmo ano.
+     * É por isso que a grade de lojas funcionava (lá o A.A vem da base local)
+     * e estes cards não.
+     */
     const iniAA = "TO_DATE('01/" + mm + '/' + (ano - 1) + "','DD/MM/YYYY')"
-    const fimAA = "TO_DATE('01/" + proxMes + '/' + (ano - 1) + "','DD/MM/YYYY')"
+    const anoFimAA = mes === 12 ? ano : ano - 1
+    const fimAA = "TO_DATE('01/" + proxMes + '/' + anoFimAA + "','DD/MM/YYYY')"
 
     // janela do MÊS ANTERIOR (itens 8.1 e 9.1) — antes só existia A.A
     const anoMA = mes === 1 ? ano - 1 : ano
