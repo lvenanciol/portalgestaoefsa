@@ -2053,15 +2053,34 @@ routerAdd(
              * Os nomes vêm do cadastro `grupos` do PocketBase (mesma fonte que
              * o resto do PGE usa), com o código como recurso quando faltar.
              */
+            /**
+             * NOME DOS GRUPOS — vem do ERP em UMA consulta, junto dos códigos
+             * que o detalhe já tem. Antes eu tentava a coleção `grupos` do
+             * PocketBase, que não tem os campos `codigo`/`nome` que usei:
+             * o resultado era o código cru entre parênteses na tela,
+             * "(110000)" em vez de "MERCEARIA".
+             */
             const nomeGrupo = {}
             try {
-              const recs = $app.findRecordsByFilter('grupos', '', '', 2000, 0)
-              for (const rGp of recs) {
-                const cod = rGp.getInt('codigo')
-                const nom = String(rGp.getString('nome') || '')
-                if (cod) nomeGrupo[String(cod)] = nom
+              const rNom = rodar(
+                'SELECT GRU.CODGRUPOPROD, GRU.DESCRGRUPOPROD, ' +
+                  '  GRUPAI.CODGRUPOPROD CODPAI, GRUPAI.DESCRGRUPOPROD NOMPAI ' +
+                  'FROM TGFGRU GRU ' +
+                  'LEFT JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI',
+              )
+              for (const ln of rNom.rows || []) {
+                const cF = n(ln[0])
+                const nF = ln[1] ? String(ln[1]) : ''
+                const cP = ln[2] === null || ln[2] === undefined ? null : n(ln[2])
+                const nP = ln[3] ? String(ln[3]) : ''
+                if (cF && nF) nomeGrupo[String(cF)] = nF
+                if (cP && nP) nomeGrupo[String(cP)] = nP
               }
-            } catch (_) {}
+            } catch (eNom) {
+              try {
+                console.log('[estoque] nomes de grupo falhou: ' + String(eNom).slice(0, 90))
+              } catch (_) {}
+            }
             const achatar = function (mapa, comPai) {
               const out = []
               for (const k of Object.keys(mapa)) {
