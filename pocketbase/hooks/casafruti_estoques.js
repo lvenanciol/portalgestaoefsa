@@ -379,13 +379,35 @@ routerAdd(
             '  SUM(CASE WHEN NVL(E.ESTOQUE,0) <> 0 ' +
             '    AND NVL(CFSA_GET_CUS_MED_SEM_ICMS(E.CODPROD, TRUNC(SYSDATE), E.CODEMP, NULL),0) <= 0.01 ' +
             '    THEN 1 ELSE 0 END) SEM_CUSTO ' +
+            /**
+             * MESMA BASE DO DETALHE E DO N2 — 18/12/2026 (TAREFA ESTOQUE).
+             * ==========================================================
+             * O DONO: "N1 e N2 do card estoques estão divergentes".
+             *
+             * Mesmo depois de excluir o grupo 150000 no agregado, o N1 do tipo
+             * `atual` seguia com 4.792 itens contra 4.673 do N2 e R$ 180.568
+             * a mais. A diferença estava AQUI, na consulta que monta o mapa do
+             * saldo atual:
+             *
+             *  · `JOIN TGFPRO` — produto de TGFEST sem cadastro em TGFPRO era
+             *    DESCARTADO aqui e MANTIDO no detalhe/N2 (que usam LEFT JOIN).
+             *    O N1 contava menos itens e o N2 mais.
+             *  · o filtro olhava só `G.CODGRUPOPROD` e `G.CODGRUPAI` (o grupo
+             *    DO PRODUTO). O detalhe exclui também pelo `CODGRUPAI` quando o
+             *    produto está pendurado direto num pai excluído.
+             *
+             * Agora as três leituras usam a MESMA regra: LEFT JOIN e os dois
+             * níveis de exclusão. Era a última fonte de divergência entre
+             * N1, N2 e N3 no tipo `atual`.
+             */
             'FROM TGFEST E ' +
-            'JOIN TGFPRO P ON P.CODPROD = E.CODPROD ' +
+            'LEFT JOIN TGFPRO P ON P.CODPROD = E.CODPROD ' +
             'LEFT JOIN TGFGRU G ON G.CODGRUPOPROD = P.CODGRUPOPROD ' +
             'WHERE E.CODEMP IN (1,3,4,6,7,8,9,10,11,12,13,14) ' +
             '  AND (G.CODGRUPOPROD IS NULL OR G.CODGRUPOPROD NOT IN ' +
             '       (130300, 140000, 150000, 160000)) ' +
-            '  AND (G.CODGRUPAI IS NULL OR G.CODGRUPAI NOT IN (140000, 150000, 160000)) ' +
+            '  AND (G.CODGRUPAI IS NULL OR G.CODGRUPAI NOT IN ' +
+            '       (130300, 140000, 150000, 160000)) ' +
             'GROUP BY E.CODEMP ORDER BY E.CODEMP'
           const resE = $http.send({
             url: edgeE,
@@ -682,7 +704,8 @@ routerAdd(
        * filtro de lojas continuam funcionando sem nova ida ao ERP.
        */
       if (tipo === 'atual') {
-        const CHAVE_CACHE_ATUAL = 'casafruti_estoque_atual_v1'
+        /* v2 — 18/12/2026: a v1 guardava o total com JOIN TGFPRO e grupo do produto sem o 2o filtro */
+        const CHAVE_CACHE_ATUAL = 'casafruti_estoque_atual_v2'
         /**
          * TTL CONFIGURÁVEL — decisão do dono 09/12/2026
          * ============================================
