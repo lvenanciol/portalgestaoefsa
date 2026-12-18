@@ -525,9 +525,24 @@ routerAdd(
               if (itAg.data_ref) datasAg++
               nAg++
             }
-          } catch (_) {
+          } catch (eAgLeitura) {
             nAg = 0
+            try {
+              console.log('[estoque] N1 agregado FALHOU: ' + String(eAgLeitura).slice(0, 160))
+            } catch (_) {}
           }
+          try {
+            console.log(
+              '[estoque] N1 agregado per=' +
+                per +
+                ' lojas=' +
+                nAg +
+                ' comData=' +
+                datasAg +
+                ' valor=' +
+                Math.round(somaAg * 100) / 100,
+            )
+          } catch (_) {}
           /**
            * SÓ ACEITO AGREGADO COMPLETO. Se alguma loja ficou sem pedaço, a
            * soma sairia MENOR que a verdade — e número menor com cara de
