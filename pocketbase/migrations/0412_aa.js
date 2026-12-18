@@ -1,5 +1,5 @@
 /// <reference path="../pb_data/types.d.ts" />
-/** SONDA: perda em dez/2025 x dez/2026 no ERP. SO MEDICAO. */
+/** SONDA: o ERP tem perdas/consumo em dez/2025? Testa as DUAS janelas. SO MEDICAO. */
 migrate(
   function (app) {
     const edgeUrl = $secrets.get('PGE_EDGE_URL') || ''
@@ -36,7 +36,8 @@ migrate(
     }
     if (!credCasa || !credCasa.x_token) throw new Error('AA::SEM XTOKEN')
 
-    const rodar = function (sql) {
+    /* devolve o corpo CRU para eu ver a estrutura da resposta */
+    const cru = function (sql) {
       try {
         const res = $http.send({
           url: edgeUrl,
@@ -52,25 +53,22 @@ migrate(
           }),
           timeout: 200,
         })
-        if (res.statusCode !== 200) return { erro: 'edge ' + res.statusCode }
         const j = res.json || {}
-        const corpo = j.responseBody || j.body || j
-        let linhas = corpo.registros || corpo.rows || []
-        if (!linhas.length && corpo.responseBody) linhas = corpo.responseBody.registros || []
-        if (!linhas.length && j.body && j.body.responseBody)
-          linhas = j.body.responseBody.registros || []
-        return { n: linhas.length, linhas: linhas.slice(0, 4) }
+        return {
+          http: res.statusCode,
+          topo: Object.keys(j).join(','),
+          amostra: JSON.stringify(j).slice(0, 700),
+        }
       } catch (e) {
         return { err: String(e) }
       }
     }
-    const sql = function (tops, ini, fim) {
+
+    const sqlPerda = function (ini, fim) {
       return (
         'SELECT CAB.CODEMP, COUNT(DISTINCT CAB.NUNOTA) NOTAS, ROUND(SUM(ITE.VLRTOT),2) VALOR ' +
         'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
-        "WHERE CAB.TIPMOV='V' AND CAB.CODTIPOPER IN (" +
-        tops +
-        ') AND CAB.DTNEG >= ' +
+        "WHERE CAB.TIPMOV='V' AND CAB.CODTIPOPER IN (1111) AND CAB.DTNEG >= " +
         ini +
         ' AND CAB.DTNEG < ' +
         fim +
@@ -78,11 +76,11 @@ migrate(
       )
     }
     const out = {
-      perda_dez2025: rodar(
-        sql('1111', "TO_DATE('01/12/2025','DD/MM/YYYY')", "TO_DATE('01/01/2026','DD/MM/YYYY')"),
+      dez2025: cru(
+        sqlPerda("TO_DATE('01/12/2025','DD/MM/YYYY')", "TO_DATE('01/01/2026','DD/MM/YYYY')"),
       ),
-      perda_dez2026: rodar(
-        sql('1111', "TO_DATE('01/12/2026','DD/MM/YYYY')", "TO_DATE('01/01/2027','DD/MM/YYYY')"),
+      dez2026: cru(
+        sqlPerda("TO_DATE('01/12/2026','DD/MM/YYYY')", "TO_DATE('01/01/2027','DD/MM/YYYY')"),
       ),
     }
     throw new Error('AA::' + JSON.stringify(out))
