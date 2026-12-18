@@ -1708,6 +1708,134 @@ routerAdd(
      */
     const codGrupoN4 = String(q.produtos || '').trim()
     if (/^\d+$/.test(codGrupoN4)) {
+      /**
+       * N4 TAMBÉM LÊ DO DETALHE LOCAL — 18/12/2026 (opção A, do dono).
+       * =================================================================
+       * O N2 e o N3 passaram a agregar de `casafruti_estoque_periodo` e o N1
+       * fecha com eles. O N4 continuava indo ao ERP: medido no subgrupo
+       * 110800 (BEBIDAS ALCOOLICAS), N3 = R$ 59.327,84 / 311 itens (local) e
+       * N4 = R$ 59.452,66 / 312 produtos (ERP). A régua do dono exige
+       * N3 = soma dos produtos de N4, então o N4 tem de falar a mesma língua.
+       *
+       * Se o detalhe tiver linhas para a competência, a lista de produtos sai
+       * dele; senão cai no ERP, como antes.
+       */
+      let listaLocalN4 = null
+      if (tipo === 'inventario') {
+        try {
+          const tokP = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+          const urlP = String($secrets.get('PB_INSTANCE_URL') || '')
+          const acumP = []
+          let pgP = 1
+          while (pgP <= 20) {
+            const rP = $http.send({
+              url:
+                urlP +
+                '/api/collections/casafruti_estoque_periodo/records?perPage=1000&page=' +
+                pgP +
+                '&fields=codprod,qtd,custo,valor,descricao,codgrupo,codgrupai&filter=' +
+                encodeURIComponent(
+                  'periodo="' +
+                    per +
+                    '" && codemp=' +
+                    emp +
+                    ' && sequencia=2 && codgrupo=' +
+                    codGrupoN4,
+                ),
+              method: 'GET',
+              headers: { Authorization: tokP },
+              timeout: 60,
+            })
+            const itP = (rP.json && rP.json.items) || []
+            if (!itP.length) break
+            for (const xP of itP) acumP.push(xP)
+            if (itP.length < 1000) break
+            pgP++
+          }
+          if (acumP.length) {
+            /**
+             * O NOME DO PRODUTO vem do ERP em uma consulta única (o detalhe
+             * guarda `descricao`, que na carga sai vazia). Sem isso a lista do
+             * nível 4 mostraria produto sem nome.
+             */
+            const nomeP = {}
+            try {
+              const rNm = rodar(
+                'SELECT PRO.CODPROD, PRO.DESCRPROD FROM TGFPRO PRO ' +
+                  'WHERE PRO.CODPROD IN ( SELECT PRO2.CODPROD FROM TGFPRO PRO2 ' +
+                  '  JOIN TGFGRU G2 ON G2.CODGRUPOPROD = PRO2.CODGRUPOPROD ' +
+                  '  WHERE G2.CODGRUPOPROD = ' +
+                  codGrupoN4 +
+                  ' )',
+              )
+              for (const ln of rNm.rows || []) {
+                nomeP[String(n(ln[0]))] = ln[1] ? String(ln[1]) : ''
+              }
+            } catch (_) {}
+            listaLocalN4 = acumP.map(function (xP) {
+              const cp = n(xP.codprod)
+              const qP = Number(xP.qtd) || 0
+              const cP = Number(xP.custo) || 0
+              const vP = Number(xP.valor) || 0
+              return {
+                codprod: cp,
+                descrprod: nomeP[String(cp)] || (xP.descricao ? String(xP.descricao) : ''),
+                saldo: qP,
+                custo: cP,
+                valor_estoque: vP,
+                codgrupo: xP.codgrupo === null ? null : n(xP.codgrupo),
+                codgrupai: xP.codgrupai === null ? null : n(xP.codgrupai),
+                sem_custo: !(cP > 0.01),
+                qtd_vendas: 0,
+              }
+            })
+            try {
+              console.log(
+                '[estoque] N4 pelo detalhe emp=' +
+                  emp +
+                  ' grupo=' +
+                  codGrupoN4 +
+                  ' itens=' +
+                  listaLocalN4.length,
+              )
+            } catch (_) {}
+          }
+        } catch (eP) {
+          try {
+            console.log('[estoque] N4 local falhou: ' + String(eP).slice(0, 110))
+          } catch (_) {}
+        }
+      }
+      if (listaLocalN4) {
+        let somaP = 0
+        for (const xP of listaLocalN4) somaP += Number(xP.valor_estoque) || 0
+        let semP = 0
+        for (const xP of listaLocalN4) if (xP.sem_custo && Number(xP.saldo) !== 0) semP++
+        const nP = listaLocalN4.length
+        return e.json(200, {
+          ok: true,
+          empresa: emp,
+          ano: ano,
+          mes: mes,
+          tipo_estoque: tipo,
+          modo: 'produtos',
+          grupo: Number(codGrupoN4),
+          resumo: {
+            valor: r2(somaP),
+            valor_lista: r2(somaP),
+            valor_soma_grupos: r2(somaP),
+            linhas_lista: nP,
+            truncada: false,
+            tem_mais: false,
+            sem_custo: semP,
+            ruptura: { itens: 0, valor: 0 },
+            sem_giro: { itens: 0, valor: 0 },
+            excesso: { itens: 0, valor: 0 },
+            normal: { itens: nP, valor: r2(somaP) },
+          },
+          itens: listaLocalN4,
+        })
+      }
       const CTE_P =
         tipo === 'atual'
           ? 'WITH B AS ( SELECT EST.CODEMP, TRUNC(SYSDATE) DTREF, EST.CODPROD, ' +
