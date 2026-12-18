@@ -879,6 +879,26 @@ export function GridConfiguravel<T>({
       const doServidor = await carregarServidor(id)
       if (!doServidor || !Object.keys(doServidor).length) return
       if (mexeu.current) return
+      /**
+       * O LOCAL VENCE QUANDO É ESCOLHA EXPLÍCITA — 18/12/2026 (opção A, do dono).
+       * ======================================================================
+       * O DONO: "as movimentações de colunas não estão sendo salvas de forma
+       * alguma"; "continua não salvando o novo nome da coluna".
+       *
+       * CAUSA MEDIDA: só o bloco de larguras/ocultas estava protegido. A ORDEM
+       * e os ROTULOS eram sobrescritos pelo que viesse do servidor, sem
+       * comparar nada — e registros gravados por builds antigos (sem a marca
+       * `personalizada`) devolvem a ordem do código e `rotulos: {}`. A cada
+       * montagem eles apagavam a escolha do usuário. Daí "Salvo" aparecer na
+       * tela e a grade voltar ao padrão: gravou certo, a leitura desfez.
+       *
+       * AGORA: se o que está GRAVADO NESTE NAVEGADOR já é escolha explícita do
+       * usuário, a resposta do servidor não toca em ordem, larguras, ocultas
+       * nem rotulos. O servidor só é aplicado quando o local não é
+       * personalizado — que é o caso de máquina nova, e é para isso que a
+       * preferência no servidor existe.
+       */
+      if (personalizadaRef.current) return
       // se o servidor já tem uma escolha explícita deste usuário, a trava sobe
       if ((doServidor as any).personalizada) personalizadaRef.current = true
       const existentes = colunas.map((x) => x.key)
@@ -888,7 +908,7 @@ export function GridConfiguravel<T>({
         pularSalvar.current = true
         setOrdem(salva.concat(faltando))
       }
-      if (doServidor.larguras) {
+      if (doServidor.larguras && Object.keys(doServidor.larguras).length) {
         const base: Record<string, number> = {}
         for (const col of colunas) base[col.key] = col.largura
         pularSalvar.current = true
@@ -898,7 +918,13 @@ export function GridConfiguravel<T>({
         pularSalvar.current = true
         setOcultas(limparFixas(doServidor.ocultas))
       }
-      if (doServidor.rotulos) {
+      /*
+       * RÓTULOS VAZIOS NÃO SÃO ESCOLHA — 18/12/2026.
+       * `{}` é verdadeiro em JavaScript: sem esta guarda, um registro antigo
+       * com `rotulos: {}` apagava todos os nomes que o usuário já tinha
+       * salvado. Vazio significa "sem preferência", não "use o padrão".
+       */
+      if (doServidor.rotulos && Object.keys(doServidor.rotulos).length) {
         pularSalvar.current = true
         setRotulos(doServidor.rotulos as any)
       }
