@@ -1544,9 +1544,17 @@ routerAdd(
         '  GRU.CODGRUPOPROD CODFILHO, ' +
         "  NVL(GRU.DESCRGRUPOPROD,'(sem grupo)') NOMFILHO, " +
         '  COUNT(*) ITENS, ' +
-        '  ROUND(SUM(NVL(B.QTDESTSD,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, ' +
+        /**
+         * ARREDONDA POR PRODUTO ANTES DE SOMAR — 18/12/2026.
+         * O detalhe grava `valor` JA arredondado por produto (`qtd x custo`)
+         * e o N1 soma esses valores. Somar `qtd x custo` cru e arredondar no
+         * fim dava R$ 0,28 de diferenca na loja 1 (1.065.893,11 x
+         * 1.065.893,39). Para o N2 fechar no CENTAVO com o N1, a conta tem
+         * de ser a mesma: ROUND por produto, depois SUM.
+         */
+        '  SUM(ROUND(NVL(B.QTDESTSD,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, ' +
         emp +
-        ', NULL),0)),2) VALOR, ' +
+        ', NULL),0),2)) VALOR, ' +
         '  ROUND(SUM(NVL(B.QTDESTSD,0)),4) SALDO, ' +
         '  SUM(CASE WHEN NVL(B.QTDESTSD,0) <> 0 AND NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, ' +
         emp +
