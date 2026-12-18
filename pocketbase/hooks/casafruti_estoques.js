@@ -99,17 +99,33 @@ routerAdd(
        * já apurado pela contagem física. Agora as duas vêm na mesma passada,
        * e a gravação abaixo respeita a sequência de cada linha.
        */
+      /**
+       * AS DUAS SEQUÊNCIAS, DA MESMA CONTAGEM — 18/12/2026.
+       * ==================================================
+       * A primeira versão usava `DENSE_RANK ... ORDER BY CASE WHEN
+       * SEQUENCIA=1 THEN 0 ELSE 1 END` e `RN = 1`: isso escolhia SEMPRE a
+       * linha de sequência 1 e a sequência 2 nunca passava — a carga rodou,
+       * apagou as 4.093 linhas da loja 1 e gravou ZERO (medido:
+       * `gravados: 0`). Defeito meu, corrigido aqui antes de qualquer prova.
+       *
+       * Agora a janela acha a DATA da contagem (a maior DTCONTAGEM da
+       * sequência 1, que é o EST. ANTES) e trago daquela data TODAS as
+       * sequências. Assim ANTES e DEPOIS saem do mesmo inventário, e não de
+       * contagens diferentes.
+       */
       'SELECT C.CODEMP, C.DTCONTAGEM, C.CODPROD, NVL(C.SEQUENCIA,1) SEQ, ' +
       '  NVL(SUM(C.QTDEST),0) QTD, ' +
       '  NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0) CUSTO ' +
-      'FROM ( SELECT K.*, DENSE_RANK() OVER ( PARTITION BY K.CODEMP ' +
-      '  ORDER BY CASE WHEN K.SEQUENCIA = 1 THEN 0 ELSE 1 END, K.DTCONTAGEM DESC ) RN ' +
+      'FROM ( SELECT K.*, ' +
+      '  MAX(CASE WHEN K.SEQUENCIA = 1 THEN K.DTCONTAGEM END) ' +
+      '    OVER ( PARTITION BY K.CODEMP ) MAXDT ' +
       "  FROM TGFCTE K WHERE K.DTCONTAGEM <= TO_DATE('" +
       ateC +
       "','DD/MM/YYYY') " +
       filtroEmp +
       faixaSql +
-      ' ) C WHERE C.RN = 1 GROUP BY C.CODEMP, C.DTCONTAGEM, C.CODPROD, C.SEQUENCIA'
+      ' ) C WHERE C.DTCONTAGEM = C.MAXDT ' +
+      'GROUP BY C.CODEMP, C.DTCONTAGEM, C.CODPROD, C.SEQUENCIA'
 
     const normalizarData = function (v) {
       const s = String(v || '').trim()
