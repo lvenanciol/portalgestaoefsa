@@ -1562,21 +1562,33 @@ routerAdd(
         emp +
         ', NULL),0),2) VALOR, ' +
         '  GRU.CODGRUPOPROD CODFILHO, NVL(GRUPAI.CODGRUPOPROD, GRU.CODGRUPOPROD) CODPAI, ' +
+        '  NVL(V.QTD_VENDAS,0) QTD_VENDAS, ' +
         /**
-         * VENDAS NO PERIODO — 18/12/2026.
-         * A coluna "Vendido" do nivel 4 estava vazia porque este modo novo
-         * devolvia `qtd_vendas: 0` fixo. Aqui entra a mesma subquery do
-         * caminho antigo (TGFCAB x TGFITE, TOP de venda), para a coluna
-         * voltar a dizer o que dizia antes.
+         * DIAS E STATUS NO N4 — 18/12/2026.
+         * O modo `?produtos=` foi criado para o nivel 4 e devolvia a coluna
+         * "Dias" vazia e "Status" sempre NORMAL, porque nao calculava
+         * cobertura. Mesma formula do caminho antigo:
+         *   DIAS   = SALDO / (VENDAS/30) · 999 sem venda e com saldo · NULL sem venda e sem saldo
+         *   STATUS = RUPTURA (saldo 0 e vendeu) / SEM GIRO (saldo>0 e nao vendeu)
+         *            / EXCESSO (dias>31) / NORMAL
+         * As vendas vem de UMA leitura agregada (LEFT JOIN V), nao de uma
+         * subquery por coluna: com 8 subqueries por produto a rota passaria
+         * de 700 consultas por subgrupo.
          */
-        '  NVL(( SELECT SUM(ITE2.QTDNEG) FROM TGFCAB CAB2 ' +
-        '        JOIN TGFITE ITE2 ON ITE2.NUNOTA = CAB2.NUNOTA ' +
-        '        WHERE CAB2.CODEMP = ' +
-        emp +
-        '          AND ITE2.CODPROD = B.CODPROD ' +
-        fV.replace(/CAB\./g, 'CAB2.') +
-        '      ),0) QTD_VENDAS ' +
+        '  CASE WHEN NVL(V.QTD_VENDAS,0) = 0 AND NVL(B.QTDESTSD,0) > 0 THEN 999 ' +
+        '       WHEN NVL(V.QTD_VENDAS,0) = 0 THEN NULL ' +
+        '       ELSE ROUND(NVL(B.QTDESTSD,0) / (V.QTD_VENDAS / 30), 1) END DIAS, ' +
+        "  CASE WHEN NVL(B.QTDESTSD,0) = 0 AND NVL(V.QTD_VENDAS,0) > 0 THEN 'RUPTURA' " +
+        "       WHEN NVL(B.QTDESTSD,0) > 0 AND NVL(V.QTD_VENDAS,0) = 0 THEN 'SEM GIRO' " +
+        "       WHEN ROUND(NVL(B.QTDESTSD,0) / (NVL(V.QTD_VENDAS,0) / 30), 1) > 31 THEN 'EXCESSO' " +
+        "       ELSE 'NORMAL' END STATUS " +
         'FROM B ' +
+        'LEFT JOIN ( SELECT ITE_V.CODPROD, SUM(ITE_V.QTDNEG) QTD_VENDAS ' +
+        '  FROM TGFCAB CAB_V JOIN TGFITE ITE_V ON ITE_V.NUNOTA = CAB_V.NUNOTA ' +
+        '  WHERE CAB_V.CODEMP = ' +
+        emp +
+        fV.replace(/CAB\./g, 'CAB_V.') +
+        '  GROUP BY ITE_V.CODPROD ) V ON V.CODPROD = B.CODPROD ' +
         'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = B.CODPROD ' +
         'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
         'LEFT JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
@@ -1603,6 +1615,8 @@ routerAdd(
           codgrupai: row[6] === null ? null : n(row[6]),
           sem_custo: !(custoP > 0.01),
           qtd_vendas: n(row[7]),
+          dias: row[8] === null || row[8] === undefined ? null : n(row[8]),
+          status: row[9] ? String(row[9]) : 'NORMAL',
         })
         somaP += valorP
         nP++
