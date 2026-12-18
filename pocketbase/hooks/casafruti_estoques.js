@@ -1987,9 +1987,33 @@ routerAdd(
        */
       const sqlTot =
         tipo === 'atual'
-          ? 'SELECT ROUND(SUM(NVL(EST.ESTOQUE,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(EST.CODPROD, TRUNC(SYSDATE), EST.CODEMP, NULL),0)),2), COUNT(*) ' +
-            'FROM TGFEST EST WHERE EST.CODEMP = ' +
-            emp
+          ? /**
+             * TOTAL DO SALDO ATUAL COM OS MESMOS FILTROS — 18/12/2026.
+             * ========================================================
+             * TAREFA ESTOQUE do dono: "N1 e N2 do card estoques divergentes
+             * quando a flag 'usar saldo atual' está marcada".
+             *
+             * CAUSA MEDIDA (loja 1): N1 = R$ 923.622,34 e N2 = R$ 743.053,52
+             * — diferença de R$ 180.568,82, que é exatamente o grupo 150000
+             * (DESPESAS) somado no total.
+             *
+             * Esta consulta de total somava TGFEST SEM o filtro de grupo que
+             * o detalhe e o N2 aplicam. `itens` já vinha certo (4.673) porque
+             * a lista filtrava; só o VALOR não filtrava. Rodapé e grade
+             * falavam de universos diferentes.
+             *
+             * AGORA usa os mesmos LEFT JOIN + os dois níveis de exclusão.
+             */
+            'SELECT ROUND(SUM(NVL(EST.ESTOQUE,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(EST.CODPROD, TRUNC(SYSDATE), EST.CODEMP, NULL),0)),2), COUNT(*) ' +
+            'FROM TGFEST EST ' +
+            'LEFT JOIN TGFPRO P ON P.CODPROD = EST.CODPROD ' +
+            'LEFT JOIN TGFGRU G ON G.CODGRUPOPROD = P.CODGRUPOPROD ' +
+            'WHERE EST.CODEMP = ' +
+            emp +
+            '  AND (G.CODGRUPOPROD IS NULL OR G.CODGRUPOPROD NOT IN ' +
+            '(130300, 140000, 150000, 160000)) ' +
+            '  AND (G.CODGRUPAI IS NULL OR G.CODGRUPAI NOT IN ' +
+            '(130300, 140000, 150000, 160000))'
           : /**
              * SEM `data_ref`, RESOLVE A ÚLTIMA CONTAGEM — Estoque c/d (08/12/2026)
              * ==================================================================
