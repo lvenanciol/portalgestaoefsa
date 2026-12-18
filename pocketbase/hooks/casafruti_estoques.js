@@ -483,23 +483,32 @@ routerAdd(
           let nAg = 0
           let datasAg = 0
           try {
-            let linhasAg = []
-            try {
-              linhasAg = $app.findRecordsByFilter(
-                'casafruti_estoque_agregado',
-                "periodo = '" + per + "' && tipo_estoque = 'inventario'",
-                'codemp',
-                200,
-                0,
-              )
-            } catch (eFiltroAg) {
-              linhasAg = []
+            /**
+             * UMA LOJA POR VEZ — 18/12/2026.
+             * `$app.findRecordsByFilter` dentro desta rota lancava excecao e
+             * caia sempre no fallback (medido: nenhum log, total dobrado). O
+             * padrao que funciona no resto do projeto e o
+             * `findFirstRecordByFilter` por chave, entao aqui faco o laco das
+             * empresas com ele — 12 consultas indexadas, custo desprezivel.
+             */
+            const EMPS_AG = [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+            const linhasAg = []
+            for (const empAg of EMPS_AG) {
               try {
-                console.log(
-                  '[estoque] N1 filtro agregado FALHOU: ' + String(eFiltroAg).slice(0, 180),
+                const recAg = $app.findFirstRecordByFilter(
+                  'casafruti_estoque_agregado',
+                  "periodo = '" +
+                    per +
+                    "' && codemp = " +
+                    empAg +
+                    " && tipo_estoque = 'inventario'",
                 )
+                if (recAg) linhasAg.push(recAg)
               } catch (_) {}
             }
+            try {
+              console.log('[estoque] N1 agregado linhas=' + linhasAg.length + ' per=' + per)
+            } catch (_) {}
             for (const recAg of linhasAg) {
               const itAg = {
                 codemp: recAg.getInt('codemp'),
