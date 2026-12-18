@@ -2810,7 +2810,15 @@ routerAdd(
     const mes = n(q.mes) || new Date().getMonth() + 1
     const per = String(ano) + String(mes).padStart(2, '0')
     const tipo = String(q.tipo_estoque || 'inventario')
-    const EMPS = [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+    /**
+     * UMA LOJA POR CHAMADA — 18/12/2026.
+     * Rodar as 12 lojas x 3 competencias de uma vez disparou HTTP 429 em
+     * massa e derrubou a rota do Desempenho junto (medido no log de
+     * requests). Agora a rota aceita `empresa` e faz SO uma loja por
+     * chamada; quem orquestra e o cron, com pausa.
+     */
+    const empQ = n(q.empresa) || 0
+    const EMPS = empQ ? [empQ] : []
 
     let colAg = null
     try {
@@ -2832,15 +2840,15 @@ routerAdd(
       let itens = 0
       let dataRef = ''
       let pg = 1
-      while (pg <= 40) {
+      while (pg <= 60) {
         let lote = []
         try {
           lote = $app.findRecordsByFilter(
             'casafruti_estoque_periodo',
             "periodo = '" + per + "' && codemp = " + emp,
             '',
-            1000,
-            (pg - 1) * 1000,
+            500,
+            (pg - 1) * 500,
           )
         } catch (_) {
           lote = []
@@ -2854,7 +2862,7 @@ routerAdd(
             if (d) dataRef = d
           }
         }
-        if (lote.length < 1000) break
+        if (lote.length < 500) break
         pg++
       }
       if (!itens) continue
