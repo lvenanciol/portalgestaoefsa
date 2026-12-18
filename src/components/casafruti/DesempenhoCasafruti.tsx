@@ -141,8 +141,17 @@ const brl = (v?: number | null) =>
 const brlMil = (v?: number | null) => {
   if (v === null || v === undefined) return '—'
   const abs = Math.abs(v)
+  /**
+   * 1 CASA DECIMAL SEMPRE — GRADE (c), 18/12/2026.
+   * `maximumFractionDigits: 1` sozinho DESCARTA a casa quando ela é zero:
+   * 11.000.000 virava "R$ 11 Mi" em vez de "R$ 11,0 Mi". Fixando também o
+   * mínimo, todo valor em milhões sai com uma casa.
+   */
   if (abs >= 1_000_000)
-    return `R$ ${(v / 1_000_000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} Mi`
+    return `R$ ${(v / 1_000_000).toLocaleString('pt-BR', {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    })} Mi`
   if (abs >= 1_000)
     return `R$ ${(v / 1_000).toLocaleString('pt-BR', { maximumFractionDigits: 0 })} mil`
   return brl(v)

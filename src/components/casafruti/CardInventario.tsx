@@ -685,7 +685,19 @@ function DetalheInventario({
   )
 
   return (
-    <div className="fixed inset-0 z-[70] flex flex-col bg-white" role="dialog" aria-modal="true">
+    /**
+     * PAINEL RESPEITA A TOPBAR — TIME (a)/A1, 18/12/2026.
+     * Antes: `fixed inset-0 z-[70]` cobria a viewport inteira, escondendo a
+     * topbar (data/hora, busca, filtro de período) e a logo da sidebar.
+     * Agora o painel começa ABAIXO da topbar (`top-16` = 64 px) e À DIREITA
+     * da sidebar quando ela está expandida (`lg:left-[260px]`).
+     * `z-[70]` permanece: ele segue acima do conteúdo, só não cobre o topo.
+     */
+    <div
+      className="fixed left-0 lg:left-[260px] right-0 bottom-0 top-16 z-[70] flex flex-col bg-white"
+      role="dialog"
+      aria-modal="true"
+    >
       <div className="w-full h-full flex flex-col bg-white overflow-hidden">
         <div className="px-4 py-3 border-b shrink-0" style={{ borderColor: '#e5e7eb' }}>
           <div className="flex items-start justify-between gap-2">

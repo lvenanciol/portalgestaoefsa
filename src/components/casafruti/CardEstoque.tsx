@@ -791,7 +791,17 @@ function DetalheEstoque({
   )
 
   return (
-    <div className="fixed inset-0 z-[70] flex flex-col bg-white" role="dialog" aria-modal="true">
+    /**
+     * PAINEL RESPEITA A TOPBAR — TIME (a)/A1, 18/12/2026.
+     * Mesma correção do Inventário: `fixed inset-0` cobria a topbar
+     * (data/hora, busca, filtro de período) e a logo da sidebar. Agora o
+     * painel começa abaixo da topbar (`top-16`) e à direita da sidebar.
+     */
+    <div
+      className="fixed left-0 lg:left-[260px] right-0 bottom-0 top-16 z-[70] flex flex-col bg-white"
+      role="dialog"
+      aria-modal="true"
+    >
       <div className="w-full h-full flex flex-col bg-white overflow-hidden">
         <div className="px-4 py-3 border-b shrink-0" style={{ borderColor: '#e5e7eb' }}>
           <div className="flex items-start justify-between gap-2">
