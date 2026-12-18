@@ -455,6 +455,93 @@ routerAdd(
         let semC = 0
         let valNeg = 0
         let qtdNeg = 0
+        /**
+         * N1 PASSA A LER O AGREGADO — 18/12/2026 (opção C, do dono).
+         * ======================================================
+         * O DONO: "N1 = SOMA DOS GRUPOS DE N2; N2 = SOMA DOS SUBGRUPOS DE N3;
+         * N3 = SOMA DOS PRODUTOS DE N4 ... O custo nasce em N4 -> N1".
+         *
+         * CAUSA MEDIDA: o N1 lia `casafruti_estoque_resumo`, que vem de uma
+         * agregação SQL própria sobre TGFCTE; o N2 soma `casafruti_estoque_
+         * periodo` (1 linha por produto). As duas fontes divergiam e o N1
+         * saía EXATAMENTE 2x o N2 em 10 das 11 lojas (medido: emp1
+         * 2.131.786,78 x 1.065.893,39; emp3,4,6,9,10,12,13 idem; CD RJ = 1x).
+         * O `itens` dobrava na mesma proporção (9.288 x 4.644).
+         *
+         * AGORA: o N1 lê `casafruti_estoque_agregado`, alimentado pela PRÓPRIA
+         * carga que grava `casafruti_estoque_periodo` — mesma fonte do N2, logo
+         * N1 = soma de N2 por construção, que é a régua do dono.
+         *
+         * Fallback: competência antiga sem agregado continua lendo o resumo,
+         * para nenhuma tela ficar vazia. Vale só para `inventario`; o saldo
+         * `atual` não é gravado no agregado (a carga grava inventário).
+         */
+        if (t === 'inventario') {
+          let somaAg = 0
+          let itensAg = 0
+          let semAg = 0
+          let nAg = 0
+          let datasAg = 0
+          try {
+            const tokAg = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+            const urlAg = String($secrets.get('PB_INSTANCE_URL') || '')
+            const rAg = $http.send({
+              url:
+                urlAg +
+                '/api/collections/casafruti_estoque_agregado/records?perPage=200&filter=' +
+                encodeURIComponent('periodo="' + per + '" && tipo_estoque="inventario"'),
+              method: 'GET',
+              headers: { Authorization: tokAg },
+              timeout: 45,
+            })
+            for (const itAg of (rAg.json && rAg.json.items) || []) {
+              const ceAg = String(itAg.codemp)
+              const vAg = Number(itAg.valor) || 0
+              mapa[ceAg] = vAg
+              porEmp[ceAg] = {
+                valor: vAg,
+                data: itAg.data_ref || null,
+                itens: Number(itAg.itens) || 0,
+                sem_custo: Number(itAg.linhas_sem_custo) || 0,
+              }
+              somaAg += vAg
+              itensAg += Number(itAg.itens) || 0
+              semAg += Number(itAg.linhas_sem_custo) || 0
+              if (itAg.data_ref) datasAg++
+              nAg++
+            }
+          } catch (_) {
+            nAg = 0
+          }
+          /**
+           * SÓ ACEITO AGREGADO COMPLETO. Se alguma loja ficou sem pedaço, a
+           * soma sairia MENOR que a verdade — e número menor com cara de
+           * válido é pior que número antigo. Nesse caso cai no resumo.
+           */
+          if (nAg > 0 && datasAg === nAg) {
+            try {
+              console.log(
+                '[estoque] N1 pelo agregado per=' +
+                  per +
+                  ' lojas=' +
+                  nAg +
+                  ' valor=' +
+                  Math.round(somaAg * 100) / 100,
+              )
+            } catch (_) {}
+            return {
+              mapa: mapa,
+              porEmp: porEmp,
+              total: Math.round(somaAg * 100) / 100,
+              sem_custo: semAg,
+              valor_negativo: 0,
+              qtd_negativa: 0,
+            }
+          }
+          /** sem agregado completo: limpa e segue para o resumo */
+          for (const kLimpa of Object.keys(mapa)) delete mapa[kLimpa]
+          for (const kLimpa2 of Object.keys(porEmp)) delete porEmp[kLimpa2]
+        }
         try {
           const tok = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
           const url = String($secrets.get('PB_INSTANCE_URL') || '')
