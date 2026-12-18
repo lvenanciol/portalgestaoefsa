@@ -3586,7 +3586,14 @@ routerAdd(
       const iniC = "TO_DATE('01/" + mmc + '/' + anoCmv + "','DD/MM/YYYY')"
       const fimC = "TO_DATE('01/" + pmc + '/' + afc + "','DD/MM/YYYY')"
       const iniAAc = "TO_DATE('01/" + mmc + '/' + (anoCmv - 1) + "','DD/MM/YYYY')"
-      const fimAAc = "TO_DATE('01/" + pmc + '/' + (anoCmv - 1) + "','DD/MM/YYYY')"
+      /**
+       * JANELA DO ANO ANTERIOR — CORRIGIDA 18/12/2026 (TAREFA CARDS)
+       * Em dezembro `pmc` vira '01' e o fim caia em 01/01 do ANO ANTERIOR,
+       * invertendo o intervalo (>= 01/12/2025 e < 01/01/2025 = zero linhas).
+       * O A.A do CMV vinha zerado por isso, sem erro nenhum.
+       */
+      const afAAc = mesCmv === 12 ? anoCmv : anoCmv - 1
+      const fimAAc = "TO_DATE('01/" + pmc + '/' + afAAc + "','DD/MM/YYYY')"
       const anoMAc = mesCmv === 1 ? anoCmv - 1 : anoCmv
       const mesMAc = mesCmv === 1 ? 12 : mesCmv - 1
       const mmMAc = String(mesMAc).padStart(2, '0')
@@ -4864,7 +4871,20 @@ routerAdd(
     const ini = "TO_DATE('01/" + mm + '/' + ano + "','DD/MM/YYYY')"
     const fim = "TO_DATE('01/" + proxMes + '/' + anoFim + "','DD/MM/YYYY')"
     const iniAA = "TO_DATE('01/" + mm + '/' + (ano - 1) + "','DD/MM/YYYY')"
-    const fimAA = "TO_DATE('01/" + proxMes + '/' + (ano - 1) + "','DD/MM/YYYY')"
+    /**
+     * JANELA DO ANO ANTERIOR — CORRIGIDA 18/12/2026 (TAREFA CARDS)
+     * O DONO: "cards sem valores de A.A ao filtrar dez/26".
+     *
+     * Em dezembro `proxMes` vira '01' mas o ano ficava `(ano - 1)`, e o
+     * intervalo saia INVERTIDO: >= 01/12/2025 E < 01/01/2025. O Oracle nao
+     * devolve linha nenhuma e o card mostra A.A = 0 sem erro.
+     *
+     * Só dezembro era afetado (de janeiro a novembro o fim cai no mesmo ano),
+     * que é exatamente o período da queixa. Mesma correcao ja aplicada em
+     * `casafruti_perdas_consumo.js` e `casafruti_desempenho.js`.
+     */
+    const anoFimAA = mes === 12 ? ano : ano - 1
+    const fimAA = "TO_DATE('01/" + proxMes + '/' + anoFimAA + "','DD/MM/YYYY')"
 
     const anoMA = mes === 1 ? ano - 1 : ano
     const mesMA = mes === 1 ? 12 : mes - 1
