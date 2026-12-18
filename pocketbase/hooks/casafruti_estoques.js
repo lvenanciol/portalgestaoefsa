@@ -1495,6 +1495,177 @@ routerAdd(
      * sub-faixa é leve (só CODPROD + ORDER BY, com índice) e responde rápido,
      * diferente da consulta detalhada que estourava em 504.
      */
+    /**
+     * MODO `?grupos=1` — UMA CONSULTA AGREGADA, SEM PRODUTO (18/12/2026)
+     * ==================================================================
+     * O DONO: "N1 = SOMA DOS GRUPOS DE N2; N2 = SOMA DOS SUBGRUPOS DE N3".
+     *
+     * CAUSA MEDIDA: mesmo devolvendo poucas linhas, o N2 fazia TRES idas ao
+     * ERP — lista de codigos (DENSE_RANK sobre TGFCTE inteira), detalhe por
+     * faixa e total. Medido em 18/12 na loja 1: 20,8 s / 25,8 s / 27,5 s e a
+     * conexao morria antes de entregar ("jsontext: write error ... write:
+     * broke") -> "Something went wrong" na tela.
+     *
+     * AGORA, neste modo, e UMA consulta so: agrega por CODGRUPAI (N2) e por
+     * CODGRUPO (N3) no proprio SQL e devolve dezenas de linhas. O N4 continua
+     * usando o modo antigo, que precisa do produto.
+     */
+    const modoGrupos = String(q.grupos || '') === '1'
+    if (modoGrupos) {
+      const CTE_G =
+        tipo === 'atual'
+          ? 'WITH B AS ( SELECT EST.CODEMP, TRUNC(SYSDATE) DTREF, EST.CODPROD, ' +
+            '  NVL(SUM(EST.ESTOQUE),0) QTDESTSD, NVL(SUM(EST.ESTOQUE),0) QTDINV ' +
+            '  FROM TGFEST EST WHERE EST.CODEMP = ' +
+            emp +
+            '  GROUP BY EST.CODEMP, EST.CODPROD ) '
+          : 'WITH B AS ( SELECT CTE.CODEMP, CTE.DTCONTAGEM DTREF, CTE.CODPROD, ' +
+            '  NVL(SUM(CTE.QTDEST),0) QTDESTSD, NVL(SUM(CTE.QTDEST),0) QTDINV ' +
+            '  FROM TGFCTE CTE WHERE CTE.CODEMP = ' +
+            emp +
+            '    AND CTE.SEQUENCIA = 1 ' +
+            (dataPedida
+              ? "    AND CTE.DTCONTAGEM = TO_DATE('" + dataPedida + "','DD/MM/YYYY') "
+              : '    AND CTE.DTCONTAGEM = ( SELECT MAX(C2.DTCONTAGEM) FROM TGFCTE C2 ' +
+                '      WHERE C2.CODEMP = ' +
+                emp +
+                '        AND C2.SEQUENCIA = 1 ' +
+                "        AND C2.DTCONTAGEM < TO_DATE('01/" +
+                proxM +
+                '/' +
+                anoFim +
+                "','DD/MM/YYYY') ) ") +
+            '  GROUP BY CTE.CODEMP, CTE.DTCONTAGEM, CTE.CODPROD ) '
+      const sqlGrupos =
+        CTE_G +
+        'SELECT ' +
+        '  NVL(GRUPAI.CODGRUPOPROD, GRU.CODGRUPOPROD) CODPAI, ' +
+        "  NVL(GRUPAI.DESCRGRUPOPROD, NVL(GRU.DESCRGRUPOPROD,'(sem grupo)')) NOMPAI, " +
+        '  GRU.CODGRUPOPROD CODFILHO, ' +
+        "  NVL(GRU.DESCRGRUPOPROD,'(sem grupo)') NOMFILHO, " +
+        '  COUNT(*) ITENS, ' +
+        '  ROUND(SUM(NVL(B.QTDESTSD,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, ' +
+        emp +
+        ', NULL),0)),2) VALOR, ' +
+        '  ROUND(SUM(NVL(B.QTDESTSD,0)),4) SALDO, ' +
+        '  SUM(CASE WHEN NVL(B.QTDESTSD,0) <> 0 AND NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, ' +
+        emp +
+        ', NULL),0) <= 0.01 THEN 1 ELSE 0 END) SEM_CUSTO ' +
+        'FROM B ' +
+        'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = B.CODPROD ' +
+        'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
+        'LEFT JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
+        'GROUP BY NVL(GRUPAI.CODGRUPOPROD, GRU.CODGRUPOPROD), ' +
+        "  NVL(GRUPAI.DESCRGRUPOPROD, NVL(GRU.DESCRGRUPOPROD,'(sem grupo)')), " +
+        "  GRU.CODGRUPOPROD, NVL(GRU.DESCRGRUPOPROD,'(sem grupo)')"
+      const rG = rodar(sqlGrupos)
+      if (rG.erro) return e.json(502, { ok: false, erro: 'agregado de grupos: ' + rG.erro })
+      const mPai = {}
+      const mFilho = {}
+      let somaPai = 0
+      let itensPai = 0
+      let semPai = 0
+      for (const row of rG.rows || []) {
+        const codPai = row[0] === null ? null : n(row[0])
+        const nomPai = row[1] ? String(row[1]) : '(sem grupo)'
+        const codFilho = row[2] === null ? null : n(row[2])
+        const nomFilho = row[3] ? String(row[3]) : '(sem grupo)'
+        const itensG = n(row[4])
+        const valorG = n(row[5])
+        const saldoG = n(row[6])
+        const semG = n(row[7])
+        const kP = String(codPai === null ? 'sem' : codPai)
+        const kF = String(codFilho === null ? 'sem' : codFilho)
+        if (!mPai[kP])
+          mPai[kP] = { cod: codPai, nome: nomPai, itens: 0, saldo: 0, valor: 0, sem_custo: 0 }
+        if (!mFilho[kF]) {
+          mFilho[kF] = {
+            cod: codFilho,
+            pai: codPai,
+            nome: nomFilho,
+            itens: 0,
+            saldo: 0,
+            valor: 0,
+            sem_custo: 0,
+          }
+        }
+        for (const alvo of [mPai[kP], mFilho[kF]]) {
+          alvo.itens += itensG
+          alvo.saldo += saldoG
+          alvo.valor += valorG
+          alvo.sem_custo += semG
+        }
+        somaPai += valorG
+        itensPai += itensG
+        semPai += semG
+      }
+      const fechar = function (m) {
+        const out = []
+        for (const k of Object.keys(m)) {
+          const a = m[k]
+          out.push({
+            cod: a.cod,
+            pai: a.pai === undefined ? null : a.pai,
+            nome: a.nome,
+            itens: a.itens,
+            saldo: Math.round(a.saldo * 10000) / 10000,
+            valor_estoque: Math.round(a.valor * 100) / 100,
+            custo_medio: a.saldo ? Math.round((a.valor / a.saldo) * 100000) / 100000 : null,
+            sem_custo: a.sem_custo,
+          })
+        }
+        out.sort(function (x, y) {
+          return y.valor_estoque - x.valor_estoque
+        })
+        return out
+      }
+      const gruposPai = fechar(mPai)
+      const gruposFilho = fechar(mFilho)
+      let somaFilho = 0
+      for (const g of gruposFilho) somaFilho += g.valor_estoque
+      try {
+        console.log(
+          '[estoque] grupos-sql emp=' +
+            emp +
+            ' linhas=' +
+            (rG.rows || []).length +
+            ' pais=' +
+            gruposPai.length +
+            ' filhos=' +
+            gruposFilho.length +
+            ' valorPai=' +
+            r2(somaPai) +
+            ' valorFilho=' +
+            r2(somaFilho),
+        )
+      } catch (_) {}
+      return e.json(200, {
+        ok: true,
+        empresa: emp,
+        ano: ano,
+        mes: mes,
+        tipo_estoque: tipo,
+        modo: 'grupos',
+        grupos_pai: gruposPai,
+        grupos_filho: gruposFilho,
+        resumo: {
+          itens: itensPai,
+          valor: r2(somaPai),
+          valor_lista: r2(somaPai),
+          valor_soma_grupos: r2(somaPai),
+          linhas_lista: (rG.rows || []).length,
+          truncada: false,
+          tem_mais: false,
+          sem_custo: semPai,
+          ruptura: { itens: 0, valor: 0 },
+          sem_giro: { itens: 0, valor: 0 },
+          excesso: { itens: 0, valor: 0 },
+          normal: { itens: itensPai, valor: r2(somaPai) },
+        },
+        itens: [],
+      })
+    }
+
     let listaCodigos = []
     try {
       /**
@@ -1945,117 +2116,6 @@ routerAdd(
      * antigo (sem `grupos=1`) continua igual, para nao quebrar o N4, que
      * precisa do produto.
      */
-    const modoGrupos = String(q.grupos || '') === '1'
-    if (modoGrupos) {
-      const porPai = {}
-      const porFilho = {}
-      let somaG = 0
-      for (const it of itens) {
-        somaG += Number(it.valor_estoque) || 0
-        const kP = String(
-          it.codgrupai === null || it.codgrupai === undefined ? 'sem' : it.codgrupai,
-        )
-        const kF = String(it.codgrupo === null || it.codgrupo === undefined ? 'sem' : it.codgrupo)
-        if (!porPai[kP]) {
-          porPai[kP] = {
-            cod: it.codgrupai,
-            nome: it.descrgrupai || '(sem grupo)',
-            itens: 0,
-            saldo: 0,
-            valor: 0,
-            custoTotal: 0,
-            qtd_vendas: 0,
-            sem_custo: 0,
-          }
-        }
-        if (!porFilho[kF]) {
-          porFilho[kF] = {
-            cod: it.codgrupo,
-            pai: it.codgrupai,
-            nome: it.descrgrupo || '(sem grupo)',
-            itens: 0,
-            saldo: 0,
-            valor: 0,
-            custoTotal: 0,
-            qtd_vendas: 0,
-            sem_custo: 0,
-          }
-        }
-        for (const alvo of [porPai[kP], porFilho[kF]]) {
-          alvo.itens += 1
-          alvo.saldo += Number(it.saldo) || 0
-          alvo.valor += Number(it.valor_estoque) || 0
-          alvo.custoTotal += (Number(it.custo) || 0) * (Number(it.saldo) || 0)
-          alvo.qtd_vendas += Number(it.qtd_vendas) || 0
-          if (it.sem_custo) alvo.sem_custo += 1
-        }
-      }
-      const fechar = function (m) {
-        const out = []
-        for (const k of Object.keys(m)) {
-          const a = m[k]
-          out.push({
-            cod: a.cod,
-            pai: a.pai === undefined ? null : a.pai,
-            nome: a.nome,
-            itens: a.itens,
-            saldo: Math.round(a.saldo * 10000) / 10000,
-            valor_estoque: Math.round(a.valor * 100) / 100,
-            custo_medio: a.saldo ? Math.round((a.custoTotal / a.saldo) * 100000) / 100000 : null,
-            qtd_vendas: a.qtd_vendas,
-            sem_custo: a.sem_custo,
-          })
-        }
-        out.sort(function (x, y) {
-          return y.valor_estoque - x.valor_estoque
-        })
-        return out
-      }
-      const gruposPai = fechar(porPai)
-      const gruposFilho = fechar(porFilho)
-      let somaPai = 0
-      for (const g of gruposPai) somaPai += g.valor_estoque
-      try {
-        console.log(
-          '[estoque] grupos emp=' +
-            emp +
-            ' pais=' +
-            gruposPai.length +
-            ' filhos=' +
-            gruposFilho.length +
-            ' valorPai=' +
-            Math.round(somaPai * 100) / 100 +
-            ' valorItens=' +
-            Math.round(somaG * 100) / 100,
-        )
-      } catch (_) {}
-      return e.json(200, {
-        ok: true,
-        empresa: emp,
-        ano: ano,
-        mes: mes,
-        tipo_estoque: tipo,
-        modo: 'grupos',
-        grupos_pai: gruposPai,
-        grupos_filho: gruposFilho,
-        resumo: {
-          itens: itensOracle || itens.length,
-          valor: totalOracle !== null ? r2(totalOracle) : r2(somaPai),
-          valor_lista: r2(somaPai),
-          valor_soma_grupos: r2(somaPai),
-          linhas_lista: itens.length,
-          truncada: false,
-          tem_mais: false,
-          sem_custo: semCusto,
-          ruptura: { itens: nR, valor: r2(vR) },
-          sem_giro: { itens: nS, valor: r2(vS) },
-          excesso: { itens: nE, valor: r2(vE) },
-          normal: { itens: nN, valor: r2(vN) },
-        },
-        itens: [],
-      })
-    }
-
     return e.json(200, {
       ok: true,
       empresa: emp,
