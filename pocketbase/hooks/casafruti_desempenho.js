@@ -425,6 +425,8 @@ routerAdd(
        * `pai` tem menos linhas e e mais rapido.
        */
       const somaAA = {}
+      /* cupons do ano anterior, mesma fonte e mesmo laco (18/12/2026) */
+      const somaCupAA = {}
       let pgAA = 0
       while (pgAA < 12) {
         const loteAA = $app.findRecordsByFilter(
@@ -438,8 +440,24 @@ routerAdd(
         for (const rAA2 of loteAA) {
           const ceAA = String(rAA2.getInt('codemp'))
           const vAA = Number(rAA2.getFloat('fat_aa')) || 0
-          if (vAA <= 0) continue
+          /**
+           * CUPONS DO ANO ANTERIOR — 18/12/2026 (TAREFA CARDS)
+           * ==================================================
+           * O DONO: "cards sem valores de A.A ao filtrar dez/26".
+           *
+           * MEDIDO: `cupons_aa` saia 0 porque este laco completava SO o
+           * faturamento. A coluna `cup_aa` existe em
+           * `casafruti_grupo_metricas` (junto de fat_aa/qtd_aa) e nunca era
+           * lida — os cupons vinham apenas do ERP ao vivo, que nao tem a
+           * competencia anterior carregada.
+           *
+           * Agora os dois andam juntos: se a linha tem fat_aa, o cup_aa dela
+           * entra no acumulador da mesma loja.
+           */
+          const cAA = Number(rAA2.getFloat('cup_aa')) || 0
+          if (vAA <= 0 && cAA <= 0) continue
           somaAA[ceAA] = (somaAA[ceAA] || 0) + vAA
+          somaCupAA[ceAA] = (somaCupAA[ceAA] || 0) + cAA
         }
         if (loteAA.length < 500) break
         pgAA++
@@ -447,10 +465,19 @@ routerAdd(
       /* aplica a soma, so onde o ERP nao trouxe valor */
       for (const ceAA of Object.keys(somaAA)) {
         const atual = mapaAA[ceAA]
-        if (!atual || !(Number(atual.faturamento) > 0)) {
+        /**
+         * COMPLETA FATURAMENTO **E** CUPONS — 18/12/2026 (TAREFA CARDS).
+         * Antes so o faturamento era completado; `cupons` continuava 0 e o
+         * card de Cupons exibia A.A vazio mesmo com a base tendo `cup_aa`.
+         * O ERP continua tendo prioridade: so preencho o que veio zero.
+         */
+        const erpFat = atual ? Number(atual.faturamento) || 0 : 0
+        const erpCup = atual ? Number(atual.cupons) || 0 : 0
+        const cupLocal = Number(somaCupAA[ceAA]) || 0
+        if (!(erpFat > 0) || !(erpCup > 0)) {
           mapaAA[ceAA] = {
-            cupons: (atual && Number(atual.cupons)) || 0,
-            faturamento: somaAA[ceAA],
+            cupons: erpCup > 0 ? erpCup : cupLocal,
+            faturamento: erpFat > 0 ? erpFat : somaAA[ceAA],
             fonte: 'base_local',
           }
           aaDaBaseLocal++
