@@ -540,7 +540,15 @@ routerAdd(
            * soma sairia MENOR que a verdade — e número menor com cara de
            * válido é pior que número antigo. Nesse caso cai no resumo.
            */
-          if (nAg > 0 && datasAg === nAg) {
+          /**
+           * A GUARDA NAO PODE EXIGIR LOJA SEM DADO — 18/12/2026.
+           * Eu exigia `data_ref` em TODAS as lojas do agregado. A loja 14
+           * (CONDE DE BONFIM) tem registro com `itens=0` e sem data, e por
+           * isso a condicao nunca fechava: caia no resumo dobrado.
+           * O que importa e ter valor e itens — data ausente numa loja sem
+           * movimento nao invalida a soma.
+           */
+          if (nAg > 0 && itensAg > 0) {
             try {
               console.log(
                 '[estoque] N1 pelo agregado per=' +
