@@ -13,7 +13,9 @@
  *   exatamente o sintoma de preferência presa ao navegador.
  *
  * ESTA COLEÇÃO
- *   · uma linha por (usuario, grade_id), garantida por índice único;
+ *   · uma linha por (usuario, grade_id) — a unicidade é garantida pelo código
+ *     que grava (procura antes de criar), porque `createIndex` não existe neste
+ *     runtime de migration (medido: ReferenceError);
  *   · `config` guarda o mesmo JSON de hoje (ordem, larguras, ocultas, rotulos);
  *   · regra de acesso: cada um lê e grava SÓ a própria linha, por ID (e-mail
  *     muda, id não).
@@ -53,8 +55,6 @@ migrate(
     col.fields.add(new TextField({ name: 'grade_id', required: true, max: 120 }))
     col.fields.add(new TextField({ name: 'config', required: false, max: 200000 }))
     col.fields.add(new TextField({ name: 'origem', required: false, max: 40 }))
-
-    col.indexes = [createIndex('idx_pref_grade_unica', true, 'usuario, grade_id', '')]
 
     app.save(col)
     console.log('[pref] colecao preferencias_grade criada')
