@@ -1865,6 +1865,20 @@ routerAdd(
                 '/' +
                 anoFim +
                 "','DD/MM/YYYY') ) ") +
+            /**
+             * PENDÊNCIA DECLARADA — 18/12/2026.
+             * ==============================
+             * MEDIDO: N1 = R$ 563.064,13 / 4.591 itens (do detalhe local) e
+             * N2 = R$ 576.292,75 / 4.709 itens (do ERP ao vivo). Os 118
+             * produtos e R$ 13.228 de diferença vêm de FONTES diferentes,
+             * não de cálculo: o detalhe local é uma foto da carga e o ERP é
+             * a posição de agora.
+             *
+             * Fazer N1 = N2 ao centavo exige o N2 agregar de
+             * `casafruti_estoque_periodo` (a mesma fonte do N1) em vez do
+             * ERP. É mudança de arquitetura de leitura, precisa de
+             * autorização do dono e ficou FORA desta rodada.
+             */
             '  GROUP BY CTE.CODEMP, CTE.DTCONTAGEM, CTE.CODPROD ) '
       const sqlGrupos =
         CTE_G +
