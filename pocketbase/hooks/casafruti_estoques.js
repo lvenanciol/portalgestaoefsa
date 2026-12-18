@@ -483,18 +483,33 @@ routerAdd(
           let nAg = 0
           let datasAg = 0
           try {
-            const tokAg = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
-            const urlAg = String($secrets.get('PB_INSTANCE_URL') || '')
-            const rAg = $http.send({
-              url:
-                urlAg +
-                '/api/collections/casafruti_estoque_agregado/records?perPage=200&filter=' +
-                encodeURIComponent('periodo="' + per + '" && tipo_estoque="inventario"'),
-              method: 'GET',
-              headers: { Authorization: tokAg },
-              timeout: 45,
-            })
-            for (const itAg of (rAg.json && rAg.json.items) || []) {
+            /**
+             * $app DIRETO — 18/12/2026.
+             * A primeira versão desta leitura usava $http.send na API REST
+             * interna e NÃO devolvia linha nenhuma (a coleção exige
+             * superuser). `$app.findRecordsByFilter` é o padrão do projeto
+             * para ler coleção de dentro de hook — sem rede, sem token.
+             */
+            let linhasAg = []
+            try {
+              linhasAg = $app.findRecordsByFilter(
+                'casafruti_estoque_agregado',
+                "periodo = '" + per + "' && tipo_estoque = 'inventario'",
+                'codemp',
+                200,
+                0,
+              )
+            } catch (_) {
+              linhasAg = []
+            }
+            for (const recAg of linhasAg) {
+              const itAg = {
+                codemp: recAg.getInt('codemp'),
+                valor: recAg.getFloat('valor'),
+                itens: recAg.getInt('itens'),
+                linhas_sem_custo: recAg.getInt('linhas_sem_custo'),
+                data_ref: recAg.getString('data_ref'),
+              }
               const ceAg = String(itAg.codemp)
               const vAg = Number(itAg.valor) || 0
               mapa[ceAg] = vAg
