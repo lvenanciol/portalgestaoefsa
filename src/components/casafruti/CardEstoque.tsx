@@ -212,6 +212,13 @@ function DetalheEstoque({
   const [ocultarZerados, setOcultarZerados] = useState(false)
   const [resumo, setResumo] = useState<ResumoEst | null>(null)
   const [itens, setItens] = useState<ItemEst[] | null>(null)
+  /**
+   * GRUPOS JA AGREGADOS PELO SERVIDOR — 18/12/2026.
+   * Quando a rota responde `modo: 'grupos'`, o N2/N3 nao recebe mais produto:
+   * recebe os grupos somados. `null` = ainda nao veio; `[]` = veio vazio.
+   */
+  const [gruposPai, setGruposPai] = useState<any[] | null>(null)
+  const [gruposFilho, setGruposFilho] = useState<any[] | null>(null)
   const [carregandoItens, setCarregandoItens] = useState(false)
   /**
    * PROGRESSO DA CARGA — item l.c (08/12/2026)
@@ -294,6 +301,8 @@ function DetalheEstoque({
     setErroItens('')
     setCarregandoItens(true)
     setItens(null)
+    setGruposPai(null)
+    setGruposFilho(null)
     setResumo(null)
     setProgressoPct(0)
     /**
@@ -315,10 +324,34 @@ function DetalheEstoque({
         mes: String(mes),
         tipo_estoque: tipoEstoque,
         data_ref: String(l.ult_data || l.data || ''),
+        /**
+         * AGREGA NO SERVIDOR PARA N2/N3 — 18/12/2026.
+         * O DONO: "N1 = SOMA DOS GRUPOS DE N2; N2 = SOMA DOS SUBGRUPOS DE
+         * N3 ... o custo nasce em N4 -> N3 -> N2 -> N1".
+         *
+         * CAUSA MEDIDA: esta chamada trazia os ~4.644 produtos da loja e o
+         * front agrupava em memoria. Medido em 18/12 na loja 1: 20,8 s /
+         * 25,8 s / 27,5 s e a conexao morria antes de entregar
+         * ("jsontext: write error ... write: broke") — "Something went
+         * wrong" na tela do nivel 2.
+         *
+         * AGORA o N2/N3 pede `grupos=1`: o backend devolve os grupos ja
+         * somados (12 pais + ~87 filhos) em UMA consulta, 3,8 s. O N4
+         * continua pedindo o detalhe, que precisa do produto.
+         */
       })
+      const precisaProduto = nivelInterno === 4 || !!filtroSubgrupo
+      if (!precisaProduto) qs.set('grupos', '1')
       const r = (await pb.send(`/backend/v1/casafruti/estoques?${qs.toString()}`, {
         method: 'GET',
       })) as any
+      if (r?.modo === 'grupos') {
+        setGruposPai(r.grupos_pai || [])
+        setGruposFilho(r.grupos_filho || [])
+        setResumo(r.resumo || null)
+        setItens([])
+        return
+      }
       /**
        * ACUMULA AS FAIXAS ATÉ TRAZER 100% — 08/12/2026
        * =============================================
@@ -473,6 +506,21 @@ function DetalheEstoque({
 
   const linhasAgrupadas = useMemo(() => {
     if (!sel) return [] as any[]
+    /**
+     * O SERVIDOR JA AGRUPOU — 18/12/2026.
+     * No N2 e no N3 os grupos chegam prontos de `?grupos=1`, somados por
+     * CODGRUPAI e CODGRUPO dentro do SQL. Aqui so filtro pelo grupo escolhido
+     * (no N3) e devolvo. Sem isso, `visiveis` viria vazio (o modo grupos nao
+     * manda produto) e a grade ficaria em branco.
+     */
+    if (nivelInterno === 2 && gruposPai && gruposPai.length) {
+      return gruposPai as any[]
+    }
+    if (nivelInterno === 3 && gruposFilho && gruposFilho.length) {
+      return filtroGrupo
+        ? (gruposFilho as any[]).filter((g) => String(g.pai) === String(filtroGrupo.cod))
+        : (gruposFilho as any[])
+    }
     if (nivelInterno === 4) {
       return (visiveis as any[]).filter(
         (it: any) => !filtroSubgrupo || String(it.codgrupo) === String(filtroSubgrupo.cod),
@@ -515,7 +563,7 @@ function DetalheEstoque({
     })
     out.sort((x, y) => y.valor_estoque - x.valor_estoque)
     return out
-  }, [sel, visiveis, nivelInterno, filtroGrupo, filtroSubgrupo])
+  }, [sel, visiveis, nivelInterno, filtroGrupo, filtroSubgrupo, gruposPai, gruposFilho])
 
   const totaisNivel = useMemo(() => {
     const arr = (nivelInterno === 4 ? linhasAgrupadas : linhasAgrupadas) as any[]
