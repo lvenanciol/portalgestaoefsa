@@ -167,6 +167,71 @@ function salvar(id: string, cfg: ConfigSalva) {
   }
 }
 
+/**
+ * PREFERÊNCIA NO SERVIDOR — item B, 18/12/2026.
+ * ============================================
+ * O DONO, três rodadas seguidas: "as colunas devem ser memorizadas por usuário
+ * para que ao sair e voltar da tela ou do sistema as alterações fiquem salvas".
+ *
+ * O localStorage é POR NAVEGADOR. Em outro computador, outro perfil do Chrome
+ * ou aba anônima, nada aparece — e é exatamente o que ele relata. Aqui a
+ * preferência passa a morar no servidor, uma linha por (usuário, grade).
+ *
+ * Falha de rede NUNCA quebra a tela: cai de volta no localStorage.
+ */
+async function carregarServidor(id: string): Promise<Partial<ConfigSalva> | null> {
+  try {
+    const { default: pb } = await import('@/lib/pocketbase/client')
+    if (!pb.authStore.isValid) return null
+    const uid = pb.authStore.model?.id
+    if (!uid) return null
+    const filtro = encodeURIComponent(`usuario = "${uid}" && grade_id = "${id}"`)
+    const r = await pb.send(
+      `/api/collections/preferencias_grade/records?perPage=1&filter=${filtro}`,
+      { method: 'GET' },
+    )
+    const reg = (r?.items || [])[0]
+    if (!reg || !reg.config) return null
+    return JSON.parse(String(reg.config))
+  } catch (_) {
+    return null
+  }
+}
+
+async function salvarServidor(id: string, cfg: ConfigSalva): Promise<void> {
+  try {
+    const { default: pb } = await import('@/lib/pocketbase/client')
+    if (!pb.authStore.isValid) return
+    const uid = pb.authStore.model?.id
+    if (!uid) return
+    const filtro = encodeURIComponent(`usuario = "${uid}" && grade_id = "${id}"`)
+    const r = await pb.send(
+      `/api/collections/preferencias_grade/records?perPage=1&filter=${filtro}`,
+      { method: 'GET' },
+    )
+    const existente = (r?.items || [])[0]
+    const corpo = {
+      usuario: uid,
+      grade_id: id,
+      config: JSON.stringify(cfg),
+      origem: 'grid',
+    }
+    if (existente) {
+      await pb.send(`/api/collections/preferencias_grade/records/${existente.id}`, {
+        method: 'PATCH',
+        body: corpo,
+      })
+    } else {
+      await pb.send('/api/collections/preferencias_grade/records', {
+        method: 'POST',
+        body: corpo,
+      })
+    }
+  } catch (_) {
+    /* sem servidor: a preferência local continua valendo */
+  }
+}
+
 /** grava (ou atualiza) a configuração padrão da grade no servidor */
 async function cobrarPadrao(pb: any, id: string, cfg: ConfigSalva) {
   try {
@@ -771,6 +836,44 @@ export function GridConfiguravel<T>({
     setOcultas(limparFixas(c.ocultas || []))
     setRotulos((c.rotulos as any) || {})
     setOrdemAtiva(c.ordemAtiva || null)
+
+    /**
+     * PREFERÊNCIA DO SERVIDOR — item B, 18/12/2026.
+     * Depois de aplicar o que está no navegador, pergunta ao servidor. Se houver
+     * uma preferência do usuário para esta grade, ela MANDA — é o que faz a
+     * configuração acompanhar o usuário entre máquinas e navegadores.
+     * `mexeu.current` protege um gesto feito enquanto a resposta vinha.
+     */
+    ;(async () => {
+      const doServidor = await carregarServidor(id)
+      if (!doServidor || !Object.keys(doServidor).length) return
+      if (mexeu.current) return
+      const existentes = colunas.map((x) => x.key)
+      const salva = (doServidor.ordem || []).filter((k) => existentes.indexOf(k) >= 0)
+      if (salva.length) {
+        const faltando = existentes.filter((k) => salva.indexOf(k) < 0)
+        pularSalvar.current = true
+        setOrdem(salva.concat(faltando))
+      }
+      if (doServidor.larguras) {
+        const base: Record<string, number> = {}
+        for (const col of colunas) base[col.key] = col.largura
+        pularSalvar.current = true
+        setLarguras(Object.assign(base, doServidor.larguras))
+      }
+      if (doServidor.ocultas) {
+        pularSalvar.current = true
+        setOcultas(limparFixas(doServidor.ocultas))
+      }
+      if (doServidor.rotulos) {
+        pularSalvar.current = true
+        setRotulos(doServidor.rotulos as any)
+      }
+      if (doServidor.ordemAtiva) {
+        pularSalvar.current = true
+        setOrdemAtiva(doServidor.ordemAtiva)
+      }
+    })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
 
@@ -827,13 +930,20 @@ export function GridConfiguravel<T>({
      * configuração. Agora o que sai é filtrado contra as colunas reais.
      */
     const existentes = colunas.map((c) => c.key)
-    salvar(id, {
+    const cfg: ConfigSalva = {
       ordem: ordem.filter((k) => existentes.indexOf(k) >= 0),
       larguras,
       ocultas: limparFixas(ocultas.filter((k) => existentes.indexOf(k) >= 0)),
       rotulos,
       ordemAtiva,
-    })
+    }
+    salvar(id, cfg)
+    /**
+     * GRAVA NO SERVIDOR — item B, 18/12/2026.
+     * O localStorage é por navegador; o servidor é o que faz a configuração
+     * acompanhar o usuário. Falha de rede não atrapalha a tela.
+     */
+    void salvarServidor(id, cfg)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, ordem, larguras, ocultas, rotulos, ordemAtiva])
 

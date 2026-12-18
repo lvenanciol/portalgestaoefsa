@@ -161,6 +161,47 @@ export function EditorColunasCards({
       }
       cfg.rotulos = r
       localStorage.setItem(chaveG, JSON.stringify(cfg))
+
+      /**
+       * GRAVA A MESMA CONFIG NO SERVIDOR — item B, 18/12/2026.
+       * `preferencias_grade` guarda uma linha por (usuário, grade). É isto que
+       * faz o nome da coluna e a ordem acompanharem o usuário entre
+       * computadores e navegadores — o `localStorage` sozinho é por navegador,
+       * e era o que o dono via como "não salvou".
+       */
+      void (async () => {
+        try {
+          const { default: pb } = await import('@/lib/pocketbase/client')
+          if (!pb.authStore.isValid) return
+          const uid = pb.authStore.model?.id
+          if (!uid) return
+          const filtro = encodeURIComponent(`usuario = "${uid}" && grade_id = "${gradeId}"`)
+          const resp = await pb.send(
+            `/api/collections/preferencias_grade/records?perPage=1&filter=${filtro}`,
+            { method: 'GET' },
+          )
+          const existente = (resp?.items || [])[0]
+          const corpo = {
+            usuario: uid,
+            grade_id: gradeId,
+            config: JSON.stringify(cfg),
+            origem: 'editor',
+          }
+          if (existente) {
+            await pb.send(`/api/collections/preferencias_grade/records/${existente.id}`, {
+              method: 'PATCH',
+              body: corpo,
+            })
+          } else {
+            await pb.send('/api/collections/preferencias_grade/records', {
+              method: 'POST',
+              body: corpo,
+            })
+          }
+        } catch (_) {
+          /* sem servidor: a cópia local continua valendo */
+        }
+      })()
       /**
        * AVISA A GRADE NA HORA — 18/12/2026.
        * O `GridConfiguravel` lê a config no mount e não escuta nada; sem este

@@ -20,6 +20,7 @@ import { NuvemCarregando } from '@/components/casafruti/NuvemCarregando'
 import { BarraProgresso } from '@/components/casafruti/BarraProgresso'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
 import { useRotuloCard } from '@/components/casafruti/useRotuloCard'
+import { useApp } from '@/context/AppContext'
 
 /**
  * CARD ESTOQUE — CASAFRUTI
@@ -144,6 +145,12 @@ function DetalheEstoque({
   onTipoEstoque?: (t: 'inventario' | 'atual') => void
   onFechar: () => void
 }) {
+  /**
+   * TIME (a), 18/12/2026 — mesma correção do Inventário.
+   * O painel precisa saber se a sidebar está oculta para não deixar um vão de
+   * 260 px à esquerda (print do dono: "tela desconfigurada").
+   */
+  const { sidebarCollapsed } = useApp()
   const [tipoEstoque, setTipoEstoque] = useState<'inventario' | 'atual'>(tipoEstoqueInicial)
   const [lojas, setLojas] = useState<LojaEst[]>([])
   const [detalhePorEmp, setDetalhePorEmp] = useState<Record<string, any>>({})
@@ -798,7 +805,14 @@ function DetalheEstoque({
      * painel começa abaixo da topbar (`top-16`) e à direita da sidebar.
      */
     <div
-      className="fixed left-0 lg:left-[260px] right-0 bottom-0 top-16 z-[70] flex flex-col bg-white"
+      /**
+       * TIME (a), 18/12/2026 — `left` acompanha a sidebar:
+       * oculta -> left: 0 (painel cheio) · aberta -> lg:left-[260px].
+       */
+      className={
+        'fixed left-0 right-0 bottom-0 top-16 z-[70] flex flex-col bg-white' +
+        (sidebarCollapsed ? '' : ' lg:left-[260px]')
+      }
       role="dialog"
       aria-modal="true"
     >

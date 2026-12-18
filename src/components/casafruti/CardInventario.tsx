@@ -14,6 +14,7 @@ import {
 import pb from '@/lib/pocketbase/client'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
 import { useRotuloCard } from '@/components/casafruti/useRotuloCard'
+import { useApp } from '@/context/AppContext'
 import { BarraProgresso } from '@/components/common/BarraProgresso'
 
 /**
@@ -267,6 +268,13 @@ function DetalheInventario({
   onFechar: () => void
 }) {
   const [telaCheia, setTelaCheia] = useState(false)
+  /**
+   * TIME (a), 18/12/2026 — o painel precisa saber se a sidebar está oculta.
+   * Antes eu fixava `lg:left-[260px]`; com a sidebar fechada sobrava um vão de
+   * 260 px à esquerda e a tabela comprimia (print do dono). `sidebarCollapsed`
+   * já existe no AppContext e persiste, então basta ler.
+   */
+  const { sidebarCollapsed } = useApp()
   const [sel, setSel] = useState<LojaInv | null>(null)
   const [itens, setItens] = useState<ItemInv[] | null>(null)
   const [carregandoItens, setCarregandoItens] = useState(false)
@@ -694,7 +702,17 @@ function DetalheInventario({
      * `z-[70]` permanece: ele segue acima do conteúdo, só não cobre o topo.
      */
     <div
-      className="fixed left-0 lg:left-[260px] right-0 bottom-0 top-16 z-[70] flex flex-col bg-white"
+      /**
+       * TIME (a), 18/12/2026 — `left` acompanha a sidebar, igual ao Layout.
+       *   sidebar oculta  -> left: 0 (painel cheio, como o dono pediu)
+       *   sidebar aberta  -> lg:left-[260px]
+       * Em telas abaixo de `lg` a sidebar não ocupa espaço, então left-0 vale
+       * sempre — é a mesma regra do `MainArea` em Layout.tsx.
+       */
+      className={
+        'fixed left-0 right-0 bottom-0 top-16 z-[70] flex flex-col bg-white' +
+        (sidebarCollapsed ? '' : ' lg:left-[260px]')
+      }
       role="dialog"
       aria-modal="true"
     >
