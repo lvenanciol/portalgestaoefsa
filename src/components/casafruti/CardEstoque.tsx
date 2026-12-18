@@ -340,11 +340,29 @@ function DetalheEstoque({
          * continua pedindo o detalhe, que precisa do produto.
          */
       })
-      const precisaProduto = nivelInterno === 4 || !!filtroSubgrupo
-      if (!precisaProduto) qs.set('grupos', '1')
+      /**
+       * N4 PEDE SO O SUBGRUPO — 18/12/2026.
+       * `produtos=<codgrupo>` faz o SQL devolver apenas os produtos daquele
+       * subgrupo (dezenas), em vez de repetir o caminho antigo que trazia a
+       * loja inteira em 3 idas ao ERP (20-27 s) e morria com "write: broke".
+       * Medido: EMBALAGENS, 92 itens, R$ 308.883,85 em 1,7 s.
+       */
+      const precisaProduto = nivelInterno === 4 && !!filtroSubgrupo
+      if (precisaProduto) {
+        qs.set('produtos', String(filtroSubgrupo!.cod))
+      } else {
+        qs.set('grupos', '1')
+      }
       const r = (await pb.send(`/backend/v1/casafruti/estoques?${qs.toString()}`, {
         method: 'GET',
       })) as any
+      if (r?.modo === 'produtos') {
+        setGruposPai([])
+        setGruposFilho([])
+        setResumo(r.resumo || null)
+        setItens((r.itens || []) as any[])
+        return
+      }
       if (r?.modo === 'grupos') {
         setGruposPai(r.grupos_pai || [])
         setGruposFilho(r.grupos_filho || [])
