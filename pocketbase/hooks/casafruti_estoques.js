@@ -1726,6 +1726,29 @@ routerAdd(
         'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = B.CODPROD ' +
         'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
         'LEFT JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
+        /**
+         * MESMOS GRUPOS EXCLUÍDOS DO N1 — 18/12/2026 (TAREFA ESTOQUE).
+         * ==========================================================
+         * O DONO: "N1 e N2 do card estoques estão divergentes".
+         *
+         * CAUSA MEDIDA (loja 1, tipo `atual`): N1 = R$ 745.013,30 e
+         * N2 = R$ 925.582,87 — diferença de R$ 180.569,57. O valor do grupo
+         * 150000 (DESPESAS) no N2 era R$ 180.569,22: a diferença ERA esse
+         * grupo.
+         *
+         * O N1 e o detalhe excluem 130300, 140000, 150000 e 160000 — despesa,
+         * serviço e ativo fixo não são mercadoria em prateleira (decisão do
+         * dono de 09/12). O modo `?grupos=1`, criado depois para acelerar
+         * N2/N3, agregava TODOS os grupos e reintroduzia o que o N1 excluía.
+         * Enquanto isso, N1 nunca poderia ser igual a N2.
+         *
+         * AGORA o agregado de grupos aplica o MESMO filtro, nos dois tipos
+         * (inventário e saldo atual).
+         */
+        'WHERE (GRU.CODGRUPOPROD IS NULL OR GRU.CODGRUPOPROD NOT IN ' +
+        '(130300, 140000, 150000, 160000)) ' +
+        '  AND (GRU.CODGRUPAI IS NULL OR GRU.CODGRUPAI NOT IN ' +
+        '(140000, 150000, 160000)) ' +
         'GROUP BY NVL(GRUPAI.CODGRUPOPROD, GRU.CODGRUPOPROD), ' +
         "  NVL(GRUPAI.DESCRGRUPOPROD, NVL(GRU.DESCRGRUPOPROD,'(sem grupo)')), " +
         "  GRU.CODGRUPOPROD, NVL(GRU.DESCRGRUPOPROD,'(sem grupo)')"
