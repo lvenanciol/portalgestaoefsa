@@ -1561,7 +1561,21 @@ routerAdd(
         '  ROUND(NVL(B.QTDESTSD,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTREF, ' +
         emp +
         ', NULL),0),2) VALOR, ' +
-        '  GRU.CODGRUPOPROD CODFILHO, NVL(GRUPAI.CODGRUPOPROD, GRU.CODGRUPOPROD) CODPAI ' +
+        '  GRU.CODGRUPOPROD CODFILHO, NVL(GRUPAI.CODGRUPOPROD, GRU.CODGRUPOPROD) CODPAI, ' +
+        /**
+         * VENDAS NO PERIODO — 18/12/2026.
+         * A coluna "Vendido" do nivel 4 estava vazia porque este modo novo
+         * devolvia `qtd_vendas: 0` fixo. Aqui entra a mesma subquery do
+         * caminho antigo (TGFCAB x TGFITE, TOP de venda), para a coluna
+         * voltar a dizer o que dizia antes.
+         */
+        '  NVL(( SELECT SUM(ITE2.QTDNEG) FROM TGFCAB CAB2 ' +
+        '        JOIN TGFITE ITE2 ON ITE2.NUNOTA = CAB2.NUNOTA ' +
+        '        WHERE CAB2.CODEMP = ' +
+        emp +
+        '          AND ITE2.CODPROD = B.CODPROD ' +
+        fV.replace(/CAB\./g, 'CAB2.') +
+        '      ),0) QTD_VENDAS ' +
         'FROM B ' +
         'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = B.CODPROD ' +
         'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
@@ -1588,7 +1602,7 @@ routerAdd(
           codgrupo: row[5] === null ? null : n(row[5]),
           codgrupai: row[6] === null ? null : n(row[6]),
           sem_custo: !(custoP > 0.01),
-          qtd_vendas: 0,
+          qtd_vendas: n(row[7]),
         })
         somaP += valorP
         nP++
