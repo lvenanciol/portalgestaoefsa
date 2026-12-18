@@ -2153,7 +2153,14 @@ routerAdd(
             codFilho: f.cod,
             nomFilho: f.nome,
             itens: f.itens,
-            valor: 0,
+            /**
+             * VALOR REAL DO FILHO — 18/12/2026.
+             * Eu tinha deixado `valor: 0` para não dobrar o pai, mas o laço
+             * grava o filho no mapa dele com esse valor: o N3 saía R$ 0,00
+             * (medido). No modo local o pai é gravado por caminho próprio
+             * (`somenteFilho`), então o filho pode — e deve — carregar o seu.
+             */
+            valor: f.valor_estoque,
             saldo: f.saldo,
             sem: f.sem_custo,
             somenteFilho: true,
@@ -2220,6 +2227,8 @@ routerAdd(
             mFilho[kF].saldo = saldoG
             mFilho[kF].valor = valorG
             mFilho[kF].sem_custo = semG
+            if (nomFilho) mFilho[kF].nome = nomFilho
+            if (codPai !== null && codPai !== undefined) mFilho[kF].pai = codPai
           }
           continue
         }
