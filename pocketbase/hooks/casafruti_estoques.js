@@ -483,33 +483,18 @@ routerAdd(
           let nAg = 0
           let datasAg = 0
           try {
-            /**
-             * $app DIRETO — 18/12/2026.
-             * A primeira versão desta leitura usava $http.send na API REST
-             * interna e NÃO devolvia linha nenhuma (a coleção exige
-             * superuser). `$app.findRecordsByFilter` é o padrão do projeto
-             * para ler coleção de dentro de hook — sem rede, sem token.
-             */
-            let linhasAg = []
-            try {
-              linhasAg = $app.findRecordsByFilter(
-                'casafruti_estoque_agregado',
-                "periodo = '" + per + "' && tipo_estoque = 'inventario'",
-                'codemp',
-                200,
-                0,
-              )
-            } catch (_) {
-              linhasAg = []
-            }
-            for (const recAg of linhasAg) {
-              const itAg = {
-                codemp: recAg.getInt('codemp'),
-                valor: recAg.getFloat('valor'),
-                itens: recAg.getInt('itens'),
-                linhas_sem_custo: recAg.getInt('linhas_sem_custo'),
-                data_ref: recAg.getString('data_ref'),
-              }
+            const tokAg = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+            const urlAg = String($secrets.get('PB_INSTANCE_URL') || '')
+            const rAg = $http.send({
+              url:
+                urlAg +
+                '/api/collections/casafruti_estoque_agregado/records?perPage=200&filter=' +
+                encodeURIComponent('periodo="' + per + '" && tipo_estoque="inventario"'),
+              method: 'GET',
+              headers: { Authorization: tokAg },
+              timeout: 45,
+            })
+            for (const itAg of (rAg.json && rAg.json.items) || []) {
               const ceAg = String(itAg.codemp)
               const vAg = Number(itAg.valor) || 0
               mapa[ceAg] = vAg
@@ -525,24 +510,9 @@ routerAdd(
               if (itAg.data_ref) datasAg++
               nAg++
             }
-          } catch (eAgLeitura) {
+          } catch (_) {
             nAg = 0
-            try {
-              console.log('[estoque] N1 agregado FALHOU: ' + String(eAgLeitura).slice(0, 160))
-            } catch (_) {}
           }
-          try {
-            console.log(
-              '[estoque] N1 agregado per=' +
-                per +
-                ' lojas=' +
-                nAg +
-                ' comData=' +
-                datasAg +
-                ' valor=' +
-                Math.round(somaAg * 100) / 100,
-            )
-          } catch (_) {}
           /**
            * SÓ ACEITO AGREGADO COMPLETO. Se alguma loja ficou sem pedaço, a
            * soma sairia MENOR que a verdade — e número menor com cara de
@@ -2775,3 +2745,135 @@ cronAdd('casafruti_estoque_mensal', '30 5 2 * *', () => {
     } catch (_) {}
   }
 })
+
+/**
+ * RECONSTRÓI O AGREGADO A PARTIR DO DETALHE — 18/12/2026 (opção C, do dono)
+ * ========================================================================
+ * O DONO: "N1 = SOMA DOS GRUPOS DE N2; N2 = SOMA DOS SUBGRUPOS DE N3; N3 =
+ * SOMA DOS PRODUTOS DE N4 ... O custo nasce em N4 -> N3 -> N2 -> N1".
+ *
+ * POR QUE ESTA ROTA EXISTE
+ * -----------------------
+ * O N1 precisa ler a MESMA fonte que o N2 soma. A coleção
+ * `casafruti_estoque_periodo` é essa fonte: uma linha por produto, com o
+ * custo da data do inventário (a régua N4).
+ *
+ * O `casafruti_estoque_agregado` já foi pensado para isso, mas o valor dele
+ * hoje está DOBRADO (medido 18/12: emp1 2.131.786,78 contra 1.065.893,39 do
+ * detalhe) porque foi montado somando pedaços de faixa de uma carga que já
+ * havia gravado o produto. O caminho que sempre fecha é somar o DETALHE.
+ *
+ * Aqui o agregado é RECONSTRUÍDO a partir de `casafruti_estoque_periodo`,
+ * loja por loja: `valor` = soma de `valor`, `itens` = contagem de linhas,
+ * `data_ref` = a data do detalhe. Com isso N1 = N2 por construção.
+ *
+ * Uso: GET /backend/v1/casafruti/estoque-agregado-reconstruir?ano=2026&mes=12
+ */
+routerAdd(
+  'GET',
+  '/backend/v1/casafruti/estoque-agregado-reconstruir',
+  (e) => {
+    const q = e.requestInfo().query || {}
+    const n = (v) => (v === null || v === undefined || v === '' ? 0 : Number(v) || 0)
+    const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100
+    const ano = n(q.ano) || new Date().getFullYear()
+    const mes = n(q.mes) || new Date().getMonth() + 1
+    const per = String(ano) + String(mes).padStart(2, '0')
+    const tipo = String(q.tipo_estoque || 'inventario')
+    const EMPS = [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+
+    let colAg = null
+    try {
+      colAg = $app.findCollectionByNameOrId('casafruti_estoque_agregado')
+    } catch (_) {}
+    if (!colAg) return e.json(500, { ok: false, erro: 'colecao agregado ausente' })
+
+    const feito = []
+    let totalV = 0
+    let totalI = 0
+    /**
+     * ACUMULA ANTES DE GRAVAR — regra do projeto.
+     * Apagar/gravar dentro do laço de paginação pula itens (a lista desloca).
+     * Aqui são poucas lojas, mas a soma por loja também termina antes de
+     * qualquer `$app.save`.
+     */
+    for (const emp of EMPS) {
+      let soma = 0
+      let itens = 0
+      let dataRef = ''
+      let pg = 1
+      while (pg <= 40) {
+        let lote = []
+        try {
+          lote = $app.findRecordsByFilter(
+            'casafruti_estoque_periodo',
+            "periodo = '" + per + "' && codemp = " + emp,
+            '',
+            1000,
+            (pg - 1) * 1000,
+          )
+        } catch (_) {
+          lote = []
+        }
+        if (!lote.length) break
+        for (const L of lote) {
+          soma += Number(L.getFloat('valor')) || 0
+          itens += 1
+          if (!dataRef) {
+            const d = String(L.getString('data_ref') || '')
+            if (d) dataRef = d
+          }
+        }
+        if (lote.length < 1000) break
+        pg++
+      }
+      if (!itens) continue
+      const valor = r2(soma)
+      totalV += valor
+      totalI += itens
+      try {
+        let rec = null
+        try {
+          rec = $app.findFirstRecordByFilter(
+            'casafruti_estoque_agregado',
+            "periodo = '" + per + "' && codemp = " + emp + " && tipo_estoque = '" + tipo + "'",
+          )
+        } catch (_) {}
+        const alvo = rec || new Record(colAg)
+        alvo.set('periodo', per)
+        alvo.set('codemp', emp)
+        alvo.set('tipo_estoque', tipo)
+        alvo.set('valor', valor)
+        alvo.set('itens', itens)
+        alvo.set('data_ref', dataRef)
+        /**
+         * `por_faixa` é zerado de propósito: este número passou a vir do
+         * DETALHE, não de pedaços de faixa. Deixar o mapa antigo faria a
+         * próxima carga somar por cima e dobrar de novo.
+         */
+        alvo.set('por_faixa', '{}')
+        alvo.set('faixas', 'detalhe')
+        $app.save(alvo)
+        feito.push({ emp: emp, valor: valor, itens: itens, data_ref: dataRef })
+      } catch (eGrav) {
+        feito.push({ emp: emp, erro: String(eGrav).slice(0, 90) })
+      }
+    }
+    try {
+      console.log(
+        '[agregado] reconstruido per=' + per + ' lojas=' + feito.length + ' total=' + r2(totalV),
+      )
+    } catch (_) {}
+    return e.json(200, {
+      ok: true,
+      periodo: per,
+      tipo_estoque: tipo,
+      fonte: 'casafruti_estoque_periodo (a mesma que o N2 soma)',
+      lojas: feito.length,
+      valor_total: r2(totalV),
+      itens_total: totalI,
+      detalhe: feito,
+    })
+  },
+  $apis.requireAuth(),
+)
