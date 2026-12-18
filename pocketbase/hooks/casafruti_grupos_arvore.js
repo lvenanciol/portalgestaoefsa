@@ -308,7 +308,15 @@ routerAdd(
       const pdF = mesF === 12 ? '01' : String(mesF + 1).padStart(2, '0')
       const afF = mesF === 12 ? anoF + 1 : anoF
       const f1 = ['01/' + mF + '/' + anoF, '01/' + pdF + '/' + afF]
-      const f2 = ['01/' + mF + '/' + (anoF - 1), '01/' + pdF + '/' + (anoF - 1)]
+      /**
+       * JANELA DO ANO ANTERIOR — CORRIGIDA 18/12/2026 (TAREFA CARDS)
+       * Mesmo defeito das outras tres ocorrencias: em dezembro o fim caia em
+       * 01/01 do ANO ANTERIOR (`anoF - 1`), invertendo o intervalo. O Oracle
+       * nao devolve linha e o card de Fluxo de Caixa mostra A.A = 0 sem erro.
+       * Agora o fim acompanha o mes: dezembro fecha em 01/01/2026.
+       */
+      const afFAA = mesF === 12 ? anoF : anoF - 1
+      const f2 = ['01/' + mF + '/' + (anoF - 1), '01/' + pdF + '/' + afFAA]
       const anoFAm = mesF === 1 ? anoF - 1 : anoF
       const mesFAm = mesF === 1 ? 12 : mesF - 1
       const mmFAm = String(mesFAm).padStart(2, '0')
