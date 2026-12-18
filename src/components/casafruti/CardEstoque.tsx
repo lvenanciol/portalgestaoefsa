@@ -601,12 +601,14 @@ function DetalheEstoque({
     let saldo = 0
     let valor = 0
     let itens = 0
+    let vendas = 0
     for (const x of arr) {
       saldo += Number(x.saldo) || 0
       valor += Number(x.valor_estoque) || 0
       itens += Number(x.itens) || 1
+      vendas += Number(x.qtd_vendas) || 0
     }
-    return { saldo, valor, qtde: itens, custoMedio: saldo ? valor / saldo : null }
+    return { saldo, valor, itens, qtde: itens, vendas, custoMedio: saldo ? valor / saldo : null }
   }, [linhasAgrupadas])
 
   const colunasProduto: ColunaGrid<any>[] = useMemo(
@@ -723,7 +725,8 @@ function DetalheEstoque({
         descrprod: `${totaisNivel.qtde} produto${totaisNivel.qtde === 1 ? '' : 's'}`,
         saldo: num(totaisNivel.saldo, 2),
         custo: totaisNivel.custoMedio === null ? '—' : brl(totaisNivel.custoMedio),
-        qtd_vendas: '',
+        /* RODAPÉ DA COLUNA "VENDIDO" — 18/12/2026: era vazio; agora soma. */
+        qtd_vendas: totaisNivel.vendas ? num(totaisNivel.vendas, 2) : '—',
         dias: '',
         status: '',
         valor_estoque: brl(totaisNivel.valor),
