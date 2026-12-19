@@ -125,7 +125,7 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-lojas', (e) => {
       }
     } catch (err) {
       try {
-        console.log('[tsc] pre-filtro falhou: ' + String(err).slice(0, 110))
+        globalThis.__tscErr = 'pre-filtro: ' + String(err).slice(0, 160)
       } catch (_) {}
       for (const c of cods) candidatos[String(c)] = 1
     }
@@ -160,6 +160,15 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-lojas', (e) => {
         alvo.push(c)
       }
     }
+    try {
+      globalThis.__tsc =
+        'alvo=' +
+        alvo.length +
+        ' candidatos=' +
+        Object.keys(candidatos).length +
+        ' temMetrica=' +
+        Object.keys(temMetrica).length
+    } catch (_) {}
 
     /* (b) uma consulta por produto — a unica forma que devolve o certo */
     for (const c of alvo) {
@@ -174,7 +183,7 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-lojas', (e) => {
         if (rs && rs.length) mapa[String(c)] = rs[0].getFloat('cussemicm') || 0
       } catch (e) {
         try {
-          console.log('[tsc] custo prod ' + c + ': ' + String(e).slice(0, 80))
+          globalThis.__tscErr = 'custo ' + c + ': ' + String(e).slice(0, 160)
         } catch (_) {}
       }
     }
@@ -681,6 +690,13 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-itens', (e) => {
     meses: meses,
     qtd: itens.length,
     itens: itens,
+    tsc: (function () {
+      try {
+        return (globalThis.__tsc || '') + ' | ' + (globalThis.__tscErr || 'sem erro')
+      } catch (_) {
+        return null
+      }
+    })(),
     gerado_em: new Date().toISOString(),
   }
 
