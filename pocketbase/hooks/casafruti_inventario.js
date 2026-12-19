@@ -968,7 +968,7 @@ routerAdd(
      * cache e a correcao pareceria nao ter efeito.
      */
     const chaveConsolidado =
-      'casafruti_inv_cons_v2c_' + codemps.join('_') + '_' + datasPorLoja.join('_')
+      'casafruti_inv_cons_v2d_' + codemps.join('_') + '_' + datasPorLoja.join('_')
 
     let consolidado = null
     let cacheCons = null
@@ -1091,7 +1091,28 @@ routerAdd(
          * produto sem linha em TGFCUS ate a data — a mesma regra do detalhe,
          * que tambem cai no valor do ERP quando a base nao tem o produto.
          */
-        '       ROUND(SUM(V.QSD * NVL(F.CUSSEMICM, NVL(CFSA_GET_CUS_MED_SEM_ICMS(V.CODPROD, V.DTCONTAGEM, V.CODEMP, NULL), 0))), 2) ESTOQUE ' +
+        /**
+         * VALORIZACAO NA DATA DO INVENTARIO — 19/12/2026, terceira tentativa.
+         * ===================================================================
+         * O `LEFT JOIN` com `ROW_NUMBER()` nao filtrou: o `calculado_em` mudou
+         * mas o valor saiu identico ao de antes, ou seja o JOIN casou com a
+         * linha de custo de HOJE e nao com a da data do inventario. Em vez de
+         * brigar com o plano do Oracle, uso SUBCONSULTA CORRELACIONADA — que
+         * e literalmente a definicao de `casafruti_custo`:
+         *   MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL)
+         *   WHERE CODEMP = <loja> AND CODPROD = <produto> AND DTATUAL <= <contagem>
+         * E a MESMA expressao que a rota de carga usa para gravar a base, entao
+         * o agregado e o detalhe passam a ler a mesma regua por construcao.
+         *
+         * `NVL` duplo: se nao houver linha em TGFCUS ate a data, cai na funcao
+         * do ERP — mesma regra de fallback do detalhe.
+         */
+        '       ROUND(SUM(V.QSD * NVL(( ' +
+        '         SELECT MAX(TC.CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY TC.DTATUAL) ' +
+        '         FROM TGFCUS TC ' +
+        '         WHERE TC.CODEMP = V.CODEMP AND TC.CODPROD = V.CODPROD ' +
+        '           AND TC.DTATUAL <= V.DTCONTAGEM ' +
+        '       ), NVL(CFSA_GET_CUS_MED_SEM_ICMS(V.CODPROD, V.DTCONTAGEM, V.CODEMP, NULL), 0))), 2) ESTOQUE ' +
         /**
          * O JOIN COM `TGFCUS` — a MESMA regua de `casafruti_custo`.
          * A subconsulta pega, por (empresa, produto), a linha de TGFCUS mais
@@ -1103,15 +1124,6 @@ routerAdd(
          * custo de hoje e o residuo reaparece inteiro (foi a causa medida).
          */
         'FROM V ' +
-        'LEFT JOIN ( ' +
-        '  SELECT CODEMP, CODPROD, CUSSEMICM, DTATUAL, ' +
-        '         ROW_NUMBER() OVER (PARTITION BY CODEMP, CODPROD ORDER BY DTATUAL DESC) RN ' +
-        '  FROM TGFCUS ' +
-        '  WHERE CODEMP IN (' +
-        listaIds +
-        ') ' +
-        ') F ON F.CODEMP = V.CODEMP AND F.CODPROD = V.CODPROD AND F.RN = 1 ' +
-        '     AND F.DTATUAL <= V.DTCONTAGEM ' +
         'GROUP BY V.CODEMP ORDER BY V.CODEMP'
 
       const rAgg = rodar(SQL_AGG)
