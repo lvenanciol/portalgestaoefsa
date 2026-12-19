@@ -133,6 +133,60 @@ export function PainelTodosSemCusto({
     )
   }, [lojas, busca])
 
+  /**
+   * TOTAIS DO RODAPÉ DO N2 — TAREFA SEMCUSTO (a), 19/12/2026.
+   * Calculados da MESMA lista que a tabela desenha (`itensVisiveis`), para o
+   * rodapé nunca discordar das linhas — inclui o filtro de busca.
+   */
+  const totalQtdItens = useMemo(
+    () => itensVisiveis.reduce((a, i) => a + (Number(i.qtd) || 0), 0),
+    [itensVisiveis],
+  )
+  const totalFatItens = useMemo(
+    () => itensVisiveis.reduce((a, i) => a + (Number(i.faturamento) || 0), 0),
+    [itensVisiveis],
+  )
+  const totalCustoItens = useMemo(
+    () => itensVisiveis.reduce((a, i) => a + (Number(i.custo_atual) || 0), 0),
+    [itensVisiveis],
+  )
+  /** menor das menores / maior das maiores — somar não significaria nada */
+  const menorDasMenores = useMemo(() => {
+    let m: number | null = null
+    for (const i of itensVisiveis) {
+      const v = i.menor_entrada
+      if (v === null || v === undefined) continue
+      if (m === null || Number(v) < m) m = Number(v)
+    }
+    return m
+  }, [itensVisiveis])
+  const maiorDasMaiores = useMemo(() => {
+    let m: number | null = null
+    for (const i of itensVisiveis) {
+      const v = i.maior_entrada
+      if (v === null || v === undefined) continue
+      if (m === null || Number(v) > m) m = Number(v)
+    }
+    return m
+  }, [itensVisiveis])
+  /**
+   * MÉDIA DE ENTRADA PONDERADA pelo R$ Mês.
+   * Média simples de médias mentiria: um produto que fatura R$ 500 mil com
+   * entrada média de R$ 10 pesaria igual a um que fatura R$ 5.
+   */
+  const mediaPonderada = useMemo(() => {
+    let somaPeso = 0
+    let somaVal = 0
+    for (const i of itensVisiveis) {
+      const v = i.media_entrada
+      if (v === null || v === undefined) continue
+      const peso = Number(i.faturamento) || 0
+      somaPeso += peso
+      somaVal += Number(v) * peso
+    }
+    return somaPeso > 0 ? somaVal / somaPeso : null
+  }, [itensVisiveis])
+
   /** N2: filtra produto por descrição ou código. */
   const itensVisiveis = useMemo(() => {
     const t = busca.trim().toLowerCase()
@@ -250,20 +304,31 @@ export function PainelTodosSemCusto({
           className="flex items-center gap-3 px-4 py-3 border-b shrink-0"
           style={{ borderColor: '#E5E7EB' }}
         >
-          {lojaAberta && (
-            <button
-              type="button"
-              onClick={() => {
+          {/**
+           * "← VOLTAR" É A SAÍDA — TAREFA SEMCUSTO (d), 19/12/2026.
+           * Com o botão "Fechar" removido (o dono confirmou), este passa a
+           * ser o único caminho para fora. Por isso ele aparece SEMPRE:
+           *   · com a loja aberta (N2) → volta para a lista de lojas;
+           *   · na lista de lojas (N1) → fecha o painel e volta ao CMV.
+           * Antes ele só existia no N2 e o N1 dependia do "Fechar".
+           */}
+          <button
+            type="button"
+            onClick={() => {
+              if (lojaAberta) {
                 setLojaAberta(null)
                 setItens([])
-              }}
-              className="inline-flex items-center gap-1 text-[11px] text-gray-600 hover:text-gray-900 px-2 py-1 rounded border shrink-0"
-              style={{ borderColor: '#E5E7EB' }}
-            >
-              <ArrowLeft className="h-3 w-3" />
-              Voltar
-            </button>
-          )}
+                setBusca('')
+              } else {
+                onFechar()
+              }
+            }}
+            className="inline-flex items-center gap-1 text-[11px] text-gray-600 hover:text-gray-900 px-2 py-1 rounded border shrink-0"
+            style={{ borderColor: '#E5E7EB' }}
+          >
+            <ArrowLeft className="h-3 w-3" />
+            {lojaAberta ? 'Lojas' : 'Voltar'}
+          </button>
           <div className="text-[12px] text-gray-500">
             <span className="text-gray-900 font-semibold">Todos sem custo</span>
             {lojaAberta ? (
@@ -321,14 +386,15 @@ export function PainelTodosSemCusto({
                 </button>
               )}
             </div>
-            <button
-              type="button"
-              onClick={onFechar}
-              className="h-7 px-3 rounded border text-[11.5px] text-gray-600"
-              style={{ borderColor: '#E5E7EB' }}
-            >
-              Fechar
-            </button>
+            {/**
+             * BOTÃO "FECHAR" REMOVIDO — TAREFA SEMCUSTO (d), 19/12/2026.
+             * O DONO confirmou a remoção mesmo sabendo que a saída passa a
+             * ser só o "← Voltar" do N1: "Confirmo".
+             *
+             * A barra de cima do painel já é a do `DetalheGruposNovo`, que
+             * tem o seu próprio fechar. Este era um segundo caminho para a
+             * mesma ação, ocupando o lugar onde a busca deve ficar.
+             */}
           </div>
         </div>
 
@@ -339,8 +405,19 @@ export function PainelTodosSemCusto({
           </div>
         )}
 
-        {/* corpo */}
-        <div className="flex-1 overflow-auto">
+        {/**
+         * CORPO COM ROLAGEM PRÓPRIA — TAREFA SEMCUSTO (b), 19/12/2026.
+         * ==========================================================
+         * O DONO: "fixar o cabeçalho e o rodapé da grade para não movimentar
+         * com a rolagem da tela".
+         *
+         * Para `sticky top-0` (thead) e `sticky bottom-0` (tfoot) prenderem
+         * dentro da tabela, a rolagem tem de acontecer NESTE container, e ele
+         * precisa de altura definida. `flex-1 min-h-0` faz o container
+         * ocupar o que sobra do painel sem estourar — é o `min-h-0` que
+         * permite o filho rolar em vez de empurrar o pai.
+         */}
+        <div className="flex-1 min-h-0 overflow-auto">
           {carregando ? (
             /**
              * BARRA + NUVEM PADRÃO — itens (c) e (d) do dono (18/12/2026).
@@ -564,6 +641,53 @@ export function PainelTodosSemCusto({
                     </tr>
                   ))}
                 </tbody>
+                {/**
+                 * RODAPÉ TOTALIZADOR DO N2 — TAREFA SEMCUSTO (a), 19/12/2026.
+                 * =======================================================
+                 * O DONO: "inserir rodapé totalizador das colunas no nível N2".
+                 *
+                 * Antes o N2 não tinha rodapé: a contagem de produtos estava
+                 * só no texto acima da tabela e as colunas de R$ nunca eram
+                 * somadas — o usuário tinha de somar na mão para saber quanto
+                 * de faturamento está preso em produto sem custo.
+                 *
+                 * O que se soma e o que não se soma:
+                 *   · Qtd vendida e R$ Mês: SOMAM (são grandezas).
+                 *   · Custo méd. Atual: soma, porque neste conjunto ele é ~0
+                 *     por definição — somar mostra "R$ 0,00" e é a verdade.
+                 *   · Menor/Maior entrada: NÃO somam (somar mínimo com máximo
+                 *     não significa nada). O rodapé mostra a MENOR das
+                 *     menores e a MAIOR das maiores, que é o que interessa.
+                 *   · Média entrada: média PONDERADA pelo R$ Mês — média de
+                 *     médias mentiria quando um produto pesa muito mais.
+                 */}
+                {itensVisiveis.length > 0 && (
+                  <tfoot className="sticky bottom-0 bg-white">
+                    <tr
+                      className="font-semibold text-[11.5px]"
+                      style={{ borderTop: '2px solid #E5E7EB', background: '#F9FAFB' }}
+                    >
+                      <td className="px-4 py-2" colSpan={2}>
+                        TOTAL
+                        <span className="ml-2 font-normal text-gray-500">
+                          {itensVisiveis.length} produto(s)
+                        </span>
+                      </td>
+                      <td className="text-right px-3 py-2 tabular-nums">{num(totalQtdItens, 0)}</td>
+                      <td className="text-right px-3 py-2 tabular-nums">{brl(totalFatItens)}</td>
+                      <td className="text-right px-3 py-2 tabular-nums">{brl(totalCustoItens)}</td>
+                      <td className="text-right px-3 py-2 tabular-nums text-gray-600">
+                        {menorDasMenores === null ? '—' : brl(menorDasMenores)}
+                      </td>
+                      <td className="text-right px-3 py-2 tabular-nums text-gray-600">
+                        {maiorDasMaiores === null ? '—' : brl(maiorDasMaiores)}
+                      </td>
+                      <td className="text-right px-4 py-2 tabular-nums">
+                        {mediaPonderada === null ? '—' : brl(mediaPonderada)}
+                      </td>
+                    </tr>
+                  </tfoot>
+                )}
               </table>
               {!carregandoItens && itensVisiveis.length === 0 && (
                 <div className="text-center py-12 text-[12px] text-gray-500">
