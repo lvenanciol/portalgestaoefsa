@@ -670,32 +670,50 @@ routerAdd(
         let bloco = 0
         while (bloco * 40 < listaProds.length) {
           const orCp = listaProds.slice(bloco * 40, bloco * 40 + 40)
-          let lote2 = []
-          try {
-            lote2 = $app.findRecordsByFilter(
-              'casafruti_custo',
-              'codemp = ' +
-                emp +
-                " && data_ref >= '" +
-                piso +
-                "' && data_ref <= '" +
-                ult +
-                "' && (" +
-                orCp
-                  .map(function (c) {
-                    return 'codprod = ' + c
-                  })
-                  .join(' || ') +
-                ')',
-              'codprod, -data_ref',
-              1000,
-              0,
-            )
-          } catch (_) {
-            bloco++
-            continue
+          /**
+           * PAGINA DENTRO DO BLOCO — 19/12/2026.
+           * ====================================
+           * MEDIDO: com perPage=1000 e 40 produtos por bloco, um produto com
+           * 7 lançamentos enche 280 linhas; dois blocos já estouram 1000 e a
+           * lista TRUNCA em silêncio. Foi assim que o produto 10095 (loja 8,
+           * R$ 5,63 -> R$ 39,05) ficou fora da lista de erosão.
+           *
+           * Agora o bloco pagina até acabar, e o `sort` por `-data_ref` dentro
+           * de cada produto garante que os 7 guardados sejam os mais recentes.
+           */
+          let pgB = 0
+          const linhasBloco = []
+          while (pgB < 20) {
+            let loteP = []
+            try {
+              loteP = $app.findRecordsByFilter(
+                'casafruti_custo',
+                'codemp = ' +
+                  emp +
+                  " && data_ref >= '" +
+                  piso +
+                  "' && data_ref <= '" +
+                  ult +
+                  "' && (" +
+                  orCp
+                    .map(function (c) {
+                      return 'codprod = ' + c
+                    })
+                    .join(' || ') +
+                  ')',
+                'codprod, -data_ref',
+                1000,
+                pgB * 1000,
+              )
+            } catch (_) {
+              break
+            }
+            if (!loteP || !loteP.length) break
+            for (const rr of loteP) linhasBloco.push(rr)
+            if (loteP.length < 1000) break
+            pgB++
           }
-          for (const r of lote2 || []) {
+          for (const r of linhasBloco) {
             const cp = String(r.getInt('codprod'))
             if (!por[cp]) por[cp] = []
             /**
