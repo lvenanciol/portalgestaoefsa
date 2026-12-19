@@ -1624,17 +1624,15 @@ function DetalheInventario({
               {!carregandoItens && grupoPaiSel && !grupoFilhoSel && (
                 <>
                   <div className="flex items-center gap-2 mb-2 text-[11px]">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setGrupoPaiSel(null)
-                        setGrupoFilhoSel(null)
-                      }}
-                      className="h-6 px-2 rounded border text-gray-600 hover:bg-gray-50"
-                      style={{ borderColor: '#d1d5db' }}
-                    >
-                      ← Grupos
-                    </button>
+                    {/**
+                     * BOTÃO "← Grupos" REMOVIDO — bloco 7(e), 19/12/2026.
+                     * ====================================================
+                     * O DONO: "remover botões 'grupos'/'subgrupos' duplicados".
+                     * A barra de cima JÁ tem "← Grupos" / "← Subgrupos" e é ela
+                     * que sobe um nível. Ter os dois fazia o usuário escolher
+                     * entre dois botões que fazem a mesma coisa em lugares
+                     * diferentes da tela.
+                     */}
                     <span className="text-gray-500">
                       Subgrupos de <b className="text-gray-800">{grupoPaiSel.nome}</b>
                     </span>
@@ -1839,14 +1837,7 @@ function DetalheInventario({
               {!carregandoItens && itens && grupoFilhoSel && (
                 <>
                   <div className="flex items-center gap-2 mb-2 text-[11px]">
-                    <button
-                      type="button"
-                      onClick={() => setGrupoFilhoSel(null)}
-                      className="h-6 px-2 rounded border text-gray-600 hover:bg-gray-50"
-                      style={{ borderColor: '#d1d5db' }}
-                    >
-                      ← Subgrupos
-                    </button>
+                    {/* BOTÃO "← Subgrupos" REMOVIDO — mesmo motivo do N3 (bloco 7e). */}
                     <span className="text-gray-500">
                       Produtos de <b className="text-gray-800">{grupoFilhoSel.nome}</b>
                       {grupoPaiSel ? <> · {grupoPaiSel.nome}</> : null} · {filtrados.length} itens
