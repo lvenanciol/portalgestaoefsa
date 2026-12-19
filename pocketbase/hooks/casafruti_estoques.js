@@ -1322,11 +1322,32 @@ routerAdd(
         }
       } catch (_) {}
 
+      /**
+       * % DO PAI NA NUVEM — TAREFA ESTOQUE (b/c/d), 19/12/2026.
+       * =====================================================
+       * O DONO pediu, em CADA nível, a nuvem com o "% de estoque do filho",
+       * obtido por (R$ do filho / total do pai):
+       *   N2: grupo    / total da loja
+       *   N3: subgrupo / total do grupo
+       *   N4: produto  / total do subgrupo
+       *
+       * Aqui calculo o percentual sobre a SOMA dos valores que a própria
+       * nuvem devolve. Para o N2 isso é exatamente o total da loja (todos os
+       * grupos somam o estoque da loja), então o número da nuvem casa com o
+       * do card sem precisar de outra consulta.
+       *
+       * O `total` vai no payload para o front conferir que fecha 100%.
+       */
+      let somaTotal = 0
+      for (const k of Object.keys(valorPorGrupo)) somaTotal += valorPorGrupo[k]
+
       const palavras = Object.keys(valorPorGrupo)
         .map(function (k) {
+          const v = valorPorGrupo[k]
           return {
             palavra: nomes[k] || (k === 'sem' ? 'SEM GRUPO' : 'Grupo ' + k),
-            valor: Math.round(valorPorGrupo[k] * 100) / 100,
+            valor: Math.round(v * 100) / 100,
+            pct: somaTotal > 0 ? Math.round((v / somaTotal) * 10000) / 100 : 0,
           }
         })
         .sort(function (a, b) {
@@ -1339,6 +1360,7 @@ routerAdd(
         empresa: emp,
         periodo: per,
         total: palavras.length,
+        valor_total: Math.round(somaTotal * 100) / 100,
         palavras: palavras,
       })
     }

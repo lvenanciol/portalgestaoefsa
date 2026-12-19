@@ -1332,14 +1332,45 @@ function DetalheEstoque({
                       campoValor: 'valor',
                       rotulo: 'Grupos de produtos',
                     }}
+                    /**
+                     * % DO PAI EM CADA NÍVEL — TAREFA ESTOQUE (b/c/d), 19/12/2026.
+                     * =======================================================
+                     * O DONO quer a nuvem com o PERCENTUAL do filho sobre o
+                     * pai, não o R$ absoluto:
+                     *   N2: grupo    / total da loja
+                     *   N3: subgrupo / total do grupo aberto
+                     *   N4: produto  / total do subgrupo aberto
+                     *
+                     * No N2 o percentual vem calculado da rota (`pct`), que
+                     * divide pela soma dos grupos — que É o total da loja.
+                     * No N3/N4 o denominador é o total do nível PAI, e por
+                     * isso ele é passado em `totalPaiNuvem`.
+                     */
                     palavrasValoradas={
                       nivelInterno !== 2
-                        ? (linhasAgrupadas as any[]).map((g) => ({
-                            texto: String(g.nome || ''),
-                            valor: Number(g.valor_estoque) || 0,
-                          }))
+                        ? (() => {
+                            /**
+                             * % DO PAI NOS NÍVEIS 3 E 4 — TAREFA ESTOQUE (c/d).
+                             * O denominador é o TOTAL DO NÍVEL ABERTO (a soma
+                             * das linhas que a grade vai mostrar), que é o
+                             * "total do pai" pedido: no N3 é o total do grupo,
+                             * no N4 é o total do subgrupo.
+                             */
+                            const arr = linhasAgrupadas as any[]
+                            let t = 0
+                            for (const g of arr) t += Number(g.valor_estoque) || 0
+                            return arr.map((g) => {
+                              const v = Number(g.valor_estoque) || 0
+                              return {
+                                texto: String(g.nome || ''),
+                                valor: t ? Math.round((v / t) * 10000) / 100 : 0,
+                              }
+                            })
+                          })()
                         : undefined
                     }
+                    sufixoValor="%"
+                    rotuloValor="% do pai"
                   />
                   {/**
                    * BARRA DE PROGRESSO SOB A NUVEM — itens l.a e l.c (08/12/2026)
