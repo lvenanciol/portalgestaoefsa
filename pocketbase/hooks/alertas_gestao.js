@@ -607,3 +607,60 @@ routerAdd(
   },
   $apis.requireAuth(),
 )
+
+/**
+ * GET /backend/v1/alertas/portao?chave=X&em=ISO
+ * =============================================
+ * DIAGNÓSTICO do portão dos crons.
+ *
+ * Existe porque "o alerta não chegou" tem várias causas e a tela sozinha não
+ * responde: pode estar PAUSADO, o horário pode não bater, ou o override pode
+ * estar inválido. Esta rota carrega o MESMO módulo que os crons usam e diz,
+ * para uma chave e um instante (padrão: agora), o que o portão decidiria.
+ *
+ * Sem `em`, usa o instante atual em UTC.
+ */
+routerAdd(
+  'GET',
+  '/backend/v1/alertas/portao',
+  (e) => {
+    const q = e.requestInfo().query || {}
+    const chave = String(q.chave || '').trim()
+    if (!chave) return e.json(400, { ok: false, erro: 'Informe chave.' })
+
+    let quando = new Date()
+    if (q.em) {
+      const d = new Date(String(q.em))
+      if (!isNaN(d.getTime())) quando = d
+    }
+
+    let gate = null
+    try {
+      gate = require(`${__hooks}/lib/cron_gate.js`)
+    } catch (eR) {
+      return e.json(500, {
+        ok: false,
+        erro: 'Não consegui carregar o portão: ' + String(eR).slice(0, 160),
+      })
+    }
+
+    /* o padrão de cada job é o que a tela mostra como `padrao_cron` */
+    let padrao = ''
+    try {
+      const rec = $app.findFirstRecordByFilter('alertas_crons', 'chave = {:c}', { c: chave })
+      if (rec) padrao = rec.getString('padrao_cron') || ''
+    } catch (_) {}
+    if (!padrao && q.padrao) padrao = String(q.padrao)
+
+    const decisao = gate.deveRodar(chave, padrao, quando)
+    return e.json(200, {
+      ok: true,
+      chave: chave,
+      quando_utc: quando.toISOString(),
+      padrao_codigo: padrao,
+      decisao: decisao,
+      rodaria: decisao.roda,
+    })
+  },
+  $apis.requireAuth(),
+)
