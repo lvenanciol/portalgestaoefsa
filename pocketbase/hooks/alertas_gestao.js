@@ -446,15 +446,36 @@ routerAdd(
      * (aquecimentos internos) não têm rota pública e devolvem explicação em
      * vez de um falso sucesso.
      */
+    /**
+     * COMPETÊNCIA CORRENTE — necessária porque `custo-saltos` exige
+     * `periodo=AAAAMM` e devolve 400 sem ele. MEDIDO em 19/12/2026: eu
+     * chamava só `?recarregar=1&alerta=1` e o botão "Executar agora" dava
+     * HTTP 400 — o job "rodava", mas sem período não fazia nada.
+     *
+     * Mesma regra do cron: nos dias 1 e 2, usa o mês anterior (o corrente
+     * ainda não teve entrada de NF suficiente para comparar).
+     */
+    const agr = new Date()
+    let anoP = agr.getUTCFullYear()
+    let mesP = agr.getUTCMonth() + 1
+    if (agr.getUTCDate() <= 2) {
+      mesP -= 1
+      if (mesP < 1) {
+        mesP = 12
+        anoP -= 1
+      }
+    }
+    const PERIODO = String(anoP) + String(mesP).padStart(2, '0')
+
     const ROTAS = {
-      casafruti_saltos_custo_alerta: '/backend/v1/casafruti/custo-saltos?recarregar=1&alerta=1',
+      casafruti_saltos_custo_alerta:
+        '/backend/v1/casafruti/custo-saltos?periodo=' + PERIODO + '&recarregar=1&alerta=1',
       casafruti_vigia_atualizacao: '/backend/v1/casafruti/atualizacao',
-      casafruti_sem_custo_resumo: '/backend/v1/casafruti/sem-custo-resumo?recarregar=1',
-      casafruti_arv_aquecer: '/backend/v1/casafruti/grupos-arvore?nivel=pai&tipo=cmv',
-      casafruti_derivar_grupos: '/backend/v1/casafruti/derivar-grupos',
-      casafruti_sem_custo_resumo_lojas: '/backend/v1/casafruti/sem-custo-lojas?recarregar=1',
-      casafruti_semcusto_aquecer: '/backend/v1/casafruti/sem-custo-lojas?recarregar=1',
-      emails_fila_enviar: '/backend/v1/emails/fila-testar',
+      casafruti_arv_aquecer:
+        '/backend/v1/casafruti/grupos-arvore?nivel=pai&tipo=cmv&ano=' + anoP + '&mes=' + mesP,
+      casafruti_semcusto_aquecer: '/backend/v1/casafruti/sem-custo-lojas?meses=3&recarregar=1',
+      casafruti_sem_custo_resumo_lojas:
+        '/backend/v1/casafruti/sem-custo-lojas?meses=3&recarregar=1',
     }
 
     const rota = ROTAS[chave]
