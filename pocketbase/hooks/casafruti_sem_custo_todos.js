@@ -98,6 +98,7 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-lojas', (e) => {
    *   d) devolve tambem `temCusto` (sabidamente com custo pelo pre-filtro),
    *      porque "nao consultei" nao e a mesma coisa que "nao tem custo".
    */
+  let lastDebug = null
   const custoAtual = function (app, cods, emp, periodo) {
     const mapa = {}
     const temCusto = {}
@@ -119,14 +120,6 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-lojas', (e) => {
         off += rs.length
         if (rs.length < 1000) break
       }
-      console.log(
-        '[tsc] candidatos=' +
-          Object.keys(candidatos).length +
-          ' emp=' +
-          emp +
-          ' periodo=' +
-          periodo,
-      )
     } catch (err) {
       /* sem pre-filtro: consulta todos (lento, mas correto) */
       try {
@@ -154,7 +147,6 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-lojas', (e) => {
       }
     } catch (_) {}
 
-    console.log('[tsc] temMetrica=' + Object.keys(temMetrica).length + ' cods=' + cods.length)
     const alvo = []
     for (const c of cods) {
       const k = String(c)
@@ -209,14 +201,16 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-lojas', (e) => {
      * fica fora de `mapa` e de `temCusto`, e o chamador conta como sem custo
      * (mesma semantica de antes: "custo desconhecido -> mostrar na tela").
      */
-    console.log(
-      '[tsc] alvo=' +
-        alvo.length +
-        ' mapa=' +
-        Object.keys(mapa).length +
-        ' temCusto=' +
-        Object.keys(temCusto).length,
-    )
+    try {
+      lastDebug = {
+        cods: cods.length,
+        candidatos: Object.keys(candidatos).length,
+        temMetrica: Object.keys(temMetrica).length,
+        alvo: alvo.length,
+        mapa: Object.keys(mapa).length,
+        temCusto: Object.keys(temCusto).length,
+      }
+    } catch (_) {}
     return { mapa: mapa, temCusto: temCusto }
   }
 
@@ -652,6 +646,7 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-itens', (e) => {
   for (const v of vendidos) cods.push(v.codprod)
   const resCusto = custoAtual($app, cods, emp, periodo)
   const mapaCusto = resCusto.mapa
+  const dbgN2 = lastDebug
 
   /* so os sem custo */
   const semCusto = []
@@ -719,6 +714,7 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-itens', (e) => {
     meses: meses,
     qtd: itens.length,
     itens: itens,
+    debug: dbgN2,
     gerado_em: new Date().toISOString(),
   }
 
