@@ -604,6 +604,8 @@ routerAdd(
     const detectar = function () {
       const prim = ano + '-' + String(mes).padStart(2, '0') + '-01'
       const ult = new Date(Date.UTC(ano, mes, 0)).toISOString().slice(0, 10)
+      /* piso de 12 meses: garante o "lançamento anterior" sem varrer 1,2 M linhas */
+      const pisoAno = new Date(Date.UTC(ano - 1, mes - 1, 1)).toISOString().slice(0, 10)
       const achados = []
       for (const emp of [1, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14]) {
         let pg = 0
@@ -611,9 +613,16 @@ routerAdd(
         while (pg < 200) {
           let lote = []
           try {
+            /**
+             * JANELA DE 1 ANO, NÃO A TABELA INTEIRA.
+             * Sem filtro a varredura pega 1,2 M linhas e estoura 504 (medido
+             * na 1ª versão desta correção). 12 meses cobrem com folga o
+             * "lançamento anterior" de qualquer produto com giro — e um
+             * produto parado há mais de um ano não é caso de alerta diário.
+             */
             lote = $app.findRecordsByFilter(
               'casafruti_custo',
-              'codemp = ' + emp,
+              'codemp = ' + emp + " && data_ref >= '" + pisoAno + "' && data_ref <= '" + ult + "'",
               'codprod, -data_ref',
               1000,
               pg * 1000,
