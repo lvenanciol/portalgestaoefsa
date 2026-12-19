@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Loader2,
   AlertTriangle,
@@ -116,74 +116,6 @@ export function CardInventarioCasafruti({ ano, mes }: { ano: number; mes: number
    * `sem_custo` de cada item já existe no detalhe local.
    */
   const [soSemCustoLoja, setSoSemCustoLoja] = useState(false)
-  /**
-   * GRUPOS RECOMPUTADOS COM O FILTRO "SEM CUSTO" — bloco 7(f), 19/12/2026.
-   * Quando o filtro está marcado, N2 e N3 deixam de usar a lista que a rota
-   * mandou (que soma TODOS os itens) e passam a somar apenas os itens sem
-   * custo do detalhe local. É isso que faz o filtro "propagar para cima":
-   * o total do grupo passa a dizer quanto do grupo está sem custo.
-   *
-   * Fórmula de cada linha, idêntica à que a rota usava:
-   *   estoque_antes = Σ (qtd_sistema × custo_unit)
-   *   liquido       = Σ (div_qtd × custo_unit)
-   *   itens         = nº de produtos
-   */
-  const gruposPaiFiltrados = useMemo(() => {
-    if (!soSemCustoLoja) return gruposPai
-    const acc = new Map<string, any>()
-    for (const i of itens || []) {
-      if (Number(i.custo_unit) > 0.01) continue
-      if (!((Number(i.qtd_inventario) || 0) > 0)) continue
-      const k = String((i as any).codgrupai ?? '')
-      if (!acc.has(k)) {
-        const base = (gruposPai || []).find((g: any) => String(g.cod) === k)
-        acc.set(k, {
-          cod: (i as any).codgrupai,
-          nome: base?.nome || (i as any).nome_grupai || 'Grupo ' + k,
-          estoque_antes: 0,
-          liquido: 0,
-          itens: 0,
-        })
-      }
-      const g = acc.get(k)!
-      const qs = Number(i.qtd_sistema) || 0
-      const cu = Number(i.custo_unit) || 0
-      const dq = Number(i.div_qtd) || 0
-      g.estoque_antes += qs * cu
-      g.liquido += dq * cu
-      g.itens += 1
-    }
-    return Array.from(acc.values()).sort((a, b) => b.estoque_antes - a.estoque_antes)
-  }, [soSemCustoLoja, itens])
-
-  const gruposFilhoFiltrados = useMemo(() => {
-    if (!soSemCustoLoja) return gruposFilho
-    const acc = new Map<string, any>()
-    for (const i of itens || []) {
-      if (Number(i.custo_unit) > 0.01) continue
-      if (!((Number(i.qtd_inventario) || 0) > 0)) continue
-      const k = String((i as any).codgrupo ?? '')
-      if (!acc.has(k)) {
-        const base = (gruposFilho || []).find((g: any) => String(g.cod) === k)
-        acc.set(k, {
-          cod: (i as any).codgrupo,
-          codpai: (i as any).codgrupai,
-          nome: base?.nome || (i as any).nome_grupo || 'Subgrupo ' + k,
-          estoque_antes: 0,
-          liquido: 0,
-          itens: 0,
-        })
-      }
-      const g = acc.get(k)!
-      const qs = Number(i.qtd_sistema) || 0
-      const cu = Number(i.custo_unit) || 0
-      const dq = Number(i.div_qtd) || 0
-      g.estoque_antes += qs * cu
-      g.liquido += dq * cu
-      g.itens += 1
-    }
-    return Array.from(acc.values()).sort((a, b) => b.estoque_antes - a.estoque_antes)
-  }, [soSemCustoLoja, itens])
   const [ultima, setUltima] = useState<string | null>(null)
   const [adm, setAdm] = useState<string[]>([])
   const [aberto, setAberto] = useState(false)
@@ -364,6 +296,75 @@ function DetalheInventario({
 
   const [gruposPai, setGruposPai] = useState<any[] | null>(null)
   const [gruposFilho, setGruposFilho] = useState<any[] | null>(null)
+  /**
+   * GRUPOS RECOMPUTADOS COM O FILTRO "SEM CUSTO" — bloco 7(f), 19/12/2026.
+   * Quando o filtro está marcado, N2 e N3 deixam de usar a lista que a rota
+   * mandou (que soma TODOS os itens) e passam a somar apenas os itens sem
+   * custo do detalhe local. É isso que faz o filtro "propagar para cima":
+   * o total do grupo passa a dizer quanto do grupo está sem custo.
+   *
+   * Fórmula de cada linha, idêntica à que a rota usava:
+   *   estoque_antes = Σ (qtd_sistema × custo_unit)
+   *   liquido       = Σ (div_qtd × custo_unit)
+   *   itens         = nº de produtos
+   */
+  const gruposPaiFiltrados = useMemo(() => {
+    if (!soSemCustoLoja) return gruposPai
+    const acc = new Map<string, any>()
+    for (const i of itens || []) {
+      if (Number(i.custo_unit) > 0.01) continue
+      if (!((Number(i.qtd_inventario) || 0) > 0)) continue
+      const k = String((i as any).codgrupai ?? '')
+      if (!acc.has(k)) {
+        const base = (gruposPai || []).find((g: any) => String(g.cod) === k)
+        acc.set(k, {
+          cod: (i as any).codgrupai,
+          nome: base?.nome || (i as any).nome_grupai || 'Grupo ' + k,
+          estoque_antes: 0,
+          liquido: 0,
+          itens: 0,
+        })
+      }
+      const g = acc.get(k)!
+      const qs = Number(i.qtd_sistema) || 0
+      const cu = Number(i.custo_unit) || 0
+      const dq = Number(i.div_qtd) || 0
+      g.estoque_antes += qs * cu
+      g.liquido += dq * cu
+      g.itens += 1
+    }
+    return Array.from(acc.values()).sort((a, b) => b.estoque_antes - a.estoque_antes)
+  }, [gruposPai, itens])
+
+  const gruposFilhoFiltrados = useMemo(() => {
+    if (!soSemCustoLoja) return gruposFilho
+    const acc = new Map<string, any>()
+    for (const i of itens || []) {
+      if (Number(i.custo_unit) > 0.01) continue
+      if (!((Number(i.qtd_inventario) || 0) > 0)) continue
+      const k = String((i as any).codgrupo ?? '')
+      if (!acc.has(k)) {
+        const base = (gruposFilho || []).find((g: any) => String(g.cod) === k)
+        acc.set(k, {
+          cod: (i as any).codgrupo,
+          codpai: (i as any).codgrupai,
+          nome: base?.nome || (i as any).nome_grupo || 'Subgrupo ' + k,
+          estoque_antes: 0,
+          liquido: 0,
+          itens: 0,
+        })
+      }
+      const g = acc.get(k)!
+      const qs = Number(i.qtd_sistema) || 0
+      const cu = Number(i.custo_unit) || 0
+      const dq = Number(i.div_qtd) || 0
+      g.estoque_antes += qs * cu
+      g.liquido += dq * cu
+      g.itens += 1
+    }
+    return Array.from(acc.values()).sort((a, b) => b.estoque_antes - a.estoque_antes)
+  }, [gruposFilho, itens])
+
   const [grupoPaiSel, setGrupoPaiSel] = useState<any | null>(null)
   const [grupoFilhoSel, setGrupoFilhoSel] = useState<any | null>(null)
   /**
