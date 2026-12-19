@@ -54,24 +54,26 @@ routerAdd(
         return { erro: String(err).slice(0, 140) }
       }
     }
-    return e.json(200, {
-      /* o custo do 18421 em 16/12 pela CFSA com e sem data */
-      cfsa16: rodar(
-        "SELECT CFSA_GET_CUS_MED_SEM_ICMS(18421, TO_DATE('16/12/2026','DD/MM/YYYY'), 8, NULL) V FROM DUAL",
-      ).rows,
-      /* e o QTDNEG do 16/12 no TGFCUS de QUALQUER produto dessa nota? */
-      tgfcus_nota: rodar(
-        "SELECT COUNT(*) N FROM TGFCUS WHERE CODEMP=8 AND DTATUAL=TO_DATE('16/12/2026','DD/MM/YYYY')",
-      ).rows,
-      /* itens da nota 7144696 no TGFCUS */
-      tgfcus_itens_nota: rodar(
-        "SELECT COUNT(*) N FROM TGFCUS T WHERE T.CODEMP=8 AND T.DTATUAL=TO_DATE('16/12/2026','DD/MM/YYYY') AND T.CODPROD=18421",
-      ).rows,
-      /* a data exata em que o 102.71 aparece em qualquer tabela de custo */
-      cmp: rodar(
-        "SELECT TO_CHAR(DTATUAL,'YYYY-MM-DD') D, CUSSEMICM, QTDNEG FROM TGFCUS WHERE CODEMP=8 AND CODPROD=18421 AND CUSSEMICM > 50",
-      ).rows,
-    })
+    /* quantos registros da base em 16/12 tem valor que NAO existe no TGFCUS? */
+    const out = { amostra: [], conta: null }
+    const alvo = [
+      { cp: 18421, v: 102.70861 },
+      { cp: 18440, v: 150.14 },
+      { cp: 13632, v: 44.92 },
+      { cp: 18439, v: 150.14 },
+      { cp: 18444, v: 142.46 },
+    ]
+    for (const a of alvo) {
+      const r = rodar(
+        'SELECT COUNT(*) N FROM TGFCUS WHERE CODEMP=8 AND CODPROD=' +
+          a.cp +
+          " AND DTATUAL=TO_DATE('16/12/2026','DD/MM/YYYY') AND ABS(CUSSEMICM - " +
+          a.v +
+          ') < 0.01',
+      )
+      out.amostra.push([a.cp, a.v, r.erro ? r.erro : r.rows && r.rows[0] ? r.rows[0][0] : -1])
+    }
+    return e.json(200, out)
   },
   $apis.requireAuth(),
 )
