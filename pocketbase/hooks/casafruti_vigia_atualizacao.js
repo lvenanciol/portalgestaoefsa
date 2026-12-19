@@ -947,3 +947,66 @@ routerAdd(
   },
   $apis.requireAuth(),
 )
+
+/**
+ * CRON DO ALERTA DE ENTRADAS FORA DO PADRÃO — 19/12/2026
+ * =====================================================
+ * O DONO pediu (item 2a) que os admins RECEBAM o alerta, não só que a rota
+ * exista. Roda todo dia às 11:20 UTC (08:20 BRT), depois da carga de custo das
+ * 23:10 BRT e antes do expediente — o e-mail chega com o dia útil começando.
+ *
+ * O anti-spam é do próprio endpoint (1 e-mail por dia por período), então o
+ * cron pode rodar sem medo.
+ *
+ * Data e hora do período: sempre o MÊS CORRENTE. No dia 1 e 2, o mês
+ * anterior — nesses dias o corrente ainda não teve entrada de NF suficiente
+ * para comparar.
+ */
+cronAdd('casafruti_saltos_custo_alerta', '20 11 * * *', () => {
+  const agora = new Date()
+  let anoA = agora.getUTCFullYear()
+  let mesA = agora.getUTCMonth() + 1
+  if (agora.getUTCDate() <= 2) {
+    mesA -= 1
+    if (mesA < 1) {
+      mesA = 12
+      anoA -= 1
+    }
+  }
+  const perA = String(anoA) + String(mesA).padStart(2, '0')
+
+  let base = ''
+  try {
+    base = String($secrets.get('PB_INSTANCE_URL') || '')
+  } catch (_) {}
+  let tok = ''
+  try {
+    tok = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+  } catch (_) {}
+  if (!base || !tok) {
+    console.log('[saltos-cron] sem PB_INSTANCE_URL/PB_SUPERUSER_TOKEN — nao consigo avisar')
+    return
+  }
+
+  try {
+    const r = $http.send({
+      url: base + '/backend/v1/casafruti/custo-saltos?periodo=' + perA + '&recarregar=1&alerta=1',
+      method: 'GET',
+      headers: { Authorization: tok },
+      timeout: 280,
+    })
+    const j = r.json || {}
+    console.log(
+      '[saltos-cron] per=' +
+        perA +
+        ' total=' +
+        (j.total === undefined ? '?' : j.total) +
+        ' enviados=' +
+        (j.aviso_enviado === undefined ? '?' : j.aviso_enviado) +
+        ' admins=' +
+        (j.admins ? j.admins.length : 0),
+    )
+  } catch (err) {
+    console.log('[saltos-cron] falhou: ' + String(err).slice(0, 140))
+  }
+})
