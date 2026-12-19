@@ -143,9 +143,36 @@ routerAdd(
     const rEmp = rodar('SELECT CODEMP, RAZAOABREV FROM SANKHYA.TSIEMP ORDER BY CODEMP')
     if (rEmp.erro) return e.json(502, { ok: false, erro: 'empresas: ' + rEmp.erro })
 
+    /**
+     * A COMPETÊNCIA DA TELA PASSA A VALER — 18/12/2026 (ordem B do dono).
+     * ==================================================================
+     * O DONO: "por que o valor de R$ Estoque está diferente do valor/empresa
+     * na tela de inventários NO PERÍODO?".
+     *
+     * MEDIDO: esta consulta não tinha filtro de data. O card lia `ano` e
+     * `mes` da URL e **nunca usava no SQL** — mostrava SEMPRE o último
+     * inventário de cada loja. Em novembro, a loja 8 aparecia com o
+     * inventário de 16/12, enquanto o card Estoques (que corta em 30/11)
+     * usava o de 13/10. Duas telas, dois períodos, mesmo nome de coluna:
+     * nunca poderiam bater.
+     *
+     * AGORA: quando a competência é informada, o card mostra o último
+     * inventário ATÉ O FIM DAQUELE MÊS — a mesma régua do card Estoques.
+     * Sem `ano`/`mes` na URL, mantém o comportamento antigo (o último de
+     * cada loja), para não quebrar quem chama a rota sem competência.
+     */
+    const temCompetencia = String(q.ano || '').trim() !== '' || String(q.mes || '').trim() !== ''
+    const fimMesInv = (function () {
+      const d = new Date(Date.UTC(ano, mes, 0))
+      const dd = String(d.getUTCDate()).padStart(2, '0')
+      const mm = String(d.getUTCMonth() + 1).padStart(2, '0')
+      return dd + '/' + mm + '/' + d.getUTCFullYear()
+    })()
     const rUlt = rodar(
-      'SELECT CODEMP, MAX(DTCONTAGEM) ULT, COUNT(DISTINCT CODPROD) ITENS ' +
-        'FROM TGFCTE WHERE SEQUENCIA IN (1,2) GROUP BY CODEMP ORDER BY CODEMP',
+      'SELECT CODEMP, MAX(DTCONTAGEM) ULT, COUNT(DISTINCT CODPROD) ITENS FROM TGFCTE ' +
+        'WHERE SEQUENCIA IN (1,2) ' +
+        (temCompetencia ? "  AND DTCONTAGEM <= TO_DATE('" + fimMesInv + "','DD/MM/YYYY') " : '') +
+        'GROUP BY CODEMP ORDER BY CODEMP',
     )
     if (rUlt.erro) return e.json(502, { ok: false, erro: 'inventarios: ' + rUlt.erro })
 
