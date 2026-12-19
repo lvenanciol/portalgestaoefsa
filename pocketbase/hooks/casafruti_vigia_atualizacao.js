@@ -602,68 +602,96 @@ routerAdd(
 
     /* ---------- detecção (inline) ---------- */
     const detectar = function () {
-      const prim = ano + '-' + String(mes).padStart(2, '0') + '-01'
       const ult = new Date(Date.UTC(ano, mes, 0)).toISOString().slice(0, 10)
-      /* piso de 12 meses: garante o "lançamento anterior" sem varrer 1,2 M linhas */
-      const pisoAno = new Date(Date.UTC(ano - 1, mes - 1, 1)).toISOString().slice(0, 10)
+      const prim = ano + '-' + String(mes).padStart(2, '0') + '-01'
+      const piso = new Date(Date.UTC(ano - 1, mes - 1, 1)).toISOString().slice(0, 10)
       const achados = []
+
       for (const emp of [1, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14]) {
-        let pg = 0
-        const por = {}
-        while (pg < 200) {
-          let lote = []
+        /**
+         * PASSO 1 — QUAIS PRODUTOS TIVERAM CUSTO NO PERÍODO.
+         * Ler a loja inteira (140 mil linhas) estoura o request. Aqui pego
+         * só a lista de códigos com lançamento no mês, que é ~1-2 mil.
+         */
+        const listaProds = []
+        let pg0 = 0
+        while (pg0 < 30) {
+          let l0 = []
           try {
-            /**
-             * JANELA DE 1 ANO, NÃO A TABELA INTEIRA.
-             * Sem filtro a varredura pega 1,2 M linhas e estoura 504 (medido
-             * na 1ª versão desta correção). 12 meses cobrem com folga o
-             * "lançamento anterior" de qualquer produto com giro — e um
-             * produto parado há mais de um ano não é caso de alerta diário.
-             */
-            lote = $app.findRecordsByFilter(
+            l0 = $app.findRecordsByFilter(
               'casafruti_custo',
-              'codemp = ' + emp + " && data_ref >= '" + pisoAno + "' && data_ref <= '" + ult + "'",
-              'codprod, -data_ref',
+              'codemp = ' + emp + " && data_ref >= '" + prim + "' && data_ref <= '" + ult + "'",
+              'codprod',
               1000,
-              pg * 1000,
+              pg0 * 1000,
             )
           } catch (_) {
             break
           }
-          if (!lote || !lote.length) break
-          for (const r of lote) {
+          if (!l0 || !l0.length) break
+          for (const r0 of l0) {
+            const c0 = r0.getInt('codprod')
+            if (listaProds.indexOf(c0) === -1) listaProds.push(c0)
+          }
+          if (l0.length < 1000) break
+          pg0++
+        }
+
+        /**
+         * PASSO 2 — PARA CADA BLOCO DE 40 PRODUTOS, as 2 datas mais recentes
+         * no último ano. 40 é o bloco seguro: com mais de 400 expressões o
+         * PocketBase devolve NADA (não é erro de sintaxe, é vazio silencioso).
+         */
+        const por = {}
+        let bloco = 0
+        while (bloco * 40 < listaProds.length) {
+          const orCp = listaProds.slice(bloco * 40, bloco * 40 + 40)
+          let lote2 = []
+          try {
+            lote2 = $app.findRecordsByFilter(
+              'casafruti_custo',
+              'codemp = ' +
+                emp +
+                " && data_ref >= '" +
+                piso +
+                "' && data_ref <= '" +
+                ult +
+                "' && (" +
+                orCp
+                  .map(function (c) {
+                    return 'codprod = ' + c
+                  })
+                  .join(' || ') +
+                ')',
+              'codprod, -data_ref',
+              1000,
+              0,
+            )
+          } catch (_) {
+            bloco++
+            continue
+          }
+          for (const r of lote2 || []) {
             const cp = String(r.getInt('codprod'))
             if (!por[cp]) por[cp] = []
-            const dtR = String(r.getString('data_ref') || '').slice(0, 10)
-            /**
-             * AS DUAS MAIS RECENTES ATÉ O FIM DO PERÍODO — de qualquer data.
-             * A 1ª versão só lia a janela do mês e perdia o caso clássico:
-             * produto com UM lançamento no mês cujo anterior é de outubro
-             * (prod 18421: 16/12 e 29/10 — o 29/10 ficava fora da janela).
-             * Era exatamente o caso do Rio 2 que o dono pediu para detectar,
-             * e ele passou despercebido na primeira tentativa.
-             *
-             * A lista vem ordenada por `codprod, -data_ref`, então basta
-             * guardar as duas primeiras que sejam <= último dia do mês.
-             */
-            if (dtR <= ult && por[cp].length < 2) {
+            if (por[cp].length < 2) {
               por[cp].push({
-                dt: dtR,
+                dt: String(r.getString('data_ref') || '').slice(0, 10),
                 cu: Number(r.getFloat('cussemicm')) || 0,
                 qtd: Number(r.getFloat('qtdneg')) || 0,
               })
             }
           }
-          if (lote.length < 1000) break
-          pg++
+          bloco++
         }
+
         for (const cp of Object.keys(por)) {
           const l = por[cp]
           if (l.length < 2) continue
           const novo = l[0]
           const ant = l[1]
           /* só interessa lançamento NOVO dentro do período pedido */
-          if (!(novo.dt >= prim)) continue
+          if (!(novo.dt >= prim && novo.dt <= ult)) continue
           if (!(ant.cu > 0.01) || !(novo.cu > 0.01)) continue
           const razao = novo.cu > ant.cu ? novo.cu / ant.cu : ant.cu / novo.cu
           if (razao < LIMITE_SALTO) continue
