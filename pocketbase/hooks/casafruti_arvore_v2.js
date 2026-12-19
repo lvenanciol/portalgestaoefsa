@@ -56,7 +56,29 @@ routerAdd(
     const mes = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
     const tipo = String(q.tipo || 'faturamento').trim()
     const empFiltro = String(q.empresa || '').trim()
-    const forcar = String(q.forcar || '') === '1'
+    /**
+     * SEGURANÇA 2026 — `forcar=1` ignora o cache e dispara a consulta longa ao
+     * ERP. Só o grupo Admin (ou superusuário) pode forçar; para os demais o
+     * parâmetro é ignorado e a rota segue pelo cache, como sem o parâmetro.
+     * Se a checagem de grupo falhar, nega o forçamento (não trava a rota).
+     */
+    let forcar = false
+    if (String(q.forcar || '') === '1') {
+      let ehAdminForcar = e.hasSuperuserAuth()
+      if (!ehAdminForcar) {
+        try {
+          const gid = auth.getString('grupo_id')
+          if (gid) {
+            const grupos = $app.findRecordsByFilter('grupos_permissao', 'id = {:gid}', '', 1, 0, {
+              gid: gid,
+            })
+            if (grupos && grupos.length)
+              ehAdminForcar = String(grupos[0].getString('nome')).trim() === 'Admin'
+          }
+        } catch (_) {}
+      }
+      forcar = ehAdminForcar
+    }
 
     const mm = String(mes).padStart(2, '0')
     const proxMes = mes === 12 ? '01' : String(mes + 1).padStart(2, '0')
