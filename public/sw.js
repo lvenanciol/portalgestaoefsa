@@ -138,7 +138,8 @@
 // v75: cron de derivação de grupos da Casafruti com perPage 200 e varredura restrita
 // a (período, loja) — fim dos erros 400/429 por lotes de 500 em loop de 40 páginas.
 // v76: árvore Casafruti — `forcar=1` só para grupo Admin ou superusuário.
-const CACHE_NAME = 'pge-pwa-v76'
+// v77: backfill Casafruti (backfill-iniciar / backfill-parar) exige grupo Admin ou superusuário (403 para os demais).
+const CACHE_NAME = 'pge-pwa-v77'
 
 self.addEventListener('install', (event) => {
   // Ativação imediata da nova versão sem esperar fechamento das abas

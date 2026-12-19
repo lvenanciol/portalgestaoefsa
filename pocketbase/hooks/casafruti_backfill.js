@@ -549,6 +549,22 @@ routerAdd(
   'POST',
   '/backend/v1/casafruti/backfill-iniciar',
   (e) => {
+    /* SÓ ADMIN OU SUPERUSUÁRIO — a marca de modo forçado é global */
+    let ehAdmin = e.hasSuperuserAuth()
+    if (!ehAdmin && e.auth) {
+      try {
+        const gid = e.auth.getString('grupo_id')
+        if (gid) {
+          const grupos = $app.findRecordsByFilter('grupos_permissao', 'id = {:gid}', '', 1, 0, {
+            gid: gid,
+          })
+          if (grupos && grupos.length)
+            ehAdmin = String(grupos[0].getString('nome')).trim() === 'Admin'
+        }
+      } catch (_) {}
+    }
+    if (!ehAdmin) throw new ForbiddenError('Acesso restrito ao Admin.')
+
     let horas = 8
     try {
       const q = e.requestInfo().query || {}
@@ -729,6 +745,22 @@ routerAdd(
   'POST',
   '/backend/v1/casafruti/backfill-parar',
   (e) => {
+    /* SÓ ADMIN OU SUPERUSUÁRIO — a marca de modo forçado é global */
+    let ehAdmin = e.hasSuperuserAuth()
+    if (!ehAdmin && e.auth) {
+      try {
+        const gid = e.auth.getString('grupo_id')
+        if (gid) {
+          const grupos = $app.findRecordsByFilter('grupos_permissao', 'id = {:gid}', '', 1, 0, {
+            gid: gid,
+          })
+          if (grupos && grupos.length)
+            ehAdmin = String(grupos[0].getString('nome')).trim() === 'Admin'
+        }
+      } catch (_) {}
+    }
+    if (!ehAdmin) throw new ForbiddenError('Acesso restrito ao Admin.')
+
     try {
       const col = $app.findCollectionByNameOrId('sankhya_cache')
       let rec = null
