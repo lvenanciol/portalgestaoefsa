@@ -6,15 +6,8 @@ routerAdd(
     if (!e.auth) return e.unauthorizedError('Autenticação obrigatória.')
     const q = e.requestInfo().query || {}
     const emp = parseInt(String(q.empresa || '1'), 10)
-    const out = {}
+    const out = { emp: emp, amostra: [], conta: {} }
 
-    $app.findRecordsByFilter(
-      'casafruti_produto_metricas',
-      "periodo = '202612' && codemp = " + emp + ' && custo <= 0.01 && fat > 0',
-      '+codprod',
-      1000,
-      0,
-    )
     const cand = []
     try {
       const rs = $app.findRecordsByFilter(
@@ -26,47 +19,40 @@ routerAdd(
       )
       for (const r of rs) cand.push(r.getInt('codprod'))
     } catch (err) {
-      out.erroCand = String(err).slice(0, 150)
+      out.erro = String(err).slice(0, 150)
     }
-    out.n = cand.length
+    out.candidatos = cand.length
 
-    /* bloco de 40 com || e && */
-    const or = []
-    for (const c of cand) or.push('codprod = ' + c)
-    const filtro = '(' + or.join(' || ') + ') && codemp = ' + emp
-    out.filtro = filtro.slice(0, 120)
-    try {
-      const rs = $app.findRecordsByFilter('casafruti_custo', filtro, '-data_ref', 1000, 0)
-      out.bloco = rs.length
-      const vistos = {}
-      for (const r of rs) vistos[r.getInt('codprod')] = 1
-      out.prodsVistos = Object.keys(vistos).length
-      const falta = []
-      for (const c of cand) if (!vistos[c]) falta.push(c)
-      out.faltam = falta
-    } catch (err) {
-      out.erroBloco = String(err).slice(0, 200)
-    }
-
-    /* tentar produto a produto */
-    const um = {}
-    const errs = []
-    for (const c of cand.slice(0, 5)) {
+    /* PRODUTO A PRODUTO com CODEMP — a via confiavel */
+    let semCusto = 0,
+      comCusto = 0,
+      semLinha = 0,
+      erros = 0
+    for (const c of cand) {
       try {
         const rs = $app.findRecordsByFilter(
           'casafruti_custo',
           'codprod = ' + c + ' && codemp = ' + emp,
           '-data_ref',
-          5,
+          1,
           0,
         )
-        um[c] = rs.length ? rs[0].getFloat('cussemicm') : null
+        if (!rs || !rs.length) {
+          semLinha++
+          semCusto++
+        } else {
+          const v = rs[0].getFloat('cussemicm') || 0
+          if (v > 0.01) comCusto++
+          else semCusto++
+          if (out.amostra.length < 6) {
+            out.amostra.push({ codprod: c, valor: v, data: rs[0].getString('data_ref') })
+          }
+        }
       } catch (err) {
-        errs.push(c + ':' + String(err).slice(0, 80))
+        erros++
       }
     }
-    out.um = um
-    out.errs = errs
+    out.conta = { semCusto: semCusto, comCusto: comCusto, semLinha: semLinha, erros: erros }
     return e.json(200, out)
   },
   $apis.requireAuth(),
