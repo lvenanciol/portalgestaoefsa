@@ -48,6 +48,8 @@ interface LojaInv {
   ajuste_liquido?: number | null
   com_divergencia?: number | null
   valor_estoque?: number | null
+  /** itens sem custo (custo <= 0,01 e est. depois > 0) — bloco 7(f) */
+  sem_custo?: number | null
 }
 
 interface ItemInv {
@@ -103,6 +105,85 @@ export function CardInventarioCasafruti({ ano, mes }: { ano: number; mes: number
   const [erro, setErro] = useState('')
   const [cons, setCons] = useState<Consolidado | null>(null)
   const [lojas, setLojas] = useState<LojaInv[]>([])
+  /**
+   * FILTRO "ITENS SEM CUSTO" NO N1 — bloco 7(f), 19/12/2026.
+   * =======================================================
+   * O DONO: "filtro 'Itens sem custo' no N1 que propaga para cima".
+   *
+   * No N1 ele esconde as lojas sem nenhum item nessa condição — assim o
+   * usuário vê direto onde há problema, sem abrir 11 lojas para descobrir.
+   * Ao abrir a loja, o MESMO estado filtra o detalhe (N2/N3/N4), porque o
+   * `sem_custo` de cada item já existe no detalhe local.
+   */
+  const [soSemCustoLoja, setSoSemCustoLoja] = useState(false)
+  /**
+   * GRUPOS RECOMPUTADOS COM O FILTRO "SEM CUSTO" — bloco 7(f), 19/12/2026.
+   * Quando o filtro está marcado, N2 e N3 deixam de usar a lista que a rota
+   * mandou (que soma TODOS os itens) e passam a somar apenas os itens sem
+   * custo do detalhe local. É isso que faz o filtro "propagar para cima":
+   * o total do grupo passa a dizer quanto do grupo está sem custo.
+   *
+   * Fórmula de cada linha, idêntica à que a rota usava:
+   *   estoque_antes = Σ (qtd_sistema × custo_unit)
+   *   liquido       = Σ (div_qtd × custo_unit)
+   *   itens         = nº de produtos
+   */
+  const gruposPaiFiltrados = useMemo(() => {
+    if (!soSemCustoLoja) return gruposPai
+    const acc = new Map<string, any>()
+    for (const i of itens || []) {
+      if (Number(i.custo_unit) > 0.01) continue
+      if (!((Number(i.qtd_inventario) || 0) > 0)) continue
+      const k = String((i as any).codgrupai ?? '')
+      if (!acc.has(k)) {
+        const base = (gruposPai || []).find((g: any) => String(g.cod) === k)
+        acc.set(k, {
+          cod: (i as any).codgrupai,
+          nome: base?.nome || (i as any).nome_grupai || 'Grupo ' + k,
+          estoque_antes: 0,
+          liquido: 0,
+          itens: 0,
+        })
+      }
+      const g = acc.get(k)!
+      const qs = Number(i.qtd_sistema) || 0
+      const cu = Number(i.custo_unit) || 0
+      const dq = Number(i.div_qtd) || 0
+      g.estoque_antes += qs * cu
+      g.liquido += dq * cu
+      g.itens += 1
+    }
+    return Array.from(acc.values()).sort((a, b) => b.estoque_antes - a.estoque_antes)
+  }, [soSemCustoLoja, itens])
+
+  const gruposFilhoFiltrados = useMemo(() => {
+    if (!soSemCustoLoja) return gruposFilho
+    const acc = new Map<string, any>()
+    for (const i of itens || []) {
+      if (Number(i.custo_unit) > 0.01) continue
+      if (!((Number(i.qtd_inventario) || 0) > 0)) continue
+      const k = String((i as any).codgrupo ?? '')
+      if (!acc.has(k)) {
+        const base = (gruposFilho || []).find((g: any) => String(g.cod) === k)
+        acc.set(k, {
+          cod: (i as any).codgrupo,
+          codpai: (i as any).codgrupai,
+          nome: base?.nome || (i as any).nome_grupo || 'Subgrupo ' + k,
+          estoque_antes: 0,
+          liquido: 0,
+          itens: 0,
+        })
+      }
+      const g = acc.get(k)!
+      const qs = Number(i.qtd_sistema) || 0
+      const cu = Number(i.custo_unit) || 0
+      const dq = Number(i.div_qtd) || 0
+      g.estoque_antes += qs * cu
+      g.liquido += dq * cu
+      g.itens += 1
+    }
+    return Array.from(acc.values()).sort((a, b) => b.estoque_antes - a.estoque_antes)
+  }, [soSemCustoLoja, itens])
   const [ultima, setUltima] = useState<string | null>(null)
   const [adm, setAdm] = useState<string[]>([])
   const [aberto, setAberto] = useState(false)
@@ -293,7 +374,7 @@ function DetalheInventario({
    */
   const totalDepoisNivel = (() => {
     const arr: any[] = !grupoPaiSel
-      ? gruposPai || []
+      ? gruposPaiFiltrados || []
       : !grupoFilhoSel
         ? (gruposFilho || []).filter((f: any) => String(f.codpai) === String(grupoPaiSel?.cod))
         : []
@@ -535,6 +616,22 @@ function DetalheInventario({
     .filter((i: any) => {
       if (grupoPaiSel && String(i.codgrupai) !== String(grupoPaiSel.cod)) return false
       if (grupoFilhoSel && String(i.codgrupo) !== String(grupoFilhoSel.cod)) return false
+      /**
+       * PROPAGAÇÃO DO "ITENS SEM CUSTO" PARA CIMA — bloco 7(f), 19/12/2026.
+       * ==============================================================
+       * O DONO pediu que o filtro do N1 "propague para cima": com ele
+       * marcado, o nível de grupos (N2) e o de subgrupos (N3) passam a
+       * contar e somar SÓ os itens sem custo. Sem isso o filtro só valeria
+       * no N4 e o total do grupo continuaria incluindo produto com custo,
+       * escondendo quanto do grupo está sem custo.
+       *
+       * A régua é a mesma do backend (`sem_custo`): custo <= 0,01 E
+       * est. depois > 0.
+       */
+      if (soSemCustoLoja) {
+        const semCusto = !(Number(i.custo_unit) > 0.01) && (Number(i.qtd_inventario) || 0) > 0
+        if (!semCusto) return false
+      }
       return true
     })
     .map((i) => ({
@@ -905,10 +1002,39 @@ function DetalheInventario({
           {/* NÍVEL 1 — LOJAS */}
           {!sel && (
             <div className="p-2">
+              {/**
+               * FILTRO "ITENS SEM CUSTO" — bloco 7(f), 19/12/2026.
+               * Fica ACIMA da grade do N1 e vale para os 4 níveis: aqui
+               * esconde a loja sem nenhum item nessa condição; com a loja
+               * aberta, o mesmo estado filtra o detalhe (ver `filtrados`).
+               */}
+              <label className="flex items-center gap-1.5 px-2 pb-2 text-[11px] text-gray-600 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={soSemCustoLoja}
+                  onChange={(e) => setSoSemCustoLoja(e.target.checked)}
+                  className="h-3 w-3"
+                />
+                Itens sem custo
+                {soSemCustoLoja && (
+                  <span className="text-gray-400">
+                    · {lojas.filter((l: any) => Number(l.sem_custo || 0) > 0).length} de{' '}
+                    {lojas.length} loja(s)
+                  </span>
+                )}
+              </label>
               <GridConfiguravel
                 generico={null as unknown as any}
                 id="casafruti-inv-lojas"
-                linhas={lojas}
+                /**
+                 * FILTRO "ITENS SEM CUSTO" — bloco 7(f), 19/12/2026.
+                 * No N1 esconde a LOJA que não tem nenhum item sem custo.
+                 * A contagem vem da rota (`sem_custo` por empresa), com a
+                 * MESMA régua do detalhe: custo <= 0,01 e est. depois > 0.
+                 */
+                linhas={
+                  soSemCustoLoja ? lojas.filter((l: any) => Number(l.sem_custo || 0) > 0) : lojas
+                }
                 alturaMax={520}
                 chaveLinha={(l: any) => String(l.codemp)}
                 vazio="Nenhuma loja com inventário."
@@ -1385,7 +1511,7 @@ function DetalheInventario({
                      * voltar da tela.
                      */
                     id="casafruti-inv-pai"
-                    linhas={aplicaResumo(gruposPai)}
+                    linhas={aplicaResumo(gruposPaiFiltrados || [])}
                     /* ITEM (d) — 17/12/2026: os links de resumo saíram daqui. */
                     alturaMax={420}
                     chaveLinha={(g: any) => String(g.cod)}
@@ -1649,7 +1775,7 @@ function DetalheInventario({
                     id={'casafruti-inv-filho-' + grupoPaiSel.cod}
                     /* ITEM (d) — 17/12/2026: os links de resumo saíram daqui. */
                     linhas={aplicaResumo(
-                      (gruposFilho || []).filter(
+                      (gruposFilhoFiltrados || []).filter(
                         (f: any) => String(f.codpai) === String(grupoPaiSel.cod),
                       ),
                     )}

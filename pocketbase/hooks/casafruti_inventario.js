@@ -938,6 +938,19 @@ routerAdd(
         '       ROUND(SUM(CASE WHEN DV > 0 THEN DV ELSE 0 END), 2) SOBRAS, ' +
         '       ROUND(SUM(DV), 2) LIQUIDO, ' +
         '       SUM(CASE WHEN ABS(DQ) > 0.0001 THEN 1 ELSE 0 END) COM_DIV, ' +
+        /**
+         * CONTAGEM DE "SEM CUSTO" POR LOJA — bloco 7(f), 19/12/2026.
+         * =======================================================
+         * O DONO: "filtro 'Itens sem custo' no N1 que propaga para cima".
+         *
+         * Para o filtro do N1 funcionar sem abrir loja por loja, a rota
+         * precisa dizer QUANTOS itens sem custo cada loja tem. Uso aqui a
+         * MESMA régua do detalhe (linha 600 deste arquivo): custo <= 0,01
+         * **E** est. depois > 0. Sem a segunda condição, produto zerado e sem
+         * custo entraria na conta e o filtro mostraria loja que não tem nada.
+         */
+        '       SUM(CASE WHEN NVL(CFSA_GET_CUS_MED_SEM_ICMS(CODPROD, DTCONTAGEM, CODEMP, NULL),0) <= 0.01 ' +
+        '                AND NVL(QINV,0) > 0 THEN 1 ELSE 0 END) SEM_CUSTO, ' +
         '       ROUND(SUM(QSD * NVL(CFSA_GET_CUS_MED_SEM_ICMS(CODPROD, DTCONTAGEM, CODEMP, NULL), 0)), 2) ESTOQUE ' +
         'FROM V GROUP BY CODEMP ORDER BY CODEMP'
 
@@ -964,6 +977,13 @@ routerAdd(
             liquido: li,
             com_div: cd,
             estoque: es,
+            /**
+             * ITENS SEM CUSTO DA LOJA — bloco 7(f), 19/12/2026.
+             * Alimenta o filtro do N1: marcar "Itens sem custo" mostra só as
+             * lojas que têm produto nessa condição, e o N2/N3 já filtra por
+             * `sem_custo` quando a loja é aberta.
+             */
+            sem_custo: Number(n(row[7])) || 0,
           }
           tf += fa
           ts += so
