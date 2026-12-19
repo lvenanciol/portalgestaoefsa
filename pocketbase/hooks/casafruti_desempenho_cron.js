@@ -40,7 +40,77 @@
 // cron de `sem_custo_resumo` sempre usou) e `PB_INSTANCE_URL` em vez de
 // `127.0.0.1:8090` (que não é alcançável de dentro do container — medido:
 // GoError ao conectar).
-cronAdd('casafruti_desempenho_aquecer', '0 1 * * *', () => {
+cronAdd('casafruti_desempenho_aquecer', '*/5 * * * *', () => {
+  /**
+   * PORTAO DO CRON — decide se roda AGORA (Gestão Alertas, 19/12/2026).
+   * O registro do codigo e frequente (a cada 5 min); quem manda e a tela.
+   * Falha de leitura => usa o PADRAO: perder config nao desliga alerta.
+   * INLINE de proposito: `require('./lib/..')` nao funciona no JSVM.
+   */
+  const _cronBate = function (expr, d) {
+    const p = String(expr || '')
+      .trim()
+      .split(/\s+/)
+    if (p.length < 5) return false
+    const bate = function (campo, valor, minV, maxV) {
+      if (campo === '*' || campo === '?') return true
+      const partes = String(campo).split(',')
+      for (let i = 0; i < partes.length; i++) {
+        let faixa = partes[i]
+        let passo = 1
+        const barra = faixa.indexOf('/')
+        if (barra >= 0) {
+          passo = parseInt(faixa.slice(barra + 1), 10)
+          if (isNaN(passo) || passo < 1) passo = 1
+          faixa = faixa.slice(0, barra)
+        }
+        let ini = 0
+        let fim = 0
+        if (faixa === '*' || faixa === '') {
+          ini = minV
+          fim = maxV
+        } else if (faixa.indexOf('-') > 0) {
+          const ab = faixa.split('-')
+          ini = parseInt(ab[0], 10)
+          fim = parseInt(ab[1], 10)
+        } else {
+          ini = parseInt(faixa, 10)
+          fim = barra >= 0 ? maxV : ini
+        }
+        if (isNaN(ini) || isNaN(fim)) continue
+        if (valor < ini || valor > fim) continue
+        if (passo <= 1) return true
+        if ((valor - ini) % passo === 0) return true
+      }
+      return false
+    }
+    const domRestrito = p[2] !== '*'
+    const dowRestrito = p[4] !== '*'
+    if (!bate(p[0], d.getUTCMinutes(), 0, 59)) return false
+    if (!bate(p[1], d.getUTCHours(), 0, 23)) return false
+    if (!bate(p[3], d.getUTCMonth() + 1, 1, 12)) return false
+    if (domRestrito && dowRestrito) {
+      return bate(p[2], d.getUTCDate(), 1, 31) || bate(p[4], d.getUTCDay(), 0, 6)
+    }
+    if (!bate(p[4], d.getUTCDay(), 0, 6)) return false
+    return bate(p[2], d.getUTCDate(), 1, 31)
+  }
+  const _deveRodar = function (chave, padrao) {
+    let cfg = null
+    try {
+      cfg = $app.findFirstRecordByFilter('alertas_crons', 'chave = {:c}', { c: chave })
+    } catch (e) {
+      return _cronBate(padrao, new Date())
+    }
+    if (!cfg) return _cronBate(padrao, new Date())
+    if (cfg.get('ativo') === false) return false
+    const ov = String(cfg.getString('cron_ativo') || '').trim()
+    const usa = ov && ov.split(/\s+/).length >= 5 ? ov : padrao
+    return _cronBate(usa, new Date())
+  }
+  if (!_deveRodar('casafruti_desempenho_aquecer', '0 1 * * *')) return
+  const _t0 = Date.now()
+
   /* ENDEREÇO INTERNO — 13/12/2026. `PB_INSTANCE_URL` e `127.0.0.1:8090` NÃO
      são alcançáveis de dentro do container (GoError medido no log). As rotas
      `/backend/v1/*` só existem no host interno; no domínio público o `/api/*`
@@ -231,7 +301,77 @@ cronAdd('casafruti_desempenho_aquecer', '0 1 * * *', () => {
 // `casafruti_desempenho_aquecer` (01:00 UTC), para ler a tabela preenchida.
 // Roda o mês corrente E o anterior: em 01/12 a tela consulta novembro.
 // ============================================================================
-cronAdd('casafruti_sem_custo_resumo', '30 1 * * *', () => {
+cronAdd('casafruti_sem_custo_resumo', '*/5 * * * *', () => {
+  /**
+   * PORTAO DO CRON — decide se roda AGORA (Gestão Alertas, 19/12/2026).
+   * O registro do codigo e frequente (a cada 5 min); quem manda e a tela.
+   * Falha de leitura => usa o PADRAO: perder config nao desliga alerta.
+   * INLINE de proposito: `require('./lib/..')` nao funciona no JSVM.
+   */
+  const _cronBate = function (expr, d) {
+    const p = String(expr || '')
+      .trim()
+      .split(/\s+/)
+    if (p.length < 5) return false
+    const bate = function (campo, valor, minV, maxV) {
+      if (campo === '*' || campo === '?') return true
+      const partes = String(campo).split(',')
+      for (let i = 0; i < partes.length; i++) {
+        let faixa = partes[i]
+        let passo = 1
+        const barra = faixa.indexOf('/')
+        if (barra >= 0) {
+          passo = parseInt(faixa.slice(barra + 1), 10)
+          if (isNaN(passo) || passo < 1) passo = 1
+          faixa = faixa.slice(0, barra)
+        }
+        let ini = 0
+        let fim = 0
+        if (faixa === '*' || faixa === '') {
+          ini = minV
+          fim = maxV
+        } else if (faixa.indexOf('-') > 0) {
+          const ab = faixa.split('-')
+          ini = parseInt(ab[0], 10)
+          fim = parseInt(ab[1], 10)
+        } else {
+          ini = parseInt(faixa, 10)
+          fim = barra >= 0 ? maxV : ini
+        }
+        if (isNaN(ini) || isNaN(fim)) continue
+        if (valor < ini || valor > fim) continue
+        if (passo <= 1) return true
+        if ((valor - ini) % passo === 0) return true
+      }
+      return false
+    }
+    const domRestrito = p[2] !== '*'
+    const dowRestrito = p[4] !== '*'
+    if (!bate(p[0], d.getUTCMinutes(), 0, 59)) return false
+    if (!bate(p[1], d.getUTCHours(), 0, 23)) return false
+    if (!bate(p[3], d.getUTCMonth() + 1, 1, 12)) return false
+    if (domRestrito && dowRestrito) {
+      return bate(p[2], d.getUTCDate(), 1, 31) || bate(p[4], d.getUTCDay(), 0, 6)
+    }
+    if (!bate(p[4], d.getUTCDay(), 0, 6)) return false
+    return bate(p[2], d.getUTCDate(), 1, 31)
+  }
+  const _deveRodar = function (chave, padrao) {
+    let cfg = null
+    try {
+      cfg = $app.findFirstRecordByFilter('alertas_crons', 'chave = {:c}', { c: chave })
+    } catch (e) {
+      return _cronBate(padrao, new Date())
+    }
+    if (!cfg) return _cronBate(padrao, new Date())
+    if (cfg.get('ativo') === false) return false
+    const ov = String(cfg.getString('cron_ativo') || '').trim()
+    const usa = ov && ov.split(/\s+/).length >= 5 ? ov : padrao
+    return _cronBate(usa, new Date())
+  }
+  if (!_deveRodar('casafruti_sem_custo_resumo', '30 1 * * *')) return
+  const _t0 = Date.now()
+
   let pbUrl = String($secrets.get('PGE_INTERNAL_URL') || '').replace(/\/$/, '')
   if (!pbUrl || pbUrl.indexOf('http') !== 0) {
     pbUrl = ''
@@ -314,7 +454,77 @@ cronAdd('casafruti_sem_custo_resumo', '30 1 * * *', () => {
 // ESCOPO: outubro/2026 e novembro/2026, empresas 1,3,4,6,7,8,9,10,12,13.
 // Os demais períodos ficam PENDENTES, de propósito.
 // ============================================================================
-cronAdd('casafruti_carga_out_nov_2026', '*/2 * * * *', () => {
+cronAdd('casafruti_carga_out_nov_2026', '*/5 * * * *', () => {
+  /**
+   * PORTAO DO CRON — decide se roda AGORA (Gestão Alertas, 19/12/2026).
+   * O registro do codigo e frequente (a cada 5 min); quem manda e a tela.
+   * Falha de leitura => usa o PADRAO: perder config nao desliga alerta.
+   * INLINE de proposito: `require('./lib/..')` nao funciona no JSVM.
+   */
+  const _cronBate = function (expr, d) {
+    const p = String(expr || '')
+      .trim()
+      .split(/\s+/)
+    if (p.length < 5) return false
+    const bate = function (campo, valor, minV, maxV) {
+      if (campo === '*' || campo === '?') return true
+      const partes = String(campo).split(',')
+      for (let i = 0; i < partes.length; i++) {
+        let faixa = partes[i]
+        let passo = 1
+        const barra = faixa.indexOf('/')
+        if (barra >= 0) {
+          passo = parseInt(faixa.slice(barra + 1), 10)
+          if (isNaN(passo) || passo < 1) passo = 1
+          faixa = faixa.slice(0, barra)
+        }
+        let ini = 0
+        let fim = 0
+        if (faixa === '*' || faixa === '') {
+          ini = minV
+          fim = maxV
+        } else if (faixa.indexOf('-') > 0) {
+          const ab = faixa.split('-')
+          ini = parseInt(ab[0], 10)
+          fim = parseInt(ab[1], 10)
+        } else {
+          ini = parseInt(faixa, 10)
+          fim = barra >= 0 ? maxV : ini
+        }
+        if (isNaN(ini) || isNaN(fim)) continue
+        if (valor < ini || valor > fim) continue
+        if (passo <= 1) return true
+        if ((valor - ini) % passo === 0) return true
+      }
+      return false
+    }
+    const domRestrito = p[2] !== '*'
+    const dowRestrito = p[4] !== '*'
+    if (!bate(p[0], d.getUTCMinutes(), 0, 59)) return false
+    if (!bate(p[1], d.getUTCHours(), 0, 23)) return false
+    if (!bate(p[3], d.getUTCMonth() + 1, 1, 12)) return false
+    if (domRestrito && dowRestrito) {
+      return bate(p[2], d.getUTCDate(), 1, 31) || bate(p[4], d.getUTCDay(), 0, 6)
+    }
+    if (!bate(p[4], d.getUTCDay(), 0, 6)) return false
+    return bate(p[2], d.getUTCDate(), 1, 31)
+  }
+  const _deveRodar = function (chave, padrao) {
+    let cfg = null
+    try {
+      cfg = $app.findFirstRecordByFilter('alertas_crons', 'chave = {:c}', { c: chave })
+    } catch (e) {
+      return _cronBate(padrao, new Date())
+    }
+    if (!cfg) return _cronBate(padrao, new Date())
+    if (cfg.get('ativo') === false) return false
+    const ov = String(cfg.getString('cron_ativo') || '').trim()
+    const usa = ov && ov.split(/\s+/).length >= 5 ? ov : padrao
+    return _cronBate(usa, new Date())
+  }
+  if (!_deveRodar('casafruti_carga_out_nov_2026', '*/2 * * * *')) return
+  const _t0 = Date.now()
+
   const CHAVE_ON = 'cfat_carga_out_nov_2026'
   let pbUrl = String($secrets.get('PGE_INTERNAL_URL') || '').replace(/\/$/, '')
   if (!pbUrl || pbUrl.indexOf('http') !== 0) {
@@ -470,7 +680,77 @@ cronAdd('casafruti_carga_out_nov_2026', '*/2 * * * *', () => {
 // que já existe. Isso é um defeito da rota (não avança para trás), e corrigir
 // exige mudar o SQL — fica para decisão do dono, não para este cron.
 // ============================================================================
-cronAdd('casafruti_custo_manter', '10 2 * * *', () => {
+cronAdd('casafruti_custo_manter', '*/5 * * * *', () => {
+  /**
+   * PORTAO DO CRON — decide se roda AGORA (Gestão Alertas, 19/12/2026).
+   * O registro do codigo e frequente (a cada 5 min); quem manda e a tela.
+   * Falha de leitura => usa o PADRAO: perder config nao desliga alerta.
+   * INLINE de proposito: `require('./lib/..')` nao funciona no JSVM.
+   */
+  const _cronBate = function (expr, d) {
+    const p = String(expr || '')
+      .trim()
+      .split(/\s+/)
+    if (p.length < 5) return false
+    const bate = function (campo, valor, minV, maxV) {
+      if (campo === '*' || campo === '?') return true
+      const partes = String(campo).split(',')
+      for (let i = 0; i < partes.length; i++) {
+        let faixa = partes[i]
+        let passo = 1
+        const barra = faixa.indexOf('/')
+        if (barra >= 0) {
+          passo = parseInt(faixa.slice(barra + 1), 10)
+          if (isNaN(passo) || passo < 1) passo = 1
+          faixa = faixa.slice(0, barra)
+        }
+        let ini = 0
+        let fim = 0
+        if (faixa === '*' || faixa === '') {
+          ini = minV
+          fim = maxV
+        } else if (faixa.indexOf('-') > 0) {
+          const ab = faixa.split('-')
+          ini = parseInt(ab[0], 10)
+          fim = parseInt(ab[1], 10)
+        } else {
+          ini = parseInt(faixa, 10)
+          fim = barra >= 0 ? maxV : ini
+        }
+        if (isNaN(ini) || isNaN(fim)) continue
+        if (valor < ini || valor > fim) continue
+        if (passo <= 1) return true
+        if ((valor - ini) % passo === 0) return true
+      }
+      return false
+    }
+    const domRestrito = p[2] !== '*'
+    const dowRestrito = p[4] !== '*'
+    if (!bate(p[0], d.getUTCMinutes(), 0, 59)) return false
+    if (!bate(p[1], d.getUTCHours(), 0, 23)) return false
+    if (!bate(p[3], d.getUTCMonth() + 1, 1, 12)) return false
+    if (domRestrito && dowRestrito) {
+      return bate(p[2], d.getUTCDate(), 1, 31) || bate(p[4], d.getUTCDay(), 0, 6)
+    }
+    if (!bate(p[4], d.getUTCDay(), 0, 6)) return false
+    return bate(p[2], d.getUTCDate(), 1, 31)
+  }
+  const _deveRodar = function (chave, padrao) {
+    let cfg = null
+    try {
+      cfg = $app.findFirstRecordByFilter('alertas_crons', 'chave = {:c}', { c: chave })
+    } catch (e) {
+      return _cronBate(padrao, new Date())
+    }
+    if (!cfg) return _cronBate(padrao, new Date())
+    if (cfg.get('ativo') === false) return false
+    const ov = String(cfg.getString('cron_ativo') || '').trim()
+    const usa = ov && ov.split(/\s+/).length >= 5 ? ov : padrao
+    return _cronBate(usa, new Date())
+  }
+  if (!_deveRodar('casafruti_custo_manter', '10 2 * * *')) return
+  const _t0 = Date.now()
+
   let pbUrl = String($secrets.get('PGE_INTERNAL_URL') || '').replace(/\/$/, '')
   if (!pbUrl || pbUrl.indexOf('http') !== 0) {
     pbUrl = ''
@@ -595,7 +875,77 @@ cronAdd('casafruti_custo_manter', '10 2 * * *', () => {
 // realinhamento do CMV (02:50). Quando a fila termina, a execução sai em
 // silêncio (o ponteiro passa do fim e volta, mas as lojas já estarão boas).
 // ============================================================================
-cronAdd('casafruti_prodmetricas_retomar', '20 2 * * *', () => {
+cronAdd('casafruti_prodmetricas_retomar', '*/5 * * * *', () => {
+  /**
+   * PORTAO DO CRON — decide se roda AGORA (Gestão Alertas, 19/12/2026).
+   * O registro do codigo e frequente (a cada 5 min); quem manda e a tela.
+   * Falha de leitura => usa o PADRAO: perder config nao desliga alerta.
+   * INLINE de proposito: `require('./lib/..')` nao funciona no JSVM.
+   */
+  const _cronBate = function (expr, d) {
+    const p = String(expr || '')
+      .trim()
+      .split(/\s+/)
+    if (p.length < 5) return false
+    const bate = function (campo, valor, minV, maxV) {
+      if (campo === '*' || campo === '?') return true
+      const partes = String(campo).split(',')
+      for (let i = 0; i < partes.length; i++) {
+        let faixa = partes[i]
+        let passo = 1
+        const barra = faixa.indexOf('/')
+        if (barra >= 0) {
+          passo = parseInt(faixa.slice(barra + 1), 10)
+          if (isNaN(passo) || passo < 1) passo = 1
+          faixa = faixa.slice(0, barra)
+        }
+        let ini = 0
+        let fim = 0
+        if (faixa === '*' || faixa === '') {
+          ini = minV
+          fim = maxV
+        } else if (faixa.indexOf('-') > 0) {
+          const ab = faixa.split('-')
+          ini = parseInt(ab[0], 10)
+          fim = parseInt(ab[1], 10)
+        } else {
+          ini = parseInt(faixa, 10)
+          fim = barra >= 0 ? maxV : ini
+        }
+        if (isNaN(ini) || isNaN(fim)) continue
+        if (valor < ini || valor > fim) continue
+        if (passo <= 1) return true
+        if ((valor - ini) % passo === 0) return true
+      }
+      return false
+    }
+    const domRestrito = p[2] !== '*'
+    const dowRestrito = p[4] !== '*'
+    if (!bate(p[0], d.getUTCMinutes(), 0, 59)) return false
+    if (!bate(p[1], d.getUTCHours(), 0, 23)) return false
+    if (!bate(p[3], d.getUTCMonth() + 1, 1, 12)) return false
+    if (domRestrito && dowRestrito) {
+      return bate(p[2], d.getUTCDate(), 1, 31) || bate(p[4], d.getUTCDay(), 0, 6)
+    }
+    if (!bate(p[4], d.getUTCDay(), 0, 6)) return false
+    return bate(p[2], d.getUTCDate(), 1, 31)
+  }
+  const _deveRodar = function (chave, padrao) {
+    let cfg = null
+    try {
+      cfg = $app.findFirstRecordByFilter('alertas_crons', 'chave = {:c}', { c: chave })
+    } catch (e) {
+      return _cronBate(padrao, new Date())
+    }
+    if (!cfg) return _cronBate(padrao, new Date())
+    if (cfg.get('ativo') === false) return false
+    const ov = String(cfg.getString('cron_ativo') || '').trim()
+    const usa = ov && ov.split(/\s+/).length >= 5 ? ov : padrao
+    return _cronBate(usa, new Date())
+  }
+  if (!_deveRodar('casafruti_prodmetricas_retomar', '20 2 * * *')) return
+  const _t0 = Date.now()
+
   let pbUrl = String($secrets.get('PGE_INTERNAL_URL') || '').replace(/\/$/, '')
   if (!pbUrl || pbUrl.indexOf('http') !== 0) {
     pbUrl = ''
@@ -748,7 +1098,77 @@ cronAdd('casafruti_prodmetricas_retomar', '20 2 * * *', () => {
 // grupos pai que o front abre por padrão. Rodando de hora em hora, a tela
 // abre do cache; o TTL de 12 h do bloco de leitura renova sozinho.
 // ============================================================================
-cronAdd('casafruti_arv_aquecer', '25 * * * *', () => {
+cronAdd('casafruti_arv_aquecer', '*/5 * * * *', () => {
+  /**
+   * PORTAO DO CRON — decide se roda AGORA (Gestão Alertas, 19/12/2026).
+   * O registro do codigo e frequente (a cada 5 min); quem manda e a tela.
+   * Falha de leitura => usa o PADRAO: perder config nao desliga alerta.
+   * INLINE de proposito: `require('./lib/..')` nao funciona no JSVM.
+   */
+  const _cronBate = function (expr, d) {
+    const p = String(expr || '')
+      .trim()
+      .split(/\s+/)
+    if (p.length < 5) return false
+    const bate = function (campo, valor, minV, maxV) {
+      if (campo === '*' || campo === '?') return true
+      const partes = String(campo).split(',')
+      for (let i = 0; i < partes.length; i++) {
+        let faixa = partes[i]
+        let passo = 1
+        const barra = faixa.indexOf('/')
+        if (barra >= 0) {
+          passo = parseInt(faixa.slice(barra + 1), 10)
+          if (isNaN(passo) || passo < 1) passo = 1
+          faixa = faixa.slice(0, barra)
+        }
+        let ini = 0
+        let fim = 0
+        if (faixa === '*' || faixa === '') {
+          ini = minV
+          fim = maxV
+        } else if (faixa.indexOf('-') > 0) {
+          const ab = faixa.split('-')
+          ini = parseInt(ab[0], 10)
+          fim = parseInt(ab[1], 10)
+        } else {
+          ini = parseInt(faixa, 10)
+          fim = barra >= 0 ? maxV : ini
+        }
+        if (isNaN(ini) || isNaN(fim)) continue
+        if (valor < ini || valor > fim) continue
+        if (passo <= 1) return true
+        if ((valor - ini) % passo === 0) return true
+      }
+      return false
+    }
+    const domRestrito = p[2] !== '*'
+    const dowRestrito = p[4] !== '*'
+    if (!bate(p[0], d.getUTCMinutes(), 0, 59)) return false
+    if (!bate(p[1], d.getUTCHours(), 0, 23)) return false
+    if (!bate(p[3], d.getUTCMonth() + 1, 1, 12)) return false
+    if (domRestrito && dowRestrito) {
+      return bate(p[2], d.getUTCDate(), 1, 31) || bate(p[4], d.getUTCDay(), 0, 6)
+    }
+    if (!bate(p[4], d.getUTCDay(), 0, 6)) return false
+    return bate(p[2], d.getUTCDate(), 1, 31)
+  }
+  const _deveRodar = function (chave, padrao) {
+    let cfg = null
+    try {
+      cfg = $app.findFirstRecordByFilter('alertas_crons', 'chave = {:c}', { c: chave })
+    } catch (e) {
+      return _cronBate(padrao, new Date())
+    }
+    if (!cfg) return _cronBate(padrao, new Date())
+    if (cfg.get('ativo') === false) return false
+    const ov = String(cfg.getString('cron_ativo') || '').trim()
+    const usa = ov && ov.split(/\s+/).length >= 5 ? ov : padrao
+    return _cronBate(usa, new Date())
+  }
+  if (!_deveRodar('casafruti_arv_aquecer', '25 * * * *')) return
+  const _t0 = Date.now()
+
   const log = function (m) {
     try {
       console.log('[arv-aquecer] ' + m)
@@ -897,7 +1317,77 @@ cronAdd('casafruti_arv_aquecer', '25 * * * *', () => {
   )
 })
 
-cronAdd('casafruti_cmv_realinhar', '50 2 * * *', () => {
+cronAdd('casafruti_cmv_realinhar', '*/5 * * * *', () => {
+  /**
+   * PORTAO DO CRON — decide se roda AGORA (Gestão Alertas, 19/12/2026).
+   * O registro do codigo e frequente (a cada 5 min); quem manda e a tela.
+   * Falha de leitura => usa o PADRAO: perder config nao desliga alerta.
+   * INLINE de proposito: `require('./lib/..')` nao funciona no JSVM.
+   */
+  const _cronBate = function (expr, d) {
+    const p = String(expr || '')
+      .trim()
+      .split(/\s+/)
+    if (p.length < 5) return false
+    const bate = function (campo, valor, minV, maxV) {
+      if (campo === '*' || campo === '?') return true
+      const partes = String(campo).split(',')
+      for (let i = 0; i < partes.length; i++) {
+        let faixa = partes[i]
+        let passo = 1
+        const barra = faixa.indexOf('/')
+        if (barra >= 0) {
+          passo = parseInt(faixa.slice(barra + 1), 10)
+          if (isNaN(passo) || passo < 1) passo = 1
+          faixa = faixa.slice(0, barra)
+        }
+        let ini = 0
+        let fim = 0
+        if (faixa === '*' || faixa === '') {
+          ini = minV
+          fim = maxV
+        } else if (faixa.indexOf('-') > 0) {
+          const ab = faixa.split('-')
+          ini = parseInt(ab[0], 10)
+          fim = parseInt(ab[1], 10)
+        } else {
+          ini = parseInt(faixa, 10)
+          fim = barra >= 0 ? maxV : ini
+        }
+        if (isNaN(ini) || isNaN(fim)) continue
+        if (valor < ini || valor > fim) continue
+        if (passo <= 1) return true
+        if ((valor - ini) % passo === 0) return true
+      }
+      return false
+    }
+    const domRestrito = p[2] !== '*'
+    const dowRestrito = p[4] !== '*'
+    if (!bate(p[0], d.getUTCMinutes(), 0, 59)) return false
+    if (!bate(p[1], d.getUTCHours(), 0, 23)) return false
+    if (!bate(p[3], d.getUTCMonth() + 1, 1, 12)) return false
+    if (domRestrito && dowRestrito) {
+      return bate(p[2], d.getUTCDate(), 1, 31) || bate(p[4], d.getUTCDay(), 0, 6)
+    }
+    if (!bate(p[4], d.getUTCDay(), 0, 6)) return false
+    return bate(p[2], d.getUTCDate(), 1, 31)
+  }
+  const _deveRodar = function (chave, padrao) {
+    let cfg = null
+    try {
+      cfg = $app.findFirstRecordByFilter('alertas_crons', 'chave = {:c}', { c: chave })
+    } catch (e) {
+      return _cronBate(padrao, new Date())
+    }
+    if (!cfg) return _cronBate(padrao, new Date())
+    if (cfg.get('ativo') === false) return false
+    const ov = String(cfg.getString('cron_ativo') || '').trim()
+    const usa = ov && ov.split(/\s+/).length >= 5 ? ov : padrao
+    return _cronBate(usa, new Date())
+  }
+  if (!_deveRodar('casafruti_cmv_realinhar', '50 2 * * *')) return
+  const _t0 = Date.now()
+
   const agora = new Date()
   const ano = agora.getFullYear()
   const mes = agora.getMonth() + 1
@@ -1105,7 +1595,77 @@ cronAdd('casafruti_cmv_realinhar', '50 2 * * *', () => {
 // TUDO INLINE NO CALLBACK: o JSVM do PocketBase executa callbacks em outro
 // pool de VMs. Função ou constante no topo do arquivo dá
 // "Hook scoping error ... referenced inside callbacks".
-cronAdd('casafruti_semcusto_aquecer', '40 5 * * *', () => {
+cronAdd('casafruti_semcusto_aquecer', '*/5 * * * *', () => {
+  /**
+   * PORTAO DO CRON — decide se roda AGORA (Gestão Alertas, 19/12/2026).
+   * O registro do codigo e frequente (a cada 5 min); quem manda e a tela.
+   * Falha de leitura => usa o PADRAO: perder config nao desliga alerta.
+   * INLINE de proposito: `require('./lib/..')` nao funciona no JSVM.
+   */
+  const _cronBate = function (expr, d) {
+    const p = String(expr || '')
+      .trim()
+      .split(/\s+/)
+    if (p.length < 5) return false
+    const bate = function (campo, valor, minV, maxV) {
+      if (campo === '*' || campo === '?') return true
+      const partes = String(campo).split(',')
+      for (let i = 0; i < partes.length; i++) {
+        let faixa = partes[i]
+        let passo = 1
+        const barra = faixa.indexOf('/')
+        if (barra >= 0) {
+          passo = parseInt(faixa.slice(barra + 1), 10)
+          if (isNaN(passo) || passo < 1) passo = 1
+          faixa = faixa.slice(0, barra)
+        }
+        let ini = 0
+        let fim = 0
+        if (faixa === '*' || faixa === '') {
+          ini = minV
+          fim = maxV
+        } else if (faixa.indexOf('-') > 0) {
+          const ab = faixa.split('-')
+          ini = parseInt(ab[0], 10)
+          fim = parseInt(ab[1], 10)
+        } else {
+          ini = parseInt(faixa, 10)
+          fim = barra >= 0 ? maxV : ini
+        }
+        if (isNaN(ini) || isNaN(fim)) continue
+        if (valor < ini || valor > fim) continue
+        if (passo <= 1) return true
+        if ((valor - ini) % passo === 0) return true
+      }
+      return false
+    }
+    const domRestrito = p[2] !== '*'
+    const dowRestrito = p[4] !== '*'
+    if (!bate(p[0], d.getUTCMinutes(), 0, 59)) return false
+    if (!bate(p[1], d.getUTCHours(), 0, 23)) return false
+    if (!bate(p[3], d.getUTCMonth() + 1, 1, 12)) return false
+    if (domRestrito && dowRestrito) {
+      return bate(p[2], d.getUTCDate(), 1, 31) || bate(p[4], d.getUTCDay(), 0, 6)
+    }
+    if (!bate(p[4], d.getUTCDay(), 0, 6)) return false
+    return bate(p[2], d.getUTCDate(), 1, 31)
+  }
+  const _deveRodar = function (chave, padrao) {
+    let cfg = null
+    try {
+      cfg = $app.findFirstRecordByFilter('alertas_crons', 'chave = {:c}', { c: chave })
+    } catch (e) {
+      return _cronBate(padrao, new Date())
+    }
+    if (!cfg) return _cronBate(padrao, new Date())
+    if (cfg.get('ativo') === false) return false
+    const ov = String(cfg.getString('cron_ativo') || '').trim()
+    const usa = ov && ov.split(/\s+/).length >= 5 ? ov : padrao
+    return _cronBate(usa, new Date())
+  }
+  if (!_deveRodar('casafruti_semcusto_aquecer', '40 5 * * *')) return
+  const _t0 = Date.now()
+
   let pbUrl = String($secrets.get('PGE_INTERNAL_URL') || '').replace(/\/$/, '')
   if (!pbUrl || pbUrl.indexOf('http') !== 0) {
     pbUrl = ''

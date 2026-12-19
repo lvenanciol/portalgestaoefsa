@@ -43,7 +43,77 @@
 // de 200, avançando páginas até o lote voltar menor que 200. Sem teto cego de
 // páginas e sem lote de 500+ (que provocava 400/429 no backend).
 // ============================================================================
-cronAdd('casafruti_derivar_grupos', '0 * * * *', () => {
+cronAdd('casafruti_derivar_grupos', '*/5 * * * *', () => {
+  /**
+   * PORTAO DO CRON — decide se roda AGORA (Gestão Alertas, 19/12/2026).
+   * O registro do codigo e frequente (a cada 5 min); quem manda e a tela.
+   * Falha de leitura => usa o PADRAO: perder config nao desliga alerta.
+   * INLINE de proposito: `require('./lib/..')` nao funciona no JSVM.
+   */
+  const _cronBate = function (expr, d) {
+    const p = String(expr || '')
+      .trim()
+      .split(/\s+/)
+    if (p.length < 5) return false
+    const bate = function (campo, valor, minV, maxV) {
+      if (campo === '*' || campo === '?') return true
+      const partes = String(campo).split(',')
+      for (let i = 0; i < partes.length; i++) {
+        let faixa = partes[i]
+        let passo = 1
+        const barra = faixa.indexOf('/')
+        if (barra >= 0) {
+          passo = parseInt(faixa.slice(barra + 1), 10)
+          if (isNaN(passo) || passo < 1) passo = 1
+          faixa = faixa.slice(0, barra)
+        }
+        let ini = 0
+        let fim = 0
+        if (faixa === '*' || faixa === '') {
+          ini = minV
+          fim = maxV
+        } else if (faixa.indexOf('-') > 0) {
+          const ab = faixa.split('-')
+          ini = parseInt(ab[0], 10)
+          fim = parseInt(ab[1], 10)
+        } else {
+          ini = parseInt(faixa, 10)
+          fim = barra >= 0 ? maxV : ini
+        }
+        if (isNaN(ini) || isNaN(fim)) continue
+        if (valor < ini || valor > fim) continue
+        if (passo <= 1) return true
+        if ((valor - ini) % passo === 0) return true
+      }
+      return false
+    }
+    const domRestrito = p[2] !== '*'
+    const dowRestrito = p[4] !== '*'
+    if (!bate(p[0], d.getUTCMinutes(), 0, 59)) return false
+    if (!bate(p[1], d.getUTCHours(), 0, 23)) return false
+    if (!bate(p[3], d.getUTCMonth() + 1, 1, 12)) return false
+    if (domRestrito && dowRestrito) {
+      return bate(p[2], d.getUTCDate(), 1, 31) || bate(p[4], d.getUTCDay(), 0, 6)
+    }
+    if (!bate(p[4], d.getUTCDay(), 0, 6)) return false
+    return bate(p[2], d.getUTCDate(), 1, 31)
+  }
+  const _deveRodar = function (chave, padrao) {
+    let cfg = null
+    try {
+      cfg = $app.findFirstRecordByFilter('alertas_crons', 'chave = {:c}', { c: chave })
+    } catch (e) {
+      return _cronBate(padrao, new Date())
+    }
+    if (!cfg) return _cronBate(padrao, new Date())
+    if (cfg.get('ativo') === false) return false
+    const ov = String(cfg.getString('cron_ativo') || '').trim()
+    const usa = ov && ov.split(/\s+/).length >= 5 ? ov : padrao
+    return _cronBate(usa, new Date())
+  }
+  if (!_deveRodar('casafruti_derivar_grupos', '0 * * * *')) return
+  const _t0 = Date.now()
+
   const PREFIXO = 'cfat_deriv_'
   const LOTE = 200
   const pares = []
