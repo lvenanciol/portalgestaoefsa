@@ -482,6 +482,29 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-itens', (e) => {
     return { mapa: mapa, temCusto: temCusto }
   }
 
+  const sqlEntradas = function (lista, mm, ee) {
+    return (
+      'SELECT ITE.CODPROD, ' +
+      '  ROUND(MIN(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MENOR, ' +
+      '  ROUND(MAX(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MAIOR, ' +
+      '  ROUND(AVG(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MEDIA, ' +
+      '  COUNT(*) N ' +
+      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+      "WHERE CAB.TIPMOV = 'C' " +
+      ' AND CAB.DTNEG >= ADD_MONTHS(TRUNC(SYSDATE),-' +
+      String(mm) +
+      ') ' +
+      ' AND CAB.CODEMP = ' +
+      String(ee) +
+      ' AND ITE.QTDNEG > 0 ' +
+      ' AND ITE.VLRTOT > 0 ' +
+      ' AND ITE.CODPROD IN (' +
+      lista +
+      ') ' +
+      'GROUP BY ITE.CODPROD'
+    )
+  }
+
   const meses = lerMeses(q)
   const emp = parseInt(String(q.empresa || ''), 10)
   if (!/^\d+$/.test(String(emp))) {
