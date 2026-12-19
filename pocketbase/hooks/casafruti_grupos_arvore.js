@@ -5869,7 +5869,12 @@ routerAdd(
                   try {
                     loteD = $app.findRecordsByFilter(
                       'casafruti_grupo_metricas',
-                      "periodo = '" + perS + "' && nivel = '" + nivel + "'",
+                      "periodo = '" +
+                        perS +
+                        "' && nivel = '" +
+                        nivel +
+                        "'" +
+                        (empsS.length === 1 ? ' && codemp = ' + empsS[0] : ''),
                       'codgrupo',
                       500,
                       pgD * 500,
