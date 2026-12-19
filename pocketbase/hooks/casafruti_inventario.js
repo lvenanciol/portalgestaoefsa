@@ -1551,6 +1551,20 @@ routerAdd(
          * resposta devolve `lista`.
          */
         sem_custo: emp.sem_custo || 0,
+        /**
+         * VALORES DO N1 FILTRADO — TAREFA INVENTÁRIO (f).
+         * ===============================================
+         * A LISTA é montada AQUI, não do objeto `inv` nem direto de
+         * `empresas`. Foi exatamente esse o defeito da primeira tentativa:
+         * o campo existia em `empresas` mas a resposta devolve `lista`, e a
+         * tela lia `undefined` (mostrou 0 nas 11 lojas).
+         *
+         * Com o filtro "Itens sem custo" marcado, o N1 usa estes valores no
+         * lugar do total da loja, para agrupar de fato.
+         */
+        sem_antes: emp.sem_antes || 0,
+        sem_liquido: emp.sem_liquido || 0,
+        sem_itens: emp.sem_itens || 0,
       }
     })
     lista.sort(function (a, b) {
