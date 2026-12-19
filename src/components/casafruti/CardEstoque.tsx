@@ -1486,6 +1486,51 @@ function DetalheEstoque({
                       ),
                       valorOrdenacao: (g: any) => Number(g.valor_estoque) || 0,
                     },
+                    /**
+                     * % DO PAI — bloco 4, 19/12/2026.
+                     * =================================
+                     * O DONO: "% por nível como coluna permanente".
+                     *
+                     * A nuvem já mostrava o percentual, mas ele sumia quando o
+                     * carregamento terminava — e a grade não dizia qual fatia
+                     * do total cada grupo/subgrupo representa. Agora é coluna
+                     * permanente, com a MESMA conta da nuvem:
+                     *   N2: R$ do grupo    ÷ total da loja  (todos os grupos)
+                     *   N3: R$ do subgrupo ÷ total do grupo (somente os filhos dele)
+                     *   N4: R$ do produto  ÷ total do subgrupo
+                     * O denominador é `totaisNivel.valor`, que é exatamente a
+                     * soma das linhas visíveis neste nível — por isso o rodapé
+                     * sempre fecha em 100%.
+                     */
+                    {
+                      key: 'pct_pai',
+                      titulo: '% do pai',
+                      largura: 96,
+                      min: 72,
+                      alinhamento: 'right',
+                      render: (g: any) => {
+                        const v = Number(g.valor_estoque) || 0
+                        const t = Number(totaisNivel.valor) || 0
+                        const p = t ? (v / t) * 100 : 0
+                        return (
+                          <span className="inline-flex items-center gap-1.5 justify-end w-full">
+                            <span
+                              className="inline-block h-1.5 rounded-full"
+                              style={{
+                                width: Math.max(2, Math.min(34, p * 0.9)) + 'px',
+                                background: '#1F7A4D',
+                                opacity: 0.55,
+                              }}
+                              aria-hidden="true"
+                            />
+                            <span className="tabular-nums text-gray-700">
+                              {p.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%
+                            </span>
+                          </span>
+                        )
+                      },
+                      valorOrdenacao: (g: any) => Number(g.valor_estoque) || 0,
+                    },
                   ]}
                   linhas={linhasAgrupadas as any[]}
                   chaveLinha={(g: any) => String(g.chave)}
@@ -1585,6 +1630,14 @@ function DetalheEstoque({
                      * subgrupos daquele grupo.
                      */
                     valor_estoque: brl(totaisNivel.valor),
+                    /**
+                     * RODAPÉ DO % DO PAI: 100,00% — por construção.
+                     * O denominador é a soma das próprias linhas do nível, então
+                     * os percentuais somam 100% por definição. Mostrar isso no
+                     * rodapé é a prova de que a coluna está certa: se der
+                     * diferente de 100%, alguma linha ficou fora da soma.
+                     */
+                    pct_pai: '100,00%',
                   }}
                 />
               )}

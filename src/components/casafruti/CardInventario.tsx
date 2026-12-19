@@ -286,6 +286,22 @@ function DetalheInventario({
   const [grupoPaiSel, setGrupoPaiSel] = useState<any | null>(null)
   const [grupoFilhoSel, setGrupoFilhoSel] = useState<any | null>(null)
   /**
+   * TOTAL DO NÍVEL PARA O "% DO PAI" — bloco 4, 19/12/2026.
+   * A base é o EST. DEPOIS (estoque_antes + ajuste líquido), que é o valor que
+   * a grade desta tela mostra. O total é a soma do que está na grade do nível
+   * aberto, para os percentuais fecharem 100% no rodapé.
+   */
+  const totalDepoisNivel = (() => {
+    const arr: any[] = !grupoPaiSel
+      ? gruposPai || []
+      : !grupoFilhoSel
+        ? (gruposFilho || []).filter((f: any) => String(f.codpai) === String(grupoPaiSel?.cod))
+        : []
+    let t = 0
+    for (const x of arr) t += (Number(x?.estoque_antes) || 0) + (Number(x?.liquido) || 0)
+    return t
+  })()
+  /**
    * TRANSIÇÃO DE NÍVEL — itens (b) e (b1), 16/12/2026
    * ================================================
    * O DONO: "Corrigir igual ao n1". No N1 existe uma espera real (a rota leva
@@ -1484,6 +1500,49 @@ function DetalheInventario({
                               : brl((Number(g.estoque_antes) || 0) + (Number(g.liquido) || 0))}
                           </span>
                         ),
+                        valorOrdenacao: (g: any) =>
+                          (Number(g.estoque_antes) || 0) + (Number(g.liquido) || 0),
+                      },
+                      /**
+                       * % DO PAI NO INVENTÁRIO — bloco 4, 19/12/2026.
+                       * =============================================
+                       * Mesma régua do Estoque, mas com a base do Inventário:
+                       * o valor da linha é o EST. DEPOIS (estoque_antes +
+                       * ajuste líquido), não `valor_estoque` — esta tela não
+                       * tem essa coluna, e o total do nível é a soma do que
+                       * está na grade.
+                       *
+                       * N2: R$ do grupo   ÷ total da loja
+                       * N3: R$ do subgrupo ÷ total do grupo aberto
+                       * N4: R$ do produto  ÷ total do subgrupo
+                       */
+                      {
+                        key: 'pct_pai',
+                        titulo: '% do pai',
+                        largura: 96,
+                        min: 72,
+                        alinhamento: 'right' as const,
+                        render: (g: any) => {
+                          const v = (Number(g.estoque_antes) || 0) + (Number(g.liquido) || 0)
+                          const t = totalDepoisNivel || 0
+                          const p = t ? (v / t) * 100 : 0
+                          return (
+                            <span className="inline-flex items-center gap-1.5 justify-end w-full">
+                              <span
+                                className="inline-block h-1.5 rounded-full"
+                                style={{
+                                  width: Math.max(2, Math.min(34, Math.abs(p) * 0.9)) + 'px',
+                                  background: '#1F7A4D',
+                                  opacity: 0.55,
+                                }}
+                                aria-hidden="true"
+                              />
+                              <span className="tabular-nums text-gray-700">
+                                {p.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%
+                              </span>
+                            </span>
+                          )
+                        },
                         valorOrdenacao: (g: any) =>
                           (Number(g.estoque_antes) || 0) + (Number(g.liquido) || 0),
                       },
