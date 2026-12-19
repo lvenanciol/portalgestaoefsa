@@ -90,14 +90,14 @@ export function PainelForaPadrao({
   const [erro, setErro] = useState('')
   const [saltos, setSaltos] = useState<Salto[]>([])
   const [lojaAberta, setLojaAberta] = useState<number | null>(null)
-  const [pct, setPct] = useState(0)
-  const [etapa, setEtapa] = useState('')
+  /** etapa NUMÉRICA da barra (BarraProgresso usa etapa/total, não pct) */
+  const [etapaN, setEtapaN] = useState(0)
 
   useEffect(() => {
     let vivo = true
     setCarregando(true)
     setErro('')
-    setPct(0)
+    setEtapaN(0)
     ;(async () => {
       try {
         const alvos: Array<{ ano: number; mes: number }> = []
@@ -114,8 +114,7 @@ export function PainelForaPadrao({
         for (let i = 0; i < alvos.length; i++) {
           const al = alvos[i]
           if (!vivo) return
-          setEtapa('lendo ' + String(al.mes).padStart(2, '0') + '/' + al.ano)
-          setPct(Math.round((i / alvos.length) * 100))
+          setEtapaN(i)
           const per = String(al.ano) + String(al.mes).padStart(2, '0')
           const r: any = await pb.send('/backend/v1/casafruti/custo-saltos?periodo=' + per, {
             method: 'GET',
@@ -125,7 +124,7 @@ export function PainelForaPadrao({
         todos.sort((a, b) => (b.razao || 0) - (a.razao || 0))
         if (vivo) {
           setSaltos(todos)
-          setPct(100)
+          setEtapaN(3)
         }
       } catch (e: any) {
         if (vivo) setErro(String(e?.message || e).slice(0, 160))
@@ -238,10 +237,24 @@ export function PainelForaPadrao({
       </div>
 
       {carregando && (
-        <div className="py-6">
-          <BarraProgresso pct={pct} etapa={etapa} />
-          <NuvemCarregando />
-        </div>
+        <BarraProgresso
+          rotulo="Lendo entradas fora do padrão"
+          etapa={etapaN}
+          total={3}
+          alturaMin={160}
+        >
+          {/**
+           * NuvemCarregando exige `fonte` + `ativo`; sem eles o build quebra.
+           * Aqui ela é só o pano de fundo do carregamento, então monto uma
+           * fonte vazia — não há grade de lojas nesta seção para alimentar a
+           * nuvem com percentual por nível.
+           */}
+          <NuvemCarregando
+            ativo={carregando}
+            alturaMin={110}
+            fonte={{ campo: 'produto', url: '' } as any}
+          />
+        </BarraProgresso>
       )}
 
       {erro && (

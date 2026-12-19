@@ -832,6 +832,8 @@ export function DetalheGruposNovo({
   const [fForaPadrao, setFForaPadrao] = useState(false)
   /** o que a TELA exibe — só muda no Aplicar, igual ao todosAplicado */
   const [foraAplicado, setForaAplicado] = useState(false)
+  /** meses que o painel varre (1 = só o mês da tela, até 12) */
+  const [mesesSaltos, setMesesSaltos] = useState<number>(1)
 
   /**
    * ASSINATURA DA ÚLTIMA BUSCA DO NÍVEL 3 — TASK CFAT a, 13/12/2026
