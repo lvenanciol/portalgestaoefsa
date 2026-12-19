@@ -42,6 +42,23 @@ const brl = (v?: number | null) =>
     ? '—'
     : `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
+/**
+ * VALOR EXATO PARA O RODAPÉ DO N1 — TAREFA ESTOQUE (e), 19/12/2026.
+ * =================================================================
+ * O DONO: "o rodapé do N1 deve exibir valores no formato R$ 9.994,99 ao
+ * invés de R$ 10Mi".
+ *
+ * POR QUE UMA FUNÇÃO NOVA EM VEZ DE MEXER NA `brlMil`:
+ * `brlMil` é usada em CINCO lugares deste card (rodapé do N1, totalizador
+ * do cabeçalho, EST. ANTES, saldo atual e o aviso de negativo). O pedido
+ * é só o RODAPÉ DO N1. Trocar a função mudaria os cinco — e o dono foi
+ * explícito: nada além do solicitado.
+ */
+const brlExato = (v?: number | null) =>
+  v === null || v === undefined
+    ? '—'
+    : `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
 const brlMil = (v?: number | null) => {
   if (v === null || v === undefined) return '—'
   const abs = Math.abs(v)
@@ -1195,8 +1212,8 @@ function DetalheEstoque({
                  * Agora o rodapé é sempre a soma das linhas que estão na tela,
                  * venha o recorte de onde vier.
                  */
-                valor: brlMil(somaLinhasLojas.valor),
-                valor_ma: brlMil(somaLinhasLojas.valorMA),
+                valor: brlExato(somaLinhasLojas.valor),
+                valor_ma: brlExato(somaLinhasLojas.valorMA),
                 /**
                  * RODAPÉ COM TODAS AS COLUNAS PREENCHIDAS — item l.g
                  * =================================================
@@ -1211,7 +1228,7 @@ function DetalheEstoque({
                   varDe(estoqueAtual, estoqueMA) === null
                     ? '—'
                     : `${(varDe(estoqueAtual, estoqueMA) as number).toFixed(2)}%`,
-                valor_aa: brlMil(estoqueAA),
+                valor_aa: brlExato(estoqueAA),
                 var_aa:
                   varDe(estoqueAtual, estoqueAA) === null
                     ? '—'
