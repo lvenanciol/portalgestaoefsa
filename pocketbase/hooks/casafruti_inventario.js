@@ -1065,6 +1065,14 @@ routerAdd(
         // base do `% de quebra` na GRADE de lojas (29/11/2026).
         // Sem este campo a coluna mostrava "—" em todas as linhas.
         valor_estoque: agg ? agg.estoque : null,
+        /**
+         * ITENS SEM CUSTO DA LOJA — bloco 7(f), 19/12/2026.
+         * A lista final é montada daqui (e não do objeto `inv`), então o
+         * campo tem de ser repetido AQUI — foi por isso que a primeira
+         * tentativa mostrou "0 de 11": o dado existia em `empresas` mas a
+         * resposta devolve `lista`.
+         */
+        sem_custo: emp.sem_custo || 0,
       }
     })
     lista.sort(function (a, b) {
