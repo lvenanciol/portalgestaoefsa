@@ -730,9 +730,36 @@ routerAdd(
            * derrubava a 2ª chamada da rota.
            */
           const bruto = m.get('payload')
-          if (Array.isArray(bruto)) achados = bruto
-          else achados = JSON.parse(String(bruto || '[]'))
-          doCache = true
+          let lido = null
+          if (Array.isArray(bruto)) lido = bruto
+          else lido = JSON.parse(String(bruto || '[]'))
+          /**
+           * VALIDA O FORMATO DO CACHE — 19/12/2026.
+           * MEDIDO: com o cache, a rota devolvia 13.547 em vez de 83. O
+           * registro guardado não era a lista de saltos (é o mesmo campo
+           * `payload` que outras rotas usam, e ele pode trazer a varredura
+           * crua). Só aceito se TODO item tiver as chaves do salto; senão
+           * descarto e recalculo.
+           */
+          let valido = Array.isArray(lido)
+          if (valido) {
+            for (const it of lido) {
+              if (
+                !it ||
+                it.codprod === undefined ||
+                it.razao === undefined ||
+                it.custo_antes === undefined ||
+                it.custo_depois === undefined
+              ) {
+                valido = false
+                break
+              }
+            }
+          }
+          if (valido) {
+            achados = lido
+            doCache = true
+          }
         }
       } catch (eCache) {
         console.log('[saltos] cache leitura falhou: ' + String(eCache).slice(0, 120))
