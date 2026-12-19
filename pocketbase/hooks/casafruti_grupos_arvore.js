@@ -2245,7 +2245,26 @@ routerAdd(
         return mapa
       })()
 
+      /**
+       * TRES MAPAS DE CUSTO, CADA UM COM O SEU CORTE DE DATA
+       * Autorizado pelo dono (18/12/2026, ordem A).
+       * Antes: um mapa so, sem corte de data -> M.A e A.A usavam o custo
+       * MAIS RECENTE. Medido nov/2026 loja 1: 9 de 12 produtos com custo de
+       * dezembro; desvio de +14,6% numa amostra de 120 produtos.
+       * Agora: MES -> ultimo dia do mes; A.A. -> ultimo dia do ano anterior;
+       * M.A. -> ultimo dia do mes anterior. Uma leitura so, porque a lista
+       * ja vem do mais recente para o mais antigo.
+       */
+      const isoUltimoDia = function (ano, mes) {
+        const d = new Date(Date.UTC(ano, mes, 0))
+        return d.toISOString().slice(0, 10)
+      }
+      const corteMes = isoUltimoDia(anoP, mesP)
+      const corteAA = isoUltimoDia(anoP - 1, mesP)
+      const corteMA = isoUltimoDia(anoPAm, mesPAm)
       const mapaCP = {}
+      const mapaCPaa = {}
+      const mapaCPma = {}
       try {
         let pgC = 0
         let lidosC = 0
@@ -2279,7 +2298,13 @@ routerAdd(
           if (!linhas || !linhas.length) break
           for (const r of linhas) {
             const k = String(r.getInt('codprod'))
-            if (mapaCP[k] === undefined) mapaCP[k] = Number(r.getFloat('cussemicm')) || 0
+            const dtRef = String(r.getString('data_ref') || '').slice(0, 10)
+            const cu = Number(r.getFloat('cussemicm')) || 0
+            /* a lista vem do mais recente para o mais antigo: o primeiro que
+               satisfaz cada teto e o mais recente ate aquela data */
+            if (dtRef && dtRef <= corteMes && mapaCP[k] === undefined) mapaCP[k] = cu
+            if (dtRef && dtRef <= corteAA && mapaCPaa[k] === undefined) mapaCPaa[k] = cu
+            if (dtRef && dtRef <= corteMA && mapaCPma[k] === undefined) mapaCPma[k] = cu
           }
           lidosC += linhas.length
           pgC++
@@ -2393,7 +2418,16 @@ routerAdd(
          */
         const porDia = jan === 1 ? custoNaDataDaVenda[String(cod)] : null
         const porDiaBom = porDia && Number(porDia.custo) > 0.01
-        const cus = porDiaBom ? porDia.custo / (porDia.qtd || 1) : mapaCP[cod]
+        /**
+         * MAPA CERTO POR JANELA — 18/12/2026 (ordem A do dono).
+         * jan 1 = MES -> mapaCP (custo ate o fim do mes)
+         * jan 2 = A.A. -> mapaCPaa (custo ate o fim da janela do ano anterior)
+         * jan 3 = M.A. -> mapaCPma (custo ate o fim do mes anterior)
+         * Antes os tres usavam `mapaCP`, que nao tinha corte de data e
+         * devolvia sempre o custo mais recente.
+         */
+        const mapaJanela = jan === 2 ? mapaCPaa : jan === 3 ? mapaCPma : mapaCP
+        const cus = porDiaBom ? porDia.custo / (porDia.qtd || 1) : mapaJanela[cod]
         if (porDiaBom) {
           /* o valor correto já está pronto: usa direto, sem remultiplicar */
           a.custo[jan - 1] += porDia.custo
