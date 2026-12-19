@@ -105,17 +105,6 @@ export function CardInventarioCasafruti({ ano, mes }: { ano: number; mes: number
   const [erro, setErro] = useState('')
   const [cons, setCons] = useState<Consolidado | null>(null)
   const [lojas, setLojas] = useState<LojaInv[]>([])
-  /**
-   * FILTRO "ITENS SEM CUSTO" NO N1 — bloco 7(f), 19/12/2026.
-   * =======================================================
-   * O DONO: "filtro 'Itens sem custo' no N1 que propaga para cima".
-   *
-   * No N1 ele esconde as lojas sem nenhum item nessa condição — assim o
-   * usuário vê direto onde há problema, sem abrir 11 lojas para descobrir.
-   * Ao abrir a loja, o MESMO estado filtra o detalhe (N2/N3/N4), porque o
-   * `sem_custo` de cada item já existe no detalhe local.
-   */
-  const [soSemCustoLoja, setSoSemCustoLoja] = useState(false)
   const [ultima, setUltima] = useState<string | null>(null)
   const [adm, setAdm] = useState<string[]>([])
   const [aberto, setAberto] = useState(false)
@@ -297,6 +286,17 @@ function DetalheInventario({
   const [gruposPai, setGruposPai] = useState<any[] | null>(null)
   const [gruposFilho, setGruposFilho] = useState<any[] | null>(null)
   /**
+   * FILTRO "ITENS SEM CUSTO" — bloco 7(f), 19/12/2026.
+   * ==================================================
+   * O DONO: "filtro 'Itens sem custo' no N1 que propaga para cima".
+   *
+   * No N1 esconde a LOJA que não tem nenhum item nessa condição; com a loja
+   * aberta, filtra o detalhe e RECOMPUTA os grupos do N2/N3 a partir dos
+   * itens sem custo — assim o total do grupo diz quanto dele está sem custo
+   * em vez de somar tudo.
+   */
+  const [soSemCustoLoja, setSoSemCustoLoja] = useState(false)
+  /**
    * GRUPOS RECOMPUTADOS COM O FILTRO "SEM CUSTO" — bloco 7(f), 19/12/2026.
    * Quando o filtro está marcado, N2 e N3 deixam de usar a lista que a rota
    * mandou (que soma TODOS os itens) e passam a somar apenas os itens sem
@@ -334,7 +334,7 @@ function DetalheInventario({
       g.itens += 1
     }
     return Array.from(acc.values()).sort((a, b) => b.estoque_antes - a.estoque_antes)
-  }, [gruposPai, itens])
+  }, [soSemCustoLoja, gruposPai, itens])
 
   const gruposFilhoFiltrados = useMemo(() => {
     if (!soSemCustoLoja) return gruposFilho
@@ -363,7 +363,7 @@ function DetalheInventario({
       g.itens += 1
     }
     return Array.from(acc.values()).sort((a, b) => b.estoque_antes - a.estoque_antes)
-  }, [gruposFilho, itens])
+  }, [soSemCustoLoja, gruposFilho, itens])
 
   const [grupoPaiSel, setGrupoPaiSel] = useState<any | null>(null)
   const [grupoFilhoSel, setGrupoFilhoSel] = useState<any | null>(null)
