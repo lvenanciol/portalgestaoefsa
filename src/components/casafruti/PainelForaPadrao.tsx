@@ -41,6 +41,15 @@ type Salto = {
   qtd_antes?: number
   qtd_depois?: number
   variacao_pct?: number
+  /**
+   * TIPO DO ALERTA — 19/12/2026.
+   * `salto`  = um lançamento contra o anterior (>3x): troca de unidade,
+   *            erro de digitação, entrada errada.
+   * `erosao` = custo atual contra a MÉDIA dos 6 anteriores (>=2x): subiu
+   *            devagar e acumulou — o caso que o salto não pega.
+   */
+  tipo?: 'salto' | 'erosao'
+  base_media?: number
 }
 
 /** nome da loja — o mesmo mapa que as outras telas do Casafruti usam */
@@ -89,6 +98,14 @@ export function PainelForaPadrao({
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
   const [saltos, setSaltos] = useState<Salto[]>([])
+  /**
+   * FILTRO POR TIPO — 19/12/2026, pedido do dono:
+   * "mostre as erosões na mesma seção (com um filtro por tipo)".
+   *
+   * `todos` é o padrão porque as duas coisas são o MESMO problema visto de
+   * ângulos diferentes: o custo que entrou não é o custo real do produto.
+   */
+  const [tipoFiltro, setTipoFiltro] = useState<'todos' | 'salto' | 'erosao'>('todos')
   const [lojaAberta, setLojaAberta] = useState<number | null>(null)
   /** etapa NUMÉRICA da barra (BarraProgresso usa etapa/total, não pct) */
   const [etapaN, setEtapaN] = useState(0)
@@ -137,10 +154,20 @@ export function PainelForaPadrao({
     }
   }, [ano, mes, meses])
 
-  /** N1: agrupado por loja, com o maior salto de cada uma */
+  /**
+   * LISTA FILTRADA PELO TIPO — 19/12/2026.
+   * O filtro vale para o N1 (contagem por loja), o N2 (itens) e o CSV, então
+   * é aplicado UMA vez aqui e todo o resto herda.
+   */
+  const visiveis = useMemo(() => {
+    if (tipoFiltro === 'todos') return saltos
+    return saltos.filter((s) => (s.tipo || 'salto') === tipoFiltro)
+  }, [saltos, tipoFiltro])
+
+  /** N1: agrupado por loja, com a MAIOR razão de cada uma */
   const porLoja = useMemo(() => {
     const m = new Map<number, { codemp: number; qtd: number; maior: number; itens: Salto[] }>()
-    for (const s of saltos) {
+    for (const s of visiveis) {
       if (!m.has(s.codemp)) m.set(s.codemp, { codemp: s.codemp, qtd: 0, maior: 0, itens: [] })
       const g = m.get(s.codemp)!
       g.qtd++
@@ -148,7 +175,7 @@ export function PainelForaPadrao({
       if (s.razao > g.maior) g.maior = s.razao
     }
     return Array.from(m.values()).sort((a, b) => b.maior - a.maior)
-  }, [saltos])
+  }, [visiveis])
 
   function exportarCsv() {
     const cab = [
@@ -161,9 +188,11 @@ export function PainelForaPadrao({
       'variacao_pct',
       'qtd_antes',
       'qtd_depois',
+      'tipo',
+      'base_media',
     ]
     const linhas = [cab.join(';')]
-    for (const s of saltos) {
+    for (const s of visiveis) {
       linhas.push(
         [
           s.codemp,
@@ -175,6 +204,8 @@ export function PainelForaPadrao({
           String(s.variacao_pct ?? '').replace('.', ','),
           s.qtd_antes ?? '',
           s.qtd_depois ?? '',
+          s.tipo || 'salto',
+          s.base_media ?? '',
         ].join(';'),
       )
     }
@@ -216,17 +247,61 @@ export function PainelForaPadrao({
         </div>
         <span className="text-[11px] text-gray-500">
           {lojaAberta === null
-            ? porLoja.length + ' loja(s) · ' + saltos.length + ' entrada(s)'
+            ? porLoja.length + ' loja(s) · ' + visiveis.length + ' entrada(s)'
             : NOME_LOJA[lojaAberta] || 'Loja ' + lojaAberta}
         </span>
         <div className="ml-auto flex items-center gap-2">
-          <span className="text-[10.5px] text-gray-400">
-            salto &gt; 3x entre lançamentos consecutivos
-          </span>
+          {/**
+           * FILTRO POR TIPO — 19/12/2026.
+           * =================================
+           * O DONO: "mostre as erosões na mesma seção (com um filtro por tipo)".
+           *
+           * São dois jeitos de o custo ficar errado, e a diferença importa na
+           * hora de agir:
+           *   SALTO  (>3x)  = fato pontual — uma NF trocou unidade ou digitou
+           *                   errado. Corrige-se na origem, e o custo volta.
+           *   EROSÃO (>=2x vs média de 6) = o preço subiu devagar e acumulou.
+           *                   Não há "a nota errada" para achar; é preciso
+           *                   revisar o cadastro/negociação do produto.
+           */}
+          <div
+            className="flex items-center rounded-lg overflow-hidden"
+            style={{ border: '1px solid #E5E7EB' }}
+          >
+            {(
+              [
+                ['todos', 'Todos'],
+                ['salto', 'Saltos'],
+                ['erosao', 'Erosões'],
+              ] as const
+            ).map(([v, r]) => {
+              const ativo = tipoFiltro === v
+              const qtd =
+                v === 'todos'
+                  ? saltos.length
+                  : saltos.filter((x) => (x.tipo || 'salto') === v).length
+              return (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => setTipoFiltro(v)}
+                  className="h-7 px-2.5 text-[11px] whitespace-nowrap"
+                  style={{
+                    background: ativo ? '#1F7A4D' : '#fff',
+                    color: ativo ? '#fff' : '#374151',
+                    fontWeight: ativo ? 600 : 400,
+                  }}
+                >
+                  {r}
+                  <span className="ml-1 tabular-nums opacity-70">{qtd}</span>
+                </button>
+              )
+            })}
+          </div>
           <button
             type="button"
             onClick={exportarCsv}
-            disabled={!saltos.length}
+            disabled={!visiveis.length}
             className="h-8 px-2.5 rounded-lg flex items-center gap-1.5 text-[12px] disabled:opacity-40"
             style={{ border: '1px solid #E5E7EB', background: '#fff' }}
           >
@@ -266,7 +341,7 @@ export function PainelForaPadrao({
         </div>
       )}
 
-      {!carregando && !erro && !saltos.length && (
+      {!carregando && !erro && !visiveis.length && (
         <div className="py-10 text-center text-[12px] text-gray-400">
           Nenhuma entrada fora do padrão no período. O custo de todos os produtos variou menos de 3x
           entre lançamentos.
@@ -274,7 +349,7 @@ export function PainelForaPadrao({
       )}
 
       {/* ---------- N1: por loja ---------- */}
-      {!carregando && !erro && saltos.length > 0 && lojaAberta === null && (
+      {!carregando && !erro && visiveis.length > 0 && lojaAberta === null && (
         <div className="overflow-x-auto">
           <table className="w-full text-[12px]">
             <thead>
@@ -310,7 +385,7 @@ export function PainelForaPadrao({
               <tr style={{ background: '#F9FAFB', borderTop: '2px solid #E5E7EB' }}>
                 <td className="px-2 py-1.5 font-semibold">Total</td>
                 <td className="px-2 py-1.5 text-right tabular-nums font-semibold">
-                  {saltos.length}
+                  {visiveis.length}
                 </td>
                 <td className="px-2 py-1.5"></td>
               </tr>
@@ -325,9 +400,10 @@ export function PainelForaPadrao({
           <table className="w-full text-[12px]">
             <thead>
               <tr style={{ background: '#F9FAFB' }}>
+                <th className="text-left px-2 py-1.5 font-semibold">Tipo</th>
                 <th className="text-left px-2 py-1.5 font-semibold">Produto</th>
                 <th className="text-left px-2 py-1.5 font-semibold">Data</th>
-                <th className="text-right px-2 py-1.5 font-semibold">Custo antes</th>
+                <th className="text-right px-2 py-1.5 font-semibold">Custo base</th>
                 <th className="text-right px-2 py-1.5 font-semibold">Custo depois</th>
                 <th className="text-right px-2 py-1.5 font-semibold">Qtd ant.</th>
                 <th className="text-right px-2 py-1.5 font-semibold">Qtd dep.</th>
@@ -337,6 +413,30 @@ export function PainelForaPadrao({
             <tbody>
               {loja.itens.map((s, i) => (
                 <tr key={i} style={{ borderBottom: '1px solid #F3F4F6' }}>
+                  <td className="px-2 py-1.5">
+                    {/**
+                     * SELO DO TIPO — o "Custo base" muda de significado:
+                     * no salto é o lançamento ANTERIOR; na erosão é a MÉDIA
+                     * dos 6 anteriores. Sem o selo o número enganaria.
+                     */}
+                    <span
+                      className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold"
+                      style={
+                        (s.tipo || 'salto') === 'erosao'
+                          ? { background: '#FEF3C7', color: '#92400E' }
+                          : { background: '#FEE2E2', color: '#991B1B' }
+                      }
+                      title={
+                        (s.tipo || 'salto') === 'erosao'
+                          ? 'Custo atual vs média dos ' +
+                            (s.base_media || 6) +
+                            ' lançamentos anteriores'
+                          : 'Um lançamento contra o anterior'
+                      }
+                    >
+                      {(s.tipo || 'salto') === 'erosao' ? 'erosão' : 'salto'}
+                    </span>
+                  </td>
                   <td className="px-2 py-1.5 tabular-nums">{s.codprod}</td>
                   <td className="px-2 py-1.5 tabular-nums text-gray-600">{dataBr(s.data_ref)}</td>
                   <td className="px-2 py-1.5 text-right tabular-nums">{brl(s.custo_antes)}</td>
