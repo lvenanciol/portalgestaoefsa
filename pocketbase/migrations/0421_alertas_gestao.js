@@ -136,10 +136,14 @@ migrate(
         /** quantos itens o alerta carregava (0 = rodou e não achou nada) */
         { name: 'itens', type: 'number' },
       ],
-      indexes: [
-        'CREATE INDEX idx_alertas_envios_cron ON alertas_envios (chave_cron)',
-        'CREATE INDEX idx_alertas_envios_criado ON alertas_envios (created)',
-      ],
+      /**
+       * SÓ O ÍNDICE DE `chave_cron`.
+       * `created` é campo de sistema e NÃO pode entrar em CREATE INDEX na
+       * migration — o PocketBase recusou com "no such column: created" e a
+       * migration inteira não foi aplicada. A ordenação por data usa o
+       * índice implícito da chave primária, que já é suficiente aqui.
+       */
+      indexes: ['CREATE INDEX idx_alertas_envios_cron ON alertas_envios (chave_cron)'],
     })
     app.save(envios)
 
