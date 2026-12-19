@@ -56,38 +56,35 @@ onRecordsListRequest((e) => {
   try {
     col = String(e.collection.name || '')
   } catch (_) {}
+  // 13/12/2026 — mapa de LISTAGEM alinhado à interface: os nomes são as telas
+  // da matriz (MODULO_TELA em permissoes-service.ts). Antes, 'documentos-importacoes',
+  // 'atas-reunioes', 'tarefas-agenda', 'desempenho-unidade' e 'controle-acessos'
+  // não tinham linha em MODULOS_COM_MATRIZ aqui → telaModulo devolvia null e o
+  // grupo que a tela liberava levava 403 (frontend repetia a listagem: loop/429).
   const M = {
     casafruti_custo: ['financeiro-contabil', 'desempenho'],
     casafruti_cmv_grupo: ['financeiro-contabil', 'desempenho'],
-    contratos: ['contratos', 'documentos-importacoes', 'tarefas-agenda', 'dashboard-executivo'],
-    alvaras: ['documentos-importacoes', 'atas-reunioes'],
-    convencoes: ['documentos-importacoes'],
-    seguros: ['documentos-importacoes'],
-    processos_juridicos: ['documentos-importacoes'],
-    audiencias: ['documentos-importacoes', 'atas-reunioes'],
-    documentos: ['documentos-importacoes', 'financeiro-contabil'],
-    atas: ['documentos-importacoes', 'atas-reunioes'],
-    atas_reunioes: ['atas-reunioes', 'documentos-importacoes'],
+    contratos: ['contratos', 'documentos', 'tarefas', 'dashboard-executivo'],
+    alvaras: ['documentos', 'atas'],
+    convencoes: ['documentos'],
+    seguros: ['documentos'],
+    processos_juridicos: ['documentos'],
+    audiencias: ['documentos', 'atas'],
+    documentos: ['documentos', 'financeiro-contabil'],
+    atas: ['documentos', 'atas'],
+    atas_reunioes: ['atas', 'documentos'],
     cotacoes: ['cotacoes'],
     cotacoes_itens: ['cotacoes'],
     cotacoes_fornecedores: ['cotacoes'],
     cotacoes_propostas: ['cotacoes'],
     cotacoes_propostas_itens: ['cotacoes'],
     cotacoes_eventos: ['cotacoes'],
-    projetos: ['projetos', 'tarefas-agenda'],
-    marcos: ['projetos', 'tarefas-agenda'],
-    indicadores: ['indicadores', 'dashboard-executivo', 'desempenho-unidade'],
+    projetos: ['projetos', 'tarefas'],
+    marcos: ['projetos', 'tarefas'],
+    indicadores: ['indicadores', 'dashboard-executivo', 'desempenho'],
     emails: ['emails'],
     emails_inbox: ['emails'],
-    parceiros: [
-      'parceiros',
-      'tarefas-agenda',
-      'controle-acessos',
-      'projetos',
-      'atas-reunioes',
-      'indicadores',
-      'documentos-importacoes',
-    ],
+    parceiros: ['parceiros', 'tarefas', 'acessos', 'projetos', 'atas', 'indicadores', 'documentos'],
   }
   const mods = M[col]
   if (!mods) return e.next()
@@ -175,9 +172,10 @@ onRecordsListRequest((e) => {
     }
   }
   if (!ok) {
-    // Sem módulo: 403 Forbidden. Registra o bloqueio no log do hook.
+    // LISTAGEM sem módulo: 200 com lista vazia (paginação zerada), no formato do
+    // PocketBase, para o frontend não repetir a chamada em cascata. Registra o bloqueio.
     console.log('[api_gate] bloqueio de modulo (lista) colecao=' + col + ' grupo=' + nome)
-    throw new ForbiddenError('Seu grupo nao tem acesso a este modulo do portal.')
+    return e.json(200, { page: 1, perPage: 30, totalItems: 0, totalPages: 0, items: [] })
   }
   return e.next()
 })

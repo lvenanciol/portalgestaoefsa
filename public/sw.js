@@ -142,7 +142,9 @@
 // v78: bump de versão do PWA (nota regularizada: não constava no bump anterior).
 // v79: backfill Casafruti — token de serviço via $app.newSuperuserAuthToken(), 401/403 repetidos
 // interrompem a fila e desligam o modo forçado, e trava mantida durante toda a execução do cron.
-const CACHE_NAME = 'pge-pwa-v79'
+// v80: gate de API — listagem sem módulo responde 200 com lista vazia (fim do loop 403/429 em
+// contratos e atas); mapa de módulos da listagem alinhado à matriz da interface; view/criar/editar/excluir seguem 403.
+const CACHE_NAME = 'pge-pwa-v80'
 
 self.addEventListener('install', (event) => {
   // Ativação imediata da nova versão sem esperar fechamento das abas
