@@ -54,28 +54,91 @@ routerAdd(
         return { erro: String(err).slice(0, 140) }
       }
     }
-    /* a consulta EXATA do hook, com e sem o filtro novo, para os 60 produtos divergentes */
-    const cps = [11265, 11820, 11835, 11837, 12472, 12473, 12474, 12475, 12639, 13188]
-    const lista = cps.join(',')
-    const base =
-      "FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA WHERE CAB.TIPMOV = 'C' AND CAB.CODEMP=8 AND ITE.QTDNEG>0 AND CAB.DTNEG >= ADD_MONTHS(TRUNC(SYSDATE),-6) AND ITE.CODPROD IN (" +
-      lista +
-      ')'
-    return e.json(200, {
-      sem: rodar(
-        'SELECT ITE.CODPROD, ROUND(MAX(ITE.VLRTOT/NULLIF(ITE.QTDNEG,0)),4) MAIOR ' +
-          base +
-          ' GROUP BY ITE.CODPROD ORDER BY ITE.CODPROD',
-      ).rows,
-      com: rodar(
-        'SELECT ITE.CODPROD, ROUND(MAX(ITE.VLRTOT/NULLIF(ITE.QTDNEG,0)),4) MAIOR ' +
-          base +
-          ' AND NVL(CAB.CODTIPOPER,0) <> 1500 GROUP BY ITE.CODPROD ORDER BY ITE.CODPROD',
-      ).rows,
-      qtd1500_itens: rodar(
-        'SELECT COUNT(*) N FROM TGFITE I JOIN TGFCAB C ON C.NUNOTA=I.NUNOTA WHERE C.CODEMP=8 AND C.CODTIPOPER=1500 AND C.DTNEG >= ADD_MONTHS(TRUNC(SYSDATE),-6)',
-      ).rows,
-    })
+    const out = { total: 0, divergentes: 0, estoque_com: 0, estoque_sem: 0, amostra: [] }
+    let regs = []
+    try {
+      const rs = $app.findRecordsByFilter(
+        'casafruti_custo',
+        "codemp = 8 && data_ref = '2026-12-16'",
+        '+codprod',
+        1000,
+        0,
+      )
+      out.total = rs ? rs.length : 0
+      for (const r of rs || [])
+        regs.push({ id: r.id, cp: r.getInt('codprod'), v: r.getFloat('cussemicm') })
+    } catch (err) {
+      out.erro = String(err).slice(0, 150)
+    }
+    /* identifica os divergentes do TGFCUS */
+    const div = {}
+    for (let i = 0; i < regs.length; i += 40) {
+      const bloco = regs.slice(i, i + 40)
+      const lista = bloco
+        .map(function (x) {
+          return x.cp
+        })
+        .join(',')
+      const r = rodar(
+        "SELECT CODPROD, CUSSEMICM FROM TGFCUS WHERE CODEMP=8 AND DTATUAL=TO_DATE('16/12/2026','DD/MM/YYYY') AND CODPROD IN (" +
+          lista +
+          ')',
+      )
+      const mapa = {}
+      for (const row of r.rows || []) mapa[Number(row[0])] = Number(row[1])
+      for (const x of bloco) {
+        const erp = mapa[x.cp]
+        if (erp === undefined || Math.abs(erp - x.v) > 0.01) {
+          div[x.cp] = x
+          out.divergentes++
+        }
+      }
+    }
+    /* pega a QUANTIDADE de inventario (seq 2) de 16/12 para cada divergente e
+     calcula o efeito: com o valor espurio x com o custo correto (funcao) */
+    const cps = Object.keys(div)
+    for (let i = 0; i < cps.length; i += 40) {
+      const bloco = cps.slice(i, i + 40)
+      const lista = bloco
+        .map(function (x) {
+          return div[x].cp
+        })
+        .join(',')
+      const r = rodar(
+        'SELECT CODPROD, SUM(QTDEST) Q FROM TGFCTE WHERE CODEMP=8 AND CODPROD IN (' +
+          lista +
+          ") AND DTCONTAGEM=TO_DATE('16/12/2026','DD/MM/YYYY') AND SEQUENCIA=2 GROUP BY CODPROD",
+      )
+      const mapaQ = {}
+      for (const row of r.rows || []) mapaQ[Number(row[0])] = Number(row[1])
+      const r2 = rodar(
+        "SELECT CODPROD, CFSA_GET_CUS_MED_SEM_ICMS(CODPROD, TO_DATE('16/12/2026','DD/MM/YYYY'), 8, NULL) V FROM TGFPRO WHERE CODPROD IN (" +
+          lista +
+          ')',
+      )
+      const mapaV = {}
+      for (const row of r2.rows || []) mapaV[Number(row[0])] = Number(row[1])
+      for (const k of bloco) {
+        const x = div[k]
+        const q = mapaQ[x.cp] || 0
+        const vReal = mapaV[x.cp] || 0
+        out.estoque_com += q * x.v
+        out.estoque_sem += q * (vReal > 0.01 ? vReal : x.v)
+        if (out.amostra.length < 10 && q > 0)
+          out.amostra.push([
+            x.cp,
+            q,
+            x.v,
+            vReal,
+            Math.round(q * x.v * 100) / 100,
+            Math.round(q * (vReal > 0.01 ? vReal : x.v) * 100) / 100,
+          ])
+      }
+    }
+    out.estoque_com = Math.round(out.estoque_com * 100) / 100
+    out.estoque_sem = Math.round(out.estoque_sem * 100) / 100
+    out.delta = Math.round((out.estoque_com - out.estoque_sem) * 100) / 100
+    return e.json(200, out)
   },
   $apis.requireAuth(),
 )
