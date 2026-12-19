@@ -582,39 +582,42 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-itens', (e) => {
     }
   }
 
-  /* N2 — uma linha por PRODUTO da loja escolhida */
-  const sqlV =
-    'SELECT ITE.CODPROD, P.DESCRPROD, ' +
-    '  SUM(ITE.QTDNEG) QTD, SUM(ITE.VLRTOT) FAT, COUNT(DISTINCT CAB.NUNOTA) NFS ' +
-    'FROM TGFCAB CAB ' +
-    'JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
-    'JOIN TGFPRO P ON P.CODPROD = ITE.CODPROD ' +
-    "WHERE CAB.TIPMOV = 'V' " +
-    ' AND CAB.CODEMP = ' +
-    String(emp) +
-    " AND CAB.DTNEG >= TO_DATE('01/" +
-    String(mes).padStart(2, '0') +
-    '/' +
-    String(ano) +
-    "','DD/MM/YYYY') AND CAB.DTNEG < ADD_MONTHS(TO_DATE('01/" +
-    String(mes).padStart(2, '0') +
-    '/' +
-    String(ano) +
-    "','DD/MM/YYYY'),1) " +
-    ' AND ITE.QTDNEG > 0 ' +
-    'GROUP BY ITE.CODPROD, P.DESCRPROD'
-  const rV = rodar(sqlV, 170)
-  if (rV.erro) return e.json(502, { ok: false, erro: 'vendas: ' + rV.erro })
-
+  /**
+   * N2 — uma linha por PRODUTO da loja, da BASE LOCAL.
+   *
+   * Antes vinha do ERP (TGFCAB/TGFITE). MEDIDO em 19/12/2026: o ERP devolve
+   * 3.462 produtos vendidos na emp 8 e a base local 3.452 — a diferenca sao
+   * produtos que venderam mas nao tem linha em `casafruti_produto_metricas`.
+   * Como o N1 passou a ler a base local (o ERP corta em 5.000 linhas), as duas
+   * telas mostravam numeros diferentes para a MESMA pergunta (N1 271 x N2 307).
+   * Agora o N2 le a MESMA fonte do N1, e os dois batem por construcao.
+   */
   const vendidos = []
-  for (const row of rV.rows || []) {
-    vendidos.push({
-      codprod: Number(row[0]) || 0,
-      produto: String(row[1] || '(sem descrição)'),
-      qtd: Number(row[2]) || 0,
-      fat: Number(row[3]) || 0,
-      nfs: Number(row[4]) || 0,
-    })
+  try {
+    let off = 0
+    while (off < 20000) {
+      const rs = $app.findRecordsByFilter(
+        'casafruti_produto_metricas',
+        "periodo = '" + periodo + "' && codemp = " + Number(emp) + ' && fat > 0',
+        '+codprod',
+        1000,
+        off,
+      )
+      if (!rs || !rs.length) break
+      for (const r of rs) {
+        vendidos.push({
+          codprod: r.getInt('codprod'),
+          produto: r.getString('produto') || '(sem descrição)',
+          qtd: r.getFloat('qtd') || 0,
+          fat: r.getFloat('fat') || 0,
+          nfs: 0,
+        })
+      }
+      off += rs.length
+      if (rs.length < 1000) break
+    }
+  } catch (err) {
+    return e.json(502, { ok: false, erro: 'vendas: ' + String(err).slice(0, 140) })
   }
 
   const cods = []
