@@ -191,6 +191,108 @@ routerAdd(
     const rFx = rodarC(sqlCarga)
     if (rFx.erro) return e.json(502, { ok: false, erro: 'carga: ' + rFx.erro })
 
+    /**
+     * CUSTO VEM DA BASE LOCAL, POR DATA — 19/12/2026 (bloco 1, do dono).
+     * ===================================================================
+     * O DONO PERGUNTOU (TAREFA ESTOQUE e): "por que, com a flag desmarcada,
+     * o R\$ Estoque do card está diferente do valor/empresa na tela de
+     * inventários no período? Ex: Rio 2".
+     *
+     * CAUSA MEDIDA (emp 8, inventário de 16/12/2026): card Estoques
+     * R\$ 907.808,76 x Inventário EST. DEPOIS R\$ 935.859,87. Os dois lados
+     * tinham os MESMOS 5.032 produtos — a diferença era CUSTO, em 63 deles.
+     *
+     * Em 16/12 houve entrada de NF que mudou a unidade (caixa -> unidade) e o
+     * custo unitário saltou:
+     *   prod 18421: R\$ 9,49033 (29/10)  ->  R\$ 102,70861 (16/12)
+     *   prod 18440: R\$ 6,25583 (03/09)  ->  R\$ 150,14000 (16/12)
+     *
+     * A BASE `casafruti_custo` registrou o valor NOVO. A função
+     * `CFSA_GET_CUS_MED_SEM_ICMS(produto, DTCONTAGEM, empresa)` devolveu o
+     * valor ANTIGO mesmo recebendo a data da contagem. Ou seja: esta carga
+     * era o ÚNICO ponto do PGE que não lia a base por data — e por isso o
+     * card Estoques e o card Inventário nunca poderiam bater.
+     *
+     * AGORA: para a faixa carregada, leio `casafruti_custo` com
+     * `data_ref <= data do inventário` (o MESMO critério do Inventário) e
+     * sobrescrevo o custo que veio da função. A função fica só como recurso
+     * para produto sem nenhum lançamento na base.
+     */
+    /**
+     * FILTRO DE FAIXA EM `codprod` PARA A BASE — mesma faixa da carga.
+     * Limite de expressões do PocketBase: cada faixa tem 2.500 códigos, então
+     * uso `>=` e `<=` em vez de OR (o teto de 400 expressões devolve NADA).
+     */
+    const faixaCbFx = function (de, ate) {
+      let f = ''
+      if (ate > 0) f = ' && codprod > ' + de + ' && codprod <= ' + ate
+      return f
+    }
+    const custoBaseFx = {}
+    let custoBaseLidos = 0
+    let custoBaseAchou = 0
+    try {
+      const tokCb = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+      const urlCb = String($secrets.get('PB_INSTANCE_URL') || '')
+      /* data do inventário desta carga (a mesma que o SQL usou) */
+      let dataInvFx = ''
+      for (const row of rFx.rows || []) {
+        const d = normalizarData(row[1])
+        if (d && d > dataInvFx) dataInvFx = d
+      }
+      if (dataInvFx && tokCb && urlCb) {
+        /**
+         * A leitura é por FAIXA de codprod, igual à carga — sem isso eu
+         * precisaria paginar 144 mil linhas.
+         */
+        const filtroCb =
+          'codemp=' + empC + " && data_ref <= '" + dataInvFx + "'" + faixaCbFx(deFx, ateFx)
+        let pgCb = 1
+        while (pgCb <= 60) {
+          const rCb = $http.send({
+            url:
+              urlCb +
+              '/api/collections/casafruti_custo/records?perPage=1000&page=' +
+              pgCb +
+              '&sort=codprod,-data_ref&fields=codprod,cussemicm,data_ref&filter=' +
+              encodeURIComponent(filtroCb),
+            method: 'GET',
+            headers: { Authorization: tokCb },
+            timeout: 60,
+          })
+          const itCb = (rCb.json && rCb.json.items) || []
+          if (!itCb.length) break
+          for (const xCb of itCb) {
+            const kCb = String(Number(xCb.codprod))
+            /* ordenado por -data_ref: o primeiro é o mais recente até a data */
+            if (custoBaseFx[kCb] === undefined) {
+              custoBaseFx[kCb] = Number(xCb.cussemicm) || 0
+              custoBaseAchou++
+            }
+          }
+          custoBaseLidos += itCb.length
+          if (itCb.length < 1000) break
+          pgCb++
+        }
+      }
+      try {
+        console.log(
+          '[estoque] custo base: faixa ' +
+            deFx +
+            '-' +
+            ateFx +
+            ' lidos=' +
+            custoBaseLidos +
+            ' produtos=' +
+            custoBaseAchou,
+        )
+      } catch (_) {}
+    } catch (eCb) {
+      try {
+        console.log('[estoque] custo base falhou: ' + String(eCb).slice(0, 110))
+      } catch (_) {}
+    }
+
     const colFx = $app.findCollectionByNameOrId('casafruti_estoque_periodo')
     let gravados = 0
     let valorTotal = 0
@@ -202,7 +304,14 @@ routerAdd(
       const cp = n(row[2])
       const seq = n(row[3]) === 2 ? 2 : 1
       const qtd = n(row[4])
-      const custo = n(row[5])
+      /**
+       * CUSTO: base local VENCE a função do ERP — 19/12/2026.
+       * A base é a régua (diretiva do dono de 18/12) e é a MESMA fonte que o
+       * card Inventário usa. A função fica só como recurso.
+       */
+      const custoDaFuncao = n(row[5])
+      const custoNaBase = custoBaseFx[String(cp)]
+      const custo = custoNaBase !== undefined ? custoNaBase : custoDaFuncao
       const codGrupoF = n(row[6])
       const codGrupoPaiF = n(row[7])
       const valor = Math.round(qtd * custo * 100) / 100
