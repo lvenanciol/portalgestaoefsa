@@ -1145,9 +1145,23 @@ function DetalheEstoque({
                     ? lojasVisiveis.map((l) => ({
                         texto: String(l.empresa || 'Loja ' + l.codemp),
                         valor: Number(detalhePorEmp[String(l.codemp)]?.valor) || 0,
+                        /**
+                         * CLIQUE NO N1 — TAREFA ESTOQUE (a), 19/12/2026.
+                         * A palavra carrega o codemp e o nível de origem;
+                         * clicar abre o N2 daquela loja (N1 -> N2).
+                         */
+                        chave: l.codemp,
+                        nivel: 1,
                       }))
                     : undefined
                 }
+                onClique={(p) => {
+                  const alvo = (lojasVisiveis as any[]).find(
+                    (l) => String(l.codemp) === String(p.chave),
+                  )
+                  if (alvo) abrirLoja(alvo)
+                }}
+                nivelAtual={1}
               />
               {/**
                * BARRA COM % REAL — item b/c do Estoque (09/12/2026)
@@ -1364,30 +1378,66 @@ function DetalheEstoque({
                      * isso ele é passado em `totalPaiNuvem`.
                      */
                     palavrasValoradas={
-                      nivelInterno !== 2
-                        ? (() => {
+                      /**
+                       * N2 TAMBEM PASSA AS PALAVRAS — TAREFA ESTOQUE (a),
+                       * 19/12/2026. Antes o N2 vinha da rota `?nuvem=1` e não
+                       * tinha como carregar a chave de clique. Passando as
+                       * linhas da grade (que já estão em memória), a nuvem do
+                       * N2 fica clicável igual à do N3/N4 — e continua sendo
+                       * desenhada na hora, sem esperar o ERP.
+                       */
+                      (() => {
+                        /**
+                         * % DO PAI NOS NÍVEIS 3 E 4 — TAREFA ESTOQUE (c/d).
+                         * O denominador é o TOTAL DO NÍVEL ABERTO (a soma
+                         * das linhas que a grade vai mostrar), que é o
+                         * "total do pai" pedido: no N3 é o total do grupo,
+                         * no N4 é o total do subgrupo.
+                         */
+                        const arr = linhasAgrupadas as any[]
+                        let t = 0
+                        for (const g of arr) t += Number(g.valor_estoque) || 0
+                        return arr.map((g) => {
+                          const v = Number(g.valor_estoque) || 0
+                          return {
+                            texto: String(g.nome || ''),
+                            valor: t ? Math.round((v / t) * 10000) / 100 : 0,
                             /**
-                             * % DO PAI NOS NÍVEIS 3 E 4 — TAREFA ESTOQUE (c/d).
-                             * O denominador é o TOTAL DO NÍVEL ABERTO (a soma
-                             * das linhas que a grade vai mostrar), que é o
-                             * "total do pai" pedido: no N3 é o total do grupo,
-                             * no N4 é o total do subgrupo.
+                             * CHAVE PARA O CLIQUE — item (a).
+                             * `cod` é o código do grupo (N2) ou do
+                             * subgrupo (N3) que a linha da grade traz.
                              */
-                            const arr = linhasAgrupadas as any[]
-                            let t = 0
-                            for (const g of arr) t += Number(g.valor_estoque) || 0
-                            return arr.map((g) => {
-                              const v = Number(g.valor_estoque) || 0
-                              return {
-                                texto: String(g.nome || ''),
-                                valor: t ? Math.round((v / t) * 10000) / 100 : 0,
-                              }
-                            })
-                          })()
-                        : undefined
+                            chave: g.cod ?? g.codgrupo ?? g.codsubgrupo,
+                            nivel: nivelInterno,
+                          }
+                        })
+                      })()
                     }
                     sufixoValor="%"
                     rotuloValor="% do pai"
+                    onClique={(p) => {
+                      /**
+                       * CLIQUE NO N2/N3 — TAREFA ESTOQUE (a), 19/12/2026.
+                       * ================================================
+                       * O fluxo pedido é N1 -> N2 -> N3 -> N2 -> N1:
+                       *   · N2 (grupos)    -> abre o N3 daquele grupo
+                       *   · N3 (subgrupos) -> abre o N4 daquele subgrupo
+                       *   · N4 (produtos)  -> sem próximo nível: não navega
+                       * Voltar continua pelo "← Voltar"/setas, que já existem.
+                       */
+                      if (nivelInterno === 2) {
+                        const g = (linhasAgrupadas as any[]).find(
+                          (x) => String(x.cod ?? x.codgrupo) === String(p.chave),
+                        )
+                        if (g) setFiltroGrupo({ cod: g.cod ?? g.codgrupo, nome: g.nome })
+                      } else if (nivelInterno === 3) {
+                        const sg = (linhasAgrupadas as any[]).find(
+                          (x) => String(x.cod ?? x.codsubgrupo) === String(p.chave),
+                        )
+                        if (sg) setFiltroSubgrupo({ cod: sg.cod ?? sg.codsubgrupo, nome: sg.nome })
+                      }
+                    }}
+                    nivelAtual={nivelInterno}
                   />
                   {/**
                    * BARRA DE PROGRESSO SOB A NUVEM — itens l.a e l.c (08/12/2026)

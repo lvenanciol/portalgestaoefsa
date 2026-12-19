@@ -36,8 +36,27 @@ export interface PalavraValor {
   texto: string
   /** valor do item — define o tamanho da palavra (R$ ou %) */
   valor: number
+  /**
+   * IDENTIDADE PARA O CLIQUE — TAREFA ESTOQUE (a), 19/12/2026.
+   * ========================================================
+   * O DONO: "as nuvens de palavras exibidas devem funcionar no fluxo
+   * N1 -> N2 -> N3 -> N2 -> N1".
+   *
+   * `chave` é o que identifica a linha de origem (codemp, codgrupo,
+   * codsubgrupo) e `nivel` diz de qual nível ela veio. Opcionais: nuvem
+   * sem clique continua funcionando como antes (CMV usa assim).
+   */
+  chave?: string | number
+  nivel?: number
 }
-
+/**
+ * CLIQUE NA PALAVRA — item (a) do Estoque.
+ * Recebe a palavra clicada e o nível de onde ela veio. Quem chama decide
+ * se abre o próximo nível (N1->N2->N3) ou volta um nível (N3->N2->N1).
+ */
+export interface CliqueNuvem {
+  (p: PalavraValor, nivel: number): void
+}
 interface Fonte {
   url: string
   campo: string
@@ -88,6 +107,8 @@ export function NuvemCarregando({
   urlLeve,
   sufixoValor,
   rotuloValor,
+  onClique,
+  nivelAtual,
 }: {
   fonte: Fonte
   ativo: boolean
@@ -102,6 +123,18 @@ export function NuvemCarregando({
   sufixoValor?: string
   /** dica de leitura no title: "AÇOUGUE · % CMV 55,77%" */
   rotuloValor?: string
+  /**
+   * CLIQUE NA PALAVRA — TAREFA ESTOQUE (a), 19/12/2026.
+   * =================================================
+   * O DONO: "as nuvens de palavras exibidas devem funcionar no fluxo
+   * N1 -> N2 -> N3 -> N2 -> N1".
+   *
+   * Sem `onClique` a nuvem é só informativa (é o caso do CMV). Com ele,
+   * cada palavra vira um botão que abre o nível seguinte ou volta um nível.
+   */
+  onClique?: CliqueNuvem
+  /** nível de onde esta nuvem está falando (1, 2 ou 3) */
+  nivelAtual?: number
 }) {
   const [palavras, setPalavras] = useState<PalavraValor[]>([])
   const [reveladas, setReveladas] = useState(0)
@@ -379,6 +412,31 @@ export function NuvemCarregando({
               <span
                 key={p.texto}
                 title={dicaDe(p)}
+                /**
+                 * CLIQUE NA PALAVRA — TAREFA ESTOQUE (a), 19/12/2026.
+                 * ================================================
+                 * "as nuvens de palavras exibidas devem funcionar no fluxo
+                 *  N1 -> N2 -> N3 -> N2 -> N1".
+                 *
+                 * Só é clicável quando o chamador passa `onClique` E a
+                 * palavra tem `chave` (sem chave não há o que abrir). Quem
+                 * decide se abre ou volta é o chamador, pelo `nivel`.
+                 */
+                onClick={
+                  onClique && p.chave !== undefined ? () => onClique(p, nivelAtual || 1) : undefined
+                }
+                role={onClique && p.chave !== undefined ? 'button' : undefined}
+                tabIndex={onClique && p.chave !== undefined ? 0 : undefined}
+                onKeyDown={
+                  onClique && p.chave !== undefined
+                    ? (ev) => {
+                        if (ev.key === 'Enter' || ev.key === ' ') {
+                          ev.preventDefault()
+                          onClique(p, nivelAtual || 1)
+                        }
+                      }
+                    : undefined
+                }
                 style={{
                   color: corDa(p.texto),
                   fontSize: p.tamanho + 'px',
@@ -394,6 +452,7 @@ export function NuvemCarregando({
                   display: 'inline-block',
                   transition: 'opacity 260ms ease',
                   whiteSpace: 'nowrap',
+                  cursor: onClique && p.chave !== undefined ? 'pointer' : 'default',
                 }}
               >
                 {p.texto}
