@@ -1079,3 +1079,132 @@ cronAdd('casafruti_cmv_realinhar', '50 2 * * *', () => {
     }
   }
 })
+
+// ============================================================================
+// CRON — AQUECE O CACHE DO "TODOS SEM CUSTO" (19/12/2026)
+// ============================================================================
+//
+// O DONO: "b) Aquecer o cache do SEMCUSTO por cron".
+//
+// POR QUE: medido em 19/12/2026, o painel "Todos sem custo" custa
+//   N1 (lista de lojas) .... 14.130 ms no primeiro acesso,   45 ms depois
+//   N2 (itens da loja) ..... 12.757 ms no primeiro acesso,   29-49 ms depois
+// O cache já existia e funciona; o problema é a PRIMEIRA pessoa que abre a
+// tela pagar 13-14 s de consulta ao ERP. Com o cache quente, ela vê o dado
+// em menos de 50 ms.
+//
+// ESTE CRON FAZ O PAPEL DE "PRIMEIRA PESSOA", às 05:40 UTC (02:40 BRT) —
+// antes do expediente e depois do `casafruti_custo_manter` das 02:10, que é
+// quem atualiza `casafruti_custo`. Aquecer antes disso aqueceria dado velho.
+//
+// CUSTO CONTROLADO: 1 loja por rodada, com ponteiro em `sankhya_cache`
+// (`cfat_semcusto_ponteiro`), igual ao `casafruti_prodmetricas_retomar`.
+// Em 11 rodadas o ciclo completo; o cache tem validade própria e não expira
+// antes de ser reaquecido.
+//
+// TUDO INLINE NO CALLBACK: o JSVM do PocketBase executa callbacks em outro
+// pool de VMs. Função ou constante no topo do arquivo dá
+// "Hook scoping error ... referenced inside callbacks".
+cronAdd('casafruti_semcusto_aquecer', '40 5 * * *', () => {
+  let pbUrl = String($secrets.get('PGE_INTERNAL_URL') || '').replace(/\/$/, '')
+  if (!pbUrl || pbUrl.indexOf('http') !== 0) {
+    pbUrl = ''
+    try {
+      const st = $app.settings()
+      const host = String((st.meta && st.meta.appURL) || '').replace(/\/$/, '')
+      if (host && host.indexOf('http') === 0) {
+        const m = host.match(/^https?:\/\/([a-z0-9]+)\.goskip\.app$/i)
+        pbUrl = m ? 'https://' + m[1] + '.shrd01.internal.goskip.dev' : host
+      }
+    } catch (_) {}
+  }
+  const pbTok = String($secrets.get('PB_SUPERUSER_TOKEN') || '').trim()
+  if (!pbUrl || !pbTok) {
+    console.log('[semcusto-aquecer] sem host interno ou PB_SUPERUSER_TOKEN')
+    return
+  }
+
+  const MESES = 3
+  const CHAVE = 'cfat_semcusto_ponteiro'
+  /* as 11 lojas com inventário; a 7 entra porque o painel a exibe */
+  const FILA = [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13]
+  let pos = 0
+  try {
+    const p = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: CHAVE })
+    if (p) pos = Number(p.getString('payload') || '0') || 0
+  } catch (_) {}
+  if (pos < 0 || pos >= FILA.length) pos = 0
+
+  const emp = FILA[pos]
+  let okN1 = false
+  let okN2 = false
+
+  /* ---------- N1: lista de lojas (aquece a rota consolidada) ---------- */
+  try {
+    const r = $http.send({
+      url: pbUrl + '/backend/v1/casafruti/sem-custo-lojas?meses=' + MESES,
+      method: 'GET',
+      headers: { Authorization: pbTok },
+      timeout: 240,
+    })
+    okN1 = r.statusCode === 200
+    console.log(
+      '[semcusto-aquecer] N1 ' +
+        MESES +
+        'm: HTTP ' +
+        r.statusCode +
+        ' lojas=' +
+        ((r.json && r.json.lojas && r.json.lojas.length) || 0),
+    )
+  } catch (e1) {
+    console.log('[semcusto-aquecer] N1: ' + String(e1).slice(0, 120))
+  }
+
+  /* ---------- N2: itens da loja da vez ---------- */
+  try {
+    const r = $http.send({
+      url: pbUrl + '/backend/v1/casafruti/sem-custo-itens?empresa=' + emp + '&meses=' + MESES,
+      method: 'GET',
+      headers: { Authorization: pbTok },
+      timeout: 240,
+    })
+    okN2 = r.statusCode === 200
+    console.log(
+      '[semcusto-aquecer] N2 emp' +
+        emp +
+        ': HTTP ' +
+        r.statusCode +
+        ' itens=' +
+        ((r.json && r.json.itens && r.json.itens.length) || 0),
+    )
+  } catch (e2) {
+    console.log('[semcusto-aquecer] N2 emp' + emp + ': ' + String(e2).slice(0, 120))
+  }
+
+  /* avança o ponteiro só quando a loja da vez respondeu bem */
+  if (okN1 || okN2) {
+    try {
+      const col = $app.findCollectionByNameOrId('sankhya_cache')
+      const proximo = String((pos + 1) % FILA.length)
+      let rec = null
+      try {
+        rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: CHAVE })
+      } catch (_) {}
+      if (rec) {
+        rec.set('payload', proximo)
+        rec.set('gerado_em', new DateTime().string())
+        $app.save(rec)
+      } else {
+        const novo = new Record(col)
+        novo.set('chave', CHAVE)
+        novo.set('payload', proximo)
+        novo.set('gerado_em', new DateTime().string())
+        novo.set('status', 'ok')
+        $app.save(novo)
+      }
+      console.log('[semcusto-aquecer] proxima loja: ' + FILA[Number(proximo)])
+    } catch (eP) {
+      console.log('[semcusto-aquecer] ponteiro: ' + String(eP).slice(0, 100))
+    }
+  }
+})
