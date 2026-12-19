@@ -35,6 +35,7 @@ import ConfiguracoesPage from './pages/ConfiguracoesCompletaPage'
 import ParceirosPage from './pages/ParceirosPage'
 import LogomarcasPage from './pages/LogomarcasPage'
 import StatusIntegracoesPage from './pages/integracoes/StatusIntegracoesPage'
+import GestaoAlertasPage from './pages/GestaoAlertasPage'
 import SankhyaIntegracaoPage from './pages/integracoes/SankhyaPage'
 import WhatsAppIntegracaoPage from './pages/integracoes/WhatsAppPage'
 import EmailIntegracaoPage from './pages/integracoes/EmailIntegracaoPage'
@@ -463,6 +464,14 @@ const AppRoutes = () => {
           element={
             <RotaProtegida>
               <LogomarcasPage />
+            </RotaProtegida>
+          }
+        />
+        <Route
+          path="/alertas"
+          element={
+            <RotaProtegida>
+              <GestaoAlertasPage />
             </RotaProtegida>
           }
         />
