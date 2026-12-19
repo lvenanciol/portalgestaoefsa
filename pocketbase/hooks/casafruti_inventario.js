@@ -426,7 +426,17 @@ routerAdd(
       const itens = (rIt.rows || []).map(function (row) {
         return {
           codemp: n(row[0]),
-          data: row[1] ? String(row[1]).slice(0, 10) : dIso,
+          /**
+           * DATA DO ITEM EM ISO — 18/12/2026.
+           * `row[1]` vem do gateway como `24112026 0`; `.slice(0,10)` mantinha
+           * esse formato e a tela exibia "24112026 0". Agora normaliza.
+           */
+          data: (function (v) {
+            const s = String(v || '').trim()
+            if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10)
+            const m = s.match(/^(\d{2})(\d{2})(\d{4})/)
+            return m ? m[3] + '-' + m[2] + '-' + m[1] : dIso
+          })(row[1] ? row[1] : dIso),
           codprod: n(row[2]),
           descrprod: row[3] ? String(row[3]) : '',
           codgrupai: n(row[4]),
@@ -483,8 +493,41 @@ routerAdd(
       let custoDaBase = 0
       let custoDoErp = 0
       if (itens.length && String(q.custo_erp || '') !== '1') {
+        /**
+         * DATA DO INVENTÁRIO EM ISO — CORRIGIDO 18/12/2026 (TAREFA INVENTÁRIO a1).
+         * ======================================================================
+         * O DONO: "quando a flag 'usar saldo atual' estiver desmarcada,
+         * deseja-se saldo de inventários: utilize o último custo por
+         * produto/empresa ATÉ A DATA DO INVENTÁRIO".
+         *
+         * MEDIDO antes desta correção: o inventário da loja 4 é de
+         * **24/11/2026**, e os itens vinham valorizados com custo de
+         * **09/12/2026** (produto 11939: R$ 37,56312 em vez de R$ 30,83932)
+         * e de **17/12/2026** (produto 191: R$ 10,61943 em vez de R$ 14,00).
+         * Em 9 produtos medidos, o valor saía R$ 1.016,47 acima do correto.
+         *
+         * CAUSA EXATA: `it.data` chega no formato de EXIBIÇÃO do gateway
+         * (`24112026 0`), não em ISO (`2026-11-24`). O PocketBase compara
+         * data_ref como TEXTO: `data_ref <= "24112026 0"` é verdadeiro para
+         * QUALQUER data ISO, porque o 3º caractere é '2' contra '4'. O filtro
+         * então não cortava nada e devolvia o custo MAIS RECENTE — o mesmo
+         * defeito de formato que já apareceu na fila de e-mails.
+         *
+         * Correção: converter a data do item para ISO antes de filtrar, e
+         * usar `dIso` (data real da contagem) quando a conversão falhar.
+         */
+        const dataIsoDe = function (bruto, alternativa) {
+          const s = String(bruto || '').trim()
+          // já ISO
+          if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10)
+          // DDMMYYYY (o gateway manda assim, às vezes com " 0" no fim)
+          const m = s.match(/^(\d{2})(\d{2})(\d{4})/)
+          if (m) return m[3] + '-' + m[2] + '-' + m[1]
+          return String(alternativa || '') || null
+        }
         for (const it of itens) {
           let cu = 0
+          const dataIsoItem = dataIsoDe(it.data, dIso)
           try {
             const reg = $app.findRecordsByFilter(
               'casafruti_custo',
@@ -493,7 +536,7 @@ routerAdd(
                 ' && codemp = ' +
                 it.codemp +
                 " && data_ref <= '" +
-                String(it.data || dIso) +
+                dataIsoItem +
                 "'",
               '-data_ref',
               1,

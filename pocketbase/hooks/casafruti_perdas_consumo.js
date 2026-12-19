@@ -625,11 +625,32 @@ routerAdd(
              * `~` é "contains" para TEXTO. Para número, o correto é comparar
              * com `=` e juntar com `||` (OR do PocketBase).
              */
-            const orIds = ids
-              .split(',')
-              .map((x) => 'codprod=' + x)
-              .join(' || ')
-            const filtroLocal = '(' + orIds + ') && data_ref <= "' + dataRef + '"'
+            /**
+             * FILTRO POR EMPRESA OBRIGATÓRIO — CORRIGIDO 18/12/2026 (TAREFA CU$TO).
+             * ====================================================================
+             * O DONO: "verifique se todos os demais cálculos envolvendo custos
+             * consideram produto/empresa/data do custo".
+             *
+             * MEDIDO: o filtro não tinha `codemp`. `casafruti_custo` tem o
+             * MESMO produto em várias empresas com preços diferentes (produto
+             * 862: R$ 2,00 na emp 1, R$ 1,91111 na emp 3, R$ 1,86667 na emp 10).
+             * Sem o filtro vinham as linhas de TODAS as lojas, ordenadas por
+             * `codprod, codemp, -data_ref`: a primeira de cada produto podia ser
+             * de OUTRA empresa. O mapa é indexado por `codprod_codemp`, então a
+             * chave não casava com a empresa do item e o custo caía no fallback
+             * do ERP — ou entrava com a chave de outra loja.
+             *
+             * É o mesmo defeito já corrigido em "Entrada de NF".
+             * Agora o filtro leva o par (produto, empresa) que o detalhe devolveu.
+             */
+            const orChaves = []
+            for (const rowF of rDet.rows || []) {
+              const cpF = n(rowF[1])
+              const ceF = n(rowF[0])
+              if (cpF === null || ceF === null) continue
+              orChaves.push('(codprod=' + Number(cpF) + ' && codemp=' + Number(ceF) + ')')
+            }
+            const filtroLocal = '(' + orChaves.join(' || ') + ') && data_ref <= "' + dataRef + '"'
             const rowsLocal = $app.findRecordsByFilter(
               'casafruti_custo',
               filtroLocal,
