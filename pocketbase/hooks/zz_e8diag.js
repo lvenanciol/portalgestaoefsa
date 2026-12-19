@@ -55,22 +55,13 @@ routerAdd(
       }
     }
     const out = {}
-    /* existe QUALQUER linha de TGFCUS para 18421 em 16/12? */
-    out.tgfcus_1612 = rodar(
-      "SELECT CODEMP, CODPROD, TO_CHAR(DTATUAL,'YYYY-MM-DD') D, CUSSEMICM, CUSMED " +
-        "FROM TGFCUS WHERE CODEMP=8 AND CODPROD=18421 AND DTATUAL >= TO_DATE('01/12/2026','DD/MM/YYYY')",
+    out.prod = rodar(
+      'SELECT CODPROD, DESCRPROD, CODVOL, QTDVOL FROM TGFPRO WHERE CODPROD IN (18421,18440,13632)',
     ).rows
-    /* e a entrada de NF? */
-    out.entrada = rodar(
-      "SELECT TO_CHAR(CAB.DTNEG,'YYYY-MM-DD') D, ITE.QTDNEG, ITE.VLRTOT, " +
-        ' ROUND(ITE.VLRTOT/NULLIF(ITE.QTDNEG,0),4) UNIT ' +
-        'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
-        "WHERE CAB.CODEMP=8 AND ITE.CODPROD=18421 AND CAB.DTNEG >= TO_DATE('01/12/2026','DD/MM/YYYY') " +
-        ' ORDER BY CAB.DTNEG DESC',
-    ).rows
-    /* quantas linhas de TGFCUS existem para produtos do inventario em 16/12? */
-    out.tgfcus_1612_total = rodar(
-      "SELECT COUNT(*) N FROM TGFCUS WHERE CODEMP=8 AND DTATUAL = TO_DATE('16/12/2026','DD/MM/YYYY')",
+    out.nf = rodar(
+      "SELECT CAB.NUNOTA, TO_CHAR(CAB.DTNEG,'YYYY-MM-DD') D, ITE.CODPROD, ITE.CODVOL, ITE.QTDNEG, ITE.VLRTOT, " +
+        ' ROUND(ITE.VLRTOT/NULLIF(ITE.QTDNEG,0),4) UNIT FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+        " WHERE CAB.CODEMP=8 AND ITE.CODPROD IN (18421,18440,13632) AND CAB.DTNEG >= TO_DATE('01/12/2026','DD/MM/YYYY') ORDER BY ITE.CODPROD, CAB.DTNEG DESC",
     ).rows
     return e.json(200, out)
   },
