@@ -124,9 +124,6 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-lojas', (e) => {
         if (rs.length < 1000) break
       }
     } catch (err) {
-      try {
-        globalThis.__tscErr = 'pre-filtro: ' + String(err).slice(0, 160)
-      } catch (_) {}
       for (const c of cods) candidatos[String(c)] = 1
     }
 
@@ -160,15 +157,6 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-lojas', (e) => {
         alvo.push(c)
       }
     }
-    try {
-      globalThis.__tsc =
-        'alvo=' +
-        alvo.length +
-        ' candidatos=' +
-        Object.keys(candidatos).length +
-        ' temMetrica=' +
-        Object.keys(temMetrica).length
-    } catch (_) {}
 
     /* (b) uma consulta por produto — a unica forma que devolve o certo */
     for (const c of alvo) {
@@ -181,11 +169,7 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-lojas', (e) => {
           0,
         )
         if (rs && rs.length) mapa[String(c)] = rs[0].getFloat('cussemicm') || 0
-      } catch (e) {
-        try {
-          globalThis.__tscErr = 'custo ' + c + ': ' + String(e).slice(0, 160)
-        } catch (_) {}
-      }
+      } catch (e) {}
     }
 
     return { mapa: mapa, temCusto: temCusto }
@@ -425,70 +409,77 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-itens', (e) => {
     return Math.min(24, n)
   }
 
-  /** custo medio atual por produto, da base local (casafruti_custo) */
-  const custoAtual = function (app, cods) {
-    const out = {}
-    /**
-     * BLOCO DE 40 — teto medido: 400 expressoes `||` no filtro estouram
-     * ("max filter expressions limit reached") e devolvem NADA, sem erro
-     * de sintaxe. 40 e o bloco seguro.
-     */
-    for (let i = 0; i < cods.length; i += 40) {
-      const bloco = cods.slice(i, i + 40)
-      const or = []
-      for (const c of bloco) or.push('codprod = ' + Number(c))
+  const custoAtual = function (app, cods, emp, periodo) {
+    const mapa = {}
+    const temCusto = {}
+
+    /* (a) candidatos: custo na base <= 0,01 e vendeu — filtrado no servidor */
+    const candidatos = {}
+    try {
+      let off = 0
+      while (off < 20000) {
+        const rs = app.findRecordsByFilter(
+          'casafruti_produto_metricas',
+          "periodo = '" + periodo + "' && codemp = " + Number(emp) + ' && custo <= 0.01 && fat > 0',
+          '+codprod',
+          1000,
+          off,
+        )
+        if (!rs || !rs.length) break
+        for (const r of rs) candidatos[String(r.getInt('codprod'))] = 1
+        off += rs.length
+        if (rs.length < 1000) break
+      }
+    } catch (err) {
+      for (const c of cods) candidatos[String(c)] = 1
+    }
+
+    /* quem a metrica ja sabe que tem custo: nao precisa de consulta */
+    const temMetrica = {}
+    try {
+      let off = 0
+      while (off < 20000) {
+        const rs = app.findRecordsByFilter(
+          'casafruti_produto_metricas',
+          "periodo = '" + periodo + "' && codemp = " + Number(emp) + ' && custo > 0.01',
+          '+codprod',
+          1000,
+          off,
+        )
+        if (!rs || !rs.length) break
+        for (const r of rs) temMetrica[String(r.getInt('codprod'))] = 1
+        off += rs.length
+        if (rs.length < 1000) break
+      }
+    } catch (_) {}
+
+    const alvo = []
+    for (const c of cods) {
+      const k = String(c)
+      if (temMetrica[k] && !candidatos[k]) {
+        /* a metrica afirma custo > 0,01 nesta loja: nao precisa consultar */
+        temCusto[k] = 1
+      } else {
+        /* candidato ao filtro, ou sem metrica: tem de consultar */
+        alvo.push(c)
+      }
+    }
+
+    /* (b) uma consulta por produto — a unica forma que devolve o certo */
+    for (const c of alvo) {
       try {
         const rs = app.findRecordsByFilter(
           'casafruti_custo',
-          '(' + or.join(' || ') + ')',
+          'codprod = ' + Number(c) + ' && codemp = ' + Number(emp),
           '-data_ref',
-          2000,
+          1,
           0,
         )
-        for (const r of rs || []) {
-          const cp = String(r.getInt('codprod'))
-          /* fica com a data mais recente (ordenado desc) */
-          if (out[cp] === undefined) out[cp] = r.getFloat('cussemicm') || 0
-        }
-      } catch (e) {
-        try {
-          console.log('[tsc] custo bloco falhou: ' + String(e).slice(0, 90))
-        } catch (_) {}
-      }
+        if (rs && rs.length) mapa[String(c)] = rs[0].getFloat('cussemicm') || 0
+      } catch (e) {}
     }
-    return out
-  }
 
-  /**
-   * ENTRADAS DE NF — DENTRO DA LOJA (resposta do dono, 17/12/2026).
-   * "a compra da propria loja ou qualquer entrada da loja, inclusive por
-   *  transferencia do CD"
-   * → toda entrada conta, MAS com o preco praticado na PROPRIA loja:
-   *   `CAB.CODEMP = <loja>`. Sem isso o preco de uma empresa aparecia em
-   *   outra (medido: produto 862 na loja 1 mostrava R$ 1,20 vindo de fora,
-   *   quando o menor real dela e R$ 2,00).
-   */
-  const sqlEntradas = function (lista, mm, ee) {
-    return (
-      'SELECT ITE.CODPROD, ' +
-      '  ROUND(MIN(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MENOR, ' +
-      '  ROUND(MAX(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MAIOR, ' +
-      '  ROUND(AVG(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MEDIA, ' +
-      '  COUNT(*) N ' +
-      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
-      "WHERE CAB.TIPMOV = 'C' " +
-      ' AND CAB.DTNEG >= ADD_MONTHS(TRUNC(SYSDATE),-' +
-      String(mm) +
-      ') ' +
-      ' AND CAB.CODEMP = ' +
-      String(ee) +
-      ' AND ITE.QTDNEG > 0 ' +
-      ' AND ITE.VLRTOT > 0 ' +
-      ' AND ITE.CODPROD IN (' +
-      lista +
-      ') ' +
-      'GROUP BY ITE.CODPROD'
-    )
+    return { mapa: mapa, temCusto: temCusto }
   }
 
   const meses = lerMeses(q)
@@ -690,13 +681,6 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-itens', (e) => {
     meses: meses,
     qtd: itens.length,
     itens: itens,
-    tsc: (function () {
-      try {
-        return (globalThis.__tsc || '') + ' | ' + (globalThis.__tscErr || 'sem erro')
-      } catch (_) {
-        return null
-      }
-    })(),
     gerado_em: new Date().toISOString(),
   }
 
