@@ -4,7 +4,6 @@ routerAdd(
   '/backend/v1/casafruti/emp6diag',
   (e) => {
     if (!e.auth) return e.unauthorizedError('Auth.')
-    const out = {}
     const edge = String($secrets.get('PGE_EDGE_URL') || '')
     const sec = String($secrets.get('PGE_PROXY_SECRET') || '')
     let cred = null
@@ -55,28 +54,35 @@ routerAdd(
         return { erro: String(err).slice(0, 140) }
       }
     }
-    /* a MESMA conta do agregado, e a do detalhe, item a item, para achar quem difere */
+
+    /* Para CADA produto do inventario da emp 6, o custo do ERP (funcao).
+     Devolve os que NAO tem custo — esses e que o detalhe deixa em zero. */
     const sql =
       'WITH U AS (SELECT CODEMP, MAX(DTCONTAGEM) D FROM TGFCTE WHERE SEQUENCIA=1 AND CODEMP=6 GROUP BY CODEMP), ' +
-      'B1 AS (SELECT C.CODEMP, C.CODPROD, C.DTCONTAGEM, ' +
-      ' SUM(CASE WHEN C.SEQUENCIA=1 THEN C.QTDEST ELSE 0 END) QSD, ' +
-      ' SUM(CASE WHEN C.SEQUENCIA=2 THEN C.QTDEST ELSE 0 END) QINV ' +
+      'B1 AS (SELECT C.CODPROD, MAX(C.DTCONTAGEM) DT, SUM(CASE WHEN C.SEQUENCIA=1 THEN C.QTDEST ELSE 0 END) QSD ' +
       ' FROM TGFCTE C JOIN U ON U.CODEMP=C.CODEMP AND U.D=C.DTCONTAGEM ' +
-      ' WHERE C.SEQUENCIA IN (1,2) AND C.CODEMP=6 GROUP BY C.CODEMP,C.CODPROD,C.DTCONTAGEM) ' +
-      'SELECT B1.CODPROD, ROUND(B1.QSD,3) QSD, ' +
-      ' NVL(CFSA_GET_CUS_MED_SEM_ICMS(B1.CODPROD,B1.DTCONTAGEM,B1.CODEMP,NULL),0) C, ' +
-      ' ROUND(B1.QSD*NVL(CFSA_GET_CUS_MED_SEM_ICMS(B1.CODPROD,B1.DTCONTAGEM,B1.CODEMP,NULL),0),2) V ' +
-      'FROM B1 WHERE ABS(B1.QSD) > 0.001 ORDER BY ABS(B1.QSD*NVL(CFSA_GET_CUS_MED_SEM_ICMS(B1.CODPROD,B1.DTCONTAGEM,B1.CODEMP,NULL),0)) ASC'
-    const r = rodar(sql)
-    out.totais =
-      rodar(
-        'WITH U AS (SELECT CODEMP, MAX(DTCONTAGEM) D FROM TGFCTE WHERE SEQUENCIA=1 AND CODEMP=6 GROUP BY CODEMP), ' +
-          'B1 AS (SELECT C.CODPROD, SUM(CASE WHEN C.SEQUENCIA=1 THEN C.QTDEST ELSE 0 END) QSD ' +
-          ' FROM TGFCTE C JOIN U ON U.CODEMP=C.CODEMP AND U.D=C.DTCONTAGEM WHERE C.SEQUENCIA IN (1,2) AND C.CODEMP=6 GROUP BY C.CODPROD) ' +
-          "SELECT COUNT(*) N, ROUND(SUM(QSD),3) Q, ROUND(SUM(QSD*NVL(CFSA_GET_CUS_MED_SEM_ICMS(CODPROD,TO_DATE('04/12/2026','DD/MM/YYYY'),6,NULL),0)),2) V FROM B1",
-      ).rows || null
-    /* os 15 menores valores — a diferenca de 60,65 e pequena, deve estar aqui */
-    out.menores = (r.rows || []).slice(0, 15)
+      ' WHERE C.SEQUENCIA IN (1,2) AND C.CODEMP=6 GROUP BY C.CODPROD) ' +
+      'SELECT COUNT(*) TOTAL, ' +
+      ' SUM(CASE WHEN NVL(CFSA_GET_CUS_MED_SEM_ICMS(CODPROD,DT,6,NULL),0) <= 0.01 THEN 1 ELSE 0 END) SEM_CUSTO, ' +
+      ' ROUND(SUM(CASE WHEN NVL(CFSA_GET_CUS_MED_SEM_ICMS(CODPROD,DT,6,NULL),0) <= 0.01 THEN QSD ELSE 0 END),3) QSD_SEM, ' +
+      ' ROUND(SUM(QSD*NVL(CFSA_GET_CUS_MED_SEM_ICMS(CODPROD,DT,6,NULL),0)),2) V ' +
+      'FROM B1'
+    const a = rodar(sql)
+    const out = { resumo: a.erro ? a.erro : a.rows }
+
+    /* agora: quais produtos o ERP NAO custeia mas a base local custeia?
+     Esses entram no detalhe pela base (complemento) e podem diferir do agregado
+     se o agregado nao tem esse mesmo complemento. */
+    const b = rodar(
+      'WITH U AS (SELECT CODEMP, MAX(DTCONTAGEM) D FROM TGFCTE WHERE SEQUENCIA=1 AND CODEMP=6 GROUP BY CODEMP), ' +
+        'B1 AS (SELECT C.CODPROD, MAX(C.DTCONTAGEM) DT, SUM(CASE WHEN C.SEQUENCIA=1 THEN C.QTDEST ELSE 0 END) QSD ' +
+        ' FROM TGFCTE C JOIN U ON U.CODEMP=C.CODEMP AND U.D=C.DTCONTAGEM ' +
+        ' WHERE C.SEQUENCIA IN (1,2) AND C.CODEMP=6 GROUP BY C.CODPROD) ' +
+        'SELECT B1.CODPROD, ROUND(B1.QSD,3) QSD ' +
+        'FROM B1 WHERE ABS(B1.QSD) > 0.001 AND NVL(CFSA_GET_CUS_MED_SEM_ICMS(B1.CODPROD,B1.DT,6,NULL),0) <= 0.01 ' +
+        'ORDER BY ABS(B1.QSD) DESC',
+    )
+    out.sem_custo_erp = b.erro ? b.erro : (b.rows || []).slice(0, 25)
     return e.json(200, out)
   },
   $apis.requireAuth(),
