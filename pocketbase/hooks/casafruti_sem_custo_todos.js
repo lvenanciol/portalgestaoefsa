@@ -274,80 +274,64 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-lojas', (e) => {
   }
 
   /**
-   * VENDAS POR PRODUTO E LOJA no periodo. `VLRTOT` e o faturamento do item
-   * `QTDNEG` a quantidade vendida. So TIPMOV='V' (venda).
+   * N1 — uma linha por LOJA, calculada da BASE LOCAL.
+   *
+   * A versao anterior trazia do ERP uma linha por (loja, produto) de TODAS as
+   * lojas. MEDIDO em 19/12/2026: esse resultado passa de 30.000 linhas e o
+   * GATEWAY CORTA EM 5.000 — o N1 via so uma fracao dos produtos e contava
+   * menos que o N2 (emp 1: 1 contra 14; 8 lojas contra 11).
+   *
+   * Agora a base local faz o trabalho: `casafruti_produto_metricas` tem
+   * (codemp, codprod, fat, custo) do periodo e a MESMA regra do N2 se aplica —
+   * candidato = metrica diz custo <= 0,01 E faturou > 0 naquela loja. Para
+   * esses o custo e confirmado em `casafruti_custo` com CODEMP.
    */
-  const sqlV =
-    'SELECT CAB.CODEMP, ITE.CODPROD, P.DESCRPROD, ' +
-    '  SUM(ITE.QTDNEG) QTD, SUM(ITE.VLRTOT) FAT, COUNT(DISTINCT CAB.NUNOTA) NFS ' +
-    'FROM TGFCAB CAB ' +
-    'JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
-    'JOIN TGFPRO P ON P.CODPROD = ITE.CODPROD ' +
-    "WHERE CAB.TIPMOV = 'V' AND CAB.DTNEG >= TO_DATE('01/" +
-    String(mes).padStart(2, '0') +
-    '/' +
-    String(ano) +
-    "','DD/MM/YYYY') AND CAB.DTNEG < ADD_MONTHS(TO_DATE('01/" +
-    String(mes).padStart(2, '0') +
-    '/' +
-    String(ano) +
-    "','DD/MM/YYYY'),1) " +
-    ' AND ITE.QTDNEG > 0 ' +
-    'GROUP BY CAB.CODEMP, ITE.CODPROD, P.DESCRPROD'
-  const rV = rodar(sqlV, 170)
-  if (rV.erro) return e.json(502, { ok: false, erro: 'vendas: ' + rV.erro })
-
-  const vendidos = []
-  for (const row of rV.rows || []) {
-    vendidos.push({
-      codemp: Number(row[0]) || 0,
-      codprod: Number(row[1]) || 0,
-      produto: String(row[2] || '(sem descrição)'),
-      qtd: Number(row[3]) || 0,
-      fat: Number(row[4]) || 0,
-      nfs: Number(row[5]) || 0,
-    })
+  const candidatosPorLoja = {}
+  try {
+    let off = 0
+    while (off < 60000) {
+      const rs = $app.findRecordsByFilter(
+        'casafruti_produto_metricas',
+        "periodo = '" + periodo + "' && custo <= 0.01 && fat > 0",
+        '+codemp,codprod',
+        1000,
+        off,
+      )
+      if (!rs || !rs.length) break
+      for (const r of rs) {
+        const ce = String(r.getInt('codemp'))
+        if (!candidatosPorLoja[ce]) candidatosPorLoja[ce] = []
+        candidatosPorLoja[ce].push({ codprod: r.getInt('codprod'), fat: r.getFloat('fat') || 0 })
+      }
+      off += rs.length
+      if (rs.length < 1000) break
+    }
+  } catch (err) {
+    return e.json(502, { ok: false, erro: 'leitura: ' + String(err).slice(0, 140) })
   }
 
-  /* produtos vendidos POR LOJA — o custo e por (produto, empresa) */
-  const jaCodsPorLoja = {}
-  for (const v of vendidos) {
-    const ce = String(v.codemp)
-    if (!jaCodsPorLoja[ce]) jaCodsPorLoja[ce] = []
-    if (jaCodsPorLoja[ce].indexOf(v.codprod) === -1) jaCodsPorLoja[ce].push(v.codprod)
-  }
-  const porLoja = {}
-  for (const ce of Object.keys(jaCodsPorLoja)) {
-    porLoja[ce] = custoAtual($app, jaCodsPorLoja[ce], Number(ce), periodo)
-  }
-
-  /**
-   * SEM CUSTO por (loja, produto): custo <= 0,01 E faturou > 0 naquela loja.
-   * Se `casafruti_custo` nao tem o produto, o custo e desconhecido — trato
-   * como sem custo, porque e justamente o caso que a tela precisa mostrar.
-   */
   const semCustoPorLoja = {}
   const semCustoTotal = {}
-  for (const v of vendidos) {
-    if (!(v.fat > 0)) continue
-    const res = porLoja[String(v.codemp)]
-    const cp = String(v.codprod)
-    const c = res && res.mapa ? res.mapa[cp] : undefined
-    const sabidamenteTem = !!(res && res.temCusto && res.temCusto[cp])
-    /* sem linha na base E sem metrica de custo => desconhecido => conta sem custo */
-    const semCusto = c === undefined ? !sabidamenteTem : Number(c) <= 0.01
-    if (!semCusto) continue
-    if (!semCustoPorLoja[v.codemp]) {
-      semCustoPorLoja[v.codemp] = { qtd_produtos: 0, fat: 0, prods: {} }
+  for (const ce of Object.keys(candidatosPorLoja)) {
+    const lista = candidatosPorLoja[ce]
+    const codsLoja = []
+    for (const it of lista) codsLoja.push(it.codprod)
+    const res = custoAtual($app, codsLoja, Number(ce), periodo)
+    const L = { qtd_produtos: 0, fat: 0, prods: {} }
+    for (const it of lista) {
+      const cp = String(it.codprod)
+      const c = res && res.mapa ? res.mapa[cp] : undefined
+      const sabidamenteTem = !!(res && res.temCusto && res.temCusto[cp])
+      const semCusto = c === undefined ? !sabidamenteTem : Number(c) <= 0.01
+      if (!semCusto) continue
+      if (!L.prods[cp]) {
+        L.prods[cp] = 1
+        L.qtd_produtos++
+      }
+      L.fat += it.fat
+      semCustoTotal[cp] = 1
     }
-    const L = semCustoPorLoja[v.codemp]
-    /* conjunto de CODPROD: o mesmo produto conta uma vez por loja */
-    if (!L.prods[v.codprod]) {
-      L.prods[v.codprod] = 1
-      L.qtd_produtos++
-    }
-    L.fat += v.fat
-    semCustoTotal[v.codprod] = 1
+    if (L.qtd_produtos > 0) semCustoPorLoja[ce] = L
   }
 
   const lojas = []
