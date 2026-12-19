@@ -940,7 +940,7 @@ routerAdd(
         return String(c) + '=' + String((e && e.ult_data) || 'sem').replace(/-/g, '')
       })
       .join('_')
-    const chaveConsolidado = 'casafruti_inv_cons_v3_' + codemps.join('_') + '_' + assinaturaDatas
+    const chaveConsolidado = 'casafruti_inv_cons_v2_' + codemps.join('_') + '_' + assinaturaDatas
 
     let consolidado = null
     let cacheCons = null
