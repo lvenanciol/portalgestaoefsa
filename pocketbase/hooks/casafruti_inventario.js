@@ -198,7 +198,6 @@ routerAdd(
         '              AND NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0) <= 0.01 ' +
         '              THEN C.CODPROD END) SEM_CUSTO ' +
         'FROM TGFCTE C ' +
-        'FROM TGFCTE C ' +
         'JOIN ( SELECT CODEMP, MAX(DTCONTAGEM) D FROM TGFCTE ' +
         '       WHERE SEQUENCIA IN (1,2) ' +
         (temCompetencia
