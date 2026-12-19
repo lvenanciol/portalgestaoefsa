@@ -54,51 +54,38 @@ routerAdd(
         return { erro: String(err).slice(0, 140) }
       }
     }
-    const out = { total: 0, divergentes: 0, tsDiv: {}, tsOk: {}, lista: [] }
-    let ids = []
-    try {
-      const rs = $app.findRecordsByFilter(
-        'casafruti_custo',
-        "codemp = 8 && data_ref = '2026-12-16'",
-        '+codprod',
-        1000,
-        0,
-      )
-      out.total = rs ? rs.length : 0
-      for (const r of rs || [])
-        ids.push([r.getInt('codprod'), r.getFloat('cussemicm'), String(r.get('created'))])
-    } catch (err) {
-      out.erro = String(err).slice(0, 150)
-    }
-    for (let i = 0; i < ids.length; i += 40) {
-      const bloco = ids.slice(i, i + 40)
-      const lista = bloco
-        .map(function (x) {
-          return x[0]
-        })
-        .join(',')
-      const r = rodar(
-        "SELECT CODPROD, CUSSEMICM FROM TGFCUS WHERE CODEMP=8 AND DTATUAL=TO_DATE('16/12/2026','DD/MM/YYYY') AND CODPROD IN (" +
-          lista +
-          ')',
-      )
-      const mapa = {}
-      for (const row of r.rows || []) mapa[Number(row[0])] = Number(row[1])
-      for (const x of bloco) {
-        const erp = mapa[x[0]]
-        const div = erp === undefined || Math.abs(erp - x[1]) > 0.01
-        const h = String(x[2]).slice(0, 16)
-        if (div) {
-          out.divergentes++
-          out.tsDiv[h] = (out.tsDiv[h] || 0) + 1
-          if (out.lista.length < 8)
-            out.lista.push([x[0], x[1], erp === undefined ? 'AUSENTE' : erp, x[2]])
-        } else {
-          out.tsOk[h] = (out.tsOk[h] || 0) + 1
-        }
-      }
-    }
-    return e.json(200, out)
+    return e.json(200, {
+      /* 1) a NF 7144696 tem CODTIPOPER = 1500? */
+      tipoper_nf: rodar(
+        'SELECT NUNOTA, TIPMOV, CODTIPOPER, CODNAT FROM TGFCAB WHERE NUNOTA=7144696',
+      ).rows,
+      /* 2) o item do 18421 nessa nota */
+      item_18421: rodar(
+        'SELECT ITE.CODPROD, ITE.QTDNEG, ITE.VLRTOT, ROUND(ITE.VLRTOT/NULLIF(ITE.QTDNEG,0),5) UNIT ' +
+          'FROM TGFITE ITE WHERE ITE.NUNOTA=7144696 AND ITE.CODPROD=18421',
+      ).rows,
+      /* 3) A PROVA: a consulta 'faixa de entrada' do projeto, SEM filtro de TIPOPER */
+      semFiltro: rodar(
+        'SELECT ROUND(MAX(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MAIOR, ' +
+          'ROUND(MIN(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MENOR, ROUND(AVG(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MEDIA ' +
+          'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+          "WHERE CAB.TIPMOV = 'C' AND CAB.CODEMP=8 AND ITE.CODPROD=18421 " +
+          'AND CAB.DTNEG >= ADD_MONTHS(TRUNC(SYSDATE),-6)',
+      ).rows,
+      /* 4) a MESMA consulta EXCLUINDO o 1500 */
+      comFiltro: rodar(
+        'SELECT ROUND(MAX(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MAIOR, ' +
+          'ROUND(MIN(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MENOR, ROUND(AVG(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MEDIA ' +
+          'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+          "WHERE CAB.TIPMOV = 'C' AND CAB.CODEMP=8 AND ITE.CODPROD=18421 " +
+          'AND CAB.DTNEG >= ADD_MONTHS(TRUNC(SYSDATE),-6) AND NVL(CAB.CODTIPOPER,0) <> 1500',
+      ).rows,
+      /* 5) quantas NFs de ajuste 1500 existem na emp 8 em dez/2026 */
+      qtd1500: rodar(
+        'SELECT COUNT(*) N FROM TGFCAB WHERE CODEMP=8 AND CODTIPOPER=1500 ' +
+          "AND DTNEG >= TO_DATE('01/12/2026','DD/MM/YYYY')",
+      ).rows,
+    })
   },
   $apis.requireAuth(),
 )
