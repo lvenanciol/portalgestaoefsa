@@ -54,35 +54,48 @@ routerAdd(
         return { erro: String(err).slice(0, 140) }
       }
     }
-
-    /* Para CADA produto do inventario da emp 6, o custo do ERP (funcao).
-     Devolve os que NAO tem custo — esses e que o detalhe deixa em zero. */
     const sql =
       'WITH U AS (SELECT CODEMP, MAX(DTCONTAGEM) D FROM TGFCTE WHERE SEQUENCIA=1 AND CODEMP=6 GROUP BY CODEMP), ' +
       'B1 AS (SELECT C.CODPROD, MAX(C.DTCONTAGEM) DT, SUM(CASE WHEN C.SEQUENCIA=1 THEN C.QTDEST ELSE 0 END) QSD ' +
       ' FROM TGFCTE C JOIN U ON U.CODEMP=C.CODEMP AND U.D=C.DTCONTAGEM ' +
       ' WHERE C.SEQUENCIA IN (1,2) AND C.CODEMP=6 GROUP BY C.CODPROD) ' +
-      'SELECT COUNT(*) TOTAL, ' +
-      ' SUM(CASE WHEN NVL(CFSA_GET_CUS_MED_SEM_ICMS(CODPROD,DT,6,NULL),0) <= 0.01 THEN 1 ELSE 0 END) SEM_CUSTO, ' +
-      ' ROUND(SUM(CASE WHEN NVL(CFSA_GET_CUS_MED_SEM_ICMS(CODPROD,DT,6,NULL),0) <= 0.01 THEN QSD ELSE 0 END),3) QSD_SEM, ' +
-      ' ROUND(SUM(QSD*NVL(CFSA_GET_CUS_MED_SEM_ICMS(CODPROD,DT,6,NULL),0)),2) V ' +
-      'FROM B1'
-    const a = rodar(sql)
-    const out = { resumo: a.erro ? a.erro : a.rows }
+      'SELECT B1.CODPROD, ROUND(B1.QSD,3) QSD ' +
+      'FROM B1 WHERE ABS(B1.QSD) > 0.001 AND NVL(CFSA_GET_CUS_MED_SEM_ICMS(B1.CODPROD,B1.DT,6,NULL),0) <= 0.01 ' +
+      'ORDER BY ABS(B1.QSD) DESC'
+    const r = rodar(sql)
+    const lista = (r.rows || []).map(function (x) {
+      return Number(x[0])
+    })
+    const out = { n: lista.length, comBase: [], somaValor: 0 }
 
-    /* agora: quais produtos o ERP NAO custeia mas a base local custeia?
-     Esses entram no detalhe pela base (complemento) e podem diferir do agregado
-     se o agregado nao tem esse mesmo complemento. */
-    const b = rodar(
-      'WITH U AS (SELECT CODEMP, MAX(DTCONTAGEM) D FROM TGFCTE WHERE SEQUENCIA=1 AND CODEMP=6 GROUP BY CODEMP), ' +
-        'B1 AS (SELECT C.CODPROD, MAX(C.DTCONTAGEM) DT, SUM(CASE WHEN C.SEQUENCIA=1 THEN C.QTDEST ELSE 0 END) QSD ' +
-        ' FROM TGFCTE C JOIN U ON U.CODEMP=C.CODEMP AND U.D=C.DTCONTAGEM ' +
-        ' WHERE C.SEQUENCIA IN (1,2) AND C.CODEMP=6 GROUP BY C.CODPROD) ' +
-        'SELECT B1.CODPROD, ROUND(B1.QSD,3) QSD ' +
-        'FROM B1 WHERE ABS(B1.QSD) > 0.001 AND NVL(CFSA_GET_CUS_MED_SEM_ICMS(B1.CODPROD,B1.DT,6,NULL),0) <= 0.01 ' +
-        'ORDER BY ABS(B1.QSD) DESC',
-    )
-    out.sem_custo_erp = b.erro ? b.erro : (b.rows || []).slice(0, 25)
+    /* para cada um, ver se a base local tem custo > 0,01 ate 04/12 */
+    for (const cp of lista) {
+      try {
+        const reg = $app.findRecordsByFilter(
+          'casafruti_custo',
+          'codprod = ' + cp + " && codemp = 6 && data_ref <= '2026-12-04'",
+          '-data_ref,-id',
+          1,
+          0,
+        )
+        if (reg && reg.length) {
+          const v = Number(reg[0].getFloat('cussemicm')) || 0
+          if (v > 0.01) out.comBase.push([cp, v])
+        }
+      } catch (_) {}
+    }
+    /* o qsd de cada um que entrou pela base */
+    const qsdMap = {}
+    for (const x of r.rows || []) qsdMap[String(x[0])] = Number(x[1])
+    let soma = 0
+    const det = []
+    for (const p of out.comBase) {
+      const q = qsdMap[String(p[0])] || 0
+      soma += q * p[1]
+      det.push([p[0], q, p[1], Math.round(q * p[1] * 100) / 100])
+    }
+    out.detalhe = det
+    out.somaValor = Math.round(soma * 100) / 100
     return e.json(200, out)
   },
   $apis.requireAuth(),
