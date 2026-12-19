@@ -183,15 +183,30 @@ routerAdd(
      */
     const rUlt = rodar(
       'SELECT C.CODEMP, ' +
-        '       MAX(C.DTCONTAGEM) ULT, ' +
+        '       U.D ULT, ' +
         '       COUNT(DISTINCT C.CODPROD) ITENS, ' +
+        /**
+         * SÓ NA DATA DO ÚLTIMO INVENTÁRIO — correção de 19/12/2026.
+         * =========================================================
+         * A 1ª versão contava `SEM_CUSTO` sobre TODAS as datas da TGFCTE e
+         * devolveu 603 itens na loja 1, quando o detalhe mostra 19. O número
+         * inflado vinha de produtos de inventários antigos que hoje não têm
+         * custo. O JOIN com `U` (a maior data por empresa) limita a contagem
+         * exatamente à contagem vigente, que é a que a tela exibe.
+         */
         '       COUNT(DISTINCT CASE WHEN C.SEQUENCIA = 2 AND NVL(C.QTDEST,0) > 0 ' +
         '              AND NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0) <= 0.01 ' +
         '              THEN C.CODPROD END) SEM_CUSTO ' +
         'FROM TGFCTE C ' +
+        'JOIN ( SELECT CODEMP, MAX(DTCONTAGEM) D FROM TGFCTE ' +
+        '       WHERE SEQUENCIA IN (1,2) ' +
+        (temCompetencia
+          ? "         AND DTCONTAGEM <= TO_DATE('" + fimMesInv + "','DD/MM/YYYY') "
+          : '') +
+        '       GROUP BY CODEMP ) U ' +
+        '  ON U.CODEMP = C.CODEMP AND U.D = C.DTCONTAGEM ' +
         'WHERE C.SEQUENCIA IN (1,2) ' +
-        (temCompetencia ? "  AND C.DTCONTAGEM <= TO_DATE('" + fimMesInv + "','DD/MM/YYYY') " : '') +
-        'GROUP BY C.CODEMP ORDER BY C.CODEMP',
+        'GROUP BY C.CODEMP, U.D ORDER BY C.CODEMP',
     )
     if (rUlt.erro) return e.json(502, { ok: false, erro: 'inventarios: ' + rUlt.erro })
 
