@@ -54,22 +54,14 @@ routerAdd(
         return { erro: String(err).slice(0, 140) }
       }
     }
-    const out = {}
-    /* a NF 7144696: tipo de movimento e natureza */
-    out.nf7144696 = rodar(
-      "SELECT CAB.NUNOTA, CAB.TIPMOV, CAB.CODNAT, NAT.DESCRNAT, TO_CHAR(CAB.DTNEG,'YYYY-MM-DD') D, " +
-        ' ITE.CODPROD, ITE.QTDNEG, ITE.VLRTOT, ROUND(ITE.VLRTOT/NULLIF(ITE.QTDNEG,0),4) UNIT ' +
-        'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA LEFT JOIN TGFNAT NAT ON NAT.CODNAT=CAB.CODNAT ' +
-        'WHERE CAB.NUNOTA=7144696',
-    ).rows
-    /* quais naturezas existem para o produto no ano */
-    out.nats = rodar(
-      'SELECT CAB.CODNAT, NAT.DESCRNAT, CAB.TIPMOV, COUNT(*) N FROM TGFCAB CAB ' +
-        'JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA LEFT JOIN TGFNAT NAT ON NAT.CODNAT=CAB.CODNAT ' +
-        "WHERE CAB.CODEMP=8 AND ITE.CODPROD=18421 AND CAB.DTNEG >= TO_DATE('01/01/2026','DD/MM/YYYY') " +
-        'GROUP BY CAB.CODNAT, NAT.DESCRNAT, CAB.TIPMOV ORDER BY N DESC',
-    ).rows
-    return e.json(200, out)
+    return e.json(200, {
+      tgfcus: rodar(
+        "SELECT TO_CHAR(DTATUAL,'YYYY-MM-DD') D, CUSSEMICM, CUSMED, QTDNEG FROM TGFCUS WHERE CODEMP=8 AND CODPROD=18421 AND DTATUAL >= TO_DATE('01/12/2026','DD/MM/YYYY') ORDER BY DTATUAL",
+      ).rows,
+      tgfcus_any: rodar(
+        "SELECT COUNT(*) N, TO_CHAR(MIN(DTATUAL),'YYYY-MM-DD') MN, TO_CHAR(MAX(DTATUAL),'YYYY-MM-DD') MX FROM TGFCUS WHERE CODEMP=8 AND CODPROD=18421",
+      ).rows,
+    })
   },
   $apis.requireAuth(),
 )
