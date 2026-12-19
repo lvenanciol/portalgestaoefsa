@@ -721,11 +721,24 @@ routerAdd(
       try {
         const m = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: cacheKey })
         if (m) {
-          achados = JSON.parse(m.getString('payload') || '[]')
+          /**
+           * `payload` VOLTA COMO LISTA, NÃO COMO TEXTO — 19/12/2026.
+           * `getString('payload')` devolve string; mas quando o registro é
+           * lido pelo driver, o campo JSON já vem desserializado. Por isso
+           * aceito os dois formatos — `JSON.parse` em lista lança
+           * "The JSON object must be str, bytes or bytearray, not list" e
+           * derrubava a 2ª chamada da rota.
+           */
+          const bruto = m.get('payload')
+          if (Array.isArray(bruto)) achados = bruto
+          else achados = JSON.parse(String(bruto || '[]'))
           doCache = true
         }
-      } catch (_) {}
+      } catch (eCache) {
+        console.log('[saltos] cache leitura falhou: ' + String(eCache).slice(0, 120))
+      }
     }
+
     if (!achados) {
       achados = detectar()
       try {
@@ -741,7 +754,7 @@ routerAdd(
         rec.set('gerado_em', new Date().toISOString())
         $app.save(rec)
       } catch (eS) {
-        console.log('[saltos] cache falhou: ' + String(eS).slice(0, 120))
+        console.log('[saltos] cache gravacao falhou: ' + String(eS).slice(0, 120))
       }
     }
 
