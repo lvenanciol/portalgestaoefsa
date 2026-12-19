@@ -296,7 +296,7 @@ export function PainelTodosSemCusto({
      * Agora: um bloco comum que ocupa o lugar da grade, dentro do card.
      * A barra de cima (breadcrumb, meses, Fechar) continua igual.
      */
-    <div className="flex-1 min-h-0 flex flex-col bg-white">
+    <div className="h-full min-h-0 flex flex-col bg-white">
       <div className="flex-1 min-h-0 bg-white flex flex-col overflow-hidden">
         {/* cabeçalho */}
         <div
