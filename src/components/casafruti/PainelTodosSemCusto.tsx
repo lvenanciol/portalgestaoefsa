@@ -133,6 +133,17 @@ export function PainelTodosSemCusto({
     )
   }, [lojas, busca])
 
+  /** N2: filtra produto por descrição ou código. */
+  const itensVisiveis = useMemo(() => {
+    const t = busca.trim().toLowerCase()
+    if (!t) return itens
+    return itens.filter(
+      (i) =>
+        String(i.produto || '')
+          .toLowerCase()
+          .includes(t) || String(i.codprod).includes(t),
+    )
+  }, [itens, busca])
   /**
    * TOTAIS DO RODAPÉ DO N2 — TAREFA SEMCUSTO (a), 19/12/2026.
    * Calculados da MESMA lista que a tabela desenha (`itensVisiveis`), para o
@@ -186,18 +197,6 @@ export function PainelTodosSemCusto({
     }
     return somaPeso > 0 ? somaVal / somaPeso : null
   }, [itensVisiveis])
-
-  /** N2: filtra produto por descrição ou código. */
-  const itensVisiveis = useMemo(() => {
-    const t = busca.trim().toLowerCase()
-    if (!t) return itens
-    return itens.filter(
-      (i) =>
-        String(i.produto || '')
-          .toLowerCase()
-          .includes(t) || String(i.codprod).includes(t),
-    )
-  }, [itens, busca])
 
   const [carregandoItens, setCarregandoItens] = useState(false)
 
