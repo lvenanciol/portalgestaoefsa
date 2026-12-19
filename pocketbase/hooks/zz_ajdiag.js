@@ -54,38 +54,48 @@ routerAdd(
         return { erro: String(err).slice(0, 140) }
       }
     }
-    return e.json(200, {
-      /* 1) a NF 7144696 tem CODTIPOPER = 1500? */
-      tipoper_nf: rodar(
-        'SELECT NUNOTA, TIPMOV, CODTIPOPER, CODNAT FROM TGFCAB WHERE NUNOTA=7144696',
-      ).rows,
-      /* 2) o item do 18421 nessa nota */
-      item_18421: rodar(
-        'SELECT ITE.CODPROD, ITE.QTDNEG, ITE.VLRTOT, ROUND(ITE.VLRTOT/NULLIF(ITE.QTDNEG,0),5) UNIT ' +
-          'FROM TGFITE ITE WHERE ITE.NUNOTA=7144696 AND ITE.CODPROD=18421',
-      ).rows,
-      /* 3) A PROVA: a consulta 'faixa de entrada' do projeto, SEM filtro de TIPOPER */
-      semFiltro: rodar(
-        'SELECT ROUND(MAX(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MAIOR, ' +
-          'ROUND(MIN(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MENOR, ROUND(AVG(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MEDIA ' +
-          'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
-          "WHERE CAB.TIPMOV = 'C' AND CAB.CODEMP=8 AND ITE.CODPROD=18421 " +
-          'AND CAB.DTNEG >= ADD_MONTHS(TRUNC(SYSDATE),-6)',
-      ).rows,
-      /* 4) a MESMA consulta EXCLUINDO o 1500 */
-      comFiltro: rodar(
-        'SELECT ROUND(MAX(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MAIOR, ' +
-          'ROUND(MIN(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MENOR, ROUND(AVG(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MEDIA ' +
-          'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
-          "WHERE CAB.TIPMOV = 'C' AND CAB.CODEMP=8 AND ITE.CODPROD=18421 " +
-          'AND CAB.DTNEG >= ADD_MONTHS(TRUNC(SYSDATE),-6) AND NVL(CAB.CODTIPOPER,0) <> 1500',
-      ).rows,
-      /* 5) quantas NFs de ajuste 1500 existem na emp 8 em dez/2026 */
-      qtd1500: rodar(
-        'SELECT COUNT(*) N FROM TGFCAB WHERE CODEMP=8 AND CODTIPOPER=1500 ' +
-          "AND DTNEG >= TO_DATE('01/12/2026','DD/MM/YYYY')",
-      ).rows,
-    })
+    const out = { cmp: [], tgfte: null, n1500_itens: null }
+    let ids = []
+    try {
+      const rs = $app.findRecordsByFilter(
+        'casafruti_custo',
+        "codemp = 8 && data_ref = '2026-12-16'",
+        '+codprod',
+        1000,
+        0,
+      )
+      for (const r of rs || [])
+        ids.push({ cp: r.getInt('codprod'), v: r.getFloat('cussemicm'), q: r.getFloat('qtdneg') })
+    } catch (_) {}
+    /* para 5 produtos divergentes conhecidos: qtd da TGFCTE seq1 e valor da NF */
+    for (const a of [
+      { cp: 11265, q: 0 },
+      { cp: 11820, q: 0 },
+      { cp: 11835, q: 0 },
+      { cp: 12475, q: 0 },
+      { cp: 13188, q: 0 },
+    ]) {
+      const achou = ids.filter(function (x) {
+        return x.cp === a.cp
+      })[0]
+      if (!achou) continue
+      const r1 = rodar(
+        'SELECT SEQUENCIA, SUM(QTDEST) Q FROM TGFCTE WHERE CODEMP=8 AND CODPROD=' +
+          a.cp +
+          " AND DTCONTAGEM = TO_DATE('16/12/2026','DD/MM/YYYY') GROUP BY SEQUENCIA ORDER BY SEQUENCIA",
+      )
+      out.cmp.push([
+        a.cp,
+        'base qtdneg=' + achou.q,
+        'base custo=' + achou.v,
+        r1.erro ? r1.erro : JSON.stringify(r1.rows),
+      ])
+    }
+    /* a NF 7144696: TODOS os itens dela estao entre os 60? */
+    out.n1500_itens = rodar(
+      'SELECT COUNT(*) N FROM TGFITE I JOIN TGFCAB C ON C.NUNOTA=I.NUNOTA WHERE C.NUNOTA=7144696',
+    ).rows
+    return e.json(200, out)
   },
   $apis.requireAuth(),
 )
