@@ -95,6 +95,20 @@ export function PainelTodosSemCusto({
   const [erro, setErro] = useState('')
   const [lojas, setLojas] = useState<Loja[]>([])
   const [totalDistintos, setTotalDistintos] = useState(0)
+  /**
+   * TOTAIS DO RODAPÉ DO N1 — TAREFA SEMCUSTO (a), 19/12/2026.
+   * Somo o que a grade exibe: quantidade de produtos sem custo e o R$ Mês
+   * deles. Calculado da MESMA lista que a tabela desenha, para o rodapé nunca
+   * discordar das linhas.
+   */
+  const totalQtd = useMemo(
+    () => lojas.reduce((a, l) => a + (Number(l.qtd_produtos) || 0), 0),
+    [lojas],
+  )
+  const totalMes = useMemo(
+    () => lojas.reduce((a, l) => a + (Number(l.faturamento) || 0), 0),
+    [lojas],
+  )
 
   /* N2 */
   const [lojaAberta, setLojaAberta] = useState<Loja | null>(null)
@@ -349,6 +363,41 @@ export function PainelTodosSemCusto({
                     </tr>
                   ))}
                 </tbody>
+                {/**
+                 * RODAPÉ TOTALIZADOR DO N1 — TAREFA SEMCUSTO (a), 19/12/2026.
+                 * =======================================================
+                 * O DONO: "a) rodapé totalizador em N1 e N2".
+                 *
+                 * Antes o N1 não tinha rodapé nenhum: o total de itens e o de
+                 * R$ Mês só existiam no texto acima da tabela, e o R$ Mês não
+                 * aparecia em lugar algum. Agora a última linha soma o que a
+                 * grade mostra e fica FIXA no pé da tabela.
+                 *
+                 * As colunas de faixa de entrada ficam com "—" no rodapé de
+                 * propósito: somar menor + maior não significa nada. O que se
+                 * soma é quantidade e R$ Mês.
+                 */}
+                {lojas.length > 0 && (
+                  <tfoot className="sticky bottom-0 bg-white">
+                    <tr
+                      className="font-semibold text-[11.5px]"
+                      style={{ borderTop: '2px solid #E5E7EB', background: '#F9FAFB' }}
+                    >
+                      <td className="px-4 py-2">
+                        TOTAL
+                        <span className="ml-2 font-normal text-gray-500">
+                          {lojas.length} loja(s)
+                        </span>
+                      </td>
+                      <td className="text-right px-3 py-2 tabular-nums">{num(totalQtd, 0)}</td>
+                      <td className="text-right px-3 py-2 tabular-nums">{brl(totalMes)}</td>
+                      <td className="text-right px-3 py-2 text-gray-400">R$ 0,00</td>
+                      <td className="text-right px-3 py-2 text-gray-300" colSpan={3}>
+                        por item
+                      </td>
+                    </tr>
+                  </tfoot>
+                )}
               </table>
               {lojas.length === 0 && (
                 <div className="text-center py-12 text-[12px] text-gray-500">
