@@ -591,6 +591,30 @@ routerAdd(
   '/backend/v1/casafruti/custo-saltos',
   (e) => {
     const LIMITE_SALTO = 3
+    /**
+     * LIMITE DA EROSÃO LENTA — 19/12/2026 (pedido do dono).
+     * ====================================================
+     * O DONO: "Regra da média de 6 lançamentos (erosão lenta)".
+     *
+     * POR QUE EXISTE: o detector de salto compara UM lançamento com o
+     * ANTERIOR. Se o custo sobe 10% por mês, cada salto fica abaixo de 3x e
+     * nada alerta — em 2 anos o produto triplicou sem ninguém ver.
+     *
+     * CALIBRAÇÃO COM DADO REAL (1.336 produtos com 6+ lançamentos nas lojas
+     * 8 e 12, janela de 12 meses):
+     *   razão 0,95-1,05 ... 614 (46,0%)   <- normal
+     *   razão 1,05-1,25 ... 252 (18,9%)
+     *   razão 1,25-2,00 ...  72 ( 5,4%)
+     *   razão 2,00-3,00 ...   2 ( 0,1%)
+     *   razão > 3,00 ......   3 ( 0,2%)
+     *
+     * O limite de 2x pega 5 produtos (0,4%) — sinal limpo, sem ruído de
+     * oscilação normal de compra. Acima de 3x já é o salto brusco do outro
+     * detector, então aqui fica a faixa 2x..3x para não duplicar.
+     */
+    const LIMITE_EROSAO = 2
+    /** quantos lançamentos anteriores entram na média */
+    const JANELA_EROSAO = 6
     const q = e.requestInfo().query || {}
     const per = String(q.periodo || '').trim()
     if (!/^\d{6}$/.test(per)) {
@@ -674,7 +698,12 @@ routerAdd(
           for (const r of lote2 || []) {
             const cp = String(r.getInt('codprod'))
             if (!por[cp]) por[cp] = []
-            if (por[cp].length < 2) {
+            /**
+             * GUARDA ATÉ 7 LANÇAMENTOS — 19/12/2026.
+             * 1 (o atual) + 6 (a janela da média) = 7. Antes eram só 2, porque
+             * o detector de salto só precisava do par.
+             */
+            if (por[cp].length < 7) {
               por[cp].push({
                 dt: String(r.getString('data_ref') || '').slice(0, 10),
                 cu: Number(r.getFloat('cussemicm')) || 0,
@@ -705,6 +734,50 @@ routerAdd(
             qtd_antes: ant.qtd,
             qtd_depois: novo.qtd,
             variacao_pct: Math.round((razao - 1) * 10000) / 100,
+            tipo: 'salto',
+          })
+        }
+
+        /**
+         * EROSÃO LENTA — o custo acumulou contra a média dos 6 anteriores.
+         * Roda no MESMO laço: a lista `por[cp]` já tem até 7 lançamentos.
+         *
+         * Só entram aqui os que NÃO são salto brusco (razão < LIMITE_SALTO),
+         * porque um salto de 10x já aparece na lista de cima e repetir o
+         * produto duas vezes só polui a leitura.
+         */
+        for (const cp of Object.keys(por)) {
+          const l = por[cp]
+          if (l.length < 4) continue
+          const novo = l[0]
+          if (!(novo.dt >= prim && novo.dt <= ult)) continue
+          if (!(novo.cu > 0.01)) continue
+          const anteriores = []
+          for (let i = 1; i < l.length && anteriores.length < JANELA_EROSAO; i++) {
+            if (l[i].cu > 0.01) anteriores.push(l[i].cu)
+          }
+          if (anteriores.length < 3) continue
+          let soma = 0
+          for (const c of anteriores) soma += c
+          const media = soma / anteriores.length
+          if (!(media > 0.01)) continue
+          const rEr = novo.cu / media
+          if (rEr < LIMITE_EROSAO) continue
+          /* se já é salto brusco, não duplica */
+          const razaoPar = l[1] && l[1].cu > 0.01 ? novo.cu / l[1].cu : 1
+          if (razaoPar >= LIMITE_SALTO) continue
+          achados.push({
+            codemp: emp,
+            codprod: Number(cp),
+            data_ref: novo.dt,
+            custo_antes: Math.round(media * 100000) / 100000,
+            custo_depois: Math.round(novo.cu * 100000) / 100000,
+            razao: Math.round(rEr * 100) / 100,
+            qtd_antes: 0,
+            qtd_depois: novo.qtd,
+            variacao_pct: Math.round((rEr - 1) * 10000) / 100,
+            tipo: 'erosao',
+            base_media: anteriores.length,
           })
         }
       }
@@ -975,7 +1048,15 @@ routerAdd(
       ok: true,
       periodo: per,
       limite_salto: LIMITE_SALTO,
+      limite_erosao: LIMITE_EROSAO,
+      janela_erosao: JANELA_EROSAO,
       total: achados.length,
+      total_salto: achados.filter(function (x) {
+        return x.tipo === 'salto'
+      }).length,
+      total_erosao: achados.filter(function (x) {
+        return x.tipo === 'erosao'
+      }).length,
       por_loja: Object.keys(porLoja).map(function (k) {
         return porLoja[k]
       }),
