@@ -311,7 +311,19 @@ routerAdd(
        */
       const custoDaFuncao = n(row[5])
       const custoNaBase = custoBaseFx[String(cp)]
-      const custo = custoNaBase !== undefined ? custoNaBase : custoDaFuncao
+      /**
+       * PISO DE R$ 0,01 — 19/12/2026 (medido na emp 10).
+       * ===============================================
+       * A base `casafruti_custo` às vezes tem um lançamento de R$ 0,01 (o
+       * placeholder de "sem custo") MAIS RECENTE que o custo real do produto.
+       * Aceitar esse valor ao pé da letra derrubou 19 produtos da ARARUAMA
+       * para R$ 0,01 e abriu R$ 3.487,35 de divergência com o Inventário.
+       *
+       * O Inventário, nesse caso, cai na função do ERP — e é o que faz o
+       * número dele ser o certo. A carga passa a fazer o MESMO: valor <= 0,01
+       * na base não é custo, é ausência de custo; a função decide.
+       */
+      const custo = custoNaBase !== undefined && custoNaBase > 0.01 ? custoNaBase : custoDaFuncao
       const codGrupoF = n(row[6])
       const codGrupoPaiF = n(row[7])
       const valor = Math.round(qtd * custo * 100) / 100
