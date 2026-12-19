@@ -298,7 +298,7 @@ routerAdd(
       // v2 (29/11/2026): o detalhe passou a paginar por CODPROD e os grupos
       // saíram do truncamento. O cache v1 guardava a lista cortada em 5.000 e
       // a soma errada — subir a chave descarta esse formato.
-      const chaveCache = 'casafruti_inv_v4_' + empUnica + '_' + dIso.replace(/-/g, '')
+      const chaveCache = 'casafruti_inv_v5_' + empUnica + '_' + dIso.replace(/-/g, '')
 
       let rec = null
       try {
@@ -659,62 +659,29 @@ routerAdd(
           let cu = doErp > 0.01 ? doErp : 0
 
           /**
-           * O lancamento da base local NA DATA DA CONTAGEM vence o do ERP.
-           * `desempate_doDia` so entra quando existe linha exatamente em
-           * `dIso` (a DTCONTAGEM) — nao vale para qualquer data posterior.
+           * A NF DE AJUSTE DE SOBRA NÃO É CUSTO — 19/12/2026.
+           * ===============================================
+           * O DONO corrigiu a minha conclusão anterior:
+           *   "produto 18421 = 9,49 vem de CUSSEMICM e 102,71 vem da NF de
+           *    ajuste de sobra de estoque para corrigir o saldo no sistema e
+           *    igualar saldo sistema ao inventário."
+           *
+           * CONFIRMADO NO ERP: a NF 7144696 é de natureza **5010105 —
+           * "(+) RECUPERAÇÃO DE MERCADORIAS - SOBRA"**. Ela existe para o
+           * saldo do SISTEMA alcançar o do INVENTÁRIO; o valor unitário dela
+           * é o preço de reposição lançado no ajuste, **não** o custo de
+           * aquisição do produto.
+           *
+           * O custo correto é o `CUSSEMICM` do TGFCUS — R$ 9,49033 (29/10),
+           * que é o que `CFSA_GET_CUS_MED_SEM_ICMS` devolve. Foi o que eu
+           * havia chamado de "custo antigo da unidade caixa": errado, é o
+           * custo real.
+           *
+           * A opção A que eu implementei (o lançamento do dia vencer o ERP)
+           * está REVERTIDA: ela promovia o valor da NF de ajuste a custo e
+           * inflava o estoque em R$ 27 mil só na emp 8.
            */
-          let doDia = 0
-          let qtdNegDia = 0
-          try {
-            const regDia = $app.findRecordsByFilter(
-              'casafruti_custo',
-              'codprod = ' +
-                it.codprod +
-                ' && codemp = ' +
-                it.codemp +
-                " && data_ref = '" +
-                String(dIso) +
-                "'",
-              '-id',
-              1,
-              0,
-            )
-            if (regDia && regDia.length) {
-              doDia = Number(regDia[0].getFloat('cussemicm')) || 0
-              try {
-                qtdNegDia = Number(regDia[0].getFloat('qtdneg')) || 0
-              } catch (_) {}
-            }
-          } catch (_) {}
-          if (doDia > 0.01) {
-            /**
-             * SO VENCE QUANDO E ENTRADA DE NF DO DIA.
-             * ======================================
-             * Trocar sempre pelo valor do dia seria perigoso: a base local
-             * tem 768 lancamentos em 16/12 e o ERP tem 708 — os 60 de
-             * diferenca podem ser correcao de cadastro, nao entrada.
-             *
-             * O caso que o dono autorizou e estreito e verificavel: houve
-             * **entrada de NF (TIPMOV='C') na data da contagem** para aquele
-             * produto, e ela veio em unidade diferente da anterior. O
-             * `qtdneg` do lancamento da base e justamente a quantidade dessa
-             * NF, entao a presenca dele NA DATA ja identifica o caso.
-             *
-             * A comparacao usa 1% de tolerancia para nao trocar valor por
-             * arredondamento.
-             */
-            if (
-              qtdNegDia > 0 &&
-              (cu <= 0.01 || Math.abs(doDia - cu) / Math.max(cu, 0.0001) > 0.01)
-            ) {
-              cu = doDia
-              custoDaBase++
-            } else if (cu > 0.01) {
-              custoDoErp++
-            } else {
-              cu = 0
-            }
-          } else if (cu > 0.01) {
+          if (cu > 0.01) {
             custoDoErp++
           } else {
             /* o ERP nao custeou este produto: procura na base local ate a
