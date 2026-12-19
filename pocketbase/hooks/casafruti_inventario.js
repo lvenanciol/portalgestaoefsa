@@ -1025,11 +1025,19 @@ routerAdd(
          * É a MESMA base do `% de quebra` dos níveis de grupo — percentual
          * sobre o estoque da loja, não sobre o do grupo.
          */
-        'SELECT CODEMP, COUNT(*) ITENS, ' +
-        '       ROUND(SUM(CASE WHEN DV < 0 THEN DV ELSE 0 END), 2) FALTAS, ' +
-        '       ROUND(SUM(CASE WHEN DV > 0 THEN DV ELSE 0 END), 2) SOBRAS, ' +
-        '       ROUND(SUM(DV), 2) LIQUIDO, ' +
-        '       SUM(CASE WHEN ABS(DQ) > 0.0001 THEN 1 ELSE 0 END) COM_DIV, ' +
+        /**
+         * TODAS AS COLUNAS QUALIFICADAS COM `V.` — ORA-00918, 19/12/2026.
+         * =============================================================
+         * Ao entrar o `LEFT JOIN` da subconsulta de TGFCUS (que tambem tem
+         * CODEMP e CODPROD), o Oracle recusou a consulta inteira com
+         * `ORA-00918: coluna definida de maneira ambigua` — e o consolidado
+         * voltou `null` nas 11 lojas. Nao existe coluna sem dono aqui.
+         */
+        'SELECT V.CODEMP, COUNT(*) ITENS, ' +
+        '       ROUND(SUM(CASE WHEN V.DV < 0 THEN V.DV ELSE 0 END), 2) FALTAS, ' +
+        '       ROUND(SUM(CASE WHEN V.DV > 0 THEN V.DV ELSE 0 END), 2) SOBRAS, ' +
+        '       ROUND(SUM(V.DV), 2) LIQUIDO, ' +
+        '       SUM(CASE WHEN ABS(V.DQ) > 0.0001 THEN 1 ELSE 0 END) COM_DIV, ' +
         /**
          * CONTAGEM DE "SEM CUSTO" POR LOJA — bloco 7(f), 19/12/2026.
          * =======================================================
@@ -1057,8 +1065,8 @@ routerAdd(
          * O equivalente exato de QINV em `V` e `QSD + DQ`, porque
          * DQ = QINV - QSD. O `NVL` fica nos dois para o caso de nulo.
          */
-        '       SUM(CASE WHEN NVL(CFSA_GET_CUS_MED_SEM_ICMS(CODPROD, DTCONTAGEM, CODEMP, NULL),0) <= 0.01 ' +
-        '                AND NVL(QSD,0) + NVL(DQ,0) > 0 THEN 1 ELSE 0 END) SEM_CUSTO, ' +
+        '       SUM(CASE WHEN NVL(CFSA_GET_CUS_MED_SEM_ICMS(V.CODPROD, V.DTCONTAGEM, V.CODEMP, NULL),0) <= 0.01 ' +
+        '                AND NVL(V.QSD,0) + NVL(V.DQ,0) > 0 THEN 1 ELSE 0 END) SEM_CUSTO, ' +
         /**
          * ESTOQUE NA DATA DO INVENTARIO — ALINHADO AO DETALHE, 19/12/2026.
          * ================================================================
@@ -1083,7 +1091,7 @@ routerAdd(
          * produto sem linha em TGFCUS ate a data — a mesma regra do detalhe,
          * que tambem cai no valor do ERP quando a base nao tem o produto.
          */
-        '       ROUND(SUM(QSD * NVL(F.CUSSEMICM, NVL(CFSA_GET_CUS_MED_SEM_ICMS(CODPROD, DTCONTAGEM, CODEMP, NULL), 0))), 2) ESTOQUE ' +
+        '       ROUND(SUM(V.QSD * NVL(F.CUSSEMICM, NVL(CFSA_GET_CUS_MED_SEM_ICMS(V.CODPROD, V.DTCONTAGEM, V.CODEMP, NULL), 0))), 2) ESTOQUE ' +
         /**
          * O JOIN COM `TGFCUS` — a MESMA regua de `casafruti_custo`.
          * A subconsulta pega, por (empresa, produto), a linha de TGFCUS mais
@@ -1104,7 +1112,7 @@ routerAdd(
         ') ' +
         ') F ON F.CODEMP = V.CODEMP AND F.CODPROD = V.CODPROD AND F.RN = 1 ' +
         '     AND F.DTATUAL <= V.DTCONTAGEM ' +
-        'GROUP BY CODEMP ORDER BY CODEMP'
+        'GROUP BY V.CODEMP ORDER BY V.CODEMP'
 
       const rAgg = rodar(SQL_AGG)
       /**
