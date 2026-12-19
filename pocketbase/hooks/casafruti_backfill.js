@@ -157,376 +157,480 @@ cronAdd('casafruti_backfill_periodos', '*/5 * * * *', () => {
       }
     } catch (_) {}
   }
-  const tok = String($secrets.get('PB_SUPERUSER_TOKEN') || '').trim()
-  if (!pbUrl || !tok) {
-    console.log('[backfill] sem host interno ou PB_SUPERUSER_TOKEN — nada a fazer')
-    return
-  }
-
-  // Jul/2025 a Set/2026, do mais recente para o mais antigo.
-  // Out e Nov/2026 ficam de fora: já provados em 13/12.
-  const MESES = [
-    [2026, 9],
-    [2026, 8],
-    [2026, 7],
-    [2026, 6],
-    [2026, 5],
-    [2026, 4],
-    [2026, 3],
-    [2026, 2],
-    [2026, 1],
-    [2025, 12],
-    [2025, 11],
-    [2025, 10],
-    [2025, 9],
-    [2025, 8],
-    [2025, 7],
-  ]
-  const EMPRESAS = [1, 3, 4, 6, 7, 8, 9, 10, 12, 13]
-
-  // acha o primeiro par sem marca
-  let alvo = null
-  let feitos = 0
-  let totalPares = 0
-  for (const mm of MESES) {
-    const per = String(mm[0]) + String(mm[1]).padStart(2, '0')
-    for (const emp of EMPRESAS) {
-      totalPares++
-      const chave = 'cfat_per_' + per + '_' + emp
-      let tem = false
-      try {
-        const m = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chave })
-        tem = !!m
-      } catch (_) {}
-      if (tem) {
-        feitos++
-        continue
-      }
-      if (!alvo) alvo = { ano: mm[0], mes: mm[1], periodo: per, emp: emp, chave: chave }
-    }
-  }
-
-  if (!alvo) {
-    console.log('[backfill] COMPLETO: ' + feitos + '/' + totalPares + ' pares com carga')
-    return
-  }
-
-  /**
-   * TRAVA DE EXECUÇÃO ÚNICA — 14/12/2026
-   * ===================================
-   * MEDIDO nos logs de 13/12 01:08–01:31: o par `202609/1` foi DISPARADO 5
-   * VEZES, e `202609/3`, `/4`, `/6` duas vezes cada. Cada repetição custa
-   * ~100 s de ERP — quem paga a conta é o Sankhya, e o dono pediu
-   * explicitamente para não sobrecarregar.
-   *
-   * CAUSA: o cron roda a cada 2 min, mas a carga leva de 40 s a 120 s. Uma
-   * execução que começa às 01:26 e termina às 01:28 ainda não gravou a marca
-   * quando a de 01:28 começa — então as duas pegam o MESMO par e batem na
-   * mesma consulta.
-   *
-   * CORREÇÃO: um cadeado em `sankhya_cache` com validade curta. Quem pega o
-   * cadeado processa; quem chega depois sai calado. A validade (10 min) é
-   * maior que a carga pior (120 s) e menor que o tempo de recuperação se o
-   * processo morrer no meio — nesse caso o par volta à fila sozinho.
-   *
-   * AJUSTE 14/12/2026 — PRAZO DE 08:30 BRT
-   * =====================================
-   * O dono pediu: "complete 2026 somente até 8:30 BRT". Faltavam 52 pares de
-   * 2026 e 195 min. Com cadeado de 10 min só caberiam ~19 — impossível.
-   *
-   * O par mais lento MEDIDO no log é 150 s (2,5 min). Cadeado de 3 min cobre
-   * com 30 s de folga e libera o ciclo seguinte logo após a carga terminar,
-   * em vez de esperar o relógio. 52 × 3 min = 156 min: cabe nos 195.
-   *
-   * O custo é mais pressão no Oracle no mesmo período — autorizado pelo
-   * dono ao pedir o prazo.
-   */
-  const agora = new Date()
-  const CHAVE_TRAVA = 'cfat_bf_trava'
+  /* token de serviço gerado agora — o segredo PB_SUPERUSER_TOKEN não é mais lido */
+  let tok = ''
   try {
-    const t = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: CHAVE_TRAVA })
-    if (t) {
-      const payloadT = String(t.getString('payload') || '{}')
-      let gT = {}
-      try {
-        gT = JSON.parse(payloadT)
-      } catch (_) {}
-      const exp = gT && gT.expira ? new Date(String(gT.expira)) : null
-      if (exp && !isNaN(exp.getTime()) && exp.getTime() > agora.getTime()) {
-        console.log('[backfill] outra execucao em curso (' + (gT.par || '?') + ') — saio')
-        return
-      }
-    }
-  } catch (_) {}
-
-  // pega o cadeado para este par
-  try {
-    const colT = $app.findCollectionByNameOrId('sankhya_cache')
-    let recT = null
-    try {
-      recT = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: CHAVE_TRAVA })
-    } catch (_) {}
-    const alvoT = recT || new Record(colT)
-    alvoT.set('chave', CHAVE_TRAVA)
-    alvoT.set(
-      'payload',
-      JSON.stringify({
-        par: alvo.periodo + '/' + alvo.emp,
-        expira: new Date(agora.getTime() + 3 * 60 * 1000).toISOString(),
-      }),
-    )
-    alvoT.set('gerado_em', agora.toISOString())
-    alvoT.set('status', 'ok')
-    $app.save(alvoT)
+    tok = String($app.newSuperuserAuthToken() || '').trim()
   } catch (_) {
-    /* sem cadeado: segue (pior caso, o comportamento antigo) */
+    console.log('[backfill] falha ao gerar token de servico')
+  }
+  if (!pbUrl || !tok) {
+    console.log('[backfill] sem host interno ou token de servico — nada a fazer')
+    return
   }
 
-  console.log(
-    '[backfill] faltam ' +
-      (totalPares - feitos) +
-      ' de ' +
-      totalPares +
-      ' · carregando ' +
-      alvo.periodo +
-      ' emp=' +
-      alvo.emp,
-  )
-
-  let ok = false
-  let detalhe = ''
-  let produtos = 0
-  let linhasErp = 0
-  let respostaHttpon = false
+  /**
+   * TRAVA DE EXECUÇÃO ÚNICA — mantida durante TODA a execução
+   * Adquirida antes de qualquer varredura ou chamada ao ERP, dentro de uma
+   * transação (uma execução por vez). Só é liberada no finally, ao fim
+   * completo da execução, inclusive em saídas antecipadas. A validade (10 min)
+   * cobre o pior caso (timeouts de 240 s + 90 s) e é só rede de segurança se
+   * o processo morrer no meio.
+   */
+  const CHAVE_TRAVA = 'cfat_bf_trava'
+  let travaAdquirida = false
   try {
-    const r = $http.send({
-      url:
-        pbUrl +
-        '/backend/v1/casafruti/grupos-arvore?prodmetricas=carga&empresa=' +
-        alvo.emp +
-        '&ano=' +
-        alvo.ano +
-        '&mes=' +
-        alvo.mes,
-      method: 'GET',
-      headers: { Authorization: tok },
-      timeout: 240,
-    })
-    if (r.statusCode === 200) {
-      const d = r.json || {}
-      produtos = Number(d.produtos_gravados || 0)
-      linhasErp = Number(d.linhas_erp || 0)
-      detalhe =
-        'produtos=' + produtos + ' grupos=' + (d.grupos_derivados || 0) + ' linhasERP=' + linhasErp
-      respostaHttpon = true
-    } else {
-      detalhe = 'HTTP ' + r.statusCode
-    }
-  } catch (e) {
-    /**
-     * TIMEOUT DO CLIENTE NÃO É FALHA DA CARGA — 13/12/2026
-     * ====================================================
-     * MEDIDO nesta rodada: a rota grava os dados no banco, mas a carga leva
-     * ~100 s e pode passar dos 200 s do `$http.send`. Quando isso acontece o
-     * `$http.send` lança, o cron cai no catch, NÃO grava a marca — e a
-     * execução seguinte recarrega o MESMO par, gastando ERP de novo.
-     *
-     * A prova: a sonda de leitura mostrou `202609@01:14:35` em
-     * `produto_metricas` com `pares_ok = 0`. Dado gravado, par não marcado.
-     *
-     * Correção: o resultado NÃO é decidido pelo HTTP. Logo abaixo o cron conta
-     * as linhas do par no banco; se houver dado, a carga aconteceu. O catch só
-     * guarda o motivo para o log.
-     */
-    detalhe = 'sem resposta (' + String(e).slice(0, 100) + ')'
-  }
-
-  /**
-   * PROVA POR NÚMERO — 13/12/2026
-   * ============================
-   * Não confio em HTTP 200 sozinho. O histórico deste projeto tem cron
-   * reportando `ok` sem ter feito nada: os crons do Casafruti usavam
-   * `$app.superuserToken()` inexistente, caíam no catch e o agendador gravava
-   * "finished, status ok".
-   *
-   * Então, antes de gravar a marca, conto os registros de fato gravados para
-   * aquele (período, loja) em `casafruti_produto_metricas`. Marca só se houver
-   * dado — nunca por causa do status HTTP.
-   */
-  let gravados = 0
-  let erroContagem = ''
-
-  /**
-   * A MARCA DEPENDE DO BANCO, NÃO DO HTTP — 13/12/2026
-   * =================================================
-   * Conta SEMPRE, mesmo quando o `$http.send` estourou por timeout. É o
-   * critério final: se o par tem linhas em `produto_metricas`, a carga
-   * aconteceu — e o cron avança em vez de repetir o mesmo par para sempre.
-   */
-  try {
-    const f = encodeURIComponent("periodo = '" + alvo.periodo + "' && codemp = " + alvo.emp)
-    const rc = $http.send({
-      url: pbUrl + '/api/collections/casafruti_produto_metricas/records?perPage=1&filter=' + f,
-      method: 'GET',
-      headers: { Authorization: tok },
-      timeout: 90,
-    })
-    if (rc.statusCode === 200) {
-      gravados = Number((rc.json && rc.json.totalItems) || 0)
-    } else {
-      erroContagem = 'HTTP ' + rc.statusCode
-    }
-  } catch (ec) {
-    erroContagem = String(ec).slice(0, 110)
-  }
-
-  ok = gravados > 0
-  if (gravados > 0) {
-    detalhe = (respostaHttpon ? detalhe : 'gravou sem resposta HTTP') + ' | linhas=' + gravados
-  } else {
-    detalhe = detalhe + ' | SEM DADO gravados=0' + (erroContagem ? ' ' + erroContagem : '')
-  }
-
-  /**
-   * VAZIO LEGÍTIMO x FALHA REAL — 14/12/2026
-   * =======================================
-   * MEDIDO: `202508/13` repetiu 5 vezes em 5 minutos, sempre `produtos=0`.
-   * A regra `ok = gravados > 0` (feita para pegar carga falsa) virou
-   * armadilha: "loja sem movimento no mês" e "a carga falhou" ficaram
-   * indistinguíveis, e o par nunca era marcado — gastando ERP para sempre.
-   *
-   * Agora o par tem CONTADOR DE TENTATIVAS. Depois de 3, ele é marcado como
-   * encerrado com status 'vazio' e a fila AVANÇA. O motivo fica gravado, então
-   * nada se perde em silêncio: "vazio" é um resultado, não um erro engolido.
-   *
-   * Isso mantém a proteção original (carga que responde 200 sem gravar NÃO é
-   * marcada como 'ok') e ao mesmo tempo impede o loop infinito.
-   */
-  let tentativas = 0
-  if (!ok) {
-    const chaveTent = 'cfat_bf_tent_' + alvo.periodo + '_' + alvo.emp
-    try {
-      const colT2 = $app.findCollectionByNameOrId('sankhya_cache')
-      let rT = null
+    $app.runInTransaction((tx) => {
+      const agoraT = new Date()
+      let recT = null
       try {
-        rT = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveTent })
+        recT = tx.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: CHAVE_TRAVA })
       } catch (_) {}
-      if (rT) {
-        let g = {}
+      if (recT) {
+        let gT = {}
         try {
-          g = JSON.parse(String(rT.getString('payload') || '{}'))
+          gT = JSON.parse(String(recT.getString('payload') || '{}'))
         } catch (_) {}
-        tentativas = Number(g.tentativas || 0) + 1
-      } else {
-        tentativas = 1
+        const expT = gT && gT.expira ? new Date(String(gT.expira)) : null
+        if (expT && !isNaN(expT.getTime()) && expT.getTime() > agoraT.getTime()) return
       }
-      const rec = rT || new Record(colT2)
-      rec.set('chave', chaveTent)
-      rec.set('payload', JSON.stringify({ tentativas: tentativas, ultimo: detalhe.slice(0, 200) }))
-      rec.set('gerado_em', new Date().toISOString())
-      rec.set('status', 'ok')
-      $app.save(rec)
-    } catch (_) {}
-
-    if (tentativas >= 3) {
-      // encerra o par como VAZIO para a fila andar — registra o motivo
-      try {
-        const colV = $app.findCollectionByNameOrId('sankhya_cache')
-        let rV = null
-        try {
-          rV = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: alvo.chave })
-        } catch (_) {}
-        const recV = rV || new Record(colV)
-        recV.set('chave', alvo.chave)
-        recV.set(
-          'payload',
-          JSON.stringify({
-            periodo: alvo.periodo,
-            empresa: alvo.emp,
-            status: 'vazio',
-            tentativas: tentativas,
-            motivo: detalhe.slice(0, 240),
-          }),
-        )
-        recV.set('gerado_em', new Date().toISOString())
-        recV.set('status', 'vazio')
-        $app.save(recV)
-        console.log(
-          '[backfill] ' +
-            alvo.periodo +
-            ' emp=' +
-            alvo.emp +
-            ' -> VAZIO apos ' +
-            tentativas +
-            ' tentativas (fila avanca) | ' +
-            detalhe.slice(0, 90),
-        )
-      } catch (eV) {
-        console.log('[backfill] falhou ao marcar vazio: ' + String(eV).slice(0, 110))
-      }
-    }
-  }
-
-  console.log(
-    '[backfill] ' +
-      alvo.periodo +
-      ' emp=' +
-      alvo.emp +
-      ' -> ' +
-      (ok ? 'ok ' : 'FALHOU ') +
-      detalhe +
-      ' | linhas=' +
-      gravados,
-  )
-
-  // marca só no sucesso: a carga é idempotente, então repetir não duplica
-  if (ok) {
-    try {
-      const col = $app.findCollectionByNameOrId('sankhya_cache')
-      let rec = null
-      try {
-        rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: alvo.chave })
-      } catch (_) {}
-      const novo = rec || new Record(col)
-      novo.set('chave', alvo.chave)
-      novo.set(
+      const colT = tx.findCollectionByNameOrId('sankhya_cache')
+      const alvoT = recT || new Record(colT)
+      alvoT.set('chave', CHAVE_TRAVA)
+      alvoT.set(
         'payload',
-        JSON.stringify({ periodo: alvo.periodo, empresa: alvo.emp, detalhe: detalhe }),
+        JSON.stringify({
+          par: 'execucao',
+          expira: new Date(agoraT.getTime() + 10 * 60 * 1000).toISOString(),
+        }),
       )
-      novo.set('gerado_em', new DateTime().string())
-      novo.set('status', 'ok')
-      $app.save(novo)
-      feitos++
-      if (feitos >= totalPares) {
-        console.log('[backfill] COMPLETO nesta execucao: ' + feitos + '/' + totalPares)
-      }
-    } catch (eM) {
-      console.log('[backfill] gravou carga mas falhou a marca: ' + String(eM).slice(0, 120))
-    }
+      alvoT.set('gerado_em', agoraT.toISOString())
+      alvoT.set('status', 'ok')
+      tx.save(alvoT)
+      travaAdquirida = true
+    })
+  } catch (eT) {
+    console.log('[backfill] falha ao pegar a trava: ' + String(eT).slice(0, 110))
+  }
+  if (!travaAdquirida) {
+    console.log('[backfill] outra execucao em curso — saio')
+    return
   }
 
-  /**
-   * LIBERA O CADEADO AO TERMINAR — 14/12/2026
-   * =========================================
-   * Sem isso, o cadeado de 3 min fica ocupado até expirar mesmo depois de a
-   * carga acabar, e o ciclo seguinte (de 1 em 1 min) ainda o encontra válido:
-   * o ritmo real virava 4 min por par, e 52 pares de 2026 não cabiam nos
-   * 195 min do prazo das 08:30 BRT.
-   *
-   * Liberando aqui, o próximo ciclo pega imediatamente. Ritmo: ~3 min por
-   * par (o tempo da carga + 1 ciclo), o que projeta 156 min para os 52 —
-   * 39 min de folga contra o prazo.
-   */
   try {
-    const tLib = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
-      c: 'cfat_bf_trava',
-    })
-    if (tLib) {
-      tLib.set('payload', JSON.stringify({ par: '', expira: new Date(0).toISOString() }))
-      tLib.set('gerado_em', new Date().toISOString())
-      $app.save(tLib)
+    // Jul/2025 a Set/2026, do mais recente para o mais antigo.
+    // Out e Nov/2026 ficam de fora: já provados em 13/12.
+    const MESES = [
+      [2026, 9],
+      [2026, 8],
+      [2026, 7],
+      [2026, 6],
+      [2026, 5],
+      [2026, 4],
+      [2026, 3],
+      [2026, 2],
+      [2026, 1],
+      [2025, 12],
+      [2025, 11],
+      [2025, 10],
+      [2025, 9],
+      [2025, 8],
+      [2025, 7],
+    ]
+    const EMPRESAS = [1, 3, 4, 6, 7, 8, 9, 10, 12, 13]
+
+    // acha o primeiro par sem marca
+    let alvo = null
+    let feitos = 0
+    let totalPares = 0
+    for (const mm of MESES) {
+      const per = String(mm[0]) + String(mm[1]).padStart(2, '0')
+      for (const emp of EMPRESAS) {
+        totalPares++
+        const chave = 'cfat_per_' + per + '_' + emp
+        let tem = false
+        try {
+          const m = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chave })
+          tem = !!m
+        } catch (_) {}
+        if (tem) {
+          feitos++
+          continue
+        }
+        if (!alvo) alvo = { ano: mm[0], mes: mm[1], periodo: per, emp: emp, chave: chave }
+      }
     }
-  } catch (_) {}
+
+    if (!alvo) {
+      console.log('[backfill] COMPLETO: ' + feitos + '/' + totalPares + ' pares com carga')
+      return
+    }
+
+    /**
+     * TRAVA DE EXECUÇÃO ÚNICA — 14/12/2026
+     * ===================================
+     * MEDIDO nos logs de 13/12 01:08–01:31: o par `202609/1` foi DISPARADO 5
+     * VEZES, e `202609/3`, `/4`, `/6` duas vezes cada. Cada repetição custa
+     * ~100 s de ERP — quem paga a conta é o Sankhya, e o dono pediu
+     * explicitamente para não sobrecarregar.
+     *
+     * CAUSA: o cron roda a cada 2 min, mas a carga leva de 40 s a 120 s. Uma
+     * execução que começa às 01:26 e termina às 01:28 ainda não gravou a marca
+     * quando a de 01:28 começa — então as duas pegam o MESMO par e batem na
+     * mesma consulta.
+     *
+     * CORREÇÃO: um cadeado em `sankhya_cache` com validade curta. Quem pega o
+     * cadeado processa; quem chega depois sai calado. A validade (10 min) é
+     * maior que a carga pior (120 s) e menor que o tempo de recuperação se o
+     * processo morrer no meio — nesse caso o par volta à fila sozinho.
+     *
+     * AJUSTE 14/12/2026 — PRAZO DE 08:30 BRT
+     * =====================================
+     * O dono pediu: "complete 2026 somente até 8:30 BRT". Faltavam 52 pares de
+     * 2026 e 195 min. Com cadeado de 10 min só caberiam ~19 — impossível.
+     *
+     * O par mais lento MEDIDO no log é 150 s (2,5 min). Cadeado de 3 min cobre
+     * com 30 s de folga e libera o ciclo seguinte logo após a carga terminar,
+     * em vez de esperar o relógio. 52 × 3 min = 156 min: cabe nos 195.
+     *
+     * O custo é mais pressão no Oracle no mesmo período — autorizado pelo
+     * dono ao pedir o prazo.
+     */
+    // a trava já foi adquirida no início da execução (ver acima)
+
+    console.log(
+      '[backfill] faltam ' +
+        (totalPares - feitos) +
+        ' de ' +
+        totalPares +
+        ' · carregando ' +
+        alvo.periodo +
+        ' emp=' +
+        alvo.emp,
+    )
+
+    let ok = false
+    let detalhe = ''
+    let produtos = 0
+    let linhasErp = 0
+    let respostaHttpon = false
+    let authFalhou = 0
+    try {
+      const r = $http.send({
+        url:
+          pbUrl +
+          '/backend/v1/casafruti/grupos-arvore?prodmetricas=carga&empresa=' +
+          alvo.emp +
+          '&ano=' +
+          alvo.ano +
+          '&mes=' +
+          alvo.mes,
+        method: 'GET',
+        headers: { Authorization: tok },
+        timeout: 240,
+      })
+      if (r.statusCode === 200) {
+        const d = r.json || {}
+        produtos = Number(d.produtos_gravados || 0)
+        linhasErp = Number(d.linhas_erp || 0)
+        detalhe =
+          'produtos=' +
+          produtos +
+          ' grupos=' +
+          (d.grupos_derivados || 0) +
+          ' linhasERP=' +
+          linhasErp
+        respostaHttpon = true
+      } else {
+        detalhe = 'HTTP ' + r.statusCode
+        if (r.statusCode === 401 || r.statusCode === 403) authFalhou = r.statusCode
+      }
+    } catch (e) {
+      /**
+       * TIMEOUT DO CLIENTE NÃO É FALHA DA CARGA — 13/12/2026
+       * ====================================================
+       * MEDIDO nesta rodada: a rota grava os dados no banco, mas a carga leva
+       * ~100 s e pode passar dos 200 s do `$http.send`. Quando isso acontece o
+       * `$http.send` lança, o cron cai no catch, NÃO grava a marca — e a
+       * execução seguinte recarrega o MESMO par, gastando ERP de novo.
+       *
+       * A prova: a sonda de leitura mostrou `202609@01:14:35` em
+       * `produto_metricas` com `pares_ok = 0`. Dado gravado, par não marcado.
+       *
+       * Correção: o resultado NÃO é decidido pelo HTTP. Logo abaixo o cron conta
+       * as linhas do par no banco; se houver dado, a carga aconteceu. O catch só
+       * guarda o motivo para o log.
+       */
+      detalhe = 'sem resposta (' + String(e).slice(0, 100) + ')'
+    }
+
+    /**
+     * AUTORIZAÇÃO RECUSADA — não repete para sempre
+     * Um 401/403 não se resolve sozinho: o cron cai a cada 5 min e repete a mesma
+     * falha. Conto as falhas seguidas; ao chegar a 3, desligo o modo forçado e a
+     * fila para. O contador zera quando uma carga volta a dar certo.
+     */
+    if (authFalhou) {
+      let nAuth = 1
+      try {
+        const colA = $app.findCollectionByNameOrId('sankhya_cache')
+        let rA = null
+        try {
+          rA = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+            c: 'cfat_bf_auth_falhas',
+          })
+        } catch (_) {}
+        if (rA) {
+          let gA = {}
+          try {
+            gA = JSON.parse(String(rA.getString('payload') || '{}'))
+          } catch (_) {}
+          nAuth = Number(gA.n || 0) + 1
+        }
+        const recA = rA || new Record(colA)
+        recA.set('chave', 'cfat_bf_auth_falhas')
+        recA.set('payload', JSON.stringify({ n: nAuth, ultimo_http: authFalhou }))
+        recA.set('gerado_em', new Date().toISOString())
+        recA.set('status', 'ok')
+        $app.save(recA)
+      } catch (_) {}
+      console.log(
+        '[backfill] HTTP ' + authFalhou + ' — autorizacao recusada (' + nAuth + ' seguida(s))',
+      )
+      if (nAuth >= 3) {
+        try {
+          const colM = $app.findCollectionByNameOrId('sankhya_cache')
+          let rM = null
+          try {
+            rM = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+              c: 'cfat_backfill_modo',
+            })
+          } catch (_) {}
+          const recM = rM || new Record(colM)
+          recM.set('chave', 'cfat_backfill_modo')
+          recM.set(
+            'payload',
+            JSON.stringify({
+              ativo: false,
+              desligado_em: new Date().toISOString(),
+              motivo: 'HTTP ' + authFalhou + ' repetido',
+            }),
+          )
+          recM.set('gerado_em', new DateTime().string())
+          recM.set('status', 'ok')
+          $app.save(recM)
+          console.log('[backfill] modo forcado DESLIGADO apos ' + nAuth + ' falhas de autorizacao')
+        } catch (_) {}
+      }
+      return
+    }
+
+    /**
+     * PROVA POR NÚMERO — 13/12/2026
+     * ============================
+     * Não confio em HTTP 200 sozinho. O histórico deste projeto tem cron
+     * reportando `ok` sem ter feito nada: os crons do Casafruti usavam
+     * `$app.superuserToken()` inexistente, caíam no catch e o agendador gravava
+     * "finished, status ok".
+     *
+     * Então, antes de gravar a marca, conto os registros de fato gravados para
+     * aquele (período, loja) em `casafruti_produto_metricas`. Marca só se houver
+     * dado — nunca por causa do status HTTP.
+     */
+    let gravados = 0
+    let erroContagem = ''
+
+    /**
+     * A MARCA DEPENDE DO BANCO, NÃO DO HTTP — 13/12/2026
+     * =================================================
+     * Conta SEMPRE, mesmo quando o `$http.send` estourou por timeout. É o
+     * critério final: se o par tem linhas em `produto_metricas`, a carga
+     * aconteceu — e o cron avança em vez de repetir o mesmo par para sempre.
+     */
+    try {
+      const f = encodeURIComponent("periodo = '" + alvo.periodo + "' && codemp = " + alvo.emp)
+      const rc = $http.send({
+        url: pbUrl + '/api/collections/casafruti_produto_metricas/records?perPage=1&filter=' + f,
+        method: 'GET',
+        headers: { Authorization: tok },
+        timeout: 90,
+      })
+      if (rc.statusCode === 200) {
+        gravados = Number((rc.json && rc.json.totalItems) || 0)
+      } else {
+        erroContagem = 'HTTP ' + rc.statusCode
+      }
+    } catch (ec) {
+      erroContagem = String(ec).slice(0, 110)
+    }
+
+    ok = gravados > 0
+    if (gravados > 0) {
+      detalhe = (respostaHttpon ? detalhe : 'gravou sem resposta HTTP') + ' | linhas=' + gravados
+    } else {
+      detalhe = detalhe + ' | SEM DADO gravados=0' + (erroContagem ? ' ' + erroContagem : '')
+    }
+
+    /**
+     * VAZIO LEGÍTIMO x FALHA REAL — 14/12/2026
+     * =======================================
+     * MEDIDO: `202508/13` repetiu 5 vezes em 5 minutos, sempre `produtos=0`.
+     * A regra `ok = gravados > 0` (feita para pegar carga falsa) virou
+     * armadilha: "loja sem movimento no mês" e "a carga falhou" ficaram
+     * indistinguíveis, e o par nunca era marcado — gastando ERP para sempre.
+     *
+     * Agora o par tem CONTADOR DE TENTATIVAS. Depois de 3, ele é marcado como
+     * encerrado com status 'vazio' e a fila AVANÇA. O motivo fica gravado, então
+     * nada se perde em silêncio: "vazio" é um resultado, não um erro engolido.
+     *
+     * Isso mantém a proteção original (carga que responde 200 sem gravar NÃO é
+     * marcada como 'ok') e ao mesmo tempo impede o loop infinito.
+     */
+    let tentativas = 0
+    if (!ok) {
+      const chaveTent = 'cfat_bf_tent_' + alvo.periodo + '_' + alvo.emp
+      try {
+        const colT2 = $app.findCollectionByNameOrId('sankhya_cache')
+        let rT = null
+        try {
+          rT = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveTent })
+        } catch (_) {}
+        if (rT) {
+          let g = {}
+          try {
+            g = JSON.parse(String(rT.getString('payload') || '{}'))
+          } catch (_) {}
+          tentativas = Number(g.tentativas || 0) + 1
+        } else {
+          tentativas = 1
+        }
+        const rec = rT || new Record(colT2)
+        rec.set('chave', chaveTent)
+        rec.set(
+          'payload',
+          JSON.stringify({ tentativas: tentativas, ultimo: detalhe.slice(0, 200) }),
+        )
+        rec.set('gerado_em', new Date().toISOString())
+        rec.set('status', 'ok')
+        $app.save(rec)
+      } catch (_) {}
+
+      if (tentativas >= 3) {
+        // encerra o par como VAZIO para a fila andar — registra o motivo
+        try {
+          const colV = $app.findCollectionByNameOrId('sankhya_cache')
+          let rV = null
+          try {
+            rV = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: alvo.chave })
+          } catch (_) {}
+          const recV = rV || new Record(colV)
+          recV.set('chave', alvo.chave)
+          recV.set(
+            'payload',
+            JSON.stringify({
+              periodo: alvo.periodo,
+              empresa: alvo.emp,
+              status: 'vazio',
+              tentativas: tentativas,
+              motivo: detalhe.slice(0, 240),
+            }),
+          )
+          recV.set('gerado_em', new Date().toISOString())
+          recV.set('status', 'vazio')
+          $app.save(recV)
+          console.log(
+            '[backfill] ' +
+              alvo.periodo +
+              ' emp=' +
+              alvo.emp +
+              ' -> VAZIO apos ' +
+              tentativas +
+              ' tentativas (fila avanca) | ' +
+              detalhe.slice(0, 90),
+          )
+        } catch (eV) {
+          console.log('[backfill] falhou ao marcar vazio: ' + String(eV).slice(0, 110))
+        }
+      }
+    }
+
+    console.log(
+      '[backfill] ' +
+        alvo.periodo +
+        ' emp=' +
+        alvo.emp +
+        ' -> ' +
+        (ok ? 'ok ' : 'FALHOU ') +
+        detalhe +
+        ' | linhas=' +
+        gravados,
+    )
+
+    // carga deu certo: zera o contador de falhas de autorização
+    if (ok) {
+      try {
+        const rA0 = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+          c: 'cfat_bf_auth_falhas',
+        })
+        if (rA0) {
+          rA0.set('payload', JSON.stringify({ n: 0 }))
+          rA0.set('gerado_em', new Date().toISOString())
+          $app.save(rA0)
+        }
+      } catch (_) {}
+    }
+
+    // marca só no sucesso: a carga é idempotente, então repetir não duplica
+    if (ok) {
+      try {
+        const col = $app.findCollectionByNameOrId('sankhya_cache')
+        let rec = null
+        try {
+          rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: alvo.chave })
+        } catch (_) {}
+        const novo = rec || new Record(col)
+        novo.set('chave', alvo.chave)
+        novo.set(
+          'payload',
+          JSON.stringify({ periodo: alvo.periodo, empresa: alvo.emp, detalhe: detalhe }),
+        )
+        novo.set('gerado_em', new DateTime().string())
+        novo.set('status', 'ok')
+        $app.save(novo)
+        feitos++
+        if (feitos >= totalPares) {
+          console.log('[backfill] COMPLETO nesta execucao: ' + feitos + '/' + totalPares)
+        }
+      } catch (eM) {
+        console.log('[backfill] gravou carga mas falhou a marca: ' + String(eM).slice(0, 120))
+      }
+    }
+
+    /**
+     * LIBERA O CADEADO AO TERMINAR — 14/12/2026
+     * =========================================
+     * Sem isso, o cadeado de 3 min fica ocupado até expirar mesmo depois de a
+     * carga acabar, e o ciclo seguinte (de 1 em 1 min) ainda o encontra válido:
+     * o ritmo real virava 4 min por par, e 52 pares de 2026 não cabiam nos
+     * 195 min do prazo das 08:30 BRT.
+     *
+     * Liberando aqui, o próximo ciclo pega imediatamente. Ritmo: ~3 min por
+     * par (o tempo da carga + 1 ciclo), o que projeta 156 min para os 52 —
+     * 39 min de folga contra o prazo.
+     */
+  } finally {
+    /* libera a trava SEMPRE: fim normal ou saída antecipada */
+    try {
+      const tLib = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+        c: 'cfat_bf_trava',
+      })
+      if (tLib) {
+        tLib.set('payload', JSON.stringify({ par: '', expira: new Date(0).toISOString() }))
+        tLib.set('gerado_em', new Date().toISOString())
+        $app.save(tLib)
+      }
+    } catch (_) {}
+  }
 })
 
 // ============================================================================
