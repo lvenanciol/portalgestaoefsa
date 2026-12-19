@@ -960,8 +960,15 @@ routerAdd(
     for (const emp of empresas) {
       datasPorLoja.push(String(emp.ult_data || 'sem').replace(/-/g, ''))
     }
+    /**
+     * `v2c` — o `c` e do ALINHAMENTO DE CUSTO de 19/12/2026.
+     * A chave mudou de VALOR (nao de formato) porque a regua de custo do
+     * agregado mudou: o mesmo conjunto de lojas e datas agora produz outro
+     * `valor_estoque`. Sem este marcador a tela serviria o numero antigo do
+     * cache e a correcao pareceria nao ter efeito.
+     */
     const chaveConsolidado =
-      'casafruti_inv_cons_v2_' + codemps.join('_') + '_' + datasPorLoja.join('_')
+      'casafruti_inv_cons_v2c_' + codemps.join('_') + '_' + datasPorLoja.join('_')
 
     let consolidado = null
     let cacheCons = null
@@ -1052,8 +1059,52 @@ routerAdd(
          */
         '       SUM(CASE WHEN NVL(CFSA_GET_CUS_MED_SEM_ICMS(CODPROD, DTCONTAGEM, CODEMP, NULL),0) <= 0.01 ' +
         '                AND NVL(QSD,0) + NVL(DQ,0) > 0 THEN 1 ELSE 0 END) SEM_CUSTO, ' +
-        '       ROUND(SUM(QSD * NVL(CFSA_GET_CUS_MED_SEM_ICMS(CODPROD, DTCONTAGEM, CODEMP, NULL), 0)), 2) ESTOQUE ' +
-        'FROM V GROUP BY CODEMP ORDER BY CODEMP'
+        /**
+         * ESTOQUE NA DATA DO INVENTARIO — ALINHADO AO DETALHE, 19/12/2026.
+         * ================================================================
+         * O DONO: "ataque o residuo de R$ 30.769,28 (alinhar a regua de custo
+         * do SQL com a do detalhe)".
+         *
+         * CAUSA MEDIDA (emp 4, 10 produtos amostrados): o detalhe valoriza com
+         * o custo da base ATE A DATA DO INVENTARIO (24/11) e este agregado
+         * chamava `CFSA_GET_CUS_MED_SEM_ICMS` com a data da CTE, que nao e a
+         * data de corte — pegava o custo mais recente de HOJE. No produto 796
+         * a base em 24/11 e R$ 14,62612 e sem corte R$ 14,025: 74,25 unidades
+         * x R$ 0,60112 = R$ 44,63 de diferenca num produto so.
+         *
+         * Pior: a funcao `CFSA_GET_CUS_MED_SEM_ICMS(p, data, e, NULL)` NAO
+         * corta em `data` do jeito que o nome sugere — quem corta e o
+         * `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL)` de
+         * `casafruti_custo`. Por isso o detalhe acerta e o agregado nao.
+         *
+         * SOLUCAO: valorizar por uma subconsulta em `TGFCUS` com o MESMO corte
+         * (`DTATUAL <= DTCONTAGEM` e a linha mais recente por produto), que e o
+         * que alimenta `casafruti_custo`. A funcao fica so como FALLBACK para
+         * produto sem linha em TGFCUS ate a data — a mesma regra do detalhe,
+         * que tambem cai no valor do ERP quando a base nao tem o produto.
+         */
+        '       ROUND(SUM(QSD * NVL(F.CUSSEMICM, NVL(CFSA_GET_CUS_MED_SEM_ICMS(CODPROD, DTCONTAGEM, CODEMP, NULL), 0))), 2) ESTOQUE ' +
+        /**
+         * O JOIN COM `TGFCUS` — a MESMA regua de `casafruti_custo`.
+         * A subconsulta pega, por (empresa, produto), a linha de TGFCUS mais
+         * recente ate a DTCONTAGEM daquela loja. `ROW_NUMBER()` em vez de
+         * `MAX(KEEP DENSE_RANK)` porque o Oracle 11g do ERP aceita os dois e
+         * o ROW_NUMBER deixa explicito qual linha sobrevive.
+         *
+         * Detalhe que importa: `F.DTATUAL <= V.DTCONTAGEM` — sem isso volta o
+         * custo de hoje e o residuo reaparece inteiro (foi a causa medida).
+         */
+        'FROM V ' +
+        'LEFT JOIN ( ' +
+        '  SELECT CODEMP, CODPROD, CUSSEMICM, DTATUAL, ' +
+        '         ROW_NUMBER() OVER (PARTITION BY CODEMP, CODPROD ORDER BY DTATUAL DESC) RN ' +
+        '  FROM TGFCUS ' +
+        '  WHERE CODEMP IN (' +
+        listaIds +
+        ') ' +
+        ') F ON F.CODEMP = V.CODEMP AND F.CODPROD = V.CODPROD AND F.RN = 1 ' +
+        '     AND F.DTATUAL <= V.DTCONTAGEM ' +
+        'GROUP BY CODEMP ORDER BY CODEMP'
 
       const rAgg = rodar(SQL_AGG)
       /**
