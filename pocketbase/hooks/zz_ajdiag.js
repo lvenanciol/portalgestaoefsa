@@ -54,25 +54,52 @@ routerAdd(
         return { erro: String(err).slice(0, 140) }
       }
     }
-    /* quantos registros da base em 16/12 tem valor que NAO existe no TGFCUS? */
-    const out = { amostra: [], conta: null }
-    const alvo = [
-      { cp: 18421, v: 102.70861 },
-      { cp: 18440, v: 150.14 },
-      { cp: 13632, v: 44.92 },
-      { cp: 18439, v: 150.14 },
-      { cp: 18444, v: 142.46 },
-    ]
-    for (const a of alvo) {
-      const r = rodar(
-        'SELECT COUNT(*) N FROM TGFCUS WHERE CODEMP=8 AND CODPROD=' +
-          a.cp +
-          " AND DTATUAL=TO_DATE('16/12/2026','DD/MM/YYYY') AND ABS(CUSSEMICM - " +
-          a.v +
-          ') < 0.01',
+    /* DESCOBERTA: a base tem 768 linhas em 16/12 e o TGFCUS tem 708. Quais
+     das 768 NAO existem no TGFCUS com aquele valor? Essa e a lista a limpar. */
+    const out = { n: 0, amostra: [] }
+    let ids = []
+    try {
+      const rs = $app.findRecordsByFilter(
+        'casafruti_custo',
+        "codemp = 8 && data_ref = '2026-12-16'",
+        '+codprod',
+        1000,
+        0,
       )
-      out.amostra.push([a.cp, a.v, r.erro ? r.erro : r.rows && r.rows[0] ? r.rows[0][0] : -1])
+      out.n = rs ? rs.length : 0
+      for (const r of rs || []) {
+        ids.push([r.getInt('codprod'), r.getFloat('cussemicm')])
+      }
+    } catch (err) {
+      out.erro = String(err).slice(0, 150)
     }
+    /* confere no ERP em blocos */
+    let semErp = 0
+    for (let i = 0; i < ids.length; i += 40) {
+      const bloco = ids.slice(i, i + 40)
+      const lista = bloco
+        .map(function (x) {
+          return x[0]
+        })
+        .join(',')
+      const r = rodar(
+        "SELECT CODPROD, CUSSEMICM FROM TGFCUS WHERE CODEMP=8 AND DTATUAL=TO_DATE('16/12/2026','DD/MM/YYYY') AND CODPROD IN (" +
+          lista +
+          ')',
+      )
+      const mapa = {}
+      for (const row of r.rows || []) mapa[Number(row[0])] = Number(row[1])
+      for (const x of bloco) {
+        if (mapa[x[0]] === undefined) {
+          semErp++
+          if (out.amostra.length < 15) out.amostra.push([x[0], x[1], 'AUSENTE'])
+        } else if (Math.abs(mapa[x[0]] - x[1]) > 0.01) {
+          semErp++
+          if (out.amostra.length < 15) out.amostra.push([x[0], x[1], mapa[x[0]]])
+        }
+      }
+    }
+    out.divergentes = semErp
     return e.json(200, out)
   },
   $apis.requireAuth(),
