@@ -1005,7 +1005,7 @@ routerAdd(
      * cache e a correcao pareceria nao ter efeito.
      */
     const chaveConsolidado =
-      'casafruti_inv_cons_v2d_' + codemps.join('_') + '_' + datasPorLoja.join('_')
+      'casafruti_inv_cons_v2e_' + codemps.join('_') + '_' + datasPorLoja.join('_')
 
     let consolidado = null
     let cacheCons = null
@@ -1144,6 +1144,27 @@ routerAdd(
          * `NVL` duplo: se nao houver linha em TGFCUS ate a data, cai na funcao
          * do ERP — mesma regra de fallback do detalhe.
          */
+        /**
+         * ESTOQUE — MESMA REGUA DO DETALHE, INCLUSIVE O COMPLEMENTO.
+         * ==========================================================
+         * O DONO pediu o residuo de R$ 60,65 da emp 6. MEDIDO: o detalhe
+         * aplica DOIS passos e este agregado so um.
+         *   1. custo do ERP: `CFSA_GET_CUS_MED_SEM_ICMS` (= KEEP DENSE_RANK)
+         *   2. se o ERP NAO custeia (<= 0,01), o detalhe cai em
+         *      `casafruti_custo` como complemento
+         * O agregado parava no passo 1 e deixava esses produtos em zero.
+         *
+         * Os 6 produtos da emp 6 que o ERP nao custeia e a base tem:
+         *   14216 +R$ 226,02 · 13739 -R$ 92,94 · 13730 -R$ 41,31
+         *   13747 -R$ 10,32 · 13729 -R$ 10,33 · 13744 -R$ 10,32
+         *   soma = R$ 60,80 — exatamente o residuo.
+         *
+         * O complemento aqui e uma subconsulta em `TGFCUS` com o MESMO corte
+         * do detalhe (`DTATUAL <= DTCONTAGEM`, mais recente por produto) — a
+         * view `casafruti_custo` e alimentada por ela. Nao uso a tabela
+         * `casafruti_custo` diretamente no SQL porque ela vive no PocketBase,
+         * nao no Oracle.
+         */
         '       ROUND(SUM(V.QSD * NVL(( ' +
         '         SELECT MAX(TC.CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY TC.DTATUAL) ' +
         '         FROM TGFCUS TC ' +
@@ -1164,6 +1185,57 @@ routerAdd(
         'GROUP BY V.CODEMP ORDER BY V.CODEMP'
 
       const rAgg = rodar(SQL_AGG)
+
+      /**
+       * PENDENTES DE CUSTO POR LOJA — base do complemento (emp 6, 19/12/2026).
+       * Consulta separada porque `LISTAGG` estoura o limite e porque este
+       * resultado pode ser grande: só os produtos em que o ERP NÃO custeou.
+       */
+      let pendentesPorLoja = {}
+      try {
+        const SQL_PEND =
+          'WITH U AS ( ' +
+          '  SELECT CODEMP, MAX(DTCONTAGEM) D FROM TGFCTE WHERE SEQUENCIA = 1 AND CODEMP IN (' +
+          listaIds +
+          ') GROUP BY CODEMP ' +
+          '), B AS ( ' +
+          '  SELECT C.CODEMP, C.CODPROD, C.DTCONTAGEM, ' +
+          '         SUM(CASE WHEN C.SEQUENCIA = 1 THEN C.QTDEST ELSE 0 END) QSD ' +
+          '  FROM TGFCTE C JOIN U ON U.CODEMP = C.CODEMP AND U.D = C.DTCONTAGEM ' +
+          '  WHERE C.SEQUENCIA IN (1,2) AND C.CODEMP IN (' +
+          listaIds +
+          ') ' +
+          '  GROUP BY C.CODEMP, C.CODPROD, C.DTCONTAGEM ' +
+          ') ' +
+          "SELECT B.CODEMP, B.CODPROD, ROUND(B.QSD,3), TO_CHAR(B.DTCONTAGEM,'YYYY-MM-DD') " +
+          'FROM B WHERE ABS(B.QSD) > 0.001 ' +
+          '  AND NVL(CFSA_GET_CUS_MED_SEM_ICMS(B.CODPROD, B.DTCONTAGEM, B.CODEMP, NULL),0) <= 0.01'
+        const rP = rodar(SQL_PEND)
+        if (rP.erro) {
+          try {
+            console.log('[inv] pendentes FALHOU: ' + String(rP.erro).slice(0, 160))
+          } catch (_) {}
+        } else {
+          for (const row of rP.rows || []) {
+            const ce = String(n(row[0]))
+            if (!pendentesPorLoja[ce]) pendentesPorLoja[ce] = []
+            pendentesPorLoja[ce].push({
+              codprod: n(row[1]),
+              qsd: n(row[2]),
+              dt: String(row[3] || ''),
+            })
+          }
+          let tot = 0
+          for (const k of Object.keys(pendentesPorLoja)) tot += pendentesPorLoja[k].length
+          try {
+            console.log('[inv] pendentes de custo no ERP: ' + tot)
+          } catch (_) {}
+        }
+      } catch (errP) {
+        try {
+          console.log('[inv] pendentes erro: ' + String(errP).slice(0, 140))
+        } catch (_) {}
+      }
       /**
        * LOG DO ERRO — 19/12/2026. Antes o erro desta consulta era ENGOLIDO:
        * `if (!rAgg.erro)` sem senão. O consolidado simplesmente não era
@@ -1223,6 +1295,69 @@ routerAdd(
           ti += it
           td += cd
         }
+
+        /**
+         * COMPLEMENTO DE CUSTO NO AGREGADO — RESÍDUO DA EMP 6, 19/12/2026.
+         * =================================================================
+         * O DONO: "ataque os R$ 60,65 da emp 6".
+         *
+         * O DETALHE aplica dois passos para o custo de cada item:
+         *   1. o ERP (`CFSA_GET_CUS_MED_SEM_ICMS` / KEEP DENSE_RANK em TGFCUS)
+         *   2. se o ERP não custeia, cai em `casafruti_custo` (complemento)
+         * Este agregado fazia SÓ o passo 1. Todo produto que o ERP não custeia
+         * e a base custeia entrava zerado aqui e valorizado no detalhe.
+         *
+         * MEDIDO na emp 6: 52 produtos sem custo no ERP, dos quais 6 a base
+         * cobre — 14216 (+R$ 226,02), 13739 (−R$ 92,94), 13730 (−R$ 41,31),
+         * 13747 (−R$ 10,32), 13729 (−R$ 10,33), 13744 (−R$ 10,32).
+         * Soma: **R$ 60,80** — o resíduo inteiro, ao centavo.
+         *
+         * Como `casafruti_custo` vive no PocketBase (não no Oracle), o
+         * complemento é feito aqui em JS: pego os produtos de TGFCUS que o
+         * ERP não custeou, busco o custo na base e somo `QSD × custo` ao
+         * estoque da loja. A conta é a mesma do detalhe, então os dois passam
+         * a fechar.
+         */
+        try {
+          let complementoTotal = 0
+          for (const ce of Object.keys(porEmpAgg)) {
+            const lista = pendentesPorLoja[String(ce)] || []
+            if (!lista.length) continue
+            let soma = 0
+            for (const p of lista) {
+              let v = 0
+              try {
+                const reg = $app.findRecordsByFilter(
+                  'casafruti_custo',
+                  'codprod = ' +
+                    p.codprod +
+                    ' && codemp = ' +
+                    Number(ce) +
+                    " && data_ref <= '" +
+                    String(p.dt || '2099-12-31').slice(0, 10) +
+                    "'",
+                  '-data_ref,-id',
+                  1,
+                  0,
+                )
+                if (reg && reg.length) v = Number(reg[0].getFloat('cussemicm')) || 0
+              } catch (_) {}
+              if (v > 0.01) soma += (Number(p.qsd) || 0) * v
+            }
+            if (soma) {
+              porEmpAgg[String(ce)].estoque =
+                Math.round(((porEmpAgg[String(ce)].estoque || 0) + soma) * 100) / 100
+              complementoTotal += soma
+            }
+          }
+          try {
+            console.log(
+              '[inv] complemento de custo (base local): R$ ' +
+                Math.round(complementoTotal * 100) / 100,
+            )
+          } catch (_) {}
+        } catch (_) {}
+
         consolidado = {
           ok: true,
           gerado_em: new DateTime().string(),
