@@ -582,7 +582,22 @@ routerAdd(
           /* refaz as contas em R$ que dependiam do custo */
           it.val_estoque_antes = (Number(it.qtd_sistema) || 0) * it.custo_unit
           it.div_valor = (Number(it.div_qtd) || 0) * it.custo_unit
-          it.sem_custo = !(it.custo_unit > 0.01)
+          /**
+           * SEM CUSTO NO INVENTÁRIO — 19/12/2026 (item 2 do dono).
+           * =====================================================
+           * O DONO: "os critérios estão corretos e não devem ser alterados,
+           * somente 'inventário' que deve considerar (custo_unit <= 0,01 e
+           * est. depois > 0)".
+           *
+           * ANTES: `!(custo_unit > 0.01)` — só o custo. Produto com estoque
+           * ZERADO e sem custo entrava no contador, inflando "sem custo" com
+           * item que não existe em prateleira.
+           *
+           * AGORA: sem custo E com EST. DEPOIS > 0. O est. depois é a
+           * contagem física (`qtd_inventario`), a mesma coluna que a tela
+           * mostra — não o saldo do sistema.
+           */
+          it.sem_custo = !(it.custo_unit > 0.01) && (Number(it.qtd_inventario) || 0) > 0
         }
         try {
           console.log(
