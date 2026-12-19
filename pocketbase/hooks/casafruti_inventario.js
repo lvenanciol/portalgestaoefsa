@@ -298,7 +298,7 @@ routerAdd(
       // v2 (29/11/2026): o detalhe passou a paginar por CODPROD e os grupos
       // saíram do truncamento. O cache v1 guardava a lista cortada em 5.000 e
       // a soma errada — subir a chave descarta esse formato.
-      const chaveCache = 'casafruti_inv_v2_' + empUnica + '_' + dIso.replace(/-/g, '')
+      const chaveCache = 'casafruti_inv_v3_' + empUnica + '_' + dIso.replace(/-/g, '')
 
       let rec = null
       try {
@@ -592,33 +592,70 @@ routerAdd(
           if (m) return m[3] + '-' + m[2] + '-' + m[1]
           return String(alternativa || '') || null
         }
+        /**
+         * CUSTO DO DETALHE — CORRIGIDO 19/12/2026 (residuo de R$ 30.769,28).
+         * ===================================================================
+         * O DONO pediu "incluir -id na ordenacao para espelhar o KEEP
+         * DENSE_RANK". MEDI e a hipotese esta ERRADA — registro aqui para nao
+         * se repetir:
+         *   sort = '-data_ref'      -> 2026-11-06, R$ 0,10555
+         *   sort = '-data_ref,-id'  -> 2026-11-06, R$ 0,10555   (IDENTICO)
+         *   sort = '-data_ref,-created' -> 2026-11-06, R$ 0,10555 (IDENTICO)
+         * Nao existe empate de data nesse produto: 06/11 e unico no seu dia.
+         *
+         * A CAUSA REAL e outra. Para o produto 17861 da loja 4, o ERP (TGFCUS)
+         * e a base local DISCORDAM:
+         *   TGFCUS .......... 04/11 R$ 2,718  (e o 06/11 NAO existe la)
+         *   base local ...... 06/11 R$ 0,10555  <- lancamento que o ERP nao tem
+         *   KEEP DENSE_RANK . R$ 2,718   |   FUNC do ERP . R$ 2,718
+         * O registro estranho da base foi gravado em 29/11 e o valor (R$ 0,10)
+         * e ruido: o custo real do produto orbita R$ 2,72 em todo o historico.
+         *
+         * A REGUA CERTA NAO E "a base local sempre". E a mesma do agregado,
+         * que ja e a do ERP e ja bate no centavo:
+         *   MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL) de TGFCUS
+         *   com DTATUAL <= DTCONTAGEM da loja.
+         * Por isso `CUSTO_FALLBACK` — que e exatamente
+         * `CFSA_GET_CUS_MED_SEM_ICMS(prod, DTREF, emp, NULL)` — passa a ser a
+         * FONTE PRIMARIA, e a base local vira o complemento para os produtos
+         * que o ERP nao custeia (o caso que a base cobre com mais historico).
+         *
+         * O corte tambem muda: era `data_ref <= <data do ITEM>` (que vem do
+         * gateway como '24112026 0'); agora e `dIso`, a DTCONTAGEM da loja —
+         * a mesma data que o ERP usou para valorizar o item.
+         */
         for (const it of itens) {
-          let cu = 0
-          const dataIsoItem = dataIsoDe(it.data, dIso)
-          try {
-            const reg = $app.findRecordsByFilter(
-              'casafruti_custo',
-              'codprod = ' +
-                it.codprod +
-                ' && codemp = ' +
-                it.codemp +
-                " && data_ref <= '" +
-                dataIsoItem +
-                "'",
-              '-data_ref',
-              1,
-              0,
-            )
-            if (reg && reg.length) cu = Number(reg[0].getFloat('cussemicm')) || 0
-          } catch (_) {}
+          const doErp = Number(it.custo_unit) || 0
+          let cu = doErp > 0.01 ? doErp : 0
           if (cu > 0.01) {
-            it.custo_unit = cu
-            custoDaBase++
+            custoDoErp++
           } else {
-            /* fallback: o que o ERP devolveu na coluna extra */
-            it.custo_unit = Number(it.custo_unit) || 0
-            if (it.custo_unit > 0.01) custoDoErp++
+            /* o ERP nao custeou este produto: procura na base local ate a
+               DTCONTAGEM da loja (nao a data do item, que chega em formato de
+               exibicao e ja causou 1.016 de erro em 18/12) */
+            let daBase = 0
+            try {
+              const reg = $app.findRecordsByFilter(
+                'casafruti_custo',
+                'codprod = ' +
+                  it.codprod +
+                  ' && codemp = ' +
+                  it.codemp +
+                  " && data_ref <= '" +
+                  String(dIso) +
+                  "'",
+                '-data_ref,-id',
+                1,
+                0,
+              )
+              if (reg && reg.length) daBase = Number(reg[0].getFloat('cussemicm')) || 0
+            } catch (_) {}
+            if (daBase > 0.01) {
+              cu = daBase
+              custoDaBase++
+            }
           }
+          it.custo_unit = cu
           /* refaz as contas em R$ que dependiam do custo */
           it.val_estoque_antes = (Number(it.qtd_sistema) || 0) * it.custo_unit
           it.div_valor = (Number(it.div_qtd) || 0) * it.custo_unit
