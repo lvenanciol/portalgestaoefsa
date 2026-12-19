@@ -144,7 +144,11 @@
 // interrompem a fila e desligam o modo forçado, e trava mantida durante toda a execução do cron.
 // v80: gate de API — listagem sem módulo responde 200 com lista vazia (fim do loop 403/429 em
 // contratos e atas); mapa de módulos da listagem alinhado à matriz da interface; view/criar/editar/excluir seguem 403.
-const CACHE_NAME = 'pge-pwa-v80'
+// v81: gate de API — listagem espelha can() do frontend (concessão explícita permissoes[modulo].ver
+// OU matriz configurada; revogação crud_<tela>_ver:off antes de tudo); mapa de listagem com nomes de módulo.
+// Sem módulo continua 200 com lista vazia; view/criar/editar/excluir seguem 403.
+// v82: gate de listagem da API (api_gate.js) passa a espelhar a can() do frontend — concessão explícita permissoes[modulo].ver e matriz com revogação; cache trocado para forçar atualização.
+const CACHE_NAME = 'pge-pwa-v82'
 
 self.addEventListener('install', (event) => {
   // Ativação imediata da nova versão sem esperar fechamento das abas

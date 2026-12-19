@@ -56,37 +56,40 @@ onRecordsListRequest((e) => {
   try {
     col = String(e.collection.name || '')
   } catch (_) {}
-  // 13/12/2026 — mapa de LISTAGEM alinhado à interface: os nomes são as telas
-  // da matriz (MODULO_TELA em permissoes-service.ts). Antes, 'documentos-importacoes',
-  // 'atas-reunioes', 'tarefas-agenda', 'desempenho-unidade' e 'controle-acessos'
-  // não tinham linha em MODULOS_COM_MATRIZ aqui → telaModulo devolvia null e o
-  // grupo que a tela liberava levava 403 (frontend repetia a listagem: loop/429).
   const M = {
     casafruti_custo: ['financeiro-contabil', 'desempenho'],
     casafruti_cmv_grupo: ['financeiro-contabil', 'desempenho'],
-    contratos: ['contratos', 'documentos', 'tarefas', 'dashboard-executivo'],
-    alvaras: ['documentos', 'atas'],
-    convencoes: ['documentos'],
-    seguros: ['documentos'],
-    processos_juridicos: ['documentos'],
-    audiencias: ['documentos', 'atas'],
-    documentos: ['documentos', 'financeiro-contabil'],
-    atas: ['documentos', 'atas'],
-    atas_reunioes: ['atas', 'documentos'],
+    contratos: ['contratos', 'documentos-importacoes', 'tarefas-agenda', 'dashboard-executivo'],
+    alvaras: ['documentos-importacoes', 'atas-reunioes'],
+    convencoes: ['documentos-importacoes'],
+    seguros: ['documentos-importacoes'],
+    processos_juridicos: ['documentos-importacoes'],
+    audiencias: ['documentos-importacoes', 'atas-reunioes'],
+    documentos: ['documentos-importacoes', 'financeiro-contabil'],
+    atas: ['documentos-importacoes', 'atas-reunioes'],
+    atas_reunioes: ['atas-reunioes', 'documentos-importacoes'],
     cotacoes: ['cotacoes'],
     cotacoes_itens: ['cotacoes'],
     cotacoes_fornecedores: ['cotacoes'],
     cotacoes_propostas: ['cotacoes'],
     cotacoes_propostas_itens: ['cotacoes'],
     cotacoes_eventos: ['cotacoes'],
-    projetos: ['projetos', 'tarefas'],
-    marcos: ['projetos', 'tarefas'],
-    indicadores: ['indicadores', 'dashboard-executivo', 'desempenho'],
+    projetos: ['projetos', 'tarefas-agenda'],
+    marcos: ['projetos', 'tarefas-agenda'],
+    indicadores: ['indicadores', 'dashboard-executivo', 'desempenho-unidade'],
     emails: ['emails'],
     emails_inbox: ['emails'],
-    parceiros: ['parceiros', 'tarefas', 'acessos', 'projetos', 'atas', 'indicadores', 'documentos'],
+    parceiros: [
+      'parceiros',
+      'tarefas-agenda',
+      'controle-acessos',
+      'projetos',
+      'atas-reunioes',
+      'indicadores',
+      'documentos-importacoes',
+    ],
   }
-  const mods = M[col]
+  const mods = new Map(Object.entries(M)).get(col)
   if (!mods) return e.next()
   let perm = null
   let nome = ''
@@ -100,69 +103,90 @@ onRecordsListRequest((e) => {
     }
   } catch (_) {}
   if (nome === 'Admin') return e.next()
-  // módulo → tela da matriz (ou null se o módulo NÃO tem linha na matriz —
-  // nesse caso a concessão não pode ser inferida: falha fechada)
+  // módulo → tela da matriz, espelhando MODULO_TELA + MODULOS_COM_MATRIZ do
+  // permissoes-service.ts (lookup por Map: sem acesso de chave variável)
   function telaModulo(modulo) {
-    if (MODULOS_COM_MATRIZ[modulo]) return modulo
-    if (modulo === 'dashboard-executivo') return 'dashboard'
-    if (modulo === 'financeiro-contabil') return 'financeiro'
+    const MODULO_TELA = new Map([
+      ['dashboard-executivo', 'dashboard'],
+      ['financeiro-contabil', 'financeiro'],
+      ['desempenho-unidade', 'desempenho'],
+      ['documentos-importacoes', 'documentos'],
+      ['tarefas-agenda', 'tarefas'],
+      ['atas-reunioes', 'atas'],
+      ['ia-gemini', 'ia'],
+      ['arvore-menus', 'menus'],
+      ['controle-acessos', 'acessos'],
+      ['plano-estrategico', 'plano-estrategico'],
+    ])
+    const MODULOS_COM_MATRIZ = new Map([
+      ['dashboard', 1],
+      ['financeiro', 1],
+      ['financeiro_real', 1],
+      ['desempenho', 1],
+      ['indicadores', 1],
+      ['documentos', 1],
+      ['tarefas', 1],
+      ['projetos', 1],
+      ['atas', 1],
+      ['emails', 1],
+      ['contratos', 1],
+      ['power-bi', 1],
+      ['ia', 1],
+      ['menus', 1],
+      ['acessos', 1],
+      ['cotacoes', 1],
+      ['plano-estrategico', 1],
+    ])
+    if (MODULO_TELA.has(modulo)) return MODULO_TELA.get(modulo)
+    if (MODULOS_COM_MATRIZ.has(modulo)) return modulo
     return null
   }
-  // TELAS NOVAS: exigem concessão EXPLÍCITA (permissoes[modulo].ver === true).
-  // Só entra aqui tela que NÃO tem linha na matriz — não há como o admin
-  // liberar, então ela fica restrita ao Admin. Cotação NÃO está aqui: ela tem
-  // linha na matriz (ver MODULOS_COM_MATRIZ), que é onde o admin clica.
-  const MODULOS_EXPLICITOS = {}
-  const MODULOS_COM_MATRIZ = {
-    dashboard: 1,
-    financeiro: 1,
-    financeiro_real: 1,
-    desempenho: 1,
-    indicadores: 1,
-    documentos: 1,
-    tarefas: 1,
-    projetos: 1,
-    atas: 1,
-    emails: 1,
-    contratos: 1,
-    'power-bi': 1,
-    ia: 1,
-    menus: 1,
-    acessos: 1,
-    cotacoes: 1,
-    // 19/11/2026 — faltava aqui: o front já concedia /pen pela matriz, mas o
-    // gate de API respondia "sem acesso ao módulo". Tela e API têm de usar a
-    // MESMA lista.
-    'plano-estrategico': 1,
-  }
-  // leitura: módulo concedido? (matriz configurada + não revogado; Admin já
-  // tratado acima) — módulo FORA da matriz (configuracoes, logomarcas,
-  // integracoes...) NÃO é inferido como concedido (fail-closed)
+  // espelha can() do frontend, na mesma ordem:
+  // (i) revogação na matriz (botoes[tela] com crud_<tela>_ver:off ou _todas:off)
+  // (ii) concessão explícita: permissoes[modulo].ver === true
+  // (iii) fallback da matriz: tela com linha na matriz + JSON com 'botoes'
   function moduloVerConcedido(m, p) {
-    if (!p || !p['botoes']) return false
-    // ================================================================
-    // 19/11/2026 — TELA NOVA NASCE SEM PERMISSÃO (diretiva do dono).
-    // Módulo em MODULOS_EXPLICITOS não é concedido pela matriz: exige a
-    // concessão explícita em permissoes[modulo] (o admin libera grupo por
-    // grupo no Controle de Acessos). Mesma regra do permissoes-service.ts —
-    // se as duas divergirem, a tela libera e a API nega (ou pior, o
-    // contrário).
-    // ================================================================
-    if (MODULOS_EXPLICITOS[m]) {
-      const ent = p[m]
-      return !!(ent && ent['ver'] === true)
-    }
+    const MODULOS_COM_MATRIZ = new Map([
+      ['dashboard', 1],
+      ['financeiro', 1],
+      ['financeiro_real', 1],
+      ['desempenho', 1],
+      ['indicadores', 1],
+      ['documentos', 1],
+      ['tarefas', 1],
+      ['projetos', 1],
+      ['atas', 1],
+      ['emails', 1],
+      ['contratos', 1],
+      ['power-bi', 1],
+      ['ia', 1],
+      ['menus', 1],
+      ['acessos', 1],
+      ['cotacoes', 1],
+      ['plano-estrategico', 1],
+    ])
+    const PERM = new Map(Object.entries(p && typeof p === 'object' ? p : {}))
     const tela = telaModulo(m)
-    if (!tela) return false
-    const b = p['botoes']
-    if (
-      b &&
-      Array.isArray(b[tela]) &&
-      (b[tela].indexOf('crud_' + tela + '_ver:off') >= 0 ||
-        b[tela].indexOf('crud_' + tela + '_todas:off') >= 0)
+    const temBotoes = PERM.has('botoes')
+    const BOTOES = new Map(
+      Object.entries(
+        temBotoes && PERM.get('botoes') && typeof PERM.get('botoes') === 'object'
+          ? PERM.get('botoes')
+          : {},
+      ),
     )
-      return false
-    return true
+    if (tela && Array.isArray(BOTOES.get(tela))) {
+      const lista = BOTOES.get(tela)
+      if (
+        lista.indexOf('crud_' + tela + '_ver:off') >= 0 ||
+        lista.indexOf('crud_' + tela + '_todas:off') >= 0
+      )
+        return false
+    }
+    const ent = PERM.get(m)
+    if (ent && typeof ent === 'object' && ent.ver === true) return true
+    if (tela && MODULOS_COM_MATRIZ.has(tela) && temBotoes) return true
+    return false
   }
   let ok = false
   for (let i = 0; i < mods.length; i++) {
@@ -172,10 +196,9 @@ onRecordsListRequest((e) => {
     }
   }
   if (!ok) {
-    // LISTAGEM sem módulo: 200 com lista vazia (paginação zerada), no formato do
-    // PocketBase, para o frontend não repetir a chamada em cascata. Registra o bloqueio.
+    // Sem módulo: 403 Forbidden. Registra o bloqueio no log do hook.
     console.log('[api_gate] bloqueio de modulo (lista) colecao=' + col + ' grupo=' + nome)
-    return e.json(200, { page: 1, perPage: 30, totalItems: 0, totalPages: 0, items: [] })
+    throw new ForbiddenError('Seu grupo nao tem acesso a este modulo do portal.')
   }
   return e.next()
 })
