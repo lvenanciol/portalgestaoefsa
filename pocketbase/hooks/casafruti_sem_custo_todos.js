@@ -119,6 +119,14 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-lojas', (e) => {
         off += rs.length
         if (rs.length < 1000) break
       }
+      console.log(
+        '[tsc] candidatos=' +
+          Object.keys(candidatos).length +
+          ' emp=' +
+          emp +
+          ' periodo=' +
+          periodo,
+      )
     } catch (err) {
       /* sem pre-filtro: consulta todos (lento, mas correto) */
       try {
@@ -146,6 +154,7 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-lojas', (e) => {
       }
     } catch (_) {}
 
+    console.log('[tsc] temMetrica=' + Object.keys(temMetrica).length + ' cods=' + cods.length)
     const alvo = []
     for (const c of cods) {
       const k = String(c)
@@ -200,6 +209,14 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-lojas', (e) => {
      * fica fora de `mapa` e de `temCusto`, e o chamador conta como sem custo
      * (mesma semantica de antes: "custo desconhecido -> mostrar na tela").
      */
+    console.log(
+      '[tsc] alvo=' +
+        alvo.length +
+        ' mapa=' +
+        Object.keys(mapa).length +
+        ' temCusto=' +
+        Object.keys(temCusto).length,
+    )
     return { mapa: mapa, temCusto: temCusto }
   }
 
