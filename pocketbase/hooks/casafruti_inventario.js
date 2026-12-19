@@ -1082,7 +1082,18 @@ routerAdd(
           const so = n(row[3]) || 0
           const li = n(row[4]) || 0
           const cd = n(row[5]) || 0
-          const es = n(row[6]) || 0
+          /**
+           * ORDEM DAS COLUNAS — 19/12/2026.
+           * O SELECT externo devolve, nesta ordem:
+           *   0 CODEMP · 1 ITENS · 2 FALTAS · 3 SOBRAS · 4 LIQUIDO
+           *   5 COM_DIV · 6 SEM_CUSTO · 7 ESTOQUE
+           * `SEM_CUSTO` entrou DEPOIS de `COM_DIV` (bloco 7f) e o `ESTOQUE`
+           * ficou por ultimo. A leitura estava trocada (`row[6]` como estoque
+           * e `row[7]` como sem_custo), entao a coluna "EST. ANTES" mostrava
+           * a CONTAGEM de itens sem custo — 46, 29, 7 — em vez de reais.
+           */
+          const esc_ = n(row[6]) || 0
+          const es = n(row[7]) || 0
           porEmpAgg[String(ce)] = {
             itens: it,
             faltas: fa,
@@ -1096,7 +1107,7 @@ routerAdd(
              * lojas que têm produto nessa condição, e o N2/N3 já filtra por
              * `sem_custo` quando a loja é aberta.
              */
-            sem_custo: Number(n(row[7])) || 0,
+            sem_custo: esc_,
           }
           tf += fa
           ts += so
