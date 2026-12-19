@@ -475,6 +475,15 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-itens', (e) => {
       '  COUNT(*) N ' +
       'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
       "WHERE CAB.TIPMOV = 'C' " +
+      /**
+       * NF DE AJUSTE DE INVENTARIO (CODTIPOPER 1500) NAO TEM PRECO — 19/12/2026.
+       * ===================================================================
+       * REGRA DO DONO: ajuste de estoque nao altera custo e por isso nao
+       * gera linha em `TGFCUS`. Usar `VLRTOT/QTDNEG` dessa nota inventa
+       * preco: o produto 18421 (emp 8) aparecia com R$ 102,7085 (NF 7144696,
+       * 1.626 itens) quando o custo real e R$ 9,49033.
+       */
+      ' AND NVL(CAB.CODTIPOPER,0) <> 1500 ' +
       ' AND CAB.DTNEG >= ADD_MONTHS(TRUNC(SYSDATE),-' +
       String(mm) +
       ') ' +

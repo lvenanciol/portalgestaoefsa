@@ -3401,6 +3401,28 @@ routerAdd(
             'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
             "WHERE CAB.TIPMOV = 'C' " +
             /**
+             * NF DE AJUSTE DE INVENTARIO NAO TEM PRECO — 19/12/2026.
+             * ====================================================
+             * REGRA DO DONO:
+             *   "TGFCAB.CODTIPOPER = 1500 no ERP Sankhya Casafruti nao grava
+             *    custo, pois como trata-se de ajuste de estoque, nao faz e
+             *    nao deve fazer mesmo alteracao de custos no sistema e
+             *    consequentemente na TGFCUS."
+             *
+             * CONSEQUENCIA MEDIDA AQUI: esta faixa de entrada usava
+             * `VLRTOT / QTDNEG` de TODA nota com TIPMOV='C', inclusive o
+             * ajuste de sobra. O produto 18421 (emp 8) aparecia com
+             * MAIOR = R$ 102,7085 (valor da NF 7144696, CODTIPOPER 1500,
+             * 1.626 itens) quando o custo real e R$ 9,49033.
+             *
+             * PROVA, 6 meses:
+             *   sem filtro -> MAIOR 102,7085 | MENOR 9,5345 | MEDIA 26,4305
+             *   com filtro -> MAIOR  11,8500 | MENOR 10,7900 | MEDIA 11,5850
+             *
+             * O ajuste de estoque mexe em QUANTIDADE, nunca em preco.
+             */
+            ' AND NVL(CAB.CODTIPOPER,0) <> 1500 ' +
+            /**
              * MESES CONFIGURÁVEIS — item d (09/12/2026)
              * =========================================
              * O DONO: campo para escolher quantos meses de entradas de NF.
