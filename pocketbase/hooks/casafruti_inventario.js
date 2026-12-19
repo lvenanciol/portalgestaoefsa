@@ -168,11 +168,30 @@ routerAdd(
       const mm = String(d.getUTCMonth() + 1).padStart(2, '0')
       return dd + '/' + mm + '/' + d.getUTCFullYear()
     })()
+    /**
+     * LISTA DE LOJAS COM INVENTÁRIO — e, agora, QUANTOS ITENS SEM CUSTO cada
+     * uma tem (bloco 7(f), 19/12/2026).
+     *
+     * O DONO: "filtro 'Itens sem custo' no N1 que propaga para cima".
+     * Para o filtro do N1 funcionar sem abrir loja por loja, esta consulta
+     * precisa devolver a contagem por loja. A régua é a MESMA do detalhe:
+     * custo (função CFSA_GET_CUS_MED_SEM_ICMS) <= R$ 0,01 **E** a contagem
+     * física (SEQUENCIA = 2, o EST. DEPOIS) > 0.
+     *
+     * Sem a segunda condição, produto zerado e sem custo entraria na conta e
+     * o filtro mostraria loja que não tem nada para mostrar.
+     */
     const rUlt = rodar(
-      'SELECT CODEMP, MAX(DTCONTAGEM) ULT, COUNT(DISTINCT CODPROD) ITENS FROM TGFCTE ' +
-        'WHERE SEQUENCIA IN (1,2) ' +
-        (temCompetencia ? "  AND DTCONTAGEM <= TO_DATE('" + fimMesInv + "','DD/MM/YYYY') " : '') +
-        'GROUP BY CODEMP ORDER BY CODEMP',
+      'SELECT C.CODEMP, ' +
+        '       MAX(C.DTCONTAGEM) ULT, ' +
+        '       COUNT(DISTINCT C.CODPROD) ITENS, ' +
+        '       COUNT(DISTINCT CASE WHEN C.SEQUENCIA = 2 AND NVL(C.QTDEST,0) > 0 ' +
+        '              AND NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0) <= 0.01 ' +
+        '              THEN C.CODPROD END) SEM_CUSTO ' +
+        'FROM TGFCTE C ' +
+        'WHERE C.SEQUENCIA IN (1,2) ' +
+        (temCompetencia ? "  AND C.DTCONTAGEM <= TO_DATE('" + fimMesInv + "','DD/MM/YYYY') " : '') +
+        'GROUP BY C.CODEMP ORDER BY C.CODEMP',
     )
     if (rUlt.erro) return e.json(502, { ok: false, erro: 'inventarios: ' + rUlt.erro })
 
@@ -205,6 +224,7 @@ routerAdd(
       porCodemp[String(c)] = {
         ult_data: isoData(row[1]),
         itens: n(row[2]) || 0,
+        sem_custo: n(row[3]) || 0,
       }
     }
 
@@ -226,6 +246,11 @@ routerAdd(
         empresa: nome,
         ult_data: inv.ult_data,
         itens: inv.itens,
+        /**
+         * ITENS SEM CUSTO DA LOJA — bloco 7(f), 19/12/2026.
+         * Alimenta o filtro do N1 do painel de Inventário.
+         */
+        sem_custo: inv.sem_custo || 0,
       })
     }
 
