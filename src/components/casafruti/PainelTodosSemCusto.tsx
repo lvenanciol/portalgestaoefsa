@@ -103,6 +103,24 @@ export function PainelTodosSemCusto({
    */
   const [busca, setBusca] = useState('')
 
+  /**
+   * TOTAIS DO RODAPÉ DO N1 — TAREFA SEMCUSTO (a), 19/12/2026.
+   * Somo o que a grade exibe: quantidade de produtos sem custo e o R$ Mês
+   * deles. Calculado da MESMA lista que a tabela desenha, para o rodapé nunca
+   * discordar das linhas.
+   */
+  const totalQtd = useMemo(
+    () => lojas.reduce((a, l) => a + (Number(l.qtd_produtos) || 0), 0),
+    [lojas],
+  )
+  const totalMes = useMemo(
+    () => lojas.reduce((a, l) => a + (Number(l.faturamento) || 0), 0),
+    [lojas],
+  )
+
+  /* N2 */
+  const [lojaAberta, setLojaAberta] = useState<Loja | null>(null)
+  const [itens, setItens] = useState<Item[]>([])
   /** N1: filtra loja por nome ou código (a busca do cabeçalho). */
   const lojasVisiveis = useMemo(() => {
     const t = busca.trim().toLowerCase()
@@ -126,24 +144,7 @@ export function PainelTodosSemCusto({
           .includes(t) || String(i.codprod).includes(t),
     )
   }, [itens, busca])
-  /**
-   * TOTAIS DO RODAPÉ DO N1 — TAREFA SEMCUSTO (a), 19/12/2026.
-   * Somo o que a grade exibe: quantidade de produtos sem custo e o R$ Mês
-   * deles. Calculado da MESMA lista que a tabela desenha, para o rodapé nunca
-   * discordar das linhas.
-   */
-  const totalQtd = useMemo(
-    () => lojas.reduce((a, l) => a + (Number(l.qtd_produtos) || 0), 0),
-    [lojas],
-  )
-  const totalMes = useMemo(
-    () => lojas.reduce((a, l) => a + (Number(l.faturamento) || 0), 0),
-    [lojas],
-  )
 
-  /* N2 */
-  const [lojaAberta, setLojaAberta] = useState<Loja | null>(null)
-  const [itens, setItens] = useState<Item[]>([])
   const [carregandoItens, setCarregandoItens] = useState(false)
 
   const periodo = useMemo(() => String(ano) + String(mes).padStart(2, '0'), [ano, mes])
