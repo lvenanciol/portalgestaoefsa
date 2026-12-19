@@ -1,7 +1,7 @@
 /// <reference path="../pb_data/types.d.ts" />
 routerAdd(
-  'GET',
-  '/backend/v1/casafruti/ajdiag',
+  'POST',
+  '/backend/v1/casafruti/ajlimpar',
   (e) => {
     if (!e.auth) return e.unauthorizedError('Auth.')
     const edge = String($secrets.get('PGE_EDGE_URL') || '')
@@ -54,7 +54,8 @@ routerAdd(
         return { erro: String(err).slice(0, 140) }
       }
     }
-    const out = { total: 0, divergentes: 0, estoque_com: 0, estoque_sem: 0, amostra: [] }
+    const out = { total: 0, divergentes: 0, apagados: 0, erros: [], apagados_ids: [] }
+    /* 1) coleta TUDO em memoria (regra: apagar dentro do laco de paginacao pula itens) */
     let regs = []
     try {
       const rs = $app.findRecordsByFilter(
@@ -68,10 +69,10 @@ routerAdd(
       for (const r of rs || [])
         regs.push({ id: r.id, cp: r.getInt('codprod'), v: r.getFloat('cussemicm') })
     } catch (err) {
-      out.erro = String(err).slice(0, 150)
+      out.erros.push('leitura: ' + String(err).slice(0, 120))
     }
-    /* identifica os divergentes do TGFCUS */
-    const div = {}
+    /* 2) marca os que NAO existem no TGFCUS (ou divergem > 0,01) */
+    const apagar = []
     for (let i = 0; i < regs.length; i += 40) {
       const bloco = regs.slice(i, i + 40)
       const lista = bloco
@@ -84,60 +85,28 @@ routerAdd(
           lista +
           ')',
       )
+      if (r.erro) {
+        out.erros.push('consulta: ' + r.erro)
+        continue
+      }
       const mapa = {}
       for (const row of r.rows || []) mapa[Number(row[0])] = Number(row[1])
       for (const x of bloco) {
         const erp = mapa[x.cp]
-        if (erp === undefined || Math.abs(erp - x.v) > 0.01) {
-          div[x.cp] = x
-          out.divergentes++
-        }
+        if (erp === undefined || Math.abs(erp - x.v) > 0.01) apagar.push(x)
       }
     }
-    /* pega a QUANTIDADE de inventario (seq 2) de 16/12 para cada divergente e
-     calcula o efeito: com o valor espurio x com o custo correto (funcao) */
-    const cps = Object.keys(div)
-    for (let i = 0; i < cps.length; i += 40) {
-      const bloco = cps.slice(i, i + 40)
-      const lista = bloco
-        .map(function (x) {
-          return div[x].cp
-        })
-        .join(',')
-      const r = rodar(
-        'SELECT CODPROD, SUM(QTDEST) Q FROM TGFCTE WHERE CODEMP=8 AND CODPROD IN (' +
-          lista +
-          ") AND DTCONTAGEM=TO_DATE('16/12/2026','DD/MM/YYYY') AND SEQUENCIA=2 GROUP BY CODPROD",
-      )
-      const mapaQ = {}
-      for (const row of r.rows || []) mapaQ[Number(row[0])] = Number(row[1])
-      const r2 = rodar(
-        "SELECT CODPROD, CFSA_GET_CUS_MED_SEM_ICMS(CODPROD, TO_DATE('16/12/2026','DD/MM/YYYY'), 8, NULL) V FROM TGFPRO WHERE CODPROD IN (" +
-          lista +
-          ')',
-      )
-      const mapaV = {}
-      for (const row of r2.rows || []) mapaV[Number(row[0])] = Number(row[1])
-      for (const k of bloco) {
-        const x = div[k]
-        const q = mapaQ[x.cp] || 0
-        const vReal = mapaV[x.cp] || 0
-        out.estoque_com += q * x.v
-        out.estoque_sem += q * (vReal > 0.01 ? vReal : x.v)
-        if (out.amostra.length < 10 && q > 0)
-          out.amostra.push([
-            x.cp,
-            q,
-            x.v,
-            vReal,
-            Math.round(q * x.v * 100) / 100,
-            Math.round(q * (vReal > 0.01 ? vReal : x.v) * 100) / 100,
-          ])
+    out.divergentes = apagar.length
+    /* 3) apaga DEPOIS, fora do laco */
+    for (const x of apagar) {
+      try {
+        $app.delete($app.findRecordById('casafruti_custo', x.id))
+        out.apagados++
+        if (out.apagados_ids.length < 10) out.apagados_ids.push([x.cp, x.v])
+      } catch (eg) {
+        if (out.erros.length < 5) out.erros.push('del ' + x.cp + ': ' + String(eg).slice(0, 100))
       }
     }
-    out.estoque_com = Math.round(out.estoque_com * 100) / 100
-    out.estoque_sem = Math.round(out.estoque_sem * 100) / 100
-    out.delta = Math.round((out.estoque_com - out.estoque_sem) * 100) / 100
     return e.json(200, out)
   },
   $apis.requireAuth(),
