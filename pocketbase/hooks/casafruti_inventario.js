@@ -275,7 +275,14 @@ routerAdd(
         '       SUM((NVL(C.QTDEST,0) - NVL(C1.QTDEST,0)) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0)) LIQUIDO, ' +
         '       COUNT(*) QTD ' +
         'FROM TGFCTE C ' +
-        'JOIN TGFCTE C1 ON C1.CODEMP = C.CODEMP AND C1.DTCONTAGEM = C.DTCONTAGEM ' +
+        /**
+         * LEFT JOIN, NÃO INNER — medido em 19/12/2026.
+         * Com INNER, o produto que NÃO tem linha de SEQUENCIA = 1 (produto
+         * novo, que só apareceu na contagem) era DESCARTADO, e o N1 contava
+         * 12 itens onde o contador `sem_custo` (que existe desde a rodada
+         * anterior) conta 46. LEFT mantém o produto e o NVL trata a falta.
+         */
+        'LEFT JOIN TGFCTE C1 ON C1.CODEMP = C.CODEMP AND C1.DTCONTAGEM = C.DTCONTAGEM ' +
         '  AND C1.CODPROD = C.CODPROD AND C1.SEQUENCIA = 1 ' +
         'JOIN ( SELECT CODEMP, MAX(DTCONTAGEM) D FROM TGFCTE ' +
         '       WHERE SEQUENCIA IN (1,2) ' +
