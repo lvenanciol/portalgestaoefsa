@@ -55,11 +55,21 @@ routerAdd(
       }
     }
     return e.json(200, {
-      tgfcus: rodar(
-        "SELECT TO_CHAR(DTATUAL,'YYYY-MM-DD') D, CUSSEMICM, CUSMED, QTDNEG FROM TGFCUS WHERE CODEMP=8 AND CODPROD=18421 AND DTATUAL >= TO_DATE('01/12/2026','DD/MM/YYYY') ORDER BY DTATUAL",
+      /* o custo do 18421 em 16/12 pela CFSA com e sem data */
+      cfsa16: rodar(
+        "SELECT CFSA_GET_CUS_MED_SEM_ICMS(18421, TO_DATE('16/12/2026','DD/MM/YYYY'), 8, NULL) V FROM DUAL",
       ).rows,
-      tgfcus_any: rodar(
-        "SELECT COUNT(*) N, TO_CHAR(MIN(DTATUAL),'YYYY-MM-DD') MN, TO_CHAR(MAX(DTATUAL),'YYYY-MM-DD') MX FROM TGFCUS WHERE CODEMP=8 AND CODPROD=18421",
+      /* e o QTDNEG do 16/12 no TGFCUS de QUALQUER produto dessa nota? */
+      tgfcus_nota: rodar(
+        "SELECT COUNT(*) N FROM TGFCUS WHERE CODEMP=8 AND DTATUAL=TO_DATE('16/12/2026','DD/MM/YYYY')",
+      ).rows,
+      /* itens da nota 7144696 no TGFCUS */
+      tgfcus_itens_nota: rodar(
+        "SELECT COUNT(*) N FROM TGFCUS T WHERE T.CODEMP=8 AND T.DTATUAL=TO_DATE('16/12/2026','DD/MM/YYYY') AND T.CODPROD=18421",
+      ).rows,
+      /* a data exata em que o 102.71 aparece em qualquer tabela de custo */
+      cmp: rodar(
+        "SELECT TO_CHAR(DTATUAL,'YYYY-MM-DD') D, CUSSEMICM, QTDNEG FROM TGFCUS WHERE CODEMP=8 AND CODPROD=18421 AND CUSSEMICM > 50",
       ).rows,
     })
   },
