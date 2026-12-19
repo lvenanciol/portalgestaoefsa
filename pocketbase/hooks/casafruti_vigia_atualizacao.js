@@ -562,3 +562,372 @@ routerAdd(
   },
   $apis.requireAuth(),
 )
+
+// ============================================================================
+// ENTRADAS FORA DO PADRÃO DE PREÇO/UNIDADE — 19/12/2026
+// ============================================================================
+//
+// O DONO PEDIU (item 2a/b): "criar mecanismo para envio de alerta por e-mail
+// aos usuários do grupo admin e seção no filtro 'faixa de cmv' para exibir
+// entradas fora do padrão de preços e unidades".
+//
+// O CASO QUE ORIGINOU (Rio 2, 16/12/2026): uma entrada de NF trocou a unidade
+// do produto de CAIXA para UNIDADE. O custo unitário saltou ~10x:
+//   prod 18421: R$ 9,49033 -> R$ 102,70861  (10,8x)
+//   prod 18440: R$ 6,25583 -> R$ 150,14000  (24,0x)
+//   prod 13632: R$ 2,04825 -> R$ 44,92000   (21,9x)
+// A base registrou; a carga do Estoque não enxergou, e o card mostrou
+// R$ 28 mil a menos que o Inventário por semanas.
+//
+// O LIMITE DE 3x FOI CALIBRADO COM DADO REAL (emp 8, 852 pares consecutivos
+// desde 01/11/2026):
+//   razao 1,0-1,1 .... 808 pares (94,8%)
+//   razao 1,1-1,5 ....  42
+//   razao 1,5-2,0 ....   1
+//   razao 2,0-3,0 ....   1
+//   razao >= 3,0 .....   0
+// Ou seja: 3x não produziu NENHUM falso positivo na amostra, e os casos do
+// Rio 2 ficaram 3,6x a 8x acima do limite. Se aparecer ruído, subir para 5x.
+const LIMITE_SALTO = 3
+
+const chaveSalto = function (per) {
+  return 'casafruti_saltos_custo_' + per
+}
+
+/**
+ * Compara, para cada (produto, empresa), o ÚLTIMO custo com o ANTERIOR e
+ * devolve os que saltaram acima de LIMITE_SALTO.
+ *
+ * Leitura em SQL agregado seria ideal, mas `casafruti_custo` tem 1,2 M linhas
+ * e o hook roda no JSVM. A janela é curta (2 lançamentos por produto) e o
+ * filtro por período limita a ~140 mil linhas por empresa — por isso rodo
+ * empresa por empresa e guardo o resultado em `sankhya_cache`.
+ */
+const detectarSaltos = function (per) {
+  const ano = parseInt(String(per).slice(0, 4), 10)
+  const mes = parseInt(String(per).slice(4, 6), 10)
+  if (!ano || !mes) return []
+  const prim = ano + '-' + String(mes).padStart(2, '0') + '-01'
+  const ult = new Date(Date.UTC(ano, mes, 0)).toISOString().slice(0, 10)
+
+  const achados = []
+  for (const emp of [1, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14]) {
+    let pg = 0
+    let linhas = []
+    while (pg < 200) {
+      let lote = []
+      try {
+        lote = $app.findRecordsByFilter(
+          'casafruti_custo',
+          'codemp = ' + emp + " && data_ref >= '" + prim + "' && data_ref <= '" + ult + "'",
+          'codprod, -data_ref',
+          1000,
+          pg * 1000,
+        )
+      } catch (_) {
+        break
+      }
+      if (!lote || !lote.length) break
+      for (const r of lote) linhas.push(r)
+      if (lote.length < 1000) break
+      pg++
+    }
+    /* agrupa por produto: a lista já vem do mais recente para o mais antigo */
+    const por = {}
+    for (const r of linhas) {
+      const cp = String(r.getInt('codprod'))
+      if (!por[cp]) por[cp] = []
+      if (por[cp].length < 2) {
+        por[cp].push({
+          dt: String(r.getString('data_ref') || '').slice(0, 10),
+          cu: Number(r.getFloat('cussemicm')) || 0,
+          qtd: Number(r.getFloat('qtdneg')) || 0,
+        })
+      }
+    }
+    for (const cp of Object.keys(por)) {
+      const l = por[cp]
+      if (l.length < 2) continue
+      const novo = l[0]
+      const ant = l[1]
+      if (!(ant.cu > 0.01) || !(novo.cu > 0.01)) continue
+      const razao = novo.cu > ant.cu ? novo.cu / ant.cu : ant.cu / novo.cu
+      if (razao < LIMITE_SALTO) continue
+      achados.push({
+        codemp: emp,
+        codprod: Number(cp),
+        data_ref: novo.dt,
+        custo_antes: Math.round(ant.cu * 100000) / 100000,
+        custo_depois: Math.round(novo.cu * 100000) / 100000,
+        razao: Math.round(razao * 100) / 100,
+        qtd_antes: ant.qtd,
+        qtd_depois: novo.qtd,
+        variacao_pct: Math.round((razao - 1) * 10000) / 100,
+      })
+    }
+  }
+  achados.sort(function (a, b) {
+    return b.razao - a.razao
+  })
+  return achados
+}
+
+/**
+ * Monta o e-mail para os admins. Reaproveita o padrão visual do vigia.
+ */
+const enviarAlertaSaltos = function (per, achados, para) {
+  let remetente = ''
+  try {
+    remetente = String($secrets.get('EMAIL_REMETENTE') || '').trim()
+  } catch (_) {}
+  if (!remetente) {
+    try {
+      remetente = $app.settings().meta.senderAddress
+    } catch (_) {}
+  }
+
+  let linhas = ''
+  for (const a of achados.slice(0, 60)) {
+    linhas +=
+      '<tr>' +
+      '<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb">' +
+      a.codemp +
+      '</td>' +
+      '<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb">' +
+      a.codprod +
+      '</td>' +
+      '<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb">' +
+      a.data_ref +
+      '</td>' +
+      '<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;text-align:right">' +
+      a.custo_antes.toFixed(5) +
+      '</td>' +
+      '<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;text-align:right">' +
+      a.custo_depois.toFixed(5) +
+      '</td>' +
+      '<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;text-align:right;color:#b91c1c"><strong>' +
+      a.razao.toFixed(2) +
+      'x</strong></td>' +
+      '</tr>'
+  }
+
+  const html =
+    '<div style="font-family:Arial,Helvetica,sans-serif;max-width:720px;margin:0 auto;color:#1f2937">' +
+    '<div style="background:#B91C1C;color:#fff;padding:14px 20px;border-radius:8px 8px 0 0">' +
+    '<strong style="font-size:15px">Gestão Casafruti — entrada fora do padrão de preço/unidade</strong></div>' +
+    '<div style="padding:20px;border:1px solid #e5e7eb;border-top:0;border-radius:0 0 8px 8px">' +
+    '<p style="margin:0 0 14px;font-size:14px">Foram encontradas <strong>' +
+    achados.length +
+    '</strong> entradas de NF em <strong>' +
+    per +
+    '</strong> com salto de custo acima de ' +
+    LIMITE_SALTO +
+    'x em relação ao lançamento anterior. ' +
+    'Isso normalmente indica <strong>troca de unidade (caixa \u2192 unidade)</strong> ou erro de digitação da nota.</p>' +
+    '<table style="width:100%;border-collapse:collapse;font-size:12px">' +
+    '<thead><tr style="background:#F9FAFB">' +
+    '<th style="text-align:left;padding:6px 10px;border-bottom:2px solid #e5e7eb">Loja</th>' +
+    '<th style="text-align:left;padding:6px 10px;border-bottom:2px solid #e5e7eb">Produto</th>' +
+    '<th style="text-align:left;padding:6px 10px;border-bottom:2px solid #e5e7eb">Data</th>' +
+    '<th style="text-align:right;padding:6px 10px;border-bottom:2px solid #e5e7eb">Custo antes</th>' +
+    '<th style="text-align:right;padding:6px 10px;border-bottom:2px solid #e5e7eb">Custo depois</th>' +
+    '<th style="text-align:right;padding:6px 10px;border-bottom:2px solid #e5e7eb">Salto</th>' +
+    '</tr></thead><tbody>' +
+    linhas +
+    '</tbody></table>' +
+    (achados.length > 60
+      ? '<p style="font-size:12px;color:#6b7280">… e mais ' +
+        (achados.length - 60) +
+        ' entradas.</p>'
+      : '') +
+    '<p style="margin:18px 0 0;font-size:13px">Para ver na tela: <strong>Gestão Casafruti \u2192 CMV \u2192 ' +
+    'filtro "Faixa de CMV" \u2192 seção "Entradas fora do padrão"</strong>.</p>' +
+    '<p style="margin-top:20px;font-size:11px;color:#9ca3af">Portal de Gestão Executivo \u00b7 detec\u00e7\u00e3o autom\u00e1tica \u00b7 ' +
+    new Date().toISOString().slice(0, 16).replace('T', ' ') +
+    ' UTC</p>' +
+    '</div></div>'
+
+  const texto =
+    'Gestão Casafruti — entrada fora do padrão de preço/unidade (' +
+    per +
+    ')\n\n' +
+    achados
+      .slice(0, 60)
+      .map(function (a) {
+        return (
+          '- loja ' +
+          a.codemp +
+          ' produto ' +
+          a.codprod +
+          ' em ' +
+          a.data_ref +
+          ': R$ ' +
+          a.custo_antes.toFixed(5) +
+          ' -> R$ ' +
+          a.custo_depois.toFixed(5) +
+          ' (' +
+          a.razao.toFixed(2) +
+          'x)'
+        )
+      })
+      .join('\n')
+
+  let enviados = 0
+  for (const email of para) {
+    try {
+      const msg = new MailerMessage({
+        from: { address: remetente, name: 'Portal de Gestão Executivo' },
+        to: [{ address: email }],
+        subject: '[PGE] ' + achados.length + ' entrada(s) fora do padrão de preço/unidade — ' + per,
+        html: html,
+        text: texto,
+      })
+      $app.newMailClient().send(msg)
+      enviados++
+    } catch (er) {
+      /* enfileira em vez de perder: a fila tem retry */
+      try {
+        const colF = $app.findCollectionByNameOrId('emails_fila')
+        const rec = new Record(colF)
+        rec.set('para', email)
+        rec.set('assunto', '[PGE] entradas fora do padrão — ' + per)
+        rec.set('corpo_html', html)
+        rec.set('corpo_texto', texto)
+        rec.set('status', 'pendente')
+        rec.set('tentativas', 0)
+        $app.save(rec)
+      } catch (_) {}
+    }
+  }
+  return enviados
+}
+
+/**
+ * GET /backend/v1/casafruti/custo-saltos?periodo=202612[&alerta=1][&recarregar=1]
+ *
+ * Sem `alerta=1`: só devolve a lista (a tela usa para a seção do filtro).
+ * Com `alerta=1`: envia o e-mail aos admins (se houver achado e não tiver
+ * avisado hoje — mesma trava anti-spam do vigia).
+ */
+routerAdd(
+  'GET',
+  '/backend/v1/casafruti/custo-saltos',
+  (e) => {
+    const q = e.requestInfo().query || {}
+    const per = String(q.periodo || '').trim()
+    if (!/^\d{6}$/.test(per)) {
+      return e.json(400, { ok: false, erro: 'Informe periodo=AAAAMM.' })
+    }
+
+    const cacheKey = chaveSalto(per)
+    let achados = null
+    let doCache = false
+    if (String(q.recarregar || '') !== '1') {
+      try {
+        const m = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: cacheKey })
+        if (m) {
+          achados = JSON.parse(m.getString('payload') || '[]')
+          doCache = true
+        }
+      } catch (_) {}
+    }
+
+    if (!achados) {
+      achados = detectarSaltos(per)
+      try {
+        let rec = null
+        try {
+          rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: cacheKey })
+        } catch (_) {}
+        if (!rec) {
+          rec = new Record($app.findCollectionByNameOrId('sankhya_cache'))
+          rec.set('chave', cacheKey)
+        }
+        rec.set('payload', JSON.stringify(achados))
+        rec.set('gerado_em', new Date().toISOString())
+        $app.save(rec)
+      } catch (eS) {
+        console.log('[saltos] cache falhou: ' + String(eS).slice(0, 120))
+      }
+    }
+
+    /* contagem por loja para a tela */
+    const porLoja = {}
+    for (const a of achados) {
+      const k = String(a.codemp)
+      if (!porLoja[k]) porLoja[k] = { codemp: a.codemp, qtd: 0, valor_produtos: 0 }
+      porLoja[k].qtd++
+    }
+
+    let avisoEnviado = 0
+    let adminsAvisados = []
+    if (String(q.alerta || '') === '1' && achados.length) {
+      /* anti-spam: um e-mail por dia por período */
+      const marca = 'casafruti_saltos_aviso_' + per
+      let jaAvisou = false
+      try {
+        const m = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: marca })
+        if (m) {
+          const g = String(m.getString('gerado_em') || '').slice(0, 10)
+          if (g === new Date().toISOString().slice(0, 10)) jaAvisou = true
+        }
+      } catch (_) {}
+
+      if (!jaAvisou) {
+        const destinos = []
+        try {
+          let gid = ''
+          try {
+            const g = $app.findFirstRecordByFilter('grupos_permissao', 'nome = {:n}', {
+              n: 'Admin',
+            })
+            if (g) gid = g.id
+          } catch (_) {}
+          if (gid) {
+            const us = $app.findRecordsByFilter('users', 'grupo_id = {:g}', 'email', 200, 0, {
+              g: gid,
+            })
+            for (const u of us || []) {
+              const em = String(u.getString('email') || '').trim()
+              if (em && em.indexOf('@') > 0) destinos.push(em)
+            }
+          }
+        } catch (eD) {
+          console.log('[saltos] admins falhou: ' + String(eD).slice(0, 120))
+        }
+        if (destinos.length) {
+          avisoEnviado = enviarAlertaSaltos(per, achados, destinos)
+          adminsAvisados = destinos
+          try {
+            let mk = null
+            try {
+              mk = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: marca })
+            } catch (_) {}
+            if (!mk) {
+              mk = new Record($app.findCollectionByNameOrId('sankhya_cache'))
+              mk.set('chave', marca)
+            }
+            mk.set('payload', String(avisoEnviado))
+            mk.set('gerado_em', new Date().toISOString())
+            $app.save(mk)
+          } catch (_) {}
+        }
+      }
+    }
+
+    return e.json(200, {
+      ok: true,
+      periodo: per,
+      limite_salto: LIMITE_SALTO,
+      total: achados.length,
+      por_loja: Object.keys(porLoja).map(function (k) {
+        return porLoja[k]
+      }),
+      saltos: achados.slice(0, 500),
+      do_cache: doCache,
+      aviso_enviado: avisoEnviado,
+      admins: adminsAvisados,
+    })
+  },
+  $apis.requireAuth(),
+)
