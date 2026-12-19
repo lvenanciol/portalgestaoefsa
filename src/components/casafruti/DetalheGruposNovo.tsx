@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
 import { PainelTodosSemCusto } from '@/components/casafruti/PainelTodosSemCusto'
+import { PainelForaPadrao } from '@/components/casafruti/PainelForaPadrao'
 import { cn } from '@/lib/utils'
 import pb from '@/lib/pocketbase/client'
 import { MarcaCasaFrutti, LogoCasaFrutti } from '@/components/casafruti/LogoCasaFrutti'
@@ -815,6 +816,23 @@ export function DetalheGruposNovo({
   const [fTodosSemCusto, setFTodosSemCusto] = useState(false)
   const [todosAplicado, setTodosAplicado] = useState(false)
   const [mesesTodos, setMesesTodos] = useState<number>(3)
+  /**
+   * ENTRADAS FORA DO PADRÃO — bloco 3, 19/12/2026
+   * ============================================
+   * O DONO: "seção no filtro 'faixa de cmv' para exibir entradas fora do
+   * padrão de preços e unidades (caso Rio 2)".
+   *
+   * O caso: em 16/12 uma NF trocou a unidade de caixa para unidade e o custo
+   * do produto 18421 saltou de R$ 9,49 para R$ 102,71 (10,8x). O card do
+   * Estoque ficou R$ 28 mil abaixo do Inventário por semanas, e ninguém viu.
+   *
+   * A seção lista o que a rota `/casafruti/custo-saltos` já detecta
+   * diariamente (limite 3x, calibrado com 852 pares reais).
+   */
+  const [fForaPadrao, setFForaPadrao] = useState(false)
+  /** o que a TELA exibe — só muda no Aplicar, igual ao todosAplicado */
+  const [foraAplicado, setForaAplicado] = useState(false)
+
   /**
    * ASSINATURA DA ÚLTIMA BUSCA DO NÍVEL 3 — TASK CFAT a, 13/12/2026
    * ==============================================================
@@ -2839,6 +2857,53 @@ export function DetalheGruposNovo({
               )}
             </div>
           </div>
+          {/**
+           * ENTRADAS FORA DO PADRÃO — bloco 3, 19/12/2026
+           * ============================================
+           * Fica DENTRO de "Faixa de CMV", abaixo de "Todos sem custo",
+           * porque é o mesmo assunto: o número do CMV está errado porque o
+           * custo que entrou não é o custo real do produto.
+           *
+           * O caso que originou (Rio 2, 16/12): NF trocou a unidade de caixa
+           * para unidade e o custo saltou 10,8x. O card do Estoque ficou
+           * R$ 28 mil abaixo do Inventário e ninguém viu.
+           */}
+          <div className="px-4 pb-3 pt-3" style={{ borderTop: '1px solid #F3F4F6' }}>
+            <label className="flex items-start gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={fForaPadrao}
+                onChange={(e) => setFForaPadrao(e.target.checked)}
+                className="mt-0.5 h-3.5 w-3.5"
+              />
+              <span className="text-[11px] leading-tight">
+                <span className="font-semibold text-gray-800">Entradas fora do padrão</span>
+                <span className="block text-[10px] text-gray-500 mt-0.5">
+                  Salto de custo &gt; 3x entre lançamentos · troca de unidade ou erro na NF
+                </span>
+              </span>
+            </label>
+
+            {fForaPadrao && (
+              <div className="mt-2 pl-5">
+                <div className="flex items-center gap-2">
+                  <label className="text-[10.5px] text-gray-600">Meses</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={12}
+                    value={mesesSaltos}
+                    onChange={(e) => {
+                      const n = parseInt(e.target.value, 10)
+                      setMesesSaltos(isNaN(n) ? 1 : Math.max(1, Math.min(12, n)))
+                    }}
+                    className="h-6 w-14 rounded border border-gray-200 bg-white px-1 text-[11px] tabular-nums"
+                  />
+                  <span className="text-[10px] text-gray-400">1 a 12</span>
+                </div>
+              </div>
+            )}
+          </div>
           <div
             className="flex justify-end gap-2 px-3 py-2"
             style={{ background: '#F9FAFB', borderTop: '1px solid #E5E7EB' }}
@@ -2848,6 +2913,8 @@ export function DetalheGruposNovo({
               onClick={() => {
                 setFCmvMin(0)
                 setFCmvMax(100)
+                setFForaPadrao(false)
+                setForaAplicado(false)
                 setMenu(null)
               }}
               className="h-8 px-3 rounded-lg text-[12px]"
@@ -2864,6 +2931,7 @@ export function DetalheGruposNovo({
                  * o filtro só valha depois deste clique.
                  */
                 setTodosAplicado(fTodosSemCusto)
+                setForaAplicado(fForaPadrao)
                 setMenu(null)
               }}
               className="h-8 px-3 rounded-lg text-[12px] font-semibold text-white"
@@ -3558,6 +3626,22 @@ export function DetalheGruposNovo({
           >
             {erro}
           </div>
+        ) : foraAplicado ? (
+          /**
+           * ENTRADAS FORA DO PADRÃO — bloco 3, 19/12/2026.
+           * Mesmo padrão do "Todos sem custo": ramo do corpo, NÃO overlay.
+           * O dono já recusou tela sobreposta uma vez ("tela sobreposta" é
+           * o que ele não quer) — este ocupa o lugar da grade, dentro do card.
+           */
+          <PainelForaPadrao
+            ano={fAno}
+            mes={fMes}
+            meses={mesesSaltos}
+            onFechar={() => {
+              setForaAplicado(false)
+              setFForaPadrao(false)
+            }}
+          />
         ) : todosAplicado ? (
           /**
            * TODOS SEM CUSTO — itens (c) e (d), 18/12/2026.
