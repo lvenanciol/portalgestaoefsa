@@ -613,7 +613,7 @@ routerAdd(
           try {
             lote = $app.findRecordsByFilter(
               'casafruti_custo',
-              'codemp = ' + emp + " && data_ref >= '" + prim + "' && data_ref <= '" + ult + "'",
+              'codemp = ' + emp,
               'codprod, -data_ref',
               1000,
               pg * 1000,
@@ -625,9 +625,21 @@ routerAdd(
           for (const r of lote) {
             const cp = String(r.getInt('codprod'))
             if (!por[cp]) por[cp] = []
-            if (por[cp].length < 2) {
+            const dtR = String(r.getString('data_ref') || '').slice(0, 10)
+            /**
+             * AS DUAS MAIS RECENTES ATÉ O FIM DO PERÍODO — de qualquer data.
+             * A 1ª versão só lia a janela do mês e perdia o caso clássico:
+             * produto com UM lançamento no mês cujo anterior é de outubro
+             * (prod 18421: 16/12 e 29/10 — o 29/10 ficava fora da janela).
+             * Era exatamente o caso do Rio 2 que o dono pediu para detectar,
+             * e ele passou despercebido na primeira tentativa.
+             *
+             * A lista vem ordenada por `codprod, -data_ref`, então basta
+             * guardar as duas primeiras que sejam <= último dia do mês.
+             */
+            if (dtR <= ult && por[cp].length < 2) {
               por[cp].push({
-                dt: String(r.getString('data_ref') || '').slice(0, 10),
+                dt: dtR,
                 cu: Number(r.getFloat('cussemicm')) || 0,
                 qtd: Number(r.getFloat('qtdneg')) || 0,
               })
@@ -641,6 +653,8 @@ routerAdd(
           if (l.length < 2) continue
           const novo = l[0]
           const ant = l[1]
+          /* só interessa lançamento NOVO dentro do período pedido */
+          if (!(novo.dt >= prim)) continue
           if (!(ant.cu > 0.01) || !(novo.cu > 0.01)) continue
           const razao = novo.cu > ant.cu ? novo.cu / ant.cu : ant.cu / novo.cu
           if (razao < LIMITE_SALTO) continue
