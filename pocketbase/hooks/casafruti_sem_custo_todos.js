@@ -64,30 +64,129 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-lojas', (e) => {
     return Math.min(24, n)
   }
 
-  /** custo medio atual por produto, da base local (casafruti_custo) */
-  const custoAtual = function (app, cods) {
-    const out = {}
-    /**
-     * BLOCO DE 40 — teto medido: 400 expressoes `||` no filtro estouram
-     * ("max filter expressions limit reached") e devolvem NADA, sem erro
-     * de sintaxe. 40 e o bloco seguro.
-     */
-    for (let i = 0; i < cods.length; i += 40) {
-      const bloco = cods.slice(i, i + 40)
+  /**
+   * CUSTO POR PRODUTO — REESCRITO EM 19/12/2026 (dois defeitos medidos).
+   * =====================================================================
+   * DEFEITO 1 — o gateway corta a resposta em 1.000 linhas.
+   *   A versao anterior pedia blocos de 40 produtos com `perPage=2000`.
+   *   `casafruti_custo` tem dezenas de lancamentos por produto, entao o
+   *   `totalItems` de um bloco passava de 25.000 e SO A PRIMEIRA PAGINA vinha.
+   *   Os produtos com menos lancamentos (custo mais antigo) nunca apareciam e
+   *   o chamador, ao nao encontra-los, os classificava como SEM CUSTO.
+   *   MEDIDO emp 1 dez/26: a rota dizia 26 sem custo; a leitura individual
+   *   (perPage=1, que sempre acerta) mostrou que 24 TINHAM custo
+   *   (prod 21510 R$ 31,47 · 15307 R$ 42,13 · 12481 R$ 14,81). Na emp 8,
+   *   64 de 66 eram falsos.
+   *
+   * DEFEITO 2 — a consulta nao filtrava CODEMP.
+   *   `casafruti_custo` tem uma linha por (produto, empresa, data). Sem
+   *   `codemp` no filtro, o `-data_ref` trazia o lancamento mais recente de
+   *   QUALQUER loja. MEDIDO em 15 produtos da emp 1: 13 vinham com custo de
+   *   outra empresa (prod 2 trazia R$ 60,64 da emp 13 quando o custo da emp 1
+   *   e R$ 70,40). E o mesmo defeito que corrigi em "Entrada de NF" (17/12) —
+   *   repetido aqui.
+   *
+   * A CORRECAO
+   *   a) PRE-FILTRO no servidor: so os produtos cujo custo na base local e
+   *      <= 0,01 E que venderam precisam ser consultados. A metrica
+   *      `produto_metricas.custo` (custo TOTAL do produto na loja no mes)
+   *      > 0,01 implica custo unitario na base > 0,01 — propriedade
+   *      verificada em 25 amostras, 0 violacoes. Isso derruba a consulta de
+   *      3.490 produtos (88 blocos) para 14 na emp 1 e 181 na emp 14.
+   *   b) CODEMP no filtro de custo.
+   *   c) paginacao DENTRO do bloco, ate todos os produtos dele aparecerem.
+   *   d) devolve tambem `temCusto` (sabidamente com custo pelo pre-filtro),
+   *      porque "nao consultei" nao e a mesma coisa que "nao tem custo".
+   */
+  const custoAtual = function (app, cods, emp, periodo) {
+    const mapa = {}
+    const temCusto = {}
+
+    /* (a) candidatos: custo na base <= 0,01 e vendeu — no servidor */
+    const candidatos = {}
+    try {
+      let off = 0
+      while (off < 20000) {
+        const rs = app.findRecordsByFilter(
+          'casafruti_produto_metricas',
+          "periodo = '" + periodo + "' && codemp = " + Number(emp) + ' && custo <= 0.01 && fat > 0',
+          '+codprod',
+          1000,
+          off,
+        )
+        if (!rs || !rs.length) break
+        for (const r of rs) candidatos[String(r.getInt('codprod'))] = 1
+        off += rs.length
+        if (rs.length < 1000) break
+      }
+    } catch (err) {
+      /* sem pre-filtro: consulta todos (lento, mas correto) */
+      try {
+        console.log('[tsc] pre-filtro falhou: ' + String(err).slice(0, 110))
+      } catch (_) {}
+      for (const c of cods) candidatos[String(c)] = 1
+    }
+
+    /* quem a metrica ja sabe que tem custo: nao precisa de consulta */
+    const temMetrica = {}
+    try {
+      let off = 0
+      while (off < 20000) {
+        const rs = app.findRecordsByFilter(
+          'casafruti_produto_metricas',
+          "periodo = '" + periodo + "' && codemp = " + Number(emp) + ' && custo > 0.01',
+          '+codprod',
+          1000,
+          off,
+        )
+        if (!rs || !rs.length) break
+        for (const r of rs) temMetrica[String(r.getInt('codprod'))] = 1
+        off += rs.length
+        if (rs.length < 1000) break
+      }
+    } catch (_) {}
+
+    const alvo = []
+    for (const c of cods) {
+      const k = String(c)
+      if (temMetrica[k] && !candidatos[k]) {
+        /* a metrica afirma custo > 0,01 nesta loja: nao precisa consultar */
+        temCusto[k] = 1
+      } else if (candidatos[k]) {
+        alvo.push(c)
+      } else {
+        /* sem metrica para o produto: custo desconhecido, tem de consultar */
+        alvo.push(c)
+      }
+    }
+
+    /* (b)+(c) consulta so os candidatos, com CODEMP, paginando no bloco */
+    for (let i = 0; i < alvo.length; i += 40) {
+      const bloco = alvo.slice(i, i + 40)
       const or = []
       for (const c of bloco) or.push('codprod = ' + Number(c))
+      const filtro = '(' + or.join(' || ') + ') && codemp = ' + Number(emp)
       try {
-        const rs = app.findRecordsByFilter(
-          'casafruti_custo',
-          '(' + or.join(' || ') + ')',
-          '-data_ref',
-          2000,
-          0,
-        )
-        for (const r of rs || []) {
-          const cp = String(r.getInt('codprod'))
-          /* fica com a data mais recente (ordenado desc) */
-          if (out[cp] === undefined) out[cp] = r.getFloat('cussemicm') || 0
+        let pg = 1
+        while (pg <= 10) {
+          const rs = app.findRecordsByFilter(
+            'casafruti_custo',
+            filtro,
+            '-data_ref',
+            1000,
+            (pg - 1) * 1000,
+          )
+          if (!rs || !rs.length) break
+          for (const r of rs) {
+            const cp = String(r.getInt('codprod'))
+            /* fica com a data mais recente (ordenado desc) */
+            if (mapa[cp] === undefined) mapa[cp] = r.getFloat('cussemicm') || 0
+          }
+          let faltam = 0
+          for (const c of bloco) if (mapa[String(c)] === undefined) faltam++
+          if (faltam === 0) break
+          if (rs.length < 1000) break
+          pg++
         }
       } catch (e) {
         try {
@@ -95,7 +194,13 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-lojas', (e) => {
         } catch (_) {}
       }
     }
-    return out
+
+    /**
+     * Quem foi consultado e nao voltou nao tem linha na base para a loja —
+     * fica fora de `mapa` e de `temCusto`, e o chamador conta como sem custo
+     * (mesma semantica de antes: "custo desconhecido -> mostrar na tela").
+     */
+    return { mapa: mapa, temCusto: temCusto }
   }
 
   const meses = lerMeses(q)
@@ -110,7 +215,7 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-lojas', (e) => {
    * Guardo 30 min; `?forcar=1` ignora.
    */
   const forcarC = String(q.forcar || '') === '1'
-  const chaveC = 'semcusto_lojas_v2_' + periodo + '_' + meses
+  const chaveC = 'semcusto_lojas_v3_' + periodo + '_' + meses
   if (!forcarC) {
     try {
       const regC = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveC })
@@ -232,16 +337,17 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-lojas', (e) => {
     })
   }
 
-  /* mapa de custo atual, em blocos de 40 */
-  const cods = []
-  const jaCods = {}
+  /* produtos vendidos POR LOJA — o custo e por (produto, empresa) */
+  const jaCodsPorLoja = {}
   for (const v of vendidos) {
-    if (!jaCods[v.codprod]) {
-      jaCods[v.codprod] = 1
-      cods.push(v.codprod)
-    }
+    const ce = String(v.codemp)
+    if (!jaCodsPorLoja[ce]) jaCodsPorLoja[ce] = []
+    if (jaCodsPorLoja[ce].indexOf(v.codprod) === -1) jaCodsPorLoja[ce].push(v.codprod)
   }
-  const mapaCusto = custoAtual($app, cods)
+  const porLoja = {}
+  for (const ce of Object.keys(jaCodsPorLoja)) {
+    porLoja[ce] = custoAtual($app, jaCodsPorLoja[ce], Number(ce), periodo)
+  }
 
   /**
    * SEM CUSTO por (loja, produto): custo <= 0,01 E faturou > 0 naquela loja.
@@ -252,8 +358,12 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-lojas', (e) => {
   const semCustoTotal = {}
   for (const v of vendidos) {
     if (!(v.fat > 0)) continue
-    const c = mapaCusto[String(v.codprod)]
-    const semCusto = c === undefined || Number(c) <= 0.01
+    const res = porLoja[String(v.codemp)]
+    const cp = String(v.codprod)
+    const c = res && res.mapa ? res.mapa[cp] : undefined
+    const sabidamenteTem = !!(res && res.temCusto && res.temCusto[cp])
+    /* sem linha na base E sem metrica de custo => desconhecido => conta sem custo */
+    const semCusto = c === undefined ? !sabidamenteTem : Number(c) <= 0.01
     if (!semCusto) continue
     if (!semCustoPorLoja[v.codemp]) {
       semCustoPorLoja[v.codemp] = { qtd_produtos: 0, fat: 0, prods: {} }
@@ -409,7 +519,7 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-itens', (e) => {
    * Guardo 30 min; `?forcar=1` ignora.
    */
   const forcarC = String(q.forcar || '') === '1'
-  const chaveC = 'semcusto_itens_v2_' + periodo + '_' + meses + '_' + emp
+  const chaveC = 'semcusto_itens_v3_' + periodo + '_' + meses + '_' + emp
   if (!forcarC) {
     try {
       const regC = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveC })
@@ -523,14 +633,18 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-itens', (e) => {
 
   const cods = []
   for (const v of vendidos) cods.push(v.codprod)
-  const mapaCusto = custoAtual($app, cods)
+  const resCusto = custoAtual($app, cods, emp, periodo)
+  const mapaCusto = resCusto.mapa
 
   /* so os sem custo */
   const semCusto = []
   for (const v of vendidos) {
     if (!(v.fat > 0)) continue
-    const c = mapaCusto[String(v.codprod)]
+    const cp = String(v.codprod)
+    const c = mapaCusto[cp]
+    const sabidamenteTem = !!(resCusto.temCusto && resCusto.temCusto[cp])
     if (c !== undefined && Number(c) > 0.01) continue
+    if (c === undefined && sabidamenteTem) continue
     semCusto.push(v)
   }
 
