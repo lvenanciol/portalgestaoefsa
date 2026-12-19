@@ -912,11 +912,35 @@ routerAdd(
     }
     // v2 (29/11/2026): `por_empresa` ganhou `estoque` (base do % de quebra na
     // grade de lojas). O cache v1 não tem o campo e servia valor_estoque = 0.
-    const chaveConsolidado =
-      'casafruti_inv_cons_v2_' +
-      codemps.join('_') +
-      '_' +
-      String(maiorData || 'sem').replace(/-/g, '')
+    /**
+     * CHAVE DO CACHE — CORRIGIDA 19/12/2026 (TAREFA ESTOQUE e).
+     * =======================================================
+     * O DONO: "Por que, quando a flag 'usar saldo atual…' está desmarcada, o
+     * valor de 'R$ Estoque' está diferente do valor/empresa na tela
+     * 'inventários' no período? Ex: Rio 2".
+     *
+     * CAUSA RAIZ MEDIDA: o N1 do card Estoque lia este consolidado, que fica
+     * em `sankhya_cache`. A chave era montada com a MAIOR data entre as 11
+     * lojas (`20261203`, da loja 11) e o registro estava congelado desde
+     * 04/12. Em 16/12 o RIO 2 fez inventário novo e a chave NÃO mudou —
+     * então o N1 continuou servindo o retrato de 03/12:
+     *     N1 (cache velho) ....... EST. ANTES R$ 1.212.968,28 · ajuste -279.307,67
+     *     detalhe (ERP, 16/12) ... EST. ANTES R$ 1.209.260,80 · ajuste -273.400,92
+     *
+     * A `maiorData` sozinha não serve como assinatura porque ela é uma data
+     * só para 11 lojas: a loja que recontou pode não ser a que tem a maior
+     * data. Agora a chave leva a data de CADA loja, então qualquer loja que
+     * recontar muda a chave e o consolidado é refeito.
+     */
+    const assinaturaDatas = codemps
+      .map(function (c) {
+        const e = empresas.filter(function (x) {
+          return String(x.codemp) === String(c)
+        })[0]
+        return String(c) + '=' + String((e && e.ult_data) || 'sem').replace(/-/g, '')
+      })
+      .join('_')
+    const chaveConsolidado = 'casafruti_inv_cons_v3_' + codemps.join('_') + '_' + assinaturaDatas
 
     let consolidado = null
     let cacheCons = null
