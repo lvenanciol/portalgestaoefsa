@@ -1215,7 +1215,17 @@ routerAdd(
             novo.set('status', 'ok')
             $app.save(novo)
           }
-        } catch (_) {}
+        } catch (errGrav) {
+          /**
+           * A GRAVACAO DO CONSOLIDADO FALHAVA EM SILENCIO — 19/12/2026.
+           * Sem este log, um `catch (_)` escondia o motivo de o cache nunca
+           * ser gravado e a tela seguir com o numero velho, dando a impressao
+           * de que a correcao do SQL nao tinha efeito.
+           */
+          try {
+            console.log('[inv] gravacao do consolidado FALHOU: ' + String(errGrav).slice(0, 200))
+          } catch (_) {}
+        }
       }
     }
 
