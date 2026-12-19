@@ -26,7 +26,7 @@
  *   código menor e não arrisca a grade de lojas que o dono já personalizou.
  */
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, AlertTriangle } from 'lucide-react'
+import { ArrowLeft, AlertTriangle, Search, X } from 'lucide-react'
 import { BarraProgresso } from '@/components/casafruti/BarraProgresso'
 import { NuvemCarregando } from '@/components/casafruti/NuvemCarregando'
 import pb from '@/lib/pocketbase/client'
@@ -95,6 +95,37 @@ export function PainelTodosSemCusto({
   const [erro, setErro] = useState('')
   const [lojas, setLojas] = useState<Loja[]>([])
   const [totalDistintos, setTotalDistintos] = useState(0)
+  /**
+   * BUSCA — TAREFA SEMCUSTO (c), 19/12/2026.
+   * Um único estado serve aos dois níveis: no N1 filtra LOJA (nome/código),
+   * no N2 filtra PRODUTO (descrição/código). Manter um estado só evita o
+   * usuário achar que a busca "sumiu" ao trocar de nível.
+   */
+  const [busca, setBusca] = useState('')
+
+  /** N1: filtra loja por nome ou código (a busca do cabeçalho). */
+  const lojasVisiveis = useMemo(() => {
+    const t = busca.trim().toLowerCase()
+    if (!t) return lojas
+    return lojas.filter(
+      (l) =>
+        String(NOMES_LOJA[l.codemp] || '')
+          .toLowerCase()
+          .includes(t) || String(l.codemp).includes(t),
+    )
+  }, [lojas, busca])
+
+  /** N2: filtra produto por descrição ou código. */
+  const itensVisiveis = useMemo(() => {
+    const t = busca.trim().toLowerCase()
+    if (!t) return itens
+    return itens.filter(
+      (i) =>
+        String(i.produto || '')
+          .toLowerCase()
+          .includes(t) || String(i.codprod).includes(t),
+    )
+  }, [itens, busca])
   /**
    * TOTAIS DO RODAPÉ DO N1 — TAREFA SEMCUSTO (a), 19/12/2026.
    * Somo o que a grade exibe: quantidade de produtos sem custo e o R$ Mês
@@ -251,14 +282,53 @@ export function PainelTodosSemCusto({
           <span className="text-[11px] text-gray-400">
             {periodo} · entradas de {meses} {meses === 1 ? 'mês' : 'meses'}
           </span>
-          <button
-            type="button"
-            onClick={onFechar}
-            className="ml-auto h-7 px-3 rounded border text-[11.5px] text-gray-600"
-            style={{ borderColor: '#E5E7EB' }}
-          >
-            Fechar
-          </button>
+          {/**
+           * BUSCA À DIREITA DO BREADCRUMB — TAREFA SEMCUSTO (c), 19/12/2026.
+           * ============================================================
+           * O DONO: "c) busca à direita do breadcrumb".
+           *
+           * Fica na MESMA barra do breadcrumb (não numa linha própria, que era
+           * o desenho anterior e empurrava a tabela para baixo). O `ml-auto`
+           * joga a busca para a direita e o "Fechar" vem depois dela.
+           *
+           * O que ela filtra muda com o nível, porque é isso que a pessoa
+           * procura: no N1 procura LOJA pelo nome ou código; no N2 procura
+           * PRODUTO pela descrição ou código.
+           */}
+          <div className="ml-auto flex items-center gap-2">
+            <div className="relative">
+              <Search
+                className="absolute left-2 top-1/2 -translate-y-1/2 h-3 w-3 text-gray-400"
+                aria-hidden="true"
+              />
+              <input
+                value={busca}
+                onChange={(e) => setBusca(e.target.value)}
+                placeholder={lojaAberta ? 'Buscar produto…' : 'Buscar loja…'}
+                className="h-7 pl-6 pr-2 rounded border text-[11.5px] w-52"
+                style={{ borderColor: '#E5E7EB' }}
+                aria-label={lojaAberta ? 'Buscar produto' : 'Buscar loja'}
+              />
+              {busca && (
+                <button
+                  type="button"
+                  onClick={() => setBusca('')}
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                  aria-label="Limpar busca"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={onFechar}
+              className="h-7 px-3 rounded border text-[11.5px] text-gray-600"
+              style={{ borderColor: '#E5E7EB' }}
+            >
+              Fechar
+            </button>
+          </div>
         </div>
 
         {erro && (
@@ -295,7 +365,7 @@ export function PainelTodosSemCusto({
                   ativo={carregando}
                   alturaMin={220}
                   fonte={{ url: '', campo: 'nome', rotulo: 'lojas' }}
-                  palavrasValoradas={lojas.map((l) => ({
+                  palavrasValoradas={lojasVisiveis.map((l) => ({
                     texto: NOMES_LOJA[l.codemp] || `LOJA ${l.codemp}`,
                     valor: l.faturamento || 0,
                   }))}
@@ -334,7 +404,7 @@ export function PainelTodosSemCusto({
                   </tr>
                 </thead>
                 <tbody>
-                  {lojas.map((l) => (
+                  {lojasVisiveis.map((l) => (
                     <tr
                       key={l.codemp}
                       onClick={() => void abrirLoja(l)}
@@ -416,8 +486,8 @@ export function PainelTodosSemCusto({
                   <span className="text-gray-500">carregando os itens…</span>
                 ) : (
                   <>
-                    <span className="font-semibold text-gray-700">{itens.length}</span> produto(s)
-                    sem custo
+                    <span className="font-semibold text-gray-700">{itensVisiveis.length}</span>{' '}
+                    produto(s) sem custo
                   </>
                 )}
               </div>
@@ -470,7 +540,7 @@ export function PainelTodosSemCusto({
                   </tr>
                 </thead>
                 <tbody>
-                  {itens.map((it) => (
+                  {itensVisiveis.map((it) => (
                     <tr key={it.codprod} style={{ borderBottom: '1px solid #F3F4F6' }}>
                       <td className="px-4 py-1.5 tabular-nums text-gray-500">{it.codprod}</td>
                       <td className="px-3 py-1.5 text-gray-800">{it.produto}</td>
@@ -494,7 +564,7 @@ export function PainelTodosSemCusto({
                   ))}
                 </tbody>
               </table>
-              {!carregandoItens && itens.length === 0 && (
+              {!carregandoItens && itensVisiveis.length === 0 && (
                 <div className="text-center py-12 text-[12px] text-gray-500">
                   Nenhum item sem custo nesta loja.
                 </div>
