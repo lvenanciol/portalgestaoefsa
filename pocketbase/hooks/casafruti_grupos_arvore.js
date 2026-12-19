@@ -4612,6 +4612,7 @@ routerAdd(
 
       const iniciou = Date.now()
       let gravadas = 0
+      let atualizadas = 0
       let lidas = 0
       let blocos = 0
       let offsetData = ''
@@ -4697,7 +4698,41 @@ routerAdd(
             } catch (_) {
               achou = null
             }
-            if (achou) continue
+            /**
+             * SINCRONIZA COM O ERP — 18/12/2026 (ordem C do dono).
+             * =====================================================
+             * DIRETIVA DO DONO: "casafruti_custo é a régua oficial para fins
+             * de performance, porém o dado nasce sempre no ERP Sankhya
+             * Casafruti; assim, sempre que o custo estiver alterado/diferente
+             * no ERP deve atualizar na base casafruti_custo".
+             *
+             * DEFEITO MEDIDO ANTES: `if (achou) continue` — o registro que já
+             * existia era PULADO. A carga só INSERIA; nunca atualizava. Prova:
+             * `?custo=carga&empresa=4` leu 5.664 linhas do ERP e gravou ZERO.
+             * O custo do ERP mudava e a base ficava congelada no primeiro
+             * valor que entrou — exatamente o que a diretiva proíbe.
+             *
+             * AGORA: se o registro existe e o CUSSEMICM do ERP difere do
+             * gravado, ATUALIZA. Se é igual, não toca (evita escrita inútil em
+             * 144 mil linhas por loja). `cusmed` e `qtdneg` acompanham, porque
+             * vêm da mesma linha do ERP.
+             *
+             * A régua de comparação é o `cussemicm`: é ele que o PGE lê.
+             */
+            if (achou) {
+              const custoErp = row[3] === null ? 0 : Number(row[3])
+              const custoBase = Number(achou.getFloat('cussemicm')) || 0
+              if (Math.abs(custoErp - custoBase) > 0.0000001) {
+                achou.set('cussemicm', custoErp)
+                achou.set('cusmed', row[4] === null ? 0 : Number(row[4]))
+                achou.set('qtdneg', row[5] === null ? 0 : Number(row[5]))
+                try {
+                  $app.save(achou)
+                  atualizadas++
+                } catch (_) {}
+              }
+              continue
+            }
             const novo = new Record(colC)
             novo.set('codprod', cp)
             novo.set('codemp', ce)
@@ -4798,6 +4833,7 @@ routerAdd(
         blocos: blocos,
         lidas: lidas,
         gravadas: gravadas,
+        atualizadas: atualizadas,
         terminou: terminou,
         cache_sem_custo_invalidado: cacheInvalidado,
         segundos: Math.round((Date.now() - iniciou) / 100) / 10,
