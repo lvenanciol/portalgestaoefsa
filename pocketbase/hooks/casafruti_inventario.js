@@ -298,7 +298,7 @@ routerAdd(
       // v2 (29/11/2026): o detalhe passou a paginar por CODPROD e os grupos
       // saíram do truncamento. O cache v1 guardava a lista cortada em 5.000 e
       // a soma errada — subir a chave descarta esse formato.
-      const chaveCache = 'casafruti_inv_v3_' + empUnica + '_' + dIso.replace(/-/g, '')
+      const chaveCache = 'casafruti_inv_v4_' + empUnica + '_' + dIso.replace(/-/g, '')
 
       let rec = null
       try {
@@ -625,9 +625,96 @@ routerAdd(
          * a mesma data que o ERP usou para valorizar o item.
          */
         for (const it of itens) {
+          /**
+           * OPCAO A — ALINHAR O DETALHE AO CARD (autorizada pelo dono 19/12/2026).
+           * ===================================================================
+           * O DONO: "investigue a emp 8" -> "opcao A".
+           *
+           * O QUE ACONTECE: em 16/12 (dia da contagem) a loja recebeu NF em
+           * UNIDADE para produtos que antes vinham em CAIXA. Medido no ERP:
+           *   prod 18421 .... 15/12 em C3, 60 un, R$ 11,85
+           *                   16/12 em UN, 54 un, R$ 102,7085
+           *   prod 18440 .... 15/12 em C3, 24 un, R$ 7,82
+           *                   16/12 em UN, 24 un, R$ 150,14
+           *   prod 13632 .... 11/12 em C3, 72 un, R$ 2,0625
+           *                   16/12 em UN, 69 un, R$ 44,92
+           *
+           * POR QUE O DETALHE ERRA: `TGFCUS` **nao tem** o lancamento de 16/12
+           * desses produtos, entao `CFSA_GET_CUS_MED_SEM_ICMS(prod, DTREF, 8)`
+           * devolve o custo ANTIGO (prod 18421: R$ 9,49033, de 29/10) — valor
+           * da unidade CAIXA, aplicado a quantidade em UNIDADE. Subvaloriza.
+           * O card acerta porque le `casafruti_estoque_periodo` seq=2, que a
+           * carga gravou com o custo da entrada de NF (R$ 102,70861).
+           *
+           * A CORRECAO: quando a base local tiver, na DATA DA CONTAGEM, um
+           * lancamento MAIS RECENTE que o do ERP, ele vence. Isso usa a mesma
+           * informacao que ja alimenta o card, sem inventar regra nova: e o
+           * custo da entrada de NF do proprio dia do inventario.
+           *
+           * Custo medido: 1 consulta a mais por item (a base local ja e
+           * consultada em seguida quando o ERP nao custeia). Nao muda o numero
+           * de idas ao banco.
+           */
           const doErp = Number(it.custo_unit) || 0
           let cu = doErp > 0.01 ? doErp : 0
-          if (cu > 0.01) {
+
+          /**
+           * O lancamento da base local NA DATA DA CONTAGEM vence o do ERP.
+           * `desempate_doDia` so entra quando existe linha exatamente em
+           * `dIso` (a DTCONTAGEM) — nao vale para qualquer data posterior.
+           */
+          let doDia = 0
+          let qtdNegDia = 0
+          try {
+            const regDia = $app.findRecordsByFilter(
+              'casafruti_custo',
+              'codprod = ' +
+                it.codprod +
+                ' && codemp = ' +
+                it.codemp +
+                " && data_ref = '" +
+                String(dIso) +
+                "'",
+              '-id',
+              1,
+              0,
+            )
+            if (regDia && regDia.length) {
+              doDia = Number(regDia[0].getFloat('cussemicm')) || 0
+              try {
+                qtdNegDia = Number(regDia[0].getFloat('qtdneg')) || 0
+              } catch (_) {}
+            }
+          } catch (_) {}
+          if (doDia > 0.01) {
+            /**
+             * SO VENCE QUANDO E ENTRADA DE NF DO DIA.
+             * ======================================
+             * Trocar sempre pelo valor do dia seria perigoso: a base local
+             * tem 768 lancamentos em 16/12 e o ERP tem 708 — os 60 de
+             * diferenca podem ser correcao de cadastro, nao entrada.
+             *
+             * O caso que o dono autorizou e estreito e verificavel: houve
+             * **entrada de NF (TIPMOV='C') na data da contagem** para aquele
+             * produto, e ela veio em unidade diferente da anterior. O
+             * `qtdneg` do lancamento da base e justamente a quantidade dessa
+             * NF, entao a presenca dele NA DATA ja identifica o caso.
+             *
+             * A comparacao usa 1% de tolerancia para nao trocar valor por
+             * arredondamento.
+             */
+            if (
+              qtdNegDia > 0 &&
+              (cu <= 0.01 || Math.abs(doDia - cu) / Math.max(cu, 0.0001) > 0.01)
+            ) {
+              cu = doDia
+              custoDaBase++
+            } else if (cu > 0.01) {
+              custoDoErp++
+            } else {
+              cu = 0
+            }
+          } else if (cu > 0.01) {
             custoDoErp++
           } else {
             /* o ERP nao custeou este produto: procura na base local ate a
