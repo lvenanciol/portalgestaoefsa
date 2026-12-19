@@ -50,6 +50,21 @@ interface LojaInv {
   valor_estoque?: number | null
   /** itens sem custo (custo <= 0,01 e est. depois > 0) — bloco 7(f) */
   sem_custo?: number | null
+  /**
+   * VALORES RECALCULADOS PARA O N1 — TAREFA INVENTÁRIO (f), 19/12/2026.
+   * ====================================================================
+   * O DONO: "o filtro 'Itens sem custo' no N1 não está aplicando no N1,
+   * somente valores/itens sem custo. Igual ao N2, N3 e N4".
+   *
+   * A rota passou a devolver, por loja, as MESMAS somas que o N2/N3 fazem
+   * quando o filtro está marcado:
+   *   sem_antes   = Σ (qtd_sistema × custo) dos itens sem custo
+   *   sem_liquido = Σ ((qtd_contada − qtd_sistema) × custo) desses itens
+   *   sem_itens   = nº de produtos sem custo
+   */
+  sem_antes?: number | null
+  sem_liquido?: number | null
+  sem_itens?: number | null
 }
 
 interface ItemInv {
@@ -1088,14 +1103,23 @@ function DetalheInventario({
                     largura: 132,
                     min: 100,
                     alinhamento: 'right' as const,
-                    render: (l: any) => (
-                      <span className="tabular-nums text-gray-700">
-                        {l.valor_estoque === null || l.valor_estoque === undefined
-                          ? '—'
-                          : brl(l.valor_estoque)}
-                      </span>
-                    ),
-                    valorOrdenacao: (l: any) => l.valor_estoque || 0,
+                    render: (l: any) => {
+                      /**
+                       * N1 RECALCULADO COM O FILTRO — TAREFA INVENTÁRIO (f).
+                       * =====================================================
+                       * Com "Itens sem custo" marcado, a linha da loja passa a
+                       * mostrar a soma dos itens SEM CUSTO (a mesma conta do
+                       * N2/N3), não o total da loja. Sem o filtro, nada muda.
+                       */
+                      const v = soSemCustoLoja ? l.sem_antes : l.valor_estoque
+                      return (
+                        <span className="tabular-nums text-gray-700">
+                          {v === null || v === undefined ? '—' : brl(v)}
+                        </span>
+                      )
+                    },
+                    valorOrdenacao: (l: any) =>
+                      (soSemCustoLoja ? l.sem_antes : l.valor_estoque) || 0,
                   },
                   {
                     key: 'itens',
@@ -1104,9 +1128,11 @@ function DetalheInventario({
                     min: 75,
                     alinhamento: 'right' as const,
                     render: (l: any) => (
-                      <span className="tabular-nums text-gray-700">{num(l.itens, 0)}</span>
+                      <span className="tabular-nums text-gray-700">
+                        {num(soSemCustoLoja ? l.sem_itens : l.itens, 0)}
+                      </span>
                     ),
-                    valorOrdenacao: (l: any) => l.itens || 0,
+                    valorOrdenacao: (l: any) => (soSemCustoLoja ? l.sem_itens : l.itens) || 0,
                   },
                   {
                     key: 'faltas',

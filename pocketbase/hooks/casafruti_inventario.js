@@ -198,6 +198,7 @@ routerAdd(
         '              AND NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0) <= 0.01 ' +
         '              THEN C.CODPROD END) SEM_CUSTO ' +
         'FROM TGFCTE C ' +
+        'FROM TGFCTE C ' +
         'JOIN ( SELECT CODEMP, MAX(DTCONTAGEM) D FROM TGFCTE ' +
         '       WHERE SEQUENCIA IN (1,2) ' +
         (temCompetencia
@@ -243,6 +244,64 @@ routerAdd(
       }
     }
 
+    /**
+     * SONDAS RECALCULADAS DO N1 — TAREFA INVENTÁRIO (f), 19/12/2026.
+     * =================================================================
+     * O DONO: "o filtro 'Itens sem custo' no N1 da tela de inventários não
+     * está aplicando/filtrando no N1, somente valores/itens sem custo. Igual
+     * ao N2, N3 e N4".
+     *
+     * O QUE ESTAVA ERRADO: o N1 só ESCONDIA a loja sem nenhum item sem custo
+     * (`lojas.filter(sem_custo > 0)`), mas as colunas da linha continuavam
+     * sendo o TOTAL da loja. O N2 e o N3 já recalculavam; o N1, não.
+     *
+     * POR QUE UMA CONSULTA SEPARADA, E NÃO MAIS COLUNAS NA `rUlt`:
+     * acrescentar um JOIN da SEQUENCIA = 1 na consulta que já existe mudaria a
+     * granularidade e poderia DOBRAR as somas — a `rUlt` é a fonte do `itens`
+     * e do `sem_custo` de todas as lojas. Uma consulta à parte não toca no que
+     * já está provado.
+     *
+     * FÓRMULA (a MESMA do N2/N3, `gruposPaiFiltrados` no CardInventario):
+     *   estoque_antes = Σ (qtd_sistema × custo_unit)
+     *   liquido       = Σ (div_qtd     × custo_unit)
+     *   itens         = nº de produtos sem custo
+     * com a régua do detalhe: custo <= R$ 0,01 E qtd_inventario > 0.
+     *
+     * `qtd_sistema` vem da SEQUENCIA = 1 (EST. ANTES) da mesma contagem;
+     * `div_qtd` é QTDEST(2) − QTDEST(1), exatamente como o detalhe calcula.
+     */
+    const rSc = rodar(
+      'SELECT C.CODEMP, ' +
+        '       SUM(NVL(C1.QTDEST,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0)) EST_ANTES, ' +
+        '       SUM((NVL(C.QTDEST,0) - NVL(C1.QTDEST,0)) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0)) LIQUIDO, ' +
+        '       COUNT(*) QTD ' +
+        'FROM TGFCTE C ' +
+        'JOIN TGFCTE C1 ON C1.CODEMP = C.CODEMP AND C1.DTCONTAGEM = C.DTCONTAGEM ' +
+        '  AND C1.CODPROD = C.CODPROD AND C1.SEQUENCIA = 1 ' +
+        'JOIN ( SELECT CODEMP, MAX(DTCONTAGEM) D FROM TGFCTE ' +
+        '       WHERE SEQUENCIA IN (1,2) ' +
+        (temCompetencia
+          ? "         AND DTCONTAGEM <= TO_DATE('" + fimMesInv + "','DD/MM/YYYY') "
+          : '') +
+        '       GROUP BY CODEMP ) U ' +
+        '  ON U.CODEMP = C.CODEMP AND U.D = C.DTCONTAGEM ' +
+        'WHERE C.SEQUENCIA = 2 AND NVL(C.QTDEST,0) > 0 ' +
+        '  AND NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0) <= 0.01 ' +
+        'GROUP BY C.CODEMP',
+    )
+    const scPorCodemp = {}
+    if (!rSc.erro) {
+      for (const row of rSc.rows || []) {
+        const c = n(row[0])
+        if (c === null) continue
+        scPorCodemp[String(c)] = {
+          sem_antes: Math.round((Number(row[1]) || 0) * 100) / 100,
+          sem_liquido: Math.round((Number(row[2]) || 0) * 100) / 100,
+          sem_itens: n(row[3]) || 0,
+        }
+      }
+    }
+
     const empresas = []
     const admIgnoradas = []
     for (const row of rEmp.rows || []) {
@@ -266,6 +325,20 @@ routerAdd(
          * Alimenta o filtro do N1 do painel de Inventário.
          */
         sem_custo: inv.sem_custo || 0,
+        /**
+         * VALORES RECALCULADOS PARA O N1 — TAREFA INVENTÁRIO (f).
+         * =====================================================
+         * Quando o filtro "Itens sem custo" está marcado, o N1 passa a mostrar
+         * ESTES números em vez do total da loja, para agrupar de fato (loja ->
+         * grupo -> subgrupo -> produto) e não apenas esconder a loja vazia.
+         *
+         * Mesma fórmula do N2/N3 (`gruposPaiFiltrados`): qtd_sistema × custo
+         * no EST. ANTES e (qtd_contada − qtd_sistema) × custo no líquido, só
+         * para produto com custo <= R$ 0,01 e qtd_inventario > 0.
+         */
+        sem_antes: (scPorCodemp[String(codemp)] || {}).sem_antes || 0,
+        sem_liquido: (scPorCodemp[String(codemp)] || {}).sem_liquido || 0,
+        sem_itens: (scPorCodemp[String(codemp)] || {}).sem_itens || 0,
       })
     }
 
