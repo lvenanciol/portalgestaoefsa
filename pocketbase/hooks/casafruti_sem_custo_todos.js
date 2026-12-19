@@ -331,54 +331,31 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-itens', (e) => {
   const custoAtual = function (app, cods) {
     const out = {}
     /**
-     * PERFORMANCE — TAREFA SEMCUSTO (e), 19/12/2026.
-     * =============================================
-     * O DONO: "melhorar performance de carregamento entre N1 e N2".
-     * MEDIDO: 9 a 11 s no primeiro acesso da loja.
-     *
-     * O gargalo era AQUI: ~38 blocos de 40 produtos, e cada bloco uma ida ao
-     * banco ordenando por `-data_ref` sobre 1,2 milhao de linhas.
-     * 38 x ~250 ms = 9,5 s, exatamente o tempo observado.
-     *
-     * AGORA: leitura POR FAIXA de codprod (4 faixas), uma ordenacao por faixa.
+     * BLOCO DE 40 — teto medido: 400 expressoes `||` no filtro estouram
+     * ("max filter expressions limit reached") e devolvem NADA, sem erro
+     * de sintaxe. 40 e o bloco seguro.
      */
-    if (!cods.length) return out
-    const alvo = {}
-    for (const c of cods) alvo[String(Number(c))] = true
-    const FAIXAS = [
-      [0, 10000],
-      [10000, 50000],
-      [50000, 200000],
-      [200000, 999999999],
-    ]
-    for (const fx of FAIXAS) {
-      const de = fx[0]
-      const ate = fx[1]
-      let pg = 0
-      while (pg < 6) {
-        let rs = []
-        try {
-          rs = app.findRecordsByFilter(
-            'casafruti_custo',
-            'codprod > ' + de + ' && codprod <= ' + ate,
-            'codprod,-data_ref',
-            5000,
-            pg * 5000,
-          )
-        } catch (e) {
-          try {
-            console.log('[tsc] custo faixa ' + de + '-' + ate + ': ' + String(e).slice(0, 90))
-          } catch (_) {}
-          break
-        }
-        if (!rs || !rs.length) break
-        for (const r of rs) {
+    for (let i = 0; i < cods.length; i += 40) {
+      const bloco = cods.slice(i, i + 40)
+      const or = []
+      for (const c of bloco) or.push('codprod = ' + Number(c))
+      try {
+        const rs = app.findRecordsByFilter(
+          'casafruti_custo',
+          '(' + or.join(' || ') + ')',
+          '-data_ref',
+          2000,
+          0,
+        )
+        for (const r of rs || []) {
           const cp = String(r.getInt('codprod'))
-          if (!alvo[cp]) continue
+          /* fica com a data mais recente (ordenado desc) */
           if (out[cp] === undefined) out[cp] = r.getFloat('cussemicm') || 0
         }
-        if (rs.length < 5000) break
-        pg++
+      } catch (e) {
+        try {
+          console.log('[tsc] custo bloco falhou: ' + String(e).slice(0, 90))
+        } catch (_) {}
       }
     }
     return out
