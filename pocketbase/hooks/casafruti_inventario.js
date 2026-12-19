@@ -1019,6 +1019,18 @@ routerAdd(
         'FROM V GROUP BY CODEMP ORDER BY CODEMP'
 
       const rAgg = rodar(SQL_AGG)
+      /**
+       * LOG DO ERRO — 19/12/2026. Antes o erro desta consulta era ENGOLIDO:
+       * `if (!rAgg.erro)` sem senão. O consolidado simplesmente não era
+       * montado e a tela mostrava `valor_estoque: null` em todas as lojas,
+       * sem nenhum sinal de que a agregação tinha falhado. Falha silenciosa
+       * num número que o dono lê é pior que erro visível.
+       */
+      if (rAgg.erro) {
+        try {
+          console.log('[inv] consolidado FALHOU: ' + String(rAgg.erro).slice(0, 200))
+        } catch (_) {}
+      }
       if (!rAgg.erro) {
         const porEmpAgg = {}
         let tf = 0
