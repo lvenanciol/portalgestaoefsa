@@ -55,22 +55,22 @@ routerAdd(
       }
     }
     const out = {}
-    /* TGFCUS cru do 18421 */
-    out.tgfcus = rodar(
-      "SELECT TO_CHAR(DTATUAL,'YYYY-MM-DD') D, CUSSEMICM FROM (" +
-        ' SELECT DTATUAL, CUSSEMICM FROM TGFCUS WHERE CODEMP=8 AND CODPROD=18421 ORDER BY DTATUAL DESC) WHERE ROWNUM <= 8',
+    /* existe QUALQUER linha de TGFCUS para 18421 em 16/12? */
+    out.tgfcus_1612 = rodar(
+      "SELECT CODEMP, CODPROD, TO_CHAR(DTATUAL,'YYYY-MM-DD') D, CUSSEMICM, CUSMED " +
+        "FROM TGFCUS WHERE CODEMP=8 AND CODPROD=18421 AND DTATUAL >= TO_DATE('01/12/2026','DD/MM/YYYY')",
     ).rows
-    /* a funcao na data do inventario */
-    out.func_16 = rodar(
-      "SELECT CFSA_GET_CUS_MED_SEM_ICMS(18421, TO_DATE('16/12/2026','DD/MM/YYYY'), 8, NULL) V FROM DUAL",
+    /* e a entrada de NF? */
+    out.entrada = rodar(
+      "SELECT TO_CHAR(CAB.DTNEG,'YYYY-MM-DD') D, ITE.QTDNEG, ITE.VLRTOT, " +
+        ' ROUND(ITE.VLRTOT/NULLIF(ITE.QTDNEG,0),4) UNIT ' +
+        'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+        "WHERE CAB.CODEMP=8 AND ITE.CODPROD=18421 AND CAB.DTNEG >= TO_DATE('01/12/2026','DD/MM/YYYY') " +
+        ' ORDER BY CAB.DTNEG DESC',
     ).rows
-    /* o KEEP com <= 16/12 */
-    out.keep_16 = rodar(
-      "SELECT MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL) V, TO_CHAR(MAX(DTATUAL),'YYYY-MM-DD') D FROM TGFCUS WHERE CODEMP=8 AND CODPROD=18421 AND DTATUAL <= TO_DATE('16/12/2026','DD/MM/YYYY')",
-    ).rows
-    /* o que o SQL_ITEM usa como DTREF para a emp 8 */
-    out.dtref = rodar(
-      "SELECT TO_CHAR(DTCONTAGEM,'YYYY-MM-DD') D, SEQUENCIA, COUNT(*) N FROM TGFCTE WHERE CODEMP=8 AND SEQUENCIA IN (1,2) GROUP BY DTCONTAGEM, SEQUENCIA ORDER BY DTCONTAGEM DESC",
+    /* quantas linhas de TGFCUS existem para produtos do inventario em 16/12? */
+    out.tgfcus_1612_total = rodar(
+      "SELECT COUNT(*) N FROM TGFCUS WHERE CODEMP=8 AND DTATUAL = TO_DATE('16/12/2026','DD/MM/YYYY')",
     ).rows
     return e.json(200, out)
   },
