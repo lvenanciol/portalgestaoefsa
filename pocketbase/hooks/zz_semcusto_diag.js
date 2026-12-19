@@ -7,46 +7,46 @@ routerAdd(
     const q = e.requestInfo().query || {}
     const emp = parseInt(String(q.empresa || '1'), 10)
     const periodo = String(q.periodo || '202612')
-    const out = { emp: emp, periodo: periodo, etapas: [] }
+    const out = { emp: emp, testes: [] }
 
-    try {
-      const rs = $app.findRecordsByFilter(
-        'casafruti_produto_metricas',
-        "periodo = '" + periodo + "' && codemp = " + Number(emp) + ' && custo <= 0.01 && fat > 0',
-        '+codprod',
-        1000,
-        0,
-      )
-      out.etapas.push('candidatos ok=' + (rs ? rs.length : 'null'))
-    } catch (err) {
-      out.etapas.push('candidatos ERRO: ' + String(err).slice(0, 200))
+    const tenta = function (rot, col, filtro, sort, lim) {
+      try {
+        const rs = $app.findRecordsByFilter(col, filtro, sort, lim || 1000, 0)
+        out.testes.push(rot + '=' + (rs ? rs.length : 'null'))
+      } catch (err) {
+        out.testes.push(rot + ' ERRO: ' + String(err).slice(0, 150))
+      }
     }
 
-    try {
-      const rs = $app.findRecordsByFilter(
-        'casafruti_produto_metricas',
-        "periodo = '" + periodo + "' && codemp = " + Number(emp) + ' && custo > 0.01',
-        '+codprod',
-        1000,
-        0,
-      )
-      out.etapas.push('temMetrica ok=' + (rs ? rs.length : 'null'))
-    } catch (err) {
-      out.etapas.push('temMetrica ERRO: ' + String(err).slice(0, 200))
-    }
-
-    try {
-      const rs = $app.findRecordsByFilter(
-        'casafruti_custo',
-        '(codprod = 21510 || codprod = 15307) && codemp = ' + Number(emp),
-        '-data_ref',
-        1000,
-        0,
-      )
-      out.etapas.push('custo bloco ok=' + (rs ? rs.length : 'null'))
-    } catch (err) {
-      out.etapas.push('custo bloco ERRO: ' + String(err).slice(0, 200))
-    }
+    /* variações do filtro de custo */
+    tenta(
+      'A-or+codemp',
+      'casafruti_custo',
+      '(codprod = 21510 || codprod = 15307) && codemp = ' + emp,
+      '-data_ref',
+    )
+    tenta(
+      'B-codemp+or',
+      'casafruti_custo',
+      'codemp = ' + emp + ' && (codprod = 21510 || codprod = 15307)',
+      '-data_ref',
+    )
+    tenta('C-so-codprod', 'casafruti_custo', '(codprod = 21510 || codprod = 15307)', '-data_ref')
+    tenta('D-um-prod', 'casafruti_custo', 'codprod = 21510', '-data_ref')
+    tenta('E-um-prod+emp', 'casafruti_custo', 'codprod = 21510 && codemp = 8', '-data_ref')
+    tenta('F-so-emp', 'casafruti_custo', 'codemp = 1', '-data_ref')
+    tenta(
+      'G-sem-sort',
+      'casafruti_custo',
+      '(codprod = 21510 || codprod = 15307) && codemp = ' + emp,
+      '',
+    )
+    tenta(
+      'H-data-sort',
+      'casafruti_custo',
+      '(codprod = 21510 || codprod = 15307) && codemp = ' + emp,
+      '-data_ref,-id',
+    )
 
     return e.json(200, out)
   },
