@@ -6,94 +6,67 @@ routerAdd(
     if (!e.auth) return e.unauthorizedError('Autenticação obrigatória.')
     const q = e.requestInfo().query || {}
     const emp = parseInt(String(q.empresa || '1'), 10)
-    const periodo = '202612'
     const out = {}
 
-    /* 1. o pre-filtro completo, em laço, como no hook */
-    const cand = {}
+    $app.findRecordsByFilter(
+      'casafruti_produto_metricas',
+      "periodo = '202612' && codemp = " + emp + ' && custo <= 0.01 && fat > 0',
+      '+codprod',
+      1000,
+      0,
+    )
+    const cand = []
     try {
-      let off = 0
-      while (off < 20000) {
-        const rs = $app.findRecordsByFilter(
-          'casafruti_produto_metricas',
-          "periodo = '" + periodo + "' && codemp = " + Number(emp) + ' && custo <= 0.01 && fat > 0',
-          '+codprod',
-          1000,
-          off,
-        )
-        if (!rs || !rs.length) break
-        for (const r of rs) cand[String(r.getInt('codprod'))] = 1
-        off += rs.length
-        if (rs.length < 1000) break
-      }
-      out.cand = Object.keys(cand).length
+      const rs = $app.findRecordsByFilter(
+        'casafruti_produto_metricas',
+        "periodo = '202612' && codemp = " + emp + ' && custo <= 0.01 && fat > 0',
+        '+codprod',
+        1000,
+        0,
+      )
+      for (const r of rs) cand.push(r.getInt('codprod'))
     } catch (err) {
-      out.candErro = String(err).slice(0, 200)
+      out.erroCand = String(err).slice(0, 150)
+    }
+    out.n = cand.length
+
+    /* bloco de 40 com || e && */
+    const or = []
+    for (const c of cand) or.push('codprod = ' + c)
+    const filtro = '(' + or.join(' || ') + ') && codemp = ' + emp
+    out.filtro = filtro.slice(0, 120)
+    try {
+      const rs = $app.findRecordsByFilter('casafruti_custo', filtro, '-data_ref', 1000, 0)
+      out.bloco = rs.length
+      const vistos = {}
+      for (const r of rs) vistos[r.getInt('codprod')] = 1
+      out.prodsVistos = Object.keys(vistos).length
+      const falta = []
+      for (const c of cand) if (!vistos[c]) falta.push(c)
+      out.faltam = falta
+    } catch (err) {
+      out.erroBloco = String(err).slice(0, 200)
     }
 
-    /* 2. o temMetrica em laço (4 páginas) */
-    const tm = {}
-    try {
-      let off = 0
-      let pgs = 0
-      while (off < 20000) {
-        const rs = $app.findRecordsByFilter(
-          'casafruti_produto_metricas',
-          "periodo = '" + periodo + "' && codemp = " + Number(emp) + ' && custo > 0.01',
-          '+codprod',
-          1000,
-          off,
-        )
-        if (!rs || !rs.length) break
-        for (const r of rs) tm[String(r.getInt('codprod'))] = 1
-        off += rs.length
-        pgs++
-        if (rs.length < 1000) break
-      }
-      out.tm = Object.keys(tm).length
-      out.pgs = pgs
-    } catch (err) {
-      out.tmErro = String(err).slice(0, 200)
-    }
-
-    /* 3. o bloco de custo com os candidatos REAIS */
-    const alvo = Object.keys(cand).map(function (x) {
-      return Number(x)
-    })
-    out.alvo = alvo.length
-    const mapa = {}
-    for (let i = 0; i < alvo.length; i += 40) {
-      const bloco = alvo.slice(i, i + 40)
-      const or = []
-      for (const c of bloco) or.push('codprod = ' + Number(c))
-      const filtro = '(' + or.join(' || ') + ') && codemp = ' + Number(emp)
+    /* tentar produto a produto */
+    const um = {}
+    const errs = []
+    for (const c of cand.slice(0, 5)) {
       try {
-        let pg = 1
-        while (pg <= 10) {
-          const rs = $app.findRecordsByFilter(
-            'casafruti_custo',
-            filtro,
-            '-data_ref',
-            1000,
-            (pg - 1) * 1000,
-          )
-          if (!rs || !rs.length) break
-          for (const r of rs) {
-            const cp = String(r.getInt('codprod'))
-            if (mapa[cp] === undefined) mapa[cp] = r.getFloat('cussemicm') || 0
-          }
-          let faltam = 0
-          for (const c of bloco) if (mapa[String(c)] === undefined) faltam++
-          if (faltam === 0) break
-          if (rs.length < 1000) break
-          pg++
-        }
+        const rs = $app.findRecordsByFilter(
+          'casafruti_custo',
+          'codprod = ' + c + ' && codemp = ' + emp,
+          '-data_ref',
+          5,
+          0,
+        )
+        um[c] = rs.length ? rs[0].getFloat('cussemicm') : null
       } catch (err) {
-        out['blocoErro' + i] = String(err).slice(0, 200)
+        errs.push(c + ':' + String(err).slice(0, 80))
       }
     }
-    out.mapa = Object.keys(mapa).length
-    out.semCusto = alvo.length - Object.keys(mapa).length
+    out.um = um
+    out.errs = errs
     return e.json(200, out)
   },
   $apis.requireAuth(),
