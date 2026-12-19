@@ -57,6 +57,8 @@ onRecordsListRequest((e) => {
     col = String(e.collection.name || '')
   } catch (_) {}
   const M = {
+    casafruti_custo: ['financeiro-contabil', 'desempenho'],
+    casafruti_cmv_grupo: ['financeiro-contabil', 'desempenho'],
     contratos: ['contratos', 'documentos-importacoes', 'tarefas-agenda', 'dashboard-executivo'],
     alvaras: ['documentos-importacoes', 'atas-reunioes'],
     convencoes: ['documentos-importacoes'],
@@ -189,6 +191,8 @@ onRecordViewRequest((e) => {
     col = String(e.collection.name || '')
   } catch (_) {}
   const M = {
+    casafruti_custo: ['financeiro-contabil', 'desempenho'],
+    casafruti_cmv_grupo: ['financeiro-contabil', 'desempenho'],
     contratos: ['contratos', 'documentos-importacoes', 'tarefas-agenda', 'dashboard-executivo'],
     alvaras: ['documentos-importacoes', 'atas-reunioes'],
     convencoes: ['documentos-importacoes'],
@@ -304,6 +308,8 @@ onRecordCreateRequest((e) => {
     col = String(e.collection.name || '')
   } catch (_) {}
   const M = {
+    casafruti_custo: ['financeiro-contabil', 'desempenho'],
+    casafruti_cmv_grupo: ['financeiro-contabil', 'desempenho'],
     contratos: ['contratos', 'documentos-importacoes', 'tarefas-agenda', 'dashboard-executivo'],
     alvaras: ['documentos-importacoes', 'atas-reunioes'],
     convencoes: ['documentos-importacoes'],
@@ -410,6 +416,8 @@ onRecordUpdateRequest((e) => {
     col = String(e.collection.name || '')
   } catch (_) {}
   const M = {
+    casafruti_custo: ['financeiro-contabil', 'desempenho'],
+    casafruti_cmv_grupo: ['financeiro-contabil', 'desempenho'],
     contratos: ['contratos', 'documentos-importacoes', 'tarefas-agenda', 'dashboard-executivo'],
     alvaras: ['documentos-importacoes', 'atas-reunioes'],
     convencoes: ['documentos-importacoes'],
@@ -516,6 +524,8 @@ onRecordDeleteRequest((e) => {
     col = String(e.collection.name || '')
   } catch (_) {}
   const M = {
+    casafruti_custo: ['financeiro-contabil', 'desempenho'],
+    casafruti_cmv_grupo: ['financeiro-contabil', 'desempenho'],
     contratos: ['contratos', 'documentos-importacoes', 'tarefas-agenda', 'dashboard-executivo'],
     alvaras: ['documentos-importacoes', 'atas-reunioes'],
     convencoes: ['documentos-importacoes'],

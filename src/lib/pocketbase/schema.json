@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-19T19:32:59.404Z",
+  "generatedAt": "2026-12-19T19:37:27.986Z",
   "collections": [
     {
       "name": "users",
@@ -7159,7 +7159,7 @@
       "name": "casafruti_custo",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != \"\"",
+        "list": "@request.auth.id != \"\" && @request.auth.grupo_id.nome = \"Admin\"",
         "view": "@request.auth.id != \"\"",
         "create": "@request.auth.id != \"\" && @request.auth.grupo_id.nome = \"Admin\"",
         "update": "@request.auth.id != \"\" && @request.auth.grupo_id.nome = \"Admin\"",
@@ -7233,7 +7233,7 @@
       "name": "casafruti_cmv_grupo",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != \"\"",
+        "list": "@request.auth.id != \"\" && @request.auth.grupo_id.nome = \"Admin\"",
         "view": "@request.auth.id != \"\"",
         "create": "@request.auth.id != \"\" && @request.auth.grupo_id.nome = \"Admin\"",
         "update": "@request.auth.id != \"\" && @request.auth.grupo_id.nome = \"Admin\"",

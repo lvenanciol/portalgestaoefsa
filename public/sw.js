@@ -139,7 +139,7 @@
 // a (período, loja) — fim dos erros 400/429 por lotes de 500 em loop de 40 páginas.
 // v76: árvore Casafruti — `forcar=1` só para grupo Admin ou superusuário.
 // v77: backfill Casafruti (backfill-iniciar / backfill-parar) exige grupo Admin ou superusuário (403 para os demais).
-const CACHE_NAME = 'pge-pwa-v77'
+const CACHE_NAME = 'pge-pwa-v78'
 
 self.addEventListener('install', (event) => {
   // Ativação imediata da nova versão sem esperar fechamento das abas
