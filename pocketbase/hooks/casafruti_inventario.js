@@ -932,15 +932,11 @@ routerAdd(
      * data. Agora a chave leva a data de CADA loja, então qualquer loja que
      * recontar muda a chave e o consolidado é refeito.
      */
-    const assinaturaDatas = codemps
-      .map(function (c) {
-        const e = empresas.filter(function (x) {
-          return String(x.codemp) === String(c)
-        })[0]
-        return String(c) + '=' + String((e && e.ult_data) || 'sem').replace(/-/g, '')
-      })
-      .join('_')
-    const chaveConsolidado = 'casafruti_inv_cons_v2_' + codemps.join('_') + '_' + assinaturaDatas
+    const chaveConsolidado =
+      'casafruti_inv_cons_v2_' +
+      codemps.join('_') +
+      '_' +
+      String(maiorData || 'sem').replace(/-/g, '')
 
     let consolidado = null
     let cacheCons = null
