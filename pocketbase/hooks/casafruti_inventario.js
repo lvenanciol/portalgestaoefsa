@@ -1034,8 +1034,24 @@ routerAdd(
          * **E** est. depois > 0. Sem a segunda condição, produto zerado e sem
          * custo entraria na conta e o filtro mostraria loja que não tem nada.
          */
+        /**
+         * `QINV` NAO EXISTE FORA DA CTE B — ORA-00904, medido 19/12/2026.
+         * ==============================================================
+         * A CTE `V` projeta CODEMP, CODPROD, DTCONTAGEM, QSD, DQ e DV. Ela
+         * NAO projeta QINV (a qtd do inventario), mas este SUM usava QINV
+         * assim mesmo. O Oracle recusava a consulta INTEIRA com
+         * `ORA-00904: "QINV": identificador inválido`, o consolidado ficava
+         * `null` nas 11 lojas e a tela mostrava `—`.
+         *
+         * Era ESSA a causa de o `valor_estoque` voltar `null` nas duas
+         * tentativas de correcao anteriores (v0.0.2682 e v0.0.2684) — que eu
+         * tinha atribuido a chave do cache. A chave nunca foi o problema.
+         *
+         * O equivalente exato de QINV em `V` e `QSD + DQ`, porque
+         * DQ = QINV - QSD. O `NVL` fica nos dois para o caso de nulo.
+         */
         '       SUM(CASE WHEN NVL(CFSA_GET_CUS_MED_SEM_ICMS(CODPROD, DTCONTAGEM, CODEMP, NULL),0) <= 0.01 ' +
-        '                AND NVL(QINV,0) > 0 THEN 1 ELSE 0 END) SEM_CUSTO, ' +
+        '                AND NVL(QSD,0) + NVL(DQ,0) > 0 THEN 1 ELSE 0 END) SEM_CUSTO, ' +
         '       ROUND(SUM(QSD * NVL(CFSA_GET_CUS_MED_SEM_ICMS(CODPROD, DTCONTAGEM, CODEMP, NULL), 0)), 2) ESTOQUE ' +
         'FROM V GROUP BY CODEMP ORDER BY CODEMP'
 
