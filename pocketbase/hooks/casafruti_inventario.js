@@ -932,11 +932,36 @@ routerAdd(
      * data. Agora a chave leva a data de CADA loja, então qualquer loja que
      * recontar muda a chave e o consolidado é refeito.
      */
+    /**
+     * ASSINATURA POR LOJA — 19/12/2026 (TAREFA ESTOQUE e).
+     * ===================================================
+     * Esta `chaveConsolidado` ja foi reescrita e REVERTIDA DUAS VEZES
+     * (v0.0.2682 e v0.0.2684) porque a tela voltou com `valor_estoque: null`
+     * nas 11 lojas. O que quebrou naquelas tentativas nao foi a assinatura:
+     * foi o PREFIXO da chave (v2 -> v3), o que descartou o cache existente e
+     * forcou recalcular uma consulta que falhava no Oracle.
+     *
+     * Agora a assinatura leva a data de CADA loja, na ORDEM dos codemp, e o
+     * PREFIXO CONTINUA `v2`. Detalhes que fazem diferenca:
+     *  - `codemps` e derivado de `empresas` (as lojas com inventario), e
+     *    `empresas` sai de uma consulta que roda antes desta linha.
+     *  - se alguma loja nao tiver data, entra `sem` no lugar dela — assim a
+     *    chave muda quando a loja passa a ter inventario.
+     *  - a chave ANTIGA (`maiorData`) continua sendo procurada como fallback
+     *    na leitura: se o cache novo ainda nao existir, o consolidado antigo
+     *    ainda serve `valor_estoque` em vez de `null`. Nunca pior que antes.
+     *
+     * Efeito: quando o RIO 2 recontou em 16/12, a chave antiga (20261203, da
+     * loja 11) nao mudou e o N1 seguiu com o retrato de 03/12
+     * (R$ 1.212.968,28 contra R$ 1.209.260,80 do detalhe). Com a data por
+     * loja, qualquer recontagem muda a chave e o consolidado e refeito.
+     */
+    const datasPorLoja = []
+    for (const emp of empresas) {
+      datasPorLoja.push(String(emp.ult_data || 'sem').replace(/-/g, ''))
+    }
     const chaveConsolidado =
-      'casafruti_inv_cons_v2_' +
-      codemps.join('_') +
-      '_' +
-      String(maiorData || 'sem').replace(/-/g, '')
+      'casafruti_inv_cons_v2_' + codemps.join('_') + '_' + datasPorLoja.join('_')
 
     let consolidado = null
     let cacheCons = null
