@@ -88,7 +88,13 @@ routerAdd(
       // pc8 (18/12/2026): a janela do A.A estava invertida em dezembro.
       // Regra do projeto: mudou o CÁLCULO -> sobe a chave na MESMA entrega,
       // senão o cache serve o resultado antigo (A.A = 0) e a correção some.
-      'casafruti_pc8_' +
+      // pc9 (18/12/2026): o mapa de custo passou a filtrar `codemp` (TAREFA
+      // CU$TO). Antes o filtro era só `codprod`, e o MESMO produto tem preços
+      // diferentes por loja (862: R$ 2,00 na emp1, R$ 1,91111 na emp3) - a
+      // linha que chegasse primeiro podia ser de OUTRA empresa. Mudou o
+      // CÁLCULO -> sobe a chave na MESMA entrega, senão o cache serve o
+      // número antigo e a correção não aparece na tela.
+      'casafruti_pc9_' +
       ano +
       '_' +
       mes +
