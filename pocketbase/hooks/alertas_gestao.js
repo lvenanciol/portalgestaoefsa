@@ -468,8 +468,21 @@ routerAdd(
     const PERIODO = String(anoP) + String(mesP).padStart(2, '0')
 
     const ROTAS = {
+      /**
+       * SEM `recarregar=1` — 20/12/2026.
+       * =====================================
+       * MEDIDO: a varredura completa custa 12,3 s (126 saltos + 44 erosões,
+       * cada um chamando CFSA_GET_CUS_MED_SEM_ICMS). O botão "Executar agora"
+       * dispara com timeout de 8 s de propósito (o botão não pode pendurar a
+       * tela), então `recarregar=1` garantia que o disparo SEMPRE estourasse:
+       * o catálogo mostrava `disparado_sem_resposta` e o e-mail não saía.
+       *
+       * O cache de saltos é gravado pela varredura e revalidado pela carga de
+       * custo. O alerta só precisa LER: 0,05 s. Quando não houver cache, a
+       * própria rota varre e grava.
+       */
       casafruti_saltos_custo_alerta:
-        '/backend/v1/casafruti/custo-saltos?periodo=' + PERIODO + '&recarregar=1&alerta=1',
+        '/backend/v1/casafruti/custo-saltos?periodo=' + PERIODO + '&alerta=1',
       casafruti_vigia_atualizacao: '/backend/v1/casafruti/atualizacao',
       casafruti_arv_aquecer:
         '/backend/v1/casafruti/grupos-arvore?nivel=pai&tipo=cmv&ano=' + anoP + '&mes=' + mesP,
