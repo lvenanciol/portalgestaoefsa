@@ -1397,17 +1397,23 @@ routerAdd(
            * NUNCA eram chamadas — codigo morto. A exclusao volta NO SQL, pelo
            * ramo de natureza (o nivel certo: a classificacao e por natureza).
            *
-           * Exclui 101 (receita bruta), 102 (deducoes, compoe a receita
-           * liquida) e 103 (receitas nao operacionais), em qualquer
-           * profundidade. Mantem 104/105 (pessoal e operacionais) e 201/202,
-           * que o dono ve como despesa.
+           * ESCOPO EXATO — so o que o dono autorizou em 20/12/2026:
+           *   exclui 101 (RECEITA BRUTA) e 103 (RECEITAS NAO OPERACIONAIS),
+           *   em qualquer profundidade.
+           *
+           * 102 (DEDUCOES DE VENDAS) FICA. Eu a tirei na primeira tentativa
+           * e o total da emp 1 caiu R$ 159.648,55 — valor que o dono NAO
+           * mandou remover. Revertido: deducao e item de resultado, nao e
+           * receita. O pedido foi "excluo as naturezas 101*", e e so isso.
+           *
+           * Mantem 104/105 (pessoal e operacionais) e 201/202.
            */
           ' AND NOT ( F.CODNAT IN ( ' +
-          '   SELECT R.CODNAT FROM TGFNAT R WHERE R.CODNAT IN (1010000,1020000,1030000) ' +
-          '   OR R.CODNATPAI IN (1010000,1020000,1030000) ' +
-          '   OR R.CODNATPAI IN (SELECT R2.CODNAT FROM TGFNAT R2 WHERE R2.CODNATPAI IN (1010000,1020000,1030000)) ' +
+          '   SELECT R.CODNAT FROM TGFNAT R WHERE R.CODNAT IN (1010000,1030000) ' +
+          '   OR R.CODNATPAI IN (1010000,1030000) ' +
+          '   OR R.CODNATPAI IN (SELECT R2.CODNAT FROM TGFNAT R2 WHERE R2.CODNATPAI IN (1010000,1030000)) ' +
           '   OR R.CODNATPAI IN (SELECT R3.CODNAT FROM TGFNAT R3 WHERE R3.CODNATPAI IN ' +
-          '        (SELECT R4.CODNAT FROM TGFNAT R4 WHERE R4.CODNATPAI IN (1010000,1020000,1030000))) ' +
+          '        (SELECT R4.CODNAT FROM TGFNAT R4 WHERE R4.CODNATPAI IN (1010000,1030000))) ' +
           ' ) ) ' +
           fltE +
           'GROUP BY F.CODEMP, F.CODNAT'
