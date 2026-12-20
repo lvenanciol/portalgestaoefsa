@@ -236,12 +236,27 @@ async function carregarServidor(id: string): Promise<Partial<ConfigSalva> | null
     if (!pb.authStore.isValid) return null
     const uid = pb.authStore.model?.id
     if (!uid) return null
-    const filtro = encodeURIComponent(`usuario = "${uid}" && grade_id = "${id}"`)
-    const r = await pb.send(
-      `/api/collections/preferencias_grade/records?perPage=1&filter=${filtro}`,
-      { method: 'GET' },
-    )
-    const reg = (r?.items || [])[0]
+    /**
+     * URL CORRETA — 20/12/2026, a causa raiz do "não persiste".
+     * =========================================================
+     * O DONO reabriu o item duas vezes: "não está persistindo/memorizado por
+     * usuário do app PGE".
+     *
+     * MEDIDO no host real do app (`shrd03-1.internal`), com a MESMA sessão:
+     *   /backend/api/collections/preferencias_grade/records  → HTTP 404
+     *   /api/collections/preferencias_grade/records          → HTTP 200
+     *
+     * `pb.send()` prefixa `/backend` no caminho, então TODA leitura e escrita
+     * de preferência caía em 404 — e o `catch (_) {}` engolia o erro. A tela
+     * dizia "salvou", gravava no localStorage e nunca chegava ao servidor.
+     * Em outro computador, nada aparecia: exatamente o que o dono relata.
+     *
+     * `pb.collection()` monta `/api/collections/<nome>/records` sozinho, sem o
+     * prefixo. É o caminho que acerta.
+     */
+    const reg = await pb
+      .collection('preferencias_grade')
+      .getFirstListItem(`usuario = "${uid}" && grade_id = "${id}"`)
     if (!reg || !reg.config) return null
     return JSON.parse(String(reg.config))
   } catch (_) {
@@ -255,29 +270,25 @@ async function salvarServidor(id: string, cfg: ConfigSalva): Promise<void> {
     if (!pb.authStore.isValid) return
     const uid = pb.authStore.model?.id
     if (!uid) return
-    const filtro = encodeURIComponent(`usuario = "${uid}" && grade_id = "${id}"`)
-    const r = await pb.send(
-      `/api/collections/preferencias_grade/records?perPage=1&filter=${filtro}`,
-      { method: 'GET' },
-    )
-    const existente = (r?.items || [])[0]
+    /**
+     * GRAVAÇÃO POR COLECAO — mesma correção de URL do `carregarServidor`.
+     * Antes, o PATCH/POST ia para `/backend/api/...` e recebia 404 em silêncio.
+     */
+    const col = pb.collection('preferencias_grade')
     const corpo = {
       usuario: uid,
       grade_id: id,
       config: JSON.stringify(cfg),
       origem: 'grid',
     }
-    if (existente) {
-      await pb.send(`/api/collections/preferencias_grade/records/${existente.id}`, {
-        method: 'PATCH',
-        body: corpo,
-      })
-    } else {
-      await pb.send('/api/collections/preferencias_grade/records', {
-        method: 'POST',
-        body: corpo,
-      })
+    let existente: any = null
+    try {
+      existente = await col.getFirstListItem(`usuario = "${uid}" && grade_id = "${id}"`)
+    } catch (_) {
+      /* sem registro ainda: cria */
     }
+    if (existente) await col.update(existente.id, corpo)
+    else await col.create(corpo)
   } catch (_) {
     /* sem servidor: a preferência local continua valendo */
   }
@@ -286,28 +297,20 @@ async function salvarServidor(id: string, cfg: ConfigSalva): Promise<void> {
 /** grava (ou atualiza) a configuração padrão da grade no servidor */
 async function cobrarPadrao(pb: any, id: string, cfg: ConfigSalva) {
   try {
-    const filtro = encodeURIComponent(`grade_id="${id}"`)
-    const r = await pb.send(
-      `/api/collections/grade_config_padrao/records?perPage=1&filter=${filtro}`,
-      { method: 'GET' },
-    )
-    const existente = (r?.items || [])[0]
+    const col = pb.collection('grade_config_padrao')
     const corpo = {
       grade_id: id,
       config: JSON.stringify(cfg),
       definido_por: 'lvenanciol@gmail.com',
     }
-    if (existente) {
-      await pb.send(`/api/collections/grade_config_padrao/records/${existente.id}`, {
-        method: 'PATCH',
-        body: corpo,
-      })
-    } else {
-      await pb.send('/api/collections/grade_config_padrao/records', {
-        method: 'POST',
-        body: corpo,
-      })
+    let existente: any = null
+    try {
+      existente = await col.getFirstListItem(`grade_id="${id}"`)
+    } catch (_) {
+      /* primeiro padrão desta grade */
     }
+    if (existente) await col.update(existente.id, corpo)
+    else await col.create(corpo)
   } catch (_) {
     /* sem servidor: a personalização local continua valendo */
   }
@@ -327,13 +330,18 @@ const cachePadrao = new Map<string, Partial<ConfigSalva>>()
 export async function carregarPadrao(pb: any, id: string): Promise<Partial<ConfigSalva>> {
   if (cachePadrao.has(id)) return cachePadrao.get(id) || {}
   try {
-    const filtro = encodeURIComponent(`grade_id="${id}"`)
-    const r = await pb.send(
-      `/api/collections/grade_config_padrao/records?perPage=1&filter=${filtro}`,
-      { method: 'GET' },
-    )
-    const item = (r?.items || [])[0]
-    const cfg = item?.config ? JSON.parse(item.config) : {}
+    /* mesma correção de URL: `pb.collection` acerta `/api`, `pb.send` ia a 404 */
+    let item: any = null
+    try {
+      item = await pb.collection('grade_config_padrao').getFirstListItem(`grade_id="${id}"`)
+    } catch (_) {
+      item = null
+    }
+    const cfg = item?.config
+      ? typeof item.config === 'string'
+        ? JSON.parse(item.config)
+        : item.config
+      : {}
     cachePadrao.set(id, cfg)
     return cfg
   } catch (_) {
