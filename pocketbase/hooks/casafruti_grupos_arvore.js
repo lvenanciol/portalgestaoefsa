@@ -1680,6 +1680,46 @@ routerAdd(
       }
       n1.sort((x, y) => (y.mes || 0) - (x.mes || 0))
 
+      /**
+       * EMPRESAS DO GRUPO SEM MOVIMENTO NO MES — 20/12/2026
+       * ==================================================
+       * O dropdown precisa listar TODAS as empresas do grupo, inclusive as que
+       * nao tem lancamento no mes. A 15 (TIJUCA) nao tem despesa em dez/2026 e
+       * por isso desaparecia da lista — o dono pediu que ela aparecesse.
+       *
+       * A lista do grupo e explicita (1..15) de proposito: `nomeEmpD` vem do
+       * TSIEMP inteiro e pode conter CNPJ fora do grupo Casafruti (outra
+       * contabilidade) — varrer o mapa todo jogaria essas empresas na grade
+       * com R$ 0. Aqui so entra quem e do grupo.
+       *
+       * O NOME vem do ERP (TSIEMP), nao de texto fixo: se a loja for renomeada,
+       * aparece o nome novo. Sem nome no ERP, cai em "Empresa N".
+       */
+      if (String(q.todasemp || '') === '1') {
+        const GRUPO = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        const dentro = {}
+        for (const x of n1) dentro[String(x.codemp)] = true
+        for (let iG = 0; iG < GRUPO.length; iG++) {
+          const ce = String(GRUPO[iG])
+          if (dentro[ce]) continue
+          n1.push({
+            codemp: GRUPO[iG],
+            loja: String(nomeEmpD[ce] || 'Empresa ' + ce),
+            orcado: 0,
+            mes: 0,
+            var_orcado: null,
+            ma: 0,
+            var_ma: null,
+            aa: 0,
+            var_aa: null,
+            receita_liquida: 0,
+            perc_receita: null,
+            perc_receita_flag: 'sem_receita',
+          })
+        }
+        n1.sort((x, y) => (y.mes || 0) - (x.mes || 0))
+      }
+
       // ---- NÍVEL 2: grupo de naturezas (grau 2) ----
       const n2 = []
       if (modo === 'n2' || modo === 'n1' || modo === 'card') {

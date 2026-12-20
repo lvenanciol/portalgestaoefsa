@@ -719,7 +719,7 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
 
   useEffect(() => {
     let vivo = true
-    buscarFluxo(`/backend/v1/casafruti/grupos-arvore?despesas=n1&ano=${ano}&mes=${mes}`)
+    buscarFluxo(`/backend/v1/casafruti/grupos-arvore?despesas=n1&ano=${ano}&mes=${mes}&todasemp=1`)
       .then((d: any) => {
         if (!vivo) return
         const arr = (d?.n1 || []) as any[]

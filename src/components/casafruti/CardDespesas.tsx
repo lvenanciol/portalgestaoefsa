@@ -465,7 +465,7 @@ function DetalheDespesas({
 
   useEffect(() => {
     let vivo = true
-    buscarDesp(`${BASE}?despesas=n1&ano=${ano}&mes=${mes}`)
+    buscarDesp(`${BASE}?despesas=n1&ano=${ano}&mes=${mes}&todasemp=1`)
       .then((d: any) => {
         if (!vivo) return
         const arr = (d?.n1 || []) as any[]
