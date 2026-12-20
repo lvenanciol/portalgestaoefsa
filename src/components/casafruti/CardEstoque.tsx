@@ -330,12 +330,32 @@ function DetalheEstoque({
     /* `ttlMin` entra: trocar 2↔30 min precisa refazer o pedido com o novo TTL */
   }, [ano, mes, tipoEstoque, ttlMin])
 
-  const consultar = async (l: LojaEst, cob: string) => {
+  const consultar = async (l: LojaEst, cob: string, manterGrupos?: boolean) => {
     setErroItens('')
     setCarregandoItens(true)
     setItens(null)
-    setGruposPai(null)
-    setGruposFilho(null)
+    /**
+     * PRESERVAR O AGRUPAMENTO NA VOLTA — 20/12/2026 (item d do Estoque).
+     * =================================================================
+     * O DONO: "ao ir ao N4 o N3 volta fora do agrupamento; ao voltar ao N2
+     * tambem, e assim com N1".
+     *
+     * CAUSA RAIZ MEDIDA: `consultar` zerava `gruposPai` e `gruposFilho` em
+     * TODA chamada. Ao entrar no N4 (`filtroSubgrupo` definido), o efeito
+     * abaixo refaz a consulta com `manterGrupos` falso, e as duas listas
+     * viravam `null`. Voltando ao N3, `linhasAgrupadas` caía no caminho
+     * `visiveis` (que no modo grupos está VAZIO) e a tela mostrava todos os
+     * subgrupos da loja — ou nada. O erro subia um nível por vez.
+     *
+     * AGORA: quem entra no N4 passa `manterGrupos = true`, e as listas de
+     * grupos sobrevivem para a volta. A pilha de navegação continua sendo
+     * `filtroGrupo`/`filtroSubgrupo`; o que muda é que o DADO do nivel
+     * anterior nao e mais descartado.
+     */
+    if (!manterGrupos) {
+      setGruposPai(null)
+      setGruposFilho(null)
+    }
     setResumo(null)
     setProgressoPct(0)
     /**
@@ -561,7 +581,8 @@ function DetalheEstoque({
   useEffect(() => {
     if (!sel || !filtroSubgrupo) return
     if (itens && itens.length) return
-    void consultar(sel, cobertura)
+    /* `true` = NAO descartar os grupos: eles sao o caminho de volta do N4 */
+    void consultar(sel, cobertura, true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sel, filtroSubgrupo])
 
@@ -1425,9 +1446,24 @@ function DetalheEstoque({
                   <button
                     type="button"
                     onClick={() => {
-                      if (filtroSubgrupo) setFiltroSubgrupo(null)
-                      else if (filtroGrupo) setFiltroGrupo(null)
-                      else {
+                      /**
+                       * VOLTA EM PILHA — 20/12/2026 (item d).
+                       * Sobe UM nivel por clique e, se o dado do nivel de
+                       * destino nao estiver em memoria (ex.: a lista de
+                       * grupos foi descartada por alguma recarga), pede de
+                       * novo. Sem isso a volta ao N2 abria em branco.
+                       */
+                      if (filtroSubgrupo) {
+                        setFiltroSubgrupo(null)
+                        if (sel && (!gruposFilho || !gruposFilho.length)) {
+                          void consultar(sel, cobertura)
+                        }
+                      } else if (filtroGrupo) {
+                        setFiltroGrupo(null)
+                        if (sel && (!gruposPai || !gruposPai.length)) {
+                          void consultar(sel, cobertura)
+                        }
+                      } else {
                         setSel(null)
                         setFiltroGrupo(null)
                         setFiltroSubgrupo(null)
