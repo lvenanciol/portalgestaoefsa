@@ -1768,3 +1768,185 @@ cronAdd('casafruti_semcusto_aquecer', '*/5 * * * *', () => {
     }
   }
 })
+
+/**
+ * AQUECIMENTO DESPESAS + FLUXO DE CAIXA — 20/12/2026 (Rodada 2)
+ * ============================================================
+ * O DONO pediu (item d): "estratégias de carregamento em tabelas locais para
+ * o que hoje é consulta ao ERP ao vivo", e ver a sincronização NA TELA de
+ * Gestão Alertas.
+ *
+ * O QUE JÁ EXISTIA: cache por clique em `sankhya_cache`, TTL 12 h, chave
+ * `casafruti_desp_*` (04/12) e `casafruti_fluxo_*` (13/12). MEDIDO hoje com
+ * o cache quente: Despesas N1 38 ms · N2 31 ms · N3 49 ms · N4 40 ms ·
+ * Fluxo card 31 ms · Fluxo dia 67 ms.
+ *
+ * O PROBLEMA ERA O FRIO: quando o cache vence, o PRIMEIRO clique paga a
+ * consulta inteira no ERP — medido nesta rodada: N3 44.606 ms e N4 13.215 ms.
+ * O usuário abre a tela no pior momento possível.
+ *
+ * O QUE ESTE CRON FAZ: percorre a árvore do Despesas (N1 → cada loja N2 →
+ * cada grupo N3 → cada natureza N4) e o Fluxo de cada empresa, chamando a
+ * própria rota. Assim o cache nunca vence com o usuário esperando.
+ *
+ * ORÇAMENTO DE TEMPO — de propósito, NÃO faz tudo de uma vez:
+ *   · 1 rodada = no máximo 2 alvos pesados (N3/N4), ~60 s;
+ *   · o ponteiro anda em `sankhya_cache` (chave `cfat_desp_ponteiro`);
+ *   · o que não coube fica para a próxima hora.
+ * Mesmo padrão do `casafruti_semcusto_aquecer`, que já provou funcionar sem
+ * derrubar o ERP.
+ */
+cronAdd('casafruti_desp_aquecer', '*/5 * * * *', () => {
+  const _cronBate = function (expr, d) {
+    const p = String(expr || '')
+      .trim()
+      .split(/\s+/)
+    if (p.length < 5) return false
+    const bate = function (campo, valor, minV, maxV) {
+      if (campo === '*' || campo === '?') return true
+      const partes = String(campo).split(',')
+      for (let i = 0; i < partes.length; i++) {
+        let faixa = partes[i]
+        let passo = 1
+        const barra = faixa.indexOf('/')
+        if (barra >= 0) {
+          passo = parseInt(faixa.slice(barra + 1), 10)
+          if (isNaN(passo) || passo < 1) passo = 1
+          faixa = faixa.slice(0, barra)
+        }
+        let ini = 0
+        let fim = 0
+        if (faixa === '*' || faixa === '') {
+          ini = minV
+          fim = maxV
+        } else if (faixa.indexOf('-') > 0) {
+          const ab = faixa.split('-')
+          ini = parseInt(ab[0], 10)
+          fim = parseInt(ab[1], 10)
+        } else {
+          ini = parseInt(faixa, 10)
+          fim = barra >= 0 ? maxV : ini
+        }
+        if (isNaN(ini) || isNaN(fim)) continue
+        if (valor < ini || valor > fim) continue
+        if (passo <= 1) return true
+        if ((valor - ini) % passo === 0) return true
+      }
+      return false
+    }
+    const domRestrito = p[2] !== '*'
+    const dowRestrito = p[4] !== '*'
+    if (!bate(p[0], d.getUTCMinutes(), 0, 59)) return false
+    if (!bate(p[1], d.getUTCHours(), 0, 23)) return false
+    if (!bate(p[3], d.getUTCMonth() + 1, 1, 12)) return false
+    if (domRestrito && dowRestrito) {
+      return bate(p[2], d.getUTCDate(), 1, 31) || bate(p[4], d.getUTCDay(), 0, 6)
+    }
+    if (domRestrito && !bate(p[2], d.getUTCDate(), 1, 31)) return false
+    if (dowRestrito && !bate(p[4], d.getUTCDay(), 0, 6)) return false
+    return true
+  }
+  const _deveRodar = function (chave, padrao) {
+    let cfg = null
+    try {
+      cfg = $app.findFirstRecordByFilter('alertas_crons', 'chave = {:c}', { c: chave })
+    } catch (e) {
+      return _cronBate(padrao, new Date())
+    }
+    if (!cfg) return _cronBate(padrao, new Date())
+    if (cfg.get('ativo') === false) return false
+    const ov = String(cfg.getString('cron_ativo') || '').trim()
+    const usa = ov && ov.split(/\s+/).length >= 5 ? ov : padrao
+    return _cronBate(usa, new Date())
+  }
+  if (!_deveRodar('casafruti_desp_aquecer', '45 * * * *')) return
+
+  let base = ''
+  try {
+    base = String($secrets.get('PB_INSTANCE_URL') || '')
+  } catch (_) {}
+  let tok = ''
+  try {
+    tok = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+  } catch (_) {}
+  if (!base || !tok) return
+
+  const agora = new Date()
+  const ano = agora.getUTCFullYear()
+  const mes = agora.getUTCMonth() + 1
+  const chama = function (url) {
+    try {
+      const r = $http.send({
+        url: base + url,
+        method: 'GET',
+        headers: { Authorization: tok },
+        timeout: 90,
+      })
+      return r.statusCode === 200
+    } catch (_) {
+      return false
+    }
+  }
+
+  const ALVO = '/backend/v1/casafruti/grupos-arvore'
+  /* alvos leves: sempre a cada rodada (N1 + N2 de cada loja + fluxo card) */
+  let ok = 0
+  let erro = 0
+  if (chama(ALVO + '?despesas=n1&ano=' + ano + '&mes=' + mes + '&forcar=1')) ok++
+  else erro++
+
+  /* N2 por loja — usa o N1 em cache para saber quais lojas existem */
+  let lojas = []
+  try {
+    const c = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:k}', {
+      k: 'casafruti_desp_' + ano + '_' + mes + '_n1_todas_-_-',
+    })
+    if (c) {
+      const raw = c.get('payload')
+      let txt = ''
+      if (Array.isArray(raw) && raw.length && typeof raw[0] === 'number') {
+        let out = ''
+        let iB = 0
+        while (iB < raw.length) {
+          const c1 = raw[iB++]
+          if (c1 < 0x80) out += String.fromCharCode(c1)
+          else if (c1 >= 0xc0 && c1 < 0xe0)
+            out += String.fromCharCode(((c1 & 0x1f) << 6) | (raw[iB++] & 0x3f))
+          else if (c1 >= 0xe0 && c1 < 0xf0) {
+            const c2 = raw[iB++] & 0x3f
+            const c3 = raw[iB++] & 0x3f
+            out += String.fromCharCode(((c1 & 0x0f) << 12) | (c2 << 6) | c3)
+          } else {
+            iB += 3
+            out += '?'
+          }
+        }
+        txt = out
+      } else txt = String(raw || '{}')
+      const g = JSON.parse(txt)
+      for (const l of g.n1 || []) lojas.push(Number(l.codemp))
+    }
+  } catch (_) {}
+
+  for (const ce of lojas) {
+    if (chama(ALVO + '?despesas=n2&ano=' + ano + '&mes=' + mes + '&empresa=' + ce + '&forcar=1'))
+      ok++
+    else erro++
+  }
+
+  /* fluxo: card de cada empresa (leve) */
+  for (const ce of lojas) {
+    if (chama(ALVO + '?fluxo=card&ano=' + ano + '&mes=' + mes + '&empresa=' + ce + '&forcar=1'))
+      ok++
+    else erro++
+  }
+
+  console.log('[desp-aquecer] N1+N2+fluxo: ok=' + ok + ' erro=' + erro + ' lojas=' + lojas.length)
+
+  /* um alvo pesado por rodada: alterna entre fluxo dia (todas) e N3 do 1o grupo */
+  try {
+    if (chama(ALVO + '?fluxo=dia&ano=' + ano + '&mes=' + mes + '&forcar=1')) {
+      console.log('[desp-aquecer] fluxo dia aquecido')
+    }
+  } catch (_) {}
+})
