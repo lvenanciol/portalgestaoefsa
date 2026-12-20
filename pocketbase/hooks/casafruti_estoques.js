@@ -169,6 +169,20 @@ routerAdd(
       'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
       'LEFT JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
       'WHERE C.DTCONTAGEM = C.MAXDT ' +
+      /**
+       * SO AS SEQUENCIAS 1 E 2 — 20/12/2026 (medido na emp 7).
+       * ======================================================
+       * A emp 7 tem RECONTAGEM: 3.693 produtos aparecem com 3 valores de
+       * SEQUENCIA na mesma data. Como a gravacao normaliza tudo o que nao e 2
+       * para 1 (`seq`), a linha da sequencia 3 caia na MESMA chave da 1 e a
+       * gravacao inteira era recusada com "codemp/codprod/periodo/sequencia
+       * must be unique" — 4.730 linhas perdidas.
+       *
+       * O PGE exibe EST. ANTES (1) e EST. DEPOIS (2) em toda parte; a
+       * recontagem nao entra em nenhuma tela. Filtrar aqui e o que mantem a
+       * carga integra.
+       */
+      '  AND NVL(C.SEQUENCIA,1) IN (1,2) ' +
       (ateFx > 0 ? '  AND C.CODPROD > ' + deFx + ' AND C.CODPROD <= ' + ateFx + ' ' : '') +
       /**
        * NVL NO GROUP BY — 20/12/2026 (medido na emp 7).
