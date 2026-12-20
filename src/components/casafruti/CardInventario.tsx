@@ -1399,8 +1399,8 @@ function DetalheInventario({
                             ? 'Carregando os grupos de produtos'
                             : 'Carregando o inventário das lojas'
                     }
-                    etapa={etapaTotal ? etapaCarga : undefined}
-                    total={etapaTotal || undefined}
+                    etapasConcluidas={etapaTotal ? etapaCarga : undefined}
+                    etapasTotal={etapaTotal || undefined}
                   >
                     {/*
                       NUVEM ACIMA DA BARRA, UMA POR NÍVEL — itens a0/a/b/b1, 16/12/2026
@@ -1782,8 +1782,9 @@ function DetalheInventario({
                 <div className="py-4">
                   <BarraProgresso
                     rotulo="Carregando os subgrupos"
-                    etapa={etapaTotal ? etapaCarga : undefined}
-                    total={etapaTotal || undefined}
+                    ativo={true}
+                    etapasConcluidas={etapaTotal ? etapaCarga : undefined}
+                    etapasTotal={etapaTotal || undefined}
                   >
                     {(() => {
                       const subs = (gruposFilho || []).filter(
@@ -2004,8 +2005,9 @@ function DetalheInventario({
                 <div className="py-4">
                   <BarraProgresso
                     rotulo="Carregando os produtos do grupo"
-                    etapa={etapaTotal ? etapaCarga : undefined}
-                    total={etapaTotal || undefined}
+                    ativo={true}
+                    etapasConcluidas={etapaTotal ? etapaCarga : undefined}
+                    etapasTotal={etapaTotal || undefined}
                   >
                     {(() => {
                       const prods = (itens || []).filter(
