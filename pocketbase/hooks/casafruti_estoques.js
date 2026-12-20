@@ -2624,16 +2624,36 @@ routerAdd(
               const cP = String(codPai === null ? 'sem' : codPai)
               const cF = String(codFilho === null ? 'sem' : codFilho)
               if (!gruposPaiLocal[cP]) {
-                gruposPaiLocal[cP] = { valor: 0, saldo: 0, itens: 0, sem_custo: 0 }
+                gruposPaiLocal[cP] = {
+                  valor: 0,
+                  saldo: 0,
+                  itens: 0,
+                  sem_custo: 0,
+                  valor_sem: 0,
+                  saldo_sem: 0,
+                }
               }
               if (!gruposFilhoLocal[cF]) {
-                gruposFilhoLocal[cF] = { valor: 0, saldo: 0, itens: 0, sem_custo: 0, pai: codPai }
+                gruposFilhoLocal[cF] = {
+                  valor: 0,
+                  saldo: 0,
+                  itens: 0,
+                  sem_custo: 0,
+                  valor_sem: 0,
+                  saldo_sem: 0,
+                  pai: codPai,
+                }
               }
+              const ehSemL = !(Number(xL.custo) > 0.01) && qL !== 0
               for (const alvoL of [gruposPaiLocal[cP], gruposFilhoLocal[cF]]) {
                 alvoL.valor += vL
                 alvoL.saldo += qL
                 alvoL.itens += 1
-                if (!(Number(xL.custo) > 0.01) && qL !== 0) alvoL.sem_custo += 1
+                if (ehSemL) {
+                  alvoL.sem_custo += 1
+                  alvoL.valor_sem = (alvoL.valor_sem || 0) + vL
+                  alvoL.saldo_sem = (alvoL.saldo_sem || 0) + qL
+                }
               }
               lidas++
             }
@@ -2687,6 +2707,8 @@ routerAdd(
                   saldo: Math.round(a.saldo * 10000) / 10000,
                   valor_estoque: Math.round(a.valor * 100) / 100,
                   sem_custo: a.sem_custo,
+                  valor_sem_custo: Math.round((a.valor_sem || 0) * 100) / 100,
+                  saldo_sem_custo: Math.round((a.saldo_sem || 0) * 10000) / 10000,
                   custo_medio: a.saldo ? Math.round((a.valor / a.saldo) * 100000) / 100000 : 0,
                 })
               }
@@ -2732,6 +2754,8 @@ routerAdd(
             valor: p.valor_estoque,
             saldo: p.saldo,
             sem: p.sem_custo,
+            valorSem: p.valor_sem_custo,
+            saldoSem: p.saldo_sem_custo,
           })
         }
         /**
@@ -2756,6 +2780,8 @@ routerAdd(
             valor: f.valor_estoque,
             saldo: f.saldo,
             sem: f.sem_custo,
+            valorSem: f.valor_sem_custo,
+            saldoSem: f.saldo_sem_custo,
             somenteFilho: true,
           })
         }
@@ -2770,6 +2796,9 @@ routerAdd(
             valor: n(row[5]),
             saldo: n(row[6]),
             sem: n(row[7]),
+            /* colunas novas do SQL (item c, 20/12/2026) */
+            valorSem: n(row[8]),
+            saldoSem: n(row[9]),
           })
         }
       }
@@ -2785,7 +2814,16 @@ routerAdd(
         const kP = String(codPai === null || codPai === undefined ? 'sem' : codPai)
         const kF = String(codFilho === null || codFilho === undefined ? 'sem' : codFilho)
         if (!mPai[kP])
-          mPai[kP] = { cod: codPai, nome: nomPai, itens: 0, saldo: 0, valor: 0, sem_custo: 0 }
+          mPai[kP] = {
+            cod: codPai,
+            nome: nomPai,
+            itens: 0,
+            saldo: 0,
+            valor: 0,
+            sem_custo: 0,
+            valor_sem: 0,
+            saldo_sem: 0,
+          }
         if (!mFilho[kF]) {
           mFilho[kF] = {
             cod: codFilho,
@@ -2796,6 +2834,8 @@ routerAdd(
             saldo: 0,
             valor: 0,
             sem_custo: 0,
+            valor_sem: 0,
+            saldo_sem: 0,
           }
         }
         /**
@@ -2811,6 +2851,8 @@ routerAdd(
             mPai[kP].saldo = saldoG
             mPai[kP].valor = valorG
             mPai[kP].sem_custo = semG
+            mPai[kP].valor_sem = L.valorSem || 0
+            mPai[kP].saldo_sem = L.saldoSem || 0
             if (!mPai[kP].nome || mPai[kP].nome === '') mPai[kP].nome = nomPai
             somaPai += valorG
             itensPai += itensG
@@ -2820,6 +2862,8 @@ routerAdd(
             mFilho[kF].saldo = saldoG
             mFilho[kF].valor = valorG
             mFilho[kF].sem_custo = semG
+            mFilho[kF].valor_sem = L.valorSem || 0
+            mFilho[kF].saldo_sem = L.saldoSem || 0
             if (nomFilho) mFilho[kF].nome = nomFilho
             if (codPai !== null && codPai !== undefined) mFilho[kF].pai = codPai
           }
@@ -2830,6 +2874,8 @@ routerAdd(
           alvo.saldo += saldoG
           alvo.valor += valorG
           alvo.sem_custo += semG
+          alvo.valor_sem += L.valorSem || 0
+          alvo.saldo_sem += L.saldoSem || 0
         }
         somaPai += valorG
         itensPai += itensG
@@ -2848,6 +2894,14 @@ routerAdd(
             valor_estoque: Math.round(a.valor * 100) / 100,
             custo_medio: a.saldo ? Math.round((a.valor / a.saldo) * 100000) / 100000 : null,
             sem_custo: a.sem_custo,
+            /**
+             * RECORTE SEM CUSTO POR GRUPO — 20/12/2026 (item c).
+             * `valor_sem_custo`/`saldo_sem_custo` sao o valor e a quantidade
+             * SO dos produtos sem custo daquele grupo. Sem eles a tela nao
+             * tinha como mostrar o recorte e repetia o total do grupo.
+             */
+            valor_sem_custo: Math.round((a.valor_sem || 0) * 100) / 100,
+            saldo_sem_custo: Math.round((a.saldo_sem || 0) * 10000) / 10000,
           })
         }
         out.sort(function (x, y) {
