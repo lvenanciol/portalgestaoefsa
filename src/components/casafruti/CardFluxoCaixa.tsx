@@ -47,6 +47,16 @@ interface DiaFluxo {
   data: string
   dia: string
   semana: string
+  /**
+   * CAPEX — TOTAL, PAGO, AJUSTE E ABERTO — 20/12/2026.
+   * DECISÃO DO DONO: "siga o padrão total, aberto e pago para CAPEX".
+   * Vem da rota com a MESMA régua do card Investimentos (árvore 3.00 menos
+   * 3.01), então o total do mês casa com aquele card.
+   */
+  capex_tot: number
+  capex_pg: number
+  capex_ajustes: number
+  capex_pd: number
   receita_tot: number
   receita_pg: number
   receita_ajustes: number
@@ -566,6 +576,53 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
     render: (d) => <span className="tabular-nums text-gray-500">{brl(d.desp_pd)}</span>,
     valorOrdenacao: (d) => d.desp_pd || 0,
   },
+  /**
+   * COLUNAS DE CAPEX — 20/12/2026 (TAREFA CASHFLOW c).
+   * ==================================================
+   * O DONO: "ao clicar no filtro 'capex' entenda como grupos de natureza >= 302
+   * e crie colunas na grade" + "siga o padrão total, aberto e pago".
+   *
+   * As três colunas existem para o modo Capex ter o que mostrar: antes ele
+   * escondia receita/CMV e ficava sem número nenhum de investimento.
+   * Entram logo depois de Desp. Aberto, para o olho seguir
+   * Total → Ajuste → Aberto como nas outras famílias.
+   */
+  {
+    key: 'capex_tot',
+    titulo: 'Capex Total',
+    largura: 128,
+    min: 95,
+    alinhamento: 'right',
+    render: (d) => <span className="tabular-nums text-gray-700">{brl(d.capex_tot)}</span>,
+    valorOrdenacao: (d) => d.capex_tot || 0,
+  },
+  {
+    key: 'capex_pg',
+    titulo: 'Capex Pago',
+    largura: 128,
+    min: 95,
+    alinhamento: 'right',
+    render: (d) => <span className="tabular-nums text-emerald-700">{brl(d.capex_pg)}</span>,
+    valorOrdenacao: (d) => d.capex_pg || 0,
+  },
+  {
+    key: 'capex_ajustes',
+    titulo: 'Capex Ajuste',
+    largura: 128,
+    min: 95,
+    alinhamento: 'right',
+    render: (d) => <span className="tabular-nums text-amber-700">{brl(d.capex_ajustes)}</span>,
+    valorOrdenacao: (d) => d.capex_ajustes || 0,
+  },
+  {
+    key: 'capex_pd',
+    titulo: 'Capex Aberto',
+    largura: 128,
+    min: 95,
+    alinhamento: 'right',
+    render: (d) => <span className="tabular-nums text-gray-500">{brl(d.capex_pd)}</span>,
+    valorOrdenacao: (d) => d.capex_pd || 0,
+  },
   {
     key: 'receita_ajustes',
     titulo: 'Receita Ajuste',
@@ -854,7 +911,18 @@ function colunasDoTipo(
   todas: ColunaGrid<DiaFluxo>[],
   vinculos: Record<string, TipoColuna>,
 ): ColunaGrid<DiaFluxo>[] {
-  if (tipo === 'todos' || tipo === 'capex') return todas
+  if (tipo === 'todos') return todas
+  /**
+   * CAPEX DEIXOU DE SER EXCEÇÃO — 20/12/2026.
+   * Antes esta linha fazia `tipo === 'capex'` devolver TODAS as colunas, e o
+   * botão Capex só trocava o texto de um aviso. Agora ele filtra de verdade:
+   * mostra as colunas `capex_*` e as fixas.
+   */
+  if (tipo === 'capex') {
+    return todas.filter(
+      (c) => COLUNAS_SEMPRE.indexOf(c.key) >= 0 || String(c.key).indexOf('capex_') === 0,
+    )
+  }
   return todas.filter((c) => {
     if (COLUNAS_SEMPRE.indexOf(c.key) >= 0) return true
     const t = tipoDaColuna(String(c.key), vinculos, PREFIXOS_TEXTO, COLUNAS_SEMPRE)
@@ -1266,23 +1334,22 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
         </div>
         {tipo === 'capex' && (
           /**
-           * AVISO DO CAPEX — reescrito 20/12/2026 (item c).
-           * O DONO definiu: "capex = grupos de natureza >= 302". Entao o
-           * modo nao e' mais um botaozinho decorativo: ele FILTRA as linhas
-           * pela natureza. Quando nao ha movimento no periodo, o aviso diz
-           * isso — antes ele prometia "as colunas continuam completas", o que
-           * virou mentira depois do filtro.
+           * AVISO DO CAPEX — 20/12/2026, terceira versão.
+           * O filtro agora FILTRA e a grade tem colunas de Capex (Total, Pago,
+           * Ajuste e Aberto). O texto passa a ser só uma nota do que é a régua
+           * e, quando vazio, a explicação honesta.
            */
           <div
             className="mb-2 rounded-md border px-3 py-1.5 text-[10.5px] leading-tight"
             style={{ background: '#fffbeb', color: '#92400e', borderColor: '#fde68a' }}
           >
             {diasVisiveis.length === 0
-              ? 'Capex = grupos de natureza 302 em diante. Nenhum movimento no período — os investimentos detalhados estão no card '
-              : 'Capex = grupos de natureza 302 em diante. Só os lançamentos desse grupo estão nesta grade; o detalhe por projeto está no card '}
-            <strong>Investimentos</strong>.
+              ? 'Capex = grupos de natureza 302 em diante (árvore 3.00 menos 3.01). Nenhum lançamento no período.'
+              : 'Capex = grupos de natureza 302 em diante (árvore 3.00 menos 3.01), a mesma régua do card '}
+            {diasVisiveis.length > 0 && <strong>Investimentos</strong>}
+            {diasVisiveis.length > 0 && '.'}
           </div>
-        )}
+        )}{' '}
         {
           <GridConfiguravel
             generico={null as unknown as DiaFluxo}
