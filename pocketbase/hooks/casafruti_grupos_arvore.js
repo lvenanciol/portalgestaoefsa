@@ -478,7 +478,49 @@ routerAdd(
           ') THEN NVL(F.VLRBAIXA,0) ELSE 0 END),2) DESP_PG, ' +
           ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT NOT IN (' +
           NAT_MERC +
-          ') THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) DESP_AJUSTES ' +
+          ') THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) DESP_AJUSTES, ' +
+          /**
+           * COLUNAS DE CAPEX — TOTAL, ABERTO E PAGO — 20/12/2026.
+           * ======================================================
+           * DECISAO DO DONO: "siga o padrao total, aberto e pago para CAPEX".
+           *
+           * O Fluxo nao tinha coluna de investimento: o modo Capex so
+           * escondia as colunas de receita/CMV. Agora as tres colunas existem,
+           * com a MESMA regua do card Investimentos (TGFNAT sob 3.00 menos
+           * 3.01), entao o total do dia casa com o card.
+           *
+           * Posicao: DEPOIS de DESP_AJUSTES (indices 15, 16, 17), no FIM do
+           * SELECT — assim nenhum indice existente muda de lugar. Foi
+           * exatamente um deslocamento de indice que causou a divergencia
+           * corrigida hoje.
+           */
+          ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT IN ( ' +
+          '   SELECT N.CODNAT FROM TGFNAT N WHERE N.CODNAT = 3000000 ' +
+          '   OR (N.CODNATPAI = 3000000 AND N.CODNAT <> 3010000) ' +
+          '   OR (N.CODNATPAI IN (SELECT N2.CODNAT FROM TGFNAT N2 ' +
+          '        WHERE N2.CODNATPAI = 3000000 AND N2.CODNAT <> 3010000)) ' +
+          '   OR (N.CODNATPAI IN (SELECT N3.CODNAT FROM TGFNAT N3 ' +
+          '        WHERE N3.CODNATPAI IN (SELECT N4.CODNAT FROM TGFNAT N4 ' +
+          '           WHERE N4.CODNATPAI = 3000000 AND N4.CODNAT <> 3010000))) ' +
+          ' ) THEN F.VLRDESDOB ELSE 0 END),2) CAPEX_TOT, ' +
+          ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT IN ( ' +
+          '   SELECT N.CODNAT FROM TGFNAT N WHERE N.CODNAT = 3000000 ' +
+          '   OR (N.CODNATPAI = 3000000 AND N.CODNAT <> 3010000) ' +
+          '   OR (N.CODNATPAI IN (SELECT N2.CODNAT FROM TGFNAT N2 ' +
+          '        WHERE N2.CODNATPAI = 3000000 AND N2.CODNAT <> 3010000)) ' +
+          '   OR (N.CODNATPAI IN (SELECT N3.CODNAT FROM TGFNAT N3 ' +
+          '        WHERE N3.CODNATPAI IN (SELECT N4.CODNAT FROM TGFNAT N4 ' +
+          '           WHERE N4.CODNATPAI = 3000000 AND N4.CODNAT <> 3010000))) ' +
+          ' ) THEN NVL(F.VLRBAIXA,0) ELSE 0 END),2) CAPEX_PG, ' +
+          ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT IN ( ' +
+          '   SELECT N.CODNAT FROM TGFNAT N WHERE N.CODNAT = 3000000 ' +
+          '   OR (N.CODNATPAI = 3000000 AND N.CODNAT <> 3010000) ' +
+          '   OR (N.CODNATPAI IN (SELECT N2.CODNAT FROM TGFNAT N2 ' +
+          '        WHERE N2.CODNATPAI = 3000000 AND N2.CODNAT <> 3010000)) ' +
+          '   OR (N.CODNATPAI IN (SELECT N3.CODNAT FROM TGFNAT N3 ' +
+          '        WHERE N3.CODNATPAI IN (SELECT N4.CODNAT FROM TGFNAT N4 ' +
+          '           WHERE N4.CODNATPAI = 3000000 AND N4.CODNAT <> 3010000))) ' +
+          ' ) THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) CAPEX_AJUSTES ' +
           'FROM TGFFIN F ' +
           'WHERE F.DTVENC >= ' +
           todF(iniJ) +
@@ -578,6 +620,14 @@ routerAdd(
             geral_pg: rr(gerP),
             geral_ajustes: rr(gerA),
             geral_pd: rr(gerT - (gerP + gerA)),
+            /**
+             * CAPEX — TOTAL, ABERTO (= total − pago − ajustes) E PAGO.
+             * Indices 15..17, os ULTIMOS do SELECT (ver o comentario la').
+             */
+            capex_tot: rr(num(row[15])),
+            capex_pg: rr(num(row[16])),
+            capex_ajustes: rr(num(row[17])),
+            capex_pd: rr(num(row[15]) - (num(row[16]) + num(row[17]))),
             // saldo do dia: recebido − pago
             saldo: rr(recP - gerP),
           })
@@ -602,6 +652,17 @@ routerAdd(
           desp_tot: rr(num(row[9])),
           desp_pg: rr(num(row[10])),
           desp_ajustes: rr(num(row[11])),
+          /**
+           * CAPEX no caminho SEM `porDia` — indices 12, 13, 14.
+           * Aqui NAO existem as 3 colunas de data, entao o deslocamento e'
+           * outro: sem `porDia` o SELECT comeca em RECEITA_GERAL_TOT.
+           * (Com `porDia` sao 15, 16, 17.) Confundir os dois foi o defeito
+           * que causou a divergencia de hoje.
+           */
+          capex_tot: rr(num(row[12])),
+          capex_pg: rr(num(row[13])),
+          capex_ajustes: rr(num(row[14])),
+          capex_pd: rr(num(row[12]) - (num(row[13]) + num(row[14]))),
         }
       }
 
