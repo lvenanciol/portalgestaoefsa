@@ -152,7 +152,21 @@ const cacheFluxo = new Map<string, Promise<any>>()
  *
  * A 15 não tem movimento em dez/2026; entra com 0 e aparece no dropdown.
  */
-const EMPRESAS_GRUPO = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15]
+/**
+ * EMPRESAS DO CONSOLIDADO — A 14 ESTAVA FORA (corrigido 20/12/2026).
+ * ===============================================================
+ * MEDIDO: o capex de dez/2026 e' R$ 407.687,59, e **R$ 326.935,22 estao na
+ * empresa 14** (CONDE DE BONFIM). Esta lista ia de 1 a 13 mais a 15 — a 14
+ * simplesmente nao existia aqui.
+ *
+ * Como o card sem loja escolhida soma empresa por empresa NESTA lista, todo
+ * numero do Fluxo saia sem a 14: foi a causa do Geral do dia 01/12 ficar
+ * R$ 59.708,79 abaixo do Sankhya (o SQL ja estava certo, mas o front nao
+ * pedia a empresa), e do modo Capex parecer quebrado.
+ *
+ * Ordem crescente e sem buraco: 1..15.
+ */
+const EMPRESAS_GRUPO = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
 
 async function buscarConsolidadoPorEmpresa(
   rota: 'card' | 'dia',
