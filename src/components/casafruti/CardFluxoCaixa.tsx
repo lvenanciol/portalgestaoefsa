@@ -12,6 +12,7 @@ import {
   type TipoColuna,
 } from '@/lib/vinculo-tipo-coluna'
 import { DrilldownModal } from '@/components/common/DrilldownModal'
+import { FiltroPeriodoRange, type RangeDatas } from '@/components/common/FiltroPeriodoRange'
 import { cn } from '@/lib/utils'
 import { useRotuloCard } from '@/components/casafruti/useRotuloCard'
 
@@ -813,6 +814,24 @@ const EMPRESAS_CASAFRUTI = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
 
 function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFechar: () => void }) {
   const [dias, setDias] = useState<DiaFluxo[]>([])
+  /**
+   * FAIXA DE DATAS — 20/12/2026 (decisão 1 do dono).
+   * ================================================
+   * "faça o calendário com range de datas somente nos cards 'despesas' e
+   * 'fluxo de caixa'". Aqui as LINHAS são dias, então a faixa filtra linha —
+   * é o caso em que o range faz diferença de verdade.
+   *
+   * Filtro de APRESENTAÇÃO: a rota continua trazendo o mês inteiro (o total do
+   * rodapé é recalculado sobre o que está na tela, em `totais`). Nada de
+   * segunda requisição, nada de cache diferente.
+   */
+  const [range, setRange] = useState<RangeDatas | null>(null)
+  const diasVisiveis = range
+    ? dias.filter((d) => {
+        const k = String(d.data || '')
+        return k >= range.de && k <= range.ate
+      })
+    : dias
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
   const [maximizado, setMaximizado] = useState(false)
@@ -1105,6 +1124,13 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
               Tipos
             </button>
           )}
+          <FiltroPeriodoRange
+            valor={range}
+            onMudar={setRange}
+            ano={ano}
+            mes={mes}
+            rotulo="Período"
+          />
           <div className="relative">
             <button
               type="button"
@@ -1180,7 +1206,7 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
             generico={null as unknown as DiaFluxo}
             id="casafruti-fluxo-dia"
             colunas={colunasVisiveisTipo}
-            linhas={dias}
+            linhas={diasVisiveis}
             menuColunas={colunasAberto}
             onFecharColunas={() => setColunasAberto(false)}
             /**

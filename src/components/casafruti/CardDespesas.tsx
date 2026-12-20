@@ -4,6 +4,7 @@ import pb from '@/lib/pocketbase/client'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
 import { DrilldownModal, type TrilhaItem } from '@/components/common/DrilldownModal'
 import { BarraProgresso } from '@/components/common/BarraProgresso'
+import { FiltroPeriodoRange, type RangeDatas } from '@/components/common/FiltroPeriodoRange'
 import { cn } from '@/lib/utils'
 import { useRotuloCard } from '@/components/casafruti/useRotuloCard'
 
@@ -472,6 +473,7 @@ function DetalheDespesas({
   const [emp, setEmp] = useState<number | null>(() => lerFiltroSalvo('despesas'))
   const [empNome, setEmpNome] = useState('')
   const [colunasAberto, setColunasAberto] = useState(false)
+  /** faixa de datas — ver bloco depois de `docs` (TDZ) */
 
   useEffect(() => {
     salvarFiltro('despesas', emp)
@@ -483,6 +485,27 @@ function DetalheDespesas({
 
   const [linhas, setLinhas] = useState<LinhaDespesa[]>([])
   const [docs, setDocs] = useState<DocDespesa[]>([])
+  /**
+   * FAIXA DE DATAS — 20/12/2026 (decisão 1 do dono).
+   * ================================================
+   * "faça o calendário com range de datas somente nos cards 'despesas' e
+   * 'fluxo de caixa'".
+   *
+   * ONDE VALE: no NÍVEL 4 (documentos), o único com data por linha. Os níveis
+   * 1 a 3 são AGREGADOS do mês inteiro: filtrar por faixa ali mudaria o total
+   * do grupo, que é o número que a tela promete.
+   *
+   * TDZ: este bloco PRECISA vir depois de `docs`. Na primeira tentativa ele
+   * ficou antes do useState e o build passou, mas na tela daria
+   * "Cannot access 'docs' before initialization".
+   */
+  const [range, setRange] = useState<RangeDatas | null>(null)
+  const docsVisiveis = range
+    ? docs.filter((d) => {
+        const k = String(d.data || '')
+        return k >= range.de && k <= range.ate
+      })
+    : docs
   const [carregando, setCarregando] = useState(false)
   const [erro, setErro] = useState('')
   const [maximizado, setMaximizado] = useState(false)
@@ -743,6 +766,13 @@ function DetalheDespesas({
       <div className="flex-1 overflow-auto p-2">
         {/* FILTRO DE LOJA — 20/12/2026, listado a partir das lojas do N1 */}
         <div className="mb-2 flex items-center gap-2">
+          <FiltroPeriodoRange
+            valor={range}
+            onMudar={setRange}
+            ano={ano}
+            mes={mes}
+            rotulo="Período"
+          />
           {/* BOTAO UNICO DE COLUNAS — item c. `ml-auto` = canto superior direito. */}
           <button
             type="button"
@@ -838,7 +868,7 @@ function DetalheDespesas({
             generico={null as unknown as DocDespesa}
             id="casafruti-despesas-doc"
             colunas={COLUNAS_DOC}
-            linhas={docs}
+            linhas={docsVisiveis}
             menuColunas={colunasAberto}
             onFecharColunas={() => setColunasAberto(false)}
             chaveLinha={(d, i) => `${d.data}-${d.numnota}-${d.codparc}-${i}`}
@@ -846,7 +876,7 @@ function DetalheDespesas({
             rodape={
               <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
                 <td className="px-2 py-2 text-[10.5px] font-bold text-gray-700" colSpan={5}>
-                  TOTAL ({docs.length} documentos)
+                  TOTAL ({docsVisiveis.length} documentos)
                 </td>
                 <td className="px-1.5 py-2 text-right tabular-nums font-bold text-gray-900">
                   {brl(totalDocs)}
