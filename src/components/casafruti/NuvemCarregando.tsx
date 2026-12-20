@@ -226,22 +226,6 @@ export function NuvemCarregando({
 
     pb.send(urlBusca, { method: 'GET' })
       .then((r: any) => {
-        /**
-         * LOG TEMPORÁRIO DE SONDA — remover após a prova.
-         * Diz se a rota respondeu e quantas palavras vieram.
-         */
-        try {
-          console.log(
-            '[nuvem-sonda] url=' +
-              String(urlBusca).slice(0, 70) +
-              ' temPalavras=' +
-              String(Array.isArray(r && r.palavras) ? r.palavras.length : 'nao') +
-              ' chaves=' +
-              String(r && typeof r === 'object' ? Object.keys(r).slice(0, 6).join(',') : '-'),
-          )
-        } catch (_) {
-          /* sonda nunca bloqueia a nuvem */
-        }
         if (minhaSeq !== seqAtual.current) return
         if (Array.isArray(r?.palavras) && r.palavras.length) {
           /**
@@ -297,9 +281,27 @@ export function NuvemCarregando({
               })
               .slice(0, 34)
               .map((p: any) => {
-                const bruto = sufixoValor
-                  ? p.cmv_mes !== undefined && p.cmv_mes !== null
+                /**
+                 * A TAXA DA ROTA LEVE CHAMA-SE `pct`, NÃO `cmv_mes` —
+                 * corrigido 19/12/2026, provando o item (a) na tela.
+                 *
+                 * MEDIDO: a nuvem do N2 desenhava TODAS as palavras com
+                 * "0,00%". A rota `?nuvem=1` devolve
+                 * `{palavra, valor, pct, cod}` — não existe `cmv_mes` ali.
+                 * Como o código lia só `cmv_mes`, caía no `: 0`.
+                 *
+                 * A ordem de leitura agora aceita as duas formas, porque a
+                 * rota do N3 (`grupo-produtos?nuvem=1`) usa `cmv_mes`.
+                 */
+                const taxa =
+                  p.cmv_mes !== undefined && p.cmv_mes !== null
                     ? p.cmv_mes
+                    : p.pct !== undefined && p.pct !== null
+                      ? p.pct
+                      : undefined
+                const bruto = sufixoValor
+                  ? taxa !== undefined
+                    ? taxa
                     : 0
                   : p.faturamento_mes !== undefined && p.faturamento_mes !== null
                     ? p.faturamento_mes
