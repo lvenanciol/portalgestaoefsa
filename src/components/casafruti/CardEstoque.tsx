@@ -152,6 +152,7 @@ function DetalheEstoque({
   mes,
   tipoEstoqueInicial = 'inventario',
   onTipoEstoque,
+  soSemCustoInicial = false,
   onFechar,
 }: {
   ano: number
@@ -160,6 +161,20 @@ function DetalheEstoque({
   tipoEstoqueInicial?: 'inventario' | 'atual'
   /** avisa o card quando o checkbox muda, para o resumo acompanhar */
   onTipoEstoque?: (t: 'inventario' | 'atual') => void
+  /**
+   * FLAG VEM DO CARD — 20/12/2026 (item c).
+   * ======================================
+   * MEDIDO no print de 20/12: com "Itens sem custo" marcado no N1, ao abrir a
+   * loja o N2 voltava a mostrar os valores do grupo INTEIRO (MERCEARIA
+   * R$ 298.940,00). Causa: `soSemCusto` do detalhe era um estado SEPARADO do
+   * card, nascia `false` e nada o ligava ao do N1. Dois checkboxes com o mesmo
+   * rotulo em telas diferentes, cada um com a sua verdade.
+   *
+   * Agora o detalhe nasce com o valor do card e avisa o card quando muda, para
+   * a tela inteira (N1, N2, N3 e N4) falar do MESMO recorte.
+   */
+  soSemCustoInicial?: boolean
+  onSoSemCusto?: (v: boolean) => void
   onFechar: () => void
 }) {
   /**
@@ -456,7 +471,7 @@ function DetalheEstoque({
    * Declarado ANTES de `lojasVisiveis` que o usa — `const` abaixo daria
    * "Cannot access before initialization" (TDZ) e a tela ficaria branca.
    */
-  const [soSemCusto, setSoSemCusto] = useState(false)
+  const [soSemCusto, setSoSemCusto] = useState(!!soSemCustoInicial)
 
   /** o nível 1 passa a respeitar a seleção */
   const lojasVisiveis = useMemo(() => {
@@ -1458,7 +1473,11 @@ function DetalheEstoque({
                   <input
                     type="checkbox"
                     checked={soSemCusto}
-                    onChange={(e) => setSoSemCusto(e.target.checked)}
+                    onChange={(e) => {
+                      setSoSemCusto(e.target.checked)
+                      /* avisa o card: o N1 e o detalhe usam o MESMO recorte */
+                      if (onSoSemCusto) onSoSemCusto(e.target.checked)
+                    }}
                     className="h-3 w-3"
                   />
                   Itens sem custo
@@ -2177,6 +2196,8 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
           mes={mes}
           tipoEstoqueInicial={tipoEstoque}
           onTipoEstoque={(t) => setTipoEstoque(t)}
+          soSemCustoInicial={soSemCusto}
+          onSoSemCusto={(v) => setSoSemCusto(v)}
           onFechar={() => setAberto(false)}
         />
       )}
