@@ -1781,7 +1781,6 @@ function DetalheInventario({
               {transicaoNivel === 3 && grupoPaiSel && !grupoFilhoSel && (
                 <div className="py-4">
                   <BarraProgresso
-                    ativo
                     rotulo="Carregando os subgrupos"
                     etapa={etapaTotal ? etapaCarga : undefined}
                     total={etapaTotal || undefined}
@@ -2004,7 +2003,6 @@ function DetalheInventario({
               {transicaoNivel === 4 && itens && grupoFilhoSel && (
                 <div className="py-4">
                   <BarraProgresso
-                    ativo
                     rotulo="Carregando os produtos do grupo"
                     etapa={etapaTotal ? etapaCarga : undefined}
                     total={etapaTotal || undefined}
