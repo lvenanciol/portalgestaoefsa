@@ -1373,15 +1373,35 @@ function DetalheEstoque({
                      * e só aparecia no fim da barra.
                      */
                     urlLeve={
-                      nivelInterno === 2
-                        ? `/backend/v1/casafruti/estoques?empresa=${sel.codemp}&ano=${ano}&mes=${mes}&nuvem=1`
-                        : undefined
+                      /**
+                       * NUVEM DO NÍVEL CERTO — TAREFA ESTOQUE (a)/(d), 19/12/2026.
+                       * =================================================================
+                       * O DONO, reportando o (a): "devem funcionar no fluxo
+                       * N1 -> N2 -> N3 -> N2 -> N1 e NÃO ESTÃO".
+                       *
+                       * CAUSA MEDIDA: a nuvem chamava `?nuvem=1` SEM nível, e a
+                       * rota agregava sempre por GRUPO PAI. Ao voltar de N3 para
+                       * N2 ela redesenhava os 12 grupos da loja inteira em vez dos
+                       * subgrupos do grupo aberto; e no N3 mostrava grupos, não
+                       * subgrupos. Agora cada nível pede a sua própria agregação.
+                       */
+                      nivelInterno === 4
+                        ? `/backend/v1/casafruti/estoques?empresa=${sel.codemp}&ano=${ano}&mes=${mes}&nuvem=1&nivel=4&subgrupo=${filtroSubgrupo?.cod ?? ''}`
+                        : nivelInterno === 3
+                          ? `/backend/v1/casafruti/estoques?empresa=${sel.codemp}&ano=${ano}&mes=${mes}&nuvem=1&nivel=3&grupo=${filtroGrupo?.cod ?? ''}`
+                          : `/backend/v1/casafruti/estoques?empresa=${sel.codemp}&ano=${ano}&mes=${mes}&nuvem=1&nivel=2`
                     }
                     fonte={{
-                      url: `/backend/v1/casafruti/estoques?empresa=${sel.codemp}&ano=${ano}&mes=${mes}&nuvem=1`,
+                      /* fallback: mesma URL do nível (o `urlLeve` acima manda) */
+                      url: `/backend/v1/casafruti/estoques?empresa=${sel.codemp}&ano=${ano}&mes=${mes}&nuvem=1&nivel=${nivelInterno}&grupo=${filtroGrupo?.cod ?? ''}&subgrupo=${filtroSubgrupo?.cod ?? ''}`,
                       campo: 'palavra',
                       campoValor: 'valor',
-                      rotulo: 'Grupos de produtos',
+                      rotulo:
+                        nivelInterno === 4
+                          ? 'Produtos do subgrupo'
+                          : nivelInterno === 3
+                            ? 'Subgrupos do grupo'
+                            : 'Grupos de produtos',
                     }}
                     /**
                      * % DO PAI EM CADA NÍVEL — TAREFA ESTOQUE (b/c/d), 19/12/2026.
@@ -1431,6 +1451,17 @@ function DetalheEstoque({
                          * na `fonte` (`?nuvem=1`, ~0,6 s) e desenha os
                          * grupos com nome e valor — agora clicáveis.
                          */
+                        /**
+                         * SEM LINHAS, DEIXA A ROTA DESENHAR — e é o caso NORMAL
+                         * durante o carregamento. A `urlLeve` acima já pede a
+                         * agregação do nível certo (2, 3 ou 4), então a nuvem
+                         * vem correta mesmo antes da grade existir.
+                         *
+                         * Antes eu devolvia `undefined` e a `fonte` era uma URL
+                         * SEM nível — por isso a nuvem mostrava os grupos da
+                         * loja inteira em qualquer nível, e o clique no voltar
+                         * abria o grupo errado.
+                         */
                         if (!arr.length) return undefined
                         let t = 0
                         for (const g of arr) t += Number(g.valor_estoque) || 0
@@ -1462,16 +1493,28 @@ function DetalheEstoque({
                        *   · N4 (produtos)  -> sem próximo nível: não navega
                        * Voltar continua pelo "← Voltar"/setas, que já existem.
                        */
+                      /**
+                       * CLIQUE USANDO A PRÓPRIA PALAVRA — item (a), 19/12/2026.
+                       * ========================================================
+                       * Antes eu procurava a linha em `linhasAgrupadas` para
+                       * pegar o código. Só que durante o CARREGAMENTO esse array
+                       * está VAZIO — e a nuvem é clicada justamente aí. O clique
+                       * então não fazia nada: `find` devolvia `undefined`.
+                       *
+                       * MEDIDO: clique em AÇOUGUE com a grade ainda carregando
+                       * não abria o N3. Depois que a grade aparecia, funcionava —
+                       * o que mascarava o defeito no teste anterior.
+                       *
+                       * Agora uso `p.chave`, que a rota já devolve (`cod`), e o
+                       * nome vem de `p.texto`, que também já está na palavra.
+                       */
+                      const cod = p.chave
+                      if (cod === undefined || cod === null || cod === '' || Number(cod) === 0)
+                        return
                       if (nivelInterno === 2) {
-                        const g = (linhasAgrupadas as any[]).find(
-                          (x) => String(x.cod ?? x.codgrupo) === String(p.chave),
-                        )
-                        if (g) setFiltroGrupo({ cod: g.cod ?? g.codgrupo, nome: g.nome })
+                        setFiltroGrupo({ cod: Number(cod), nome: String(p.texto) })
                       } else if (nivelInterno === 3) {
-                        const sg = (linhasAgrupadas as any[]).find(
-                          (x) => String(x.cod ?? x.codsubgrupo) === String(p.chave),
-                        )
-                        if (sg) setFiltroSubgrupo({ cod: sg.cod ?? sg.codsubgrupo, nome: sg.nome })
+                        setFiltroSubgrupo({ cod: Number(cod), nome: String(p.texto) })
                       }
                     }}
                     nivelAtual={nivelInterno}
