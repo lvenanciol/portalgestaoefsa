@@ -960,10 +960,63 @@ routerAdd(
            * "The JSON object must be str, bytes or bytearray, not list" e
            * derrubava a 2ª chamada da rota.
            */
+          /**
+           * O PAYLOAD VOLTA COMO BYTES, NÃO COMO TEXTO — 20/12/2026.
+           * ======================================================
+           * MEDIDO no log do pod: `cache INVALIDO tipo=array len=23195
+           * primeiro=91`. `len=23195` é o número de BYTES e `91` é o código
+           * ASCII de `[` — ou seja, `m.get('payload')` devolve um ARRAY DE
+           * BYTES (o campo é JSON e o driver entrega os bytes crus).
+           *
+           * `Array.isArray(bruto)` era true e o código usava o array de BYTES
+           * como se fosse a lista de saltos: cada item virava um número e a
+           * validação reprovava TODOS. O cache era gravado e nunca servido —
+           * a rota refazia 12 s toda vez.
+           *
+           * AGORA: array de números é decodificado como UTF-8 e passado por
+           * JSON.parse; string é parseada direto; array de objetos é usado
+           * como está.
+           */
           const bruto = m.get('payload')
           let lido = null
-          if (Array.isArray(bruto)) lido = bruto
-          else lido = JSON.parse(String(bruto || '[]'))
+          if (Array.isArray(bruto)) {
+            const ehBytes = bruto.length > 0 && typeof bruto[0] === 'number'
+            if (ehBytes) {
+              let txt = ''
+              try {
+                txt = $os.readFile ? '' : ''
+              } catch (_) {}
+              /* decodifica UTF-8 na mão: o runtime não expõe TextDecoder */
+              let out = ''
+              let iB = 0
+              const b = bruto
+              while (iB < b.length) {
+                const c1 = b[iB++]
+                if (c1 < 0x80) {
+                  out += String.fromCharCode(c1)
+                } else if (c1 >= 0xc0 && c1 < 0xe0) {
+                  const c2 = b[iB++] & 0x3f
+                  out += String.fromCharCode(((c1 & 0x1f) << 6) | c2)
+                } else if (c1 >= 0xe0 && c1 < 0xf0) {
+                  const c2 = b[iB++] & 0x3f
+                  const c3 = b[iB++] & 0x3f
+                  out += String.fromCharCode(((c1 & 0x0f) << 12) | (c2 << 6) | c3)
+                } else {
+                  const c2 = b[iB++] & 0x3f
+                  const c3 = b[iB++] & 0x3f
+                  const c4 = b[iB++] & 0x3f
+                  const cp = ((c1 & 0x07) << 18) | (c2 << 12) | (c3 << 6) | c4
+                  const v = cp - 0x10000
+                  out += String.fromCharCode(0xd800 + (v >> 10), 0xdc00 + (v & 0x3ff))
+                }
+              }
+              lido = JSON.parse(out || '[]')
+            } else {
+              lido = bruto
+            }
+          } else {
+            lido = JSON.parse(String(bruto || '[]'))
+          }
           /**
            * VALIDA O FORMATO DO CACHE — 19/12/2026.
            * MEDIDO: com o cache, a rota devolvia 13.547 em vez de 83. O
