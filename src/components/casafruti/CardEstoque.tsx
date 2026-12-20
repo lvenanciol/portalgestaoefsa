@@ -153,6 +153,7 @@ function DetalheEstoque({
   tipoEstoqueInicial = 'inventario',
   onTipoEstoque,
   soSemCustoInicial = false,
+  onSoSemCusto,
   onFechar,
 }: {
   ano: number
