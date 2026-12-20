@@ -1278,7 +1278,7 @@ routerAdd(
                * PRODUTO. Só com `codgrupai` (grupo pai) era impossível montar
                * qualquer uma das duas: a rota agregava sempre no nível 2.
                */
-              '&fields=codprod,codgrupai,codgrupo&filter=' +
+              '&fields=codprod,codgrupai,codgrupo,produto&filter=' +
               encodeURIComponent('periodo="' + per + '" && codemp=' + emp),
             method: 'GET',
             headers: { Authorization: tok },
@@ -1291,6 +1291,9 @@ routerAdd(
               grupoDoProd[String(x.codprod)] = {
                 pai: Number(x.codgrupai),
                 sub: x.codgrupo === null || x.codgrupo === undefined ? null : Number(x.codgrupo),
+                /* nome do produto — a nuvem do N4 precisa dele e a
+                   `casafruti_estoque_periodo.descricao` vem VAZIA (medido) */
+                nome: String(x.produto || ''),
               }
             }
           }
@@ -1357,9 +1360,10 @@ routerAdd(
               valorPorGrupo['sem'] = (valorPorGrupo['sem'] || 0) + (Number(x.valor) || 0)
               continue
             }
-            /* nome do produto, para a nuvem do N4 */
-            if (nivelNuvem === 4 && x.descricao) {
-              nomes[String(x.codprod)] = String(x.descricao)
+            /* nome do produto, para a nuvem do N4 (vem do mapa, não da
+               `descricao`, que está vazia na base) */
+            if (nivelNuvem === 4 && g && g.nome) {
+              nomes[String(x.codprod)] = String(g.nome)
             }
             if (nivelNuvem === 4) {
               /* N4: a chave é o PRODUTO; o filtro do subgrupo já veio no mapa */
