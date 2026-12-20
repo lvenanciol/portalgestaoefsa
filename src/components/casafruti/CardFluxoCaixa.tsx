@@ -919,7 +919,20 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
             linhas={dias}
             menuColunas={colunasAberto}
             onFecharColunas={() => setColunasAberto(false)}
-            alturaMax={560}
+            /**
+             * ALTURA DA GRADE — 20/12/2026 (Rodada 3, item e)
+             * ===============================================
+             * Era `560` fixo. MEDIDO no Chrome: numa viewport de 633 px de
+             * altura a grade ja rola dentro (tabela 1019 px), mas numa tela
+             * de 1080 px sobram ~380 px vazios embaixo — a grade nao ocupa o
+             * espaco disponivel.
+             *
+             * `calc(100vh - 230px)` acompanha a tela: desconta o cabecalho do
+             * modal (~90), a barra de filtros (~40), o rodape (~70) e uma
+             * folga. Em tela pequena continua rolando; em tela grande
+             * preenche.
+             */
+            alturaMax={Math.max(320, window.innerHeight - 230)}
             chaveLinha={(d, i) => d.data + '-' + i}
             vazio="Nenhum lançamento no período."
             rodapePorColuna={{
