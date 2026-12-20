@@ -410,8 +410,22 @@ function DetalheEstoque({
         method: 'GET',
       })) as any
       if (r?.modo === 'produtos') {
-        setGruposPai([])
-        setGruposFilho([])
+        /**
+         * NAO ZERAR OS GRUPOS QUANDO ELES SAO O CAMINHO DE VOLTA — item d.
+         * =================================================================
+         * MEDIDO na tela (v0.0.2842): ao voltar do N4 o N3 mostrava
+         * `1 linha "(sem grupo)"` em vez dos 31 subgrupos de MERCEARIA.
+         *
+         * CAUSA: este ramo forcava `[]` nas duas listas mesmo quando
+         * `manterGrupos` era `true` — o `if (!manterGrupos)` do topo de
+         * `consultar` era inutil, porque aqui elas eram zeradas de novo,
+         * DEPOIS da resposta. O N3 sem `gruposFilho` cai no caminho
+         * `visiveis` (vazio no modo grupos) e sobra uma linha fantasma.
+         */
+        if (!manterGrupos) {
+          setGruposPai([])
+          setGruposFilho([])
+        }
         setResumo(r.resumo || null)
         setItens((r.itens || []) as any[])
         return
