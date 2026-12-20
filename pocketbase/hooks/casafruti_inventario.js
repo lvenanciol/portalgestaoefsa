@@ -502,6 +502,26 @@ routerAdd(
               delete junto.itens_total
               junto.itens = acumulado
               junto.cache = 'hit'
+              /**
+               * `?resumo=1` SERVE DO CACHE — 20/12/2026.
+               * A nuvem do N2 so precisa de grupos_pai/grupos_filho. Antes
+               * este modo refazia a consulta inteira (medido 14,6 s) porque o
+               * curto-circuito fica DEPOIS do SQL. Com o detalhe em cache, a
+               * nuvem responde sem tocar no ERP nem devolver 1,7 MB.
+               */
+              if (String(q.resumo || '') === '1') {
+                return e.json(200, {
+                  ok: true,
+                  resumo_apenas: true,
+                  empresa: junto.empresa,
+                  codemp: junto.codemp,
+                  data: junto.data,
+                  grupos_pai: junto.grupos_pai,
+                  grupos_filho: junto.grupos_filho,
+                  itens: [],
+                  cache: 'hit',
+                })
+              }
               return e.json(200, junto)
             }
           }
