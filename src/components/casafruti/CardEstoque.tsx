@@ -1169,10 +1169,13 @@ function DetalheEstoque({
            * de que algo estava em andamento.
            */}
           {!sel && carregando && (
-            <div className="px-4 py-4">
+            <div
+              className="px-4 py-4"
+              style={{ minHeight: 520, display: 'flex', flexDirection: 'column' }}
+            >
               <NuvemCarregando
                 ativo={carregando}
-                alturaMin={240}
+                alturaMin={500}
                 /**
                  * A FONTE DO N1 SAIU — causa raiz do item (a), 19/12/2026.
                  * =====================================================
@@ -1408,10 +1411,24 @@ function DetalheEstoque({
               </div>
 
               {carregandoItens && (
-                <div className="px-4 py-2">
+                /**
+                 * A NUVEM OCUPA A GRADE INTEIRA — ESTOQUE (a), 20/12/2026.
+                 * ======================================================
+                 * O DONO: "a nuvem ocupe todo o tamanho da grade/tela
+                 * disponível somente enquanto a grade/tela não é exibida".
+                 *
+                 * Antes eram `py-2` + `alturaMin=200`: a nuvem ficava como uma
+                 * tarja no topo e o resto do card aparecia vazio. Agora o bloco
+                 * toma a altura útil da grade (mesmo `alturaMax` de 520 que a
+                 * `GridConfiguravel` usa) e centraliza o conteúdo.
+                 */
+                <div
+                  className="px-4 py-2"
+                  style={{ minHeight: 520, display: 'flex', flexDirection: 'column' }}
+                >
                   <NuvemCarregando
                     ativo={carregandoItens}
-                    alturaMin={200}
+                    alturaMin={500}
                     /**
                      * NUVEM IMEDIATA NO NÍVEL 2 — item l.c (08/12/2026)
                      * `?nuvem=1` lê tabelas locais e devolve nome + valor por
