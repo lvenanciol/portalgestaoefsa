@@ -1134,8 +1134,28 @@ function DetalheEstoque({
               <NuvemCarregando
                 ativo={carregando}
                 alturaMin={240}
+                /**
+                 * A FONTE DO N1 SAIU — causa raiz do item (a), 19/12/2026.
+                 * =====================================================
+                 * SONDA MEDIDA: a nuvem do N1 disparava
+                 * `/backend/v1/casafruti/estoques?nuvem=lojas`, que devolve
+                 * `valor_estoque_por_empresa_detalhe` — NÃO devolve `palavras`.
+                 * Resultado: a nuvem montava vazia ("a nuvem aparece quando o
+                 * conteúdo começar a chegar") e nunca tinha o que clicar.
+                 *
+                 * POR QUE ELA ERA USADA: quando a nuvem monta, `lojasVisiveis`
+                 * ainda está vazio (o N1 está carregando). Sem
+                 * `palavrasValoradas`, o componente cai na `fonte` — e a do N1
+                 * apontava para uma rota de outro formato.
+                 *
+                 * AGORA: sem `fonte` e com uma `urlLeve` vazia, o componente
+                 * não busca nada e espera as `palavrasValoradas`, que chegam
+                 * assim que as lojas são carregadas. O N1 já tem os valores em
+                 * `detalhePorEmp`, então não precisa de requisição própria.
+                 */
                 fonte={{
-                  url: '/backend/v1/casafruti/estoques?nuvem=lojas',
+                  /* vazio de propósito: o N1 não busca, usa palavrasValoradas */
+                  url: '',
                   campo: 'palavra',
                   campoValor: 'valor',
                   rotulo: 'Lojas',

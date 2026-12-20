@@ -171,7 +171,19 @@ export function NuvemCarregando({
       return
     }
 
+    /**
+     * FONTE VAZIA = NÃO BUSCAR — item (a), 19/12/2026.
+     * ==============================================
+     * O N1 do Estoque passou a alimentar a nuvem só por `palavrasValoradas`
+     * (os valores já estão em `detalhePorEmp`). A `fonte` dele apontava para
+     * `?nuvem=lojas`, que responde em outro formato (sem `palavras`), e era
+     * isso que deixava a nuvem VAZIA: o componente montava, chamava essa
+     * rota e não encontrava nada para desenhar.
+     *
+     * Com `fonte.url` vazio o componente não faz requisição nenhuma.
+     */
     const urlBusca = urlLeve || fonte.url
+    if (!urlBusca) return
     /**
      * NUVEM AO VOLTAR N2 → N1 — item (d), 15/12/2026
      * ==============================================
