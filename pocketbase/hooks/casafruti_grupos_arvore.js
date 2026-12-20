@@ -344,9 +344,31 @@ routerAdd(
        *   1) sem empresa escolhida → restringe a 1..13 (é o grupo do ERP)
        *   2) `empresa=N` no query continua funcionando para drilldown
        */
+      /**
+       * GRUPO DE EMPRESAS DO FLUXO — AMPLIADO PARA 1..15 EM 20/12/2026.
+       * =================================================================
+       * O DONO comparou o print do PGE com o do Sankhya (D178) e o dia 01/12
+       * divergia em R$ 59.708,79 no Geral. MEDIDO:
+       *
+       *   PGE   1..13  → geral_tot 612.524,93 · geral_pg 607.372,62
+       *   emp 14 so    → desp_tot    59.708,79 (dia 01/12)
+       *   SANKHYA      → geral_tot 672.233,72 · geral_pg 655.295,19
+       *
+       * 612.524,93 + 59.708,79 = 672.233,72  (exato)
+       * 607.372,62 + 47.922,57 = 655.295,19  (exato)
+       *
+       * Ou seja: o relatorio do ERP passou a incluir a empresa 14 (CONDE DE
+       * BONFIM), que entrou em operacao depois da medicao de 29/11 que fixou
+       * o intervalo em 1..13. O filtro de 1..13 estava certo na epoca e ficou
+       * para tras quando a loja nova comecou a ter movimento.
+       *
+       * Agora o intervalo acompanha a lista do grupo: 1..15 (a 15 TIJUCA nao
+       * teve movimento em dez/2026, entao nao muda o numero — mas passa a
+       * entrar sozinha quando tiver).
+       */
       const fltEmpF = /^\d+$/.test(empF)
         ? ' AND F.CODEMP = ' + empF + ' '
-        : ' AND F.CODEMP BETWEEN 1 AND 13 '
+        : ' AND F.CODEMP BETWEEN 1 AND 15 '
       const NAT_MERC = '1020401,1020402,1051604,2010101,3010101,3010104'
       const PARC_REDE = '358,359,3239'
 
