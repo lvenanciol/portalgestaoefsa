@@ -1481,8 +1481,32 @@ routerAdd(
      * `valor_estoque`. Sem este marcador a tela serviria o numero antigo do
      * cache e a correcao pareceria nao ter efeito.
      */
-    const chaveConsolidado =
-      'casafruti_inv_cons_v2e_' + codemps.join('_') + '_' + datasPorLoja.join('_')
+    /**
+     * CHAVE DO CONSOLIDADO — CORRIGIDA 20/12/2026 (limite de 60 caracteres).
+     * ====================================================================
+     * MEDIDO no log: `[inv] gravacao do consolidado FALHOU: GoError: chave:
+     * Must be no more than 60 character(s).`
+     *
+     * A chave era `casafruti_inv_cons_v2e_` + 11 codemps + 11 datas, todos
+     * unidos por "_": passava de 130 caracteres. O campo `chave` de
+     * `sankhya_cache` aceita 60.
+     *
+     * EFEITO: a gravacao falhava SEMPRE, em silencio (o erro ia para o log e
+     * o codigo seguia). O N1 relia a copia antiga gravada antes desta rodada
+     * e por isso `sem_faltas`/`sem_sobras` nunca apareciam, mesmo com o
+     * codigo certo no pod.
+     *
+     * AGORA: um FINGERPRINT curto e deterministico das mesmas informacoes —
+     * as lojas e as datas continuam mandando no cache (recontagem muda o
+     * numero), mas cabem em 60. O hash e simples de proposito: precisa ser o
+     * mesmo entre execucoes, nao precisa ser criptografico.
+     */
+    const assinaturaCons = codemps.join(',') + '|' + datasPorLoja.join(',')
+    let hCons = 5381
+    for (let iH = 0; iH < assinaturaCons.length; iH++) {
+      hCons = ((hCons << 5) + hCons + assinaturaCons.charCodeAt(iH)) >>> 0
+    }
+    const chaveConsolidado = 'casafruti_inv_cons_v2f_' + hCons.toString(36)
 
     let consolidado = null
     let cacheCons = null
