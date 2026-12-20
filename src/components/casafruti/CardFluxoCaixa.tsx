@@ -1237,12 +1237,22 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
           )}
         </div>
         {tipo === 'capex' && (
+          /**
+           * AVISO DO CAPEX — reescrito 20/12/2026 (item c).
+           * O DONO definiu: "capex = grupos de natureza >= 302". Entao o
+           * modo nao e' mais um botaozinho decorativo: ele FILTRA as linhas
+           * pela natureza. Quando nao ha movimento no periodo, o aviso diz
+           * isso — antes ele prometia "as colunas continuam completas", o que
+           * virou mentira depois do filtro.
+           */
           <div
             className="mb-2 rounded-md border px-3 py-1.5 text-[10.5px] leading-tight"
             style={{ background: '#fffbeb', color: '#92400e', borderColor: '#fde68a' }}
           >
-            Capex não tem coluna própria no Fluxo de Caixa — investimento está no card
-            <strong> Investimentos</strong>. As colunas continuam completas aqui.
+            {diasVisiveis.length === 0
+              ? 'Capex = grupos de natureza 302 em diante. Nenhum movimento no período — os investimentos detalhados estão no card '
+              : 'Capex = grupos de natureza 302 em diante. Só os lançamentos desse grupo estão nesta grade; o detalhe por projeto está no card '}
+            <strong>Investimentos</strong>.
           </div>
         )}
         {
