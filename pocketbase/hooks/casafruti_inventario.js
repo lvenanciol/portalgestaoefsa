@@ -140,6 +140,106 @@ routerAdd(
     // A versão com subquery por linha levava a edge a devolver HTTP 400
     // (consulta pesada demais). Separadas, cada uma responde em ~2 s e o
     // cruzamento por CODEMP é feito aqui, em memória.
+    /**
+     * CAMINHO DO DETALHE (N2) SERVE DO CACHE ANTES DE QUALQUER SQL — 20/12/2026.
+     * ========================================================================
+     * CAUSA MEDIDA: pedir `?empresa=8` executava, primeiro, as TRES consultas
+     * do N1 (TSIEMP + o COUNT com CFSA_GET_CUS_MED_SEM_ICMS sobre TGFCTE + o
+     * sem-custo), so para descobrir a DATA do inventario daquela loja — e so
+     * depois ia ao cache do detalhe. Resultado: 15 s num cache HIT, com o dado
+     * ja gravado.
+     *
+     * AGORA a data sai do PROPRIO cache: procuro a chave mais recente da loja
+     * (`casafruti_inv_v5_<emp>_<AAAAMMDD>`), ordenada pela data embutida. Se
+     * nao houver nenhuma, o fluxo antigo segue e as SQLs do N1 rodam.
+     */
+    const empAntes = parseInt(String(q.empresa || ''), 10)
+    if (empAntes) {
+      let chaveDet = ''
+      try {
+        const achadas = $app.findRecordsByFilter(
+          'sankhya_cache',
+          "chave ~ 'casafruti_inv_v5_" + empAntes + '_' + "'",
+          '-chave',
+          20,
+          0,
+        )
+        let melhor = ''
+        for (const rA of achadas || []) {
+          const ch = String(rA.getString('chave') || '')
+          /* ignora fragmentos: _p1, _p2 ... */
+          if (ch.indexOf('_p') > 0 && ch.lastIndexOf('_p') > ch.lastIndexOf('_')) continue
+          const m = ch.match(/_(\d{8})$/)
+          if (!m) continue
+          if (m[1] > melhor) melhor = m[1]
+        }
+        if (melhor) chaveDet = 'casafruti_inv_v5_' + empAntes + '_' + melhor
+      } catch (_) {}
+
+      if (chaveDet) {
+        try {
+          const rgD = $app.findFirstRecordByFilter('sankhya_cache', "chave = '" + chaveDet + "'")
+          if (rgD) {
+            const cabD = JSON.parse(rgD.getString('payload') || '{}')
+            if (cabD && cabD.codemp === empAntes) {
+              if (String(q.resumo || '') === '1' && cabD.grupos_pai) {
+                return e.json(200, {
+                  ok: true,
+                  resumo_apenas: true,
+                  empresa: cabD.empresa,
+                  codemp: cabD.codemp,
+                  data: cabD.data,
+                  grupos_pai: cabD.grupos_pai,
+                  grupos_filho: cabD.grupos_filho,
+                  itens: [],
+                  cache: 'hit',
+                })
+              }
+              if (!cabD.fragmentado && Array.isArray(cabD.itens) && cabD.itens.length) {
+                cabD.cache = 'hit'
+                return e.json(200, cabD)
+              }
+              if (cabD.fragmentado && cabD.partes > 0) {
+                const acum = []
+                let okPartes = true
+                for (let p = 1; p <= cabD.partes; p++) {
+                  try {
+                    const rp = $app.findFirstRecordByFilter(
+                      'sankhya_cache',
+                      "chave = '" + chaveDet + '_p' + p + "'",
+                    )
+                    if (!rp) {
+                      okPartes = false
+                      break
+                    }
+                    const bl = JSON.parse(rp.getString('payload') || '[]')
+                    if (!Array.isArray(bl)) {
+                      okPartes = false
+                      break
+                    }
+                    for (let k = 0; k < bl.length; k++) acum.push(bl[k])
+                  } catch (_) {
+                    okPartes = false
+                    break
+                  }
+                }
+                if (okPartes && acum.length === Number(cabD.itens_total)) {
+                  const juntoD = {}
+                  for (const kk of Object.keys(cabD)) juntoD[kk] = cabD[kk]
+                  delete juntoD.fragmentado
+                  delete juntoD.partes
+                  delete juntoD.itens_total
+                  juntoD.itens = acum
+                  juntoD.cache = 'hit'
+                  return e.json(200, juntoD)
+                }
+              }
+            }
+          }
+        } catch (_) {}
+      }
+    }
+
     const rEmp = rodar('SELECT CODEMP, RAZAOABREV FROM SANKHYA.TSIEMP ORDER BY CODEMP')
     if (rEmp.erro) return e.json(502, { ok: false, erro: 'empresas: ' + rEmp.erro })
 
