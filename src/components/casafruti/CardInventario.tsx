@@ -1310,8 +1310,22 @@ function DetalheInventario({
                     ),
                     0,
                   ),
-                  faltas: brl(lojasRodape.reduce((a: number, l: any) => a + (l.faltas || 0), 0)),
-                  sobras: brl(lojasRodape.reduce((a: number, l: any) => a + (l.sobras || 0), 0)),
+                  /**
+                   * FALTAS E SOBRAS NO RECORTE — 20/12/2026 (item a).
+                   * ================================================
+                   * MEDIDO antes: com a flag marcada o rodape mostrava
+                   * faltas R$ -3.854.698,93 e sobras R$ 1.886.647,95 — o total
+                   * da empresa inteira, enquanto as linhas ja mostravam o
+                   * recorte (R$ 1,71). Nao existe `sem_faltas`/`sem_sobras`
+                   * por loja na API, entao repetir o total seria mentir:
+                   * declaro "—" e o numero aparece ao desmarcar a flag.
+                   */
+                  faltas: soSemCustoLoja
+                    ? '—'
+                    : brl(lojasRodape.reduce((a: number, l: any) => a + (l.faltas || 0), 0)),
+                  sobras: soSemCustoLoja
+                    ? '—'
+                    : brl(lojasRodape.reduce((a: number, l: any) => a + (l.sobras || 0), 0)),
                   quebra: (() => {
                     const base = lojasRodape.reduce(
                       (a: number, l: any) =>
