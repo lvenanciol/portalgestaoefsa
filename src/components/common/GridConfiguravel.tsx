@@ -958,11 +958,26 @@ export function GridConfiguravel<T>({
     if (mexeu.current) personalizadaRef.current = true
   }, [ordem, larguras, ocultas, rotulos])
   useEffect(() => {
-    if (idAnterior.current === null) {
-      idAnterior.current = id
-      return
-    }
-    if (idAnterior.current === id) return
+    /**
+     * NA MONTAGEM TAMBÉM SE LÊ O SERVIDOR — 20/12/2026.
+     * =================================================
+     * O DONO reabriu o item: "não está persistindo/memorizado por usuário do
+     * app PGE". MEDIDO com o `fetch` instrumentado: **zero** chamadas a
+     * `preferencias_grade` ao abrir o card.
+     *
+     * CAUSA: quem evita "apagar uma alteração recém-feita" aqui é
+     * `pularSalvar` e a comparação de `id`, não este `return`. Ele existia
+     * para não reler o localStorage na montagem — mas `carregarServidor`
+     * mora DENTRO deste efeito, então a preferência do servidor nunca era
+     * consultada na primeira abertura. Em máquina nova, ou com o navegador
+     * limpo, a configuração do usuário nunca chegava.
+     *
+     * AGORA: em `id` novo, o efeito segue até o fim — relê o localStorage
+     * (idempotente, o `useState` já leu o mesmo) E consulta o servidor. O
+     * `pularSalvar` continua impedindo que a releitura vire gravação.
+     */
+    const primeiraVez = idAnterior.current === null
+    if (!primeiraVez && idAnterior.current === id) return
     idAnterior.current = id
     pularSalvar.current = true
     const c = carregar(id)
