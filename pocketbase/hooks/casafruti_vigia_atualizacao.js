@@ -1433,9 +1433,21 @@ cronAdd('casafruti_saltos_custo_alerta', '*/5 * * * *', () => {
       const r = $http.send({
         url:
           alvos[iA] +
+          /**
+           * SEM `recarregar=1` — 20/12/2026.
+           * =====================================
+           * `recarregar=1` OBRIGA a varredura completa (12,3 s no ERP) e o
+           * servidor corta a conexão em 8 s: o cron nunca concluía e o
+           * catálogo mostrava `disparado_sem_resposta`.
+           *
+           * O cache de saltos é gravado pela varredura e revalidado pela
+           * carga de custo (23:10 BRT). O alerta das 08:20 BRT só precisa LER
+           * o que a varredura já achou — 0,05 s em vez de 12,3 s.
+           * Quando o cache não existir, a rota varre sozinha e grava.
+           */
           '/backend/v1/casafruti/custo-saltos?periodo=' +
           perA +
-          '&recarregar=1&alerta=1',
+          '&alerta=1',
         method: 'GET',
         headers: { Authorization: tok },
         timeout: 25,
