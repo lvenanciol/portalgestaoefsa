@@ -88,6 +88,30 @@ routerAdd(
         critico: true,
       },
       {
+        /**
+         * RODADA 2 — 20/12/2026 (item d do dono)
+         * "Estratégias de carregamento em tabelas locais para o que hoje é
+         *  consulta ao ERP ao vivo", e visível em Gestão Alertas.
+         *
+         * O cache por clique JÁ existia (TTL 12 h). O problema era o FRIO:
+         * medido nesta rodada, Despesas N3 levou 44.606 ms e N4 13.215 ms no
+         * primeiro clique. Com o cache quente: N1 38 ms · N2 31 ms · N3 49 ms
+         * · N4 40 ms · Fluxo card 31 ms · Fluxo dia 67 ms.
+         *
+         * O job percorre N1 → N2 de cada loja → fluxo card de cada empresa, e
+         * reserva UM alvo pesado por rodada para não afogar o ERP.
+         */
+        chave: 'casafruti_desp_aquecer',
+        titulo: 'Aquecer Despesas e Fluxo de Caixa',
+        descricao:
+          'Pre-calcula Despesas (N1 + N2 por loja) e o Fluxo card de cada empresa, mais 1 alvo pesado por rodada. Sem ele o primeiro clique paga até 44 s de ERP.',
+        hook: 'casafruti_desempenho_cron.js',
+        padrao_cron: '45 * * * *',
+        intervalo_humano: 'De hora em hora, aos 45 min',
+        categoria: 'Desempenho',
+        critico: false,
+      },
+      {
         chave: 'casafruti_arv_aquecer',
         titulo: 'Aquecer cache do grupos-árvore',
         descricao: 'Grava o JSON de N1/N2 em cache. Sem ele a tela leva 22 s.',
