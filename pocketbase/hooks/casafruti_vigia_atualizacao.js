@@ -990,6 +990,17 @@ routerAdd(
           if (valido) {
             achados = lido
             doCache = true
+          } else {
+            try {
+              console.log(
+                '[saltos] cache INVALIDO tipo=' +
+                  (Array.isArray(bruto) ? 'array' : typeof bruto) +
+                  ' len=' +
+                  (Array.isArray(lido) ? lido.length : '?') +
+                  ' primeiro=' +
+                  JSON.stringify(Array.isArray(lido) && lido.length ? lido[0] : null).slice(0, 120),
+              )
+            } catch (_) {}
           }
         }
       } catch (eCache) {
