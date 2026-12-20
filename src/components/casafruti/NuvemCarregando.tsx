@@ -139,6 +139,8 @@ export function NuvemCarregando({
   const [palavras, setPalavras] = useState<PalavraValor[]>([])
   const [reveladas, setReveladas] = useState(0)
   const tentou = useRef<string>('')
+  /** número da última requisição disparada — ver o comentário no efeito */
+  const seqAtual = useRef<number>(0)
 
   /* ---------- origem ---------- */
   useEffect(() => {
@@ -187,11 +189,46 @@ export function NuvemCarregando({
      * busca acontece. Requisição repetida no mesmo render continua barrada,
      * porque a chave não muda entre renders consecutivos do mesmo nível.
      */
-    let vivo = true
+    /**
+     * CONTADOR EM VEZ DE BOOLEANO — hipótese do `vivo`, 19/12/2026.
+     * ============================================================
+     * O padrão anterior era `let vivo = true; ... return () => { vivo = false }`.
+     * Isso é frágil por dois motivos:
+     *
+     *  1) O cleanup roda em TODA mudança de dependência, não só ao desmontar.
+     *     Se o pai re-renderiza e a URL é remontada com um valor diferente
+     *     (mesmo que só em formatação), o `vivo` da PRIMEIRA execução vira
+     *     `false` e a resposta dela — que é a que ia popular a nuvem — é
+     *     descartada. Com o cache quente, a requisição nova já volta com o
+     *     componente em outro estado, e a nuvem fica vazia para sempre.
+     *
+     *  2) Em React 18 (StrictMode), o efeito roda duas vezes no mount. A
+     *     primeira instância tem o `vivo` anulado; se a segunda não disparar
+     *     por qualquer motivo, nenhuma resposta é aplicada.
+     *
+     * O contador resolve os dois: cada execução guarda o seu número e só
+     * aplica o resultado se ainda for a MAIS RECENTE. Não depende de cleanup.
+     */
+    seqAtual.current += 1
+    const minhaSeq = seqAtual.current
 
     pb.send(urlBusca, { method: 'GET' })
       .then((r: any) => {
-        if (!vivo) return
+        /**
+         * LOG TEMPORÁRIO DE SONDA — remover após a prova.
+         * Diz se a rota respondeu e quantas palavras vieram.
+         */
+        try {
+          console.log(
+            '[nuvem-sonda] url=' +
+              String(urlBusca).slice(0, 70) +
+              ' temPalavras=' +
+              String(Array.isArray(r && r.palavras) ? r.palavras.length : 'nao') +
+              ' chaves=' +
+              String(r && typeof r === 'object' ? Object.keys(r).slice(0, 6).join(',') : '-'),
+          )
+        } catch (_) {}
+        if (minhaSeq !== seqAtual.current) return
         if (Array.isArray(r?.palavras) && r.palavras.length) {
           /**
            * NUVEM DO N3 NO MODO TAXA — item (g), 16/12/2026
@@ -296,6 +333,18 @@ export function NuvemCarregando({
               return {
                 texto: String(x[fonte.campo] || '').trim(),
                 valor: isFinite(v) ? Math.abs(v) : 0,
+                /**
+                 * SEGUNDO CAMINHO TAMBÉM PRECISA DA CHAVE — item (a).
+                 * ====================================================
+                 * Este map é o que trata a resposta quando ela vem em
+                 * `grupos`/`itens`/`lojas` (não em `palavras`). Ele também
+                 * criava objeto novo e perdia `chave`/`nivel`, então a nuvem
+                 * desenhada por AQUI continuava sem clique — corrigir só o
+                 * primeiro map deixava metade dos casos quebrada.
+                 */
+                chave:
+                  x.cod !== undefined ? x.cod : x.codgrupo !== undefined ? x.codgrupo : undefined,
+                nivel: nivelAtual,
               }
             })
             .filter(function (p: any) {
@@ -310,9 +359,11 @@ export function NuvemCarregando({
       })
       .catch(() => {})
 
-    return () => {
-      vivo = false
-    }
+    /**
+     * O cleanup NÃO invalida mais a requisição: quem decide é o contador
+     * acima. Manter um `vivo = false` aqui era o que descartava a resposta
+     * boa quando as dependências mudavam uma vez a mais.
+     */
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ativo, fonte.url, fonte.campo, fonte.campoValor, urlLeve])
 
