@@ -1939,6 +1939,17 @@ routerAdd(
          */
         sem_antes: emp.sem_antes || 0,
         sem_liquido: emp.sem_liquido || 0,
+        /**
+         * FALTAS E SOBRAS DO RECORTE — Oportunidade 3, 20/12/2026.
+         * ======================================================
+         * A `lista` é o que a TELA lê (o `empresas` é interno). Eu havia
+         * posto os campos só no `empresas`, e por isso a resposta saía sem
+         * eles: `sem_antes` aparecia (estava nos dois) e `sem_faltas` não.
+         * Era o mesmo erro da primeira tentativa do filtro, documentado logo
+         * acima — passar o campo no objeto interno e esquecer da lista.
+         */
+        sem_faltas: emp.sem_faltas || 0,
+        sem_sobras: emp.sem_sobras || 0,
         sem_itens: emp.sem_itens || 0,
       }
     })
