@@ -441,8 +441,55 @@ routerAdd(
       if (rec) {
         try {
           const guardado = JSON.parse(rec.getString('payload') || '{}')
-          if (guardado && guardado.codemp === empUnica) {
+          if (guardado && guardado.codemp === empUnica && !guardado.fragmentado) {
             return e.json(200, guardado)
+          }
+        } catch (_) {}
+      }
+      /**
+       * CACHE EM FRAGMENTOS — 20/12/2026 (INVENTARIO c, N2).
+       * ====================================================
+       * O DONO: "melhorar performance ... N2, N3 e N4".
+       *
+       * CAUSA MEDIDA (log do pod): `payload: The maximum allowed JSON size is
+       * 500000 bytes`. O detalhe da loja 8 tem 5.032 itens — ~1,2 MB de JSON.
+       * A gravação era recusada e o `catch` escondia: 0 chaves `inv_v5` na
+       * base, e o N2 refazia 19 s a cada abertura.
+       *
+       * AGORA o payload grande é dividido em partes de ~350 KB. Cada parte é
+       * um registro próprio (`..._p1`, `..._p2`, ...) e o registro principal
+       * guarda só o cabeçalho com `fragmentado: true` e o número de partes.
+       * A leitura remonta na ordem. Se faltar qualquer parte, trata como miss
+       * — nunca devolve meio detalhe.
+       */
+      if (rec) {
+        try {
+          const cab = JSON.parse(rec.getString('payload') || '{}')
+          if (cab && cab.codemp === empUnica && cab.fragmentado && cab.partes > 0) {
+            const pedacos = []
+            let completo = true
+            for (let p = 1; p <= cab.partes; p++) {
+              try {
+                const rp = $app.findFirstRecordByFilter(
+                  'sankhya_cache',
+                  "chave = '" + chaveCache + '_p' + p + "'",
+                )
+                if (!rp) {
+                  completo = false
+                  break
+                }
+                pedacos.push(rp.getString('payload') || '')
+              } catch (_) {
+                completo = false
+                break
+              }
+            }
+            if (completo) {
+              const junto = JSON.parse(pedacos.join(''))
+              if (junto && junto.codemp === empUnica && Array.isArray(junto.itens)) {
+                return e.json(200, junto)
+              }
+            }
           }
         } catch (_) {}
       }
@@ -1106,18 +1153,54 @@ routerAdd(
          * N2 refazia 19 s a cada abertura. Agora usa ISO, que o campo aceita.
          */
         const agora = new Date().toISOString()
-        if (rec) {
-          rec.set('payload', JSON.stringify(resposta))
-          rec.set('gerado_em', agora)
-          rec.set('status', 'ok')
-          $app.save(rec)
+        const json = JSON.stringify(resposta)
+        /**
+         * LIMITE DE 500 KB POR CAMPO — medido no log do pod.
+         * Acima disso, divide em partes e guarda um cabecalho no principal.
+         */
+        const LIMITE = 350000
+        const partes = []
+        if (json.length > LIMITE) {
+          for (let i = 0; i < json.length; i += LIMITE) {
+            partes.push(json.slice(i, i + LIMITE))
+          }
+        }
+        const gravar = function (chave, corpo) {
+          let alvo = null
+          try {
+            alvo = $app.findFirstRecordByFilter('sankhya_cache', "chave = '" + chave + "'")
+          } catch (_) {}
+          const rg = alvo || new Record(col)
+          rg.set('chave', chave)
+          rg.set('payload', corpo)
+          rg.set('gerado_em', agora)
+          rg.set('status', 'ok')
+          $app.save(rg)
+        }
+        if (partes.length) {
+          for (let p = 0; p < partes.length; p++) {
+            gravar(chaveCache + '_p' + (p + 1), partes[p])
+          }
+          gravar(
+            chaveCache,
+            JSON.stringify({ codemp: empUnica, fragmentado: true, partes: partes.length }),
+          )
+          /**
+           * SOBRAS DE UMA GRAVACAO MAIOR — se o numero de partes diminuiu,
+           * as antigas ficariam orfas e seriam lidas por engano se a contagem
+           * voltasse a crescer. Apaga o excedente.
+           */
+          try {
+            for (let sobra = partes.length + 1; sobra <= partes.length + 6; sobra++) {
+              const rs = $app.findFirstRecordByFilter(
+                'sankhya_cache',
+                "chave = '" + chaveCache + '_p' + sobra + "'",
+              )
+              if (rs) $app.delete(rs)
+            }
+          } catch (_) {}
         } else {
-          const novo = new Record(col)
-          novo.set('chave', chaveCache)
-          novo.set('payload', JSON.stringify(resposta))
-          novo.set('gerado_em', agora)
-          novo.set('status', 'ok')
-          $app.save(novo)
+          gravar(chaveCache, json)
         }
       } catch (eCache) {
         try {
