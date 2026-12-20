@@ -170,7 +170,7 @@ export function DrilldownModal({
       {/* corpo */}
       <div className="flex-1 overflow-auto p-3 bg-gray-50">
         {carregando ? (
-          <div className="p-4">
+          <div className="p-2 h-full flex flex-col">
             {/**
              * NUVEM DE PALAVRAS NO CARREGAMENTO — item 2.0 (02/12/2026)
              * O dono: "estender nuvem de palavras para Perdas, Consumo,
@@ -182,9 +182,28 @@ export function DrilldownModal({
              * nuvem não aparece e sobra só a barra — nunca inventa palavra.
              */}
             {nuvemUrl && nuvemCampo && (
-              <div className="mb-3">
+              /**
+               * A NUVEM OCUPA A GRADE INTEIRA — 20/12/2026 (item b do
+               * Inventario).
+               * ======================================================
+               * O DONO: "a nuvem ocupe todo o tamanho da grade/tela
+               * disponivel somente enquanto a grade/tela nao e exibida".
+               *
+               * Antes o container era `mb-3` (altura do CONTEUDO) e a nuvem
+               * tinha `minHeight: 260` — num modal de 633 px sobrava metade
+               * da tela vazia em branco embaixo, e o dono lia isso como "a
+               * nuvem nao ocupa o espaco".
+               *
+               * Agora o container e `flex-1` + `h-full` e a nuvem recebe
+               * `alturaMin="100%"` com `flexGrow`, entao ela estica ate o
+               * rodape do modal. Quando o conteudo chega, o ramo de
+               * `carregando` sai inteiro e a grade assume o lugar — a nuvem
+               * nunca divide espaco com a grade.
+               */
+              <div className="flex-1 min-h-0 w-full">
                 <NuvemCarregando
                   ativo={!!carregando}
+                  alturaMin="100%"
                   fonte={{
                     url: nuvemUrl,
                     campo: nuvemCampo,

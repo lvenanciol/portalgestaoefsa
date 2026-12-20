@@ -112,7 +112,8 @@ export function NuvemCarregando({
 }: {
   fonte: Fonte
   ativo: boolean
-  alturaMin?: number
+  /** aceita número (px) ou '100%' para esticar no modal — 20/12/2026 */
+  alturaMin?: number | string
   palavrasValoradas?: PalavraValor[]
   /** rota LEVE só com nomes/valores dos grupos — carrega em milissegundos */
   urlLeve?: string
@@ -475,8 +476,15 @@ export function NuvemCarregando({
 
   return (
     <div
-      className="w-full flex flex-col items-center justify-center rounded-xl overflow-hidden"
-      style={{ minHeight: alturaMin, background: '#FCFDFC', border: '1px dashed #E5E7EB' }}
+      /* `flexGrow` + `height: 100%` fazem a nuvem esticar ate o fim do modal
+         quando o pai ja e flex — item b do Inventario, 20/12/2026. */
+      className="w-full flex-1 flex flex-col items-center justify-center rounded-xl overflow-hidden"
+      style={{
+        minHeight: alturaMin,
+        height: '100%',
+        background: '#FCFDFC',
+        border: '1px dashed #E5E7EB',
+      }}
       aria-live="polite"
       aria-label="Conteúdo em carregamento"
     >

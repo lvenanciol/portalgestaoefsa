@@ -1143,7 +1143,20 @@ function DetalheInventario({
                        * mostrar a soma dos itens SEM CUSTO (a mesma conta do
                        * N2/N3), não o total da loja. Sem o filtro, nada muda.
                        */
-                      const v = soSemCustoLoja ? l.sem_antes : l.valor_estoque
+                      /**
+                       * sem_antes VEM 0 — USA sem_antes + sem_liquido.
+                       * =================================================
+                       * MEDIDO em 20/12/2026 (v0.0.2829, emp 1 MARIZ):
+                       *   sem_itens=46   sem_antes=0   sem_liquido=0,06
+                       * O `sem_antes` sozinho dava R$ 0,00 em toda loja, e o
+                       * `?? 0` ainda escondia a ausencia do dado. O valor do
+                       * recorte e `sem_antes + sem_liquido` = o EST. DEPOIS
+                       * dos itens sem custo — o mesmo criterio do N2/N3 e do
+                       * card Estoques.
+                       */
+                      const v = soSemCustoLoja
+                        ? (Number(l.sem_antes) || 0) + (Number(l.sem_liquido) || 0)
+                        : l.valor_estoque
                       return (
                         <span className="tabular-nums text-gray-700">
                           {v === null || v === undefined ? '—' : brl(v)}
@@ -1151,7 +1164,9 @@ function DetalheInventario({
                       )
                     },
                     valorOrdenacao: (l: any) =>
-                      (soSemCustoLoja ? l.sem_antes : l.valor_estoque) || 0,
+                      (soSemCustoLoja
+                        ? (Number(l.sem_antes) || 0) + (Number(l.sem_liquido) || 0)
+                        : l.valor_estoque) || 0,
                   },
                   {
                     key: 'itens',
@@ -1280,7 +1295,10 @@ function DetalheInventario({
                   est_antes: brl(
                     lojasRodape.reduce(
                       (a: number, l: any) =>
-                        a + (Number(soSemCustoLoja ? l.sem_antes : l.valor_estoque) || 0),
+                        a +
+                        (soSemCustoLoja
+                          ? (Number(l.sem_antes) || 0) + (Number(l.sem_liquido) || 0)
+                          : Number(l.valor_estoque) || 0),
                       0,
                     ),
                   ),
@@ -1297,7 +1315,10 @@ function DetalheInventario({
                   quebra: (() => {
                     const base = lojasRodape.reduce(
                       (a: number, l: any) =>
-                        a + (Number(soSemCustoLoja ? l.sem_antes : l.valor_estoque) || 0),
+                        a +
+                        (soSemCustoLoja
+                          ? (Number(l.sem_antes) || 0) + (Number(l.sem_liquido) || 0)
+                          : Number(l.valor_estoque) || 0),
                       0,
                     )
                     const liq = lojasRodape.reduce(
