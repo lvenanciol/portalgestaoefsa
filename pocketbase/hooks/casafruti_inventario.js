@@ -453,20 +453,25 @@ routerAdd(
        *
        * CAUSA MEDIDA (log do pod): `payload: The maximum allowed JSON size is
        * 500000 bytes`. O detalhe da loja 8 tem 5.032 itens — ~1,2 MB de JSON.
-       * A gravação era recusada e o `catch` escondia: 0 chaves `inv_v5` na
-       * base, e o N2 refazia 19 s a cada abertura.
+       * A gravacao era recusada e o `catch` escondia: 0 chaves `inv_v5` na
+       * base e o N2 refazia 19 s a cada abertura.
        *
-       * AGORA o payload grande é dividido em partes de ~350 KB. Cada parte é
-       * um registro próprio (`..._p1`, `..._p2`, ...) e o registro principal
-       * guarda só o cabeçalho com `fragmentado: true` e o número de partes.
-       * A leitura remonta na ordem. Se faltar qualquer parte, trata como miss
-       * — nunca devolve meio detalhe.
+       * POR QUE NAO CORTAR A STRING JSON: o campo e Text e o PocketBase
+       * RE-SERIALIZA o valor — um pedaco de 350.000 caracteres voltava com
+       * 390.224 (aspas escapadas) e a concatenacao nao reconstruia o original.
+       * MEDIDO na sonda.
+       *
+       * AGORA cada parte e um JSON VALIDO por si: um ARRAY de itens. O
+       * cabecalho (resumo, grupos, data) fica no registro principal e as
+       * partes trazem so `itens`, em blocos. A leitura faz JSON.parse de
+       * cada parte e concatena os arrays — sem depender de tamanho de string.
+       * Se faltar qualquer parte, trata como miss: nunca devolve meio detalhe.
        */
       if (rec) {
         try {
           const cab = JSON.parse(rec.getString('payload') || '{}')
           if (cab && cab.codemp === empUnica && cab.fragmentado && cab.partes > 0) {
-            const pedacos = []
+            const acumulado = []
             let completo = true
             for (let p = 1; p <= cab.partes; p++) {
               try {
@@ -478,17 +483,26 @@ routerAdd(
                   completo = false
                   break
                 }
-                pedacos.push(rp.getString('payload') || '')
+                const bloco = JSON.parse(rp.getString('payload') || '[]')
+                if (!Array.isArray(bloco)) {
+                  completo = false
+                  break
+                }
+                for (let k = 0; k < bloco.length; k++) acumulado.push(bloco[k])
               } catch (_) {
                 completo = false
                 break
               }
             }
-            if (completo) {
-              const junto = JSON.parse(pedacos.join(''))
-              if (junto && junto.codemp === empUnica && Array.isArray(junto.itens)) {
-                return e.json(200, junto)
-              }
+            if (completo && acumulado.length === Number(cab.itens_total)) {
+              const junto = {}
+              for (const kk of Object.keys(cab)) junto[kk] = cab[kk]
+              delete junto.fragmentado
+              delete junto.partes
+              delete junto.itens_total
+              junto.itens = acumulado
+              junto.cache = 'hit'
+              return e.json(200, junto)
             }
           }
         } catch (_) {}
@@ -1155,16 +1169,11 @@ routerAdd(
         const agora = new Date().toISOString()
         const json = JSON.stringify(resposta)
         /**
-         * LIMITE DE 500 KB POR CAMPO — medido no log do pod.
-         * Acima disso, divide em partes e guarda um cabecalho no principal.
+         * PARTES = ARRAYS DE ITENS VALIDOS — ver comentario da leitura.
+         * Bloco de 600 itens fica bem abaixo do limite de 500 KB mesmo com
+         * descricoes longas.
          */
-        const LIMITE = 350000
-        const partes = []
-        if (json.length > LIMITE) {
-          for (let i = 0; i < json.length; i += LIMITE) {
-            partes.push(json.slice(i, i + LIMITE))
-          }
-        }
+        const BLOCO = 600
         const gravar = function (chave, corpo) {
           let alvo = null
           try {
@@ -1177,21 +1186,27 @@ routerAdd(
           rg.set('status', 'ok')
           $app.save(rg)
         }
-        if (partes.length) {
-          for (let p = 0; p < partes.length; p++) {
-            gravar(chaveCache + '_p' + (p + 1), partes[p])
+        const listaItens = Array.isArray(resposta.itens) ? resposta.itens : []
+        const cabe = {}
+        for (const kk of Object.keys(resposta)) {
+          if (kk === 'itens') continue
+          cabe[kk] = resposta[kk]
+        }
+        let nPartes = 0
+        if (json.length > 400000 && listaItens.length > BLOCO) {
+          nPartes = Math.ceil(listaItens.length / BLOCO)
+          cabe.fragmentado = true
+          cabe.partes = nPartes
+          cabe.itens_total = listaItens.length
+          for (let p = 0; p < nPartes; p++) {
+            const ini = p * BLOCO
+            const bloco = listaItens.slice(ini, ini + BLOCO)
+            gravar(chaveCache + '_p' + (p + 1), JSON.stringify(bloco))
           }
-          gravar(
-            chaveCache,
-            JSON.stringify({ codemp: empUnica, fragmentado: true, partes: partes.length }),
-          )
-          /**
-           * SOBRAS DE UMA GRAVACAO MAIOR — se o numero de partes diminuiu,
-           * as antigas ficariam orfas e seriam lidas por engano se a contagem
-           * voltasse a crescer. Apaga o excedente.
-           */
+          gravar(chaveCache, JSON.stringify(cabe))
+          /* sobras de uma gravacao maior */
           try {
-            for (let sobra = partes.length + 1; sobra <= partes.length + 6; sobra++) {
+            for (let sobra = nPartes + 1; sobra <= nPartes + 6; sobra++) {
               const rs = $app.findFirstRecordByFilter(
                 'sankhya_cache',
                 "chave = '" + chaveCache + '_p' + sobra + "'",
