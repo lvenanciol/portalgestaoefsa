@@ -695,6 +695,38 @@ export function CardFluxoCaixa({ ano, mes }: { ano: number; mes: number }) {
  * Aqui as duas fontes se somam: o que tem movimento entra com o nome REAL do
  * ERP; o que não tem entra com "Empresa N" e valor zero.
  */
+/**
+ * MEMORIA DO ULTIMO FILTRO — 20/12/2026 (Rodada 3, item a)
+ * =======================================================
+ * O DONO: "N1 deve exibir e memorizar o ultimo filtro aplicado para
+ * reexibicao sempre que o N1 for recarregado".
+ *
+ * Por que localStorage e nao o servidor: o filtro e uma PREFERENCIA DE TELA
+ * do usuario logado, nao um dado da empresa. Guardar no banco exigiria
+ * migration, regra de acesso e sincronizacao — para um valor que so faz
+ * sentido naquele navegador. O projeto ja usa este mesmo padrao no
+ * Desempenho (`casafruti_cache_v1:`), entao nao invento mecanismo novo.
+ *
+ * A chave leva `id` para que Despesas e Fluxo tenham memorias SEPARADAS:
+ * escolher ADM ES no Fluxo nao pode mudar o Despesas.
+ */
+function lerFiltroSalvo(id: string): number | null {
+  try {
+    const s = window.localStorage.getItem('casafruti_filtro_v1:' + id)
+    if (!s) return null
+    const n = Number(s)
+    return isFinite(n) && n > 0 ? n : null
+  } catch (_) {
+    return null
+  }
+}
+function salvarFiltro(id: string, emp: number | null) {
+  try {
+    if (emp) window.localStorage.setItem('casafruti_filtro_v1:' + id, String(emp))
+    else window.localStorage.removeItem('casafruti_filtro_v1:' + id)
+  } catch (_) {}
+}
+
 const EMPRESAS_CASAFRUTI = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
 
 function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFechar: () => void }) {
@@ -714,8 +746,19 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
    * falhar, o dropdown mostra só "Todas as lojas" e a tela continua.
    */
   const [lojas, setLojas] = useState<{ codemp: number; nome: string }[]>([])
-  const [emp, setEmp] = useState<number | null>(null)
+  /**
+   * ESTADO INICIAL VEM DO ULTIMO FILTRO — item a.
+   * A leitura e sincrona no primeiro render: a tela ja abre no recorte que o
+   * usuario deixou, sem piscar "Todas as lojas" e trocar depois.
+   */
+  const [emp, setEmp] = useState<number | null>(() => lerFiltroSalvo('fluxo-caixa'))
   const [abreLoja, setAbreLoja] = useState(false)
+  const [colunasAberto, setColunasAberto] = useState(false)
+
+  /* persiste a cada mudanca, inclusive o "Todas as lojas" (que limpa) */
+  useEffect(() => {
+    salvarFiltro('fluxo-caixa', emp)
+  }, [emp])
 
   useEffect(() => {
     let vivo = true
@@ -784,6 +827,26 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
       <div>
         {/* FILTRO DE LOJA — 20/12/2026. Lista real, sem hardcode. */}
         <div className="mb-2 flex items-center gap-2">
+          {/**
+           * BOTAO UNICO DE COLUNAS — 20/12/2026 (Rodada 3, item c)
+           * O DONO: "botao menu de colunas no canto superior direito
+           * imediatamente acima da grade para ocultar/exibir/renomear/editar
+           * /vincular tipo de colunas".
+           *
+           * O painel JA EXISTIA dentro do `GridConfiguravel`, preso a um
+           * estado interno que nenhum botao abria. A grade aceita controle
+           * externo (`menuColunas` + `onFecharColunas`); este botao e o
+           * gatilho que faltava. `ml-auto` o coloca no canto direito.
+           */}
+          <button
+            type="button"
+            onClick={() => setColunasAberto((v) => !v)}
+            className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-2.5 py-1 text-[11px] text-gray-700 hover:bg-gray-50"
+            title="Mostrar, ocultar e renomear colunas"
+          >
+            <span aria-hidden>▦</span>
+            Colunas
+          </button>
           <div className="relative">
             <button
               type="button"
@@ -851,6 +914,8 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
             id="casafruti-fluxo-dia"
             colunas={COLUNAS_DIA}
             linhas={dias}
+            menuColunas={colunasAberto}
+            onFecharColunas={() => setColunasAberto(false)}
             alturaMax={560}
             chaveLinha={(d, i) => d.data + '-' + i}
             vazio="Nenhum lançamento no período."

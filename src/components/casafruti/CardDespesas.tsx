@@ -288,6 +288,28 @@ const COLUNAS_DOC: ColunaGrid<DocDespesa>[] = [
 // ============================================================================
 // CARD
 // ============================================================================
+/**
+ * MEMORIA DO ULTIMO FILTRO — 20/12/2026 (Rodada 3, item a)
+ * Ver a explicacao completa no CardFluxoCaixa: preferencia de TELA do usuario,
+ * guardada em localStorage, chave por card para nao haver interferencia.
+ */
+function lerFiltroSalvo(id: string): number | null {
+  try {
+    const s = window.localStorage.getItem('casafruti_filtro_v1:' + id)
+    if (!s) return null
+    const n = Number(s)
+    return isFinite(n) && n > 0 ? n : null
+  } catch (_) {
+    return null
+  }
+}
+function salvarFiltro(id: string, emp: number | null) {
+  try {
+    if (emp) window.localStorage.setItem('casafruti_filtro_v1:' + id, String(emp))
+    else window.localStorage.removeItem('casafruti_filtro_v1:' + id)
+  } catch (_) {}
+}
+
 export function CardDespesas({ ano, mes }: { ano: number; mes: number }) {
   /* ITEM 4 — 18/12/2026: titulo vindo do editor de colunas */
   const nome = useRotuloCard('casafruti-todos-cards')
@@ -439,8 +461,18 @@ function DetalheDespesas({
   onFechar: () => void
 }) {
   const [nivel, setNivel] = useState<1 | 2 | 3 | 4>(1)
-  const [emp, setEmp] = useState<number | null>(null)
+  /**
+   * ULTIMO FILTRO MEMORIZADO — 20/12/2026 (Rodada 3, item a).
+   * Ver o comentario de `lerFiltroSalvo` no CardFluxoCaixa: mesma regra,
+   * chave propria (`despesas`), para as duas telas nao se influenciarem.
+   */
+  const [emp, setEmp] = useState<number | null>(() => lerFiltroSalvo('despesas'))
   const [empNome, setEmpNome] = useState('')
+  const [colunasAberto, setColunasAberto] = useState(false)
+
+  useEffect(() => {
+    salvarFiltro('despesas', emp)
+  }, [emp])
   const [grupo, setGrupo] = useState<number | null>(null)
   const [grupoNome, setGrupoNome] = useState('')
   const [nat, setNat] = useState<number | null>(null)
@@ -684,6 +716,16 @@ function DetalheDespesas({
       <div className="flex-1 overflow-auto p-2">
         {/* FILTRO DE LOJA — 20/12/2026, listado a partir das lojas do N1 */}
         <div className="mb-2 flex items-center gap-2">
+          {/* BOTAO UNICO DE COLUNAS — item c. `ml-auto` = canto superior direito. */}
+          <button
+            type="button"
+            onClick={() => setColunasAberto((v) => !v)}
+            className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-2.5 py-1 text-[11px] text-gray-700 hover:bg-gray-50"
+            title="Mostrar, ocultar e renomear colunas"
+          >
+            <span aria-hidden>▦</span>
+            Colunas
+          </button>
           <div className="relative">
             <button
               type="button"
@@ -770,6 +812,8 @@ function DetalheDespesas({
             id="casafruti-despesas-doc"
             colunas={COLUNAS_DOC}
             linhas={docs}
+            menuColunas={colunasAberto}
+            onFecharColunas={() => setColunasAberto(false)}
             chaveLinha={(d, i) => `${d.data}-${d.numnota}-${d.codparc}-${i}`}
             vazio="Nenhum documento no período."
             rodape={
@@ -789,6 +833,8 @@ function DetalheDespesas({
             id={`casafruti-despesas-n${nivel}`}
             colunas={colunas}
             linhas={linhas}
+            menuColunas={colunasAberto}
+            onFecharColunas={() => setColunasAberto(false)}
             chaveLinha={(l, i) => String(l.codemp ?? l.codgruponat ?? l.codnat ?? i) + '-' + i}
             vazio="Nenhuma despesa no período."
             onDoubleClickLinha={(l) => {
