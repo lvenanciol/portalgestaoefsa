@@ -312,6 +312,14 @@ function DetalheInventario({
    */
   const [soSemCustoLoja, setSoSemCustoLoja] = useState(false)
   /**
+   * A LISTA QUE A GRADE E O RODAPE COMPARTILHAM — INVENTARIO (a).
+   * Uma fonte so: se a grade esconde uma loja, o rodape nao a soma.
+   */
+  const lojasRodape = useMemo(() => {
+    if (!soSemCustoLoja) return lojas
+    return (lojas || []).filter((l: any) => Number(l.sem_custo || 0) > 0)
+  }, [lojas, soSemCustoLoja])
+  /**
    * GRUPOS RECOMPUTADOS COM O FILTRO "SEM CUSTO" — bloco 7(f), 19/12/2026.
    * Quando o filtro está marcado, N2 e N3 deixam de usar a lista que a rota
    * mandou (que soma TODOS os itens) e passam a somar apenas os itens sem
@@ -1048,9 +1056,7 @@ function DetalheInventario({
                  * A contagem vem da rota (`sem_custo` por empresa), com a
                  * MESMA régua do detalhe: custo <= 0,01 e est. depois > 0.
                  */
-                linhas={
-                  soSemCustoLoja ? lojas.filter((l: any) => Number(l.sem_custo || 0) > 0) : lojas
-                }
+                linhas={lojasRodape}
                 alturaMax={520}
                 chaveLinha={(l: any) => String(l.codemp)}
                 vazio="Nenhuma loja com inventário."
@@ -1225,33 +1231,72 @@ function DetalheInventario({
                   },
                 ]}
                 rodapePorColuna={{
-                  codemp: `TOTAL (${lojas.length})`,
+                  /**
+                   * RODAPE DO N1 SEGUE A FLAG — INVENTARIO (a), 20/12/2026.
+                   * ======================================================
+                   * O DONO: "no N1 ao marcar a flag 'itens sem custo' todas as
+                   * colunas, rodapé e valores de lojas devem ser atualizados
+                   * para exibição correspondente somente e exclusivamente aos
+                   * itens sem custo".
+                   *
+                   * DEFEITO MEDIDO: o rodapé usava `lojas` (TODAS), então ele
+                   * anunciava "TOTAL (11)" com 10 na tela, e somava `itens` e
+                   * `valor_estoque` do total de cada loja enquanto as linhas
+                   * mostravam `sem_itens`/`sem_antes`. Dois números que não
+                   * conversam na mesma tabela.
+                   *
+                   * AGORA: `lojasRodape` é a mesma lista que a grade exibe, e
+                   * cada coluna troca de campo quando a flag está marcada.
+                   */
+                  codemp: `TOTAL (${lojasRodape.length})`,
                   empresa: '',
                   data: '',
                   est_antes: brl(
-                    lojas.reduce((a: number, l: any) => a + (Number(l.valor_estoque) || 0), 0),
+                    lojasRodape.reduce(
+                      (a: number, l: any) =>
+                        a + (Number(soSemCustoLoja ? l.sem_antes : l.valor_estoque) || 0),
+                      0,
+                    ),
                   ),
                   itens: num(
-                    lojas.reduce((a: number, l: any) => a + (l.itens || 0), 0),
+                    lojasRodape.reduce(
+                      (a: number, l: any) =>
+                        a + (Number(soSemCustoLoja ? l.sem_itens : l.itens) || 0),
+                      0,
+                    ),
                     0,
                   ),
-                  faltas: brl(lojas.reduce((a: number, l: any) => a + (l.faltas || 0), 0)),
-                  sobras: brl(lojas.reduce((a: number, l: any) => a + (l.sobras || 0), 0)),
+                  faltas: brl(lojasRodape.reduce((a: number, l: any) => a + (l.faltas || 0), 0)),
+                  sobras: brl(lojasRodape.reduce((a: number, l: any) => a + (l.sobras || 0), 0)),
                   quebra: (() => {
-                    const base = lojas.reduce((a: number, l: any) => a + (l.valor_estoque || 0), 0)
-                    const liq = lojas.reduce((a: number, l: any) => a + (l.ajuste_liquido || 0), 0)
+                    const base = lojasRodape.reduce(
+                      (a: number, l: any) =>
+                        a + (Number(soSemCustoLoja ? l.sem_antes : l.valor_estoque) || 0),
+                      0,
+                    )
+                    const liq = lojasRodape.reduce(
+                      (a: number, l: any) =>
+                        a + (Number(soSemCustoLoja ? l.sem_liquido : l.ajuste_liquido) || 0),
+                      0,
+                    )
                     if (!base) return '—'
                     return `${((Math.abs(liq) / base) * 100).toLocaleString('pt-BR', {
                       maximumFractionDigits: 2,
                     })}%`
                   })(),
                   ajuste_liquido: brl(
-                    lojas.reduce((a: number, l: any) => a + (l.ajuste_liquido || 0), 0),
+                    lojasRodape.reduce(
+                      (a: number, l: any) =>
+                        a + (Number(soSemCustoLoja ? l.sem_liquido : l.ajuste_liquido) || 0),
+                      0,
+                    ),
                   ),
                   est_depois: brl(
-                    lojas.reduce(
+                    lojasRodape.reduce(
                       (a: number, l: any) =>
-                        a + (Number(l.valor_estoque) || 0) + (Number(l.ajuste_liquido) || 0),
+                        a +
+                        (Number(soSemCustoLoja ? l.sem_antes : l.valor_estoque) || 0) +
+                        (Number(soSemCustoLoja ? l.sem_liquido : l.ajuste_liquido) || 0),
                       0,
                     ),
                   ),
