@@ -2172,6 +2172,90 @@ routerAdd(
      * inventario. Sem lista de codigos, sem faixa, sem total separado.
      */
     const codGrupoN4 = String(q.produtos || '').trim()
+    /**
+     * CACHE DO N4 (PRODUTOS) — 20/12/2026 (Oportunidade 4).
+     * ====================================================
+     * O N2 e o N3 passaram a ter cache; o N4 continuava pagando o ERP a cada
+     * subgrupo aberto. Mesma receita, mesma chave por (tipo, empresa, data,
+     * subgrupo) e TTL de 10 min.
+     *
+     * A chave leva a DATA: o mesmo subgrupo muda de valor por competencia.
+     */
+    const CHAVE_N4 =
+      'casafruti_estoq_p_' +
+      tipo +
+      '_' +
+      emp +
+      '_' +
+      (dataPedida || 'auto').replace(/\//g, '') +
+      '_' +
+      (codGrupoN4 || '-')
+    /**
+     * GRAVADOR DO N4 — compartilhado pelos dois caminhos (local e ERP).
+     * Definido aqui para nao repetir o bloco de escrita duas vezes.
+     */
+    const gravarN4 = function (resp) {
+      try {
+        const quandoN4 = new Date().toISOString()
+        let recN4 = null
+        try {
+          recN4 = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+            c: CHAVE_N4,
+          })
+        } catch (_) {}
+        if (!recN4) {
+          recN4 = new Record($app.findCollectionByNameOrId('sankhya_cache'))
+          recN4.set('chave', CHAVE_N4)
+        }
+        resp.cache = { hit: false, idade_min: 0 }
+        recN4.set('payload', JSON.stringify({ quando: quandoN4, dados: resp }))
+        recN4.set('gerado_em', quandoN4)
+        recN4.set('status', 'ok')
+        $app.save(recN4)
+      } catch (_) {}
+    }
+    if (/^\d+$/.test(codGrupoN4) && String(q.forcar || '') !== '1') {
+      try {
+        const recP = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+          c: CHAVE_N4,
+        })
+        if (recP) {
+          const brutoP = recP.get('payload')
+          let txtP = ''
+          if (Array.isArray(brutoP) && brutoP.length && typeof brutoP[0] === 'number') {
+            let outP = ''
+            let iP = 0
+            const bp = brutoP
+            while (iP < bp.length) {
+              const c1 = bp[iP++]
+              if (c1 < 0x80) outP += String.fromCharCode(c1)
+              else if (c1 >= 0xc0 && c1 < 0xe0)
+                outP += String.fromCharCode(((c1 & 0x1f) << 6) | (bp[iP++] & 0x3f))
+              else if (c1 >= 0xe0 && c1 < 0xf0) {
+                const c2 = bp[iP++] & 0x3f
+                const c3 = bp[iP++] & 0x3f
+                outP += String.fromCharCode(((c1 & 0x0f) << 12) | (c2 << 6) | c3)
+              } else {
+                iP += 3
+                outP += '?'
+              }
+            }
+            txtP = outP
+          } else txtP = String(brutoP || '')
+          if (txtP) {
+            const objP = JSON.parse(txtP)
+            const quandoP = Date.parse(String(objP && objP.quando))
+            if (quandoP && Date.now() - quandoP < 10 * 60 * 1000) {
+              const dadosP = objP.dados
+              if (dadosP && dadosP.ok) {
+                dadosP.cache = { hit: true, idade_min: Math.round((Date.now() - quandoP) / 60000) }
+                return e.json(200, dadosP)
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
     if (/^\d+$/.test(codGrupoN4)) {
       /**
        * N4 TAMBÉM LÊ DO DETALHE LOCAL — 18/12/2026 (opção A, do dono).
@@ -2277,7 +2361,7 @@ routerAdd(
         let semP = 0
         for (const xP of listaLocalN4) if (xP.sem_custo && Number(xP.saldo) !== 0) semP++
         const nP = listaLocalN4.length
-        return e.json(200, {
+        const respN4 = {
           ok: true,
           empresa: emp,
           ano: ano,
@@ -2299,7 +2383,9 @@ routerAdd(
             normal: { itens: nP, valor: r2(somaP) },
           },
           itens: listaLocalN4,
-        })
+        }
+        gravarN4(respN4)
+        return e.json(200, respN4)
       }
       const CTE_P =
         tipo === 'atual'
@@ -2432,7 +2518,7 @@ routerAdd(
             r2(somaP),
         )
       } catch (_) {}
-      return e.json(200, {
+      const respP = {
         ok: true,
         empresa: emp,
         ano: ano,
@@ -2456,7 +2542,9 @@ routerAdd(
           normal: { itens: nP, valor: r2(somaP) },
         },
         itens: listaP,
-      })
+      }
+      gravarN4(respP)
+      return e.json(200, respP)
     }
 
     const modoGrupos = String(q.grupos || '') === '1'
