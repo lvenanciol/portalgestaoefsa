@@ -132,6 +132,21 @@ cronAdd('emails_fila_vigia', '0 */2 * * *', () => {
     r.movimentada_7d = (mov || []).length
   } catch (_) {}
 
+  /**
+   * QUANTOS REGISTROS ENTRARAM NAS ÚLTIMAS 24 H — 20/12/2026.
+   * =========================================================
+   * É o divisor entre "fila ociosa" e "fila travada".
+   * Sem este número, a regra `dreno_parado` confundia as duas e alertava
+   * todo dia em que o portal simplesmente não teve e-mail para mandar.
+   */
+  try {
+    const desde24c = new Date(agora.getTime() - 24 * 3600 * 1000).toISOString().replace('T', ' ')
+    const novos = $app.findRecordsByFilter('emails_fila', 'created >= {:d}', '-created', 500, 0, {
+      d: desde24c,
+    })
+    r.criados_24h = (novos || []).length
+  } catch (_) {}
+
   // --- o que é problema
   const problemas = []
   if (r.pendentes_velhos > 0) {
@@ -349,6 +364,12 @@ routerAdd(
       erros: 0,
       enviados_24h: 0,
       movimentada_7d: 0,
+      /**
+       * QUANTOS REGISTROS ENTRARAM NAS ÚLTIMAS 24 H — 20/12/2026.
+       * Separa "fila ociosa" (normal, event-driven) de "fila travada".
+       * Sem este número a regra `dreno_parado` alertava todo dia sem evento.
+       */
+      criados_24h: 0,
       mais_antigo_pendente: null,
       erros_recentes: [],
     }
@@ -398,6 +419,15 @@ routerAdd(
       }
     } catch (_) {}
 
+    /* quantos ENTRARAM nas últimas 24 h — divisor de ociosa x travada */
+    try {
+      const dc = new Date(agora.getTime() - 24 * 3600 * 1000).toISOString().replace('T', ' ')
+      const novos = $app.findRecordsByFilter('emails_fila', 'created >= {:d}', '-created', 500, 0, {
+        d: dc,
+      })
+      r.criados_24h = (novos || []).length
+    } catch (_) {}
+
     try {
       const desde24 = new Date(agora.getTime() - 24 * 3600 * 1000).toISOString().replace('T', ' ')
       const env = $app.findRecordsByFilter(
@@ -434,21 +464,52 @@ routerAdd(
         detalhe: r.erros + ' mensagem(ns) em erro nos últimos 7 dias',
       })
     }
-    if (r.movimentada_7d > 0 && r.enviados_24h === 0 && r.pendentes === 0) {
+    /**
+     * DRENO PARADO — REGRA CORRIGIDA, 20/12/2026.
+     * ============================================
+     * O DONO REPORTANDO O ALERTA: "Portal PGE: fila de e-mail com 1 problema".
+     * MEDIDO: a fila tinha **317 registros, 100% `enviado`, ZERO erro e ZERO
+     * pendente**. O alerta era FALSO POSITIVO.
+     *
+     * CAUSA: a regra comparava "movimento em 7 dias" com "envios em 24 h".
+     * A fila do portal é **event-driven**: só nasce um registro quando um
+     * evento acontece (tarefa alterada, cotação vencendo). Num dia sem evento
+     * não há registro nenhum — e isso é NORMAL, não é fila travada.
+     *
+     * PROVA: último envio 18/12 11:00 UTC; em 19/12 não entrou nenhuma
+     * mensagem nova. Com `pendentes = 0` e `erros = 0`, não havia nada
+     * parado: a fila estava VAZIA e SAUDÁVEL.
+     *
+     * AGORA só alerta se houver sinal de trabalho REPRESADO:
+     *   · algo entrou nas últimas 24 h e não saiu (dreno realmente parado), ou
+     *   · existe registro em aberto (pendente/erro) — já coberto acima.
+     */
+    if (r.criados_24h > 0 && r.enviados_24h === 0 && r.pendentes === 0) {
       problemas.push({
         tipo: 'dreno_parado',
         detalhe:
-          'a fila teve movimento nos últimos 7 dias (' +
-          r.movimentada_7d +
-          ' registros) mas nenhum envio nas últimas 24 h',
+          r.criados_24h + ' mensagem(ns) entraram na fila nas últimas 24 h e nenhuma foi enviada',
       })
     }
+
+    /**
+     * LEITURA EM UMA LINHA — 20/12/2026.
+     * ==================================
+     * Com `criados_24h` no retrato, o e-mail (ou a tela) deixa claro se a
+     * fila está OCIOSA (nada entrou, nada saiu — normal) ou se há trabalho
+     * represado. Era essa distinção que faltava e produzia o alerta falso.
+     */
+    const leitura =
+      r.pendentes === 0 && r.erros === 0 && r.criados_24h === 0
+        ? 'fila ociosa e saudável: nada entrou e nada ficou parado nas últimas 24 h'
+        : null
 
     return e.json(200, {
       ok: true,
       saudavel: problemas.length === 0,
       problemas: problemas,
       retrato: r,
+      leitura: leitura,
       medido_em: new Date().toISOString(),
     })
   },
