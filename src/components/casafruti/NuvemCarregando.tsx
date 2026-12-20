@@ -148,7 +148,21 @@ export function NuvemCarregando({
       setPalavras(
         palavrasValoradas
           .filter((p) => p && p.texto && String(p.texto).trim().length >= 3)
-          .map((p) => ({ texto: String(p.texto).trim(), valor: Math.abs(Number(p.valor) || 0) }))
+          /**
+           * `chave` E `nivel` PRECISAM SOBREVIVER AO MAP — item (a), 19/12/2026.
+           * ==================================================================
+           * MEDIDO: este map criava um objeto NOVO com só `texto` e `valor`.
+           * `chave` e `nivel` vinham do chamador e eram DESCARTADOS aqui, então
+           * `p.chave` era sempre `undefined` e a condição de clique nunca
+           * ligava — a nuvem ficava com `cursor: default` e sem `onClick`.
+           * Era o motivo real de o item (a) não funcionar na tela.
+           */
+          .map((p) => ({
+            texto: String(p.texto).trim(),
+            valor: Math.abs(Number(p.valor) || 0),
+            chave: p.chave,
+            nivel: p.nivel,
+          }))
           .sort((a, b) => b.valor - a.valor)
           .slice(0, 34),
       )
