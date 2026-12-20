@@ -661,8 +661,32 @@ function DetalheDespesas({
       onVoltar={nivel > 1 ? voltar : undefined}
       onFechar={onFechar}
       carregando={carregando}
-      nuvemUrl={`/backend/v1/casafruti/despesas?ano=${ano}&mes=${mes}`}
-      nuvemCampo={nivel === 1 ? 'nome' : 'natureza'}
+      /**
+       * NUVEM — URL CORRIGIDA EM 20/12/2026 (Rodada 4, item f)
+       * =====================================================
+       * A rota `/backend/v1/casafruti/despesas` NAO EXISTE: devolve
+       * **HTTP 404 "File not found"** (medido). Por isso a nuvem nunca tinha
+       * palavra nenhuma para mostrar — ela pedia a uma rota morta.
+       *
+       * A rota viva e a mesma que a grade usa: `grupos-arvore?despesas=...`.
+       * Cada nivel pede o seu proprio recorte, entao a nuvem mostra as
+       * palavras DAQUELE nivel (lojas no N1, grupos no N2, naturezas no N3),
+       * e nao uma lista generica.
+       *
+       * Ressalva: durante o carregamento o `nuvemPalavras` (que vem das
+       * linhas ja carregadas) e o caminho principal; esta URL e a rede de
+       * seguranca para quando ainda nao ha linha nenhuma.
+       */
+      nuvemUrl={
+        nivel === 1
+          ? `${BASE}?despesas=n1&ano=${ano}&mes=${mes}&todasemp=1`
+          : nivel === 2
+            ? `${BASE}?despesas=n2&ano=${ano}&mes=${mes}&empresa=${emp}`
+            : nivel === 3
+              ? `${BASE}?despesas=n3&ano=${ano}&mes=${mes}&empresa=${emp}&grupo=${grupo}`
+              : `${BASE}?despesas=n4&ano=${ano}&mes=${mes}&empresa=${emp}&nat=${nat}`
+      }
+      nuvemCampo={nivel === 1 ? 'loja' : nivel === 2 ? 'grupo' : 'natureza'}
       /**
        * PALAVRAS DA NUVEM — 02/12/2026
        * Uso as linhas que a tela JÁ carregou. Antes a nuvem disparava uma
