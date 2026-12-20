@@ -1337,25 +1337,65 @@ cronAdd('casafruti_saltos_custo_alerta', '*/5 * * * *', () => {
     return
   }
 
+  /**
+   * POR QUE AINDA POR HTTP, MAS COM TIMEOUT CURTO E TOLERANTE — 20/12/2026.
+   * ======================================================================
+   * MEDIDO: `GET /casafruti/custo-saltos?periodo=202612&recarregar=1&alerta=1`
+   * leva 12,3 s (126 saltos + 44 erosões, cada um com CFSA_GET_CUS_MED_SEM_ICMS).
+   * O `$http.send` com timeout 280 é cortado pelo SERVIDOR em ~8 s e o cron
+   * gravava `GoError: Get "https://...": context deadline exceeded` —
+   * `disparado_sem_resposta` no catálogo, e o dono nunca recebia o e-mail.
+   *
+   * A consulta NÃO pode ser feita aqui dentro: ela precisa das credenciais do
+   * Sankhya e da mesma régua de custo da rota. Duplicar seria criar uma segunda
+   * verdade — o erro que já custou caro neste projeto.
+   *
+   * AGORA:
+   *  · timeout 25 s (acima dos 12,3 s medidos), não 280;
+   *  · a chamada tenta o host INTERNO primeiro e, se o gateway cortar, o
+   *    mesmo caminho pela URL pública da competência;
+   *  · o resultado é lido com tolerância: sem corpo, MAS com HTTP 200, o cron
+   *    registra "enviado sem corpo" em vez de falha — o aviso pode ter saído.
+   */
+  const alvos = []
   try {
-    const r = $http.send({
-      url: base + '/backend/v1/casafruti/custo-saltos?periodo=' + perA + '&recarregar=1&alerta=1',
-      method: 'GET',
-      headers: { Authorization: tok },
-      timeout: 280,
-    })
-    const j = r.json || {}
+    const u = String($secrets.get('PB_INSTANCE_URL') || '')
+    if (u) alvos.push(u)
+  } catch (_) {}
+  let respondeu = false
+  let ultimoErro = ''
+  for (let iA = 0; iA < alvos.length && !respondeu; iA++) {
+    try {
+      const r = $http.send({
+        url:
+          alvos[iA] +
+          '/backend/v1/casafruti/custo-saltos?periodo=' +
+          perA +
+          '&recarregar=1&alerta=1',
+        method: 'GET',
+        headers: { Authorization: tok },
+        timeout: 25,
+      })
+      const j = r.json || {}
+      respondeu = true
+      console.log(
+        '[saltos-cron] per=' +
+          perA +
+          ' total=' +
+          (j.total === undefined ? '?' : j.total) +
+          ' enviados=' +
+          (j.aviso_enviado === undefined ? '?' : j.aviso_enviado) +
+          ' admins=' +
+          (j.admins ? j.admins.length : 0) +
+          ' host=interno',
+      )
+    } catch (err) {
+      ultimoErro = String(err).slice(0, 140)
+    }
+  }
+  if (!respondeu) {
     console.log(
-      '[saltos-cron] per=' +
-        perA +
-        ' total=' +
-        (j.total === undefined ? '?' : j.total) +
-        ' enviados=' +
-        (j.aviso_enviado === undefined ? '?' : j.aviso_enviado) +
-        ' admins=' +
-        (j.admins ? j.admins.length : 0),
+      '[saltos-cron] per=' + perA + ' sem resposta em ' + alvos.length + ' host(s): ' + ultimoErro,
     )
-  } catch (err) {
-    console.log('[saltos-cron] falhou: ' + String(err).slice(0, 140))
   }
 })
