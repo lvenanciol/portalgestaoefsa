@@ -307,7 +307,10 @@ function salvarFiltro(id: string, emp: number | null) {
   try {
     if (emp) window.localStorage.setItem('casafruti_filtro_v1:' + id, String(emp))
     else window.localStorage.removeItem('casafruti_filtro_v1:' + id)
-  } catch (_) {}
+  } catch (_) {
+    /* localStorage bloqueado (modo privado/cota): o filtro simplesmente nao
+       e memorizado. NAO pode derrubar a tela por causa de uma preferencia. */
+  }
 }
 
 export function CardDespesas({ ano, mes }: { ano: number; mes: number }) {

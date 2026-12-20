@@ -724,7 +724,10 @@ function salvarFiltro(id: string, emp: number | null) {
   try {
     if (emp) window.localStorage.setItem('casafruti_filtro_v1:' + id, String(emp))
     else window.localStorage.removeItem('casafruti_filtro_v1:' + id)
-  } catch (_) {}
+  } catch (_) {
+    /* localStorage bloqueado (modo privado/cota): o filtro simplesmente nao
+       e memorizado. NAO pode derrubar a tela por causa de uma preferencia. */
+  }
 }
 
 const EMPRESAS_CASAFRUTI = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
