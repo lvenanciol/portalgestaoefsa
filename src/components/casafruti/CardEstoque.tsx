@@ -1760,10 +1760,13 @@ function DetalheEstoque({
                       largura: 86,
                       min: 60,
                       alinhamento: 'right',
+                      /* RECORTE (item c): itens = nº de produtos sem custo */
                       render: (g: any) => (
-                        <span className="tabular-nums text-gray-700">{num(g.itens, 0)}</span>
+                        <span className="tabular-nums text-gray-700">
+                          {num(soSemCusto ? g.sem_custo : g.itens, 0)}
+                        </span>
                       ),
-                      valorOrdenacao: (g: any) => Number(g.itens) || 0,
+                      valorOrdenacao: (g: any) => Number(soSemCusto ? g.sem_custo : g.itens) || 0,
                     },
                     {
                       key: 'saldo',
@@ -1771,10 +1774,14 @@ function DetalheEstoque({
                       largura: 96,
                       min: 70,
                       alinhamento: 'right',
+                      /* RECORTE (item c): saldo = quantidade dos sem custo */
                       render: (g: any) => (
-                        <span className="tabular-nums text-gray-700">{num(g.saldo, 2)}</span>
+                        <span className="tabular-nums text-gray-700">
+                          {num(soSemCusto ? g.saldo_sem_custo : g.saldo, 2)}
+                        </span>
                       ),
-                      valorOrdenacao: (g: any) => Number(g.saldo) || 0,
+                      valorOrdenacao: (g: any) =>
+                        Number(soSemCusto ? g.saldo_sem_custo : g.saldo) || 0,
                     },
                     {
                       key: 'custo_medio',
@@ -1782,12 +1789,18 @@ function DetalheEstoque({
                       largura: 100,
                       min: 78,
                       alinhamento: 'right',
+                      /**
+                       * CUSTO MEDIO NO RECORTE = "—" (item c, 20/12/2026).
+                       * O grupo tem custo medio dos itens COM custo; exibir esse
+                       * numero numa linha que agora representa so os SEM custo
+                       * seria contraditorio.
+                       */
                       render: (g: any) => (
                         <span className="tabular-nums text-gray-700">
-                          {g.custo_medio === null ? '—' : brl(g.custo_medio)}
+                          {soSemCusto || g.custo_medio === null ? '—' : brl(g.custo_medio)}
                         </span>
                       ),
-                      valorOrdenacao: (g: any) => Number(g.custo_medio) || 0,
+                      valorOrdenacao: (g: any) => (soSemCusto ? 0 : Number(g.custo_medio) || 0),
                     },
                     {
                       key: 'valor_estoque',
@@ -1795,12 +1808,14 @@ function DetalheEstoque({
                       largura: 130,
                       min: 95,
                       alinhamento: 'right',
+                      /* RECORTE (item c): o valor do que esta sem custo */
                       render: (g: any) => (
                         <span className="tabular-nums font-semibold text-gray-900">
-                          {brl(g.valor_estoque)}
+                          {brl(soSemCusto ? g.valor_sem_custo : g.valor_estoque)}
                         </span>
                       ),
-                      valorOrdenacao: (g: any) => Number(g.valor_estoque) || 0,
+                      valorOrdenacao: (g: any) =>
+                        Number(soSemCusto ? g.valor_sem_custo : g.valor_estoque) || 0,
                     },
                     /**
                      * % DO PAI — bloco 4, 19/12/2026.
@@ -1825,8 +1840,16 @@ function DetalheEstoque({
                       min: 72,
                       alinhamento: 'right',
                       render: (g: any) => {
-                        const v = Number(g.valor_estoque) || 0
-                        const t = Number(totaisNivel.valor) || 0
+                        const v = Number(soSemCusto ? g.valor_sem_custo : g.valor_estoque) || 0
+                        const t =
+                          Number(
+                            soSemCusto
+                              ? linhasAgrupadas.reduce(
+                                  (a: number, x: any) => a + (Number(x.valor_sem_custo) || 0),
+                                  0,
+                                )
+                              : totaisNivel.valor,
+                          ) || 0
                         const p = t ? (v / t) * 100 : 0
                         return (
                           <span className="inline-flex items-center gap-1.5 justify-end w-full">
@@ -1885,8 +1908,24 @@ function DetalheEstoque({
                     nome: `${linhasAgrupadas.length} ${
                       nivelInterno === 2 ? 'grupos' : 'subgrupos'
                     }`,
-                    itens: num(totaisNivel.qtde, 0),
-                    saldo: num(totaisNivel.saldo, 2),
+                    itens: num(
+                      soSemCusto
+                        ? linhasAgrupadas.reduce(
+                            (a: number, x: any) => a + (Number(x.sem_custo) || 0),
+                            0,
+                          )
+                        : totaisNivel.qtde,
+                      0,
+                    ),
+                    saldo: num(
+                      soSemCusto
+                        ? linhasAgrupadas.reduce(
+                            (a: number, x: any) => a + (Number(x.saldo_sem_custo) || 0),
+                            0,
+                          )
+                        : totaisNivel.saldo,
+                      2,
+                    ),
                     /**
                      * RODAPÉ DOS NÍVEIS 2 E 3 — item l.g (08/12/2026)
                      * =============================================
@@ -1896,7 +1935,9 @@ function DetalheEstoque({
                      * truncada, para fechar com o nível 1.
                      */
                     custo_medio:
-                      totaisNivel.custoMedio === null ? '—' : brl(totaisNivel.custoMedio),
+                      soSemCusto || totaisNivel.custoMedio === null
+                        ? '—'
+                        : brl(totaisNivel.custoMedio),
                     /**
                      * RODAPÉ SOMA AS LINHAS DO NÍVEL — Estoque a (08/12/2026)
                      * =====================================================
@@ -1945,7 +1986,21 @@ function DetalheEstoque({
                      * Agora soma o que está na tela: no N2 os grupos, no N3 os
                      * subgrupos daquele grupo.
                      */
-                    valor_estoque: brl(totaisNivel.valor),
+                    /**
+                     * RODAPE DO VALOR NO RECORTE — item c, 20/12/2026.
+                     * Com a flag marcada, o rodape soma o valor SEM CUSTO de
+                     * cada linha, e nao o total do grupo. Sem isso a ultima
+                     * linha do N2 dizia R$ 576.299,10 enquanto as linhas ja
+                     * mostravam o recorte.
+                     */
+                    valor_estoque: brl(
+                      soSemCusto
+                        ? linhasAgrupadas.reduce(
+                            (a: number, x: any) => a + (Number(x.valor_sem_custo) || 0),
+                            0,
+                          )
+                        : totaisNivel.valor,
+                    ),
                     /**
                      * RODAPÉ DO % DO PAI: 100,00% — por construção.
                      * O denominador é a soma das próprias linhas do nível, então
