@@ -2040,6 +2040,15 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
    * reaparecia errado.
    */
   const [tipoEstoque, setTipoEstoque] = useState<'inventario' | 'atual'>('inventario')
+  /**
+   * A FLAG MORA NO CARD — 20/12/2026 (item c).
+   * =========================================
+   * O card e o detalhe precisam do MESMO recorte. O estado fica aqui (no
+   * card) e e passado ao detalhe; o detalhe avisa de volta quando o checkbox
+   * de la muda. Antes eram dois estados independentes: marcar no N1 nao
+   * mudava nada no N2.
+   */
+  const [soSemCusto, setSoSemCusto] = useState(false)
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
   const [valor, setValor] = useState<number | null>(null)
