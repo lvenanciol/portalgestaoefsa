@@ -671,8 +671,13 @@ function DetalheEstoque({
         largura: 92,
         min: 70,
         alinhamento: 'right',
-        render: (i: any) => <span className="tabular-nums text-gray-700">{num(i.saldo, 2)}</span>,
-        valorOrdenacao: (i: any) => Number(i.saldo) || 0,
+        /* RECORTE no N2/N3 (item c, 20/12/2026): saldo so dos sem custo */
+        render: (i: any) => (
+          <span className="tabular-nums text-gray-700">
+            {num(soSemCusto ? i.saldo_sem_custo : i.saldo, 2)}
+          </span>
+        ),
+        valorOrdenacao: (i: any) => Number(soSemCusto ? i.saldo_sem_custo : i.saldo) || 0,
       },
       {
         key: 'custo',
@@ -680,8 +685,25 @@ function DetalheEstoque({
         largura: 96,
         min: 75,
         alinhamento: 'right',
-        render: (i: any) =>
-          i.sem_custo ? (
+        render: (i: any) => {
+          /**
+           * NO RECORTE O CUSTO MEDIO NAO EXISTE (item c, 20/12/2026).
+           * O grupo pode ter custo medio de R$ 9,05 nos itens COM custo; exibir
+           * esse numero numa linha que agora representa so os SEM custo seria
+           * contraditorio. Mostro "—" e deixo o aviso no titulo.
+           */
+          if (soSemCusto) {
+            return (
+              <span
+                className="tabular-nums"
+                style={{ color: '#9ca3af' }}
+                title="Itens sem custo não têm custo médio"
+              >
+                —
+              </span>
+            )
+          }
+          return i.sem_custo ? (
             <span
               className="text-[9.5px] font-bold"
               style={{ color: '#b45309' }}
@@ -691,7 +713,8 @@ function DetalheEstoque({
             </span>
           ) : (
             <span className="tabular-nums text-gray-700">{brl(i.custo)}</span>
-          ),
+          )
+        },
         valorOrdenacao: (i: any) => Number(i.custo) || 0,
       },
       {
@@ -738,31 +761,63 @@ function DetalheEstoque({
         largura: 118,
         min: 90,
         alinhamento: 'right',
-        render: (i: any) => (
-          <span className="tabular-nums font-semibold text-gray-900">{brl(i.valor_estoque)}</span>
-        ),
-        valorOrdenacao: (i: any) => Number(i.valor_estoque) || 0,
+        /**
+         * RECORTE "ITENS SEM CUSTO" NO N2/N3 — 20/12/2026 (item c).
+         * ========================================================
+         * O DONO: com a flag marcada, TODAS as colunas tem de refletir so o
+         * recorte. Aqui a linha e um GRUPO; o backend passou a devolver
+         * `valor_sem_custo` (a soma dos produtos sem custo daquele grupo).
+         * Sem isso a linha mostrava o valor do grupo INTEIRO — era o que o
+         * print de 20/12 mostrava em MERCEARIA (R$ 298.940,00 com a flag).
+         */
+        render: (i: any) => {
+          const v = soSemCusto ? Number(i.valor_sem_custo) || 0 : Number(i.valor_estoque) || 0
+          return <span className="tabular-nums font-semibold text-gray-900">{brl(v)}</span>
+        },
+        valorOrdenacao: (i: any) => Number(soSemCusto ? i.valor_sem_custo : i.valor_estoque) || 0,
       },
     ],
-    [],
+    [soSemCusto],
   )
 
   /** rodapé por coluna — sobrevive a ocultar/arrastar */
-  const rodapeProduto = useMemo(
-    () =>
-      ({
-        codprod: 'TOTAL',
-        descrprod: `${totaisNivel.qtde} produto${totaisNivel.qtde === 1 ? '' : 's'}`,
-        saldo: num(totaisNivel.saldo, 2),
-        custo: totaisNivel.custoMedio === null ? '—' : brl(totaisNivel.custoMedio),
-        /* RODAPÉ DA COLUNA "VENDIDO" — 18/12/2026: era vazio; agora soma. */
-        qtd_vendas: totaisNivel.vendas ? num(totaisNivel.vendas, 2) : '—',
-        dias: '',
-        status: '',
-        valor_estoque: brl(totaisNivel.valor),
-      }) as Record<string, any>,
-    [totaisNivel],
-  )
+  const rodapeProduto = useMemo(() => {
+    /**
+     * RODAPE DO N2/N3 NO RECORTE — 20/12/2026 (item c).
+     * Com a flag marcada o rodape soma so o que esta na tela: itens, saldo e
+     * valor dos produtos sem custo. Custo medio e "Vendido" saem como "—"
+     * porque a base do recorte nao tem essas colunas — repetir o total do
+     * grupo seria mentir.
+     */
+    const vSem = soSemCusto
+      ? linhasAgrupadas.reduce((a: number, x: any) => a + (Number(x.valor_sem_custo) || 0), 0)
+      : totaisNivel.valor
+    const qSem = soSemCusto
+      ? linhasAgrupadas.reduce((a: number, x: any) => a + (Number(x.saldo_sem_custo) || 0), 0)
+      : totaisNivel.saldo
+    const iSem = soSemCusto
+      ? linhasAgrupadas.reduce((a: number, x: any) => a + (Number(x.sem_custo) || 0), 0)
+      : totaisNivel.qtde
+    return {
+      codprod: 'TOTAL',
+      descrprod:
+        iSem +
+        (nivelInterno === 4
+          ? iSem === 1
+            ? ' produto'
+            : ' produtos'
+          : iSem === 1
+            ? ' item sem custo'
+            : ' itens'),
+      saldo: num(qSem, 2),
+      custo: soSemCusto ? '—' : totaisNivel.custoMedio === null ? '—' : brl(totaisNivel.custoMedio),
+      /* RODAPÉ DA COLUNA "VENDIDO" — 18/12/2026: era vazio; agora soma. */
+      qtd_vendas: soSemCusto ? '—' : totaisNivel.vendas ? num(totaisNivel.vendas, 2) : '—',
+      dias: '',
+      status: '',
+      valor_estoque: brl(vSem),
+    } as Record<string, any>
+  }, [totaisNivel, soSemCusto, linhasAgrupadas, nivelInterno])
 
   /**
    * COLUNAS DO NÍVEL 1 (LOJAS) — item l.e (08/12/2026)
