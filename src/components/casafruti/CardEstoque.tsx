@@ -1395,6 +1395,23 @@ function DetalheEstoque({
                          * no N4 é o total do subgrupo.
                          */
                         const arr = linhasAgrupadas as any[]
+                        /**
+                         * SEM LINHAS AINDA, A NUVEM USA A ROTA LEVE —
+                         * achado de 19/12/2026, provando o item (a).
+                         *
+                         * MEDIDO: `linhasAgrupadas` vem de `gruposPai` /
+                         * `gruposFilho`, que só existem DEPOIS da resposta
+                         * do detalhe. Durante o carregamento o array está
+                         * vazio, então a nuvem montava SEM NENHUMA PALAVRA
+                         * (o `<span aria-label>` existia, as palavras não).
+                         * Era por isso que ela não tinha clique: não havia
+                         * o que clicar.
+                         *
+                         * Devolvendo `undefined`, o `NuvemCarregando` cai
+                         * na `fonte` (`?nuvem=1`, ~0,6 s) e desenha os
+                         * grupos com nome e valor — agora clicáveis.
+                         */
+                        if (!arr.length) return undefined
                         let t = 0
                         for (const g of arr) t += Number(g.valor_estoque) || 0
                         return arr.map((g) => {

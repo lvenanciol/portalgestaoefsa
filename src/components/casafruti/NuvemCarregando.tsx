@@ -243,6 +243,13 @@ export function NuvemCarregando({
                 return {
                   texto: String(p.palavra || p.texto || '').trim(),
                   valor: isFinite(v) ? Math.abs(Math.round(v * 100) / 100) : 0,
+                  /**
+                   * CÓDIGO VEM DA ROTA LEVE — item (a), 19/12/2026.
+                   * `?nuvem=1` passou a devolver `cod`; sem repassá-lo a
+                   * palavra desenhada pela fonte continuava sem clique.
+                   */
+                  chave: p.cod !== undefined ? p.cod : undefined,
+                  nivel: nivelAtual,
                 }
               })
               /* no modo taxa, os de maior CMV primeiro DENTRO dos que vendem */

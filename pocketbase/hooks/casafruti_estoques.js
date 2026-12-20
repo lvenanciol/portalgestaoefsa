@@ -1348,6 +1348,13 @@ routerAdd(
             palavra: nomes[k] || (k === 'sem' ? 'SEM GRUPO' : 'Grupo ' + k),
             valor: Math.round(v * 100) / 100,
             pct: somaTotal > 0 ? Math.round((v / somaTotal) * 10000) / 100 : 0,
+            /**
+             * CÓDIGO DO GRUPO NA NUVEM — TAREFA ESTOQUE (a), 19/12/2026.
+             * Sem o código, a nuvem da rota leve desenhava as palavras mas
+             * não tinha como navegar: só a versão que vinha da grade (já em
+             * memória) podia ser clicada. Agora as duas são.
+             */
+            cod: k === 'sem' ? 0 : Number(k),
           }
         })
         .sort(function (a, b) {
