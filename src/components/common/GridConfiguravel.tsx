@@ -233,7 +233,18 @@ export async function publicarPadrao(id: string, cfg: ConfigSalva): Promise<bool
 async function carregarServidor(id: string): Promise<Partial<ConfigSalva> | null> {
   try {
     const { default: pb } = await import('@/lib/pocketbase/client')
-    if (!pb.authStore.isValid) return null
+    /**
+     * `isValid` NÃO SERVE AQUI — 20/12/2026.
+     * ======================================
+     * MEDIDO no navegador: o registro de sessão gravado pelo app tem
+     * `record.id` e `token`, mas **`exp` indefinido**. Sem `exp`,
+     * `authStore.isValid` é `false` mesmo com sessão ativa — e esta guarda
+     * fazia `carregarServidor` sair antes da requisição. A preferência existia
+     * no servidor (`ocultas:["desp_pg"]`) e a grade abria com 22 colunas.
+     *
+     * O teste passa a ser o que importa: existe token de sessão?
+     */
+    if (!pb.authStore.token) return null
     /**
      * O ID DO USUÁRIO — `model` vs `record` (20/12/2026).
      * ===================================================
@@ -279,7 +290,8 @@ async function carregarServidor(id: string): Promise<Partial<ConfigSalva> | null
 async function salvarServidor(id: string, cfg: ConfigSalva): Promise<void> {
   try {
     const { default: pb } = await import('@/lib/pocketbase/client')
-    if (!pb.authStore.isValid) return
+    /* mesma razão do `carregarServidor`: `exp` ausente deixa `isValid` falso */
+    if (!pb.authStore.token) return
     /**
      * O ID DO USUÁRIO — `model` vs `record` (20/12/2026).
      * ===================================================
