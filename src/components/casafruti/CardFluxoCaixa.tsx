@@ -159,8 +159,17 @@ async function buscarConsolidadoPorEmpresa(
   ano: number,
   mes: number,
   soEmpresa?: number | null,
+  /**
+   * FILTRO EXTRA (`capex=1`) — 20/12/2026 (item c).
+   * ===============================================
+   * O consolidado monta a URL dele por empresa e DESCARTAVA os demais
+   * parâmetros. Resultado medido: clicar em Capex mudava o aviso e nao mudava
+   * a grade — a consulta seguia sem `capex=1`.
+   */
+  extra?: string,
 ): Promise<any> {
-  const base = `/backend/v1/casafruti/grupos-arvore?fluxo=${rota}&ano=${ano}&mes=${mes}`
+  const base =
+    `/backend/v1/casafruti/grupos-arvore?fluxo=${rota}&ano=${ano}&mes=${mes}` + (extra || '')
   /**
    * LOJA ESCOLHIDA NO FILTRO — 20/12/2026
    * Com uma loja escolhida, o consolidado vira o recorte dela: uma requisição,
@@ -278,13 +287,18 @@ function buscarFluxo(url: string): Promise<any> {
     const am = url.match(/[?&]ano=(\d+)/)
     const mm = url.match(/[?&]mes=(\d+)/)
     if (am && mm) {
-      const chaveCons = `consolidado:${rota}:${am[1]}:${mm[1]}`
+      /* o `capex=1` (e qualquer filtro futuro) entra na CHAVE do cache:
+         sem isso, a primeira resposta sem filtro seria servida ao modo Capex */
+      const extra = /[?&]capex=1/.test(url) ? '&capex=1' : ''
+      const chaveCons = `consolidado:${rota}:${am[1]}:${mm[1]}:${extra}`
       const g = cacheFluxo.get(chaveCons)
       if (g) return g
-      const p = buscarConsolidadoPorEmpresa(rota, Number(am[1]), Number(mm[1])).catch((e: any) => {
-        cacheFluxo.delete(chaveCons)
-        throw e
-      })
+      const p = buscarConsolidadoPorEmpresa(rota, Number(am[1]), Number(mm[1]), null, extra).catch(
+        (e: any) => {
+          cacheFluxo.delete(chaveCons)
+          throw e
+        },
+      )
       cacheFluxo.set(chaveCons, p)
       return p
     }
