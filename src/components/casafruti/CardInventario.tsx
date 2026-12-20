@@ -123,16 +123,38 @@ export function CardInventarioCasafruti({ ano, mes }: { ano: number; mes: number
   const [ultima, setUltima] = useState<string | null>(null)
   const [adm, setAdm] = useState<string[]>([])
   const [aberto, setAberto] = useState(false)
+  /**
+   * ETAPAS REAIS DA CARGA — INVENTÁRIO (c), 20/12/2026.
+   * ==================================================
+   * O DONO: "a barra de progressão trava em 33% ou 67% e, quando informa
+   * 100%, não exibe a tela de resultado imediatamente. % de progressão
+   * aparenta ser irreal".
+   *
+   * CAUSA: as barras usavam `estimativaMs` FIXO (30.000 e 800). O componente
+   * anima contra um tempo chutado, então em 33% ele "trava" (espera), e ao
+   * chegar a 99% a grade ainda não veio — o 100% era do chute, não do dado.
+   *
+   * AGORA: a tela conta o que REALMENTE acontece. Cada nível tem 2 etapas
+   * (pedido enviado / resposta recebida) e o N1 tem 2 também (a consulta das
+   * lojas e o consolidado). O percentual é `etapa / total`, exato.
+   */
+  const [etapaCarga, setEtapaCarga] = useState(0)
+  const [etapaTotal, setEtapaTotal] = useState(0)
 
   useEffect(() => {
     let vivo = true
     ;(async () => {
       setCarregando(true)
       setErro('')
+      /* N1 tem 2 etapas reais: pedido enviado e resposta recebida */
+      setEtapaTotal(2)
+      setEtapaCarga(0)
       try {
+        setEtapaCarga(1)
         const r = (await pb.send(`/backend/v1/casafruti/inventario?ano=${ano}&mes=${mes}`, {
           method: 'GET',
         })) as any
+        setEtapaCarga(2)
         if (!vivo) return
         setCons(r?.consolidado || null)
         setLojas(r?.empresas || [])
@@ -581,6 +603,9 @@ function DetalheInventario({
     setGrupoFilhoSel(null)
     setErroItens('')
     setCarregandoItens(true)
+    /* 3 etapas: resumo (nuvem), detalhe (grade) e a montagem final */
+    setEtapaTotal(3)
+    setEtapaCarga(1)
     /**
      * DUAS CHAMADAS EM PARALELO — item (a) do dono, 16/12/2026
      * ======================================================
@@ -608,6 +633,7 @@ function DetalheInventario({
         if (String(rv?.codemp) !== String(l.codemp)) return
         if (rv?.grupos_pai) setGruposPai(rv.grupos_pai || [])
         if (rv?.grupos_filho) setGruposFilho(rv.grupos_filho || [])
+        setEtapaCarga(2)
       })
       .catch(() => {
         /* a chamada completa preenche depois; nao e erro fatal */
@@ -619,10 +645,14 @@ function DetalheInventario({
       setItens(r?.itens || [])
       setGruposPai(r?.grupos_pai || [])
       setGruposFilho(r?.grupos_filho || [])
+      setEtapaCarga(3)
     } catch (e: any) {
       setErroItens(e?.message || String(e))
     } finally {
       setCarregandoItens(false)
+      /* zera para a proxima abertura nao herdar o 100% anterior */
+      setEtapaCarga(0)
+      setEtapaTotal(0)
     }
   }
 
@@ -1373,7 +1403,9 @@ function DetalheInventario({
                             ? 'Carregando os grupos de produtos'
                             : 'Carregando o inventário das lojas'
                     }
-                    estimativaMs={30000}
+                    estimativaMs={0}
+                    etapa={etapaTotal ? etapaCarga : undefined}
+                    total={etapaTotal || undefined}
                   >
                     {/*
                       NUVEM ACIMA DA BARRA, UMA POR NÍVEL — itens a0/a/b/b1, 16/12/2026
@@ -1753,7 +1785,13 @@ function DetalheInventario({
               {/* BARRA + NUVEM DO N3 — item (b), 16/12/2026 ("corrigir igual ao n1") */}
               {transicaoNivel === 3 && grupoPaiSel && !grupoFilhoSel && (
                 <div className="py-4">
-                  <BarraProgresso ativo rotulo="Carregando os subgrupos" estimativaMs={800}>
+                  <BarraProgresso
+                    ativo
+                    rotulo="Carregando os subgrupos"
+                    etapa={etapaTotal ? etapaCarga : undefined}
+                    total={etapaTotal || undefined}
+                    estimativaMs={0}
+                  >
                     {(() => {
                       const subs = (gruposFilho || []).filter(
                         (f: any) => String(f.codpai) === String(grupoPaiSel?.cod),
@@ -1971,7 +2009,13 @@ function DetalheInventario({
               {/* BARRA + NUVEM DO N4 — item (b1), 16/12/2026 ("corrigir igual ao n1") */}
               {transicaoNivel === 4 && itens && grupoFilhoSel && (
                 <div className="py-4">
-                  <BarraProgresso ativo rotulo="Carregando os produtos do grupo" estimativaMs={800}>
+                  <BarraProgresso
+                    ativo
+                    rotulo="Carregando os produtos do grupo"
+                    etapa={etapaTotal ? etapaCarga : undefined}
+                    total={etapaTotal || undefined}
+                    estimativaMs={0}
+                  >
                     {(() => {
                       const prods = (itens || []).filter(
                         (x: any) => String(x.codgrupo) === String(grupoFilhoSel?.cod),

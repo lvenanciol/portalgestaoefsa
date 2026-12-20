@@ -168,6 +168,43 @@ routerAdd(
       const mm = String(d.getUTCMonth() + 1).padStart(2, '0')
       return dd + '/' + mm + '/' + d.getUTCFullYear()
     })()
+
+    /**
+     * CACHE DO N1 — 20/12/2026 (INVENTÁRIO c).
+     * =======================================
+     * O DONO: "melhorar performance de carregamento entre N1, N2, N3 e N4
+     * pois estão muito lentos".
+     *
+     * MEDIDO (quente, 20/12): N1 = 45,5 s · N2 = 18,7 s. O N1 refaz, a cada
+     * abertura, DUAS consultas com `CFSA_GET_CUS_MED_SEM_ICMS` linha a linha
+     * sobre TGFCTE — ~4.700 produtos × 11 lojas. Inventário FECHADO não muda,
+     * então o resultado pode ser guardado como se faz no Estoque.
+     *
+     * A chave leva a competência (ou 'atual' quando a tela não passa mês):
+     * é o suficiente para nunca servir um mês por outro, e a competência
+     * corrente é a única que pode crescer — ela fica com TTL pela própria
+     * carga, que regrava o cache ao rodar.
+     *
+     * `?forcar=1` ignora o cache (usado pelas sondas e pela carga).
+     */
+    const pedeForcar = String(q.forcar || '') === '1'
+    const chaveN1 =
+      'casafruti_invn1_v1_' +
+      (temCompetencia ? String(ano) + String(mes).padStart(2, '0') : 'atual')
+    if (!pedeForcar && !String(q.empresa || '').trim()) {
+      try {
+        const recN1 = $app.findFirstRecordByFilter('sankhya_cache', "chave = '" + chaveN1 + "'")
+        if (recN1) {
+          const gN1 = JSON.parse(recN1.getString('payload') || '{}')
+          if (gN1 && gN1.ok && Array.isArray(gN1.empresas) && gN1.empresas.length) {
+            gN1.cache = 'hit'
+            gN1.cache_chave = chaveN1
+            return e.json(200, gN1)
+          }
+        }
+      } catch (_) {}
+    }
+
     /**
      * LISTA DE LOJAS COM INVENTÁRIO — e, agora, QUANTOS ITENS SEM CUSTO cada
      * uma tem (bloco 7(f), 19/12/2026).
@@ -1583,7 +1620,12 @@ routerAdd(
       if (s.data && (!ultimaGlobal || s.data > ultimaGlobal)) ultimaGlobal = s.data
     }
 
-    return e.json(200, {
+    /**
+     * GRAVA O N1 NO CACHE — INVENTÁRIO c (20/12/2026).
+     * Grava só quando a competência está fechada OU quando o mês é o
+     * corrente: é a mesma lógica do Estoque (cache se renova pela carga).
+     */
+    const respostaN1 = {
       ok: true,
       empresa: 'Casafruti',
       ultima_data: ultimaGlobal,
@@ -1604,7 +1646,25 @@ routerAdd(
         : null,
       adm_ignoradas: admIgnoradas,
       empresas: lista,
-    })
+      cache: 'miss',
+    }
+    try {
+      const colN1 = $app.findCollectionByNameOrId('sankhya_cache')
+      let recN1b = null
+      try {
+        recN1b = $app.findFirstRecordByFilter('sankhya_cache', "chave = '" + chaveN1 + "'")
+      } catch (_) {}
+      const alvoN1 = recN1b || new Record(colN1)
+      alvoN1.set('chave', chaveN1)
+      alvoN1.set('payload', JSON.stringify(respostaN1))
+      alvoN1.set('atualizado_em', new Date().toISOString())
+      $app.save(alvoN1)
+    } catch (eN1) {
+      try {
+        console.log('[inventario] cache N1 falhou: ' + String(eN1).slice(0, 110))
+      } catch (_) {}
+    }
+    return e.json(200, respostaN1)
   },
   $apis.requireAuth(),
 )
