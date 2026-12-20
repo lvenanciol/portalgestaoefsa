@@ -188,6 +188,16 @@ routerAdd(
      * `?forcar=1` ignora o cache (usado pelas sondas e pela carga).
      */
     const pedeForcar = String(q.forcar || '') === '1'
+    /**
+     * TTL DO MES CORRENTE — o mes em curso ainda recebe inventario, entao o
+     * cache dele expira em 30 min. Mes FECHADO nao muda: fica sem prazo.
+     * Sem essa separacao, o N1 do mes corrente poderia ficar congelado num
+     * retrato da manha enquanto a tarde ja tem contagem nova.
+     */
+    const agoraN1 = new Date()
+    const ehMesCorrente =
+      Number(ano) === agoraN1.getFullYear() && Number(mes) === agoraN1.getMonth() + 1
+    const TTL_N1_MS = 30 * 60 * 1000
     const chaveN1 =
       'casafruti_invn1_v1_' +
       (temCompetencia ? String(ano) + String(mes).padStart(2, '0') : 'atual')
@@ -195,11 +205,19 @@ routerAdd(
       try {
         const recN1 = $app.findFirstRecordByFilter('sankhya_cache', "chave = '" + chaveN1 + "'")
         if (recN1) {
-          const gN1 = JSON.parse(recN1.getString('payload') || '{}')
-          if (gN1 && gN1.ok && Array.isArray(gN1.empresas) && gN1.empresas.length) {
-            gN1.cache = 'hit'
-            gN1.cache_chave = chaveN1
-            return e.json(200, gN1)
+          let serve = true
+          if (ehMesCorrente) {
+            const gEm = String(recN1.getString('gerado_em') || '')
+            const tEm = gEm ? Date.parse(gEm) : NaN
+            if (!isFinite(tEm) || agoraN1.getTime() - tEm > TTL_N1_MS) serve = false
+          }
+          if (serve) {
+            const gN1 = JSON.parse(recN1.getString('payload') || '{}')
+            if (gN1 && gN1.ok && Array.isArray(gN1.empresas) && gN1.empresas.length) {
+              gN1.cache = 'hit'
+              gN1.cache_chave = chaveN1
+              return e.json(200, gN1)
+            }
           }
         }
       } catch (_) {}
