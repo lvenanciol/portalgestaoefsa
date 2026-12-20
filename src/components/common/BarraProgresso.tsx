@@ -70,6 +70,24 @@ export function BarraProgresso({
   /** piso vindo das etapas já concluídas (ex.: 1 de 3 níveis) */
   const pisoEtapas = etapasTotal > 0 ? (etapasConcluidas / etapasTotal) * 100 : 0
 
+  /**
+   * A BARRA NUNCA ANDA PARA TRAS — 20/12/2026.
+   * ===========================================
+   * O DONO, print: "a barra trava em 33% ou 67% ... 'aguardando o servidor',
+   * etapa 3".
+   *
+   * CAUSA RAIZ MEDIDA: `pisoEtapas` estava nas DEPENDÊNCIAS deste efeito.
+   * Toda vez que uma etapa concluía (1/3 -> 2/3), o efeito era DESTRUÍDO e
+   * recriado, e recomeçava com `setPct(Math.max(pisoEtapas, 6))`. Ou seja:
+   * a barra, que já podia estar em 92% pelo tempo decorrido, CAÍA de volta
+   * para 33% ou 67% — o piso da etapa nova — e o cronômetro voltava a 0 s.
+   * Na tela isso é indistinguível de "travou": o número para no piso e o
+   * tempo reinicia.
+   *
+   * AGORA: o efeito depende só de `ativo` e da estimativa. O piso entra no
+   * cálculo como `Math.max`, então a barra só pode SUBIR. A etapa muda o
+   * rótulo; nunca o número para trás.
+   */
   useEffect(() => {
     if (!ativo) {
       setPct(6)
@@ -77,7 +95,7 @@ export function BarraProgresso({
       return
     }
     const t0 = Date.now()
-    setPct(Math.max(pisoEtapas, 6))
+    setPct(6)
     setSegundos(0)
 
     const t = setInterval(() => {
@@ -85,15 +103,18 @@ export function BarraProgresso({
       setSegundos(Math.floor(decorrido / 1000))
       /* curva suave até 92%: rápido no começo, lento no fim */
       const alvo = Math.min(92, (decorrido / Math.max(1000, estimativaMs)) * 92)
-      setPct((anterior) => Math.max(anterior, Math.max(pisoEtapas, Math.min(92, alvo))))
+      setPct((anterior) => Math.max(anterior, Math.min(92, alvo)))
     }, 180)
 
     return () => clearInterval(t)
-  }, [ativo, estimativaMs, pisoEtapas])
+  }, [ativo, estimativaMs])
+
+  /* o piso da etapa entra na LEITURA, nunca zerando o que ja subiu */
+  const pctVisivel = Math.max(pct, pisoEtapas)
 
   if (!ativo) return null
 
-  const numero = Math.round(Math.max(pisoEtapas, pct))
+  const numero = Math.round(Math.min(100, pctVisivel))
 
   return (
     <div className="w-full" role="status" aria-live="polite">

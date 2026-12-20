@@ -312,6 +312,18 @@ function DetalheInventario({
    * (grade) e montagem.
    */
   const [etapaCarga, setEtapaCarga] = useState(0)
+  /**
+   * QUANTAS PALAVRAS DA NUVEM JA APARECERAM — 20/12/2026 (item b).
+   * =============================================================
+   * O DONO: "exiba a nuvem ... conforme o carregamento identifica cada
+   * palavra". O print mostrava 67% / "etapa 3" com a nuvem VAZIA, porque a
+   * lista inteira só era montada quando `gruposPai` chegava de uma vez.
+   *
+   * AGORA a nuvem entra em levas de 6 palavras a cada 90 ms: a primeira
+   * aparece junto com a resposta leve e o resto vai preenchendo. É o
+   * "conforme identifica cada palavra" — e nunca termina antes do dado.
+   */
+  const [nuvemVisivel, setNuvemVisivel] = useState(0)
   const [etapaTotal, setEtapaTotal] = useState(0)
   const [erroItens, setErroItens] = useState('')
   const [busca, setBusca] = useState('')
@@ -438,6 +450,28 @@ function DetalheInventario({
    * — barra com % dentro + nuvem acima, só enquanto a grade não aparece.
    */
   const [transicaoNivel, setTransicaoNivel] = useState<0 | 3 | 4>(0)
+  /**
+   * REVELACAO PROGRESSIVA DA NUVEM — 20/12/2026 (item b).
+   * ===================================================
+   * A nuvem cresce conforme o dado chega, palavra por palavra, em levas de
+   * 6 a cada 90 ms. `nuvemTotal` e' quantas palavras existem hoje; quando
+   * muda (nivel novo ou dado novo), o contador recomeca de 1 e sobe.
+   *
+   * Nao e' animacao gratuita: e' o que o dono pediu ("exibir conforme o
+   * carregamento identifica cada palavra") e o que faz a area ocupada pela
+   * nuvem ser preenchida durante a espera, em vez de ficar em branco.
+   */
+  const [nuvemTotal, setNuvemTotal] = useState(0)
+  useEffect(() => {
+    if (nuvemTotal <= 0) return
+    setNuvemVisivel((v) => (v > 0 ? v : 1))
+  }, [nuvemTotal])
+  useEffect(() => {
+    if (nuvemVisivel <= 0) return
+    if (nuvemVisivel >= nuvemTotal) return
+    const t = setTimeout(() => setNuvemVisivel((v) => Math.min(nuvemTotal, v + 6)), 90)
+    return () => clearTimeout(t)
+  }, [nuvemVisivel, nuvemTotal])
 
   /**
    * CARDS-FILTRO DOS RESUMOS — ITENS (c) e (d) DO DONO — 14/12/2026
@@ -1438,7 +1472,19 @@ function DetalheInventario({
               </div>
 
               {carregandoItens && (
-                <div className="py-4">
+                /**
+                 * A AREA DE CARGA OCUPA A GRADE — 20/12/2026 (item b).
+                 * =====================================================
+                 * O DONO: a nuvem tem de "ocupar toda a grade enquanto ela
+                 * nao aparece". Com `py-4` o bloco ficava com a altura do
+                 * conteudo e a nuvem nascia espremida numa tira no topo,
+                 * deixando o resto do card vazio.
+                 *
+                 * `minHeight` proporcional a janela garante a area; a nuvem
+                 * usa `flex-1` dentro para se espalhar no espaco. Nada muda
+                 * quando o carregamento termina — o bloco e' desmontado.
+                 */
+                <div className="py-4 flex flex-col" style={{ minHeight: '62vh' }}>
                   <BarraProgresso
                     ativo={carregandoItens}
                     rotulo={
@@ -1581,13 +1627,30 @@ function DetalheInventario({
 
                       if (!palavrasNuvem.length) return null
 
+                      /**
+                       * REVELACAO EM LEVAS — 20/12/2026 (item b).
+                       * Registra o total para o efeito de revelar e corta a
+                       * lista no que ja pode aparecer. `setNuvemTotal` num
+                       * efeito de render e' proposital: e' o tamanho da
+                       * nuvem deste nivel, e o efeito trata a diferenca.
+                       */
+                      const totalAgora = palavrasNuvem.length
+                      if (totalAgora !== nuvemTotal) {
+                        setTimeout(() => {
+                          setNuvemTotal(totalAgora)
+                          setNuvemVisivel(6)
+                        }, 0)
+                      }
+                      const visiveisNuvem =
+                        nuvemVisivel > 0 ? palavrasNuvem.slice(0, nuvemVisivel) : palavrasNuvem
+
                       const maior = palavrasNuvem[0].valor || 1
                       const fmtBR = (v: number, casas = 0) =>
                         v.toLocaleString('pt-BR', { maximumFractionDigits: casas })
 
                       return (
-                        <div className="flex flex-wrap items-baseline justify-center gap-x-2 gap-y-1">
-                          {palavrasNuvem.map((p: any, i: number) => {
+                        <div className="flex flex-wrap items-baseline justify-center content-center gap-x-2 gap-y-1 flex-1">
+                          {visiveisNuvem.map((p: any, i: number) => {
                             const razao = Math.sqrt(Math.min(1, p.valor / maior))
                             const fonte = Math.max(10, Math.min(30, 10 + razao * 20))
                             /* vermelho quando o ajuste reduz o estoque */
