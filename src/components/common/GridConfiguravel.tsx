@@ -1593,6 +1593,26 @@ export function GridConfiguravel<T>({
                       checked={visivel}
                       disabled={col.fixa}
                       onChange={(e) => {
+                        /**
+                         * MARCAR "PERSONALIZADA" AO OCULTAR/EXIBIR — 20/12/2026.
+                         * =======================================================
+                         * O DONO, TAREFA CASHFLOW (b) e OPEX (b): "ao clicar em
+                         * ocultar e/ou reorganizar/editar colunas ... nao esta
+                         * persistindo/memorizado".
+                         *
+                         * CAUSA MEDIDA na tela: depois de ocultar `merc_pg`, o
+                         * storage ficava com `ocultas:["merc_pg"]` e
+                         * `personalizada:false`. Na abertura seguinte, o efeito
+                         * do PADRAO do admin via `personalizada=false` e
+                         * reaplicava a configuracao dele por cima — o ajuste
+                         * sumia, apesar de gravado.
+                         *
+                         * O checkbox do menu nao marcava `mexeu.current`, que e'
+                         * o que vira `personalizada` no efeito de gravacao.
+                         * Agora marca: este e' um gesto explicito do usuario,
+                         * igual a arrastar ou redimensionar.
+                         */
+                        mexeu.current = true
                         setOcultas((prev) =>
                           e.target.checked ? prev.filter((x) => x !== k) : prev.concat([k]),
                         )
