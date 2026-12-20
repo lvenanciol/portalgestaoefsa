@@ -1641,8 +1641,21 @@ function DetalheInventario({
                           setNuvemVisivel(6)
                         }, 0)
                       }
-                      const visiveisNuvem =
-                        nuvemVisivel > 0 ? palavrasNuvem.slice(0, nuvemVisivel) : palavrasNuvem
+                      /**
+                       * MEDIDO: a primeira renderizacao mostrava as 111
+                       * palavras de uma vez, porque `nuvemVisivel` comeca em
+                       * 0 e o ramo `: palavrasNuvem` devolvia a lista
+                       * INTEIRA. Agora o piso e' 6 — a nuvem nunca "pisca"
+                       * completa antes de crescer.
+                       *
+                       * E quando a carga TERMINOU, mostra tudo: a revelacao
+                       * e' so durante a espera, nunca um atraso artificial
+                       * depois do dado pronto.
+                       */
+                      const limite = carregandoItens
+                        ? Math.max(6, nuvemVisivel)
+                        : palavrasNuvem.length
+                      const visiveisNuvem = palavrasNuvem.slice(0, limite)
 
                       const maior = palavrasNuvem[0].valor || 1
                       const fmtBR = (v: number, casas = 0) =>
