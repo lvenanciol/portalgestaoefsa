@@ -625,13 +625,33 @@ function DetalheEstoque({
      * (no N3) e devolvo. Sem isso, `visiveis` viria vazio (o modo grupos nao
      * manda produto) e a grade ficaria em branco.
      */
+    /**
+     * RECORTE "ITENS SEM CUSTO" TAMBEM NO N2/N3 — 20/12/2026 (item c).
+     * ================================================================
+     * MEDIDO na tela com a flag marcada: o N2 mostrava 12 grupos, mas 8
+     * deles com 0 itens (AÇOUGUE, HORTIFRUTI, PADARIA...); o N3 de
+     * MERCEARIA mostrava 31 subgrupos dos quais 23 zerados. O valor total
+     * fechava (46 / R$ 0,06), mas a LISTA nao era o recorte — era a loja
+     * inteira com os zeros mantidos.
+     *
+     * CAUSA: o servidor manda todos os grupos da loja com `sem_itens`
+     * preenchido (0 quando nao ha produto sem custo naquele grupo), e estas
+     * duas devolucoes repassavam a lista crua. Quem fazia o recorte era so
+     * o N1 (por loja) e o N4 (por `sem_custo` do produto).
+     *
+     * REGRA: com a flag marcada, grupo que nao tem NENHUM item sem custo
+     * sai da lista — nos dois niveis. Sem a flag, nada muda.
+     */
+    const temSemCusto = (g: any) => (Number(g.sem_itens ?? g.sem_custo) || 0) > 0
     if (nivelInterno === 2 && gruposPai && gruposPai.length) {
-      return gruposPai as any[]
+      const arr = gruposPai as any[]
+      return soSemCusto ? arr.filter(temSemCusto) : arr
     }
     if (nivelInterno === 3 && gruposFilho && gruposFilho.length) {
-      return filtroGrupo
+      const arr = filtroGrupo
         ? (gruposFilho as any[]).filter((g) => String(g.pai) === String(filtroGrupo.cod))
         : (gruposFilho as any[])
+      return soSemCusto ? arr.filter(temSemCusto) : arr
     }
     if (nivelInterno === 4) {
       return (visiveis as any[]).filter(
