@@ -490,13 +490,26 @@ function DetalheEstoque({
     let valorAA = 0
     let itens = 0
     for (const l of lojasVisiveis as any[]) {
+      /**
+       * RODAPE SEGUE A MESMA REGUA DAS LINHAS — item c do Estoque (20/12/2026).
+       * Com "itens sem custo" marcado, o rodape tem de somar o recorte, e nao
+       * o total das lojas; senao a linha diz R$ 0,06 e o rodape diz R$ 10 Mi.
+       * M.A e A.A ficam de fora do recorte porque nao existe a mesma abertura
+       * neles (a base comparativa nao e lida por produto sem custo): nesse
+       * modo saem como "—", que e mais honesto que repetir o total.
+       */
+      if (soSemCusto) {
+        valor += Number((l as any).sem_valor) || 0
+        itens += Number((l as any).sem_itens) || 0
+        continue
+      }
       valor += Number((detalhePorEmp as any)[String(l.codemp)]?.valor) || 0
       valorMA += Number((valoresMA as any)[String(l.codemp)]) || 0
       valorAA += Number((valoresAA as any)[String(l.codemp)]) || 0
       itens += Number(l.itens) || 0
     }
     return { valor, valorMA, valorAA, itens }
-  }, [lojasVisiveis, detalhePorEmp, valoresMA, valoresAA])
+  }, [lojasVisiveis, detalhePorEmp, valoresMA, valoresAA, soSemCusto])
 
   /**
    * FILTRO "SEM CUSTO" NO ESTOQUE — item l.b (08/12/2026)
@@ -800,8 +813,12 @@ function DetalheEstoque({
         largura: 88,
         min: 60,
         alinhamento: 'right',
-        render: (l: any) => <span className="tabular-nums text-gray-700">{num(l.itens, 0)}</span>,
-        valorOrdenacao: (l: any) => Number(l.itens) || 0,
+        render: (l: any) => (
+          <span className="tabular-nums text-gray-700">
+            {num(soSemCusto ? l.sem_itens : l.itens, 0)}
+          </span>
+        ),
+        valorOrdenacao: (l: any) => Number(soSemCusto ? l.sem_itens : l.itens) || 0,
       },
       {
         key: 'valor',
@@ -810,11 +827,27 @@ function DetalheEstoque({
         min: 90,
         alinhamento: 'right',
         render: (l: any) => {
+          /**
+           * ITEM c — COM A FLAG MARCADA, O VALOR E O DOS SEM CUSTO.
+           * ======================================================
+           * O DONO: "ao marcar a flag 'itens sem custo' todas as colunas,
+           * rodapé e valores de lojas devem ser atualizados para exibição
+           * correspondente somente e exclusivamente aos itens sem custo".
+           *
+           * Antes a grade só ESCONDIA a loja sem nenhum item sem custo e
+           * deixava o valor total dela na linha. Agora a linha inteira é o
+           * recorte: valor e itens saem de `sem_valor`/`sem_itens`.
+           */
+          if (soSemCusto) {
+            const vs = Number((l as any).sem_valor) || 0
+            return <span className="tabular-nums font-semibold text-gray-900">{brl(vs)}</span>
+          }
           const d = detalhePorEmp[String(l.codemp)]
           if (!d || d.valor === null || d.valor === undefined) return '—'
           return <span className="tabular-nums font-semibold text-gray-900">{brl(d.valor)}</span>
         },
-        valorOrdenacao: (l: any) => Number(detalhePorEmp[String(l.codemp)]?.valor) || 0,
+        valorOrdenacao: (l: any) =>
+          Number(soSemCusto ? (l as any).sem_valor : detalhePorEmp[String(l.codemp)]?.valor) || 0,
       },
       {
         key: 'valor_ma',
@@ -834,7 +867,9 @@ function DetalheEstoque({
         min: 95,
         alinhamento: 'right',
         render: (l: any) => (
-          <span className="tabular-nums text-gray-700">{brl(valoresMA[String(l.codemp)])}</span>
+          <span className="tabular-nums text-gray-700">
+            {soSemCusto ? '—' : brl(valoresMA[String(l.codemp)])}
+          </span>
         ),
         valorOrdenacao: (l: any) => Number(valoresMA[String(l.codemp)]) || 0,
       },
@@ -845,6 +880,7 @@ function DetalheEstoque({
         min: 80,
         alinhamento: 'right',
         render: (l: any) => {
+          if (soSemCusto) return <span style={{ color: '#9ca3af' }}>—</span>
           const v = varDe(valoresMA[String(l.codemp)], detalhePorEmp[String(l.codemp)]?.valor)
           if (v === null) return <span style={{ color: '#9ca3af' }}>—</span>
           return (
@@ -865,7 +901,9 @@ function DetalheEstoque({
         min: 95,
         alinhamento: 'right',
         render: (l: any) => (
-          <span className="tabular-nums text-gray-700">{brl(valoresAA[String(l.codemp)])}</span>
+          <span className="tabular-nums text-gray-700">
+            {soSemCusto ? '—' : brl(valoresAA[String(l.codemp)])}
+          </span>
         ),
         valorOrdenacao: (l: any) => Number(valoresAA[String(l.codemp)]) || 0,
       },
@@ -876,6 +914,7 @@ function DetalheEstoque({
         min: 80,
         alinhamento: 'right',
         render: (l: any) => {
+          if (soSemCusto) return <span style={{ color: '#9ca3af' }}>—</span>
           const v = varDe(valoresAA[String(l.codemp)], detalhePorEmp[String(l.codemp)]?.valor)
           if (v === null) return <span style={{ color: '#9ca3af' }}>—</span>
           return (
@@ -893,7 +932,7 @@ function DetalheEstoque({
      * dependência, o `useMemo` devolveria a lista de colunas antiga e o
      * rótulo ficaria congelado no que estava ao abrir a tela.
      */
-    [detalhePorEmp, valoresMA, valoresAA, tipoEstoque, fonteMA, fonteAA],
+    [detalhePorEmp, valoresMA, valoresAA, tipoEstoque, fonteMA, fonteAA, soSemCusto],
   )
 
   return (
@@ -973,7 +1012,7 @@ function DetalheEstoque({
                   onChange={(e) => setSoSemCusto(e.target.checked)}
                   className="h-3 w-3"
                 />
-                Só lojas com produto sem custo
+                Itens sem custo
               </label>
               <div className="mt-1.5 flex items-center gap-2 flex-wrap">
                 <label className="inline-flex items-center gap-1.5 text-[10.5px] text-gray-700 cursor-pointer select-none">
@@ -1223,7 +1262,7 @@ function DetalheEstoque({
                   valor: tipoEstoque === 'atual' ? 'Saldo atual (TGFEST)' : 'Inventário',
                 },
                 { rotulo: 'Lojas', valor: lojasVisiveis.length + ' selecionada(s)' },
-                { rotulo: 'Só sem custo', valor: soSemCusto ? 'Sim' : 'Não' },
+                { rotulo: 'Itens sem custo', valor: soSemCusto ? 'Sim' : 'Não' },
               ]}
               rodapePorColuna={{
                 codemp: 'TOTAL',
@@ -1247,7 +1286,14 @@ function DetalheEstoque({
                  * venha o recorte de onde vier.
                  */
                 valor: brlExato(somaLinhasLojas.valor),
-                valor_ma: brlExato(somaLinhasLojas.valorMA),
+                /**
+                 * M.A/A.A NO MODO RECORTE — item c do Estoque (20/12/2026).
+                 * O recorte e por produto sem custo; M.A e A.A vem de outra
+                 * base (competencia anterior), que nao tem essa abertura por
+                 * produto. Repetir ali o total da loja seria mentir; "—" diz
+                 * exatamente o que falta.
+                 */
+                valor_ma: soSemCusto ? '—' : brlExato(somaLinhasLojas.valorMA),
                 /**
                  * RODAPÉ COM TODAS AS COLUNAS PREENCHIDAS — item l.g
                  * =================================================
@@ -1259,12 +1305,12 @@ function DetalheEstoque({
                  * total do período comparativo.
                  */
                 var_ma:
-                  varDe(estoqueAtual, estoqueMA) === null
+                  soSemCusto || varDe(estoqueAtual, estoqueMA) === null
                     ? '—'
                     : `${(varDe(estoqueAtual, estoqueMA) as number).toFixed(2)}%`,
-                valor_aa: brlExato(estoqueAA),
+                valor_aa: soSemCusto ? '—' : brlExato(estoqueAA),
                 var_aa:
-                  varDe(estoqueAtual, estoqueAA) === null
+                  soSemCusto || varDe(estoqueAtual, estoqueAA) === null
                     ? '—'
                     : `${(varDe(estoqueAtual, estoqueAA) as number).toFixed(2)}%`,
               }}
@@ -1357,7 +1403,7 @@ function DetalheEstoque({
                     onChange={(e) => setSoSemCusto(e.target.checked)}
                     className="h-3 w-3"
                   />
-                  Só sem custo
+                  Itens sem custo
                 </label>
               </div>
 
