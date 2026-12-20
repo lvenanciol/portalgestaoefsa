@@ -684,6 +684,19 @@ export function CardFluxoCaixa({ ano, mes }: { ano: number; mes: number }) {
   )
 }
 
+/**
+ * GRUPO CASAFRUTI — 20/12/2026
+ * ============================
+ * Lista de empresas do grupo para o dropdown. A lista do N1 do Despesas só
+ * traz empresa COM LANÇAMENTO no mês — a 15 (TIJUCA) não tem despesa em
+ * dez/2026 e por isso desaparecia, contrariando o pedido do dono:
+ *   "Empresas 2, 5 e 15 entram no card despesas e fluxo de caixas e nos
+ *    totais (...) e também no dropdown".
+ * Aqui as duas fontes se somam: o que tem movimento entra com o nome REAL do
+ * ERP; o que não tem entra com "Empresa N" e valor zero.
+ */
+const EMPRESAS_CASAFRUTI = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+
 function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFechar: () => void }) {
   const [dias, setDias] = useState<DiaFluxo[]>([])
   const [carregando, setCarregando] = useState(true)
@@ -710,12 +723,15 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
       .then((d: any) => {
         if (!vivo) return
         const arr = (d?.n1 || []) as any[]
-        setLojas(
-          arr
-            .map((x) => ({ codemp: Number(x.codemp), nome: String(x.loja || '') }))
-            .filter((x) => x.codemp > 0)
-            .sort((a, b) => (a.nome || '').localeCompare(b.nome || '')),
-        )
+        const vistas: { codemp: number; nome: string }[] = arr
+          .map((x: any) => ({ codemp: Number(x.codemp), nome: String(x.loja || '') }))
+          .filter((x: { codemp: number }) => x.codemp > 0)
+        const tem = new Set(vistas.map((x) => x.codemp))
+        for (const ce of EMPRESAS_CASAFRUTI) {
+          if (!tem.has(ce)) vistas.push({ codemp: ce, nome: 'Empresa ' + ce })
+        }
+        vistas.sort((a, b) => (a.nome || '').localeCompare(b.nome || ''))
+        setLojas(vistas)
       })
       .catch(() => {})
     return () => {
