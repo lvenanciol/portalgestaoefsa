@@ -170,7 +170,17 @@ routerAdd(
       'LEFT JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
       'WHERE C.DTCONTAGEM = C.MAXDT ' +
       (ateFx > 0 ? '  AND C.CODPROD > ' + deFx + ' AND C.CODPROD <= ' + ateFx + ' ' : '') +
-      'GROUP BY C.CODEMP, C.DTCONTAGEM, C.CODPROD, C.SEQUENCIA'
+      /**
+       * NVL NO GROUP BY — 20/12/2026 (medido na emp 7).
+       * ==============================================
+       * `GROUP BY ... C.SEQUENCIA` separa NULL de 1; o SELECT projeta
+       * `NVL(C.SEQUENCIA,1) SEQ`, entao as duas viram a MESMA chave e a
+       * gravacao quebra com "codemp/codprod/periodo/sequencia must be
+       * unique" (emp 7: 4.730 linhas, gravacao recusada).
+       * Agrupar pelo NVL funde as duas na mesma linha — que e o correto,
+       * porque NULL e 1 significam EST. ANTES.
+       */
+      'GROUP BY C.CODEMP, C.DTCONTAGEM, C.CODPROD, NVL(C.SEQUENCIA,1)'
 
     const normalizarData = function (v) {
       const s = String(v || '').trim()
