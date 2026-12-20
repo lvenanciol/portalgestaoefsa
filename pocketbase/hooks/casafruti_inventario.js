@@ -1657,7 +1657,8 @@ routerAdd(
       const alvoN1 = recN1b || new Record(colN1)
       alvoN1.set('chave', chaveN1)
       alvoN1.set('payload', JSON.stringify(respostaN1))
-      alvoN1.set('atualizado_em', new Date().toISOString())
+      alvoN1.set('gerado_em', new Date().toISOString())
+      alvoN1.set('status', 'ok')
       $app.save(alvoN1)
     } catch (eN1) {
       try {
