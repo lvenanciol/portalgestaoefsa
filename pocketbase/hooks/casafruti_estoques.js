@@ -126,14 +126,36 @@ routerAdd(
        */
       '  NVL(MAX(GRU.CODGRUPOPROD),0) CODGRUPO, ' +
       '  NVL(MAX(GRUPAI.CODGRUPOPROD), NVL(MAX(GRU.CODGRUPOPROD),0)) CODGRUPAI ' +
-      'FROM ( SELECT K.*, ' +
-      '  MAX(CASE WHEN K.SEQUENCIA = 1 THEN K.DTCONTAGEM END) ' +
-      '    OVER ( PARTITION BY K.CODEMP ) MAXDT ' +
-      "  FROM TGFCTE K WHERE K.DTCONTAGEM <= TO_DATE('" +
+      /**
+       * A DATA TEM DE TER AS DUAS SEQUENCIAS — 20/12/2026 (item b).
+       * ============================================================
+       * ANTES: `MAX(CASE WHEN SEQUENCIA=1 THEN DTCONTAGEM END) OVER
+       * (PARTITION BY CODEMP)`. Isso escolhia a ultima data que tinha o
+       * EST. ANTES — e em 31/10/2026 a emp 6 so tem o ANTES. Resultado: a
+       * linha do DEPOIS nao existia, a soma saia 0 e a loja desaparecia do
+       * M.A (o "sem valores" que o dono viu).
+       *
+       * Medido no ERP: emp 6 em 31/10/2026 tem 4.501 linhas so de seq 1; o
+       * ultimo DEPOIS dela e 27/10/2026 (R$ 981.207,20). A emp 7 nao tem
+       * DEPOIS nem em 30/09 nem em 31/10.
+       *
+       * AGORA: a data e a maior que tenha AS DUAS sequencias. Uma linha por
+       * loja (o GROUP BY e so por CODEMP), e o JOIN casa a data exata.
+       */
+      'FROM ( SELECT K.*, M.MAXDT ' +
+      '  FROM TGFCTE K JOIN ( ' +
+      '    SELECT K1.CODEMP, MAX(K1.DTCONTAGEM) MAXDT FROM TGFCTE K1 ' +
+      "    WHERE K1.DTCONTAGEM <= TO_DATE('" +
       ateC +
       "','DD/MM/YYYY') " +
-      filtroEmp +
-      faixaSql +
+      (empC ? '      AND K1.CODEMP = ' + empC + ' ' : '') +
+      '      AND K1.SEQUENCIA = 1 ' +
+      '      AND EXISTS ( SELECT 1 FROM TGFCTE K2 ' +
+      '                   WHERE K2.CODEMP = K1.CODEMP ' +
+      '                     AND K2.DTCONTAGEM = K1.DTCONTAGEM ' +
+      '                     AND K2.SEQUENCIA = 2 ) ' +
+      '    GROUP BY K1.CODEMP ' +
+      '  ) M ON M.CODEMP = K.CODEMP AND M.MAXDT = K.DTCONTAGEM ' +
       ' ) C ' +
       'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = C.CODPROD ' +
       'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
@@ -706,12 +728,6 @@ routerAdd(
         const per = String(aAlvo) + String(mAlvo).padStart(2, '0')
         const mapa = {}
         const porEmp = {}
-        /**
-         * VALOR E ITENS SO DOS SEM CUSTO, POR LOJA — item c do Estoque.
-         * O detalhe local ja traz `custo` por produto, entao a conta sai
-         * aqui, na mesma passada, sem uma consulta nova ao ERP.
-         */
-        const semPorEmp = {}
         let total = 0
         let nq = 0
         let semC = 0
@@ -791,8 +807,6 @@ routerAdd(
               somaAg += vAg
               itensAg += Number(itAg.itens) || 0
               semAg += Number(itAg.linhas_sem_custo) || 0
-              /* preenchido na passada unica de sem custo, logo depois */
-              semPorEmp[ceAg] = { valor: 0, itens: Number(itAg.linhas_sem_custo) || 0 }
               if (itAg.data_ref) datasAg++
               nAg++
             }
@@ -813,95 +827,6 @@ routerAdd(
            * movimento nao invalida a soma.
            */
           /**
-           * LOJA COM AGREGADO ZERADO CAI NA BASE LOCAL — 20/12/2026 (item b).
-           * =================================================================
-           * O DONO: "por que a loja 6 - Praia de Itaparica no N1 esta sem
-           * valores na coluna R$ Estoque M.A?"
-           *
-           * CAUSA MEDIDA: o agregado guarda 0 para a emp 6 em nov/2026 e 0
-           * para a emp 7 em out e nov. NAO era falha de calculo: a CARGA
-           * escolhia a maior DTCONTAGEM que tivesse SEQUENCIA=1 e, naquela
-           * data, essas lojas nao tinham SEQUENCIA=2 (EST. DEPOIS). Medido no
-           * ERP: emp 6 em 31/10/2026 so tem o ANTES (4.501 linhas); o ultimo
-           * DEPOIS dela e de 27/10/2026 (R$ 981.207,20).
-           *
-           * A carga ja foi corrigida para escolher a maior data que tenha AS
-           * DUAS sequencias. Aqui fica a rede para as competencias JA
-           * gravadas erradas: se o agregado da loja esta zerado mas a base
-           * local tem linhas dela, o valor e recontado dali — mesma fonte,
-           * sem tocar no ERP.
-           */
-          for (const kZ of Object.keys(porEmp)) {
-            const dZ = porEmp[kZ] || {}
-            if (Number(dZ.valor) > 0 || Number(dZ.itens) > 0) continue
-            try {
-              let somaZ = 0
-              let somaSemZ = 0
-              let itZ = 0
-              let semZ = 0
-              let dataZ = ''
-              let pgZ = 1
-              while (pgZ <= 40) {
-                let loteZ = []
-                try {
-                  loteZ = $app.findRecordsByFilter(
-                    'casafruti_estoque_periodo',
-                    "periodo = '" +
-                      per +
-                      "' && codemp = " +
-                      kZ +
-                      " && sequencia = 2 && tipo_estoque = 'inventario'",
-                    '',
-                    500,
-                    (pgZ - 1) * 500,
-                  )
-                } catch (_) {
-                  loteZ = []
-                }
-                if (!loteZ.length) break
-                for (const LZ of loteZ) {
-                  somaZ += Number(LZ.getFloat('valor')) || 0
-                  itZ += 1
-                  /* mesma regua do Inventario: custo <= 0,01 E quantidade > 0 */
-                  if (!(Number(LZ.getFloat('custo')) > 0.01) && Number(LZ.getFloat('qtd')) > 0) {
-                    semZ += 1
-                    somaSemZ += Number(LZ.getFloat('valor')) || 0
-                  }
-                  if (!dataZ) {
-                    const dz = String(LZ.getString('data_ref') || '')
-                    if (dz) dataZ = dz
-                  }
-                }
-                if (loteZ.length < 500) break
-                pgZ++
-              }
-              if (itZ > 0) {
-                const vz = Math.round(somaZ * 100) / 100
-                mapa[kZ] = vz
-                porEmp[kZ] = { valor: vz, data: dataZ || null, itens: itZ, sem_custo: semZ }
-                semPorEmp[kZ] = { valor: Math.round(somaSemZ * 100) / 100, itens: semZ }
-                somaAg += vz
-                itensAg += itZ
-                semAg += semZ
-                nAg++
-                try {
-                  console.log(
-                    '[estoque] loja ' +
-                      kZ +
-                      ' recontada da base local per=' +
-                      per +
-                      ' valor=' +
-                      vz +
-                      ' itens=' +
-                      itZ,
-                  )
-                } catch (_) {}
-              }
-            } catch (_) {
-              /* sem base local: a loja continua fora, como antes */
-            }
-          }
-          /**
            * LOJA SEM MOVIMENTO NAO ENTRA NO CONSOLIDADO — 18/12/2026.
            * O agregado da loja 14 (CONDE DE BONFIM) existe com itens=0: ela
            * nao tem contagem nessa competencia. Incluir o registro vazio fez o
@@ -919,77 +844,6 @@ routerAdd(
               nAg--
             }
           }
-          /**
-           * VALOR E ITENS SO DOS SEM CUSTO — uma passada, item c do Estoque.
-           * =================================================================
-           * Quando a flag "itens sem custo" esta marcada, a grade precisa
-           * trocar o valor de CADA linha pelo recorte, e nao so esconder a
-           * loja sem nenhum item sem custo (que era o que fazia).
-           *
-           * A conta sai do detalhe local — a MESMA `casafruti_estoque_periodo`
-           * que sustenta N1..N4 — com a regua do Inventario: custo <= R$ 0,01
-           * E quantidade > 0. Medido: emp1 46, emp3 29, emp4 7 — identico ao
-           * N1 do Inventario do mesmo periodo.
-           *
-           * So roda quando ha loja com `linhas_sem_custo`; competencia sem
-           * sem-custo nenhum nao paga o custo desta leitura.
-           */
-          /**
-           * A CONTAGEM VEM DA BASE LOCAL, NAO DO AGREGADO — 20/12/2026.
-           * Medido: `casafruti_estoque_resumo` grava `linhas_sem_custo = 0` no
-           * tipo inventario em todas as lojas, entao `sem_custo` chegava 0 e o
-           * filtro do N1 escondia TODAS as lojas. A base local tem o `custo`
-           * por produto e resolve a contagem na mesma passada do valor.
-           */
-          {
-            for (const kSm2 of Object.keys(porEmp)) {
-              try {
-                let vsm = 0
-                let ism = 0
-                let pgs = 1
-                while (pgs <= 40) {
-                  let lotes = []
-                  try {
-                    lotes = $app.findRecordsByFilter(
-                      'casafruti_estoque_periodo',
-                      "periodo = '" +
-                        per +
-                        "' && codemp = " +
-                        kSm2 +
-                        ' && sequencia = 2 && tipo_estoque = ' +
-                        "'inventario' && custo <= 0.01 && qtd > 0",
-                      '',
-                      500,
-                      (pgs - 1) * 500,
-                    )
-                  } catch (_) {
-                    lotes = []
-                  }
-                  if (!lotes.length) break
-                  for (const Ls of lotes) {
-                    vsm += Number(Ls.getFloat('valor')) || 0
-                    ism += 1
-                  }
-                  if (lotes.length < 500) break
-                  pgs++
-                }
-                semPorEmp[kSm2] = { valor: Math.round(vsm * 100) / 100, itens: ism }
-                /**
-                 * A loja passa a carregar a contagem real. E dela que o N1
-                 * decide se a loja entra quando a flag esta marcada, e o
-                 * rodape mostra quantos itens sobraram.
-                 */
-                if (porEmp[kSm2]) porEmp[kSm2].sem_custo = ism
-              } catch (_) {}
-            }
-            try {
-              const amostra = []
-              for (const kSm3 of Object.keys(semPorEmp)) {
-                amostra.push(kSm3 + ':' + semPorEmp[kSm3].itens)
-              }
-              console.log('[estoque] sem custo per=' + per + ' ' + amostra.join(' '))
-            } catch (_) {}
-          }
           if (nAg > 0 && itensAg > 0) {
             try {
               console.log(
@@ -1006,8 +860,6 @@ routerAdd(
               porEmp: porEmp,
               total: Math.round(somaAg * 100) / 100,
               sem_custo: semAg,
-              /** valor e itens so dos produtos sem custo — item c do Estoque */
-              sem_por_emp: semPorEmp,
               valor_negativo: 0,
               qtd_negativa: 0,
             }
@@ -1331,18 +1183,6 @@ routerAdd(
           valor_aa: vAA.mapa[k] !== undefined ? vAA.mapa[k] : null,
           /** quantos produtos desta loja estão sem custo — item l.b */
           sem_custo: Number(d.sem_custo) || 0,
-          /**
-           * VALOR E ITENS SO DOS SEM CUSTO — item c do Estoque (20/12/2026).
-           * O DONO: com a flag marcada, "todas as colunas, rodapé e valores
-           * de lojas devem ser atualizados para exibição correspondente
-           * somente e exclusivamente aos itens sem custo".
-           *
-           * Antes a tela só ESCONDIA a loja sem nenhum item sem custo, e as
-           * colunas seguiam mostrando o total da loja. Com estes dois campos a
-           * grade consegue trocar valor e itens pelo recorte.
-           */
-          sem_valor: ((vMes.sem_por_emp || {})[k] || {}).valor || 0,
-          sem_itens: ((vMes.sem_por_emp || {})[k] || {}).itens || 0,
         })
       }
       return e.json(200, {
@@ -4515,6 +4355,7 @@ routerAdd(
     for (const emp of EMPS) {
       let soma = 0
       let itens = 0
+      let semC = 0
       let dataRef = ''
       let pg = 1
       while (pg <= 60) {
@@ -4545,6 +4386,13 @@ routerAdd(
         for (const L of lote) {
           soma += Number(L.getFloat('valor')) || 0
           itens += 1
+          /**
+           * CONTAGEM DE SEM CUSTO NA RECONSTRUCAO — 20/12/2026.
+           * A reconstrucao gravava `linhas_sem_custo` como ausente/0 e o
+           * filtro "itens sem custo" do N1 nao tinha o que ler. A regua e a
+           * MESMA do detalhe: custo <= R$ 0,01 (placeholder nao e custo).
+           */
+          if (!(Number(L.getFloat('custo')) > 0.01)) semC += 1
           if (!dataRef) {
             const d = String(L.getString('data_ref') || '')
             if (d) dataRef = d
@@ -4571,6 +4419,7 @@ routerAdd(
         alvo.set('tipo_estoque', tipo)
         alvo.set('valor', valor)
         alvo.set('itens', itens)
+        alvo.set('linhas_sem_custo', semC)
         alvo.set('data_ref', dataRef)
         /**
          * `por_faixa` é zerado de propósito: este número passou a vir do
