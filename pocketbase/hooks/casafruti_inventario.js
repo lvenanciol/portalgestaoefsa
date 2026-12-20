@@ -471,6 +471,25 @@ routerAdd(
         try {
           const cab = JSON.parse(rec.getString('payload') || '{}')
           if (cab && cab.codemp === empUnica && cab.fragmentado && cab.partes > 0) {
+            /**
+             * `?resumo=1` PARA AQUI — 20/12/2026.
+             * Os grupos JA estao no cabecalho. Antes eu lia os 6 fragmentos
+             * (~1,2 MB) so para jogar os itens fora: medido 16,8 s gastos para
+             * devolver 22 KB. Agora a nuvem do N2 sai sem tocar nos fragmentos.
+             */
+            if (String(q.resumo || '') === '1') {
+              return e.json(200, {
+                ok: true,
+                resumo_apenas: true,
+                empresa: cab.empresa,
+                codemp: cab.codemp,
+                data: cab.data,
+                grupos_pai: cab.grupos_pai,
+                grupos_filho: cab.grupos_filho,
+                itens: [],
+                cache: 'hit',
+              })
+            }
             const acumulado = []
             let completo = true
             for (let p = 1; p <= cab.partes; p++) {
