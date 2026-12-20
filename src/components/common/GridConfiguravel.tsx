@@ -234,7 +234,19 @@ async function carregarServidor(id: string): Promise<Partial<ConfigSalva> | null
   try {
     const { default: pb } = await import('@/lib/pocketbase/client')
     if (!pb.authStore.isValid) return null
-    const uid = pb.authStore.model?.id
+    /**
+     * O ID DO USUÁRIO — `model` vs `record` (20/12/2026).
+     * ===================================================
+     * Esta versão do PocketBase preenche `authStore.record`; `authStore.model`
+     * fica VAZIO. As duas funções (ler e gravar preferência) faziam
+     * `model?.id` e saíam com `undefined` — a leitura nunca acontecia, e a
+     * gravação só funcionava porque o `create` levava o campo `usuario` por
+     * outro caminho. MEDIDO na tela: o registro existia no servidor com
+     * `ocultas:["desp_pg"]` e a grade abria com 22 colunas.
+     *
+     * Aceita os dois nomes, nessa ordem: o que existir.
+     */
+    const uid = (pb.authStore as any).record?.id || (pb.authStore as any).model?.id
     if (!uid) return null
     /**
      * URL CORRETA — 20/12/2026, a causa raiz do "não persiste".
@@ -268,7 +280,19 @@ async function salvarServidor(id: string, cfg: ConfigSalva): Promise<void> {
   try {
     const { default: pb } = await import('@/lib/pocketbase/client')
     if (!pb.authStore.isValid) return
-    const uid = pb.authStore.model?.id
+    /**
+     * O ID DO USUÁRIO — `model` vs `record` (20/12/2026).
+     * ===================================================
+     * Esta versão do PocketBase preenche `authStore.record`; `authStore.model`
+     * fica VAZIO. As duas funções (ler e gravar preferência) faziam
+     * `model?.id` e saíam com `undefined` — a leitura nunca acontecia, e a
+     * gravação só funcionava porque o `create` levava o campo `usuario` por
+     * outro caminho. MEDIDO na tela: o registro existia no servidor com
+     * `ocultas:["desp_pg"]` e a grade abria com 22 colunas.
+     *
+     * Aceita os dois nomes, nessa ordem: o que existir.
+     */
+    const uid = (pb.authStore as any).record?.id || (pb.authStore as any).model?.id
     if (!uid) return
     /**
      * GRAVAÇÃO POR COLECAO — mesma correção de URL do `carregarServidor`.
