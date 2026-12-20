@@ -575,7 +575,25 @@ function DetalheEstoque({
   const visiveis = (itens || [])
     .filter((i) => (filtroStatus ? i.status === filtroStatus : true))
     .filter((i) => (ocultarZerados ? (Number(i.saldo) || 0) !== 0 : true))
-    .filter((i) => (soSemCusto ? (i as any).sem_custo === true : true))
+    /**
+     * RECORTE SEM CUSTO NO N4 — SALDO ZERO FORA — 20/12/2026 (item c).
+     * =================================================================
+     * MEDIDO na tela com a flag marcada em MERCEARIA › BEBIDAS ALCOOLICAS:
+     *   N3 dizia 5 itens / R$ 0,06   |   N4 listava 6 produtos / R$ 0,00
+     * A diferenca era o produto 20004 (VIN TTO ARG VINITERRA) com SALDO 0.
+     *
+     * CAUSA: o contador do backend conta `QTDINV <> 0 AND custo <= 0.01`
+     * (`SUM(CASE WHEN NVL(B.QTDINV,0) <> 0 AND ...`), mas aqui a flag
+     * `sem_custo` do produto e gravada so por custo (`if (semC && saldo !== 0)
+     * semCusto++` conta, mas `sem_custo: semC` no item NAO exclui o saldo 0).
+     * Resultado: o N4 trazia um produto a mais e o valor nao fechava.
+     *
+     * REGRA: produto sem custo E com saldo zero nao e item do recorte —
+     * mesma regua do contador, que e o numero que o N3 mostra.
+     */
+    .filter((i) =>
+      soSemCusto ? (i as any).sem_custo === true && (Number(i.saldo) || 0) !== 0 : true,
+    )
     .filter((i) =>
       busca
         ? String(i.descrprod || '')
@@ -743,12 +761,16 @@ function DetalheEstoque({
         min: 70,
         alinhamento: 'right',
         /* RECORTE no N2/N3 (item c, 20/12/2026): saldo so dos sem custo */
-        render: (i: any) => (
-          <span className="tabular-nums text-gray-700">
-            {num(soSemCusto ? i.saldo_sem_custo : i.saldo, 2)}
-          </span>
-        ),
-        valorOrdenacao: (i: any) => Number(soSemCusto ? i.saldo_sem_custo : i.saldo) || 0,
+        /**
+         * NO N4 A LINHA E UM PRODUTO, NAO UM GRUPO — 20/12/2026 (item c).
+         * =============================================================
+         * `saldo_sem_custo` so existe nos grupos (N2/N3). No produto ele vem
+         * `undefined`, e a coluna mostrava "—" em todas as 6 linhas: o print
+         * do dono mostrava Saldo vazio justamente aqui. O saldo do PRODUTO no
+         * recorte e o proprio `saldo` dele.
+         */
+        render: (i: any) => <span className="tabular-nums text-gray-700">{num(i.saldo, 2)}</span>,
+        valorOrdenacao: (i: any) => Number(i.saldo) || 0,
       },
       {
         key: 'custo',
@@ -842,7 +864,12 @@ function DetalheEstoque({
          * print de 20/12 mostrava em MERCEARIA (R$ 298.940,00 com a flag).
          */
         render: (i: any) => {
-          const v = soSemCusto ? Number(i.valor_sem_custo) || 0 : Number(i.valor_estoque) || 0
+          /**
+           * Produto do N4 nao tem `valor_sem_custo` — o valor do recorte e o
+           * proprio `valor_estoque` dele (que ja e qtd x custo = 0 quando o
+           * custo e 0). Antes vinha `undefined` -> R$ 0,00 em todas as linhas.
+           */
+          const v = Number(i.valor_estoque) || 0
           return <span className="tabular-nums font-semibold text-gray-900">{brl(v)}</span>
         },
         valorOrdenacao: (i: any) => Number(soSemCusto ? i.valor_sem_custo : i.valor_estoque) || 0,
