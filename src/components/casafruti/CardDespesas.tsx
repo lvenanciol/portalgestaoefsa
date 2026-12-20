@@ -499,6 +499,19 @@ function DetalheDespesas({
    * ficou antes do useState e o build passou, mas na tela daria
    * "Cannot access 'docs' before initialization".
    */
+  /**
+   * RECORTE DO NIVEL ANTERIOR — 20/12/2026.
+   * Serve a nuvem do N4, que abre sem linha nenhuma durante a espera: em vez
+   * de area em branco, ela desenha as naturezas/lojas que o usuario acabou de
+   * ver. Preferencia de leitura, nao dado novo.
+   */
+  const [linhasAnteriores, setLinhasAnteriores] = useState<any[]>([])
+  useEffect(() => {
+    if (!linhas.length) return
+    const t = setTimeout(() => setLinhasAnteriores(linhas), 0)
+    return () => clearTimeout(t)
+  }, [linhas])
+
   const [range, setRange] = useState<RangeDatas | null>(null)
   const docsVisiveis = range
     ? docs.filter((d) => {
@@ -722,10 +735,32 @@ function DetalheDespesas({
        * Na tela de despesas o tamanho do hexágono acompanha o VALOR de cada
        * natureza/loja no mês, não a contagem de registros.
        */
-      nuvemPalavras={linhas
+      /**
+       * NUVEM NOS 4 NÍVEIS — 20/12/2026 (item f, correção).
+       * ===================================================
+       * MEDIDO na tela: N1 20 palavras, N2 18, N3 18 — e **N4 ZERO**, com 3
+       * documentos na grade. O dono pediu nuvem nos quatro níveis.
+       *
+       * CAUSA: a nuvem é desenhada DURANTE o carregamento (dentro da
+       * `BarraProgresso`) a partir de `linhas`. No N4 `linhas` é a lista de
+       * DOCUMENTOS, que só é preenchida no fim da requisição — durante a
+       * espera ela está vazia, então a nuvem não tinha o que mostrar. E o
+       * documento não tem `natureza`/`nome`/`empresa`: tem `numnota`,
+       * `parceiro`, `data`. O mapa abaixo procurava campo que não existe.
+       *
+       * CORREÇÃO: (1) o N4 usa os campos certos do documento; (2) quando o
+       * nível aberto ainda não tem linha, a nuvem usa o recorte do nível
+       * ANTERIOR (`linhasAnteriores`), que é o que o usuário acabou de ver —
+       * a área fica preenchida em vez de em branco.
+       */
+      nuvemPalavras={(nivel === 4 && linhas.length === 0 ? linhasAnteriores : linhas)
         .map((l: any) => ({
-          texto: String(l?.natureza || l?.nome || l?.empresa || l?.loja || ''),
-          valor: Number(l?.valor ?? l?.mes ?? l?.total ?? 0),
+          texto: String(
+            nivel === 4
+              ? l?.parceiro || l?.numnota || l?.natureza || ''
+              : l?.natureza || l?.nome || l?.empresa || l?.loja || '',
+          ),
+          valor: Number(l?.valor ?? l?.mes ?? l?.total ?? l?.vlr ?? 0),
         }))
         .filter((p) => p.texto)}
       nuvemRotulo={
