@@ -369,6 +369,20 @@ routerAdd(
       const fltEmpF = /^\d+$/.test(empF)
         ? ' AND F.CODEMP = ' + empF + ' '
         : ' AND F.CODEMP BETWEEN 1 AND 15 '
+      /**
+       * CAPEX = GRUPO DE NATUREZA >= 302 — 20/12/2026 (TAREFA CASHFLOW c).
+       * =================================================================
+       * O DONO: "ao clicar no filtro 'capex' entenda como grupos de natureza
+       * >= 302".
+       *
+       * Agora `?capex=1` restringe a consulta as naturezas cujo CODGRUPONAT
+       * e' do grupo 302 em diante. Comparacao por PREFIXO: o codigo completo
+       * tem 7 digitos (3020101) e o grupo e' 302.
+       */
+      const querCapex = String(q.capex || '') === '1'
+      const fltCapexF = querCapex
+        ? ' AND F.CODNAT IN (SELECT N.CODNAT FROM TGFNAT N WHERE NVL(N.CODGRUPONAT,0) >= 3020000) '
+        : ''
       const NAT_MERC = '1020401,1020402,1051604,2010101,3010101,3010104'
       const PARC_REDE = '358,359,3239'
 
@@ -442,6 +456,7 @@ routerAdd(
           ' AND F.VLRDESDOB > 0 ' +
           " AND (F.PROVISAO IS NULL OR F.PROVISAO != 'S') " +
           fltEmpF +
+          fltCapexF +
           grp
         )
       }

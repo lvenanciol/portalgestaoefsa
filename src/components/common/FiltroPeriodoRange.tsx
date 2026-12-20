@@ -4,22 +4,27 @@
  * DECISÃO DO DONO (20/12/2026): "faça o calendário com range de datas somente
  * nos cards 'despesas' e 'fluxo de caixa'".
  *
- * Por isso este componente NÃO mora no AppContext global: é um filtro local de
- * card, importado só por CardDespesas e CardFluxoCaixa. Faturamento, CMV e os
- * demais seguem com o seletor de mês/ano de sempre.
+ * Por isso este componente NÃO mora no AppContext global: é filtro local de
+ * card, importado só por CardDespesas e CardFluxoCaixa.
  *
- * O QUE RESOLVE
- *   O filtro "Período" era um par de textos; o dono pediu calendário de verdade
- *   com seleção de faixa — clicar no dia inicial e arrastar até o final. Dois
- *   cliques também funcionam (sem arrasto), que é o caso mais comum.
+ * O QUE MUDOU NESTA RODADA (TAREFA CASHFLOW/OPEX, item a):
+ * ========================================================
+ * O DONO: "filtro 'Período' não permite ser digitado e seleção por meio de
+ * clique e arrasto no calendário não funciona".
  *
- * SEM BIBLIOTECA: calendário em React puro. O projeto não tem date-picker e
- * trazer um por causa de dois card seria peso sem retorno. Datas em ISO
- * (`YYYY-MM-DD`) para comparar como texto, sem fuso — `new Date('2026-12-01')`
- * é UTC e já virou dia anterior em tela BRT.
+ * DEFEITO 1 — o arrasto nunca funcionava porque o `onClick` disparava DEPOIS
+ * do `onMouseUp` e aplicava a faixa de UM dia por cima da faixa arrastada.
+ * Agora os dois gestos são MUTUAMENTE EXCLUSIVOS: um `useRef` marca que houve
+ * arrasto e o `onClick` é ignorado logo em seguida.
+ *
+ * DEFEITO 2 — não havia como DIGITAR a data. Agora dois campos `dd/mm/aaaa`
+ * aceitam digitação (com máscara e validação de calendário real).
+ *
+ * Datas em ISO (`YYYY-MM-DD`) para comparar como texto, sem fuso —
+ * `new Date('2026-12-01')` é UTC e vira dia anterior em tela BRT.
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 export interface RangeDatas {
   de: string
@@ -27,10 +32,8 @@ export interface RangeDatas {
 }
 
 interface Props {
-  /** valor atual; `null` = período inteiro do mês do card */
   valor: RangeDatas | null
   onMudar: (r: RangeDatas | null) => void
-  /** ano/mês de referência para abrir o calendário no lugar certo */
   ano: number
   mes: number
   rotulo?: string
@@ -38,7 +41,6 @@ interface Props {
 
 const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 
-/** `YYYY-MM-DD` sem passar por Date — evita o deslocamento de fuso */
 function iso(a: number, m: number, d: number): string {
   return a + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0')
 }
@@ -47,22 +49,60 @@ function diasNoMes(a: number, m: number): number {
   return new Date(a, m, 0).getDate()
 }
 
-/** 0 = domingo ... 6 = sábado, para a primeira coluna do calendário */
 function diaDaSemana(a: number, m: number, d: number): number {
   return new Date(a, m - 1, d).getDay()
 }
 
+/** `YYYY-MM-DD` → `dd/mm/aaaa` */
 function br(isoData: string): string {
   if (!isoData || isoData.length < 10) return ''
-  return isoData.slice(8, 10) + '/' + isoData.slice(5, 7)
+  return isoData.slice(8, 10) + '/' + isoData.slice(5, 7) + '/' + isoData.slice(0, 4)
+}
+
+/**
+ * `dd/mm/aaaa` → `YYYY-MM-DD`, ou '' quando a data não existe.
+ * Valida o calendário de verdade: 31/02 é rejeitado, não vira 03/03.
+ */
+function isoDeBr(txt: string): string {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(txt || '').trim())
+  if (!m) return ''
+  const d = Number(m[1])
+  const mes = Number(m[2])
+  const a = Number(m[3])
+  if (mes < 1 || mes > 12 || d < 1) return ''
+  if (d > diasNoMes(a, mes)) return ''
+  return iso(a, mes, d)
+}
+
+/** máscara de digitação: só dígitos, com as barras entrando sozinhas */
+function mascaraBr(txt: string): string {
+  const d = String(txt || '')
+    .replace(/\D/g, '')
+    .slice(0, 8)
+  if (d.length <= 2) return d
+  if (d.length <= 4) return d.slice(0, 2) + '/' + d.slice(2)
+  return d.slice(0, 2) + '/' + d.slice(2, 4) + '/' + d.slice(4)
 }
 
 export function FiltroPeriodoRange({ valor, onMudar, ano, mes, rotulo = 'Período' }: Props) {
   const [aberto, setAberto] = useState(false)
   const [arrastando, setArrastando] = useState<string | null>(null)
   const [sobre, setSobre] = useState<string | null>(null)
+  /**
+   * MARCA DE ARRASTO — a peça que faltava.
+   * `useRef` e não estado: precisa ser lido no `onClick` do MESMO tick em que
+   * o `onMouseUp` acabou, antes de qualquer re-render.
+   */
+  const houveArrasto = useRef(false)
+  /* campos digitáveis: guardam o TEXTO (permite digitar pela metade) */
+  const [txtDe, setTxtDe] = useState('')
+  const [txtAte, setTxtAte] = useState('')
 
-  /* fecha com Esc: o painel flutua sobre a grade e precisa sair sem clique */
+  useEffect(() => {
+    setTxtDe(valor ? br(valor.de) : '')
+    setTxtAte(valor ? br(valor.ate) : '')
+  }, [valor])
+
   useEffect(() => {
     if (!aberto) return
     const esc = (e: KeyboardEvent) => {
@@ -75,17 +115,10 @@ export function FiltroPeriodoRange({ valor, onMudar, ano, mes, rotulo = 'Períod
   const total = diasNoMes(ano, mes)
   const vazio = diaDaSemana(ano, mes, 1)
 
-  const celulas = useMemo(() => {
-    const out: (string | null)[] = []
-    for (let i = 0; i < vazio; i++) out.push(null)
-    for (let d = 1; d <= total; d++) out.push(iso(ano, mes, d))
-    return out
-  }, [ano, mes, total, vazio])
+  const celulas: (string | null)[] = []
+  for (let i = 0; i < vazio; i++) celulas.push(null)
+  for (let d = 1; d <= total; d++) celulas.push(iso(ano, mes, d))
 
-  /**
-   * APLICA A FAIXA. Aceita os dois sentidos (arrastar de baixo para cima), e
-   * normaliza para `de <= ate` — sem isso o filtro devolveria zero linha.
-   */
   const aplicar = (a: string, b: string) => {
     const de = a <= b ? a : b
     const ate = a <= b ? b : a
@@ -101,6 +134,14 @@ export function FiltroPeriodoRange({ valor, onMudar, ano, mes, rotulo = 'Períod
     return d >= de && d <= ate
   }
 
+  /** aplica o que foi DIGITADO nos dois campos, se as duas datas valerem */
+  const aplicarDigitado = (de: string, ate: string) => {
+    const iDe = isoDeBr(de)
+    const iAte = isoDeBr(ate)
+    if (iDe && iAte) aplicar(iDe, iAte)
+    else if (iDe && !iAte) onMudar({ de: iDe, ate: iDe })
+  }
+
   const texto = valor ? br(valor.de) + ' – ' + br(valor.ate) : 'Todo o mês'
 
   return (
@@ -109,7 +150,7 @@ export function FiltroPeriodoRange({ valor, onMudar, ano, mes, rotulo = 'Períod
         type="button"
         onClick={() => setAberto((v) => !v)}
         className="flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-2.5 py-1 text-[11px] text-gray-700 hover:bg-gray-50"
-        title="Escolher a faixa de datas — clique no dia inicial e no final, ou arraste"
+        title="Escolher a faixa de datas — digite ou arraste no calendário"
       >
         <span className="text-gray-500">{rotulo}:</span>
         <span className={valor ? 'font-semibold text-teal-700' : ''}>{texto}</span>
@@ -120,11 +161,13 @@ export function FiltroPeriodoRange({ valor, onMudar, ano, mes, rotulo = 'Períod
 
       {aberto && (
         <div
-          className="absolute right-0 z-50 mt-1 w-[268px] rounded-md border border-gray-300 bg-white p-2 shadow-lg"
+          className="absolute right-0 z-50 mt-1 w-[286px] rounded-md border border-gray-300 bg-white p-2 shadow-lg"
+          /* sair do painel só cancela o arrasto pendente; NÃO apaga a faixa */
           onMouseLeave={() => {
-            /* sair do painel cancela o arrasto pela metade, sem aplicar nada */
-            setArrastando(null)
-            setSobre(null)
+            if (arrastando) {
+              setArrastando(null)
+              setSobre(null)
+            }
           }}
         >
           <div className="mb-1 flex items-center justify-between">
@@ -136,13 +179,45 @@ export function FiltroPeriodoRange({ valor, onMudar, ano, mes, rotulo = 'Períod
                 type="button"
                 onClick={() => {
                   onMudar(null)
-                  setAberto(false)
+                  setTxtDe('')
+                  setTxtAte('')
                 }}
                 className="text-[10px] text-teal-700 underline"
               >
                 limpar
               </button>
             )}
+          </div>
+
+          {/* CAMPOS DIGITÁVEIS — pedido (a): "não permite ser digitado" */}
+          <div className="mb-1 flex items-center gap-1">
+            <input
+              value={txtDe}
+              onChange={(e) => setTxtDe(mascaraBr(e.target.value))}
+              onBlur={() => aplicarDigitado(txtDe, txtAte)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') aplicarDigitado(txtDe, txtAte)
+              }}
+              placeholder="dd/mm/aaaa"
+              inputMode="numeric"
+              className="w-[92px] rounded border px-1 py-0.5 text-[11px] tabular-nums"
+              style={{ borderColor: '#d1d5db' }}
+              aria-label="Data inicial"
+            />
+            <span className="text-[10px] text-gray-400">até</span>
+            <input
+              value={txtAte}
+              onChange={(e) => setTxtAte(mascaraBr(e.target.value))}
+              onBlur={() => aplicarDigitado(txtDe, txtAte)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') aplicarDigitado(txtDe, txtAte)
+              }}
+              placeholder="dd/mm/aaaa"
+              inputMode="numeric"
+              className="w-[92px] rounded border px-1 py-0.5 text-[11px] tabular-nums"
+              style={{ borderColor: '#d1d5db' }}
+              aria-label="Data final"
+            />
           </div>
 
           <div className="grid grid-cols-7 gap-0.5 text-center">
@@ -158,31 +233,35 @@ export function FiltroPeriodoRange({ valor, onMudar, ano, mes, rotulo = 'Períod
                 <button
                   key={d}
                   type="button"
-                  onMouseDown={() => setArrastando(d)}
-                  onMouseEnter={() => arrastando && setSobre(d)}
+                  /**
+                   * ARRASTO — item (a). A ordem dos eventos é
+                   * mousedown → mouseenter(×) → mouseup → click.
+                   * O `onMouseUp` aplica a faixa e marca `houveArrasto`; o
+                   * `onClick` lê a marca e SAI, senão sobrescreveria com uma
+                   * faixa de um dia (era esse o defeito).
+                   */
+                  onMouseDown={() => {
+                    houveArrasto.current = false
+                    setArrastando(d)
+                    setSobre(d)
+                  }}
+                  onMouseEnter={() => {
+                    if (!arrastando) return
+                    if (d !== arrastando) houveArrasto.current = true
+                    setSobre(d)
+                  }}
                   onMouseUp={() => {
                     if (!arrastando) return
-                    if (arrastando === d) {
-                      /* clique único: começa uma faixa de um dia; o segundo
-                         clique no mesmo dia limpa — é o toggle natural */
-                      if (valor && valor.de === d && valor.ate === d) {
-                        onMudar(null)
-                        setArrastando(null)
-                        setSobre(null)
-                        return
-                      }
-                    }
+                    if (d !== arrastando) houveArrasto.current = true
                     aplicar(arrastando, d)
                   }}
                   onClick={() => {
-                    /**
-                     * SEGUNDO CLIQUE (sem arrasto) — o caso mais usado.
-                     * O primeiro clique define `arrastando`; solto no mesmo dia
-                     * ele aplica a faixa de 1 dia. Para fechar uma faixa maior
-                     * sem arrastar, o próximo clique com `valor` já posto
-                     * estende até o novo dia.
-                     */
-                    if (arrastando) return
+                    if (houveArrasto.current) {
+                      /* já aplicado no mouseup; não desfaz o arrasto */
+                      houveArrasto.current = false
+                      return
+                    }
+                    /* CLIQUE SIMPLES: define/estende a faixa */
                     if (!valor) {
                       onMudar({ de: d, ate: d })
                       return
@@ -211,7 +290,7 @@ export function FiltroPeriodoRange({ valor, onMudar, ano, mes, rotulo = 'Períod
           </div>
 
           <div className="mt-1 text-[9.5px] leading-tight text-gray-400">
-            clique no dia inicial e arraste até o final
+            clique no dia inicial e arraste até o final, ou digite as datas
           </div>
         </div>
       )}

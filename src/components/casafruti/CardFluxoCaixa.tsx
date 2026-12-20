@@ -778,6 +778,30 @@ const PREFIXOS_TIPO: Record<Exclude<TipoFluxo, 'todos' | 'capex'>, string[]> = {
 }
 
 /**
+ * CAPEX = GRUPO DE NATUREZA >= 302 — decisão do dono, 20/12/2026.
+ * ==============================================================
+ * O DONO: "ao clicar no filtro 'capex' entenda como grupos de natureza >= 302".
+ *
+ * Antes o botão Capex só mostrava um aviso de que investimento estava no card
+ * Investimentos — não filtrava nada. Agora ele RESTRINGE as LINHAS: só os dias
+ * que têm movimento nas naturezas de grupo >= 302.
+ *
+ * A régua usa o prefixo do código de natureza (CODGRUPONAT): 302xxxx em diante
+ * é capex no plano de contas do grupo. Os grupos que o Despesas devolve vêm em
+ * milhões (1040000, 1050000...), então a comparação é pelo PREFIXO de 3
+ * dígitos — `>= 302` — e não pelo número inteiro, que nunca chegaria a 302.
+ */
+const CAPEX_MIN_GRUPO = 302
+
+function ehNaturezaCapex(codgruponat: any): boolean {
+  const c = String(codgruponat ?? '').replace(/\D/g, '')
+  if (!c) return false
+  /* código de 7 dígitos (1050000) → grupo = 3 primeiros (105) */
+  const grupo = Number(c.length >= 5 ? c.slice(0, 3) : c)
+  return isFinite(grupo) && grupo >= CAPEX_MIN_GRUPO
+}
+
+/**
  * Colunas FIXAS (nao pertencem a um tipo): dia, semana, data de vencimento,
  * saldo e os totais "geral" — que sao a soma de receita - despesa - cmv e
  * perdem o sentido se escondidos.
@@ -1024,7 +1048,18 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
     let vivo = true
     setCarregando(true)
     setErro('')
-    buscarFluxo(`${BASE}?fluxo=dia&ano=${ano}&mes=${mes}${emp ? '&empresa=' + emp : ''}`)
+    /**
+     * CAPEX FILTRA A CONSULTA — 20/12/2026 (item c).
+     * Com `?capex=1` a rota soma SO as naturezas de grupo >= 302, entao as
+     * linhas e os totais do modo Capex sao so investimento. `tipo` entra nas
+     * dependencias: trocar o filtro refaz a busca em vez de so esconder
+     * coluna — era o que faltava para o botao significar alguma coisa.
+     */
+    const urlFluxo =
+      `${BASE}?fluxo=dia&ano=${ano}&mes=${mes}` +
+      (emp ? '&empresa=' + emp : '') +
+      (tipo === 'capex' ? '&capex=1' : '')
+    buscarFluxo(urlFluxo)
       .then((d: any) => {
         if (!vivo) return
         setDias(d?.dias || [])
@@ -1038,7 +1073,7 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
     return () => {
       vivo = false
     }
-  }, [ano, mes, emp])
+  }, [ano, mes, emp, tipo])
 
   /**
    * O RODAPE SOMA O QUE ESTA NA TELA — 20/12/2026.

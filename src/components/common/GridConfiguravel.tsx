@@ -172,14 +172,49 @@ function salvar(id: string, cfg: ConfigSalva) {
   //
   // Agora vale para QUALQUER usuário do grupo Admin. A autorização de verdade
   // continua no servidor (regra da coleção), que também passa a checar o grupo.
+  /**
+   * PARAR DE PUBLICAR O PADRAO A CADA ARRASTO — 20/12/2026.
+   * =======================================================
+   * O DONO, TAREFA CASHFLOW (b) e OPEX (b): "ao clicar em ocultar e/ou
+   * reorganizar/editar colunas ... nao esta persistindo/memorizado".
+   *
+   * CAUSA RAIZ MEDIDA: `salvar()` chamava `cobrarPadrao()` SEMPRE, e
+   * `cobrarPadrao` faz PATCH na linha de `grade_config_padrao` — o PADRAO DE
+   * TODOS OS USUARIOS. Ou seja: cada arrasto do admin republicava o padrao
+   * global a partir do estado daquele instante. Duas consequencias:
+   *
+   *   1) `personalizada` ia junto no cfg publicado. Se o gesto acontecesse
+   *      com `mexeu.current` ainda falso (troca de nivel, chegada de dado),
+   *      o padrao era gravado com `personalizada:false` — e na proxima
+   *      abertura o efeito de padrao REAPLICAVA por cima do ajuste.
+   *   2) O PATCH e assincrono e nao cancela o anterior: dois arrastos
+   *      rapidos publicavam duas versoes fora de ordem, e a que chegasse
+   *      por ultimo vencia — podendo ser a mais VELHA.
+   *
+   * AGORA o padrao so e publicado quando o dono MANDA: pelo botao explicito
+   * "Publicar como padrao" (ver `publicarPadrao`). A alteracao normal fica
+   * so no servidor POR USUARIO (`salvarServidor`), que e o que o pedido diz
+   * — "persistindo/memorizado" para quem fez o ajuste, sem atingir os outros.
+   */
+}
+
+/**
+ * PUBLICAR COMO PADRÃO — 20/12/2026.
+ * ==================================
+ * Ação EXPLÍCITA do admin: o que está na tela dele passa a ser o padrão de
+ * quem nunca personalizou aquela grade. Antes isso acontecia sozinho a cada
+ * arrasto (ver o comentário em `salvar`), e por isso o ajuste "não persistia":
+ * o padrão republicado voltava por cima na abertura seguinte.
+ */
+export async function publicarPadrao(id: string, cfg: ConfigSalva): Promise<boolean> {
   try {
-    if ((window as any).__pgeIsAdmin === true) {
-      import('@/lib/pocketbase/client').then(({ default: pb }) => {
-        cobrarPadrao(pb, id, cfg)
-      })
-    }
+    const { default: pb } = await import('@/lib/pocketbase/client')
+    /* `personalizada:false` de propósito: padrão é ponto de partida */
+    await cobrarPadrao(pb, id, { ...cfg, personalizada: false })
+    cachePadrao.delete(id)
+    return true
   } catch (_) {
-    /* sem admin logado: segue só no navegador */
+    return false
   }
 }
 
