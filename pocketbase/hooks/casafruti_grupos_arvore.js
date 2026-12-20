@@ -437,11 +437,44 @@ routerAdd(
         const rDias = rodarF(sqlFluxo(f1[0], f1[1], true))
         if (rDias.erro) return e.json(502, { ok: false, erro: 'dias: ' + rDias.erro })
         for (const row of rDias.rows || []) {
-          const mercT = num(row[7])
-          const despT = num(row[13])
+          /**
+           * INDICES DAS COLUNAS — CORRIGIDOS EM 20/12/2026.
+           * ==============================================
+           * O DONO comparou o print do PGE com o do Sankhya (D178) e os
+           * valores divergiam. MEDIDO, dia 01/12/2026, o PGE devolvia:
+           *   merc_tot 369.910,17   (o Sankhya diz 371.298,03)
+           *   merc_pg      1.131,13  (o Sankhya diz 369.910,17)
+           *   efvcasa_tot 106.387,32 (o Sankhya diz 0)
+           *   geral_tot 607.372,62  (o Sankhya diz 672.233,72)
+           *
+           * CAUSA: com `porDia` a consulta devolve 3 colunas de data ANTES
+           * das de valor (DTA, DIA, SEM), mas este trecho lia como se elas
+           * nao existissem. Cada valor caia UMA coluna ao lado:
+           *   row[7] = MERC_PG         (lido como merc_tot)
+           *   row[8] = MERC_AJUSTES    (lido como merc_pg)
+           *   row[9] = EFVCASA_TOT     (lido como merc_ajustes)
+           *   row[10]= EFVCASA_PG      (lido como efvcasa_tot)
+           *   row[13]= DESP_PG         (lido como desp_tot)
+           *   row[14]= DESP_AJUSTES    (lido como desp_pg)
+           * PROVA DO DESLOCAMENTO: `efvcasa_tot = 106.387,32` e o MESMO
+           * numero de `merc_ajustes` — has dois campos lendo a mesma coluna.
+           *
+           * No caminho SEM porDia (`lerTotal`, usado por mes/AA/MA) nao ha
+           * as 3 colunas de data, e os indices de la sempre estiveram certos
+           * — por isso o total do mes fechava e o dia nao.
+           *
+           * ORDEM REAL (porDia=true):
+           *   0 DTA · 1 DIA · 2 SEM · 3 RECEITA_GERAL_TOT · 4 RECEITA_GERAL_PG
+           *   5 RECEITA_GERAL_AJUSTES · 6 MERC_TOT · 7 MERC_PG · 8 MERC_AJUSTES
+           *   9 EFVCASA_TOT · 10 EFVCASA_PG · 11 EFVCASA_AJUSTES
+           *   12 DESP_TOT · 13 DESP_PG · 14 DESP_AJUSTES
+           */
+          const mercT = num(row[6])
+          const despT = num(row[12])
           const gerT = mercT + despT
-          const gerP = num(row[8]) + num(row[14])
-          const gerA = num(row[9]) + num(row[15])
+          /** MERC_PG (7) + DESP_PG (13); MERC_AJUSTES (8) + DESP_AJUSTES (14) */
+          const gerP = num(row[7]) + num(row[13])
+          const gerA = num(row[8]) + num(row[14])
           const recT = num(row[3])
           const recP = num(row[4])
           const recA = num(row[5])
@@ -453,18 +486,25 @@ routerAdd(
             receita_pg: rr(recP),
             receita_ajustes: rr(recA),
             receita_pd: rr(recT - (recP + recA)),
+            /**
+             * MESMA CORRECAO DE INDICE — 20/12/2026.
+             * `merc_pg` lia row[8] (que e MERC_AJUSTES), `merc_ajustes` lia
+             * row[9] (EFVCASA_TOT), `efvcasa_*` lia row[10..12] (EFVCASA_PG,
+             * EFVCASA_AJUSTES, DESP_TOT) e `desp_pg`/`desp_ajustes` liam
+             * row[14]/row[15] — a ultima alem do fim da lista.
+             */
             merc_tot: rr(mercT),
-            merc_pg: rr(num(row[8])),
-            merc_ajustes: rr(num(row[9])),
-            merc_pd: rr(mercT - (num(row[8]) + num(row[9]))),
-            efvcasa_tot: rr(num(row[10])),
-            efvcasa_pg: rr(num(row[11])),
-            efvcasa_ajustes: rr(num(row[12])),
-            efvcasa_pd: rr(num(row[10]) - (num(row[11]) + num(row[12]))),
+            merc_pg: rr(num(row[7])),
+            merc_ajustes: rr(num(row[8])),
+            merc_pd: rr(mercT - (num(row[7]) + num(row[8]))),
+            efvcasa_tot: rr(num(row[9])),
+            efvcasa_pg: rr(num(row[10])),
+            efvcasa_ajustes: rr(num(row[11])),
+            efvcasa_pd: rr(num(row[9]) - (num(row[10]) + num(row[11]))),
             desp_tot: rr(despT),
-            desp_pg: rr(num(row[14])),
-            desp_ajustes: rr(num(row[15])),
-            desp_pd: rr(despT - (num(row[14]) + num(row[15]))),
+            desp_pg: rr(num(row[13])),
+            desp_ajustes: rr(num(row[14])),
+            desp_pd: rr(despT - (num(row[13]) + num(row[14]))),
             geral_tot: rr(gerT),
             geral_pg: rr(gerP),
             geral_ajustes: rr(gerA),
