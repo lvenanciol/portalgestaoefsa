@@ -730,6 +730,58 @@ function salvarFiltro(id: string, emp: number | null) {
   }
 }
 
+/**
+ * FILTRO DE TIPO — 20/12/2026 (Rodada 4, item b3)
+ * ===============================================
+ * O DONO: filtro "tipo" com as opcoes "Receitas", "Despesas", "CMV", "Capex",
+ * "Todos", VINCULADAS A RESPECTIVA COLUNA.
+ *
+ * O que isso significa na pratica: escolher um tipo NAO esconde LINHAS, e sim
+ * as COLUNAS que nao pertencem aquela natureza de movimento. Assim a grade do
+ * Fluxo fica legivel — hoje sao 21 colunas e quem quer so despesa tem de
+ * cacar 4 delas no meio.
+ *
+ * MAPA POR SUFIXO (nao por nome de coluna): cada familia nasce do mesmo
+ * prefixo do campo (`receita_*`, `desp_*`, `merc_*`), entao uma coluna nova
+ * que siga a convencao entra no filtro sozinha.
+ *
+ * CAPEX: o Fluxo de Caixa nao tem coluna propria de capex — investimento vive
+ * no card Investimentos (`?investimentos=`). Em vez de inventar coluna, o
+ * filtro mostra o aviso de que o dado esta no outro card. Preferi dizer isso a
+ * exibir uma grade vazia sem explicacao.
+ */
+type TipoFluxo = 'todos' | 'receitas' | 'despesas' | 'cmv' | 'capex'
+
+const TIPOS_FLUXO: { id: TipoFluxo; rotulo: string }[] = [
+  { id: 'todos', rotulo: 'Todos' },
+  { id: 'receitas', rotulo: 'Receitas' },
+  { id: 'despesas', rotulo: 'Despesas' },
+  { id: 'cmv', rotulo: 'CMV' },
+  { id: 'capex', rotulo: 'Capex' },
+]
+
+/** prefixos de campo que pertencem a cada tipo */
+const PREFIXOS_TIPO: Record<Exclude<TipoFluxo, 'todos' | 'capex'>, string[]> = {
+  receitas: ['receita_', 'efvcasa_'],
+  despesas: ['desp_'],
+  cmv: ['merc_'],
+}
+
+/**
+ * Colunas FIXAS (nao pertencem a um tipo): dia, semana, data de vencimento,
+ * saldo e os totais "geral" — que sao a soma de receita - despesa - cmv e
+ * perdem o sentido se escondidos.
+ */
+const COLUNAS_SEMPRE = ['dia', 'semana', 'data_venc', 'saldo', 'geral_pg', 'geral_pd', 'geral_tot']
+
+function colunasDoTipo(tipo: TipoFluxo, todas: ColunaGrid<DiaFluxo>[]): ColunaGrid<DiaFluxo>[] {
+  if (tipo === 'todos' || tipo === 'capex') return todas
+  const pref = PREFIXOS_TIPO[tipo]
+  return todas.filter(
+    (c) => COLUNAS_SEMPRE.indexOf(c.key) >= 0 || pref.some((p) => c.key.indexOf(p) === 0),
+  )
+}
+
 const EMPRESAS_CASAFRUTI = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
 
 function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFechar: () => void }) {
@@ -757,6 +809,28 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
   const [emp, setEmp] = useState<number | null>(() => lerFiltroSalvo('fluxo-caixa'))
   const [abreLoja, setAbreLoja] = useState(false)
   const [colunasAberto, setColunasAberto] = useState(false)
+  /**
+   * TIPO TAMBEM E MEMORIZADO (item b3 + item a): quem trabalha olhando so
+   * despesa nao deve reescolher isso a cada abertura.
+   */
+  const [tipo, setTipo] = useState<TipoFluxo>(() => {
+    try {
+      const s = window.localStorage.getItem('casafruti_tipofluxo_v1')
+      return (s as TipoFluxo) || 'todos'
+    } catch (_) {
+      return 'todos'
+    }
+  })
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('casafruti_tipofluxo_v1', tipo)
+    } catch (_) {
+      /* preferencia nao memorizada; a tela continua */
+    }
+  }, [tipo])
+
+  const colunasVisiveisTipo = colunasDoTipo(tipo, COLUNAS_DIA)
 
   /* persiste a cada mudanca, inclusive o "Todas as lojas" (que limpa) */
   useEffect(() => {
@@ -841,6 +915,33 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
            * externo (`menuColunas` + `onFecharColunas`); este botao e o
            * gatilho que faltava. `ml-auto` o coloca no canto direito.
            */}
+          {/**
+           * FILTRO DE TIPO — item b3. Segmented control em vez de dropdown:
+           * sao 5 opcoes curtas e o dono quer ver qual esta ativa sem abrir
+           * nada. Cada botao liga/desliga colunas, nunca esconde linhas.
+           */}
+          <div className="inline-flex overflow-hidden rounded-md border border-gray-300">
+            {TIPOS_FLUXO.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTipo(t.id)}
+                title={
+                  t.id === 'capex'
+                    ? 'Capex nao tem coluna no Fluxo de Caixa — veja o card Investimentos'
+                    : 'Mostrar apenas as colunas de ' + t.rotulo.toLowerCase()
+                }
+                className={
+                  'px-2.5 py-1 text-[11px] transition-colors ' +
+                  (tipo === t.id
+                    ? 'bg-teal-600 font-semibold text-white'
+                    : 'bg-white text-gray-700 hover:bg-gray-50')
+                }
+              >
+                {t.rotulo}
+              </button>
+            ))}
+          </div>
           <button
             type="button"
             onClick={() => setColunasAberto((v) => !v)}
@@ -911,11 +1012,20 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
             </span>
           )}
         </div>
+        {tipo === 'capex' && (
+          <div
+            className="mb-2 rounded-md border px-3 py-1.5 text-[10.5px] leading-tight"
+            style={{ background: '#fffbeb', color: '#92400e', borderColor: '#fde68a' }}
+          >
+            Capex não tem coluna própria no Fluxo de Caixa — investimento está no card
+            <strong> Investimentos</strong>. As colunas continuam completas aqui.
+          </div>
+        )}
         {
           <GridConfiguravel
             generico={null as unknown as DiaFluxo}
             id="casafruti-fluxo-dia"
-            colunas={COLUNAS_DIA}
+            colunas={colunasVisiveisTipo}
             linhas={dias}
             menuColunas={colunasAberto}
             onFecharColunas={() => setColunasAberto(false)}
