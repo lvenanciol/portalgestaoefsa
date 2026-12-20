@@ -1098,7 +1098,14 @@ routerAdd(
       // grava o cache (inventário fechado não muda)
       try {
         const col = $app.findCollectionByNameOrId('sankhya_cache')
-        const agora = new DateTime().string()
+        /**
+         * DATA EM ISO — 20/12/2026.
+         * `new DateTime().string()` nao e aceito por `set` num campo Date do
+         * PocketBase neste JSVM e o `catch (_) {}` engolia a falha: o detalhe
+         * da loja NUNCA era cacheado (medido: 0 chaves `inv_v5` na base) e o
+         * N2 refazia 19 s a cada abertura. Agora usa ISO, que o campo aceita.
+         */
+        const agora = new Date().toISOString()
         if (rec) {
           rec.set('payload', JSON.stringify(resposta))
           rec.set('gerado_em', agora)
@@ -1112,7 +1119,11 @@ routerAdd(
           novo.set('status', 'ok')
           $app.save(novo)
         }
-      } catch (_) {}
+      } catch (eCache) {
+        try {
+          console.log('[inventario] cache detalhe falhou: ' + String(eCache).slice(0, 140))
+        } catch (_) {}
+      }
 
       return e.json(200, resposta)
     }
