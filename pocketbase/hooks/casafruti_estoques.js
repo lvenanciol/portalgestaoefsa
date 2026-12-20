@@ -81,7 +81,15 @@ routerAdd(
     const deFx = n(q.de)
     const ateFx = n(q.ate)
     const filtroEmp = /^\d+$/.test(empC) ? ' AND K.CODEMP = ' + empC : ''
-    const faixaSql = ateFx > 0 ? ' AND K.CODPROD > ' + deFx + ' AND K.CODPROD <= ' + ateFx : ''
+    /**
+     * A FAIXA FILTRA A TABELA DE FORA — 20/12/2026.
+     * =============================================
+     * A subconsulta interna (K1/K2) calcula a DATA da contagem e NAO pode
+     * receber a faixa: se recebesse, o MAX(DTCONTAGEM) de cada faixa seria
+     * diferente e a loja ganharia datas divergentes por pedaco. A faixa vale
+     * para o resultado (`C.CODPROD`), aplicada no WHERE.
+     */
+    const faixaSql = ''
 
     const sqlCarga =
       /**
@@ -161,6 +169,7 @@ routerAdd(
       'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
       'LEFT JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
       'WHERE C.DTCONTAGEM = C.MAXDT ' +
+      (ateFx > 0 ? '  AND C.CODPROD > ' + deFx + ' AND C.CODPROD <= ' + ateFx + ' ' : '') +
       'GROUP BY C.CODEMP, C.DTCONTAGEM, C.CODPROD, C.SEQUENCIA'
 
     const normalizarData = function (v) {
