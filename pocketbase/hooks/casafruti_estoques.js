@@ -1357,7 +1357,19 @@ routerAdd(
              * quebrar quem já chama a rota.
              */
             if (g === undefined) {
-              valorPorGrupo['sem'] = (valorPorGrupo['sem'] || 0) + (Number(x.valor) || 0)
+              /**
+               * PRODUTO SEM GRUPO — só entra no N2.
+               * ==================================
+               * MEDIDO no N4 (subgrupo 110800, BEBIDAS ALCOOLICAS em MARIZ):
+               * "SEM GRUPO" aparecia com 61,97% do subgrupo, escondendo os
+               * produtos reais. A causa é que produto sem `codgrupai` NÃO
+               * pertence a grupo nenhum — logo não pode pertencer ao N3 nem
+               * ao N4 de um grupo específico. Somar tudo em 'sem' contaminava
+               * as duas nuvens.
+               */
+              if (nivelNuvem === 2) {
+                valorPorGrupo['sem'] = (valorPorGrupo['sem'] || 0) + (Number(x.valor) || 0)
+              }
               continue
             }
             /* nome do produto, para a nuvem do N4 (vem do mapa, não da
@@ -1375,6 +1387,8 @@ routerAdd(
             if (nivelNuvem === 3) {
               /* N3: subgrupo dentro do grupo informado */
               if (grupoNuvem !== null && String(g.pai) !== String(grupoNuvem)) continue
+              /* produto do grupo sem subgrupo classificado: mantém em 'sem',
+                 que aqui é legítimo (é o "sem subgrupo" daquele grupo) */
               const ks = g.sub === null ? 'sem' : String(g.sub)
               valorPorGrupo[ks] = (valorPorGrupo[ks] || 0) + (Number(x.valor) || 0)
               continue
