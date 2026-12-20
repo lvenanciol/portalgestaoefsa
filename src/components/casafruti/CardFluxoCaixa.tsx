@@ -1040,7 +1040,16 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
     }
   }, [ano, mes, emp])
 
-  const soma = (campo: keyof DiaFluxo) => dias.reduce((a, d) => a + (Number(d[campo]) || 0), 0)
+  /**
+   * O RODAPE SOMA O QUE ESTA NA TELA — 20/12/2026.
+   * ==============================================
+   * MEDIDO na tela com a faixa 01/12–10/12: a grade mostrou 10 dias e o
+   * rodape continuou dizendo `TOTAL (31)` com a soma do MES. O filtro de
+   * linha funcionava; o rodape e' que lia `dias` em vez de `diasVisiveis`.
+   * Numero que nao fecha com a lista e' pior que numero nenhum.
+   */
+  const soma = (campo: keyof DiaFluxo) =>
+    diasVisiveis.reduce((a, d) => a + (Number(d[campo]) || 0), 0)
 
   /**
    * DRILLDOWN PADRÃO — item 0 (01/12/2026)
@@ -1226,7 +1235,7 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
             chaveLinha={(d, i) => d.data + '-' + i}
             vazio="Nenhum lançamento no período."
             rodapePorColuna={{
-              dia: `TOTAL (${dias.length})`,
+              dia: `TOTAL (${diasVisiveis.length})`,
               semana: '',
               data_venc: '',
               receita_pg: brl(soma('receita_pg')),
