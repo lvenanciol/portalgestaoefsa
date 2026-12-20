@@ -1113,11 +1113,26 @@ export function GridConfiguravel<T>({
     }
     salvar(id, cfg)
     /**
-     * GRAVA NO SERVIDOR — item B, 18/12/2026.
-     * O localStorage é por navegador; o servidor é o que faz a configuração
-     * acompanhar o usuário. Falha de rede não atrapalha a tela.
+     * GRAVA NO SERVIDOR SÓ QUANDO HÁ ESCOLHA DO USUÁRIO — 20/12/2026.
+     * ===============================================================
+     * O DONO reabriu o item: "não está persistindo/memorizado por usuário do
+     * app PGE". Duas causas, as duas agora fechadas:
+     *
+     * 1) `pb.send('/api/...')` ia para `/backend/api/...` e voltava **404** —
+     *    MEDIDO no host real do app: 404 em `/backend/api/...`, 200 em
+     *    `/api/...`. Trocado por `pb.collection()`, que acerta o caminho.
+     * 2) Mesmo com a URL certa, este efeito grava a CADA mudança de estado —
+     *    inclusive quando o PADRÃO do admin é aplicado na montagem. Esse
+     *    write de `ocultas:[] / personalizada:false` chegava DEPOIS do write
+     *    do usuário e apagava a escolha dele no servidor. MEDIDO: registro
+     *    com `ocultas:[]` e `personalizada:false` logo após ocultar uma
+     *    coluna.
+     *
+     * AGORA: sem `escolha` (nenhum gesto do usuário nesta sessão nem escolha
+     * gravada), a gravação no servidor não sai. O estado de "só vendo o
+     * padrão" não vira preferência de ninguém.
      */
-    void salvarServidor(id, cfg)
+    if (escolha) void salvarServidor(id, cfg)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, ordem, larguras, ocultas, rotulos, ordemAtiva])
 
