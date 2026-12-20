@@ -761,6 +761,8 @@ routerAdd(
         const per = String(aAlvo) + String(mAlvo).padStart(2, '0')
         const mapa = {}
         const porEmp = {}
+        /** valor e itens so dos sem custo, por loja — item c do Estoque */
+        const semPorEmp = {}
         let total = 0
         let nq = 0
         let semC = 0
@@ -840,6 +842,7 @@ routerAdd(
               somaAg += vAg
               itensAg += Number(itAg.itens) || 0
               semAg += Number(itAg.linhas_sem_custo) || 0
+              semPorEmp[ceAg] = { valor: 0, itens: Number(itAg.linhas_sem_custo) || 0 }
               if (itAg.data_ref) datasAg++
               nAg++
             }
@@ -860,6 +863,81 @@ routerAdd(
            * movimento nao invalida a soma.
            */
           /**
+           * LOJA COM AGREGADO ZERADO CAI NA BASE LOCAL — 20/12/2026 (item b).
+           * CAUSA MEDIDA: a carga escolhia a maior DTCONTAGEM com SEQUENCIA=1
+           * e em 31/10/2026 a emp 6 nao tinha a SEQUENCIA=2 (EST. DEPOIS); o
+           * ultimo DEPOIS dela e 27/10/2026. Sem DEPOIS a soma sai 0 e a loja
+           * sumia do M.A. A carga foi corrigida; aqui fica a rede para as
+           * competencias ja gravadas: recontar da base local, mesma fonte.
+           */
+          for (const kZ of Object.keys(porEmp)) {
+            const dZ = porEmp[kZ] || {}
+            if (Number(dZ.valor) > 0 || Number(dZ.itens) > 0) continue
+            try {
+              let somaZ = 0
+              let somaSemZ = 0
+              let itZ = 0
+              let semZ = 0
+              let dataZ = ''
+              let pgZ = 1
+              while (pgZ <= 40) {
+                let loteZ = []
+                try {
+                  loteZ = $app.findRecordsByFilter(
+                    'casafruti_estoque_periodo',
+                    "periodo = '" +
+                      per +
+                      "' && codemp = " +
+                      kZ +
+                      " && sequencia = 2 && tipo_estoque = 'inventario'",
+                    '',
+                    500,
+                    (pgZ - 1) * 500,
+                  )
+                } catch (_) {
+                  loteZ = []
+                }
+                if (!loteZ.length) break
+                for (const LZ of loteZ) {
+                  somaZ += Number(LZ.getFloat('valor')) || 0
+                  itZ += 1
+                  if (!(Number(LZ.getFloat('custo')) > 0.01) && Number(LZ.getFloat('qtd')) > 0) {
+                    semZ += 1
+                    somaSemZ += Number(LZ.getFloat('valor')) || 0
+                  }
+                  if (!dataZ) {
+                    const dz = String(LZ.getString('data_ref') || '')
+                    if (dz) dataZ = dz
+                  }
+                }
+                if (loteZ.length < 500) break
+                pgZ++
+              }
+              if (itZ > 0) {
+                const vz = Math.round(somaZ * 100) / 100
+                mapa[kZ] = vz
+                porEmp[kZ] = { valor: vz, data: dataZ || null, itens: itZ, sem_custo: semZ }
+                semPorEmp[kZ] = { valor: Math.round(somaSemZ * 100) / 100, itens: semZ }
+                somaAg += vz
+                itensAg += itZ
+                semAg += semZ
+                nAg++
+                try {
+                  console.log(
+                    '[estoque] loja ' +
+                      kZ +
+                      ' recontada da base local per=' +
+                      per +
+                      ' valor=' +
+                      vz +
+                      ' itens=' +
+                      itZ,
+                  )
+                } catch (_) {}
+              }
+            } catch (_) {}
+          }
+          /**
            * LOJA SEM MOVIMENTO NAO ENTRA NO CONSOLIDADO — 18/12/2026.
            * O agregado da loja 14 (CONDE DE BONFIM) existe com itens=0: ela
            * nao tem contagem nessa competencia. Incluir o registro vazio fez o
@@ -877,6 +955,56 @@ routerAdd(
               nAg--
             }
           }
+          /**
+           * VALOR E ITENS SO DOS SEM CUSTO — uma passada, item c do Estoque.
+           * A `casafruti_estoque_resumo` grava `linhas_sem_custo = 0` no tipo
+           * inventario em TODAS as lojas (medido), entao a contagem tem de sair
+           * do detalhe local, com a regua do Inventario: custo <= R$ 0,01 E
+           * qtd > 0. Medido: emp1 46, emp3 29, emp4 7 — identico ao N1 do
+           * Inventario do mesmo periodo.
+           */
+          {
+            for (const kSm2 of Object.keys(porEmp)) {
+              try {
+                let vsm = 0
+                let ism = 0
+                let pgs = 1
+                while (pgs <= 40) {
+                  let lotes = []
+                  try {
+                    lotes = $app.findRecordsByFilter(
+                      'casafruti_estoque_periodo',
+                      "periodo = '" +
+                        per +
+                        "' && codemp = " +
+                        kSm2 +
+                        " && sequencia = 2 && tipo_estoque = 'inventario' && custo <= 0.01 && qtd > 0",
+                      '',
+                      500,
+                      (pgs - 1) * 500,
+                    )
+                  } catch (_) {
+                    lotes = []
+                  }
+                  if (!lotes.length) break
+                  for (const Ls of lotes) {
+                    vsm += Number(Ls.getFloat('valor')) || 0
+                    ism += 1
+                  }
+                  if (lotes.length < 500) break
+                  pgs++
+                }
+                semPorEmp[kSm2] = { valor: Math.round(vsm * 100) / 100, itens: ism }
+                if (porEmp[kSm2]) porEmp[kSm2].sem_custo = ism
+              } catch (_) {}
+            }
+            try {
+              const amostra = []
+              for (const kSm3 of Object.keys(semPorEmp))
+                amostra.push(kSm3 + ':' + semPorEmp[kSm3].itens)
+              console.log('[estoque] sem custo per=' + per + ' ' + amostra.join(' '))
+            } catch (_) {}
+          }
           if (nAg > 0 && itensAg > 0) {
             try {
               console.log(
@@ -893,6 +1021,7 @@ routerAdd(
               porEmp: porEmp,
               total: Math.round(somaAg * 100) / 100,
               sem_custo: semAg,
+              sem_por_emp: semPorEmp,
               valor_negativo: 0,
               qtd_negativa: 0,
             }
@@ -1216,6 +1345,9 @@ routerAdd(
           valor_aa: vAA.mapa[k] !== undefined ? vAA.mapa[k] : null,
           /** quantos produtos desta loja estão sem custo — item l.b */
           sem_custo: Number(d.sem_custo) || 0,
+          /** recorte dos sem custo — item c do Estoque */
+          sem_valor: ((vMes.sem_por_emp || {})[k] || {}).valor || 0,
+          sem_itens: ((vMes.sem_por_emp || {})[k] || {}).itens || 0,
         })
       }
       return e.json(200, {
