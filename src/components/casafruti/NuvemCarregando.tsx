@@ -227,7 +227,9 @@ export function NuvemCarregando({
               ' chaves=' +
               String(r && typeof r === 'object' ? Object.keys(r).slice(0, 6).join(',') : '-'),
           )
-        } catch (_) {}
+        } catch (_) {
+          /* sonda nunca bloqueia a nuvem */
+        }
         if (minhaSeq !== seqAtual.current) return
         if (Array.isArray(r?.palavras) && r.palavras.length) {
           /**
