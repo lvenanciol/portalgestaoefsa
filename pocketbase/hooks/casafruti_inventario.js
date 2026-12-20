@@ -470,6 +470,17 @@ routerAdd(
         'GROUP BY C.CODEMP',
     )
     const scPorCodemp = {}
+    /**
+     * ERRO DO SQL NAO PODE SER MUDO — 20/12/2026.
+     * `if (!rSc.erro)` sem `else` fazia uma falha de SQL virar "nenhum produto
+     * sem custo" (todos os campos 0), indistinguivel de um mes sem
+     * divergencia. Foi assim que a Oportunidade 3 pareceu nao funcionar.
+     */
+    if (rSc.erro) {
+      try {
+        console.log('[inventario] SQL sem-custo FALHOU: ' + String(rSc.erro).slice(0, 160))
+      } catch (_) {}
+    }
     if (!rSc.erro) {
       for (const row of rSc.rows || []) {
         const c = n(row[0])
