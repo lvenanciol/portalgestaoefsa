@@ -2460,6 +2460,77 @@ routerAdd(
     }
 
     const modoGrupos = String(q.grupos || '') === '1'
+    /**
+     * CACHE DO N2/N3 — 20/12/2026 (Oportunidade 1, autorizada pelo dono).
+     * ===================================================================
+     * MEDIDO antes: N2 1.440 ms e N3 1.420 ms a CADA clique. O N1 tem cache
+     * (`casafruti_estoque_atual_v2`), o N2/N3 nao tinham nenhum — toda troca
+     * de nivel pagava o ERP.
+     *
+     * Mesmo padrao ja provado no Despesas (`casafruti_desp_*`, 12 s -> 50 ms):
+     * chave por (tipo, empresa, data, grupo) com TTL de 10 min, e `forcar=1`
+     * para ignorar. A chave leva a DATA porque o mesmo grupo tem numero
+     * diferente em cada competencia — sem ela, virar o mes na tela devolveria
+     * o valor do mes anterior.
+     */
+    const CHAVE_G =
+      'casafruti_estoq_g_' +
+      tipo +
+      '_' +
+      emp +
+      '_' +
+      (dataPedida || 'auto').replace(/\//g, '') +
+      '_' +
+      String(q.grupo || '-') +
+      '_' +
+      String(q.cobertura || '-')
+    let ttlGruposMin = 10
+    if (modoGrupos && String(q.forcar || '') !== '1') {
+      try {
+        const recCG = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+          c: CHAVE_G,
+        })
+        if (recCG) {
+          const brutoCG = recCG.get('payload')
+          let txtCG = ''
+          if (Array.isArray(brutoCG) && brutoCG.length && typeof brutoCG[0] === 'number') {
+            /* payload volta como BYTES UTF-8 — decodifica antes do JSON.parse */
+            let outG = ''
+            let iG = 0
+            const bg = brutoCG
+            while (iG < bg.length) {
+              const c1 = bg[iG++]
+              if (c1 < 0x80) outG += String.fromCharCode(c1)
+              else if (c1 >= 0xc0 && c1 < 0xe0)
+                outG += String.fromCharCode(((c1 & 0x1f) << 6) | (bg[iG++] & 0x3f))
+              else if (c1 >= 0xe0 && c1 < 0xf0) {
+                const c2 = bg[iG++] & 0x3f
+                const c3 = bg[iG++] & 0x3f
+                outG += String.fromCharCode(((c1 & 0x0f) << 12) | (c2 << 6) | c3)
+              } else {
+                iG += 3
+                outG += '?'
+              }
+            }
+            txtCG = outG
+          } else txtCG = String(brutoCG || '')
+          if (txtCG) {
+            const objCG = JSON.parse(txtCG)
+            const quandoCG = Date.parse(String(objCG && objCG.quando))
+            if (quandoCG && Date.now() - quandoCG < ttlGruposMin * 60 * 1000) {
+              const dadosCG = objCG.dados
+              if (dadosCG && dadosCG.ok) {
+                dadosCG.cache = {
+                  hit: true,
+                  idade_min: Math.round((Date.now() - quandoCG) / 60000),
+                }
+                return e.json(200, dadosCG)
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
     if (modoGrupos) {
       const CTE_G =
         tipo === 'atual'
@@ -2899,7 +2970,23 @@ routerAdd(
              * `valor_sem_custo`/`saldo_sem_custo` sao o valor e a quantidade
              * SO dos produtos sem custo daquele grupo. Sem eles a tela nao
              * tinha como mostrar o recorte e repetia o total do grupo.
+             *
+             * NOMES ALINHADOS AO N1 — 20/12/2026 (Oportunidade 2).
+             * O N1 devolve `sem_valor` (dinheiro) e `sem_itens` (contagem).
+             * O N2/N3 devolvia `sem_custo`, que parece dinheiro e e CONTAGEM
+             * — foi exatamente esse nome que me fez escrever o primeiro
+             * defeito desta rodada (a linha mostrava o valor do grupo inteiro
+             * porque eu tratava `sem_custo` como se fosse o valor).
+             *
+             * Agora os tres nomes convivem, com o significado explicito:
+             *   sem_itens        = QUANTOS produtos sem custo (contagem)
+             *   sem_valor        = QUANTO em R$ esses produtos somam
+             *   sem_custo        = MANTIDO por compatibilidade (= sem_itens)
+             *   valor_sem_custo  = MESMO que sem_valor (nome antigo, 20/12)
+             *   saldo_sem_custo  = quantidade fisica desses produtos
              */
+            sem_itens: a.sem_custo,
+            sem_valor: Math.round((a.valor_sem || 0) * 100) / 100,
             valor_sem_custo: Math.round((a.valor_sem || 0) * 100) / 100,
             saldo_sem_custo: Math.round((a.saldo_sem || 0) * 10000) / 10000,
           })
@@ -2929,7 +3016,14 @@ routerAdd(
             r2(somaFilho),
         )
       } catch (_) {}
-      return e.json(200, {
+      /**
+       * GRAVA O CACHE DO N2/N3 — 20/12/2026 (Oportunidade 1).
+       * A resposta inteira fica em `sankhya_cache` por 10 min: a proxima
+       * troca de nivel abre em ~50 ms em vez de 1.440 ms.
+       * Grava o JSON COMPLETO (nao recorta) para qualquer campo novo entrar
+       * sem mudar a chave — o mesmo padrao do Despesas.
+       */
+      const respG = {
         ok: true,
         empresa: emp,
         ano: ano,
@@ -2953,7 +3047,29 @@ routerAdd(
           normal: { itens: itensPai, valor: r2(somaPai) },
         },
         itens: [],
-      })
+      }
+      /* grava o cache DEPOIS de montar a resposta, antes de devolver */
+      try {
+        const quandoG = new Date().toISOString()
+        let recSG = null
+        try {
+          recSG = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: CHAVE_G })
+        } catch (_) {}
+        if (!recSG) {
+          recSG = new Record($app.findCollectionByNameOrId('sankhya_cache'))
+          recSG.set('chave', CHAVE_G)
+        }
+        respG.cache = { hit: false, idade_min: 0 }
+        recSG.set('payload', JSON.stringify({ quando: quandoG, dados: respG }))
+        recSG.set('gerado_em', quandoG)
+        recSG.set('status', 'ok')
+        $app.save(recSG)
+      } catch (eSG) {
+        try {
+          console.log('[estoque] cache grupos gravacao falhou: ' + String(eSG).slice(0, 110))
+        } catch (_) {}
+      }
+      return e.json(200, respG)
     }
 
     let listaCodigos = []

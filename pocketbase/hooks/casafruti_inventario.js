@@ -428,6 +428,25 @@ routerAdd(
       'SELECT C.CODEMP, ' +
         '       SUM(NVL(C1.QTDEST,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0)) EST_ANTES, ' +
         '       SUM((NVL(C.QTDEST,0) - NVL(C1.QTDEST,0)) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0)) LIQUIDO, ' +
+        /**
+         * FALTAS E SOBRAS DO RECORTE — 20/12/2026 (Oportunidade 3).
+         * =======================================================
+         * MEDIDO: com a flag "itens sem custo" marcada no N1, o rodape
+         * mostrava faltas R$ -3.854.698,93 e sobras R$ 1.886.647,95 — o total
+         * da empresa INTEIRA, enquanto as linhas ja mostravam o recorte
+         * (R$ 1,71). Eu as escondi atras de "—" porque nao existia o dado.
+         *
+         * Agora existem: a MESMA regua das linhas (custo <= 0,01 e
+         * qtd_inventario > 0), separando o que faltou do que sobrou.
+         *   FALTA  = qtd_inventario < qtd_sistema
+         *   SOBRA  = qtd_inventario > qtd_sistema
+         */
+        '       SUM(CASE WHEN NVL(C.QTDEST,0) < NVL(C1.QTDEST,0) ' +
+        '         THEN (NVL(C1.QTDEST,0) - NVL(C.QTDEST,0)) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0) ' +
+        '         ELSE 0 END) SEM_FALTAS, ' +
+        '       SUM(CASE WHEN NVL(C.QTDEST,0) > NVL(C1.QTDEST,0) ' +
+        '         THEN (NVL(C.QTDEST,0) - NVL(C1.QTDEST,0)) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0) ' +
+        '         ELSE 0 END) SEM_SOBRAS, ' +
         '       COUNT(*) QTD ' +
         'FROM TGFCTE C ' +
         /**
@@ -458,7 +477,10 @@ routerAdd(
         scPorCodemp[String(c)] = {
           sem_antes: Math.round((Number(row[1]) || 0) * 100) / 100,
           sem_liquido: Math.round((Number(row[2]) || 0) * 100) / 100,
-          sem_itens: n(row[3]) || 0,
+          /* FALTAS/SOBRAS do recorte — Oportunidade 3, 20/12/2026 */
+          sem_faltas: Math.round((Number(row[3]) || 0) * 100) / 100,
+          sem_sobras: Math.round((Number(row[4]) || 0) * 100) / 100,
+          sem_itens: n(row[5]) || 0,
         }
       }
     }
@@ -499,6 +521,14 @@ routerAdd(
          */
         sem_antes: (scPorCodemp[String(codemp)] || {}).sem_antes || 0,
         sem_liquido: (scPorCodemp[String(codemp)] || {}).sem_liquido || 0,
+        /**
+         * FALTAS E SOBRAS DO RECORTE — Oportunidade 3, 20/12/2026.
+         * O rodape do N1 marcava "—" nesses dois campos com a flag ligada
+         * porque a API nao os tinha por recorte. Agora tem, com a mesma regua
+         * das linhas (custo <= 0,01 e qtd_inventario > 0).
+         */
+        sem_faltas: (scPorCodemp[String(codemp)] || {}).sem_faltas || 0,
+        sem_sobras: (scPorCodemp[String(codemp)] || {}).sem_sobras || 0,
         sem_itens: (scPorCodemp[String(codemp)] || {}).sem_itens || 0,
       })
     }

@@ -1320,12 +1320,28 @@ function DetalheInventario({
                    * por loja na API, entao repetir o total seria mentir:
                    * declaro "—" e o numero aparece ao desmarcar a flag.
                    */
-                  faltas: soSemCustoLoja
-                    ? '—'
-                    : brl(lojasRodape.reduce((a: number, l: any) => a + (l.faltas || 0), 0)),
-                  sobras: soSemCustoLoja
-                    ? '—'
-                    : brl(lojasRodape.reduce((a: number, l: any) => a + (l.sobras || 0), 0)),
+                  /**
+                   * FALTAS E SOBRAS DO RECORTE — Oportunidade 3 (20/12/2026).
+                   * ======================================================
+                   * Eu as havia escondido atras de "—" porque a API nao tinha
+                   * o dado por recorte. Agora tem (`sem_faltas`/`sem_sobras`,
+                   * mesma regua das linhas), entao o rodape mostra o numero
+                   * real em vez de um traco.
+                   */
+                  faltas: brl(
+                    lojasRodape.reduce(
+                      (a: number, l: any) =>
+                        a + (Number(soSemCustoLoja ? l.sem_faltas : l.faltas) || 0),
+                      0,
+                    ),
+                  ),
+                  sobras: brl(
+                    lojasRodape.reduce(
+                      (a: number, l: any) =>
+                        a + (Number(soSemCustoLoja ? l.sem_sobras : l.sobras) || 0),
+                      0,
+                    ),
+                  ),
                   quebra: (() => {
                     const base = lojasRodape.reduce(
                       (a: number, l: any) =>
