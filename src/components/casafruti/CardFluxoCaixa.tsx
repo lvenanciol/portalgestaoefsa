@@ -2,6 +2,15 @@ import { useEffect, useState } from 'react'
 import { Loader2, Wallet, X, ArrowUpRight, ArrowDownRight } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
+import {
+  lerVinculos,
+  tipoDaColuna,
+  TIPOS_COLUNA,
+  salvarVinculo,
+  avisarMudancaVinculo,
+  EVENTO_VINCULO,
+  type TipoColuna,
+} from '@/lib/vinculo-tipo-coluna'
 import { DrilldownModal } from '@/components/common/DrilldownModal'
 import { cn } from '@/lib/utils'
 import { useRotuloCard } from '@/components/casafruti/useRotuloCard'
@@ -774,12 +783,30 @@ const PREFIXOS_TIPO: Record<Exclude<TipoFluxo, 'todos' | 'capex'>, string[]> = {
  */
 const COLUNAS_SEMPRE = ['dia', 'semana', 'data_venc', 'saldo', 'geral_pg', 'geral_pd', 'geral_tot']
 
-function colunasDoTipo(tipo: TipoFluxo, todas: ColunaGrid<DiaFluxo>[]): ColunaGrid<DiaFluxo>[] {
+/**
+ * O TIPO DE CADA COLUNA AGORA É DADO, NÃO CÓDIGO — 20/12/2026.
+ * ==========================================================
+ * DECISÃO DO DONO: "que o menu de colunas permita reclassificar qualquer
+ * coluna em Receitas/Despesas/CMV/Capex — substituindo o mapa fixo por um
+ * configurável e salvo somente pelo admin? SIM".
+ *
+ * O prefixo (`PREFIXOS_TIPO`) continua valendo como PADRÃO: coluna que
+ * ninguém reclassificou, e toda coluna nova que o backend mandar, cai no
+ * lugar de sempre. O que o admin reclassificar manda mais.
+ */
+const PREFIXOS_TEXTO: Record<string, string[]> = PREFIXOS_TIPO
+
+function colunasDoTipo(
+  tipo: TipoFluxo,
+  todas: ColunaGrid<DiaFluxo>[],
+  vinculos: Record<string, TipoColuna>,
+): ColunaGrid<DiaFluxo>[] {
   if (tipo === 'todos' || tipo === 'capex') return todas
-  const pref = PREFIXOS_TIPO[tipo]
-  return todas.filter(
-    (c) => COLUNAS_SEMPRE.indexOf(c.key) >= 0 || pref.some((p) => c.key.indexOf(p) === 0),
-  )
+  return todas.filter((c) => {
+    if (COLUNAS_SEMPRE.indexOf(c.key) >= 0) return true
+    const t = tipoDaColuna(String(c.key), vinculos, PREFIXOS_TEXTO, COLUNAS_SEMPRE)
+    return t === tipo
+  })
 }
 
 const EMPRESAS_CASAFRUTI = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
@@ -810,6 +837,13 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
   const [abreLoja, setAbreLoja] = useState(false)
   const [colunasAberto, setColunasAberto] = useState(false)
   /**
+   * PAINEL "TIPOS" — 20/12/2026.
+   * Separado do "Colunas" de proposito: o de colunas mexe em exibir/renomear
+   * (dentro do GridConfiguravel, por usuario); este mexe na CLASSIFICACAO da
+   * coluna em Receitas/Despesas/CMV/Capex, que o dono decidiu ser do admin.
+   */
+  const [tiposAberto, setTiposAberto] = useState(false)
+  /**
    * TIPO TAMBEM E MEMORIZADO (item b3 + item a): quem trabalha olhando so
    * despesa nao deve reescolher isso a cada abertura.
    */
@@ -830,7 +864,115 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
     }
   }, [tipo])
 
-  const colunasVisiveisTipo = colunasDoTipo(tipo, COLUNAS_DIA)
+  /**
+   * VINCULO COLUNA -> TIPO, SALVO PELO ADMIN — 20/12/2026.
+   * =====================================================
+   * Ler no primeiro render (sincrono) evita a tela abrir com a classificacao
+   * padrao e trocar depois. O evento `pge:vinculo-tipo` faz o editor e a
+   * grade conversarem ao vivo, no mesmo padrao do `pge:grid-config`.
+   */
+  const [vinculos, setVinculos] = useState<Record<string, TipoColuna>>(() =>
+    lerVinculos('fluxo-caixa'),
+  )
+  useEffect(() => {
+    const recarregar = () => setVinculos(lerVinculos('fluxo-caixa'))
+    window.addEventListener(EVENTO_VINCULO, recarregar)
+    return () => window.removeEventListener(EVENTO_VINCULO, recarregar)
+  }, [])
+  /**
+   * QUEM E' ADMIN — 20/12/2026 (corrigido na mesma rodada).
+   * `useAuth()` NAO devolve `grupoNome`: o contexto tem user, isAuthenticated,
+   * loading, timeoutMin, setTimeoutMin, signIn, signOut. O criterio de admin
+   * deste projeto e' `window.__pgeIsAdmin`, gravado pelo `use-auth` ao montar a
+   * sessao (o mesmo que o `GridConfiguravel` usa para o padrao das grades).
+   * Ler o objeto errado deixaria o botao "Tipos" escondido para o proprio admin.
+   */
+  const ehAdmin = typeof window !== 'undefined' && (window as any).__pgeIsAdmin === true
+
+  const colunasVisiveisTipo = colunasDoTipo(tipo, COLUNAS_DIA, vinculos)
+
+  /**
+   * EDITOR DE VINCULO COLUNA -> TIPO — 20/12/2026.
+   * ==============================================
+   * Uma linha por coluna da grade, tres botoes (Receitas/Despesas/CMV) e o
+   * caminho de volta ao padrao. Coluna que esta em COLUNAS_SEMPRE (dia, semana,
+   * saldo, totais "geral") nao aparece com botoes: ela nao pertence a tipo
+   * nenhum e escondê-la mudaria a conta, entao o painel diz isso na cara.
+   *
+   * O que o admin escolher aqui grava em `casafruti_vinculotipo_v1:fluxo-caixa`
+   * e vale no mesmo instante — `avisarMudancaVinculo` faz a grade reler.
+   */
+  const painelTipos =
+    tiposAberto && ehAdmin ? (
+      <div className="mb-2 rounded-md border border-teal-200 bg-teal-50/40 p-2">
+        <div className="mb-1 flex items-center gap-2">
+          <span className="text-[11px] font-semibold text-teal-800">
+            Classificar coluna por tipo
+          </span>
+          <span className="text-[10px] text-gray-500">
+            vale para o filtro de tipo desta tela · padrão = prefixo do nome
+          </span>
+          <button
+            type="button"
+            onClick={() => setTiposAberto(false)}
+            className="ml-auto text-[10px] text-gray-500 hover:underline"
+          >
+            fechar
+          </button>
+        </div>
+        <div className="grid grid-cols-2 gap-x-6">
+          {COLUNAS_DIA.map((c: ColunaGrid<DiaFluxo>) => {
+            const k = String(c.key)
+            const fixa = COLUNAS_SEMPRE.indexOf(k) >= 0
+            const atual = tipoDaColuna(k, vinculos, PREFIXOS_TEXTO, COLUNAS_SEMPRE)
+            return (
+              <div key={k} className="flex items-center gap-1 border-b border-teal-100 py-0.5">
+                <span className="w-36 shrink-0 truncate text-[11px] text-gray-700" title={c.titulo}>
+                  {c.titulo}
+                </span>
+                {fixa ? (
+                  <span className="text-[10px] text-gray-400">sempre visível</span>
+                ) : (
+                  <>
+                    {TIPOS_COLUNA.map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => {
+                          salvarVinculo('fluxo-caixa', k, t.id, ehAdmin)
+                          avisarMudancaVinculo()
+                        }}
+                        className={
+                          'rounded px-1.5 py-0.5 text-[10px] ' +
+                          (atual === t.id
+                            ? 'bg-teal-600 font-semibold text-white'
+                            : 'bg-white text-gray-600 hover:bg-teal-100')
+                        }
+                      >
+                        {t.rotulo}
+                      </button>
+                    ))}
+                    {vinculos[k] && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          salvarVinculo('fluxo-caixa', k, null, ehAdmin)
+                          avisarMudancaVinculo()
+                        }}
+                        className="text-[9px] text-teal-700 underline"
+                        title="Volta a valer o prefixo do nome da coluna"
+                      >
+                        padrão
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    ) : null
 
   /* persiste a cada mudanca, inclusive o "Todas as lojas" (que limpa) */
   useEffect(() => {
@@ -902,6 +1044,7 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
       }
     >
       <div>
+        {painelTipos}
         {/* FILTRO DE LOJA — 20/12/2026. Lista real, sem hardcode. */}
         <div className="mb-2 flex items-center gap-2">
           {/**
@@ -951,6 +1094,17 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
             <span aria-hidden>▦</span>
             Colunas
           </button>
+          {ehAdmin && (
+            <button
+              type="button"
+              onClick={() => setTiposAberto((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-2.5 py-1 text-[11px] text-gray-700 hover:bg-gray-50"
+              title="Classificar cada coluna em Receitas, Despesas, CMV ou Capex"
+            >
+              <span aria-hidden>⇄</span>
+              Tipos
+            </button>
+          )}
           <div className="relative">
             <button
               type="button"
