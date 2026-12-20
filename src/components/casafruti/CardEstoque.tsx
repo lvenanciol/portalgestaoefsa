@@ -887,14 +887,38 @@ function DetalheEstoque({
      * porque a base do recorte nao tem essas colunas — repetir o total do
      * grupo seria mentir.
      */
+    /**
+     * CAMPOS DO GRUPO x CAMPOS DO PRODUTO — 20/12/2026 (item c).
+     * ==========================================================
+     * MEDIDO na tela: no N4 o rodape dizia `TOTAL 5 produtos ... R$ 0,00`
+     * enquanto o N3 do mesmo recorte dizia `R$ 0,06`. As linhas estavam
+     * CERTAS (o produto 12561 tem R$ 0,06) — errado era o rodape.
+     *
+     * CAUSA: `valor_sem_custo`, `saldo_sem_custo` e `sem_custo` existem nos
+     * GRUPOS (N2/N3), nao nos PRODUTOS (N4). Somando-os no N4 vinha sempre
+     * `0` (Number(undefined) || 0), e o rodape zerava tres colunas de uma vez.
+     *
+     * REGRA: no N4 o recorte ja esta' materializado na propria linha do
+     * produto — o valor do recorte E' `valor_estoque`, o saldo E' `saldo`, e
+     * cada linha e 1 item. Nos niveis de grupo, usa os campos do recorte.
+     */
+    const ehProduto = nivelInterno === 4
     const vSem = soSemCusto
-      ? linhasAgrupadas.reduce((a: number, x: any) => a + (Number(x.valor_sem_custo) || 0), 0)
+      ? linhasAgrupadas.reduce(
+          (a: number, x: any) => a + (Number(ehProduto ? x.valor_estoque : x.valor_sem_custo) || 0),
+          0,
+        )
       : totaisNivel.valor
     const qSem = soSemCusto
-      ? linhasAgrupadas.reduce((a: number, x: any) => a + (Number(x.saldo_sem_custo) || 0), 0)
+      ? linhasAgrupadas.reduce(
+          (a: number, x: any) => a + (Number(ehProduto ? x.saldo : x.saldo_sem_custo) || 0),
+          0,
+        )
       : totaisNivel.saldo
     const iSem = soSemCusto
-      ? linhasAgrupadas.reduce((a: number, x: any) => a + (Number(x.sem_custo) || 0), 0)
+      ? ehProduto
+        ? linhasAgrupadas.length
+        : linhasAgrupadas.reduce((a: number, x: any) => a + (Number(x.sem_custo) || 0), 0)
       : totaisNivel.qtde
     return {
       codprod: 'TOTAL',
