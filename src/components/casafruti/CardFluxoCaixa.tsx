@@ -130,16 +130,35 @@ const cacheFluxo = new Map<string, Promise<any>>()
  * Custo: 13 requisições em paralelo. Com o cache do backend por empresa, a
  * partir da segunda abertura todas vêm instantâneas.
  */
-const EMPRESAS_GRUPO = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+/**
+ * EMPRESAS DO CONSOLIDADO — 20/12/2026
+ * ====================================
+ * Era [1..13]. Faltava a **15 (TIJUCA)**, que o dono mandou incluir no card
+ * Despesas, no Fluxo de Caixa e nos TOTAIS: "empresas 2, 5 e 15 entram no card
+ * despesas e fluxo de caixas e nos totais (...) e também no dropdown".
+ *
+ * A 2 (ADM RJ) e a 5 (ADM ES) já estavam aqui — o que as escondia era outro
+ * filtro, no hook do Despesas, removido na mesma rodada.
+ *
+ * A 15 não tem movimento em dez/2026; entra com 0 e aparece no dropdown.
+ */
+const EMPRESAS_GRUPO = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15]
 
 async function buscarConsolidadoPorEmpresa(
   rota: 'card' | 'dia',
   ano: number,
   mes: number,
+  soEmpresa?: number | null,
 ): Promise<any> {
   const base = `/backend/v1/casafruti/grupos-arvore?fluxo=${rota}&ano=${ano}&mes=${mes}`
+  /**
+   * LOJA ESCOLHIDA NO FILTRO — 20/12/2026
+   * Com uma loja escolhida, o consolidado vira o recorte dela: uma requisição,
+   * não 14. `soEmpresa` nulo = todas (soma o grupo inteiro).
+   */
+  const alvos = soEmpresa ? [soEmpresa] : EMPRESAS_GRUPO
   const respostas = await Promise.all(
-    EMPRESAS_GRUPO.map((emp) =>
+    alvos.map((emp) =>
       buscarFluxoSimples(`${base}&empresa=${emp}`)
         .then((r: any) => (r && r.ok ? r : null))
         .catch(() => null),
@@ -670,12 +689,45 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
   const [maximizado, setMaximizado] = useState(false)
+  /**
+   * FILTRO DE LOJA — 20/12/2026
+   * ==========================
+   * O DONO: "filtro Loja com dropdown exatamente igual ao do N1 do card
+   * Faturamento, porém incluindo empresas 2, 5 e 15".
+   *
+   * A lista NÃO é fixa no código: vem da rota do próprio Despesas (N1), que
+   * devolve todas as empresas que têm lançamento — inclusive ADM RJ (2),
+   * ADM ES (5) e TIJUCA (15). Loja nova no ERP aparece sozinha. Se a rota
+   * falhar, o dropdown mostra só "Todas as lojas" e a tela continua.
+   */
+  const [lojas, setLojas] = useState<{ codemp: number; nome: string }[]>([])
+  const [emp, setEmp] = useState<number | null>(null)
+  const [abreLoja, setAbreLoja] = useState(false)
+
+  useEffect(() => {
+    let vivo = true
+    buscarFluxo(`/backend/v1/casafruti/grupos-arvore?despesas=n1&ano=${ano}&mes=${mes}`)
+      .then((d: any) => {
+        if (!vivo) return
+        const arr = (d?.n1 || []) as any[]
+        setLojas(
+          arr
+            .map((x) => ({ codemp: Number(x.codemp), nome: String(x.loja || '') }))
+            .filter((x) => x.codemp > 0)
+            .sort((a, b) => (a.nome || '').localeCompare(b.nome || '')),
+        )
+      })
+      .catch(() => {})
+    return () => {
+      vivo = false
+    }
+  }, [ano, mes])
 
   useEffect(() => {
     let vivo = true
     setCarregando(true)
     setErro('')
-    buscarFluxo(`${BASE}?fluxo=dia&ano=${ano}&mes=${mes}`)
+    buscarFluxo(`${BASE}?fluxo=dia&ano=${ano}&mes=${mes}${emp ? '&empresa=' + emp : ''}`)
       .then((d: any) => {
         if (!vivo) return
         setDias(d?.dias || [])
@@ -689,7 +741,7 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
     return () => {
       vivo = false
     }
-  }, [ano, mes])
+  }, [ano, mes, emp])
 
   const soma = (campo: keyof DiaFluxo) => dias.reduce((a, d) => a + (Number(d[campo]) || 0), 0)
 
@@ -714,6 +766,69 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
       }
     >
       <div>
+        {/* FILTRO DE LOJA — 20/12/2026. Lista real, sem hardcode. */}
+        <div className="mb-2 flex items-center gap-2">
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setAbreLoja((v) => !v)}
+              className="flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-2.5 py-1 text-[11px] text-gray-700 hover:bg-gray-50"
+            >
+              <span className="text-gray-500">Loja:</span>
+              <span className="max-w-[190px] truncate font-medium">
+                {emp
+                  ? lojas.find((l) => l.codemp === emp)?.nome || 'Loja ' + emp
+                  : 'Todas as lojas'}
+              </span>
+              <span className="text-gray-400">▾</span>
+            </button>
+            {abreLoja && (
+              <div className="absolute z-30 mt-1 max-h-72 w-64 overflow-auto rounded-md border border-gray-200 bg-white py-1 shadow-lg">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEmp(null)
+                    setAbreLoja(false)
+                  }}
+                  className={
+                    'flex w-full items-center justify-between px-3 py-1.5 text-left text-[11px] hover:bg-teal-50 ' +
+                    (emp === null ? 'font-semibold text-teal-700' : 'text-gray-700')
+                  }
+                >
+                  Todas as lojas
+                </button>
+                {lojas.map((l) => (
+                  <button
+                    key={l.codemp}
+                    type="button"
+                    onClick={() => {
+                      setEmp(l.codemp)
+                      setAbreLoja(false)
+                    }}
+                    className={
+                      'flex w-full items-center justify-between px-3 py-1.5 text-left text-[11px] hover:bg-teal-50 ' +
+                      (emp === l.codemp ? 'font-semibold text-teal-700' : 'text-gray-700')
+                    }
+                  >
+                    <span className="truncate">
+                      <span className="mr-1.5 tabular-nums text-gray-400">{l.codemp}</span>
+                      {l.nome}
+                    </span>
+                    {emp === l.codemp && <span className="text-teal-600">✓</span>}
+                  </button>
+                ))}
+                {!lojas.length && (
+                  <div className="px-3 py-2 text-[11px] text-gray-400">Carregando lojas…</div>
+                )}
+              </div>
+            )}
+          </div>
+          {emp !== null && (
+            <span className="text-[10.5px] text-gray-500">
+              recorte de uma loja — o rodapé reflete só ela
+            </span>
+          )}
+        </div>
         {
           <GridConfiguravel
             generico={null as unknown as DiaFluxo}

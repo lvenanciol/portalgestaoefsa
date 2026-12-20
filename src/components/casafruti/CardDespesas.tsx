@@ -439,6 +439,35 @@ function DetalheDespesas({
   const [erro, setErro] = useState('')
   const [maximizado, setMaximizado] = useState(false)
   const [orcamento, setOrcamento] = useState<boolean | null>(null)
+  /**
+   * LOJAS DO FILTRO — 20/12/2026
+   * ============================
+   * O DONO pediu o filtro de loja com dropdown também no Despesas, incluindo
+   * as empresas 2 (ADM RJ), 5 (ADM ES) e 15 (TIJUCA). A lista vem do próprio
+   * N1 — que nesta rodada deixou de esconder as ADM. Sem lista fixa: loja nova
+   * no ERP aparece sozinha.
+   */
+  const [lojas, setLojas] = useState<{ codemp: number; nome: string }[]>([])
+  const [abreLoja, setAbreLoja] = useState(false)
+
+  useEffect(() => {
+    let vivo = true
+    buscarDesp(`${BASE}?despesas=n1&ano=${ano}&mes=${mes}`)
+      .then((d: any) => {
+        if (!vivo) return
+        const arr = (d?.n1 || []) as any[]
+        setLojas(
+          arr
+            .map((x) => ({ codemp: Number(x.codemp), nome: String(x.loja || '') }))
+            .filter((x) => x.codemp > 0)
+            .sort((a, b) => (a.nome || '').localeCompare(b.nome || '')),
+        )
+      })
+      .catch(() => {})
+    return () => {
+      vivo = false
+    }
+  }, [ano, mes])
 
   const url = useMemo(() => {
     if (nivel === 1) return `${BASE}?despesas=n1&ano=${ano}&mes=${mes}`
@@ -637,6 +666,68 @@ function DetalheDespesas({
       )}
 
       <div className="flex-1 overflow-auto p-2">
+        {/* FILTRO DE LOJA — 20/12/2026, listado a partir das lojas do N1 */}
+        <div className="mb-2 flex items-center gap-2">
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setAbreLoja((v) => !v)}
+              className="flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-2.5 py-1 text-[11px] text-gray-700 hover:bg-gray-50"
+            >
+              <span className="text-gray-500">Loja:</span>
+              <span className="max-w-[190px] truncate font-medium">
+                {emp
+                  ? lojas.find((l) => l.codemp === emp)?.nome || empNome || 'Loja ' + emp
+                  : 'Todas as lojas'}
+              </span>
+              <span className="text-gray-400">▾</span>
+            </button>
+            {abreLoja && (
+              <div className="absolute z-30 mt-1 max-h-72 w-64 overflow-auto rounded-md border border-gray-200 bg-white py-1 shadow-lg">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEmp(null)
+                    setEmpNome('')
+                    setNivel(1)
+                    setAbreLoja(false)
+                  }}
+                  className={
+                    'flex w-full items-center justify-between px-3 py-1.5 text-left text-[11px] hover:bg-teal-50 ' +
+                    (emp === null ? 'font-semibold text-teal-700' : 'text-gray-700')
+                  }
+                >
+                  Todas as lojas
+                </button>
+                {lojas.map((l) => (
+                  <button
+                    key={l.codemp}
+                    type="button"
+                    onClick={() => {
+                      setEmp(l.codemp)
+                      setEmpNome(l.nome)
+                      setNivel(2)
+                      setAbreLoja(false)
+                    }}
+                    className={
+                      'flex w-full items-center justify-between px-3 py-1.5 text-left text-[11px] hover:bg-teal-50 ' +
+                      (emp === l.codemp ? 'font-semibold text-teal-700' : 'text-gray-700')
+                    }
+                  >
+                    <span className="truncate">
+                      <span className="mr-1.5 tabular-nums text-gray-400">{l.codemp}</span>
+                      {l.nome}
+                    </span>
+                    {emp === l.codemp && <span className="text-teal-600">✓</span>}
+                  </button>
+                ))}
+                {!lojas.length && (
+                  <div className="px-3 py-2 text-[11px] text-gray-400">Carregando lojas…</div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
         {carregando ? (
           <div className="p-4">
             <BarraProgresso

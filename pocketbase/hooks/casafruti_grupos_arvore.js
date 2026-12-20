@@ -1381,6 +1381,34 @@ routerAdd(
           '   OR X.CODNATPAI IN (SELECT Z.CODNAT FROM TGFNAT Z ' +
           '        WHERE Z.CODNATPAI IN (SELECT W.CODNAT FROM TGFNAT W WHERE W.CODNATPAI = 3000000)) ' +
           ' ) ' +
+          /**
+           * RECEITA NAO E DESPESA — CORRIGIDO EM 20/12/2026 (item e1)
+           * ======================================================
+           * O DONO: "por que receita de vendas esta na tela de despesas".
+           *
+           * CAUSA RAIZ: o ramo 101 (RECEITA BRUTA) tem 267 documentos com
+           * RECDESP = -1 no PROPRIO Sankhya — o dado esta invertido no ERP
+           * (titulos de CLIENTE PADRAO de ARARUAMA, CAMPOS, ICARAI, BARRA e
+           * FREGUESIA, NF 98595, 147506, 202625). Como o card filtra so por
+           * RECDESP = -1, entravam como despesa: RECEITA BRUTA aparecia no N2
+           * com R$ 8.410,16 em dez/2026 e R$ 8.410 no comparativo.
+           *
+           * `ehDespesa`/`NAO_DESPESA` ja existiam neste arquivo desde 29/11 e
+           * NUNCA eram chamadas — codigo morto. A exclusao volta NO SQL, pelo
+           * ramo de natureza (o nivel certo: a classificacao e por natureza).
+           *
+           * Exclui 101 (receita bruta), 102 (deducoes, compoe a receita
+           * liquida) e 103 (receitas nao operacionais), em qualquer
+           * profundidade. Mantem 104/105 (pessoal e operacionais) e 201/202,
+           * que o dono ve como despesa.
+           */
+          ' AND NOT ( F.CODNAT IN ( ' +
+          '   SELECT R.CODNAT FROM TGFNAT R WHERE R.CODNAT IN (1010000,1020000,1030000) ' +
+          '   OR R.CODNATPAI IN (1010000,1020000,1030000) ' +
+          '   OR R.CODNATPAI IN (SELECT R2.CODNAT FROM TGFNAT R2 WHERE R2.CODNATPAI IN (1010000,1020000,1030000)) ' +
+          '   OR R.CODNATPAI IN (SELECT R3.CODNAT FROM TGFNAT R3 WHERE R3.CODNATPAI IN ' +
+          '        (SELECT R4.CODNAT FROM TGFNAT R4 WHERE R4.CODNATPAI IN (1010000,1020000,1030000))) ' +
+          ' ) ) ' +
           fltE +
           'GROUP BY F.CODEMP, F.CODNAT'
         const rDj = rodarD(sqlD)
@@ -1593,19 +1621,26 @@ routerAdd(
         const orcado = soma(orcE)
         const rl = rlD[0][ce] || 0
         /**
-         * ADM FORA DA GRADE DESPESAS — 02/12/2026
-         * =======================================
-         * O dono: "ataque o % Receita Líquida e os ADM's no Despesas".
+         * ADM ENTRA NA GRADE DESPESAS — REVISTO EM 20/12/2026
+         * ===================================================
+         * A regra de 02/12/2026 fica registrada para nao ser reintroduzida:
+         *   "as empresas 2 (ADM RJ) e 5 (ADM ES) apareciam na lista. ADM fica
+         *    fora, no card e em todos os niveis."
          *
-         * As empresas 2 (ADM RJ) e 5 (ADM ES) apareciam na lista. Regra da
-         * Gestão Casafruti: ADM fica fora, no card e em todos os níveis.
-         * A comparação é pelo NOME da empresa (TSIEMP), como no desempenho.
+         * O DONO REVOGOU essa regra em 20/12/2026:
+         *   "Empresas 2, 5 e 15: entram no card despesas e fluxo de caixas e
+         *    nos totais (ADM RJ R$ 229 mil, ADM ES R$ 302 mil), e tambem no
+         *    dropdown."
+         *
+         * MEDIDO antes da mudanca (dez/2026): emp 2 = R$ 229.299,14 e
+         * emp 5 = R$ 301.019,55 ficavam FORA do total do card — R$ 530 mil
+         * de despesa real invisivel. A emp 15 nao tem despesa em dez/2026,
+         * mas entra na lista (loja nova, 0 no mes).
+         *
+         * O filtro por NOME nao volta. Para esconder uma empresa no futuro,
+         * usar flag explicita na colecao `empresas` — nunca comparar texto
+         * com "ADM".
          */
-        const nomeLojaD = String(nomeEmpD[ce] || '')
-        const tNome = nomeLojaD.toUpperCase().trim()
-        if (tNome === 'ADM' || tNome.indexOf('ADM ') === 0 || tNome.indexOf('ADMINISTRAT') === 0) {
-          continue
-        }
         n1.push({
           codemp: Number(ce),
           loja: nomeEmpD[ce] || 'Empresa ' + ce,
