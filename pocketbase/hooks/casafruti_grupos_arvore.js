@@ -380,8 +380,40 @@ routerAdd(
        * tem 7 digitos (3020101) e o grupo e' 302.
        */
       const querCapex = String(q.capex || '') === '1'
+      /**
+       * A REGUA DO CAPEX E' A MESMA DO CARD INVESTIMENTOS — 20/12/2026.
+       * ==============================================================
+       * Primeira tentativa: `CODGRUPONAT >= 3020000`. MEDIDO por 12 meses de
+       * 2026: ZERO linha. O motivo e' que o Despesas (CKD) trabalha com os
+       * grupos 102/104/105/201/202 do plano de RESULTADO — nao existe 302 ali.
+       *
+       * O card Investimentos ja resolve o mesmo conceito com a arvore certa:
+       * escopo de TGFNAT sob 3.00.00, MENOS o ramo 3.01 (estoque). E' essa a
+       * definicao de investimento no ERP, e o dono pediu "grupos de natureza
+       * >= 302" querendo dizer o 3.02 em diante — que vive sob o 3.00.
+       *
+       * Reusar o MESMO filtro do Investimentos garante que os dois cards
+       * mostrem o mesmo universo. MEDIDO em dez/2026: R$ 407.687,59.
+       */
+      const paiEstoqueCapex = '3010000'
       const fltCapexF = querCapex
-        ? ' AND F.CODNAT IN (SELECT N.CODNAT FROM TGFNAT N WHERE NVL(N.CODGRUPONAT,0) >= 3020000) '
+        ? ' AND F.CODNAT IN ( ' +
+          '   SELECT N.CODNAT FROM TGFNAT N WHERE N.CODNAT = 3000000 ' +
+          '   OR (N.CODNATPAI = 3000000 AND N.CODNAT <> ' +
+          paiEstoqueCapex +
+          ') ' +
+          '   OR (N.CODNATPAI IN (SELECT N2.CODNAT FROM TGFNAT N2 ' +
+          '        WHERE N2.CODNATPAI = 3000000 AND N2.CODNAT <> ' +
+          paiEstoqueCapex +
+          ')) ' +
+          '   OR (N.CODNATPAI IN ( ' +
+          '     SELECT N3.CODNAT FROM TGFNAT N3 ' +
+          '     WHERE N3.CODNATPAI IN (SELECT N4.CODNAT FROM TGFNAT N4 ' +
+          '        WHERE N4.CODNATPAI = 3000000 AND N4.CODNAT <> ' +
+          paiEstoqueCapex +
+          ') ' +
+          '   )) ' +
+          ' ) '
         : ''
       const NAT_MERC = '1020401,1020402,1051604,2010101,3010101,3010104'
       const PARC_REDE = '358,359,3239'
