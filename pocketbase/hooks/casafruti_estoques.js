@@ -1241,6 +1241,26 @@ routerAdd(
       const tok = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
       const url = String($secrets.get('PB_INSTANCE_URL') || '')
 
+      /**
+       * NÍVEL DA NUVEM E O PAI ABERTO — TAREFA ESTOQUE (a)/(d), 19/12/2026.
+       * =====================================================================
+       * `nivel` ausente = 2 (comportamento antigo, grupo pai).
+       * `grupo`   = codgrupai aberto, para o N3.
+       * `subgrupo`= codgrupo aberto, para o N4.
+       */
+      const nivelNuvem = (function () {
+        const nv = parseInt(String(q.nivel || ''), 10)
+        return nv === 3 || nv === 4 ? nv : 2
+      })()
+      const grupoNuvem =
+        String(q.grupo || '').trim() !== '' && /^\d+$/.test(String(q.grupo || '').trim())
+          ? parseInt(String(q.grupo).trim(), 10)
+          : null
+      const subNuvem =
+        String(q.subgrupo || '').trim() !== '' && /^\d+$/.test(String(q.subgrupo || '').trim())
+          ? parseInt(String(q.subgrupo).trim(), 10)
+          : null
+
       /* 1) grupo de cada produto, da tabela local */
       const grupoDoProd = {}
       try {
@@ -1251,7 +1271,14 @@ routerAdd(
               url +
               '/api/collections/casafruti_produto_metricas/records?perPage=1000&page=' +
               pg +
-              '&fields=codprod,codgrupai&filter=' +
+              /**
+               * TAMBÉM O `codgrupo` (SUBGRUPO) — TAREFA ESTOQUE (d), 19/12/2026.
+               * =================================================================
+               * A nuvem do N3 precisa agrupar por SUBGRUPO e a do N4 por
+               * PRODUTO. Só com `codgrupai` (grupo pai) era impossível montar
+               * qualquer uma das duas: a rota agregava sempre no nível 2.
+               */
+              '&fields=codprod,codgrupai,codgrupo&filter=' +
               encodeURIComponent('periodo="' + per + '" && codemp=' + emp),
             method: 'GET',
             headers: { Authorization: tok },
@@ -1261,7 +1288,10 @@ routerAdd(
           if (!it.length) break
           for (const x of it) {
             if (x.codgrupai !== null && x.codgrupai !== undefined) {
-              grupoDoProd[String(x.codprod)] = Number(x.codgrupai)
+              grupoDoProd[String(x.codprod)] = {
+                pai: Number(x.codgrupai),
+                sub: x.codgrupo === null || x.codgrupo === undefined ? null : Number(x.codgrupo),
+              }
             }
           }
           if (it.length < 1000) break
@@ -1270,6 +1300,10 @@ routerAdd(
       } catch (_) {}
 
       /* 2) valor por produto do período */
+      /** nomes do nível pedido — declarado AQUI porque o laço abaixo já grava
+       *  o nome do produto no N4 (usar `nomes` antes do `const` lançaria
+       *  "Cannot access before initialization"). */
+      const nomes = {}
       const valorPorGrupo = {}
       try {
         let pg = 1
@@ -1279,7 +1313,12 @@ routerAdd(
               url +
               '/api/collections/casafruti_estoque_periodo/records?perPage=1000&page=' +
               pg +
-              '&fields=codprod,valor&filter=' +
+              /**
+               * `descricao` PARA A NUVEM DO N4 — item (d), 19/12/2026.
+               * O nome do produto não existe em `casafruti_grupo_metricas`;
+               * vem daqui, que já está sendo lida.
+               */
+              '&fields=codprod,valor,descricao&filter=' +
               /**
                * SÓ A SEQUÊNCIA 2 (EST. DEPOIS) — 18/12/2026.
                * A partir desta data `casafruti_estoque_periodo` guarda as DUAS
@@ -1295,7 +1334,49 @@ routerAdd(
           if (!it.length) break
           for (const x of it) {
             const g = grupoDoProd[String(x.codprod)]
-            const k = g === undefined ? 'sem' : String(g)
+            /**
+             * AGREGAÇÃO POR NÍVEL — TAREFA ESTOQUE (a) e (d), 19/12/2026.
+             * =================================================================
+             * O DONO, reportando que o (a) NÃO funcionava no voltar:
+             *   "as nuvens de palavras exibidas devem funcionar no fluxo
+             *    N1 -> N2 -> N3 -> N2 -> N1 e não estão".
+             *
+             * CAUSA MEDIDA: esta rota agregava SEMPRE por `codgrupai` — o
+             * grupo pai. Ao voltar de N3 para N2 a nuvem redesenhava os 12
+             * grupos da loja inteira em vez dos subgrupos do grupo aberto; e
+             * no N3 mostrava grupos, não subgrupos. No N4 não havia nem rota.
+             *
+             * AGORA `nivel` decide o agrupamento:
+             *   2 → grupo    (codgrupai)
+             *   3 → subgrupo (codgrupo)  DENTRO do grupo informado
+             *   4 → produto  (codprod)   DENTRO do subgrupo informado
+             * Sem `nivel`, mantém o comportamento antigo (grupo) para não
+             * quebrar quem já chama a rota.
+             */
+            if (g === undefined) {
+              valorPorGrupo['sem'] = (valorPorGrupo['sem'] || 0) + (Number(x.valor) || 0)
+              continue
+            }
+            /* nome do produto, para a nuvem do N4 */
+            if (nivelNuvem === 4 && x.descricao) {
+              nomes[String(x.codprod)] = String(x.descricao)
+            }
+            if (nivelNuvem === 4) {
+              /* N4: a chave é o PRODUTO; o filtro do subgrupo já veio no mapa */
+              if (subNuvem !== null && String(g.sub) !== String(subNuvem)) continue
+              const kp = String(x.codprod)
+              valorPorGrupo[kp] = (valorPorGrupo[kp] || 0) + (Number(x.valor) || 0)
+              continue
+            }
+            if (nivelNuvem === 3) {
+              /* N3: subgrupo dentro do grupo informado */
+              if (grupoNuvem !== null && String(g.pai) !== String(grupoNuvem)) continue
+              const ks = g.sub === null ? 'sem' : String(g.sub)
+              valorPorGrupo[ks] = (valorPorGrupo[ks] || 0) + (Number(x.valor) || 0)
+              continue
+            }
+            /* N2 (padrão): grupo pai */
+            const k = String(g.pai)
             valorPorGrupo[k] = (valorPorGrupo[k] || 0) + (Number(x.valor) || 0)
           }
           if (it.length < 1000) break
@@ -1303,24 +1384,37 @@ routerAdd(
         }
       } catch (_) {}
 
-      /* 3) nomes dos grupos: uma consulta pequena no cadastro */
-      const nomes = {}
-      try {
-        const rG = $http.send({
-          url:
-            String($secrets.get('PB_INSTANCE_URL') || '') +
-            '/api/collections/casafruti_grupo_metricas/records?perPage=300&fields=codgrupo,grupo&filter=' +
-            encodeURIComponent('periodo="' + per + '" && nivel="pai"'),
-          method: 'GET',
-          headers: { Authorization: tok },
-          timeout: 45,
-        })
-        for (const x of (rG.json && rG.json.items) || []) {
-          if (x.codgrupo !== null && x.codgrupo !== undefined) {
-            nomes[String(x.codgrupo)] = String(x.grupo || '')
+      /**
+       * 3) NOMES DO NÍVEL PEDIDO — TAREFA ESTOQUE (a)/(d), 19/12/2026.
+       * =================================================================
+       * Antes buscava sempre `nivel="pai"` (nome de GRUPO). Para a nuvem do
+       * N3 precisa do nome do SUBGRUPO (`nivel="filho"`) e, no N4, do nome
+       * do PRODUTO — que não está em `casafruti_grupo_metricas`.
+       *
+       * No N4 o nome vem da própria `casafruti_estoque_periodo`, que já
+       * carrega `descricao` por produto; por isso a consulta do item (2)
+       * passou a trazer esse campo.
+       */
+      if (nivelNuvem !== 4) {
+        try {
+          const rG = $http.send({
+            url:
+              String($secrets.get('PB_INSTANCE_URL') || '') +
+              '/api/collections/casafruti_grupo_metricas/records?perPage=500&fields=codgrupo,grupo&filter=' +
+              encodeURIComponent(
+                'periodo="' + per + '" && nivel="' + (nivelNuvem === 3 ? 'filho' : 'pai') + '"',
+              ),
+            method: 'GET',
+            headers: { Authorization: tok },
+            timeout: 45,
+          })
+          for (const x of (rG.json && rG.json.items) || []) {
+            if (x.codgrupo !== null && x.codgrupo !== undefined) {
+              nomes[String(x.codgrupo)] = String(x.grupo || '')
+            }
           }
-        }
-      } catch (_) {}
+        } catch (_) {}
+      }
 
       /**
        * % DO PAI NA NUVEM — TAREFA ESTOQUE (b/c/d), 19/12/2026.
@@ -1345,7 +1439,20 @@ routerAdd(
         .map(function (k) {
           const v = valorPorGrupo[k]
           return {
-            palavra: nomes[k] || (k === 'sem' ? 'SEM GRUPO' : 'Grupo ' + k),
+            /**
+             * NOME NO NÍVEL CERTO — item (a)/(d).
+             * No N4 a chave é o PRODUTO e o nome vem de `casafruti_estoque_periodo`;
+             * nos N2/N3 vem de `casafruti_grupo_metricas`.
+             */
+            palavra:
+              nomes[k] ||
+              (k === 'sem'
+                ? 'SEM GRUPO'
+                : nivelNuvem === 4
+                  ? 'Produto ' + k
+                  : nivelNuvem === 3
+                    ? 'Subgrupo ' + k
+                    : 'Grupo ' + k),
             valor: Math.round(v * 100) / 100,
             pct: somaTotal > 0 ? Math.round((v / somaTotal) * 10000) / 100 : 0,
             /**
@@ -1366,6 +1473,9 @@ routerAdd(
         nuvem: true,
         empresa: emp,
         periodo: per,
+        nivel: nivelNuvem,
+        grupo: grupoNuvem,
+        subgrupo: subNuvem,
         total: palavras.length,
         valor_total: Math.round(somaTotal * 100) / 100,
         palavras: palavras,
