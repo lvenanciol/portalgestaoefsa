@@ -13,6 +13,7 @@ import {
 } from '@/lib/vinculo-tipo-coluna'
 import { DrilldownModal } from '@/components/common/DrilldownModal'
 import { FiltroPeriodoRange, type RangeDatas } from '@/components/common/FiltroPeriodoRange'
+import { ResumoFluxo } from '@/components/casafruti/ResumoFluxo'
 import { cn } from '@/lib/utils'
 import { useRotuloCard } from '@/components/casafruti/useRotuloCard'
 
@@ -986,6 +987,22 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
    * segunda requisição, nada de cache diferente.
    */
   const [range, setRange] = useState<RangeDatas | null>(null)
+  /**
+   * CAMPO DE DATA DO FILTRO — TAREFA CASHFLOW d, 21/12/2026.
+   * =====================================================
+   * "inclua flag para indicar se o filtro periodo refere-se a data de
+   *  vencimento ou data de negociacao do titulo, sendo permitido somente
+   *  marcar uma opcao".
+   *
+   * E UM SEGMENTED CONTROL de duas opcoes, nao dois checkboxes: assim e
+   * fisicamente impossivel marcar as duas. Clicar na que ja esta ativa nao
+   * desmarca — sempre ha exatamente uma escolhida.
+   *
+   * 'venc' e o padrao (comportamento historico do card).
+   */
+  const [campoData, setCampoData] = useState<'venc' | 'data'>('venc')
+  /** TELA RESUMO — item e */
+  const [resumoAberto, setResumoAberto] = useState(false)
   const diasVisiveis = range
     ? dias.filter((d) => {
         const k = String(d.data || '')
@@ -1194,7 +1211,9 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
     const urlFluxo =
       `${BASE}?fluxo=dia&ano=${ano}&mes=${mes}` +
       (emp ? '&empresa=' + emp : '') +
-      (tipo === 'capex' ? '&capex=1' : '')
+      (tipo === 'capex' ? '&capex=1' : '') +
+      /* CAMPO DE DATA — item d: a rota decide DTVENC x DTNEG por aqui */
+      (campoData === 'data' ? '&campo=data' : '')
     buscarFluxo(urlFluxo)
       .then((d: any) => {
         if (!vivo) return
@@ -1209,7 +1228,7 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
     return () => {
       vivo = false
     }
-  }, [ano, mes, emp, tipo])
+  }, [ano, mes, emp, tipo, campoData])
 
   /**
    * O RODAPE SOMA O QUE ESTA NA TELA — 20/12/2026.
@@ -1229,7 +1248,11 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
   return (
     <DrilldownModal
       titulo="Fluxo de Caixa — Casafruti"
-      subtitulo="TGFFIN por vencimento · receita × mercadoria × despesa"
+      subtitulo={
+        'TGFFIN por ' +
+        (campoData === 'data' ? 'negociação' : 'vencimento') +
+        ' · receita × mercadoria × despesa'
+      }
       trilha={[{ label: 'Movimento diário' }]}
       onFechar={onFechar}
       carregando={carregando}
@@ -1237,7 +1260,8 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
       erro={erro}
       rodape={
         <>
-          Fonte: TGFFIN (RECDESP -1/1, sem provisão, VLRDESDOB &gt; 0) · por DTVENC · mercadoria =
+          Fonte: TGFFIN (RECDESP -1/1, sem provisão, VLRDESDOB &gt; 0) · por{' '}
+          {campoData === 'data' ? 'DTNEG (negociação)' : 'DTVENC (vencimento)'} · mercadoria =
           naturezas 1020401/1020402/1051604/2010101/3010101/3010104
         </>
       }
@@ -1284,10 +1308,26 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
               </button>
             ))}
           </div>
+          {/*
+            BOTAO RESUMO — TAREFA CASHFLOW e (21/12/2026).
+            "ao clicar no botao 'resumo' que ficara a esquerda do botao
+             'coluna'". Por isso ele vem ANTES do Colunas no DOM e o
+             `ml-auto` (que empurra o grupo para a direita) fica nele: os
+             quatro — Resumo, Colunas, Tipos, Periodo, Loja — andam juntos.
+          */}
+          <button
+            type="button"
+            onClick={() => setResumoAberto(true)}
+            className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-teal-300 bg-teal-50 px-2.5 py-1 text-[11px] font-medium text-teal-800 hover:bg-teal-100"
+            title="Resumo do ano: mes x tipo (Todos, CMV, Despesas, Receitas, Capex)"
+          >
+            <span aria-hidden>▤</span>
+            Resumo
+          </button>
           <button
             type="button"
             onClick={() => setColunasAberto((v) => !v)}
-            className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-2.5 py-1 text-[11px] text-gray-700 hover:bg-gray-50"
+            className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-2.5 py-1 text-[11px] text-gray-700 hover:bg-gray-50"
             title="Mostrar, ocultar e renomear colunas"
           >
             <span aria-hidden>▦</span>
@@ -1311,6 +1351,45 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
             mes={mes}
             rotulo="Período"
           />
+          {/*
+            FLAG DE CAMPO DE DATA — TAREFA CASHFLOW d (21/12/2026).
+            "sendo permitido somente marcar uma opcao, ou seja, se marcar data
+             de vencimento, deve-se desmarcar data de negociacao e vice-versa".
+            Segmented control de 2 botoes: um sempre ativo, o outro nunca
+            junto. Clicar no ativo nao desmarca (nao existe "nenhum").
+          */}
+          <div
+            className="inline-flex overflow-hidden rounded-md border border-gray-300"
+            title="O filtro Período conta pela data de vencimento ou pela data de negociação do título"
+          >
+            <span className="flex items-center bg-gray-50 px-2 text-[11px] text-gray-500">
+              Data:
+            </span>
+            <button
+              type="button"
+              onClick={() => setCampoData('venc')}
+              className={
+                'px-2.5 py-1 text-[11px] transition-colors ' +
+                (campoData === 'venc'
+                  ? 'bg-teal-600 font-semibold text-white'
+                  : 'bg-white text-gray-700 hover:bg-gray-50')
+              }
+            >
+              Vencimento
+            </button>
+            <button
+              type="button"
+              onClick={() => setCampoData('data')}
+              className={
+                'px-2.5 py-1 text-[11px] transition-colors ' +
+                (campoData === 'data'
+                  ? 'bg-teal-600 font-semibold text-white'
+                  : 'bg-white text-gray-700 hover:bg-gray-50')
+              }
+            >
+              Negociação
+            </button>
+          </div>
           <div className="relative">
             <button
               type="button"
@@ -1470,6 +1549,21 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
           />
         }
       </div>
+      {/*
+        TELA RESUMO — TAREFA CASHFLOW e (21/12/2026).
+        Por cima do modal: o N1 e' mes x tipo; clicar numa celula abre o N2
+        com os parceiros daquele tipo naquele mes, do maior para o menor.
+        Fecha so a si mesma (`onFechar`), deixando o Fluxo onde estava.
+      */}
+      {resumoAberto && (
+        <ResumoFluxo
+          ano={ano}
+          mes={mes}
+          emp={emp}
+          campo={campoData}
+          onFechar={() => setResumoAberto(false)}
+        />
+      )}
     </DrilldownModal>
   )
 }

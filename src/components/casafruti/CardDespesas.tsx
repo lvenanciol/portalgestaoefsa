@@ -841,8 +841,14 @@ function DetalheDespesas({
       )}
 
       <div className="flex-1 overflow-auto p-2">
-        {/* FILTRO DE LOJA — 20/12/2026, listado a partir das lojas do N1 */}
-        <div className="mb-2 flex items-center gap-2">
+        {/*
+          FILTROS NO CANTO DIREITO — TAREFA OPEX a (21/12/2026).
+          O DONO: "mover os botoes de filtro (periodo, colunas...) para o
+          canto direito da grade". O grupo ja era um flex; faltava empurra-lo.
+          `justify-end` leva Periodo, Colunas e Loja juntos para a direita,
+          mantendo a ordem entre eles.
+        */}
+        <div className="mb-2 flex items-center justify-end gap-2">
           <FiltroPeriodoRange
             valor={range}
             onMudar={setRange}
@@ -850,12 +856,7 @@ function DetalheDespesas({
             mes={mes}
             rotulo="Período"
           />
-          {/*
-            PERÍODO À ESQUERDA DE COLUNAS — OPEX a (21/12/2026).
-            O Período já vinha antes no DOM, mas o `ml-auto` do botão Colunas
-            empurrava ele e a Loja para a direita. Sem `ml-auto`, os três
-            ficam colados à esquerda: Período → Colunas → Loja.
-          */}
+          {/* Botão Colunas — o grupo inteiro está alinhado à direita. */}
           <button
             type="button"
             onClick={() => setColunasAberto((v) => !v)}

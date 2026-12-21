@@ -759,7 +759,7 @@ routerAdd(
             condR +
             ' GROUP BY F.CODPARC, P.NOMEPARC ' +
             ' ORDER BY 3 DESC ' +
-            ') WHERE ROWNUM <= 300'
+            ') WHERE ROWNUM <= 5000'
           const rP = rodarF(sqlP)
           if (rP.erro) return e.json(502, { ok: false, erro: 'resumo parceiros: ' + rP.erro })
           const lista = []
@@ -858,6 +858,7 @@ routerAdd(
           nota:
             'CAPEX está contido em DESPESAS nesta régua (medido em dez/2026). ' +
             'Por isso TODOS = CMV + DESPESAS, sem somar CAPEX outra vez.',
+          capex_contido_em_despesas: true,
         }
         try {
           const chaveR =
