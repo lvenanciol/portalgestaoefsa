@@ -9897,6 +9897,47 @@ routerAdd(
       } catch (_) {}
     }
 
+    /* GRAVA O CACHE DA ARVORE POR GRUPO — 21/12/2026 (pendencia B).
+     * Fica AQUI, imediatamente antes do return, porque o `out` e' o objeto
+     * que a rota realmente devolve no caminho do card CMV. */
+    try {
+      if (String(q.sem_custo || '') !== '1') {
+        const _hA = new Date()
+        const _chaveG =
+          'casafruti_arv_g_v1_' +
+          String(q.tipo || 'faturamento') +
+          '_' +
+          String(q.nivel || 'pai') +
+          '_' +
+          String(q.ano || '') +
+          '_' +
+          String(q.mes || '') +
+          '_' +
+          String(q.empresa || 'todas') +
+          '_' +
+          String(q.pai || '-') +
+          '_' +
+          (String(q.sem_custo || '') === '1' ? 'sc' : '') +
+          '_' +
+          (String(q.tipo_loja || '') || '-')
+        let _rG = null
+        try {
+          _rG = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: _chaveG })
+        } catch (_) {}
+        if (!_rG) {
+          const _colG = $app.findCollectionByNameOrId('sankhya_cache')
+          _rG = new Record(_colG)
+          _rG.set('chave', _chaveG)
+        }
+        _rG.set('payload', JSON.stringify(out))
+        _rG.set('gerado_em', new Date().toISOString())
+        $app.save(_rG)
+      }
+    } catch (eArv) {
+      try {
+        console.log('[arv-cache] gravacao falhou: ' + String(eArv).slice(0, 160))
+      } catch (_) {}
+    }
     return e.json(200, out)
   },
   $apis.requireAuth(),
