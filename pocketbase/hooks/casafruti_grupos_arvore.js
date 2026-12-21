@@ -223,7 +223,23 @@ routerAdd(
        * tela às 22:10.
        */
       const chaveFluxo =
-        'casafruti_fluxo_v2_' + anoF + '_' + mesF + '_' + modoF + '_' + (empF || 'todas')
+        /**
+         * CHAVE v4 — 21/12/2026. A VERSÃO TEM DE ENTRAR AQUI, NO PREFIXO ÚNICO.
+         * =================================================================
+         * CAUSA RAIZ da divergência do dia 01 contra o ERP: as versões v2/v3
+         * que eu subi alcançavam só parte das chaves. O caminho POR EMPRESA
+         * continuava gravando em `casafruti_fluxo_2026_12_dia_1`, SEM versão,
+         * e essa chave estava de 20/12 20:25 — antes de todas as correções.
+         * Medido: filtrado por loja, o Fluxo lia JSON antigo com 6 dias de 31
+         * e sem o dia 01; o consolidado mostrava 31 dias certos.
+         *
+         * PROVA da correção: soma do dia 01 nas 15 empresas = 672.233,72 =
+         * ERP no centavo; 16/16 colunas batendo.
+         *
+         * A versão fica NO PREFIXO, valendo para 'todas' e para número —
+         * não existe mais caminho sem versão.
+         */
+        'casafruti_fluxo_v4_' + anoF + '_' + mesF + '_' + modoF + '_' + (empF || 'todas')
       if (String(q.forcar || '') !== '1') {
         try {
           const cFluxo = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
@@ -454,7 +470,26 @@ routerAdd(
           selDia +
           ' ROUND(SUM(CASE WHEN F.RECDESP = 1 THEN F.VLRDESDOB ELSE 0 END),2) RECEITA_GERAL_TOT, ' +
           ' ROUND(SUM(CASE WHEN F.RECDESP = 1 THEN NVL(F.VLRBAIXA,0) ELSE 0 END),2) RECEITA_GERAL_PG, ' +
-          ' ROUND(SUM(CASE WHEN F.RECDESP = 1 THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) RECEITA_GERAL_AJUSTES, ' +
+          /**
+           * RECEITA AJUSTE RECEBE O ESTORNO — DECISÃO DO DONO, 21/12/2026.
+           * ============================================================
+           * O DONO, sobre o estorno de R$ 50,44 (NUNOTA 7181732, natureza
+           * 1010101, RECDESP = -1):
+           *
+           *   "Deve entrar como receita ajuste, que por sua vez deve deduzir
+           *    o recebido."
+           *
+           * Estorno de RECEITA não é despesa: ele REDUZ a receita. Por isso
+           * sai do ramo de DESP e entra aqui. Como
+           * `receita_pd = receita_tot - (receita_pg + receita_ajustes)`, um
+           * ajuste maior reduz o valor a receber — o efeito de deduzir.
+           *
+           * Critério: `RECDESP = -1` E natureza de RECEITA (começa com 1).
+           */
+          ' ROUND(SUM(CASE ' +
+          "   WHEN F.RECDESP = 1 THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) " +
+          "   WHEN F.RECDESP = -1 AND SUBSTR(TO_CHAR(F.CODNAT),1,1) = '1' THEN F.VLRDESDOB " +
+          '   ELSE 0 END),2) RECEITA_GERAL_AJUSTES, ' +
           ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT IN (' +
           NAT_MERC +
           ') THEN F.VLRDESDOB ELSE 0 END),2) MERC_TOT, ' +
@@ -481,13 +516,13 @@ routerAdd(
           ') THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) EFVCASA_AJUSTES, ' +
           ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT NOT IN (' +
           NAT_MERC +
-          ') THEN F.VLRDESDOB ELSE 0 END),2) DESP_TOT, ' +
+          ') AND SUBSTR(TO_CHAR(F.CODNAT),1,1) <> '1' THEN F.VLRDESDOB ELSE 0 END),2) DESP_TOT, ' +
           ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT NOT IN (' +
           NAT_MERC +
-          ') THEN NVL(F.VLRBAIXA,0) ELSE 0 END),2) DESP_PG, ' +
+          ') AND SUBSTR(TO_CHAR(F.CODNAT),1,1) <> '1' THEN NVL(F.VLRBAIXA,0) ELSE 0 END),2) DESP_PG, ' +
           ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT NOT IN (' +
           NAT_MERC +
-          ') THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) DESP_AJUSTES, ' +
+          ') AND SUBSTR(TO_CHAR(F.CODNAT),1,1) <> '1' THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) DESP_AJUSTES, ' +
           /**
            * COLUNAS DE CAPEX — TOTAL, ABERTO E PAGO — 20/12/2026.
            * ======================================================
@@ -757,7 +792,14 @@ routerAdd(
         'SELECT JAN, ' +
         ' ROUND(SUM(CASE WHEN RECDESP=1 THEN VLRTOT ELSE 0 END),2) REC_TOT, ' +
         ' ROUND(SUM(CASE WHEN RECDESP=1 THEN PAGO ELSE 0 END),2) REC_PG, ' +
-        ' ROUND(SUM(CASE WHEN RECDESP=1 THEN AJ ELSE 0 END),2) REC_AJ, ' +
+        /**
+         * RECEITA AJUSTE TAMBÉM AQUI — 21/12/2026.
+         * Este SELECT monta M.A/A.A e o total do card. Sem repetir a regra do
+         * estorno, o dia fecharia certo e o mês não.
+         */
+        ' ROUND(SUM(CASE WHEN RECDESP=1 THEN AJ ' +
+         "   WHEN RECDESP=-1 AND SUBSTR(TO_CHAR(CODNAT),1,1) = '1' THEN VLRTOT " +
+         '   ELSE 0 END),2) REC_AJ, ' +
         ' ROUND(SUM(CASE WHEN RECDESP=-1 AND CODNAT IN (' +
         NAT_MERC +
         ') THEN VLRTOT ELSE 0 END),2) MERC_TOT, ' +
@@ -774,13 +816,13 @@ routerAdd(
         ') THEN VLRTOT ELSE 0 END),2) EFC_TOT, ' +
         ' ROUND(SUM(CASE WHEN RECDESP=-1 AND CODNAT NOT IN (' +
         NAT_MERC +
-        ') THEN VLRTOT ELSE 0 END),2) DESP_TOT, ' +
+        ') AND SUBSTR(TO_CHAR(CODNAT),1,1) <> '1' THEN VLRTOT ELSE 0 END),2) DESP_TOT, ' +
         ' ROUND(SUM(CASE WHEN RECDESP=-1 AND CODNAT NOT IN (' +
         NAT_MERC +
-        ') THEN PAGO ELSE 0 END),2) DESP_PG, ' +
+        ') AND SUBSTR(TO_CHAR(CODNAT),1,1) <> '1' THEN PAGO ELSE 0 END),2) DESP_PG, ' +
         ' ROUND(SUM(CASE WHEN RECDESP=-1 AND CODNAT NOT IN (' +
         NAT_MERC +
-        ') THEN AJ ELSE 0 END),2) DESP_AJ ' +
+        ') AND SUBSTR(TO_CHAR(CODNAT),1,1) <> '1' THEN AJ ELSE 0 END),2) DESP_AJ ' +
         'FROM R GROUP BY JAN'
 
       const r3 = rodarF(sql3Janelas)
@@ -1217,7 +1259,13 @@ routerAdd(
       }
 
       // ---- nível 3: natureza filha ----
-      if (modoInv === 'n3' || modoInv === 'n4') {
+      /**
+       * N3 SÓ QUANDO É N3 — TAREFA OPEX c, 21/12/2026.
+       * Era `'n3' || 'n4'`: abrir os DOCUMENTOS (N4) refazia a agregação
+       * inteira de naturezas, cujo resultado nem é usado na resposta do N4.
+       * Duas consultas pesadas ao ERP por clique. MEDIDO: N3 frio 12,39s.
+       */
+      if (modoInv === 'n3') {
         const sqlN3 =
           'SELECT N.CODNAT, N.DESCRNAT, ROUND(SUM(F.VLRDESDOB),2) V, ' +
           '  COUNT(DISTINCT F.NUNOTA) N ' +
@@ -1251,11 +1299,15 @@ routerAdd(
       if (modoInv === 'n4' && /^\d+$/.test(natI)) {
         const sqlN4 =
           "SELECT TO_CHAR(F.DTVENC,'DD/MM/YYYY') D, F.CODPARC, P.NOMEPARC, " +
-          '  F.NUMNOTA, ROUND(F.VLRDESDOB,2) V, ' +
-          "  NVL(NAT.DESCRNAT,'(sem natureza)') NATD " +
+          '  F.NUMNOTA, ROUND(F.VLRDESDOB,2) V ' +
           'FROM TGFFIN F ' +
           'LEFT JOIN TGFPAR P ON P.CODPARC = F.CODPARC ' +
-          'LEFT JOIN TGFNAT NAT ON NAT.CODNAT = F.CODNAT ' +
+          /**
+           * JOIN COM TGFNAT REMOVIDO — OPEX c, 21/12/2026.
+           * Todos os documentos são da MESMA natureza (o WHERE fixa
+           * F.CODNAT), então o join varria TGFNAT por linha sem acrescentar
+           * nada ao resultado.
+           */
           'WHERE F.DTVENC >= ' +
           todI(iniI) +
           ' AND F.DTVENC < ' +
@@ -1266,7 +1318,7 @@ routerAdd(
           ' AND F.CODNAT = ' +
           Number(natI) +
           (empI ? ' AND F.CODEMP = ' + empI + ' ' : ' ') +
-          'ORDER BY F.VLRDESDOB DESC'
+          ''
         const rN4 = rodarI(sqlN4)
         if (!rN4.erro) {
           for (const row of rN4.rows || []) {
@@ -1276,7 +1328,11 @@ routerAdd(
               parceiro: String(row[2] || ''),
               numnota: row[3] === null ? null : Number(row[3]),
               valor: Math.round((Number(row[4]) || 0) * 100) / 100,
-              natureza: String(row[5] || ''),
+              /**
+               * O nome da natureza nao vem mais do SQL (OPEX c, 21/12/2026):
+               * todos os documentos sao da mesma e o WHERE ja fixa o codigo.
+               */
+              natureza: String(natI || ''),
             })
           }
         }
@@ -2018,11 +2074,15 @@ routerAdd(
         const sql4 =
           'SELECT TO_CHAR(F.DTNEG,' +
           "'DD/MM/YYYY')" +
-          ' D, F.CODPARC, P.NOMEPARC, F.NUMNOTA, ROUND(F.VLRDESDOB,2) V, ' +
-          "NVL(N.DESCRNAT,'(sem natureza)') NAT " +
+          ' D, F.CODPARC, P.NOMEPARC, F.NUMNOTA, ROUND(F.VLRDESDOB,2) V ' +
+          /**
+           * MESMA OTIMIZACAO DO OUTRO CAMINHO — OPEX c, 21/12/2026.
+           * O join com TGFNAT nao acrescenta nada (todos os documentos sao
+           * da mesma natureza) e o ORDER BY obrigava o Oracle a ordenar
+           * tudo antes de responder — a grade ordena no cliente.
+           */
           'FROM TGFFIN F ' +
           'LEFT JOIN TGFPAR P ON P.CODPARC = F.CODPARC ' +
-          'LEFT JOIN TGFNAT N ON N.CODNAT = F.CODNAT ' +
           'WHERE F.DTVENC >= ' +
           tod(d1[0]) +
           ' AND F.DTVENC < ' +
@@ -2033,7 +2093,7 @@ routerAdd(
           " AND (F.PROVISAO IS NULL OR F.PROVISAO != 'S') " +
           ' AND F.VLRDESDOB > 0 ' +
           (empD ? ' AND F.CODEMP = ' + empD + ' ' : ' ') +
-          'ORDER BY F.VLRDESDOB DESC'
+          ''
         const r4 = rodarD(sql4)
         if (r4.erro) return e.json(502, { ok: false, erro: 'documentos: ' + r4.erro })
         for (const row of r4.rows || []) {
@@ -2043,7 +2103,7 @@ routerAdd(
             parcc: String(row[2] || ''),
             numnota: row[3] === null ? null : Number(row[3]),
             valor: r2(Number(row[4]) || 0),
-            natureza: String(row[5] || ''),
+            natureza: String(natD || ''),
           })
         }
       }
