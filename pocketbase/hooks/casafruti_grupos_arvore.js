@@ -213,8 +213,17 @@ routerAdd(
        * Grava a resposta crua, então qualquer campo novo que a rota passe a
        * devolver entra no cache sem mudar a chave.
        */
+      /**
+       * CHAVE SUBIU PARA v2 — 20/12/2026 (colunas de CAPEX).
+       * ===================================================
+       * As colunas capex_* entraram no SELECT e no objeto do dia. Sem subir a
+       * chave, o cache de 720 min continuaria servindo o JSON ANTIGO, sem os
+       * campos — e a grade mostraria "—" nas quatro colunas novas mesmo com a
+       * rota já devolvendo os valores. Foi exatamente esse o sintoma medido na
+       * tela às 22:10.
+       */
       const chaveFluxo =
-        'casafruti_fluxo_' + anoF + '_' + mesF + '_' + modoF + '_' + (empF || 'todas')
+        'casafruti_fluxo_v2_' + anoF + '_' + mesF + '_' + modoF + '_' + (empF || 'todas')
       if (String(q.forcar || '') !== '1') {
         try {
           const cFluxo = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
