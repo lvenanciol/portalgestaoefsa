@@ -9,23 +9,30 @@ routerAdd('GET', '/backend/v1/zz/ler', (e) => {
 
   const acao = String(e.request.url.query().get('acao') || 'ler')
   if (acao === 'onde') {
-    let cwd = '',
-      lista = null
+    const saida = {}
     try {
-      cwd = String($os.getwd())
+      saida.cwd = String($os.getwd())
     } catch (err) {
-      cwd = 'erro: ' + String(err)
+      saida.cwd = 'erro'
     }
+    const dir = String(e.request.url.query().get('dir') || '.')
     try {
-      lista = $os.readDir('.')
-    } catch (err) {
-      lista = 'erro: ' + String(err)
+      const lista = $os.readDir(dir)
+      const nomes = []
+      for (const f of lista) {
+        let n = ''
+        try {
+          n = String(f.name ? f.name() : f)
+        } catch (_) {
+          n = String(f)
+        }
+        nomes.push(n)
+      }
+      saida.itens = nomes
+    } catch (err2) {
+      saida.erro = String(err2).slice(0, 200)
     }
-    const nomes = []
-    try {
-      for (const f of lista) nomes.push(String(f.name ? f.name() : f))
-    } catch (_) {}
-    return e.json(200, { cwd: cwd, raiz: nomes.slice(0, 40) })
+    return e.json(200, saida)
   }
 
   const rel = String(e.request.url.query().get('path') || '').trim()
@@ -41,18 +48,7 @@ routerAdd('GET', '/backend/v1/zz/ler', (e) => {
     const bruto = $os.readFile(rel)
     txt = typeof bruto === 'string' ? bruto : String(bruto)
   } catch (err) {
-    /* tenta alguns prefixos comuns antes de desistir */
-    const tenta = ['pb_hooks/' + rel, 'pocketbase/' + rel, 'hooks/' + rel, './' + rel]
-    let achou = false
-    for (const t of tenta) {
-      try {
-        const b2 = $os.readFile(t)
-        txt = typeof b2 === 'string' ? b2 : String(b2)
-        achou = true
-        break
-      } catch (_) {}
-    }
-    if (!achou) return e.json(500, { erro: 'readFile ' + rel + ': ' + String(err).slice(0, 160) })
+    return e.json(500, { erro: 'readFile ' + rel + ': ' + String(err).slice(0, 160) })
   }
   const total = txt.length
   const fatia = txt.slice(off, off + len)
