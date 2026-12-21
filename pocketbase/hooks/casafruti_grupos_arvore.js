@@ -194,7 +194,7 @@ routerAdd(
       const anoF = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
       const mesF = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
       const empF = String(q.empresa || '').trim()
-
+      const campoDataF = String(q.campo || '') === 'data' ? 'DTNEG' : 'DTVENC'
       /**
        * CACHE DO FLUXO DE CAIXA — 13/12/2026
        * ================================
@@ -475,10 +475,18 @@ routerAdd(
          * mesmo resultado, sem hora.
          */
         const selDia = porDia
-          ? "TO_CHAR(TRUNC(F.DTVENC),'YYYY-MM-DD') DTA, TO_CHAR(TRUNC(F.DTVENC),'DD') DIA, " +
-            "TO_CHAR(TRUNC(F.DTVENC),'DY','NLS_DATE_LANGUAGE=''PORTUGUESE''') SEM, "
+          ? 'TO_CHAR(TRUNC(F.' +
+            campoDataF +
+            "),'YYYY-MM-DD') DTA, TO_CHAR(TRUNC(F." +
+            campoDataF +
+            "),'DD') DIA, " +
+            'TO_CHAR(TRUNC(F.' +
+            campoDataF +
+            "),'DY','NLS_DATE_LANGUAGE=''PORTUGUESE''') SEM, "
           : ''
-        const grp = porDia ? 'GROUP BY TRUNC(F.DTVENC) ORDER BY TRUNC(F.DTVENC)' : ''
+        const grp = porDia
+          ? 'GROUP BY TRUNC(F.' + campoDataF + ') ORDER BY TRUNC(F.' + campoDataF + ')'
+          : ''
         return (
           'SELECT ' +
           selDia +
@@ -598,9 +606,13 @@ routerAdd(
           '           WHERE N4.CODNATPAI = 3000000 AND N4.CODNAT <> 3010000))) ' +
           ' ) THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) CAPEX_AJUSTES ' +
           'FROM TGFFIN F ' +
-          'WHERE F.DTVENC >= ' +
+          'WHERE F.' +
+          campoDataF +
+          ' >= ' +
           todF(iniJ) +
-          ' AND F.DTVENC < ' +
+          ' AND F.' +
+          campoDataF +
+          ' < ' +
           todF(fimJ) +
           ' AND F.RECDESP IN (-1,1) ' +
           ' AND F.VLRDESDOB > 0 ' +
@@ -616,6 +628,254 @@ routerAdd(
       }
       const rr = function (v) {
         return Math.round(v * 100) / 100
+      }
+
+      /**
+       * RESUMO POR TIPO × MÊS — TAREFA CASHFLOW e, 21/12/2026.
+       * ====================================================
+       * O DONO: "inclua tela resumo ... que deve listar como N1 mes e colunas
+       * dos tipos da tela fluxo de caixa (todos, CMV, Despesas, Receitas e
+       * Capex) agrupadas por mês com seus valores e, ao clicar na celula
+       * (tipo x mes x valor), abrir tela com fornecedores/parceiros do tipo
+       * clicado agrupados, ordem descendente de valor".
+       *
+       * DOIS MODOS, ambos em `?fluxo=resumo`:
+       *   sem &parceiro=  -> uma linha por mês, com as 5 colunas de tipo.
+       *   com &parceiro=TIPO&mes=AAAA-MM -> parceiros daquele tipo no mês.
+       *
+       * RÉGUA (a mesma do card, para os dois números conversarem):
+       *   RECEITAS = RECDESP = 1  (RECEITA_GERAL_TOT)
+       *   CMV      = RECDESP = -1 e CODNAT nas naturezas de mercadoria
+       *   DESPESAS = RECDESP = -1 fora das naturezas de mercadoria
+       *   CAPEX    = árvore TGFNAT sob 3.00 menos 3.01
+       *   TODOS    = CMV + DESPESAS
+       *
+       * ATENÇÃO MEDIDA (21/12): CAPEX **ESTÁ DENTRO** de DESPESAS — medido em
+       * dez/2026, CAPEX 407.687,59 é subconjunto dos 7.566.754,39 de despesa.
+       * Por isso TODOS = CMV + DESPESAS. Somar CAPEX outra vez inflaria o
+       * total em cima do mesmo título. O dono pediu as 5 colunas; aqui as 5
+       * aparecem, mas o "Todos" não conta CAPEX duas vezes.
+       */
+      if (modoF === 'resumo') {
+        const porParceiro = String(q.parceiro || '').trim()
+        const mesAlvo = String(q.mesalvo || '').trim()
+        const campoR = campoDataF
+        const NAT_MERC_R = NAT_MERC
+        const CX_R =
+          'SELECT N.CODNAT FROM TGFNAT N WHERE N.CODNAT = 3000000 ' +
+          'OR (N.CODNATPAI = 3000000 AND N.CODNAT <> 3010000) ' +
+          'OR (N.CODNATPAI IN (SELECT N2.CODNAT FROM TGFNAT N2 ' +
+          '     WHERE N2.CODNATPAI = 3000000 AND N2.CODNAT <> 3010000)) ' +
+          'OR (N.CODNATPAI IN (SELECT N3.CODNAT FROM TGFNAT N3 ' +
+          '     WHERE N3.CODNATPAI IN (SELECT N4.CODNAT FROM TGFNAT N4 ' +
+          '        WHERE N4.CODNATPAI = 3000000 AND N4.CODNAT <> 3010000)))'
+        const ANO_R = String(anoF) + '0101'
+        const ANOF_R = String(anoF + 1) + '0101'
+        const comumR =
+          ' FROM TGFFIN F ' +
+          ' WHERE F.' +
+          campoR +
+          ' >= TO_DATE(' +
+          "'" +
+          ANO_R +
+          "'" +
+          ',' +
+          "'" +
+          'YYYYMMDD' +
+          "'" +
+          ') ' +
+          '   AND F.' +
+          campoR +
+          ' <  TO_DATE(' +
+          "'" +
+          ANOF_R +
+          "'" +
+          ',' +
+          "'" +
+          'YYYYMMDD' +
+          "'" +
+          ') ' +
+          '   AND F.RECDESP IN (-1,1) AND F.VLRDESDOB > 0 ' +
+          "   AND (F.PROVISAO IS NULL OR F.PROVISAO != 'S') " +
+          '   AND F.CODEMP BETWEEN 1 AND 15 ' +
+          fltEmpF
+
+        /**
+         * MODO 2 — PARCEIROS DE UM TIPO NUM MÊS.
+         * `?fluxo=resumo&parceiro=CMV&mesalvo=2026-03`
+         */
+        if (porParceiro && mesAlvo) {
+          const tipoR = porParceiro.toLowerCase()
+          let condR = ''
+          if (tipoR === 'cmv') {
+            condR = 'F.RECDESP = -1 AND F.CODNAT IN (' + NAT_MERC_R + ')'
+          } else if (tipoR === 'despesas') {
+            condR = 'F.RECDESP = -1 AND F.CODNAT NOT IN (' + NAT_MERC_R + ')'
+          } else if (tipoR === 'capex') {
+            condR = 'F.RECDESP = -1 AND F.CODNAT IN (' + CX_R + ')'
+          } else if (tipoR === 'receitas') {
+            condR = 'F.RECDESP = 1'
+          } else {
+            condR = '(F.RECDESP = 1 OR (F.RECDESP = -1 AND F.CODNAT NOT IN (' + NAT_MERC_R + ')))'
+          }
+          const sqlP =
+            'SELECT * FROM ( ' +
+            'SELECT F.CODPARC, NVL(P.NOMEPARC,' +
+            "'" +
+            '(sem parceiro)' +
+            "'" +
+            ') NOME, ' +
+            '       ROUND(SUM(F.VLRDESDOB),2) VALOR, COUNT(*) QTD ' +
+            '  FROM TGFFIN F LEFT JOIN TGFPAR P ON P.CODPARC = F.CODPARC ' +
+            ' WHERE F.' +
+            campoR +
+            ' >= TO_DATE(' +
+            "'" +
+            mesAlvo +
+            '-01' +
+            "'" +
+            ',' +
+            "'" +
+            'YYYY-MM-DD' +
+            "'" +
+            ') ' +
+            '   AND F.' +
+            campoR +
+            ' <  ADD_MONTHS(TO_DATE(' +
+            "'" +
+            mesAlvo +
+            '-01' +
+            "'" +
+            ',' +
+            "'" +
+            'YYYY-MM-DD' +
+            "'" +
+            '),1) ' +
+            '   AND F.RECDESP IN (-1,1) AND F.VLRDESDOB > 0 ' +
+            "   AND (F.PROVISAO IS NULL OR F.PROVISAO != 'S') " +
+            '   AND F.CODEMP BETWEEN 1 AND 15 ' +
+            fltEmpF +
+            '   AND ' +
+            condR +
+            ' GROUP BY F.CODPARC, P.NOMEPARC ' +
+            ' ORDER BY 3 DESC ' +
+            ') WHERE ROWNUM <= 300'
+          const rP = rodarF(sqlP)
+          if (rP.erro) return e.json(502, { ok: false, erro: 'resumo parceiros: ' + rP.erro })
+          const lista = []
+          let totP = 0
+          for (const row of rP.rows || []) {
+            const v = num(row[2])
+            totP += v
+            lista.push({
+              codparc: row[0] === null ? null : Number(row[0]),
+              parceiro: String(row[1] || ''),
+              valor: rr(v),
+              qtd: num(row[3]),
+            })
+          }
+          return e.json(200, {
+            ok: true,
+            modulo: 'resumo',
+            tipo: porParceiro,
+            mes: mesAlvo,
+            campo: campoR,
+            parceiros: lista,
+            total: rr(totP),
+            qtd_parceiros: lista.length,
+          })
+        }
+
+        /**
+         * MODO 1 — MÊS × TIPO.
+         */
+        const sqlR =
+          'SELECT TO_CHAR(TRUNC(F.' +
+          campoR +
+          '),' +
+          "'" +
+          'YYYY-MM' +
+          "'" +
+          ') MES, ' +
+          ' ROUND(SUM(CASE WHEN F.RECDESP = 1 THEN F.VLRDESDOB ELSE 0 END),2) RECEITAS, ' +
+          ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT IN (' +
+          NAT_MERC_R +
+          ') THEN F.VLRDESDOB ELSE 0 END),2) CMV, ' +
+          ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT NOT IN (' +
+          NAT_MERC_R +
+          ') THEN F.VLRDESDOB ELSE 0 END),2) DESPESAS, ' +
+          ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT IN (' +
+          CX_R +
+          ') THEN F.VLRDESDOB ELSE 0 END),2) CAPEX ' +
+          comumR +
+          ' GROUP BY TO_CHAR(TRUNC(F.' +
+          campoR +
+          '),' +
+          "'" +
+          'YYYY-MM' +
+          "'" +
+          ') ' +
+          ' ORDER BY 1'
+        const rR = rodarF(sqlR)
+        if (rR.erro) return e.json(502, { ok: false, erro: 'resumo: ' + rR.erro })
+        const meses = []
+        const totR = { receitas: 0, cmv: 0, despesas: 0, capex: 0, todos: 0 }
+        for (const row of rR.rows || []) {
+          const rec = num(row[1])
+          const cmv = num(row[2])
+          const desp = num(row[3])
+          const cap = num(row[4])
+          const todos = cmv + desp
+          totR.receitas += rec
+          totR.cmv += cmv
+          totR.despesas += desp
+          totR.capex += cap
+          totR.todos += todos
+          meses.push({
+            mes: String(row[0] || ''),
+            rotulo: String(row[0] || '').slice(5, 7) + '/' + String(row[0] || '').slice(2, 4),
+            todos: rr(todos),
+            cmv: rr(cmv),
+            despesas: rr(desp),
+            receitas: rr(rec),
+            capex: rr(cap),
+          })
+        }
+        const rodapeR = {
+          todos: rr(totR.todos),
+          cmv: rr(totR.cmv),
+          despesas: rr(totR.despesas),
+          receitas: rr(totR.receitas),
+          capex: rr(totR.capex),
+        }
+        const outR = {
+          ok: true,
+          modulo: 'resumo',
+          periodo: 'Ano ' + anoF,
+          campo: campoR,
+          meses: meses,
+          rodape: rodapeR,
+          nota:
+            'CAPEX está contido em DESPESAS nesta régua (medido em dez/2026). ' +
+            'Por isso TODOS = CMV + DESPESAS, sem somar CAPEX outra vez.',
+        }
+        try {
+          const chaveR =
+            'casafruti_fluxo_r1_' + anoF + '_resumo_' + campoR + '_' + (empF || 'todas')
+          let recR = null
+          try {
+            recR = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveR })
+          } catch (_) {}
+          if (!recR) {
+            const colR = $app.findCollectionByNameOrId('sankhya_cache')
+            recR = new Record(colR)
+            recR.set('chave', chaveR)
+          }
+          recR.set('payload', JSON.stringify(outR))
+          recR.set('gerado_em', new Date().toISOString())
+          $app.save(recR)
+        } catch (_) {}
+        return e.json(200, outR)
       }
 
       // ---- movimento por dia do mês pedido ----
@@ -781,19 +1041,31 @@ routerAdd(
       const sql3Janelas =
         'WITH R AS ( ' +
         '  SELECT CASE ' +
-        '    WHEN F.DTVENC >= ' +
+        '    WHEN F.' +
+        campoDataF +
+        ' >= ' +
         todF(f1[0]) +
-        ' AND F.DTVENC < ' +
+        ' AND F.' +
+        campoDataF +
+        ' < ' +
         todF(f1[1]) +
         ' THEN 1 ' +
-        '    WHEN F.DTVENC >= ' +
+        '    WHEN F.' +
+        campoDataF +
+        ' >= ' +
         todF(f2[0]) +
-        ' AND F.DTVENC < ' +
+        ' AND F.' +
+        campoDataF +
+        ' < ' +
         todF(f2[1]) +
         ' THEN 2 ' +
-        '    WHEN F.DTVENC >= ' +
+        '    WHEN F.' +
+        campoDataF +
+        ' >= ' +
         todF(f3[0]) +
-        ' AND F.DTVENC < ' +
+        ' AND F.' +
+        campoDataF +
+        ' < ' +
         todF(f3[1]) +
         ' THEN 3 ' +
         '    END JAN, ' +
@@ -801,19 +1073,31 @@ routerAdd(
         '    F.VLRDESDOB VLRTOT, COALESCE(F.VLRBAIXA,0) PAGO, ' +
         '    COALESCE(NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0),0) AJ ' +
         '  FROM TGFFIN F ' +
-        '  WHERE ( (F.DTVENC >= ' +
+        '  WHERE ( (F.' +
+        campoDataF +
+        ' >= ' +
         todF(f1[0]) +
-        ' AND F.DTVENC < ' +
+        ' AND F.' +
+        campoDataF +
+        ' < ' +
         todF(f1[1]) +
         ') ' +
-        '       OR (F.DTVENC >= ' +
+        '       OR (F.' +
+        campoDataF +
+        ' >= ' +
         todF(f2[0]) +
-        ' AND F.DTVENC < ' +
+        ' AND F.' +
+        campoDataF +
+        ' < ' +
         todF(f2[1]) +
         ') ' +
-        '       OR (F.DTVENC >= ' +
+        '       OR (F.' +
+        campoDataF +
+        ' >= ' +
         todF(f3[0]) +
-        ' AND F.DTVENC < ' +
+        ' AND F.' +
+        campoDataF +
+        ' < ' +
         todF(f3[1]) +
         ') ) ' +
         '   AND F.RECDESP IN (-1,1) ' +
