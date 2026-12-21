@@ -500,7 +500,17 @@ cronAdd('casafruti_vigia_autoteste', '*/5 * * * *', () => {
     const usa = ov && ov.split(/\s+/).length >= 5 ? ov : padrao
     return _cronBate(usa, new Date())
   }
-  if (!_deveRodar('casafruti_vigia_autoteste', '0 3 29 2 *')) return
+  /**
+   * AUTOTESTE: DE 29/2 PARA TODO DIA 1 — 21/12/2026.
+   * ===============================================
+   * O portão era `0 3 29 2 *` = 29 de FEVEREIRO. 2026 não é bissexto: o
+   * próximo disparo seria em 2028. Um autoteste que roda uma vez a cada
+   * quatro anos não é autoteste — se o vigia quebrar, ninguém fica sabendo,
+   * que é exatamente o que ele existe para evitar.
+   *
+   * Novo: dia 1 de cada mês, 03:00 UTC = 00:00 BRT.
+   */
+  if (!_deveRodar('casafruti_vigia_autoteste', '0 3 1 * *')) return
   const _t0 = Date.now()
 
   const CHAVE = 'vigia_autoteste_enviado'

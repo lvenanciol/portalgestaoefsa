@@ -103,6 +103,26 @@ export function FiltroPeriodoRange({ valor, onMudar, ano, mes, rotulo = 'Períod
     setTxtAte(valor ? br(valor.ate) : '')
   }, [valor])
 
+  /**
+   * ARRASTO NO DOCUMENTO, NÃO NO BOTÃO — 21/12/2026 (TAREFA CASHFLOW a).
+   * ====================================================================
+   * O DONO: "ao clicar na data inicial e arrastar até a data final não
+   * funciona, pois a tela está movendo também ao invés de somente
+   * selecionar datas".
+   *
+   * CAUSA MEDIDA: o arrasto era feito com `onMouseEnter` em cada botão de
+   * dia. Quando o botão pressionado captura o ponteiro (captura implícita
+   * do navegador ao dar mousedown), os eventos `mouseenter` dos OUTROS
+   * botões NUNCA chegam. Resultado: `sobre` ficava travado no dia inicial,
+   * a faixa nunca crescia, e o texto do card era selecionado durante o
+   * movimento — daí a impressão de que "a tela está movendo".
+   *
+   * CORREÇÃO (mesma técnica já usada em outro componente deste projeto):
+   * ouvir `mousemove`/`mouseup` no DOCUMENTO e descobrir o dia sob o
+   * cursor com `elementFromPoint` + `data-dia`. Assim o arrasto funciona
+   * mesmo com a captura do ponteiro, e `preventDefault` no mousedown
+   * impede a seleção de texto que dava a sensação de arrastar a tela.
+   */
   useEffect(() => {
     if (!aberto) return
     const esc = (e: KeyboardEvent) => {
@@ -111,6 +131,45 @@ export function FiltroPeriodoRange({ valor, onMudar, ano, mes, rotulo = 'Períod
     window.addEventListener('keydown', esc)
     return () => window.removeEventListener('keydown', esc)
   }, [aberto])
+
+  useEffect(() => {
+    if (!aberto || !arrastando) return
+
+    const diaNoPonto = (x: number, y: number): string | null => {
+      try {
+        const el = document.elementFromPoint(x, y) as HTMLElement | null
+        if (!el) return null
+        const alvo = el.closest('[data-dia]') as HTMLElement | null
+        return alvo ? String(alvo.getAttribute('data-dia') || '') || null : null
+      } catch (_) {
+        return null
+      }
+    }
+
+    const aoMover = (e: MouseEvent) => {
+      const d = diaNoPonto(e.clientX, e.clientY)
+      if (!d) return
+      if (d !== arrastando) houveArrasto.current = true
+      setSobre(d)
+    }
+
+    const aoSoltar = (e: MouseEvent) => {
+      const d = diaNoPonto(e.clientX, e.clientY) || sobre
+      if (d && d !== arrastando) houveArrasto.current = true
+      if (d) aplicar(arrastando, d)
+      else {
+        setArrastando(null)
+        setSobre(null)
+      }
+    }
+
+    document.addEventListener('mousemove', aoMover)
+    document.addEventListener('mouseup', aoSoltar)
+    return () => {
+      document.removeEventListener('mousemove', aoMover)
+      document.removeEventListener('mouseup', aoSoltar)
+    }
+  }, [aberto, arrastando, sobre])
 
   const total = diasNoMes(ano, mes)
   const vazio = diaDaSemana(ano, mes, 1)
@@ -234,26 +293,20 @@ export function FiltroPeriodoRange({ valor, onMudar, ano, mes, rotulo = 'Períod
                   key={d}
                   type="button"
                   /**
-                   * ARRASTO — item (a). A ordem dos eventos é
-                   * mousedown → mouseenter(×) → mouseup → click.
-                   * O `onMouseUp` aplica a faixa e marca `houveArrasto`; o
-                   * `onClick` lê a marca e SAI, senão sobrescreveria com uma
-                   * faixa de um dia (era esse o defeito).
+                   * O DIA CARREGA O PRÓPRIO VALOR — 21/12/2026.
+                   * `data-dia` é o que o listener de `mousemove` no documento
+                   * lê com `elementFromPoint`, porque durante o arrasto os
+                   * eventos dos outros botões não chegam (captura do ponteiro).
+                   *
+                   * `preventDefault` no mousedown impede a SELEÇÃO DE TEXTO
+                   * que fazia a tela parecer que estava sendo arrastada.
                    */
-                  onMouseDown={() => {
+                  data-dia={d}
+                  onMouseDown={(e) => {
+                    e.preventDefault()
                     houveArrasto.current = false
                     setArrastando(d)
                     setSobre(d)
-                  }}
-                  onMouseEnter={() => {
-                    if (!arrastando) return
-                    if (d !== arrastando) houveArrasto.current = true
-                    setSobre(d)
-                  }}
-                  onMouseUp={() => {
-                    if (!arrastando) return
-                    if (d !== arrastando) houveArrasto.current = true
-                    aplicar(arrastando, d)
                   }}
                   onClick={() => {
                     if (houveArrasto.current) {

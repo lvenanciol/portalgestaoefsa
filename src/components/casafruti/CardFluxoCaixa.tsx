@@ -359,6 +359,7 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
   {
     key: 'dia',
     titulo: 'Dia',
+    tooltip: 'Dia do vencimento (TRUNC de TGFFIN.DTVENC).',
     largura: 70,
     min: 55,
     fixa: true,
@@ -368,6 +369,7 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
   {
     key: 'semana',
     titulo: 'Sem',
+    tooltip: 'Dia da semana do vencimento.',
     largura: 60,
     min: 50,
     render: (d) => <span className="text-gray-500 uppercase text-[9.5px]">{d.semana}</span>,
@@ -376,6 +378,7 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
   {
     key: 'receita_pg',
     titulo: 'Recebido',
+    tooltip: 'RECEITA_GERAL_PG: soma de VLRBAIXA dos títulos com RECDESP = 1 (a receber).',
     largura: 115,
     min: 85,
     alinhamento: 'right',
@@ -385,6 +388,8 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
   {
     key: 'merc_pg',
     titulo: 'Merc. pago',
+    tooltip:
+      'MERC_PG: VLRBAIXA dos títulos RECDESP = -1 com natureza de mercadoria (1020401, 1020402, 1051604, 2010101, 3010101, 3010104).',
     largura: 115,
     min: 85,
     alinhamento: 'right',
@@ -394,6 +399,7 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
   {
     key: 'desp_pg',
     titulo: 'Desp. paga',
+    tooltip: 'DESP_PG: VLRBAIXA dos títulos RECDESP = -1 com natureza FORA da lista de mercadoria.',
     largura: 115,
     min: 85,
     alinhamento: 'right',
@@ -403,6 +409,8 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
   {
     key: 'geral_pg',
     titulo: 'Total pago',
+    tooltip:
+      'Total pago = Merc. pago + Desp. paga. É a soma de VLRBAIXA de todos os títulos RECDESP = -1 do dia.',
     largura: 120,
     min: 90,
     alinhamento: 'right',
@@ -414,6 +422,8 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
   {
     key: 'saldo',
     titulo: 'Saldo do dia',
+    tooltip:
+      'Saldo do dia = Recebido − Total pago (o que efetivamente entrou menos o que efetivamente saiu).',
     largura: 125,
     min: 95,
     alinhamento: 'right',
@@ -435,6 +445,7 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
   {
     key: 'receita_pd',
     titulo: 'Receita a receber',
+    tooltip: 'RECEITA_GERAL_PD = Receita total − Recebida − Ajuste. É o que ainda não foi baixado.',
     largura: 140,
     min: 105,
     alinhamento: 'right',
@@ -444,6 +455,8 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
   {
     key: 'geral_pd',
     titulo: 'Total a pagar',
+    tooltip:
+      'Total a pagar = Geral Total − Total pago − Geral Ajuste (o que ainda está aberto do lado a pagar).',
     largura: 130,
     min: 100,
     alinhamento: 'right',
@@ -453,6 +466,7 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
   {
     key: 'efvcasa_tot',
     titulo: 'EFVCASA',
+    tooltip: 'EFVCASA: títulos de mercadoria cujo CODPARC é 358, 359 ou 3239 (empresas do grupo).',
     largura: 115,
     min: 85,
     alinhamento: 'right',
@@ -480,6 +494,7 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
   {
     key: 'data_venc',
     titulo: 'Dt. Venc',
+    tooltip: 'Data de vencimento (DTVENC) do dia.',
     largura: 105,
     min: 85,
     alinhamento: 'center',
@@ -489,6 +504,8 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
   {
     key: 'geral_tot',
     titulo: 'Geral Total',
+    tooltip:
+      'Geral Total = Merc. Total + Desp. Total (soma de VLRDESDOB de todos os títulos RECDESP = -1).',
     largura: 128,
     min: 95,
     alinhamento: 'right',
@@ -498,6 +515,7 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
   {
     key: 'geral_ajustes',
     titulo: 'Geral Ajuste',
+    tooltip: 'Geral Ajuste = Merc. Ajuste + Desp. Ajuste (juros + multa + desconto + IRRF).',
     largura: 128,
     min: 95,
     alinhamento: 'right',
@@ -507,6 +525,7 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
   {
     key: 'merc_tot',
     titulo: 'Merc. Total',
+    tooltip: 'MERC_TOT: VLRDESDOB dos títulos RECDESP = -1 com natureza de mercadoria.',
     largura: 128,
     min: 95,
     alinhamento: 'right',
@@ -516,6 +535,7 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
   {
     key: 'merc_ajustes',
     titulo: 'Merc. Ajuste',
+    tooltip: 'MERC_AJUSTES: juros + multa + desconto + IRRF dos títulos de mercadoria.',
     largura: 128,
     min: 95,
     alinhamento: 'right',
@@ -525,6 +545,7 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
   {
     key: 'merc_pd',
     titulo: 'Merc. Aberto',
+    tooltip: 'Merc. Aberto = Merc. Total − Merc. Pago − Merc. Ajuste.',
     largura: 128,
     min: 95,
     alinhamento: 'right',
@@ -534,6 +555,7 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
   {
     key: 'efvcasa_pg',
     titulo: 'EF Pago',
+    tooltip: 'EFVCASA_PG: VLRBAIXA dos títulos EFVCASA (CODPARC 358, 359, 3239).',
     largura: 118,
     min: 88,
     alinhamento: 'right',
@@ -543,6 +565,7 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
   {
     key: 'efvcasa_ajustes',
     titulo: 'EF Ajuste',
+    tooltip: 'EFVCASA_AJUSTES: juros + multa + desconto + IRRF dos títulos EFVCASA.',
     largura: 118,
     min: 88,
     alinhamento: 'right',
@@ -552,6 +575,8 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
   {
     key: 'desp_tot',
     titulo: 'Desp. Total',
+    tooltip:
+      'DESP_TOT: VLRDESDOB dos títulos RECDESP = -1 com natureza fora da lista de mercadoria.',
     largura: 128,
     min: 95,
     alinhamento: 'right',
@@ -561,6 +586,7 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
   {
     key: 'desp_ajustes',
     titulo: 'Desp. Ajuste',
+    tooltip: 'DESP_AJUSTES: juros + multa + desconto + IRRF das despesas.',
     largura: 128,
     min: 95,
     alinhamento: 'right',
@@ -570,6 +596,7 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
   {
     key: 'desp_pd',
     titulo: 'Desp. Aberto',
+    tooltip: 'Desp. Aberto = Desp. Total − Desp. Pago − Desp. Ajuste.',
     largura: 128,
     min: 95,
     alinhamento: 'right',
@@ -590,6 +617,8 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
   {
     key: 'capex_tot',
     titulo: 'Capex Total',
+    tooltip:
+      'CAPEX_TOT: VLRDESDOB das naturezas da árvore 3.00 menos 3.01 (estoque) — a mesma régua do card Investimentos.',
     largura: 128,
     min: 95,
     alinhamento: 'right',
@@ -599,6 +628,7 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
   {
     key: 'capex_pg',
     titulo: 'Capex Pago',
+    tooltip: 'CAPEX_PG: VLRBAIXA dos títulos de Capex.',
     largura: 128,
     min: 95,
     alinhamento: 'right',
@@ -608,6 +638,7 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
   {
     key: 'capex_ajustes',
     titulo: 'Capex Ajuste',
+    tooltip: 'CAPEX_AJUSTES: juros + multa + desconto + IRRF dos títulos de Capex.',
     largura: 128,
     min: 95,
     alinhamento: 'right',
@@ -617,6 +648,7 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
   {
     key: 'capex_pd',
     titulo: 'Capex Aberto',
+    tooltip: 'Capex Aberto = Capex Total − Capex Pago − Capex Ajuste.',
     largura: 128,
     min: 95,
     alinhamento: 'right',
@@ -626,6 +658,7 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
   {
     key: 'receita_ajustes',
     titulo: 'Receita Ajuste',
+    tooltip: 'RECEITA_GERAL_AJUSTES: juros + multa + desconto + IRRF dos títulos RECDESP = 1.',
     largura: 132,
     min: 95,
     alinhamento: 'right',

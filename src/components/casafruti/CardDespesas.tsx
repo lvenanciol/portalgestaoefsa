@@ -513,9 +513,43 @@ function DetalheDespesas({
   }, [linhas])
 
   const [range, setRange] = useState<RangeDatas | null>(null)
+
+  /**
+   * FILTRO DO NÍVEL 4 — CORRIGIDO 21/12/2026 (TAREFA OPEX b).
+   * =======================================================
+   * O DONO: "ao clicar em uma natureza no N3, o nível 4 (documentos) não
+   * exibe os documentos da natureza clicada" — e o print mostra
+   * "Nenhum documento no período." com "TOTAL (0 documentos)" ao lado de
+   * R$ 4.055,17.
+   *
+   * CAUSA RAIZ (medida na rota): a API devolve `data` como **DD/MM/AAAA**
+   * (`14/12/2026`), mas `range.de`/`range.ate` são **ISO** (`2026-12-04`).
+   * A comparação era de TEXTO:
+   *
+   *     '14/12/2026' >= '2026-12-04'   ->  false
+   *
+   * porque o primeiro caractere é `1` (0x31) e o outro é `2` (0x32). Ou
+   * seja: **TODO documento era descartado**, sempre, em qualquer período.
+   * Não era "não tem documento": era o filtro comparando formatos
+   * diferentes. Exatamente a mesma família de defeito da data com `T` ×
+   * espaço que já corrigi no vigia de e-mail.
+   *
+   * CORREÇÃO: normalizar para ISO antes de comparar, aceitando os dois
+   * formatos (DD/MM/AAAA e AAAA-MM-DD).
+   */
+  const paraIso = (v: any): string => {
+    const s = String(v || '').trim()
+    if (!s) return ''
+    if (s.indexOf('-') > 0) return s.slice(0, 10)
+    const p = s.split('/')
+    if (p.length === 3) return p[2] + '-' + p[1] + '-' + p[0]
+    return s
+  }
+
   const docsVisiveis = range
     ? docs.filter((d) => {
-        const k = String(d.data || '')
+        const k = paraIso(d.data)
+        if (!k) return false
         return k >= range.de && k <= range.ate
       })
     : docs
@@ -596,7 +630,15 @@ function DetalheDespesas({
   const totalMa = linhas.reduce((s, l) => s + (l.ma || 0), 0)
   const totalAa = linhas.reduce((s, l) => s + (l.aa || 0), 0)
   const totalRL = linhas.reduce((s, l) => s + (l.receita_liquida || 0), 0)
-  const totalDocs = docs.reduce((s, d) => s + (d.valor || 0), 0)
+  /**
+   * TOTAL DE DOCUMENTOS — soma o que está NA GRADE, não tudo.
+   * =========================================================
+   * Era `docs.reduce(...)`: somava TODOS os documentos da natureza, mesmo
+   * os filtrados fora pelo período. Era por isso que o rodapé mostrava
+   * R$ 4.055,17 ao lado de "TOTAL (0 documentos)" — o número e a contagem
+   * vinham de universos diferentes. Agora os dois saem de `docsVisiveis`.
+   */
+  const totalDocs = docsVisiveis.reduce((s, d) => s + (d.valor || 0), 0)
 
   const colunas = useMemo(() => {
     if (nivel === 1) {

@@ -61,6 +61,18 @@ export interface ColunaGrid<T> {
   fixa?: boolean
   className?: string
   /**
+   * TOOLTIP DE COMPOSIÇÃO DA COLUNA — 21/12/2026 (TAREFA CASHFLOW b).
+   * ===============================================================
+   * O DONO: "exibir tooltip da composição dos dados da coluna". Cada coluna
+   * que agrega mais de um campo (ex.: Total pago = Merc. pago + Desp. pago)
+   * passa a explicar a própria conta em `title` no cabeçalho, sem ocupar
+   * espaço na tela nem exigir clique.
+   *
+   * Fica no componente GENÉRICO de propósito: o mesmo recurso serve às
+   * outras grades sem duplicar código.
+   */
+  tooltip?: string
+  /**
    * MENU DE COLUNA DO CABEÇALHO — item a0 (09/12/2026)
    * ==================================================
    * O DONO pediu o menu do Sankhya no canto direito do título da coluna:
@@ -539,8 +551,27 @@ export function GridConfiguravel<T>({
    * largura e da posição horizontal reais do componente.
    */
   const refGrade = useRef<HTMLDivElement | null>(null)
+  /** ref do div que rola a GRADE (o do overflow:auto), para ler o scrollLeft */
+  const refScroll = useRef<HTMLDivElement | null>(null)
   const [larguraRodape, setLarguraRodape] = useState<number>(0)
   const [posicaoRodape, setPosicaoRodape] = useState<number>(0)
+  /**
+   * SCROLL HORIZONTAL DO RODAPÉ — 21/12/2026 (TAREFA CASHFLOW c).
+   * ============================================================
+   * O DONO: "ao rolar a barra horizontal da grade o rodapé não move junto e
+   * os totais estão ficando desalinhados das colunas".
+   *
+   * CAUSA: o rodapé é um `<div position:fixed>` com uma `<table>` PRÓPRIA,
+   * fora do container da grade. Ele nunca soube do `scrollLeft` do corpo —
+   * então as colunas andavam e o rodapé ficava parado, desalinhando os
+   * totais a partir da primeira rolagem.
+   *
+   * CORREÇÃO: guardar o `scrollLeft` do container que rola e aplicar em
+   * `transform: translateX(-scrollLeft)` nas células do rodapé, que se move
+   * junto com as colunas. `transform` (e não `margin`) porque não força
+   * reflow a cada pixel de rolagem.
+   */
+  const [scrollX, setScrollX] = useState<number>(0)
 
   useEffect(() => {
     const medir = () => {
@@ -1851,6 +1882,17 @@ export function GridConfiguravel<T>({
       ) : null}
 
       <div
+        ref={refScroll}
+        onScroll={(e) => {
+          /**
+           * A GRADE AVISA O RODAPÉ QUANTO ELA ANDOU — 21/12/2026.
+           * É este `scrollLeft` que o rodapé fixo usa no `translateX`,
+           * mantendo os totais debaixo das colunas certas.
+           */
+          const el = e.currentTarget as HTMLDivElement
+          const sx = Math.round(el.scrollLeft)
+          setScrollX((v) => (v === sx ? v : sx))
+        }}
         style={{
           maxHeight: alturaMax || 'calc(100vh - 320px)',
           overflow: 'auto',
@@ -1934,7 +1976,9 @@ export function GridConfiguravel<T>({
                      */}
                     <span className="inline-flex items-center gap-1 max-w-full pr-5">
                       <GripVertical className="h-2.5 w-2.5 text-gray-300 shrink-0 opacity-0 group-hover:opacity-100" />
-                      <span className="truncate">{tituloDe(c)}</span>
+                      <span className="truncate" title={c.tooltip || undefined}>
+                        {tituloDe(c)}
+                      </span>
                       {ativa &&
                         (ordemAtiva.dir === 'asc' ? (
                           <ArrowUp className="h-2.5 w-2.5 shrink-0" />
@@ -2297,7 +2341,19 @@ export function GridConfiguravel<T>({
               ))}
             </colgroup>
             <tbody>
-              <tr style={{ background: '#f9fafb', borderTop: '2px solid #e5e7eb' }}>
+              {/**
+               * O MESMO DESLOCAMENTO HORIZONTAL DA GRADE — 21/12/2026.
+               * `translateX(-scrollX)` faz o rodapé andar junto com as
+               * colunas. Sem isto, os totais ficavam presos na posição
+               * inicial assim que a grade era rolada para o lado.
+               */}
+              <tr
+                style={{
+                  background: '#f9fafb',
+                  borderTop: '2px solid #e5e7eb',
+                  transform: 'translateX(' + -scrollX + 'px)',
+                }}
+              >
                 {colunasVisiveis.map((c) => (
                   <td
                     key={c.key}

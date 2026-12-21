@@ -157,12 +157,31 @@ cronAdd('casafruti_backfill_periodos', '*/5 * * * *', () => {
       }
     } catch (_) {}
   }
-  /* token de serviço gerado agora — o segredo PB_SUPERUSER_TOKEN não é mais lido */
+  /**
+   * TOKEN DE SERVIÇO — CORRIGIDO 21/12/2026.
+   * =======================================
+   * Antes: `$app.newSuperuserAuthToken()`. MEDIDO no log, TODO ciclo:
+   *   [backfill] falha ao gerar token de servico
+   *   [backfill] sem host interno ou token de servico — nada a fazer
+   *
+   * CAUSA: esse método NÃO EXISTE no JSVM deste PocketBase. É o mesmo defeito
+   * que já tinha derrubado o `casafruti_desempenho_aquecer` em 13/12 com
+   * `$app.superuserToken()` — os dois nomes que eu venho tentando não existem.
+   *
+   * O token que COMPROVADAMENTE funciona é o segredo `PB_SUPERUSER_TOKEN`,
+   * que o `varejo_aquecer_cache` usa desde 23/11 sem uma falha. O comentário
+   * antigo dizia que ele "não é mais lido" — mas era justamente o único que
+   * funcionava. Volto a ele.
+   *
+   * Efeito colateral do bug: o backfill histórico NUNCA rodou, e o log dizia
+   * `status: ok` porque a função retornava sem lançar exceção.
+   */
   let tok = ''
   try {
-    tok = String($app.newSuperuserAuthToken() || '').trim()
-  } catch (_) {
-    console.log('[backfill] falha ao gerar token de servico')
+    tok = String($secrets.get('PB_SUPERUSER_TOKEN') || '').trim()
+  } catch (_) {}
+  if (!tok) {
+    console.log('[backfill] PB_SUPERUSER_TOKEN ausente — nada a fazer')
   }
   if (!pbUrl || !tok) {
     console.log('[backfill] sem host interno ou token de servico — nada a fazer')
