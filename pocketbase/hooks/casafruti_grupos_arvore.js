@@ -9886,6 +9886,21 @@ routerAdd(
         preco_ma: round2(prMA),
         preco_var_aa: varPct(prMes, prAA),
         preco_var_ma: varPct(prMes, prMA),
+        /**
+         * R$ CMV EM REAIS — TAREFA CFAT a2, 21/12/2026.
+         * =============================================
+         * O DONO pediu a coluna "R$ CMV" no card FATURAMENTO, nivel 1, a
+         * direita de "R$ Mes", com o custo dos produtos vendidos, usando o
+         * MESMO custo do card CMV.
+         *
+         * O campo JA' EXISTIA calculado aqui (`cMes`, `cAA`, `cMA`, indices
+         * 5/6/7 do SQL — a CTE que usa CUSSEMICM, a mesma regua do card CMV);
+         * so' nao era devolvido na resposta. Nenhuma regra muda: e' o mesmo
+         * numero que ja' alimenta o `cmv_mes` (percentual) desta linha.
+         */
+        custo_mes: round2(cMes),
+        custo_aa: round2(cAA),
+        custo_ma: round2(cMA),
       })
     }
 
