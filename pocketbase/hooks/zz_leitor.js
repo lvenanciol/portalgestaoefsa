@@ -7,48 +7,46 @@ routerAdd('GET', '/backend/v1/zz/ler', (e) => {
   } catch (_) {}
   if (!ok) return e.json(403, { erro: 'nao autorizado' })
 
-  const acao = String(e.request.url.query().get('acao') || 'ler')
-  if (acao === 'onde') {
-    const saida = {}
+  if (String(e.request.url.query().get('acao') || '') === 'teste') {
+    const r = {}
+    // 1) $filesystem
     try {
-      saida.cwd = String($os.getwd())
+      const f = $filesystem.fileFromPath('pb_hooks/casafruti_grupos_arvore.pb.src.js')
+      const s = f.string()
+      r.filesystem = { ok: true, len: s.length, ini: s.slice(0, 60) }
     } catch (err) {
-      saida.cwd = 'erro'
+      r.filesystem = 'erro: ' + String(err).slice(0, 120)
     }
-    const dir = String(e.request.url.query().get('dir') || '.')
+    // 2) TextDecoder
     try {
-      const lista = $os.readDir(dir)
-      const nomes = []
-      for (const f of lista) {
-        let n = ''
-        try {
-          n = String(f.name ? f.name() : f)
-        } catch (_) {
-          n = String(f)
-        }
-        nomes.push(n)
-      }
-      saida.itens = nomes
+      const b = $os.readFile('pb_hooks/casafruti_grupos_arvore.pb.src.js')
+      const s2 = new TextDecoder('utf-8').decode(b)
+      r.textdecoder = { ok: true, len: s2.length, ini: s2.slice(0, 60) }
     } catch (err2) {
-      saida.erro = String(err2).slice(0, 200)
+      r.textdecoder = 'erro: ' + String(err2).slice(0, 120)
     }
-    return e.json(200, saida)
+    return e.json(200, r)
   }
 
   const rel = String(e.request.url.query().get('path') || '').trim()
   if (!rel || rel.indexOf('..') >= 0) return e.json(400, { erro: 'path invalido' })
   const off = parseInt(String(e.request.url.query().get('off') || '0'), 10) || 0
   const len = Math.min(
-    120000,
-    parseInt(String(e.request.url.query().get('len') || '60000'), 10) || 60000,
+    200000,
+    parseInt(String(e.request.url.query().get('len') || '100000'), 10) || 100000,
   )
 
-  let txt = ''
+  let txt = null
   try {
-    const bruto = $os.readFile(rel)
-    txt = typeof bruto === 'string' ? bruto : String(bruto)
+    txt = $filesystem.fileFromPath(rel).string()
   } catch (err) {
-    return e.json(500, { erro: 'readFile ' + rel + ': ' + String(err).slice(0, 160) })
+    try {
+      txt = new TextDecoder('utf-8').decode($os.readFile(rel))
+    } catch (err2) {
+      return e.json(500, {
+        erro: 'leitura: ' + String(err).slice(0, 100) + ' / ' + String(err2).slice(0, 100),
+      })
+    }
   }
   const total = txt.length
   const fatia = txt.slice(off, off + len)
