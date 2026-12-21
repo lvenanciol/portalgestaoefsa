@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import pb from '@/lib/pocketbase/client'
-import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
 
 /**
  * TELA RESUMO DO FLUXO DE CAIXA — TAREFA CASHFLOW e, 21/12/2026.
@@ -163,50 +162,6 @@ export function ResumoFluxo({
       .finally(() => setCarregandoPar(false))
   }
 
-  const colunas = useMemo<ColunaGrid<MesResumo>[]>(
-    () => [
-      {
-        key: 'mes',
-        titulo: 'Mês',
-        largura: 110,
-        min: 80,
-        render: (d) => <span className="font-semibold tabular-nums">{d.rotulo}</span>,
-        valorOrdenacao: (d) => d.mes,
-      },
-      ...COLUNAS_TIPO.map((t) => ({
-        key: t,
-        titulo: TIPOS.find((x) => x.id === t)?.rotulo || t,
-        largura: 140,
-        min: 100,
-        alinhamento: 'right' as const,
-        /**
-         * A CELULA E' O GATILHO — e o que o dono pediu: "ao clicar na celula
-         * (tipo x mes x valor)". Cada celula tem valor e leva ao N2 daquele
-         * tipo naquele mes. A coluna "Todos" tambem abre, com os dois ramos.
-         */
-        render: (d: MesResumo) => (
-          <button
-            type="button"
-            onClick={() => abrirParceiros(t, d.mes)}
-            title={`Ver parceiros de ${TIPOS.find((x) => x.id === t)?.rotulo} em ${d.rotulo}`}
-            className="w-full cursor-pointer rounded px-1 py-0.5 text-right tabular-nums text-teal-800 underline decoration-dotted decoration-teal-400 underline-offset-2 hover:bg-teal-50"
-          >
-            {brl(Number((d as any)[t]) || 0)}
-          </button>
-        ),
-        valorOrdenacao: (d: MesResumo) => Number((d as any)[t]) || 0,
-      })),
-    ],
-    [ano, mes, emp, campo],
-  )
-
-  const totaisRodape = useMemo(() => {
-    const out: any = {}
-    if (!rodape) return out
-    for (const t of COLUNAS_TIPO) out[t] = brl(Number(rodape[t]) || 0)
-    return out
-  }, [rodape])
-
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 md:p-8">
       <div className="flex max-h-full w-full max-w-[1180px] flex-col overflow-hidden rounded-lg bg-white shadow-xl">
@@ -246,13 +201,52 @@ export function ResumoFluxo({
           )}
           {!carregando && !erro && meses.length > 0 && (
             <>
-              <GridConfiguravel
-                id="casafruti-fluxo-resumo"
-                colunas={colunas}
-                linhas={meses}
-                chaveLinha={(d) => d.mes}
-                rodape={totaisRodape}
-              />
+              <table className="w-full border-collapse text-[12px]">
+                <thead className="sticky top-0 z-10 bg-gray-100">
+                  <tr>
+                    <th className="px-2 py-1.5 text-left font-semibold text-gray-700">Mês</th>
+                    {COLUNAS_TIPO.map((t) => (
+                      <th key={t} className="px-2 py-1.5 text-right font-semibold text-gray-700">
+                        {TIPOS.find((x) => x.id === t)?.rotulo}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {meses.map((d) => (
+                    <tr key={d.mes} style={{ borderBottom: '1px solid #f3f4f6' }}>
+                      <td className="px-2 py-1 font-semibold tabular-nums text-gray-800">
+                        {d.rotulo}
+                      </td>
+                      {COLUNAS_TIPO.map((t) => (
+                        <td key={t} className="px-2 py-1 text-right">
+                          <button
+                            type="button"
+                            onClick={() => abrirParceiros(t, d.mes)}
+                            title={`Ver parceiros de ${TIPOS.find((x) => x.id === t)?.rotulo} em ${d.rotulo}`}
+                            className="w-full cursor-pointer rounded px-1 py-0.5 text-right tabular-nums text-teal-800 underline decoration-dotted decoration-teal-400 underline-offset-2 hover:bg-teal-50"
+                          >
+                            {brl(Number((d as any)[t]) || 0)}
+                          </button>
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot className="sticky bottom-0 bg-gray-50">
+                  <tr style={{ borderTop: '2px solid #d1d5db' }}>
+                    <td className="px-2 py-1.5 font-bold text-gray-900">TOTAL</td>
+                    {COLUNAS_TIPO.map((t) => (
+                      <td
+                        key={t}
+                        className="px-2 py-1.5 text-right font-bold tabular-nums text-gray-900"
+                      >
+                        {brl(Number(rodape?.[t]) || 0)}
+                      </td>
+                    ))}
+                  </tr>
+                </tfoot>
+              </table>
               {nota && <p className="mt-2 text-[10px] leading-snug text-gray-400">{nota}</p>}
             </>
           )}
