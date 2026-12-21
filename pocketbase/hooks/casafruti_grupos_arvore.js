@@ -983,6 +983,30 @@ routerAdd(
         /**
          * MODO 1 — MÊS × TIPO.
          */
+        /**
+         * CACHE DO N1 — LEITURA ADICIONADA 21/12/2026.
+         * =========================================
+         * MEDIDO: o N1 do Resumo levava 6,8-8,4 s a CADA abertura, mesmo
+         * com o cache gravado — este bloco so' GRAVAVA (no fim), nunca LIA.
+         * O `cache.hit` vinha sempre falso. Agora le' primeiro, como o resto
+         * do projeto, e o cron de aquecimento tem o que servir.
+         */
+        const chaveR = 'casafruti_fluxo_r2_' + anoF + '_resumo_' + campoR + '_' + (empF || 'todas')
+        if (String(q.forcar || '') !== '1') {
+          try {
+            const cR = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveR })
+            if (cR) {
+              const txtR = cR.getString('payload')
+              if (txtR) {
+                const gR = JSON.parse(String(txtR))
+                if (gR && typeof gR === 'object') {
+                  gR.cache = { hit: true }
+                  return e.json(200, gR)
+                }
+              }
+            }
+          } catch (_) {}
+        }
         const sqlR =
           'SELECT TO_CHAR(TRUNC(F.' +
           campoR +
@@ -1055,8 +1079,7 @@ routerAdd(
           capex_contido_em_despesas: true,
         }
         try {
-          const chaveR =
-            'casafruti_fluxo_r1_' + anoF + '_resumo_' + campoR + '_' + (empF || 'todas')
+          /* mesma chave da leitura (r2): antes gravava em r1 e ninguem lia */
           let recR = null
           try {
             recR = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveR })

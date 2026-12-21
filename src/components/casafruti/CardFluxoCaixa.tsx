@@ -314,7 +314,27 @@ function buscarFluxo(url: string): Promise<any> {
     if (am && mm) {
       /* o `capex=1` (e qualquer filtro futuro) entra na CHAVE do cache:
          sem isso, a primeira resposta sem filtro seria servida ao modo Capex */
-      const extra = /[?&]capex=1/.test(url) ? '&capex=1' : ''
+      /**
+       * FILTROS DO CONSOLIDADO — CORRIGIDO 21/12/2026 (item d1).
+       * ======================================================
+       * O DONO: "ao alternar nas opcoes do filtro data (vencimento,
+       * negociacao, baixa) os valores da tela nao sao alterados".
+       *
+       * CAUSA RAIZ, medida no codigo: no modo CONSOLIDADO (todas as lojas) a
+       * URL era remontada aqui e SO o `capex=1` era repassado. O `campo=data`
+       * e o `campo=baixa` eram DESCARTADOS antes de chegar na rota — ela
+       * recebia a chamada sem `campo` e caia no DTVENC por padrao. Trocar o
+       * botao mudava o subtitulo e nao mudava numero nenhum.
+       *
+       * Agora o `extra` e' montado a partir de TODOS os parametros de filtro
+       * que existem na URL original, e entra tambem na CHAVE do cache (sem
+       * isso a primeira resposta sem filtro seria servida as outras opcoes).
+       */
+      const filtros: string[] = []
+      if (/[?&]capex=1/.test(url)) filtros.push('capex=1')
+      const cm = url.match(/[?&]campo=(data|baixa)/)
+      if (cm) filtros.push('campo=' + cm[1])
+      const extra = filtros.length ? '&' + filtros.join('&') : ''
       const chaveCons = `consolidado:${rota}:${am[1]}:${mm[1]}:${extra}`
       const g = cacheFluxo.get(chaveCons)
       if (g) return g
