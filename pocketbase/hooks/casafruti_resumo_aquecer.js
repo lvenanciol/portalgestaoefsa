@@ -156,7 +156,19 @@ cronAdd('casafruti_resumo_aquecer', '20 * * * *', () => {
   }
 
   // ---- N2: CMV e Despesas, um por campo de data ----
-  const tipos = ['cmv', 'despesas']
+  /**
+   * 5 TIPOS x 3 CAMPOS — ampliado em 21/12/2026, a pedido do dono
+   * ("Confirmo").
+   *
+   * Antes so' CMV e Despesas no vencimento. MEDIDO a frio em 21/12:
+   *   despesas+negociacao = 61,6 s | receitas+negociacao = 48,1 s
+   *   capex+negociacao = 44,5 s | cmv+baixa = 21,8 s
+   * O navegador desiste antes e a tela pinta "fetch error" na primeira
+   * abertura do N2. Com o cache quente, 0,0 s.
+   *
+   * Sao 15 alvos, ~4 min de ERP por rodada, de hora em hora fora do pico.
+   */
+  const tipos = ['todos', 'cmv', 'despesas', 'receitas', 'capex']
   for (let j = 0; j < campos.length; j++) {
     for (let k = 0; k < tipos.length; k++) {
       const url =
