@@ -194,6 +194,25 @@ routerAdd(
       const anoF = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
       const mesF = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
       const empF = String(q.empresa || '').trim()
+      /**
+       * CHAVE CURTA DO RESUMO — 21/12/2026.
+       * `sankhya_cache.chave` aceita 60 caracteres. Com o periodo na chave ela
+       * passou a 65 (N1) e 69 (N2): a gravacao falhava em silencio e a leitura
+       * estourava — a tela pintava "fetch error". Fingerprint djb2 em base36
+       * mantem a distincao sem estourar o campo. Fica no TOPO porque o N2 e' o
+       * primeiro a usar, antes do bloco do N1.
+       */
+      const chaveCurtaFR = function (base, sufixo) {
+        let h = 5381
+        for (let i = 0; i < sufixo.length; i++) h = ((h << 5) + h + sufixo.charCodeAt(i)) >>> 0
+        const fp = h.toString(36)
+        const corte = 60 - fp.length - 1
+        return (base.length > corte ? base.slice(0, corte) : base) + '_' + fp
+      }
+      /** periodo do Resumo (YYYY-MM-DD); vale para N1 e N2 */
+      const deFR = String(q.de || '').trim()
+      const ateFR = String(q.ate || '').trim()
+      const temPeriodoFR = /^\d{4}-\d{2}-\d{2}$/.test(deFR) && /^\d{4}-\d{2}-\d{2}$/.test(ateFR)
       const qCampoF = String(q.campo || '')
       const campoDataF = qCampoF === 'data' ? 'DTNEG' : qCampoF === 'baixa' ? 'DHBAIXA' : 'DTVENC'
       /**
@@ -715,9 +734,16 @@ routerAdd(
          * com rodape do ano inteiro. Com o periodo em 01/11-30/11 a tela
          * continuava mostrando janeiro a dezembro.
          */
-        const deR = String(q.de || '').trim()
-        const ateR = String(q.ate || '').trim()
-        const temPeriodoR = /^\d{4}-\d{2}-\d{2}$/.test(deR) && /^\d{4}-\d{2}-\d{2}$/.test(ateR)
+        /**
+         * CHAVE CURTA — 21/12/2026.
+         * O campo `sankhya_cache.chave` aceita 60 caracteres. Com o periodo na
+         * chave ela passou a 65 (N1) e 69 (N2): a gravacao falhava em silencio
+         * e a leitura estourava — a tela pintava "fetch error".
+         * Fingerprint djb2 em base36 resolve sem perder a distincao.
+         */
+        const deR = deFR
+        const ateR = ateFR
+        const temPeriodoR = temPeriodoFR
         const condPeriodoR = temPeriodoR
           ? ' AND F.' +
             campoR +
@@ -788,17 +814,17 @@ routerAdd(
            * navegador. Gravar a resposta resolve a segunda abertura e as
            * seguintes; `forcar=1` ignora.
            */
-          const chaveN2 =
-            'casafruti_fluxo_n2r2_' +
-            campoR +
-            '_' +
-            tipoR +
-            '_' +
-            mesAlvo +
-            '_' +
-            (empF || 'todas') +
-            '_' +
-            (temPeriodoR ? deR + '_' + ateR : 'mes')
+          const chaveN2 = chaveCurtaFR(
+            'casafruti_fluxo_n2r3_' +
+              campoR +
+              '_' +
+              tipoR +
+              '_' +
+              mesAlvo +
+              '_' +
+              (empF || 'todas'),
+            temPeriodoFR ? deFR + '_' + ateFR : 'mes',
+          )
           if (String(q.forcar || '') !== '1') {
             try {
               const cN2 = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
@@ -1077,15 +1103,10 @@ routerAdd(
          * O `cache.hit` vinha sempre falso. Agora le' primeiro, como o resto
          * do projeto, e o cron de aquecimento tem o que servir.
          */
-        const chaveR =
-          'casafruti_fluxo_r3_' +
-          anoF +
-          '_resumo_' +
-          campoR +
-          '_' +
-          (empF || 'todas') +
-          '_' +
-          (temPeriodoR ? deR + '_' + ateR : 'ano')
+        const chaveR = chaveCurtaFR(
+          'casafruti_fluxo_r4_' + anoF + '_resumo_' + campoR + '_' + (empF || 'todas'),
+          temPeriodoFR ? deFR + '_' + ateFR : 'ano',
+        )
         if (String(q.forcar || '') !== '1') {
           try {
             const cR = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveR })
