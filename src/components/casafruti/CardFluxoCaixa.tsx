@@ -463,16 +463,6 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
     render: (d) => <span className="tabular-nums text-gray-500">{brl(d.geral_pd)}</span>,
     valorOrdenacao: (d) => d.geral_pd || 0,
   },
-  {
-    key: 'efvcasa_tot',
-    titulo: 'EFVCASA',
-    tooltip: 'EFVCASA: títulos de mercadoria cujo CODPARC é 358, 359 ou 3239 (empresas do grupo).',
-    largura: 115,
-    min: 85,
-    alinhamento: 'right',
-    render: (d) => <span className="tabular-nums text-gray-500">{brl(d.efvcasa_tot)}</span>,
-    valorOrdenacao: (d) => d.efvcasa_tot || 0,
-  },
   /**
    * COLUNAS COMPLETAS DO LAYOUT SANKHYA — 01/12/2026 (item 5c)
    * ===========================================================
@@ -553,11 +543,13 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
     valorOrdenacao: (d) => d.merc_pd || 0,
   },
   /**
-   * EF TOTAL — CASHFLOW c (21/12/2026). O ERP mostra EF Total primeiro e as
-   * outras duas derivam dele; faltava esta coluna na grade.
+   * EF TOTAL — CASHFLOW c (21/12/2026). Era a coluna 'EFVCASA', título fora
+   * do layout do ERP e parada no meio das colunas de receita. O ERP mostra
+   * EF Total, EF Pago e EF Ajuste em sequência e os outros dois derivam dele.
+   * Aqui ela ficou ao lado das irmãs, com o nome do ERP.
    */
   {
-    key: 'efvcasa_tot_col',
+    key: 'efvcasa_tot',
     titulo: 'EF Total',
     tooltip:
       'EFVCASA_TOT: VLRDESDOB dos títulos de mercadoria com CODPARC 358, 359 ou 3239 (empresas do grupo).',
