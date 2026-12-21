@@ -72,6 +72,71 @@ routerAdd(
     if (!auth) return e.unauthorizedError('Autenticação obrigatória.')
 
     const q = e.requestInfo().query || {}
+    /**
+     * CACHE DA ARVORE POR GRUPO (tipo=cmv/faturamento/...) — 21/12/2026.
+     * =================================================================
+     * PENDENCIA B DO DONO: "Carregamento dos cards/indicadores de jan/26 a
+     * out/26 estao muito lentos."
+     *
+     * MEDIDO neste caminho: `?ano=2026&mes=1&nivel=pai&tipo=cmv` leva 17,4 a
+     * 22,6 s em TODA chamada, quente ou fria — ele NAO tinha cache nenhum,
+     * enquanto Fluxo, Despesas e Investimentos tinham. E' o caminho do card
+     * CMV (a tela chama tipo=cmv; o Resumo do Fluxo usa o mesmo numero).
+     *
+     * A causa do custo esta no mapa de custo: para montar 3 mapas
+     * (mes/AA/MA) a rota pagina `casafruti_custo` pela API interna ate 200
+     * paginas de 1.000 linhas = 200 mil linhas POR ABERTURA.
+     *
+     * Aqui a resposta pronta vai para `sankhya_cache`, com o mesmo TTL por
+     * competencia do Fluxo: mes fechado 30 dias, o resto 720 min.
+     */
+    {
+      const _hoje = new Date()
+      const _fechado =
+        (parseInt(String(q.ano || ''), 10) || _hoje.getUTCFullYear()) * 100 +
+          (parseInt(String(q.mes || ''), 10) || _hoje.getUTCMonth() + 1) <
+        _hoje.getUTCFullYear() * 100 + (_hoje.getUTCMonth() + 1)
+      const _chave =
+        'casafruti_arv_g_v1_' +
+        String(q.tipo || 'faturamento') +
+        '_' +
+        String(q.nivel || 'pai') +
+        '_' +
+        String(q.ano || '') +
+        '_' +
+        String(q.mes || '') +
+        '_' +
+        String(q.empresa || 'todas') +
+        '_' +
+        String(q.pai || '-') +
+        '_' +
+        (String(q.sem_custo || '') === '1' ? 'sc' : '') +
+        '_' +
+        (String(q.tipo_loja || '') || '-')
+      if (String(q.forcar || '') !== '1' && String(q.sem_custo || '') !== '1') {
+        try {
+          const _c = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: _chave })
+          if (_c) {
+            let _idade = NaN
+            try {
+              const _b = String(_c.getString('gerado_em') || '').replace(' ', 'T')
+              const _ms = new Date(_b).getTime()
+              if (!isNaN(_ms)) _idade = (Date.now() - _ms) / 60000
+            } catch (_) {}
+            if (!isNaN(_idade) && _idade < (_fechado ? 60 * 24 * 30 : 720)) {
+              const _t = _c.getString('payload')
+              if (_t) {
+                const _g = JSON.parse(String(_t))
+                if (_g && typeof _g === 'object') {
+                  _g.cache = { hit: true, idade_min: Math.round(_idade) }
+                  return e.json(200, _g)
+                }
+              }
+            }
+          }
+        } catch (_) {}
+      }
+    }
     const ano = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
     const mes = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
     const nivel = String(q.nivel || 'pai').trim()
