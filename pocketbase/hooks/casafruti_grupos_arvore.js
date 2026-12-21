@@ -1748,7 +1748,10 @@ routerAdd(
           if (cacheInv) {
             const idadeMin =
               (Date.now() - new Date(cacheInv.getString('gerado_em') || 0).getTime()) / 60000
-            if (idadeMin < 720) {
+            /* TTL por competencia — pendencia B, 21/12/2026 (mes fechado: 30 dias) */
+            const fechInv =
+              anoI * 100 + mesI < new Date().getUTCFullYear() * 100 + (new Date().getUTCMonth() + 1)
+            if (idadeMin < (fechInv ? 60 * 24 * 30 : 720)) {
               const brutoInv = cacheInv.getString('payload')
               if (brutoInv) {
                 const g = JSON.parse(brutoInv)
@@ -2223,7 +2226,14 @@ routerAdd(
           if (cDes) {
             const idadeDes =
               (Date.now() - new Date(cDes.getString('gerado_em') || 0).getTime()) / 60000
-            if (idadeDes < 720) {
+            /**
+             * TTL POR COMPETENCIA — 21/12/2026 (pendencia B).
+             * Mes fechado nao muda mais: 30 dias em vez de 12 h. Medido:
+             * despesas de jan/26 custava 12,4 s a frio, todo dia.
+             */
+            const fechDes =
+              anoD * 100 + mesD < new Date().getUTCFullYear() * 100 + (new Date().getUTCMonth() + 1)
+            if (idadeDes < (fechDes ? 60 * 24 * 30 : 720)) {
               const brutoDes = cDes.getString('payload')
               if (brutoDes) {
                 const gDes = JSON.parse(brutoDes)

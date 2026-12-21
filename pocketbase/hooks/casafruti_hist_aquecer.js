@@ -28,7 +28,8 @@
 //
 // O QUE ESTE CRON FAZ
 // -------------------
-// Uma competencia por rodada, duas vezes por dia (01:20 e 13:20 BRT), girando
+// Uma competencia por rodada, duas vezes por dia (01:20 e 13:20 BRT = 04:20 e
+// 16:20 UTC, porque o agendador do PocketBase roda em UTC), girando
 // o ponteiro em `sankhya_cache` (chave `cfat_hist_ponteiro`). Assim:
 //   · nao existe rajada de 10 meses de ERP em cima do horario comercial;
 //   · o mes ja aquecido continua valido por 30 dias, entao a roda completa
@@ -45,7 +46,8 @@
 // = 11 chamadas por rodada.
 // ============================================================================
 
-cronAdd('casafruti_hist_aquecer', '20 1,13 * * *', () => {
+/* 04:20 e 16:20 UTC = 01:20 e 13:20 BRT. O agendador e' UTC — nao confundir. */
+cronAdd('casafruti_hist_aquecer', '20 4,16 * * *', () => {
   const log = function (m) {
     try {
       console.log('[hist-aquecer] ' + m)
