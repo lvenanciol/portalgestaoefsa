@@ -9856,7 +9856,11 @@ routerAdd(
         _rG.set('gerado_em', new Date().toISOString())
         $app.save(_rG)
       }
-    } catch (_) {}
+    } catch (eArv) {
+      try {
+        console.log('[arv-cache] gravacao falhou: ' + String(eArv).slice(0, 160))
+      } catch (_) {}
+    }
     return e.json(200, _resArv)
 
     // ------------------------------------------------------------------
