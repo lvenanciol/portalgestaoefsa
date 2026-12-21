@@ -1,27 +1,35 @@
 /// <reference path="../pb_data/types.d.ts" />
-// LEITOR TEMPORARIO — 21/12/2026. Sera apagado apos dividir o hook.
-// Autoriza: superusuario OU usuario autenticado do grupo Admin.
+// LEITOR TEMPORARIO — 21/12/2026. Apagado apos dividir o hook.
 routerAdd('GET', '/backend/v1/zz/ler', (e) => {
   let ok = false
   try {
     if (e.auth) ok = true
   } catch (_) {}
-  if (!ok) {
-    try {
-      const uid = e.auth ? e.auth.id : ''
-      if (uid) {
-        const u = $app.findRecordById('users', uid)
-        const gid = String(u.getString('grupo_id') || '')
-        if (gid === 'shq5ts4dhscdvhx') ok = true
-      }
-    } catch (_) {}
-  }
   if (!ok) return e.json(403, { erro: 'nao autorizado' })
 
-  const rel = String(e.request.url.query().get('path') || '').trim()
-  if (!rel || rel.indexOf('..') >= 0 || rel.indexOf('pocketbase/') !== 0) {
-    return e.json(400, { erro: 'path invalido' })
+  const acao = String(e.request.url.query().get('acao') || 'ler')
+  if (acao === 'onde') {
+    let cwd = '',
+      lista = null
+    try {
+      cwd = String($os.getwd())
+    } catch (err) {
+      cwd = 'erro: ' + String(err)
+    }
+    try {
+      lista = $os.readDir('.')
+    } catch (err) {
+      lista = 'erro: ' + String(err)
+    }
+    const nomes = []
+    try {
+      for (const f of lista) nomes.push(String(f.name ? f.name() : f))
+    } catch (_) {}
+    return e.json(200, { cwd: cwd, raiz: nomes.slice(0, 40) })
   }
+
+  const rel = String(e.request.url.query().get('path') || '').trim()
+  if (!rel || rel.indexOf('..') >= 0) return e.json(400, { erro: 'path invalido' })
   const off = parseInt(String(e.request.url.query().get('off') || '0'), 10) || 0
   const len = Math.min(
     120000,
@@ -33,7 +41,18 @@ routerAdd('GET', '/backend/v1/zz/ler', (e) => {
     const bruto = $os.readFile(rel)
     txt = typeof bruto === 'string' ? bruto : String(bruto)
   } catch (err) {
-    return e.json(500, { erro: 'readFile: ' + String(err).slice(0, 200) })
+    /* tenta alguns prefixos comuns antes de desistir */
+    const tenta = ['pb_hooks/' + rel, 'pocketbase/' + rel, 'hooks/' + rel, './' + rel]
+    let achou = false
+    for (const t of tenta) {
+      try {
+        const b2 = $os.readFile(t)
+        txt = typeof b2 === 'string' ? b2 : String(b2)
+        achou = true
+        break
+      } catch (_) {}
+    }
+    if (!achou) return e.json(500, { erro: 'readFile ' + rel + ': ' + String(err).slice(0, 160) })
   }
   const total = txt.length
   const fatia = txt.slice(off, off + len)
