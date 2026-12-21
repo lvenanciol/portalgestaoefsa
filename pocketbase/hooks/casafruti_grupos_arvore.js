@@ -9904,6 +9904,20 @@ routerAdd(
       })
     }
 
+    try {
+      console.log(
+        '[cfat] saida: tipo=' +
+          tipo +
+          ' nivel=' +
+          nivel +
+          ' grupos=' +
+          grupos.length +
+          ' comCusto=' +
+          grupos.filter(function (x) {
+            return Number(x.custo_mes) > 0
+          }).length,
+      )
+    } catch (_) {}
     const out = {
       ok: true,
       empresa: 'Casafruti',
