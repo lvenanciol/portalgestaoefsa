@@ -8216,7 +8216,7 @@ routerAdd(
               const perCmc = String(ano) + String(mes).padStart(2, '0')
               const fechCmc =
                 ano * 100 + mes < new Date().getUTCFullYear() * 100 + (new Date().getUTCMonth() + 1)
-              const chaveCmc = 'casafruti_cmc_v2_' + perCmc + '_' + (empFiltro || 'todas')
+              const chaveCmc = 'casafruti_cmc_v3_' + perCmc + '_' + (empFiltro || 'todas')
               if (String(q.forcar || '') !== '1') {
                 try {
                   const cC = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
@@ -8243,7 +8243,7 @@ routerAdd(
                 const anoFimCmc = mes === 12 ? ano + 1 : ano
                 const fimCmc = "TO_DATE('01/" + proxCmc + '/' + anoFimCmc + "','DD/MM/YYYY')"
                 const sqlCmc =
-                  'SELECT NVL(G.CODGRUPOPROD,-1) COD, NVL(G.DESCRGRUPOPROD,' +
+                  'SELECT CASE WHEN G.CODGRUPAI IS NULL OR G.CODGRUPAI <= 0 OR G.CODGRUPAI = -999999999 THEN G.CODGRUPOPROD ELSE G.CODGRUPAI END COD, NVL(G.DESCRGRUPOPROD,' +
                   "'(sem grupo)'" +
                   ') NOME, ROUND(SUM(NVL(ITE.VLRTOT,0)),2) CMC, ROUND(SUM(ITE.QTDNEG),2) QTD, ' +
                   'COUNT(DISTINCT CAB.NUNOTA) NFS FROM TGFCAB CAB ' +
@@ -8258,9 +8258,7 @@ routerAdd(
                   iniCmc +
                   ' AND CAB.DTNEG<' +
                   fimCmc +
-                  ' GROUP BY NVL(G.CODGRUPOPROD,-1), NVL(G.DESCRGRUPOPROD,' +
-                  "'(sem grupo)'" +
-                  ')'
+                  ' GROUP BY CASE WHEN G.CODGRUPAI IS NULL OR G.CODGRUPAI <= 0 OR G.CODGRUPAI = -999999999 THEN G.CODGRUPOPROD ELSE G.CODGRUPAI END'
                 const rCmc = rodar(sqlCmc)
                 if (rCmc.erro) {
                   try {
@@ -8600,7 +8598,7 @@ routerAdd(
               const perC = String(ano) + String(mes).padStart(2, '0')
               const fechC =
                 ano * 100 + mes < new Date().getUTCFullYear() * 100 + (new Date().getUTCMonth() + 1)
-              const chC = 'casafruti_cmc_v1_' + perC + '_' + (empFiltro || 'todas')
+              const chC = 'casafruti_cmc_v3_' + perC + '_' + (empFiltro || 'todas')
               let mc = null
               try {
                 const rc = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chC })
