@@ -246,7 +246,7 @@ export function ResumoFluxo({
           )}
           {!carregando && !erro && meses.length > 0 && (
             <>
-              <GridConfiguravel<MesResumo>
+              <GridConfiguravel
                 id="casafruti-fluxo-resumo"
                 colunas={colunas}
                 linhas={meses}
