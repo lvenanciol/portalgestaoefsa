@@ -239,7 +239,16 @@ routerAdd(
          * A versão fica NO PREFIXO, valendo para 'todas' e para número —
          * não existe mais caminho sem versão.
          */
-        'casafruti_fluxo_v4_' + anoF + '_' + mesF + '_' + modoF + '_' + (empF || 'todas')
+        'casafruti_fluxo_v5_' +
+        campoDataF +
+        '_' +
+        anoF +
+        '_' +
+        mesF +
+        '_' +
+        modoF +
+        '_' +
+        (empF || 'todas')
       if (String(q.forcar || '') !== '1') {
         try {
           const cFluxo = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
@@ -762,6 +771,55 @@ routerAdd(
             ') WHERE ROWNUM <= 5000'
           const rP = rodarF(sqlP)
           if (rP.erro) return e.json(502, { ok: false, erro: 'resumo parceiros: ' + rP.erro })
+          /**
+           * TOTAL EXATO DO TIPO NO MES — 21/12/2026.
+           * A lista e' cortada por ROWNUM (o ERP devolve no maximo ~300
+           * linhas por consulta), entao somar a lista daria um total MENOR
+           * que a celula de origem e pareceria erro de conta. Medido: a
+           * celula de CMV 11/26 dizia 15.115.099,41 e a soma da lista
+           * dava 14.994.372,30. Este agregado devolve o numero certo em
+           * UMA linha, sem ROWNUM.
+           */
+          const sqlTotP =
+            'SELECT ROUND(SUM(F.VLRDESDOB),2) T, COUNT(DISTINCT F.CODPARC) P ' +
+            '  FROM TGFFIN F ' +
+            ' WHERE F.' +
+            campoR +
+            ' >= TO_DATE(' +
+            "'" +
+            mesAlvo +
+            '-01' +
+            "'" +
+            ',' +
+            "'" +
+            'YYYY-MM-DD' +
+            "'" +
+            ') ' +
+            '   AND F.' +
+            campoR +
+            ' <  ADD_MONTHS(TO_DATE(' +
+            "'" +
+            mesAlvo +
+            '-01' +
+            "'" +
+            ',' +
+            "'" +
+            'YYYY-MM-DD' +
+            "'" +
+            '),1) ' +
+            '   AND F.RECDESP IN (-1,1) AND F.VLRDESDOB > 0 ' +
+            "   AND (F.PROVISAO IS NULL OR F.PROVISAO != 'S') " +
+            '   AND F.CODEMP BETWEEN 1 AND 15 ' +
+            fltEmpF +
+            '   AND ' +
+            condR
+          const rTotP = rodarF(sqlTotP)
+          const totExato = rTotP.erro
+            ? null
+            : num((rTotP.rows || [])[0] ? (rTotP.rows || [])[0][0] : 0)
+          const qtdParceiros = rTotP.erro
+            ? null
+            : num((rTotP.rows || [])[0] ? (rTotP.rows || [])[0][1] : 0)
           const lista = []
           let totP = 0
           for (const row of rP.rows || []) {
@@ -781,8 +839,10 @@ routerAdd(
             mes: mesAlvo,
             campo: campoR,
             parceiros: lista,
-            total: rr(totP),
-            qtd_parceiros: lista.length,
+            total: totExato !== null ? rr(totExato) : rr(totP),
+            qtd_parceiros: qtdParceiros !== null ? qtdParceiros : lista.length,
+            listados: lista.length,
+            truncado: qtdParceiros !== null && qtdParceiros > lista.length,
           })
         }
 

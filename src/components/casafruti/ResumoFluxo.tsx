@@ -117,6 +117,8 @@ export function ResumoFluxo({
   const [drill, setDrill] = useState<{ tipo: TipoResumo; mes: string } | null>(null)
   const [parceiros, setParceiros] = useState<ParceiroResumo[]>([])
   const [totParceiros, setTotParceiros] = useState(0)
+  const [qtdParceiros, setQtdParceiros] = useState(0)
+  const [truncado, setTruncado] = useState(false)
   const [carregandoPar, setCarregandoPar] = useState(false)
   const [erroPar, setErroPar] = useState('')
 
@@ -157,6 +159,8 @@ export function ResumoFluxo({
         if (!d || d.ok === false) throw new Error(d?.erro || 'resposta invalida')
         setParceiros((d.parceiros || []) as ParceiroResumo[])
         setTotParceiros(Number(d.total) || 0)
+        setQtdParceiros(Number(d.qtd_parceiros) || 0)
+        setTruncado(d.truncado === true)
       })
       .catch((e: any) => setErroPar(String(e?.message || e)))
       .finally(() => setCarregandoPar(false))
@@ -264,7 +268,7 @@ export function ResumoFluxo({
                 menor
                 {!carregandoPar && parceiros.length > 0 && (
                   <span className="ml-2 text-gray-600">
-                    ({parceiros.length} parceiros · {brl(totParceiros)})
+                    ({qtdParceiros || parceiros.length} parceiros · {brl(totParceiros)})
                   </span>
                 )}
               </div>
@@ -289,6 +293,12 @@ export function ResumoFluxo({
                 <div className="py-6 text-center text-sm text-gray-500">
                   Nenhum parceiro neste tipo no mês.
                 </div>
+              )}
+              {!carregandoPar && !erroPar && truncado && (
+                <p className="mb-1 text-[10px] text-amber-700">
+                  O ERP devolve no máximo {parceiros.length} linhas por consulta. O total acima é
+                  exato; a lista mostra os {parceiros.length} maiores valores.
+                </p>
               )}
               {!carregandoPar && !erroPar && parceiros.length > 0 && (
                 <table className="w-full border-collapse text-[12px]">
