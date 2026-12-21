@@ -450,8 +450,24 @@ routerAdd(
        * mostrem o mesmo universo. MEDIDO em dez/2026: R$ 407.687,59.
        */
       const paiEstoqueCapex = '3010000'
+      /**
+       * AS DUAS NATUREZAS QUE COMPOEM CAPEX — 21/12/2026.
+       * DECISAO DO DONO: "os lancamentos com CODNAT in (3020104,2010101) devem
+       * compor EXCLUSIVAMENTE o tipo CAPEX ... e qualquer outro tipo".
+       * MEDIDO em 2026, todas as lojas (R$): 3020104 = 714.464,08 e
+       * 2010101 = 825.392,20; total 1.539.856,28 que sai de Despesas e nao
+       * entra em nenhum outro tipo (medido: ZERO linha delas em CMV).
+       *
+       * A declaracao fica AQUI, antes do `fltCapexF`, porque o modo CAPEX
+       * precisa dela no proprio WHERE. Antes ela era declarada depois e o
+       * `capex=1` restringia so' a arvore 3.00-3.01 — perdia o 2010101
+       * (R$ 60.494,00 em dez/2026 na loja 14).
+       */
+      const NAT_CAPEX_EXTRA = '3020104,2010101'
       const fltCapexF = querCapex
-        ? ' AND F.CODNAT IN ( ' +
+        ? ' AND ( F.CODNAT IN (' +
+          NAT_CAPEX_EXTRA +
+          ') OR F.CODNAT IN ( ' +
           '   SELECT N.CODNAT FROM TGFNAT N WHERE N.CODNAT = 3000000 ' +
           '   OR (N.CODNATPAI = 3000000 AND N.CODNAT <> ' +
           paiEstoqueCapex +
@@ -467,7 +483,7 @@ routerAdd(
           paiEstoqueCapex +
           ') ' +
           '   )) ' +
-          ' ) '
+          ' ) ) '
         : ''
       const NAT_MERC = '1020401,1051604,3010101,3010104'
       /**
@@ -485,7 +501,6 @@ routerAdd(
        * A arvore 3.00-3.01 continua valendo em paralelo: `IN ()` aceita a
        * uniao sem duplicar (CODNAT e' unico por linha).
        */
-      const NAT_CAPEX_EXTRA = '3020104,2010101'
       /**
        * GRUPOS DE DESPESA DO PLANO — 21/12/2026.
        * São os 5 grupos que a tela de Despesas lista no N2 (medido):
