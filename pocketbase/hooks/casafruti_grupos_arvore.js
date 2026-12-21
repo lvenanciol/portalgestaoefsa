@@ -521,10 +521,7 @@ routerAdd(
            */
           ' ROUND(SUM(CASE ' +
           '   WHEN F.RECDESP = 1 THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ' +
-          '   WHEN F.RECDESP = -1 AND NOT EXISTS (SELECT 1 FROM TGFNAT NX WHERE NX.CODNAT = F.CODNAT ' +
-          '        AND NVL(NX.CODGRUPONAT,0) IN (' +
-          GRUPOS_DESP +
-          ')) THEN F.VLRDESDOB ' +
+          "   WHEN F.RECDESP = -1 AND SUBSTR(TO_CHAR(F.CODNAT),1,2) NOT IN ('10','20') THEN F.VLRDESDOB " +
           '   ELSE 0 END),2) RECEITA_GERAL_AJUSTES, ' +
           ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT IN (' +
           NAT_MERC +
