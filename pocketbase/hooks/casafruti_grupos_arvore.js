@@ -193,6 +193,10 @@ routerAdd(
       const modoF = String(q.fluxo).trim()
       const anoF = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
       const mesF = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
+      /* competencia de HOJE — usada para decidir TTL longo de mes fechado */
+      const hojeFF = new Date()
+      const anoHojeF = hojeFF.getUTCFullYear()
+      const mesHojeF = hojeFF.getUTCMonth() + 1
       const empF = String(q.empresa || '').trim()
       /**
        * CHAVE CURTA DO RESUMO — 21/12/2026.
@@ -259,8 +263,9 @@ routerAdd(
          * A versão fica NO PREFIXO, valendo para 'todas' e para número —
          * não existe mais caminho sem versão.
          */
+        // CHAVE v7 — 21/12/2026: TTL longo para mes fechado (pendencia B) e TROCA ja na v6. Subiu porque o VALOR de DESP_TOT em mes fechado pode mudar com a exclusao da troca.
         // CHAVE v6 — 21/12/2026: a REGRA mudou (3020104 e 2010101 viraram CAPEX e sairam de Despesas) e a chave tinha de subir junto. As 97 chaves v5 gravadas ate 16:50 seguiam sendo servidas com a regua velha: a tela dava Desp 8.359.466,86 em nov/2026 e o recalculado dava 7.822.012,71 — os 537.454,15 eram as duas naturezas ainda contadas como despesa.
-        'casafruti_fluxo_v6_' +
+        'casafruti_fluxo_v7_' +
         campoDataF +
         '_' +
         anoF +
@@ -282,7 +287,27 @@ routerAdd(
               const msF = new Date(brutoF).getTime()
               if (!isNaN(msF)) idadeF = (Date.now() - msF) / 60000
             } catch (_) {}
-            if (!isNaN(idadeF) && idadeF < 720) {
+            /**
+             * TTL POR COMPETENCIA — 21/12/2026 (pendencia B do dono).
+             * =====================================================
+             * "Carregamento dos cards/indicadores de jan/26 a out/26 estao
+             * muito lentos."
+             *
+             * MEDIDO antes desta correcao: mes fechado custa 22,5 a 75,5 s
+             * a frio (out/26 estourava o gateway em 120 s, HTTP 504) e o
+             * cache so vivia 720 min. Resultado pratico: quem abria jan-out
+             * depois de meio dia de trabalho pagava o custo cheio outra vez,
+             * todo dia, em todos os 10 meses.
+             *
+             * MES FECHADO NAO MUDA MAIS. Passado o mes, nenhum lancamento
+             * novo entra naquela competencia — o TTL longo so evita gastar
+             * ERP por um dado que nao muda. O mes corrente (e o anterior,
+             * enquanto fechar nao estabiliza) seguem com 720 min para pegar
+             * baixa, ajuste e virada de titulo do dia.
+             */
+            const mesFechadoF = anoF * 100 + mesF < anoHojeF * 100 + mesHojeF
+            const ttlF = mesFechadoF ? 60 * 24 * 30 : 720
+            if (!isNaN(idadeF) && idadeF < ttlF) {
               let gF = null
               try {
                 const txtF = cFluxo.getString('payload')
@@ -843,7 +868,7 @@ routerAdd(
            * seguintes; `forcar=1` ignora.
            */
           const chaveN2 = chaveCurtaFR(
-            'casafruti_fluxo_n2r4_' +
+            'casafruti_fluxo_n2r5_' +
               campoR +
               '_' +
               tipoR +
@@ -1142,20 +1167,39 @@ routerAdd(
          * O `cache.hit` vinha sempre falso. Agora le' primeiro, como o resto
          * do projeto, e o cron de aquecimento tem o que servir.
          */
+        /**
+         * O RESUMO TAMBEM PRECISA DO TTL LONGO — pendencia B, 21/12/2026.
+         * N1 e N2 do Resumo sao a mesma conta do Fluxo, sobre a mesma
+         * tabela: mes fechado custa 30-60 s a frio e nao muda mais.
+         */
         const chaveR = chaveCurtaFR(
-          'casafruti_fluxo_r5_' + anoF + '_resumo_' + campoR + '_' + (empF || 'todas'),
+          'casafruti_fluxo_r6_' + anoF + '_resumo_' + campoR + '_' + (empF || 'todas'),
           temPeriodoFR ? deFR + '_' + ateFR : 'ano',
         )
         if (String(q.forcar || '') !== '1') {
           try {
             const cR = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveR })
             if (cR) {
-              const txtR = cR.getString('payload')
-              if (txtR) {
-                const gR = JSON.parse(String(txtR))
-                if (gR && typeof gR === 'object') {
-                  gR.cache = { hit: true }
-                  return e.json(200, gR)
+              /**
+               * TTL POR COMPETENCIA — pendencia B, 21/12/2026.
+               * O Resumo NAO tinha prazo nenhum: ou servia para sempre, ou
+               * nunca servia. Mes fechado usa 30 dias; o resto, 720 min.
+               */
+              let idadeR = NaN
+              try {
+                const brutoR = String(cR.getString('gerado_em') || '').replace(' ', 'T')
+                const msR = new Date(brutoR).getTime()
+                if (!isNaN(msR)) idadeR = (Date.now() - msR) / 60000
+              } catch (_) {}
+              const ttlR = anoF * 100 + mesF < anoHojeF * 100 + mesHojeF ? 60 * 24 * 30 : 720
+              if (!isNaN(idadeR) && idadeR < ttlR) {
+                const txtR = cR.getString('payload')
+                if (txtR) {
+                  const gR = JSON.parse(String(txtR))
+                  if (gR && typeof gR === 'object') {
+                    gR.cache = { hit: true, idade_min: Math.round(idadeR) }
+                    return e.json(200, gR)
+                  }
                 }
               }
             }
@@ -2438,7 +2482,22 @@ routerAdd(
             (/^\d+$/.test(empD) ? ' AND M.CODEMP = ' + empD + ' ' : '') +
             'GROUP BY M.CODEMP, M.CODNAT',
         )
-        if (!rOrc.erro) {
+        /**
+         * ERRO NAO VIRA ORCAMENTO ZERO — varredura item d, 21/12/2026.
+         * ==========================================================
+         * Era `if (!rOrc.erro) { ... }` sem else: TGFMET vazio (o normal
+         * hoje) e falha de SQL davam o MESMO resultado na tela — coluna de
+         * orcamento em branco. Nao da' para distinguir "nao ha orcamento
+         * lancado" de "a consulta quebrou", e o dono leria a segunda como a
+         * primeira.
+         */
+        if (rOrc.erro) {
+          try {
+            console.log('[despesas orcamento] SQL: ' + String(rOrc.erro).slice(0, 200))
+          } catch (_) {}
+          return e.json(502, { ok: false, erro: 'despesas orcamento (TGFMET): ' + rOrc.erro })
+        }
+        {
           for (const row of rOrc.rows || []) {
             const ce = String(Number(row[0]))
             const cn = String(Number(row[1]))
@@ -2582,7 +2641,30 @@ routerAdd(
           (/^\d+$/.test(empD) ? ' AND F.CODEMP = ' + empD + ' ' : ' ') +
           'GROUP BY F.CODEMP'
         const rRL = rodarD(sqlRL)
-        if (!rRL.erro) {
+        /**
+         * ERRO NAO VIRA RECEITA LIQUIDA ZERO — varredura item d, 21/12/2026.
+         * =============================================================
+         * `rlD` alimenta a RECEITA LIQUIDA de cada janela, que e' o
+         * denominador do percentual de despesa sobre receita no N1. Com o
+         * erro engolido, uma falha de SQL zerava a receita da janela e TODA
+         * linha daquela coluna aparecia com percentual absurdo (divisao por
+         * zero) — sem nenhum aviso na tela.
+         */
+        if (rRL.erro) {
+          try {
+            console.log(
+              '[despesas receita liq janela ' +
+                (i + 1) +
+                '] SQL: ' +
+                String(rRL.erro).slice(0, 200),
+            )
+          } catch (_) {}
+          return e.json(502, {
+            ok: false,
+            erro: 'despesas receita liquida janela ' + (i + 1) + ': ' + rRL.erro,
+          })
+        }
+        {
           for (const row of rRL.rows || []) {
             rlD[i][String(Number(row[0]))] = Number(row[1]) || 0
           }
@@ -4540,7 +4622,21 @@ routerAdd(
             ') ' +
             'GROUP BY ITE.CODPROD'
           const rEnt = rodarS(sqlEnt, 175)
-          if (!rEnt.erro) {
+          /**
+           * ERRO NAO VIRA PRECO DE ENTRADA NULO — varredura item d, 21/12/2026.
+           * =================================================================
+           * `faixa` alimenta as colunas de maior/menor/media entrada do
+           * detalhe de produto. Com o erro engolido, toda a coluna saia "—"
+           * e a leitura possivel era "este produto nunca teve entrada",
+           * quando na verdade a consulta tinha falhado.
+           */
+          if (rEnt.erro) {
+            try {
+              console.log('[sem custo entradas] SQL: ' + String(rEnt.erro).slice(0, 200))
+            } catch (_) {}
+            return e.json(502, { ok: false, erro: 'sem custo entradas: ' + rEnt.erro })
+          }
+          {
             for (const row of rEnt.rows || []) {
               faixa[String(Number(row[0]))] = {
                 maior_entrada: row[1] === null ? null : Number(row[1]),
