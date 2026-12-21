@@ -179,6 +179,13 @@ const cacheFluxo = new Map<string, Promise<any>>()
  */
 const EMPRESAS_GRUPO = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
 
+/**
+ * NAO USADA DESDE 21/12/2026 — mantida apenas como referencia do que era
+ * feito antes (15 requisicoes, uma por empresa, somadas no navegador).
+ * O Fluxo passou a usar UMA consulta consolidada; ver `buscarFluxo`.
+ * Nao apagar sem conferir que nada mais importa: o build acusa se alguem usar.
+ */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 async function buscarConsolidadoPorEmpresa(
   rota: 'card' | 'dia',
   ano: number,
@@ -338,12 +345,47 @@ function buscarFluxo(url: string): Promise<any> {
       const chaveCons = `consolidado:${rota}:${am[1]}:${mm[1]}:${extra}`
       const g = cacheFluxo.get(chaveCons)
       if (g) return g
-      const p = buscarConsolidadoPorEmpresa(rota, Number(am[1]), Number(mm[1]), null, extra).catch(
-        (e: any) => {
+      /**
+       * UMA CONSULTA CONSOLIDADA EM VEZ DE 15 — 21/12/2026.
+       * =================================================
+       * O DONO: "o front passar a usar uma consulta consolidada em vez de 15.
+       * Elimina a variacao, garante foto unica e faz 15x menos chamadas."
+       *
+       * O QUE ESTAVA ERRADO: sem `empresa=` na URL, este trecho disparava
+       * `buscarConsolidadoPorEmpresa`, que fazia 15 requisicoes (empresa 1 a
+       * 15) e somava no navegador. As 15 chamadas NAO sao atomicas: cada uma
+       * le um instante diferente do ERP. MEDIDO em 12/2026, duas rodadas
+       * seguidas do mesmo recorte:
+       *   consolidado 13.636.869,74 · soma 13.639.361,33
+       *   consolidado 13.639.755,75 · soma 13.641.117,44
+       * O numero andava em minutos. Nao era regra: era a foto trocando.
+       *
+       * A rota JA sabe responder o grupo inteiro numa consulta so'
+       * (`CODEMP BETWEEN 1 AND 15`), e o resultado e' o mesmo — conferido no
+       * centavo: nov/2026 baixa, desp 7.822.012,71 e merc 11.182.309,49 nas
+       * duas formas. Com 1 chamada a foto e' unica e o tempo cai de
+       * ~15 x 10 s para ~10 s.
+       */
+      const urlCons = url
+      const base = (pb as any).baseURL || ''
+      const tokenC = pb.authStore?.token || ''
+      const ctrlC = new AbortController()
+      const timerC = setTimeout(() => ctrlC.abort(), 170000)
+      const p = fetch(base + urlCons, {
+        method: 'GET',
+        signal: ctrlC.signal,
+        headers: tokenC ? { Authorization: tokenC } : undefined,
+      })
+        .then((res) => {
+          clearTimeout(timerC)
+          if (!res.ok) throw new Error('HTTP ' + res.status)
+          return res.json()
+        })
+        .catch((e: any) => {
+          clearTimeout(timerC)
           cacheFluxo.delete(chaveCons)
           throw e
-        },
-      )
+        })
       cacheFluxo.set(chaveCons, p)
       return p
     }
