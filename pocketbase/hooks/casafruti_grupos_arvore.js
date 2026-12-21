@@ -465,6 +465,8 @@ routerAdd(
        * (R$ 60.494,00 em dez/2026 na loja 14).
        */
       const NAT_CAPEX_EXTRA = '3020104,2010101'
+      // TROCA DE PRODUTO — decisao do dono 21/12/2026. MEDIDO na NUNOTA 7181732: a linha de -50,44 tem CODTIPTIT=157 (TROCA) e RECDESP=-1 na natureza 1010101. Em 2026 sao 4.176 linhas, R$ 99.042,75, TODAS em Despesas. Passam a compor RECEITA AJUSTE, que deduz o recebido. O campo que identifica e' CODTIPTIT=157 — nao a natureza, nao o sinal, nao o CODTIPOPER 1154 (a nota toda e' venda).
+      const TIPO_TIT_TROCA = 157
       const fltCapexF = querCapex
         ? ' AND ( F.CODNAT IN (' +
           NAT_CAPEX_EXTRA +
@@ -590,6 +592,10 @@ routerAdd(
            */
           ' ROUND(SUM(CASE ' +
           '   WHEN F.RECDESP = 1 THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ' +
+          /* TROCA entra como credito na receita: RECDESP=-1 na 1010101, CODTIPTIT=157 */
+          '   WHEN F.RECDESP = -1 AND NVL(F.CODTIPTIT,0) = ' +
+          TIPO_TIT_TROCA +
+          ' THEN F.VLRDESDOB ' +
           '   ELSE 0 END),2) RECEITA_GERAL_AJUSTES, ' +
           ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT IN (' +
           NAT_MERC +
@@ -619,17 +625,23 @@ routerAdd(
           NAT_MERC +
           ') AND F.CODNAT NOT IN (' +
           NAT_CAPEX_EXTRA +
-          ') THEN F.VLRDESDOB ELSE 0 END),2) DESP_TOT, ' +
+          ') AND NVL(F.CODTIPTIT,0) <> ' +
+          TIPO_TIT_TROCA +
+          ' THEN F.VLRDESDOB ELSE 0 END),2) DESP_TOT, ' +
           ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT NOT IN (' +
           NAT_MERC +
           ') AND F.CODNAT NOT IN (' +
           NAT_CAPEX_EXTRA +
-          ') THEN NVL(F.VLRBAIXA,0) ELSE 0 END),2) DESP_PG, ' +
+          ') AND NVL(F.CODTIPTIT,0) <> ' +
+          TIPO_TIT_TROCA +
+          ' THEN NVL(F.VLRBAIXA,0) ELSE 0 END),2) DESP_PG, ' +
           ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT NOT IN (' +
           NAT_MERC +
           ') AND F.CODNAT NOT IN (' +
           NAT_CAPEX_EXTRA +
-          ') THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) DESP_AJUSTES, ' +
+          ') AND NVL(F.CODTIPTIT,0) <> ' +
+          TIPO_TIT_TROCA +
+          ' THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) DESP_AJUSTES, ' +
           /**
            * COLUNAS DE CAPEX — TOTAL, ABERTO E PAGO — 20/12/2026.
            * ======================================================
@@ -860,14 +872,19 @@ routerAdd(
           }
           let condR = ''
           if (tipoR === 'cmv') {
-            condR = 'F.RECDESP = -1 AND F.CODNAT IN (' + NAT_MERC_R + ')'
+            condR =
+              'F.RECDESP = -1 AND F.CODNAT IN (' +
+              NAT_MERC_R +
+              ') AND NVL(F.CODTIPTIT,0) <> ' +
+              TIPO_TIT_TROCA
           } else if (tipoR === 'despesas') {
             condR =
               'F.RECDESP = -1 AND F.CODNAT NOT IN (' +
               NAT_MERC_R +
               ') AND F.CODNAT NOT IN (' +
               NAT_CAPEX_EXTRA +
-              ')'
+              ') AND NVL(F.CODTIPTIT,0) <> ' +
+              TIPO_TIT_TROCA
           } else if (tipoR === 'capex') {
             condR =
               'F.RECDESP = -1 AND ( F.CODNAT IN (' +
@@ -1041,7 +1058,13 @@ routerAdd(
           const mesAtualTxt = anoF + '-' + (mesF < 10 ? '0' : '') + mesF
           const mapMa = {}
           const mapAno = {}
-          if (!rPorMes.erro) {
+          /* ERRO NAO VIRA MEDIA VAZIA — varredura item d, 21/12/2026 */
+          if (rPorMes.erro) {
+            try {
+              console.log('[resumo medias] SQL: ' + String(rPorMes.erro).slice(0, 200))
+            } catch (_) {}
+          }
+          {
             for (const row of rPorMes.rows || []) {
               const cp = String(row[0])
               const mv = String(row[1] || '')
@@ -1149,12 +1172,16 @@ routerAdd(
           ' ROUND(SUM(CASE WHEN F.RECDESP = 1 THEN F.VLRDESDOB ELSE 0 END),2) RECEITAS, ' +
           ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT IN (' +
           NAT_MERC_R +
-          ') THEN F.VLRDESDOB ELSE 0 END),2) CMV, ' +
+          ') AND NVL(F.CODTIPTIT,0) <> ' +
+          TIPO_TIT_TROCA +
+          ' THEN F.VLRDESDOB ELSE 0 END),2) CMV, ' +
           ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT NOT IN (' +
           NAT_MERC_R +
           ') AND F.CODNAT NOT IN (' +
           NAT_CAPEX_EXTRA +
-          ') THEN F.VLRDESDOB ELSE 0 END),2) DESPESAS, ' +
+          ') AND NVL(F.CODTIPTIT,0) <> ' +
+          TIPO_TIT_TROCA +
+          ' THEN F.VLRDESDOB ELSE 0 END),2) DESPESAS, ' +
           ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND ( F.CODNAT IN (' +
           NAT_CAPEX_EXTRA +
           ') OR F.CODNAT IN (' +
@@ -1178,12 +1205,22 @@ routerAdd(
           const cmv = num(row[2])
           const desp = num(row[3])
           const cap = num(row[4])
-          const todos = cmv + desp
+          /**
+           * "TODOS" PASSA A INCLUIR CAPEX — ITEM c, 21/12/2026.
+           * ==============================================
+           * O DONO: "'Todos' deve incluir Capex".
+           * Antes: Todos = CMV + Despesas (CAPEX ficava fora, com a nota
+           * explicando). Agora: Todos = CMV + Despesas + CAPEX, que e' o que
+           * a coluna "Total" do Fluxo tambem faz (merc + desp somados na
+           * grade). CAPEX ja nao esta dentro de Despesas desde a reclassifi-
+           * cacao das naturezas 3020104/2010101, entao nao ha dupla contagem.
+           */
+          const todos = cmv + desp + cap
           totR.receitas += rec
           totR.cmv += cmv
           totR.despesas += desp
           totR.capex += cap
-          totR.todos += todos
+          totR.todos += todos /* ja inclui capex (item c) */
           meses.push({
             mes: String(row[0] || ''),
             rotulo: String(row[0] || '').slice(5, 7) + '/' + String(row[0] || '').slice(2, 4),
@@ -1209,8 +1246,8 @@ routerAdd(
           meses: meses,
           rodape: rodapeR,
           nota:
-            'CAPEX está contido em DESPESAS nesta régua (medido em dez/2026). ' +
-            'Por isso TODOS = CMV + DESPESAS, sem somar CAPEX outra vez.',
+            'TODOS = CMV + DESPESAS + CAPEX. CAPEX saiu de DESPESAS em 21/12/2026 ' +
+            '(naturezas 3020104 e 2010101), por isso nao ha dupla contagem.',
           capex_contido_em_despesas: true,
         }
         try {
@@ -1422,7 +1459,7 @@ routerAdd(
         todF(f3[1]) +
         ' THEN 3 ' +
         '    END JAN, ' +
-        '    F.RECDESP, F.CODNAT, F.CODPARC, ' +
+        '    F.RECDESP, F.CODNAT, F.CODPARC, NVL(F.CODTIPTIT,0) CODTIPTIT, ' +
         '    F.VLRDESDOB VLRTOT, COALESCE(F.VLRBAIXA,0) PAGO, ' +
         '    COALESCE(NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0),0) AJ ' +
         '  FROM TGFFIN F ' +
@@ -1471,6 +1508,9 @@ routerAdd(
          * (21/12/2026): estorno é RECDESP=-1 fora dos 5 grupos de despesa.
          */
         ' ROUND(SUM(CASE WHEN RECDESP=1 THEN AJ ' +
+        '  WHEN RECDESP=-1 AND NVL(CODTIPTIT,0) = ' +
+        TIPO_TIT_TROCA +
+        ' THEN VLRTOT ' +
         '  ELSE 0 END),2) REC_AJ, ' +
         ' ROUND(SUM(CASE WHEN RECDESP=-1 AND CODNAT IN (' +
         NAT_MERC +
@@ -2035,7 +2075,14 @@ routerAdd(
           (empI ? ' AND F.CODEMP = ' + empI + ' ' : ' ') +
           ''
         const rN4 = rodarI(sqlN4)
-        if (!rN4.erro) {
+        /* ERRO NAO VIRA LISTA VAZIA — varredura item d, 21/12/2026 */
+        if (rN4.erro) {
+          try {
+            console.log('[investimentos n4] SQL: ' + String(rN4.erro).slice(0, 200))
+          } catch (_) {}
+          return e.json(502, { ok: false, erro: 'investimentos n4: ' + rN4.erro })
+        }
+        {
           for (const row of rN4.rows || []) {
             n4I.push({
               data: String(row[0] || ''),
