@@ -822,6 +822,94 @@ routerAdd(
             ? null
             : num((rTotP.rows || [])[0] ? (rTotP.rows || [])[0][1] : 0)
           const lista = []
+          /**
+           * MEDIAS DO PARCEIRO — TAREFA CASHFLOW e1 (21/12/2026).
+           * ==================================================
+           * O dono: "incluir na tela resumo no n2, colunas R$ M.A, media ano,
+           * % var m.a, % var ano a direita da coluna % para exibir a media de
+           * valores no ano para o parceiro e a variacao entre a media ano,
+           * MES ANTERIOR e o valor agrupado".
+           *
+           * `porMesParceiro` e' o total do parceiro em cada mes do ano, na
+           * MESMA regua e no MESMO campo de data da tela. A partir dele:
+           *   ma        = media dos meses FECHADOS (exclui o mes corrente)
+           *   media_ano = total do ano / meses com movimento
+           * No front, % Var M.A e % Var Ano comparam o valor agrupado com
+           * cada uma dessas medias.
+           */
+          const sqlPorMes =
+            'SELECT F.CODPARC, TO_CHAR(TRUNC(F.' +
+            campoR +
+            '),' +
+            "'" +
+            'YYYY-MM' +
+            "'" +
+            ') MES, ' +
+            ' ROUND(SUM(F.VLRDESDOB),2) V ' +
+            '  FROM TGFFIN F ' +
+            ' WHERE F.' +
+            campoR +
+            ' >= TO_DATE(' +
+            "'" +
+            ANO_R +
+            "'" +
+            ',' +
+            "'" +
+            'YYYYMMDD' +
+            "'" +
+            ') ' +
+            '   AND F.' +
+            campoR +
+            ' <  TO_DATE(' +
+            "'" +
+            ANOF_R +
+            "'" +
+            ',' +
+            "'" +
+            'YYYYMMDD' +
+            "'" +
+            ') ' +
+            '   AND F.RECDESP IN (-1,1) AND F.VLRDESDOB > 0 ' +
+            "   AND (F.PROVISAO IS NULL OR F.PROVISAO != 'S') " +
+            '   AND F.CODEMP BETWEEN 1 AND 15 ' +
+            fltEmpF +
+            '   AND ' +
+            condR +
+            ' GROUP BY F.CODPARC, TO_CHAR(TRUNC(F.' +
+            campoR +
+            '),' +
+            "'" +
+            'YYYY-MM' +
+            "'" +
+            ')'
+          const rPorMes = rodarF(sqlPorMes)
+          const mesAtualTxt = anoF + '-' + (mesF < 10 ? '0' : '') + mesF
+          const mapMa = {}
+          const mapAno = {}
+          if (!rPorMes.erro) {
+            for (const row of rPorMes.rows || []) {
+              const cp = String(row[0])
+              const mv = String(row[1] || '')
+              const vv = num(row[2])
+              const m = mapMa[cp] || { fechados: 0, somaFechados: 0, meses: 0, somaAno: 0 }
+              if (mv < mesAtualTxt) {
+                m.fechados += 1
+                m.somaFechados += vv
+              }
+              if (vv !== 0) {
+                m.meses += 1
+                m.somaAno += vv
+              }
+              mapMa[cp] = m
+            }
+          }
+          for (const k of Object.keys(mapMa)) {
+            const m = mapMa[k]
+            mapAno[k] = {
+              ma: m.fechados > 0 ? Math.round((m.somaFechados / m.fechados) * 100) / 100 : null,
+              media_ano: m.meses > 0 ? Math.round((m.somaAno / m.meses) * 100) / 100 : null,
+            }
+          }
           let totP = 0
           for (const row of rP.rows || []) {
             const v = num(row[2])
@@ -831,6 +919,8 @@ routerAdd(
               parceiro: String(row[1] || ''),
               valor: rr(v),
               qtd: num(row[3]),
+              ma: mapAno[String(row[0])] ? mapAno[String(row[0])].ma : null,
+              media_ano: mapAno[String(row[0])] ? mapAno[String(row[0])].media_ano : null,
             })
           }
           return e.json(200, {

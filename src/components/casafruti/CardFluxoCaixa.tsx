@@ -1000,7 +1000,7 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
    *
    * 'venc' e o padrao (comportamento historico do card).
    */
-  const [campoData, setCampoData] = useState<'venc' | 'data'>('venc')
+  const [campoData, setCampoData] = useState<'venc' | 'data' | 'baixa'>('venc')
   /** TELA RESUMO — item e */
   const [resumoAberto, setResumoAberto] = useState(false)
   const diasVisiveis = range
@@ -1213,7 +1213,7 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
       (emp ? '&empresa=' + emp : '') +
       (tipo === 'capex' ? '&capex=1' : '') +
       /* CAMPO DE DATA — item d: a rota decide DTVENC x DTNEG por aqui */
-      (campoData === 'data' ? '&campo=data' : '')
+      (campoData === 'data' ? '&campo=data' : campoData === 'baixa' ? '&campo=baixa' : '')
     buscarFluxo(urlFluxo)
       .then((d: any) => {
         if (!vivo) return
@@ -1250,7 +1250,7 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
       titulo="Fluxo de Caixa — Casafruti"
       subtitulo={
         'TGFFIN por ' +
-        (campoData === 'data' ? 'negociação' : 'vencimento') +
+        (campoData === 'data' ? 'negociação' : campoData === 'baixa' ? 'baixa' : 'vencimento') +
         ' · receita × mercadoria × despesa'
       }
       trilha={[{ label: 'Movimento diário' }]}
@@ -1261,8 +1261,12 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
       rodape={
         <>
           Fonte: TGFFIN (RECDESP -1/1, sem provisão, VLRDESDOB &gt; 0) · por{' '}
-          {campoData === 'data' ? 'DTNEG (negociação)' : 'DTVENC (vencimento)'} · mercadoria =
-          naturezas 1020401/1020402/1051604/2010101/3010101/3010104
+          {campoData === 'data'
+            ? 'DTNEG (negociação)'
+            : campoData === 'baixa'
+              ? 'DHBAIXA (baixa)'
+              : 'DTVENC (vencimento)'}{' '}
+          · mercadoria = naturezas 1020401/1020402/1051604/2010101/3010101/3010104
         </>
       }
     >
@@ -1389,6 +1393,20 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
             >
               Negociação
             </button>
+            {/* TERCEIRA OPCAO — DATA DE BAIXA. No Sankhya e' DHBAIXA (data+hora):
+                nao existe DTBAIXA, medi as colunas de TGFFIN antes de escrever. */}
+            <button
+              type="button"
+              onClick={() => setCampoData('baixa')}
+              className={
+                'px-2.5 py-1 text-[11px] transition-colors ' +
+                (campoData === 'baixa'
+                  ? 'bg-teal-600 font-semibold text-white'
+                  : 'bg-white text-gray-700 hover:bg-gray-50')
+              }
+            >
+              Baixa
+            </button>
           </div>
           <div className="relative">
             <button
@@ -1469,7 +1487,23 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
             {diasVisiveis.length > 0 && '.'}
           </div>
         )}{' '}
-        {
+        {/*
+          RESUMO NO MESMO NIVEL — item e (21/12/2026).
+          O dono: "ao clicar no botao resumo, a tela resumo deve ser aberta no
+          mesmo nivel, ao inves de abrir tela sobreposta". Entao o Resumo NAO e'
+          mais um overlay: quando aberto, ele SUBSTITUI a grade do Fluxo aqui
+          dentro, e o "Fechar" dele devolve a grade diaria.
+        */}
+        {resumoAberto && (
+          <ResumoFluxo
+            ano={ano}
+            mes={mes}
+            emp={emp}
+            campo={campoData}
+            onFechar={() => setResumoAberto(false)}
+          />
+        )}
+        {!resumoAberto && (
           <GridConfiguravel
             generico={null as unknown as DiaFluxo}
             id="casafruti-fluxo-dia"
@@ -1547,23 +1581,8 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
               capex_pd: brl(soma('capex_pd')),
             }}
           />
-        }
+        )}
       </div>
-      {/*
-        TELA RESUMO — TAREFA CASHFLOW e (21/12/2026).
-        Por cima do modal: o N1 e' mes x tipo; clicar numa celula abre o N2
-        com os parceiros daquele tipo naquele mes, do maior para o menor.
-        Fecha so a si mesma (`onFechar`), deixando o Fluxo onde estava.
-      */}
-      {resumoAberto && (
-        <ResumoFluxo
-          ano={ano}
-          mes={mes}
-          emp={emp}
-          campo={campoData}
-          onFechar={() => setResumoAberto(false)}
-        />
-      )}
     </DrilldownModal>
   )
 }
