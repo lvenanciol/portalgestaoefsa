@@ -8202,6 +8202,104 @@ routerAdd(
           }
 
           const somaFat = listaM2Valida.reduce((s, x) => s + x.f[0], 0)
+          /**
+           * R$ CMC — CUSTO DAS ENTRADAS DE NF POR GRUPO — CFAT a1, 21/12/2026.
+           * Soma de TGFITE.VLRTOT das notas de ENTRADA (TIPMOV='C') do
+           * periodo, por grupo do produto do item. MEDIDO set/2026: 104 grupos,
+           * R$ 21.139.041,95, 7,1 s no ERP -> vai para `sankhya_cache`
+           * (mes fechado 30 dias, resto 720 min). Grupo sem cadastro entra
+           * como linha propria `(sem grupo)` (decisao do dono 21/12/2026).
+           */
+          let mapaCmc = {}
+          if (tipo === 'faturamento' && nivel === 'pai' && !soSemCusto) {
+            try {
+              const perCmc = String(ano) + String(mes).padStart(2, '0')
+              const fechCmc =
+                ano * 100 + mes < new Date().getUTCFullYear() * 100 + (new Date().getUTCMonth() + 1)
+              const chaveCmc = 'casafruti_cmc_v1_' + perCmc + '_' + (empFiltro || 'todas')
+              if (String(q.forcar || '') !== '1') {
+                try {
+                  const cC = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+                    c: chaveCmc,
+                  })
+                  if (cC) {
+                    let idC = NaN
+                    try {
+                      const bC = String(cC.getString('gerado_em') || '').replace(' ', 'T')
+                      const mC = new Date(bC).getTime()
+                      if (!isNaN(mC)) idC = (Date.now() - mC) / 60000
+                    } catch (_) {}
+                    if (!isNaN(idC) && idC < (fechCmc ? 60 * 24 * 30 : 720)) {
+                      const tC = cC.getString('payload')
+                      if (tC) mapaCmc = JSON.parse(String(tC))
+                    }
+                  }
+                } catch (_) {}
+              }
+              if (!mapaCmc || !Object.keys(mapaCmc).length) {
+                const iniCmc =
+                  "TO_DATE('01/" + String(mes).padStart(2, '0') + '/' + ano + "','DD/MM/YYYY')"
+                const proxCmc = mes === 12 ? '01' : String(mes + 1).padStart(2, '0')
+                const anoFimCmc = mes === 12 ? ano + 1 : ano
+                const fimCmc = "TO_DATE('01/" + proxCmc + '/' + anoFimCmc + "','DD/MM/YYYY')"
+                const sqlCmc =
+                  'SELECT NVL(G.CODGRUPOPROD,-1) COD, NVL(G.DESCRGRUPOPROD,' +
+                  "'(sem grupo)'" +
+                  ') NOME, ROUND(SUM(NVL(ITE.VLRTOT,0)),2) CMC, ROUND(SUM(ITE.QTDNEG),2) QTD, ' +
+                  'COUNT(DISTINCT CAB.NUNOTA) NFS FROM TGFCAB CAB ' +
+                  'JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+                  'JOIN TGFPRO P ON P.CODPROD=ITE.CODPROD ' +
+                  'JOIN TGFGRU G ON G.CODGRUPOPROD=P.CODGRUPOPROD ' +
+                  "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 " +
+                  (/^\d+$/.test(empFiltro)
+                    ? ' AND CAB.CODEMP = ' + empFiltro + ' '
+                    : ' AND CAB.CODEMP BETWEEN 1 AND 15 ') +
+                  ' AND CAB.DTNEG>=' +
+                  iniCmc +
+                  ' AND CAB.DTNEG<' +
+                  fimCmc +
+                  ' GROUP BY NVL(G.CODGRUPOPROD,-1), NVL(G.DESCRGRUPOPROD,' +
+                  "'(sem grupo)'" +
+                  ')'
+                const rCmc = rodar(sqlCmc)
+                if (rCmc.erro) {
+                  try {
+                    console.log('[cfat cmc] SQL: ' + String(rCmc.erro).slice(0, 160))
+                  } catch (_) {}
+                } else {
+                  mapaCmc = {}
+                  for (const row of rCmc.rows || []) {
+                    mapaCmc[String(Number(row[0]))] = {
+                      nome: String(row[1] || ''),
+                      cmc: Number(row[2]) || 0,
+                      qtd: Number(row[3]) || 0,
+                      nfs: Number(row[4]) || 0,
+                    }
+                  }
+                  try {
+                    let rcp = null
+                    try {
+                      rcp = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+                        c: chaveCmc,
+                      })
+                    } catch (_) {}
+                    if (!rcp) {
+                      const clc = $app.findCollectionByNameOrId('sankhya_cache')
+                      rcp = new Record(clc)
+                      rcp.set('chave', chaveCmc)
+                    }
+                    rcp.set('payload', JSON.stringify(mapaCmc))
+                    rcp.set('gerado_em', new Date().toISOString())
+                    $app.save(rcp)
+                  } catch (_) {}
+                }
+              }
+            } catch (eCmc) {
+              try {
+                console.log('[cfat cmc] falhou: ' + String(eCmc).slice(0, 140))
+              } catch (_) {}
+            }
+          }
           const gruposM2 = []
           /* itera a lista FILTRADA: loja sem faturamento no mês não entra
              (alinha o R$ A.A do nível 1 ao card — 02/12/2026) */
@@ -8369,6 +8467,32 @@ routerAdd(
               qtd_mes: round2(a2.qd[0]),
               qtd_aa: round2(a2.qd[1]),
               qtd_ma: round2(a2.qd[2]),
+              /**
+               * R$ CMV EM REAIS — TAREFA CFAT a2, 21/12/2026.
+               * =============================================
+               * O DONO pediu a coluna "R$ CMV" no card FATURAMENTO (N1),
+               * a direita de "R$ Mes", com o custo dos produtos vendidos
+               * pelo MESMO custo do card CMV.
+               *
+               * `a2.c` ja' e' o custo acumulado do grupo; a quantidade e'
+               * `a2.qd`. O numero NAO e' novo: e' o mesmo que ja' alimenta
+               * `custo_medio_mes` (a2.c / a2.qd[0]) logo acima. So' passa a
+               * ser devolvido em REAIS, que e' o que a coluna mostra.
+               */
+              custo_mes: soSemCusto
+                ? round2(
+                    (metricasSemCusto && metricasSemCusto[String(a2.codgrupo)]
+                      ? metricasSemCusto[String(a2.codgrupo)].custo
+                      : 0) || 0,
+                  )
+                : round2(a2.c || 0),
+              /* CFAT a1 — CMC das notas de ENTRADA do grupo (mapaCmc acima) */
+              cmc_mes: mapaCmc[String(a2.codgrupo)] ? round2(mapaCmc[String(a2.codgrupo)].cmc) : 0,
+              cmc_unit_mes:
+                mapaCmc[String(a2.codgrupo)] && mapaCmc[String(a2.codgrupo)].qtd > 0
+                  ? round2(mapaCmc[String(a2.codgrupo)].cmc / mapaCmc[String(a2.codgrupo)].qtd)
+                  : null,
+              cmc_nfs_mes: mapaCmc[String(a2.codgrupo)] ? mapaCmc[String(a2.codgrupo)].nfs : 0,
             })
           }
           /**
