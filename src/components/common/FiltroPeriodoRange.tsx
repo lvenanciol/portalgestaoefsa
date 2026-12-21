@@ -252,8 +252,22 @@ export function FiltroPeriodoRange({ valor, onMudar, ano, mes, rotulo = 'Períod
           <div className="mb-1 flex items-center gap-1">
             <input
               value={txtDe}
-              onChange={(e) => setTxtDe(mascaraBr(e.target.value))}
               onBlur={() => aplicarDigitado(txtDe, txtAte)}
+              /**
+               * APLICA AO COMPLETAR — item b, 21/12/2026.
+               * O dono: "ao informar um filtro o sistema deve aplicar
+               * imediatamente e recarregar a tela se necessario".
+               *
+               * Antes so' aplicava no Enter ou ao sair do campo: quem
+               * digitava 05/12/2026 e olhava a grade via o numero velho ate'
+               * clicar fora. Agora, no instante em que o texto vira uma data
+               * completa e valida, o filtro e' aplicado.
+               */
+              onChange={(e) => {
+                const v = mascaraBr(e.target.value)
+                setTxtDe(v)
+                if (v.length === 10 && isoDeBr(v)) aplicarDigitado(v, txtAte)
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') aplicarDigitado(txtDe, txtAte)
               }}
@@ -266,7 +280,12 @@ export function FiltroPeriodoRange({ valor, onMudar, ano, mes, rotulo = 'Períod
             <span className="text-[10px] text-gray-400">até</span>
             <input
               value={txtAte}
-              onChange={(e) => setTxtAte(mascaraBr(e.target.value))}
+              onChange={(e) => {
+                const v = mascaraBr(e.target.value)
+                setTxtAte(v)
+                /* idem: ao completar a data final, aplica na hora */
+                if (v.length === 10 && isoDeBr(v)) aplicarDigitado(txtDe, v)
+              }}
               onBlur={() => aplicarDigitado(txtDe, txtAte)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') aplicarDigitado(txtDe, txtAte)

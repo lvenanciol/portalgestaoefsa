@@ -452,6 +452,22 @@ routerAdd(
         : ''
       const NAT_MERC = '1020401,1051604,3010101,3010104'
       /**
+       * CAPEX POR COD N A T — DECISAO DO DONO, 21/12/2026.
+       * ================================================
+       * "os documentos/transacoes/lancamentos com CODNAT in (3020104,2010101)
+       *  devem compor o tipo CAPEX no fluxo de caixa ao inves de despesas".
+       *
+       * MEDIDO em 2026, todas as lojas (R$):
+       *   3020104 MAQUINAS, APARELHOS E EQUIP (IMOBILIZADO) ...... 714.464,08
+       *   2010101 ADIANTAMENTO A FORNECEDORES (DESPESA) .......... 825.392,20
+       *   total que sai de Despesas ............................ 1.539.856,28
+       *
+       * Essas duas naturezas passam a ser CAPEX na regua do Fluxo e do Resumo.
+       * A arvore 3.00-3.01 continua valendo em paralelo: `IN ()` aceita a
+       * uniao sem duplicar (CODNAT e' unico por linha).
+       */
+      const NAT_CAPEX_EXTRA = '3020104,2010101'
+      /**
        * GRUPOS DE DESPESA DO PLANO — 21/12/2026.
        * São os 5 grupos que a tela de Despesas lista no N2 (medido):
        *   1020000 deduções · 1040000 pessoal · 1050000 operacionais ·
@@ -566,12 +582,18 @@ routerAdd(
           ') THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) EFVCASA_AJUSTES, ' +
           ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT NOT IN (' +
           NAT_MERC +
+          ') AND F.CODNAT NOT IN (' +
+          NAT_CAPEX_EXTRA +
           ') THEN F.VLRDESDOB ELSE 0 END),2) DESP_TOT, ' +
           ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT NOT IN (' +
           NAT_MERC +
+          ') AND F.CODNAT NOT IN (' +
+          NAT_CAPEX_EXTRA +
           ') THEN NVL(F.VLRBAIXA,0) ELSE 0 END),2) DESP_PG, ' +
           ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT NOT IN (' +
           NAT_MERC +
+          ') AND F.CODNAT NOT IN (' +
+          NAT_CAPEX_EXTRA +
           ') THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) DESP_AJUSTES, ' +
           /**
            * COLUNAS DE CAPEX — TOTAL, ABERTO E PAGO — 20/12/2026.
@@ -588,7 +610,9 @@ routerAdd(
            * exatamente um deslocamento de indice que causou a divergencia
            * corrigida hoje.
            */
-          ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT IN ( ' +
+          ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND ( F.CODNAT IN (' +
+          NAT_CAPEX_EXTRA +
+          ') OR F.CODNAT IN ( ' +
           '   SELECT N.CODNAT FROM TGFNAT N WHERE N.CODNAT = 3000000 ' +
           '   OR (N.CODNATPAI = 3000000 AND N.CODNAT <> 3010000) ' +
           '   OR (N.CODNATPAI IN (SELECT N2.CODNAT FROM TGFNAT N2 ' +
@@ -596,8 +620,10 @@ routerAdd(
           '   OR (N.CODNATPAI IN (SELECT N3.CODNAT FROM TGFNAT N3 ' +
           '        WHERE N3.CODNATPAI IN (SELECT N4.CODNAT FROM TGFNAT N4 ' +
           '           WHERE N4.CODNATPAI = 3000000 AND N4.CODNAT <> 3010000))) ' +
-          ' ) THEN F.VLRDESDOB ELSE 0 END),2) CAPEX_TOT, ' +
-          ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT IN ( ' +
+          ' ) ) THEN F.VLRDESDOB ELSE 0 END),2) CAPEX_TOT, ' +
+          ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND ( F.CODNAT IN (' +
+          NAT_CAPEX_EXTRA +
+          ') OR F.CODNAT IN ( ' +
           '   SELECT N.CODNAT FROM TGFNAT N WHERE N.CODNAT = 3000000 ' +
           '   OR (N.CODNATPAI = 3000000 AND N.CODNAT <> 3010000) ' +
           '   OR (N.CODNATPAI IN (SELECT N2.CODNAT FROM TGFNAT N2 ' +
@@ -605,8 +631,10 @@ routerAdd(
           '   OR (N.CODNATPAI IN (SELECT N3.CODNAT FROM TGFNAT N3 ' +
           '        WHERE N3.CODNATPAI IN (SELECT N4.CODNAT FROM TGFNAT N4 ' +
           '           WHERE N4.CODNATPAI = 3000000 AND N4.CODNAT <> 3010000))) ' +
-          ' ) THEN NVL(F.VLRBAIXA,0) ELSE 0 END),2) CAPEX_PG, ' +
-          ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT IN ( ' +
+          ' ) ) THEN NVL(F.VLRBAIXA,0) ELSE 0 END),2) CAPEX_PG, ' +
+          ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND ( F.CODNAT IN (' +
+          NAT_CAPEX_EXTRA +
+          ') OR F.CODNAT IN ( ' +
           '   SELECT N.CODNAT FROM TGFNAT N WHERE N.CODNAT = 3000000 ' +
           '   OR (N.CODNATPAI = 3000000 AND N.CODNAT <> 3010000) ' +
           '   OR (N.CODNATPAI IN (SELECT N2.CODNAT FROM TGFNAT N2 ' +
@@ -614,7 +642,7 @@ routerAdd(
           '   OR (N.CODNATPAI IN (SELECT N3.CODNAT FROM TGFNAT N3 ' +
           '        WHERE N3.CODNATPAI IN (SELECT N4.CODNAT FROM TGFNAT N4 ' +
           '           WHERE N4.CODNATPAI = 3000000 AND N4.CODNAT <> 3010000))) ' +
-          ' ) THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) CAPEX_AJUSTES ' +
+          ' ) ) THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) CAPEX_AJUSTES ' +
           'FROM TGFFIN F ' +
           'WHERE F.' +
           campoDataF +
@@ -747,9 +775,19 @@ routerAdd(
           if (tipoR === 'cmv') {
             condR = 'F.RECDESP = -1 AND F.CODNAT IN (' + NAT_MERC_R + ')'
           } else if (tipoR === 'despesas') {
-            condR = 'F.RECDESP = -1 AND F.CODNAT NOT IN (' + NAT_MERC_R + ')'
+            condR =
+              'F.RECDESP = -1 AND F.CODNAT NOT IN (' +
+              NAT_MERC_R +
+              ') AND F.CODNAT NOT IN (' +
+              NAT_CAPEX_EXTRA +
+              ')'
           } else if (tipoR === 'capex') {
-            condR = 'F.RECDESP = -1 AND F.CODNAT IN (' + CX_R + ')'
+            condR =
+              'F.RECDESP = -1 AND ( F.CODNAT IN (' +
+              NAT_CAPEX_EXTRA +
+              ') OR F.CODNAT IN (' +
+              CX_R +
+              ') )'
           } else if (tipoR === 'receitas') {
             condR = 'F.RECDESP = 1'
           } else {
@@ -1021,10 +1059,14 @@ routerAdd(
           ') THEN F.VLRDESDOB ELSE 0 END),2) CMV, ' +
           ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT NOT IN (' +
           NAT_MERC_R +
+          ') AND F.CODNAT NOT IN (' +
+          NAT_CAPEX_EXTRA +
           ') THEN F.VLRDESDOB ELSE 0 END),2) DESPESAS, ' +
-          ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT IN (' +
+          ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND ( F.CODNAT IN (' +
+          NAT_CAPEX_EXTRA +
+          ') OR F.CODNAT IN (' +
           CX_R +
-          ') THEN F.VLRDESDOB ELSE 0 END),2) CAPEX ' +
+          ') ) THEN F.VLRDESDOB ELSE 0 END),2) CAPEX ' +
           comumR +
           ' GROUP BY TO_CHAR(TRUNC(F.' +
           campoR +
@@ -1353,12 +1395,18 @@ routerAdd(
         ') THEN VLRTOT ELSE 0 END),2) EFC_TOT, ' +
         ' ROUND(SUM(CASE WHEN RECDESP=-1 AND CODNAT NOT IN (' +
         NAT_MERC +
+        ') AND CODNAT NOT IN (' +
+        NAT_CAPEX_EXTRA +
         ') THEN VLRTOT ELSE 0 END),2) DESP_TOT, ' +
         ' ROUND(SUM(CASE WHEN RECDESP=-1 AND CODNAT NOT IN (' +
         NAT_MERC +
+        ') AND CODNAT NOT IN (' +
+        NAT_CAPEX_EXTRA +
         ') THEN PAGO ELSE 0 END),2) DESP_PG, ' +
         ' ROUND(SUM(CASE WHEN RECDESP=-1 AND CODNAT NOT IN (' +
         NAT_MERC +
+        ') AND CODNAT NOT IN (' +
+        NAT_CAPEX_EXTRA +
         ') THEN AJ ELSE 0 END),2) DESP_AJ ' +
         'FROM R GROUP BY JAN'
 
