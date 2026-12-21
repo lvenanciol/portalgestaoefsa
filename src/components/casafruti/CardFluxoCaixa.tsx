@@ -1520,6 +1520,8 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
             mes={mes}
             emp={emp}
             campo={campoData}
+            /* o periodo marcado no card vale tambem dentro do Resumo */
+            range={range}
             onFechar={() => setResumoAberto(false)}
           />
         )}

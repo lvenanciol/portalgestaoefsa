@@ -98,12 +98,15 @@ export function ResumoFluxo({
   mes,
   emp,
   campo,
+  range,
   onFechar,
 }: {
   ano: number
   mes: number
   emp: number | null
   campo: 'venc' | 'data' | 'baixa'
+  /** periodo marcado no card; quando existe, o Resumo recorta por ele */
+  range?: { de: string; ate: string } | null
   onFechar: () => void
 }) {
   const [meses, setMeses] = useState<MesResumo[]>([])
@@ -126,6 +129,13 @@ export function ResumoFluxo({
   const [menuN2, setMenuN2] = useState(false)
 
   const qCampo = campo === 'data' ? '&campo=data' : campo === 'baixa' ? '&campo=baixa' : ''
+  /**
+   * PERIODO DO CARD VALE NO RESUMO — 21/12/2026.
+   * Antes o Resumo ignorava o periodo e mostrava sempre os 12 meses do ano,
+   * com rodape do ano inteiro. MEDIDO: com 01/11-30/11 na tela, o Resumo
+   * devolvia janeiro a dezembro.
+   */
+  const qPeriodo = range && range.de && range.ate ? '&de=' + range.de + '&ate=' + range.ate : ''
   const qEmp = emp ? '&empresa=' + emp : ''
   const rotuloCampo =
     campo === 'data'
@@ -138,7 +148,9 @@ export function ResumoFluxo({
     let vivo = true
     setCarregando(true)
     setErro('')
-    pegar(`/backend/v1/casafruti/grupos-arvore?fluxo=resumo&ano=${ano}&mes=${mes}${qEmp}${qCampo}`)
+    pegar(
+      `/backend/v1/casafruti/grupos-arvore?fluxo=resumo&ano=${ano}&mes=${mes}${qEmp}${qCampo}${qPeriodo}`,
+    )
       .then((d: any) => {
         if (!vivo) return
         if (!d || d.ok === false) throw new Error(d?.erro || 'resposta inválida')
@@ -151,7 +163,7 @@ export function ResumoFluxo({
     return () => {
       vivo = false
     }
-  }, [ano, mes, emp, campo])
+  }, [ano, mes, emp, campo, qPeriodo])
 
   const abrirParceiros = (tipo: TipoResumo, m: MesResumo) => {
     setDrill({ tipo, mes: m.mes, rotulo: m.rotulo })
@@ -163,7 +175,7 @@ export function ResumoFluxo({
     setCarregandoPar(true)
     pegar(
       `/backend/v1/casafruti/grupos-arvore?fluxo=resumo&ano=${ano}&mes=${mes}` +
-        `&parceiro=${tipo}&mesalvo=${m.mes}${qEmp}${qCampo}`,
+        `&parceiro=${tipo}&mesalvo=${m.mes}${qEmp}${qCampo}${qPeriodo}`,
     )
       .then((d: any) => {
         if (!d || d.ok === false) throw new Error(d?.erro || 'resposta inválida')
@@ -208,7 +220,7 @@ export function ResumoFluxo({
         valorOrdenacao: (d: MesResumo) => Number((d as any)[t]) || 0,
       })),
     ],
-    [ano, mes, emp, campo],
+    [ano, mes, emp, campo, qPeriodo],
   )
 
   const rodapeN1 = useMemo(() => {

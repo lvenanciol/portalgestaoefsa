@@ -707,6 +707,41 @@ routerAdd(
           'OR (N.CODNATPAI IN (SELECT N3.CODNAT FROM TGFNAT N3 ' +
           '     WHERE N3.CODNATPAI IN (SELECT N4.CODNAT FROM TGFNAT N4 ' +
           '        WHERE N4.CODNATPAI = 3000000 AND N4.CODNAT <> 3010000)))'
+        /**
+         * FILTRO DE PERIODO — 21/12/2026.
+         * O DONO: "verifique ... se os niveis N1 e N2 estao sendo atualizados
+         * conforme todos os filtros aplicados/marcados". NAO ESTAVAM: o
+         * Resumo so' conhecia (ano, mes) e devolvia SEMPRE os 12 meses do ano,
+         * com rodape do ano inteiro. Com o periodo em 01/11-30/11 a tela
+         * continuava mostrando janeiro a dezembro.
+         */
+        const deR = String(q.de || '').trim()
+        const ateR = String(q.ate || '').trim()
+        const temPeriodoR = /^\d{4}-\d{2}-\d{2}$/.test(deR) && /^\d{4}-\d{2}-\d{2}$/.test(ateR)
+        const condPeriodoR = temPeriodoR
+          ? ' AND F.' +
+            campoR +
+            ' >= TO_DATE(' +
+            "'" +
+            deR +
+            "'" +
+            ',' +
+            "'" +
+            'YYYY-MM-DD' +
+            "'" +
+            ') ' +
+            ' AND F.' +
+            campoR +
+            ' <  TO_DATE(' +
+            "'" +
+            ateR +
+            "'" +
+            ',' +
+            "'" +
+            'YYYY-MM-DD' +
+            "'" +
+            ') + 1 '
+          : ''
         const ANO_R = String(anoF) + '0101'
         const ANOF_R = String(anoF + 1) + '0101'
         const comumR =
@@ -736,7 +771,8 @@ routerAdd(
           '   AND F.RECDESP IN (-1,1) AND F.VLRDESDOB > 0 ' +
           "   AND (F.PROVISAO IS NULL OR F.PROVISAO != 'S') " +
           '   AND F.CODEMP BETWEEN 1 AND 15 ' +
-          fltEmpF
+          fltEmpF +
+          condPeriodoR
 
         /**
          * MODO 2 — PARCEIROS DE UM TIPO NUM MÊS.
@@ -753,7 +789,16 @@ routerAdd(
            * seguintes; `forcar=1` ignora.
            */
           const chaveN2 =
-            'casafruti_fluxo_n2r1_' + campoR + '_' + tipoR + '_' + mesAlvo + '_' + (empF || 'todas')
+            'casafruti_fluxo_n2r2_' +
+            campoR +
+            '_' +
+            tipoR +
+            '_' +
+            mesAlvo +
+            '_' +
+            (empF || 'todas') +
+            '_' +
+            (temPeriodoR ? deR + '_' + ateR : 'mes')
           if (String(q.forcar || '') !== '1') {
             try {
               const cN2 = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
@@ -830,6 +875,7 @@ routerAdd(
             "   AND (F.PROVISAO IS NULL OR F.PROVISAO != 'S') " +
             '   AND F.CODEMP BETWEEN 1 AND 15 ' +
             fltEmpF +
+            condPeriodoR +
             '   AND ' +
             condR +
             ' GROUP BY F.CODPARC, P.NOMEPARC ' +
@@ -877,6 +923,7 @@ routerAdd(
             "   AND (F.PROVISAO IS NULL OR F.PROVISAO != 'S') " +
             '   AND F.CODEMP BETWEEN 1 AND 15 ' +
             fltEmpF +
+            condPeriodoR +
             '   AND ' +
             condR
           const rTotP = rodarF(sqlTotP)
@@ -938,6 +985,7 @@ routerAdd(
             "   AND (F.PROVISAO IS NULL OR F.PROVISAO != 'S') " +
             '   AND F.CODEMP BETWEEN 1 AND 15 ' +
             fltEmpF +
+            condPeriodoR +
             '   AND ' +
             condR +
             ' GROUP BY F.CODPARC, TO_CHAR(TRUNC(F.' +
@@ -1029,7 +1077,15 @@ routerAdd(
          * O `cache.hit` vinha sempre falso. Agora le' primeiro, como o resto
          * do projeto, e o cron de aquecimento tem o que servir.
          */
-        const chaveR = 'casafruti_fluxo_r2_' + anoF + '_resumo_' + campoR + '_' + (empF || 'todas')
+        const chaveR =
+          'casafruti_fluxo_r3_' +
+          anoF +
+          '_resumo_' +
+          campoR +
+          '_' +
+          (empF || 'todas') +
+          '_' +
+          (temPeriodoR ? deR + '_' + ateR : 'ano')
         if (String(q.forcar || '') !== '1') {
           try {
             const cR = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveR })
