@@ -45,10 +45,18 @@
 // (07:05 UTC) — fora do horário comercial.
 // ============================================================================
 
-cronAdd('casafruti_desempenho_aquecer', '5 * * * *', () => {
+/*
+ * NOME — 21/12/2026. NAO reutilizar `casafruti_desempenho_aquecer`: esse nome
+ * JA EXISTE em `casafruti_desempenho_cron.js` (cronAdd com `*\/5 * * * *` e um
+ * portao em `alertas_crons` cujo padrao e `0 1 * * *`, ou seja 22:00 BRT).
+ * Medido em 21/12 as 07:35 UTC: o PocketBase registrou o MEU nome com
+ * `durationMs: 0` — colisao de nome faz o segundo cronAdd ser ignorado.
+ * Nome novo, sem colisao, e o horario e' meu.
+ */
+cronAdd('casafruti_tela_aquecer', '*/5 * * * *', () => {
   const log = function (m) {
     try {
-      console.log('[des-aquecer] ' + m)
+      console.log('[tela-aquecer] ' + m)
     } catch (_) {}
   }
 
