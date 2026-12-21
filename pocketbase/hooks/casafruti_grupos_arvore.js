@@ -9294,7 +9294,7 @@ routerAdd(
               produtos_sem_custo: Number(semCustoCmv[String(codStr)] || 0),
             })
           }
-          return e.json(200, {
+          const _outCmv = {
             ok: true,
             empresa: 'Casafruti',
             nivel: nivel,
@@ -9308,7 +9308,53 @@ routerAdd(
             // é calculado no cliente contra o faturamento do mesmo grupo.
             custo_local: true,
             cache: { hit: false, fonte: 'casafruti_cmv_grupo' },
-          })
+          }
+          /* GRAVA O CACHE DO CARD CMV — 21/12/2026 (pendencia B).
+             ESTE e' o caminho que a tela chama: ?nivel=pai&tipo=cmv.
+             Sem cache ele paga 17-22 s em TODA abertura: para montar os tres
+             mapas de custo a rota pagina casafruti_custo ate 200 vezes.
+             A LEITURA da mesma chave esta no inicio do handler.
+             Mes fechado: 30 dias (nao muda mais). O resto: 720 min.
+             sem_custo=1 NAO e' cacheado — e' recorte de trabalho, nao de
+             indicador, e muda a cada carga de custo. */
+          try {
+            if (String(q.sem_custo || '') !== '1') {
+              const _chG =
+                'casafruti_arv_g_v1_' +
+                String(q.tipo || 'faturamento') +
+                '_' +
+                String(q.nivel || 'pai') +
+                '_' +
+                String(q.ano || '') +
+                '_' +
+                String(q.mes || '') +
+                '_' +
+                String(q.empresa || 'todas') +
+                '_' +
+                String(q.pai || '-') +
+                '_' +
+                '' +
+                '_' +
+                (String(q.tipo_loja || '') || '-')
+              let _rC = null
+              try {
+                _rC = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: _chG })
+              } catch (_) {}
+              if (!_rC) {
+                const _clC = $app.findCollectionByNameOrId('sankhya_cache')
+                _rC = new Record(_clC)
+                _rC.set('chave', _chG)
+              }
+              _rC.set('payload', JSON.stringify(_outCmv))
+              _rC.set('gerado_em', new Date().toISOString())
+              $app.save(_rC)
+            }
+          } catch (eCmvC) {
+            try {
+              console.log('[cmv-cache] falhou: ' + String(eCmvC).slice(0, 150))
+            } catch (_) {}
+          }
+          return e.json(200, _outCmv)
         }
       } catch (eLer) {
         try {
