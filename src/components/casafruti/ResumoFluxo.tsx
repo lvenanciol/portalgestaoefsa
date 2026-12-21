@@ -412,7 +412,15 @@ export function ResumoFluxo({
               colunas={colunasN1 as any}
               linhas={meses}
               chaveLinha={(d: MesResumo) => d.mes}
-              rodape={rodapeN1}
+              /**
+               * A PROPS CERTA E' `rodapePorColuna` — 21/12/2026.
+               * `rodape` espera um ReactNode; eu passei um objeto de totais e
+               * o React estourou ("Objects are not valid as a React child"),
+               * derrubando a tela inteira ao abrir o Resumo. `rodapePorColuna`
+               * existe justamente para o mapa {chaveDaColuna: total} e monta a
+               * linha na ordem das colunas visiveis.
+               */
+              rodapePorColuna={rodapeN1}
               menuColunas={menuN1}
               onFecharColunas={() => setMenuN1(false)}
             />
