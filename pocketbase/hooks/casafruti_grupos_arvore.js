@@ -486,11 +486,7 @@ routerAdd(
            *
            * Critério: `RECDESP = -1` E natureza de RECEITA (começa com 1).
            */
-          ' ROUND(SUM(CASE ' +
-          '   WHEN F.RECDESP = 1 THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ' +
-          "   WHEN F.RECDESP = -1 AND SUBSTR(TO_CHAR(F.CODNAT),1,1) = '1' THEN F.VLRDESDOB " +
-          '   ELSE 0 END),2) RECEITA_GERAL_AJUSTES, ' +
-          ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT IN (' +
+          ' ROUND(SUM(CASE WHEN F.RECDESP = 1 THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) RECEITA_GERAL_AJUSTES, ' +          ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT IN (' +
           NAT_MERC +
           ') THEN F.VLRDESDOB ELSE 0 END),2) MERC_TOT, ' +
           ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT IN (' +
@@ -516,13 +512,13 @@ routerAdd(
           ') THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) EFVCASA_AJUSTES, ' +
           ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT NOT IN (' +
           NAT_MERC +
-          ") AND SUBSTR(TO_CHAR(F.CODNAT),1,1) <> '1' THEN F.VLRDESDOB ELSE 0 END),2) DESP_TOT, " +
+          ') THEN F.VLRDESDOB ELSE 0 END),2) DESP_TOT, ' +
           ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT NOT IN (' +
           NAT_MERC +
-          ") AND SUBSTR(TO_CHAR(F.CODNAT),1,1) <> '1' THEN NVL(F.VLRBAIXA,0) ELSE 0 END),2) DESP_PG, " +
+          ') THEN NVL(F.VLRBAIXA,0) ELSE 0 END),2) DESP_PG, ' +
           ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT NOT IN (' +
           NAT_MERC +
-          ") AND SUBSTR(TO_CHAR(F.CODNAT),1,1) <> '1' THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) DESP_AJUSTES, " +
+          ') THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) DESP_AJUSTES, ' +
           /**
            * COLUNAS DE CAPEX — TOTAL, ABERTO E PAGO — 20/12/2026.
            * ======================================================
@@ -797,9 +793,7 @@ routerAdd(
          * Este SELECT monta M.A/A.A e o total do card. Sem repetir a regra do
          * estorno, o dia fecharia certo e o mês não.
          */
-        ' ROUND(SUM(CASE WHEN RECDESP=1 THEN AJ ' +
-        "   WHEN RECDESP=-1 AND SUBSTR(TO_CHAR(CODNAT),1,1) = '1' THEN VLRTOT " +
-        '   ELSE 0 END),2) REC_AJ, ' +
+        ' ROUND(SUM(CASE WHEN RECDESP=1 THEN AJ ELSE 0 END),2) REC_AJ, ' +
         ' ROUND(SUM(CASE WHEN RECDESP=-1 AND CODNAT IN (' +
         NAT_MERC +
         ') THEN VLRTOT ELSE 0 END),2) MERC_TOT, ' +
@@ -816,13 +810,13 @@ routerAdd(
         ') THEN VLRTOT ELSE 0 END),2) EFC_TOT, ' +
         ' ROUND(SUM(CASE WHEN RECDESP=-1 AND CODNAT NOT IN (' +
         NAT_MERC +
-        ") AND SUBSTR(TO_CHAR(CODNAT),1,1) <> '1' THEN VLRTOT ELSE 0 END),2) DESP_TOT, " +
+        ') THEN VLRTOT ELSE 0 END),2) DESP_TOT, " +
         ' ROUND(SUM(CASE WHEN RECDESP=-1 AND CODNAT NOT IN (' +
         NAT_MERC +
-        ") AND SUBSTR(TO_CHAR(CODNAT),1,1) <> '1' THEN PAGO ELSE 0 END),2) DESP_PG, " +
+        ') THEN PAGO ELSE 0 END),2) DESP_PG, " +
         ' ROUND(SUM(CASE WHEN RECDESP=-1 AND CODNAT NOT IN (' +
         NAT_MERC +
-        ") AND SUBSTR(TO_CHAR(CODNAT),1,1) <> '1' THEN AJ ELSE 0 END),2) DESP_AJ " +
+        ') THEN AJ ELSE 0 END),2) DESP_AJ " +
         'FROM R GROUP BY JAN'
 
       const r3 = rodarF(sql3Janelas)
