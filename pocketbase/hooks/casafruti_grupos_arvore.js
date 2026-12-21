@@ -8216,7 +8216,7 @@ routerAdd(
               const perCmc = String(ano) + String(mes).padStart(2, '0')
               const fechCmc =
                 ano * 100 + mes < new Date().getUTCFullYear() * 100 + (new Date().getUTCMonth() + 1)
-              const chaveCmc = 'casafruti_cmc_v3_' + perCmc + '_' + (empFiltro || 'todas')
+              const chaveCmc = 'casafruti_cmc_v5_' + perCmc + '_' + (empFiltro || 'todas')
               if (String(q.forcar || '') !== '1') {
                 try {
                   const cC = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
@@ -8249,7 +8249,7 @@ routerAdd(
                   'COUNT(DISTINCT CAB.NUNOTA) NFS FROM TGFCAB CAB ' +
                   'JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
                   'JOIN TGFPRO P ON P.CODPROD=ITE.CODPROD ' +
-                  'JOIN TGFGRU G ON G.CODGRUPOPROD=P.CODGRUPOPROD ' +
+                  'LEFT JOIN TGFGRU G ON G.CODGRUPOPROD=P.CODGRUPOPROD ' +
                   "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 " +
                   (/^\d+$/.test(empFiltro)
                     ? ' AND CAB.CODEMP = ' + empFiltro + ' '
@@ -8258,7 +8258,7 @@ routerAdd(
                   iniCmc +
                   ' AND CAB.DTNEG<' +
                   fimCmc +
-                  ' GROUP BY CASE WHEN G.CODGRUPAI IS NULL OR G.CODGRUPAI <= 0 OR G.CODGRUPAI = -999999999 THEN G.CODGRUPOPROD ELSE G.CODGRUPAI END'
+                  ' GROUP BY CASE WHEN G.CODGRUPAI IS NULL OR G.CODGRUPAI <= 0 OR G.CODGRUPAI = -999999999 THEN NVL(G.CODGRUPOPROD,-1) ELSE G.CODGRUPAI END'
                 const rCmc = rodar(sqlCmc)
                 if (rCmc.erro) {
                   try {
@@ -8691,11 +8691,21 @@ routerAdd(
                 g2.cmc_nfs_mes = v2 ? v2.nfs : 0
                 /* custo_mes ja' vem calculado no objeto; nada a fazer aqui */
               }
-              if (mc && mc['-1'] && !usados['-1']) {
-                const s1 = mc['-1']
+              /* GRUPO QUE SO' TEM ENTRADA — 21/12/2026.
+                 Anexar so' o que casava com a lista de VENDAS descartava o
+                 grupo que comprou e nao vendeu no mes: o total do CMC nao
+                 fechava com o ERP. Todo grupo do mapa entra como linha. */
+              const faltantesCmc = []
+              if (mc) {
+                for (const kf2 in mc) {
+                  if (!usados[kf2]) faltantesCmc.push(kf2)
+                }
+              }
+              for (const kf2 of faltantesCmc) {
+                const s1 = mc[kf2]
                 gruposM2.push({
-                  codgrupo: -1,
-                  grupo: '(sem grupo)',
+                  codgrupo: Number(kf2),
+                  grupo: s1.nome || '(sem grupo)',
                   partic_mes: null,
                   faturamento_mes: 0,
                   faturamento_aa: 0,
