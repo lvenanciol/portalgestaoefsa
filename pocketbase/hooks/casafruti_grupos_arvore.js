@@ -259,7 +259,7 @@ routerAdd(
          * A versão fica NO PREFIXO, valendo para 'todas' e para número —
          * não existe mais caminho sem versão.
          */
-        /* CHAVE v6 — 21/12/2026: a REGRA mudou (3020104 e 2010101 viraram CAPEX e sairam de Despesas) e a chave tinha de subir junto. As 97 chaves v5 gravadas ate 16:50 seguiam sendo servidas com a regua velha: a tela dava Desp 8.359.466,86 em nov/2026 e o recalculado dava 7.822.012,71 — os 537.454,15 eram as duas naturezas ainda contadas como despesa. */
+        // CHAVE v6 — 21/12/2026: a REGRA mudou (3020104 e 2010101 viraram CAPEX e sairam de Despesas) e a chave tinha de subir junto. As 97 chaves v5 gravadas ate 16:50 seguiam sendo servidas com a regua velha: a tela dava Desp 8.359.466,86 em nov/2026 e o recalculado dava 7.822.012,71 — os 537.454,15 eram as duas naturezas ainda contadas como despesa.
         'casafruti_fluxo_v6_' +
         campoDataF +
         '_' +
