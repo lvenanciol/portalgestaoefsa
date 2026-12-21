@@ -9849,7 +9849,7 @@ routerAdd(
           _rG = new Record(_colG)
           _rG.set('chave', _chaveG)
         }
-        _rG.set('payload', JSON.stringify(_resArv))
+        _rG.set('payload', JSON.stringify(out))
         _rG.set('gerado_em', new Date().toISOString())
         $app.save(_rG)
       }
