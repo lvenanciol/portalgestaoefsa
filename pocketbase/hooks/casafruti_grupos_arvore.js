@@ -9916,6 +9916,181 @@ routerAdd(
       grupos: grupos,
       cache: { hit: false },
     }
+    /**
+     * R$ CMC — CUSTO DAS ENTRADAS DE NF POR GRUPO — TAREFA CFAT a1, 21/12/2026
+     * =======================================================================
+     * O DONO: "inserir coluna R$ CMC a direita de R$ CMV, com o valor de
+     * compra por grupo de produtos, por meio do custo utilizado nas notas de
+     * entrada".
+     *
+     * O QUE E': soma de `TGFITE.VLRTOT` das NOTAS DE ENTRADA (TIPMOV='C') do
+     * periodo, agrupada pelo grupo de produto do item. A quantidade e' a mesma
+     * das notas, para o CMC unitario sair por divisao.
+     *
+     * MEDIDO (set/2026, todas as lojas): 104 grupos, R$ 21.139.041,95, em
+     * 7,1 s no ERP — por isso o resultado vai para `sankhya_cache` (mes fechado
+     * 30 dias, o resto 720 min). Sem cache, este bloco sozinho dobraria o
+     * tempo de abertura do card.
+     *
+     * ESCOPO: SO' o card Faturamento (`tipo === 'faturamento'`). Nenhum outro
+     * card e' tocado, e nenhum calculo existente muda: o CMC entra como um
+     * campo NOVO ao lado dos que ja' existiam.
+     *
+     * GRUPO SEM CADASTRO: as notas trazem itens cujo produto esta' sem grupo
+     * (`<SEM GRUPO>`, R$ 1.425.542,47 em set/2026). Por decisao do dono
+     * (21/12/2026) ele aparece como LINHA PROPRIA, nunca somado a outro grupo
+     * nem descartado — senao o total do CMC nao fecharia com o ERP.
+     */
+    if (tipo === 'faturamento' && nivel === 'pai' && String(q.sem_custo || '') !== '1') {
+      try {
+        const perCmc = String(ano) + String(mes).padStart(2, '0')
+        const fechCmc =
+          ano * 100 + mes < new Date().getUTCFullYear() * 100 + (new Date().getUTCMonth() + 1)
+        const chaveCmc = 'casafruti_cmc_v1_' + perCmc + '_' + (empFiltro || 'todas')
+        let mapaCmc = null
+        if (String(q.forcar || '') !== '1') {
+          try {
+            const cC = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+              c: chaveCmc,
+            })
+            if (cC) {
+              let idC = NaN
+              try {
+                const bC = String(cC.getString('gerado_em') || '').replace(' ', 'T')
+                const mC = new Date(bC).getTime()
+                if (!isNaN(mC)) idC = (Date.now() - mC) / 60000
+              } catch (_) {}
+              if (!isNaN(idC) && idC < (fechCmc ? 60 * 24 * 30 : 720)) {
+                const tC = cC.getString('payload')
+                if (tC) mapaCmc = JSON.parse(String(tC))
+              }
+            }
+          } catch (_) {}
+        }
+        if (!mapaCmc) {
+          const iniCmc =
+            "TO_DATE('01/" + String(mes).padStart(2, '0') + '/' + ano + "','DD/MM/YYYY')"
+          const proxCmc = mes === 12 ? '01' : String(mes + 1).padStart(2, '0')
+          const anoFimCmc = mes === 12 ? ano + 1 : ano
+          const fimCmc = "TO_DATE('01/" + proxCmc + '/' + anoFimCmc + "','DD/MM/YYYY')"
+          const sqlCmc =
+            'SELECT NVL(G.CODGRUPOPROD,-1) COD, NVL(G.DESCRGRUPOPROD,' +
+            "'(sem grupo)'" +
+            ') NOME, ' +
+            'ROUND(SUM(NVL(ITE.VLRTOT,0)),2) CMC, ' +
+            'ROUND(SUM(ITE.QTDNEG),2) QTD, COUNT(DISTINCT CAB.NUNOTA) NFS ' +
+            'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+            'JOIN TGFPRO P ON P.CODPROD=ITE.CODPROD ' +
+            'JOIN TGFGRU G ON G.CODGRUPOPROD=P.CODGRUPOPROD ' +
+            "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 " +
+            (/^\d+$/.test(empFiltro)
+              ? ' AND CAB.CODEMP = ' + empFiltro + ' '
+              : ' AND CAB.CODEMP BETWEEN 1 AND 15 ') +
+            ' AND CAB.DTNEG>=' +
+            iniCmc +
+            ' AND CAB.DTNEG<' +
+            fimCmc +
+            ' GROUP BY NVL(G.CODGRUPOPROD,-1), NVL(G.DESCRGRUPOPROD,' +
+            "'(sem grupo)'" +
+            ')'
+          const rCmc = rodar(sqlCmc)
+          /* ERRO NAO VIRA CMC ZERO — varredura item d, 21/12/2026 */
+          if (rCmc.erro) {
+            try {
+              console.log('[cfat cmc] SQL: ' + String(rCmc.erro).slice(0, 160))
+            } catch (_) {}
+            return e.json(502, { ok: false, erro: 'cfat cmc: ' + rCmc.erro })
+          }
+          mapaCmc = {}
+          for (const row of rCmc.rows || []) {
+            mapaCmc[String(Number(row[0]))] = {
+              nome: String(row[1] || ''),
+              cmc: Number(row[2]) || 0,
+              qtd: Number(row[3]) || 0,
+              nfs: Number(row[4]) || 0,
+            }
+          }
+          try {
+            let rcp = null
+            try {
+              rcp = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveCmc })
+            } catch (_) {}
+            if (!rcp) {
+              const clc = $app.findCollectionByNameOrId('sankhya_cache')
+              rcp = new Record(clc)
+              rcp.set('chave', chaveCmc)
+            }
+            rcp.set('payload', JSON.stringify(mapaCmc))
+            rcp.set('gerado_em', new Date().toISOString())
+            $app.save(rcp)
+          } catch (_) {}
+        }
+        /**
+         * Anexa o CMC em cada linha do nivel 1. `grupos` ja' foi montado com o
+         * codgrupo de cada linha; aqui so' acrescento os campos.
+         * `(sem grupo)` vem como codgrupo -1 — e' a linha propria que o dono
+         * pediu, e ela entra no array mesmo sem correspondencia em `grupos`
+         * (nesse caso e' acrescentada como linha nova no fim).
+         */
+        const chavesNoArray = {}
+        for (const g of grupos) {
+          const k = String(g.codgrupo)
+          chavesNoArray[k] = true
+          const v = mapaCmc[k]
+          g.cmc_mes = v ? round2(v.cmc) : 0
+          g.cmc_qtd_mes = v ? round2(v.qtd) : 0
+          g.cmc_unit_mes = v && v.qtd > 0 ? round2(v.cmc / v.qtd) : null
+          g.cmc_nfs_mes = v ? v.nfs : 0
+        }
+        /* grupo que so' existe nas ENTRADAS (sem venda no mes) entra como linha */
+        for (const k in mapaCmc) {
+          if (chavesNoArray[k]) continue
+          const v = mapaCmc[k]
+          grupos.push({
+            codgrupo: Number(k),
+            grupo: v.nome || '(sem grupo)',
+            faturamento_mes: 0,
+            faturamento_aa: 0,
+            faturamento_ma: 0,
+            var_aa: null,
+            var_ma: null,
+            cmv_mes: null,
+            cmv_aa: null,
+            cmv_ma: null,
+            cmv_var_aa: null,
+            cmv_var_ma: null,
+            cupons_mes: 0,
+            cupons_aa: 0,
+            cupons_ma: 0,
+            cupons_var_aa: null,
+            cupons_var_ma: null,
+            ticket_mes: null,
+            ticket_aa: null,
+            ticket_ma: null,
+            ticket_var_aa: null,
+            ticket_var_ma: null,
+            preco_mes: null,
+            preco_aa: null,
+            preco_ma: null,
+            preco_var_aa: null,
+            preco_var_ma: null,
+            custo_mes: 0,
+            custo_aa: 0,
+            custo_ma: 0,
+            cmc_mes: round2(v.cmc),
+            cmc_qtd_mes: round2(v.qtd),
+            cmc_unit_mes: v.qtd > 0 ? round2(v.cmc / v.qtd) : null,
+            cmc_nfs_mes: v.nfs,
+            so_entrada: true,
+          })
+        }
+        out.total = grupos.length
+      } catch (eCmc) {
+        try {
+          console.log('[cfat cmc] falhou: ' + String(eCmc).slice(0, 150))
+        } catch (_) {}
+      }
+    }
     /* GRAVA O CACHE DA ARVORE POR GRUPO — 21/12/2026 (pendencia B).
      * A leitura da mesma chave esta no inicio do handler (_chave).
      * Mes fechado 30 dias, o resto 720 min. Sem isso o card CMV paga
