@@ -1675,7 +1675,25 @@ routerAdd(
 
       const filtroEmpI = /^\d+$/.test(empI) ? ' AND F.CODEMP = ' + empI + ' ' : ' '
       const filtroNatI = /^\d+$/.test(natI) ? ' AND F.CODNAT = ' + natI + ' ' : ' '
+      /**
+       * FILTRO DE GRUPO — CORRIGIDO 21/12/2026.
+       * ======================================
+       * O DONO: "na tela de investimentos, ao clicar no nivel de grupos de
+       * naturezas, nao abre naturezas e depois nao abre documentos".
+       *
+       * CAUSA RAIZ: existia UM so' filtro, escrito `PAI.CODNAT = <grupo>`.
+       * O alias `PAI` so' existe no SELECT do N2 (onde ha o
+       * `JOIN TGFNAT PAI`). O SELECT do N3 tem apenas `F` e `N`, entao o
+       * Oracle rejeitava com ORA-00904 ("identificador invalido") — e o
+       * `if (!rN3.erro)` engolia o erro e devolvia lista vazia. A tela
+       * pintava "Nenhum lancamento neste nivel" e nenhum documento podia
+       * ser aberto, porque o N4 depende da natureza que o N3 deveria listar.
+       *
+       * Sao dois filtros agora, um por nivel, cada um com o alias que o
+       * SELECT daquele nivel realmente tem.
+       */
       const filtroGrupoI = /^\d+$/.test(grupoI) ? ' AND PAI.CODNAT = ' + grupoI + ' ' : ' '
+      const filtroGrupoN3I = /^\d+$/.test(grupoI) ? ' AND N.CODNATPAI = ' + grupoI + ' ' : ' '
 
       // ---- nível 1: por empresa ----
       const sqlN1 =
@@ -1782,7 +1800,13 @@ routerAdd(
           filtroEmpI +
           'GROUP BY PAI.CODNAT, PAI.DESCRNAT ORDER BY V DESC'
         const rN2 = rodarI(sqlN2)
-        if (!rN2.erro) {
+        if (rN2.erro) {
+          try {
+            console.log('[investimentos n2] SQL: ' + String(rN2.erro).slice(0, 200))
+          } catch (_) {}
+          return e.json(502, { ok: false, erro: 'investimentos n2: ' + rN2.erro })
+        }
+        {
           for (const row of rN2.rows || []) {
             n2I.push({
               codnat: Number(row[0]),
@@ -1817,10 +1841,22 @@ routerAdd(
           ' AND F.VLRDESDOB > 0 ' +
           filtroEscopoI +
           filtroEmpI +
-          filtroGrupoI +
+          filtroGrupoN3I +
           'GROUP BY N.CODNAT, N.DESCRNAT ORDER BY V DESC'
         const rN3 = rodarI(sqlN3)
-        if (!rN3.erro) {
+        /**
+         * ERRO DE SQL NAO PODE VIRAR "NENHUM LANCAMENTO" — 21/12/2026.
+         * Era `if (!rN3.erro) { ... }` sem else: o ORA-00904 do alias PAI
+         * chegava aqui e a resposta saia com `n3: []`, indistinguivel de um
+         * mes sem movimento. Agora o erro aparece na resposta e no log.
+         */
+        if (rN3.erro) {
+          try {
+            console.log('[investimentos n3] SQL: ' + String(rN3.erro).slice(0, 200))
+          } catch (_) {}
+          return e.json(502, { ok: false, erro: 'investimentos n3: ' + rN3.erro })
+        }
+        {
           for (const row of rN3.rows || []) {
             n3I.push({
               codnat: Number(row[0]),
@@ -1834,6 +1870,7 @@ routerAdd(
 
       // ---- nível 4: documentos ----
       if (modoInv === 'n4' && /^\d+$/.test(natI)) {
+        /* N4 filtra por F.CODNAT = natureza (filtroNatI), nunca por grupo: aqui nao ha JOIN com TGFNAT. */
         const sqlN4 =
           "SELECT TO_CHAR(F.DTVENC,'DD/MM/YYYY') D, F.CODPARC, P.NOMEPARC, " +
           '  F.NUMNOTA, ROUND(F.VLRDESDOB,2) V ' +
