@@ -850,11 +850,16 @@ function DetalheDespesas({
             mes={mes}
             rotulo="Período"
           />
-          {/* BOTAO UNICO DE COLUNAS — item c. `ml-auto` = canto superior direito. */}
+          {/*
+            PERÍODO À ESQUERDA DE COLUNAS — OPEX a (21/12/2026).
+            O Período já vinha antes no DOM, mas o `ml-auto` do botão Colunas
+            empurrava ele e a Loja para a direita. Sem `ml-auto`, os três
+            ficam colados à esquerda: Período → Colunas → Loja.
+          */}
           <button
             type="button"
             onClick={() => setColunasAberto((v) => !v)}
-            className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-2.5 py-1 text-[11px] text-gray-700 hover:bg-gray-50"
+            className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-2.5 py-1 text-[11px] text-gray-700 hover:bg-gray-50"
             title="Mostrar, ocultar e renomear colunas"
           >
             <span aria-hidden>▦</span>

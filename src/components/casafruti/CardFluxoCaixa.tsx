@@ -552,6 +552,21 @@ const COLUNAS_DIA: ColunaGrid<DiaFluxo>[] = [
     render: (d) => <span className="tabular-nums text-gray-500">{brl(d.merc_pd)}</span>,
     valorOrdenacao: (d) => d.merc_pd || 0,
   },
+  /**
+   * EF TOTAL — CASHFLOW c (21/12/2026). O ERP mostra EF Total primeiro e as
+   * outras duas derivam dele; faltava esta coluna na grade.
+   */
+  {
+    key: 'efvcasa_tot_col',
+    titulo: 'EF Total',
+    tooltip:
+      'EFVCASA_TOT: VLRDESDOB dos títulos de mercadoria com CODPARC 358, 359 ou 3239 (empresas do grupo).',
+    largura: 118,
+    min: 88,
+    alinhamento: 'right',
+    render: (d) => <span className="tabular-nums text-gray-700">{brl(d.efvcasa_tot)}</span>,
+    valorOrdenacao: (d) => d.efvcasa_tot || 0,
+  },
   {
     key: 'efvcasa_pg',
     titulo: 'EF Pago',
@@ -1405,6 +1420,24 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
              * preenche.
              */
             alturaMax={Math.max(320, window.innerHeight - 230)}
+            /**
+             * GRIFO DA DATA ATUAL — CASHFLOW a (21/12/2026): salmão claro na
+             * linha inteira, para achar o dia de hoje sem varrer a grade.
+             */
+            corLinha={(d) => {
+              try {
+                const agora = new Date()
+                const iso =
+                  agora.getFullYear() +
+                  '-' +
+                  String(agora.getMonth() + 1).padStart(2, '0') +
+                  '-' +
+                  String(agora.getDate()).padStart(2, '0')
+                return String(d.data || '').slice(0, 10) === iso ? '#FFE4E1' : undefined
+              } catch (_) {
+                return undefined
+              }
+            }}
             chaveLinha={(d, i) => d.data + '-' + i}
             vazio="Nenhum lançamento no período."
             rodapePorColuna={{
@@ -1431,6 +1464,16 @@ function DetalheFluxo({ ano, mes, onFechar }: { ano: number; mes: number; onFech
               desp_ajustes: brl(soma('desp_ajustes')),
               desp_pd: brl(soma('desp_pd')),
               receita_ajustes: brl(soma('receita_ajustes')),
+              /**
+               * CAPEX TAMBÉM TEM RODAPÉ — CASHFLOW b (21/12/2026).
+               * Esta lista é escrita à mão: quando as 4 colunas de Capex
+               * entraram na grade, as chaves ficaram faltando aqui e a coluna
+               * saía vazia no rodapé.
+               */
+              capex_tot: brl(soma('capex_tot')),
+              capex_pg: brl(soma('capex_pg')),
+              capex_ajustes: brl(soma('capex_ajustes')),
+              capex_pd: brl(soma('capex_pd')),
             }}
           />
         }

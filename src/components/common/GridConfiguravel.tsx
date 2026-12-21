@@ -403,6 +403,7 @@ export function GridConfiguravel<T>({
   colunas,
   linhas,
   chaveLinha,
+  corLinha,
   rodape,
   rodapePorColuna,
   barraTopo,
@@ -430,6 +431,11 @@ export function GridConfiguravel<T>({
   colunas: ColunaGrid<T>[]
   linhas: T[]
   chaveLinha: (row: T, i: number) => string
+  /**
+   * DESTAQUE DE LINHA — 21/12/2026 (TAREFA CASHFLOW a).
+   * Devolver uma cor pinta a linha inteira; `undefined` deixa como está.
+   */
+  corLinha?: (row: T) => string | undefined
   /**
    * PAINEL DE COLUNAS CONTROLADO DE FORA — 02/12/2026
    * ================================================
@@ -2234,7 +2240,11 @@ export function GridConfiguravel<T>({
               ) : (
                 <tr
                   key={chaveLinha(item.row, i)}
-                  style={{ borderBottom: '1px solid #f3f4f6' }}
+                  style={{
+                    borderBottom: '1px solid #f3f4f6',
+                    /* grifo da linha inteira — CASHFLOW a (21/12/2026) */
+                    background: corLinha ? corLinha(item.row) : undefined,
+                  }}
                   /*
                     item 0e: clique simples desce de nível. `onRowClick` herda
                     `onDoubleClickLinha` quando não é passado explicitamente.
