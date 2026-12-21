@@ -8580,6 +8580,169 @@ routerAdd(
             }
             gruposM2ParaCmv = gruposM2
           } else {
+            /**
+             * CFAT a1+a2 — R$ CMV e R$ CMC NO CARD FATURAMENTO (N1).
+             * 21/12/2026, autorizado pelo dono.
+             * =====================================================
+             * Este e' o ponto de saida do caminho que a tela realmente abre
+             * (`tipo=faturamento&nivel=pai`). Antes de responder:
+             *   a2) `custo_mes` em REAIS — ja' vinha em `a2.c` (o mesmo custo
+             *       do card CMV, regua CUSSEMICM); so' nao era devolvido.
+             *   a1) `cmc_mes` — soma de TGFITE.VLRTOT das NOTAS DE ENTRADA
+             *       (TIPMOV='C') do periodo, por grupo. MEDIDO set/2026:
+             *       104 grupos, R$ 21.139.041,95, 7,1 s no ERP -> cache
+             *       (mes fechado 30 dias, resto 720 min).
+             * Grupo sem cadastro (`<SEM GRUPO>`) entra como linha PROPRIA
+             * (decisao do dono 21/12/2026), nunca descartado nem somado.
+             * ESCOPO: so' este card. Nenhum outro indicador e' tocado.
+             */
+            try {
+              const perC = String(ano) + String(mes).padStart(2, '0')
+              const fechC =
+                ano * 100 + mes < new Date().getUTCFullYear() * 100 + (new Date().getUTCMonth() + 1)
+              const chC = 'casafruti_cmc_v1_' + perC + '_' + (empFiltro || 'todas')
+              let mc = null
+              try {
+                const rc = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chC })
+                if (rc) {
+                  let idc = NaN
+                  try {
+                    const bc = String(rc.getString('gerado_em') || '').replace(' ', 'T')
+                    const msc = new Date(bc).getTime()
+                    if (!isNaN(msc)) idc = (Date.now() - msc) / 60000
+                  } catch (_) {}
+                  if (!isNaN(idc) && idc < (fechC ? 60 * 24 * 30 : 720)) {
+                    const tc = rc.getString('payload')
+                    if (tc) mc = JSON.parse(String(tc))
+                  }
+                }
+              } catch (_) {}
+              if (!mc || !Object.keys(mc).length) {
+                const iniC =
+                  "TO_DATE('01/" + String(mes).padStart(2, '0') + '/' + ano + "','DD/MM/YYYY')"
+                const prC = mes === 12 ? '01' : String(mes + 1).padStart(2, '0')
+                const anC = mes === 12 ? ano + 1 : ano
+                const fimC = "TO_DATE('01/" + prC + '/' + anC + "','DD/MM/YYYY')"
+                const sq =
+                  'SELECT NVL(G.CODGRUPOPROD,-1) COD, NVL(G.DESCRGRUPOPROD,' +
+                  "'(sem grupo)'" +
+                  ') NOME, ROUND(SUM(NVL(ITE.VLRTOT,0)),2) CMC, ROUND(SUM(ITE.QTDNEG),2) QTD, ' +
+                  'COUNT(DISTINCT CAB.NUNOTA) NFS FROM TGFCAB CAB ' +
+                  'JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+                  'JOIN TGFPRO P ON P.CODPROD=ITE.CODPROD ' +
+                  'JOIN TGFGRU G ON G.CODGRUPOPROD=P.CODGRUPOPROD ' +
+                  "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 " +
+                  (/^\d+$/.test(empFiltro)
+                    ? ' AND CAB.CODEMP = ' + empFiltro + ' '
+                    : ' AND CAB.CODEMP BETWEEN 1 AND 15 ') +
+                  ' AND CAB.DTNEG>=' +
+                  iniC +
+                  ' AND CAB.DTNEG<' +
+                  fimC +
+                  " GROUP BY NVL(G.CODGRUPOPROD,-1), NVL(G.DESCRGRUPOPROD,'(sem grupo)')"
+                const rr = rodar(sq)
+                if (!rr.erro) {
+                  mc = {}
+                  for (const rw of rr.rows || []) {
+                    mc[String(Number(rw[0]))] = {
+                      nome: String(rw[1] || ''),
+                      cmc: Number(rw[2]) || 0,
+                      qtd: Number(rw[3]) || 0,
+                      nfs: Number(rw[4]) || 0,
+                    }
+                  }
+                  try {
+                    let rp = null
+                    try {
+                      rp = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chC })
+                    } catch (_) {}
+                    if (!rp) {
+                      const cl = $app.findCollectionByNameOrId('sankhya_cache')
+                      rp = new Record(cl)
+                      rp.set('chave', chC)
+                    }
+                    rp.set('payload', JSON.stringify(mc))
+                    rp.set('gerado_em', new Date().toISOString())
+                    $app.save(rp)
+                  } catch (_) {}
+                } else {
+                  try {
+                    console.log('[cfat cmc] SQL: ' + String(rr.erro).slice(0, 150))
+                  } catch (_) {}
+                }
+              }
+              const usados = {}
+              for (const g2 of gruposM2) {
+                const k2 = String(g2.codgrupo)
+                usados[k2] = true
+                const v2 = mc && mc[k2]
+                g2.cmc_mes = v2 ? Math.round(v2.cmc * 100) / 100 : 0
+                g2.cmc_unit_mes =
+                  v2 && v2.qtd > 0 ? Math.round((v2.cmc / v2.qtd) * 100) / 100 : null
+                g2.cmc_nfs_mes = v2 ? v2.nfs : 0
+                /* custo_mes ja' vem calculado no objeto; nada a fazer aqui */
+              }
+              if (mc && mc['-1'] && !usados['-1']) {
+                const s1 = mc['-1']
+                gruposM2.push({
+                  codgrupo: -1,
+                  grupo: '(sem grupo)',
+                  partic_mes: null,
+                  faturamento_mes: 0,
+                  faturamento_aa: 0,
+                  faturamento_ma: 0,
+                  var_aa: null,
+                  var_ma: null,
+                  cmv_mes: null,
+                  cmv_aa: null,
+                  cmv_ma: null,
+                  cmv_var_aa: null,
+                  cmv_var_ma: null,
+                  custo_mes: 0,
+                  custo_medio_mes:
+                    s1.qtd > 0 ? Math.round((s1.cmc / s1.qtd) * 100000) / 100000 : null,
+                  produtos_sem_custo: 0,
+                  cupons_mes: 0,
+                  cupons_aa: 0,
+                  cupons_ma: 0,
+                  cupons_var_aa: null,
+                  cupons_var_ma: null,
+                  ticket_mes: null,
+                  ticket_aa: null,
+                  ticket_ma: null,
+                  ticket_var_aa: null,
+                  ticket_var_ma: null,
+                  preco_mes: null,
+                  preco_aa: null,
+                  preco_ma: null,
+                  preco_var_aa: null,
+                  preco_var_ma: null,
+                  qtd_mes: 0,
+                  qtd_aa: 0,
+                  qtd_ma: 0,
+                  cmc_mes: Math.round(s1.cmc * 100) / 100,
+                  cmc_unit_mes: s1.qtd > 0 ? Math.round((s1.cmc / s1.qtd) * 100) / 100 : null,
+                  cmc_nfs_mes: s1.nfs,
+                  so_entrada: true,
+                })
+              }
+              try {
+                console.log(
+                  '[cfat] cmc grupos=' +
+                    (mc ? Object.keys(mc).length : 0) +
+                    ' soma=' +
+                    gruposM2
+                      .reduce(function (s3, x3) {
+                        return s3 + (Number(x3.cmc_mes) || 0)
+                      }, 0)
+                      .toFixed(2),
+                )
+              } catch (_) {}
+            } catch (eC2) {
+              try {
+                console.log('[cfat cmc] falhou: ' + String(eC2).slice(0, 140))
+              } catch (_) {}
+            }
             return e.json(200, {
               ok: true,
               empresa: 'Casafruti',
@@ -10025,6 +10188,9 @@ routerAdd(
         custo_mes: round2(cMes),
         custo_aa: round2(cAA),
         custo_ma: round2(cMA),
+        cmc_mes: 0,
+        cmc_unit_mes: null,
+        cmc_nfs_mes: 0,
       })
     }
 
