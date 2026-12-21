@@ -17,7 +17,7 @@
 
 routerAdd(
   'GET',
-  '/backend/v1/casafruti/grupos-arvore',
+  '/backend/v1/casafruti/grupos-arvore-carga',
   (e) => {
     const auth = e.auth
     if (!auth) return e.unauthorizedError('Autenticação obrigatória.')
