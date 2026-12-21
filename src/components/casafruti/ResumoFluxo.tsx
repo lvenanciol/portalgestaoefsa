@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { pb } from '@/lib/pocketbase'
+import pb from '@/lib/pocketbase/client'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
 
 /**
