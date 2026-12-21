@@ -9839,7 +9839,10 @@ routerAdd(
           String(q.empresa || 'todas') +
           '_' +
           String(q.pai || '-') +
-          '_-'
+          '_' +
+          '' +
+          '_' +
+          (String(q.tipo_loja || '') || '-')
         let _rG = null
         try {
           _rG = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: _chaveG })
