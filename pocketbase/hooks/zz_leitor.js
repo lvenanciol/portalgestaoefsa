@@ -1,5 +1,6 @@
 /// <reference path="../pb_data/types.d.ts" />
 // LEITOR TEMPORARIO — 21/12/2026. Apagado apos dividir o hook.
+// Devolve os BYTES em base64 para eu decodificar do lado de fora.
 routerAdd('GET', '/backend/v1/zz/ler', (e) => {
   let ok = false
   try {
@@ -7,54 +8,50 @@ routerAdd('GET', '/backend/v1/zz/ler', (e) => {
   } catch (_) {}
   if (!ok) return e.json(403, { erro: 'nao autorizado' })
 
-  if (String(e.request.url.query().get('acao') || '') === 'teste') {
-    const r = {}
-    // 1) $filesystem
-    try {
-      const f = $filesystem.fileFromPath('pb_hooks/casafruti_grupos_arvore.pb.src.js')
-      const s = f.string()
-      r.filesystem = { ok: true, len: s.length, ini: s.slice(0, 60) }
-    } catch (err) {
-      r.filesystem = 'erro: ' + String(err).slice(0, 120)
-    }
-    // 2) TextDecoder
-    try {
-      const b = $os.readFile('pb_hooks/casafruti_grupos_arvore.pb.src.js')
-      const s2 = new TextDecoder('utf-8').decode(b)
-      r.textdecoder = { ok: true, len: s2.length, ini: s2.slice(0, 60) }
-    } catch (err2) {
-      r.textdecoder = 'erro: ' + String(err2).slice(0, 120)
-    }
-    return e.json(200, r)
-  }
-
   const rel = String(e.request.url.query().get('path') || '').trim()
   if (!rel || rel.indexOf('..') >= 0) return e.json(400, { erro: 'path invalido' })
   const off = parseInt(String(e.request.url.query().get('off') || '0'), 10) || 0
   const len = Math.min(
     200000,
-    parseInt(String(e.request.url.query().get('len') || '100000'), 10) || 100000,
+    parseInt(String(e.request.url.query().get('len') || '150000'), 10) || 150000,
   )
 
-  let txt = null
+  let bruto = null
   try {
-    txt = $filesystem.fileFromPath(rel).string()
+    bruto = $os.readFile(rel)
   } catch (err) {
-    try {
-      txt = new TextDecoder('utf-8').decode($os.readFile(rel))
-    } catch (err2) {
-      return e.json(500, {
-        erro: 'leitura: ' + String(err).slice(0, 100) + ' / ' + String(err2).slice(0, 100),
+    return e.json(500, { erro: 'readFile: ' + String(err).slice(0, 160) })
+  }
+
+  /* Normaliza para um array de numeros, seja qual for o tipo devolvido. */
+  let bytes = []
+  try {
+    if (typeof bruto === 'string') {
+      /* se ja' veio texto, devolvo direto */
+      const total0 = bruto.length
+      const f0 = bruto.slice(off, off + len)
+      return e.json(200, {
+        total: total0,
+        off: off,
+        len: f0.length,
+        texto: true,
+        proximo: off + f0.length < total0 ? off + f0.length : null,
+        txt: f0,
       })
     }
-  }
-  const total = txt.length
-  const fatia = txt.slice(off, off + len)
+    bytes = bruto
+  } catch (_) {}
+
+  const total = bytes.length
+  const fatia = []
+  const fim = Math.min(total, off + len)
+  for (let i = off; i < fim; i++) fatia.push(Number(bytes[i]) & 255)
+
   return e.json(200, {
     total: total,
     off: off,
     len: fatia.length,
-    proximo: off + fatia.length < total ? off + fatia.length : null,
-    txt: fatia,
+    proximo: fim < total ? fim : null,
+    bytes: fatia,
   })
 })
