@@ -8216,7 +8216,7 @@ routerAdd(
               const perCmc = String(ano) + String(mes).padStart(2, '0')
               const fechCmc =
                 ano * 100 + mes < new Date().getUTCFullYear() * 100 + (new Date().getUTCMonth() + 1)
-              const chaveCmc = 'casafruti_cmc_v1_' + perCmc + '_' + (empFiltro || 'todas')
+              const chaveCmc = 'casafruti_cmc_v2_' + perCmc + '_' + (empFiltro || 'todas')
               if (String(q.forcar || '') !== '1') {
                 try {
                   const cC = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
