@@ -194,7 +194,8 @@ routerAdd(
       const anoF = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
       const mesF = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
       const empF = String(q.empresa || '').trim()
-      const campoDataF = String(q.campo || '') === 'data' ? 'DTNEG' : 'DTVENC'
+      const qCampoF = String(q.campo || '')
+      const campoDataF = qCampoF === 'data' ? 'DTNEG' : qCampoF === 'baixa' ? 'DHBAIXA' : 'DTVENC'
       /**
        * CACHE DO FLUXO DE CAIXA — 13/12/2026
        * ================================
@@ -449,7 +450,7 @@ routerAdd(
           '   )) ' +
           ' ) '
         : ''
-      const NAT_MERC = '1020401,1020402,1051604,2010101,3010101,3010104'
+      const NAT_MERC = '1020401,1051604,3010101,3010104'
       /**
        * GRUPOS DE DESPESA DO PLANO — 21/12/2026.
        * São os 5 grupos que a tela de Despesas lista no N2 (medido):
