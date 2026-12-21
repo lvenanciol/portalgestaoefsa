@@ -73,6 +73,18 @@ routerAdd(
 
     const q = e.requestInfo().query || {}
     /**
+     * GRAVA O CACHE DA ARVORE — 21/12/2026 (pendencia B).
+     * ==================================================
+     * A LEITURA ja foi posta no inicio do handler (bloco `_chave`). Aqui
+     * fica a GRAVACAO: guardo o JSON de toda resposta 200 deste caminho,
+     * sem tocar em nenhuma regra de calculo.
+     *
+     * `e.json` NAO pode ser interceptado neste PocketBase (atribuir a
+     * `e.json` faz a rota responder HTTP 400), entao a gravacao acontece
+     * no proprio `e.json` de saida do bloco de grupos — ver o patch que
+     * acompanha este.
+     */
+    /**
      * CACHE DA ARVORE POR GRUPO (tipo=cmv/faturamento/...) — 21/12/2026.
      * =================================================================
      * PENDENCIA B DO DONO: "Carregamento dos cards/indicadores de jan/26 a
@@ -9808,6 +9820,41 @@ routerAdd(
       grupos: grupos,
       cache: { hit: false },
     }
+    /* GRAVA O CACHE DA ARVORE POR GRUPO — 21/12/2026 (pendencia B).
+     * A leitura da mesma chave esta no inicio do handler (_chave).
+     * Mes fechado 30 dias, o resto 720 min. Sem isso o card CMV paga
+     * 17-22 s (200 mil linhas de casafruti_custo) em TODA abertura. */
+    try {
+      if (String(q.sem_custo || '') !== '1') {
+        const _chaveG =
+          'casafruti_arv_g_v1_' +
+          String(q.tipo || 'faturamento') +
+          '_' +
+          String(q.nivel || 'pai') +
+          '_' +
+          String(q.ano || '') +
+          '_' +
+          String(q.mes || '') +
+          '_' +
+          String(q.empresa || 'todas') +
+          '_' +
+          String(q.pai || '-') +
+          '_-'
+        let _rG = null
+        try {
+          _rG = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: _chaveG })
+        } catch (_) {}
+        if (!_rG) {
+          const _colG = $app.findCollectionByNameOrId('sankhya_cache')
+          _rG = new Record(_colG)
+          _rG.set('chave', _chaveG)
+        }
+        _rG.set('payload', JSON.stringify(_resArv))
+        _rG.set('gerado_em', new Date().toISOString())
+        $app.save(_rG)
+      }
+    } catch (_) {}
+    return e.json(200, _resArv)
 
     // ------------------------------------------------------------------
     // SÓ GRAVA CACHE COM DADO (correção 27/11/2026)
