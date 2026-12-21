@@ -486,7 +486,30 @@ routerAdd(
            *
            * Critério: `RECDESP = -1` E natureza de RECEITA (começa com 1).
            */
-          ' ROUND(SUM(CASE WHEN F.RECDESP = 1 THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) RECEITA_GERAL_AJUSTES, ' +
+          /**
+           * RECEITA AJUSTE RECEBE O ESTORNO — DECISÃO DO DONO, 21/12/2026.
+           * ============================================================
+           * "Deve entrar como receita ajuste, que por sua vez deve deduzir
+           *  o recebido."
+           *
+           * CRITÉRIO (corrigido depois de eu errar com `1xx`):
+           * estorno de receita é `RECDESP = -1` numa natureza que NÃO
+           * pertence a nenhum dos 5 grupos de DESPESA do plano:
+           *   1020000 (deduções), 1040000 (pessoal), 1050000 (operacionais),
+           *   2010000 (direitos) e 2020000 (obrigações).
+           *
+           * A primeira tentativa usou `SUBSTR(CODNAT,1,1) = '1'`, que pegou
+           * R$ 6,5 MILHÕES de natureza legítima (todas as 1xxxxxx, inclusive
+           * receita real). Medido na tela antes de reverter.
+           *
+           * Assim ele sai de Desp. Total e reduz o valor a receber, porque
+           * receita_pd = receita_tot - (receita_pg + receita_ajustes).
+           */
+          ' ROUND(SUM(CASE ' +
+          '   WHEN F.RECDESP = 1 THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ' +
+          '   WHEN F.RECDESP = -1 AND NOT EXISTS (SELECT 1 FROM TGFNAT NX WHERE NX.CODNAT = F.CODNAT ' +
+          ('        AND NVL(NX.CODGRUPONAT,0) IN (%s)) THEN F.VLRDESDOB ' % GRUPOS) +
+          '   ELSE 0 END),2) RECEITA_GERAL_AJUSTES, ' +
           ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT IN (' +
           NAT_MERC +
           ') THEN F.VLRDESDOB ELSE 0 END),2) MERC_TOT, ' +
@@ -513,13 +536,13 @@ routerAdd(
           ') THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) EFVCASA_AJUSTES, ' +
           ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT NOT IN (' +
           NAT_MERC +
-          ') THEN F.VLRDESDOB ELSE 0 END),2) DESP_TOT, ' +
+          ') AND EXISTS (SELECT 1 FROM TGFNAT NX WHERE NX.CODNAT = F.CODNAT AND NVL(NX.CODGRUPONAT,0) IN (1020000,1040000,1050000,2010000,2020000)) THEN F.VLRDESDOB ELSE 0 END),2) DESP_TOT, ' +
           ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT NOT IN (' +
           NAT_MERC +
-          ') THEN NVL(F.VLRBAIXA,0) ELSE 0 END),2) DESP_PG, ' +
+          ') AND EXISTS (SELECT 1 FROM TGFNAT NX WHERE NX.CODNAT = F.CODNAT AND NVL(NX.CODGRUPONAT,0) IN (1020000,1040000,1050000,2010000,2020000)) THEN NVL(F.VLRBAIXA,0) ELSE 0 END),2) DESP_PG, ' +
           ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT NOT IN (' +
           NAT_MERC +
-          ') THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) DESP_AJUSTES, ' +
+          ') AND EXISTS (SELECT 1 FROM TGFNAT NX WHERE NX.CODNAT = F.CODNAT AND NVL(NX.CODGRUPONAT,0) IN (1020000,1040000,1050000,2010000,2020000)) THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) DESP_AJUSTES, ' +
           /**
            * COLUNAS DE CAPEX — TOTAL, ABERTO E PAGO — 20/12/2026.
            * ======================================================
@@ -794,7 +817,14 @@ routerAdd(
          * Este SELECT monta M.A/A.A e o total do card. Sem repetir a regra do
          * estorno, o dia fecharia certo e o mês não.
          */
-        ' ROUND(SUM(CASE WHEN RECDESP=1 THEN AJ ELSE 0 END),2) REC_AJ, ' +
+        /**
+         * RECEITA AJUSTE NOS TOTAIS — mesmo critério do outro SELECT
+         * (21/12/2026): estorno é RECDESP=-1 fora dos 5 grupos de despesa.
+         */
+        ' ROUND(SUM(CASE WHEN RECDESP=1 THEN AJ ' +
+        '  WHEN RECDESP=-1 AND NOT EXISTS (SELECT 1 FROM TGFNAT NX WHERE NX.CODNAT = R.CODNAT ' +
+        ('       AND NVL(NX.CODGRUPONAT,0) IN (%s)) THEN VLRTOT ' % G) +
+        '  ELSE 0 END),2) REC_AJ, ' +
         ' ROUND(SUM(CASE WHEN RECDESP=-1 AND CODNAT IN (' +
         NAT_MERC +
         ') THEN VLRTOT ELSE 0 END),2) MERC_TOT, ' +
@@ -811,13 +841,13 @@ routerAdd(
         ') THEN VLRTOT ELSE 0 END),2) EFC_TOT, ' +
         ' ROUND(SUM(CASE WHEN RECDESP=-1 AND CODNAT NOT IN (' +
         NAT_MERC +
-        ') THEN VLRTOT ELSE 0 END),2) DESP_TOT, ' +
+        ') AND EXISTS (SELECT 1 FROM TGFNAT NX WHERE NX.CODNAT = CODNAT AND NVL(NX.CODGRUPONAT,0) IN (1020000,1040000,1050000,2010000,2020000)) THEN VLRTOT ELSE 0 END),2) DESP_TOT, ' +
         ' ROUND(SUM(CASE WHEN RECDESP=-1 AND CODNAT NOT IN (' +
         NAT_MERC +
-        ') THEN PAGO ELSE 0 END),2) DESP_PG, ' +
+        ') AND EXISTS (SELECT 1 FROM TGFNAT NX WHERE NX.CODNAT = CODNAT AND NVL(NX.CODGRUPONAT,0) IN (1020000,1040000,1050000,2010000,2020000)) THEN PAGO ELSE 0 END),2) DESP_PG, ' +
         ' ROUND(SUM(CASE WHEN RECDESP=-1 AND CODNAT NOT IN (' +
         NAT_MERC +
-        ') THEN AJ ELSE 0 END),2) DESP_AJ ' +
+        ') AND EXISTS (SELECT 1 FROM TGFNAT NX WHERE NX.CODNAT = CODNAT AND NVL(NX.CODGRUPONAT,0) IN (1020000,1040000,1050000,2010000,2020000)) THEN AJ ELSE 0 END),2) DESP_AJ ' +
         'FROM R GROUP BY JAN'
 
       const r3 = rodarF(sql3Janelas)
