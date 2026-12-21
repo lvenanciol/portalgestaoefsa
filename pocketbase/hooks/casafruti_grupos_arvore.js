@@ -441,6 +441,20 @@ routerAdd(
           ' ) '
         : ''
       const NAT_MERC = '1020401,1020402,1051604,2010101,3010101,3010104'
+      /**
+       * GRUPOS DE DESPESA DO PLANO — 21/12/2026.
+       * São os 5 grupos que a tela de Despesas lista no N2 (medido):
+       *   1020000 deduções · 1040000 pessoal · 1050000 operacionais ·
+       *   2010000 direitos · 2020000 obrigações.
+       *
+       * SERVE PARA SEPARAR ESTORNO DE RECEITA DE DESPESA:
+       * `RECDESP = -1` numa natureza FORA destes grupos é estorno de
+       * receita (reduz receita), não despesa. Foi assim que o estorno de
+       * R$ 50,44 (natureza 1010101) passou a ir para Receita Ajuste sem
+       * levar junto R$ 6,5 Mi de natureza legítima — erro que cometi com o
+       * critério `1xx` e que a tela mostrou antes de eu publicar.
+       */
+      const GRUPOS_DESP = '1020000,1040000,1050000,2010000,2020000'
       const PARC_REDE = '358,359,3239'
 
       /**
@@ -508,7 +522,9 @@ routerAdd(
           ' ROUND(SUM(CASE ' +
           '   WHEN F.RECDESP = 1 THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ' +
           '   WHEN F.RECDESP = -1 AND NOT EXISTS (SELECT 1 FROM TGFNAT NX WHERE NX.CODNAT = F.CODNAT ' +
-          ('        AND NVL(NX.CODGRUPONAT,0) IN (%s)) THEN F.VLRDESDOB ' % GRUPOS) +
+          '        AND NVL(NX.CODGRUPONAT,0) IN (' +
+          GRUPOS_DESP +
+          ')) THEN F.VLRDESDOB ' +
           '   ELSE 0 END),2) RECEITA_GERAL_AJUSTES, ' +
           ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT IN (' +
           NAT_MERC +
@@ -823,7 +839,9 @@ routerAdd(
          */
         ' ROUND(SUM(CASE WHEN RECDESP=1 THEN AJ ' +
         '  WHEN RECDESP=-1 AND NOT EXISTS (SELECT 1 FROM TGFNAT NX WHERE NX.CODNAT = R.CODNAT ' +
-        ('       AND NVL(NX.CODGRUPONAT,0) IN (%s)) THEN VLRTOT ' % G) +
+        '       AND NVL(NX.CODGRUPONAT,0) IN (' +
+        GRUPOS_DESP +
+        ')) THEN VLRTOT ' +
         '  ELSE 0 END),2) REC_AJ, ' +
         ' ROUND(SUM(CASE WHEN RECDESP=-1 AND CODNAT IN (' +
         NAT_MERC +
