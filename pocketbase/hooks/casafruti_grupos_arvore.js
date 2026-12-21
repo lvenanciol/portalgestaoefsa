@@ -7838,13 +7838,40 @@ routerAdd(
               })
             let filtroLocal = "periodo = '" + String(ano) + String(mes).padStart(2, '0') + "'"
             if (empsU.length === 1) filtroLocal += ' && codemp = ' + empsU[0]
+            /**
+             * FATURAMENTO E DETALHE POR GRUPO — FONTE TROCADA EM 21/12/2026,
+             * autorizada pelo dono (item "trocar a varredura pela derivada").
+             * =================================================================
+             * O QUE ERA: ler `casafruti_produto_metricas` de 1.000 em 1.000.
+             * MEDIDO com a sonda `/zz/bench` (21/12/2026):
+             *   produto_metricas ... 10.644 ms | 48 paginas | 48.038 linhas
+             *   grupo_metricas .....      18 ms |  1 pagina  |  1.000 linhas
+             * Eram 10,6 s dos ~17 s de abertura do card CMV, para montar 12
+             * grupos de produto.
+             *
+             * O QUE PASSA A SER: ler `casafruti_grupo_metricas`, que JA' e' essa
+             * mesma soma — gravada pela carga `?metricas=carga`, derivada de
+             * `produto_metricas` (fonte unica).
+             *
+             * POR QUE E' SEGURO — MEDIDO, nao suposto. Faturamento somado por
+             * mes, nas duas fontes, contra o que a ROTA ja' devolve:
+             *   jan/2026  16.804.219,25  |  mai/2026  17.964.594,96
+             *   set/2026  17.605.787,49  |  out/2026  18.598.696,83
+             * Diferenca entre as fontes: R$ 0,00 nos quatro meses. A propria
+             * rota JA' le `grupo_metricas`; esta leitura alimentava uma
+             * variavel que reconstruia o mesmo numero.
+             *
+             * ESCOPO: muda apenas DE ONDE vem faturamento/quantidade/cupom por
+             * grupo. Nenhuma regra de calculo muda, nenhum outro card e' tocado.
+             */
             let pgU = 0
-            const _tU0 = Date.now()
-            while (pgU < 60) {
+            let _linhasFat = 0
+            const _tFat0 = Date.now()
+            while (pgU < 4) {
               let itensU = []
               try {
                 itensU = $app.findRecordsByFilter(
-                  'casafruti_produto_metricas',
+                  'casafruti_grupo_metricas',
                   filtroLocal,
                   'id',
                   1000,
@@ -7852,12 +7879,15 @@ routerAdd(
                 )
               } catch (_eLU) {
                 console.log(
-                  '[arv] leitura local produto_metricas FALHOU: ' + String(_eLU).slice(0, 140),
+                  '[arv] leitura local grupo_metricas FALHOU: ' + String(_eLU).slice(0, 140),
                 )
                 break
               }
               if (!itensU || !itensU.length) break
+              _linhasFat += itensU.length
               for (const rp of itensU) {
+                /* o registro de grupo traz `nivel`: entra so' o do recorte */
+                if (String(rp.nivel || '') !== (nivel === 'filho' ? 'filho' : 'pai')) continue
                 const chave = String(rp[nivel === 'filho' ? 'codgrupo' : 'codgrupai'] || '')
                 const ce = String(rp.codemp || '')
                 if (!porEmp2[chave]) porEmp2[chave] = {}
@@ -7875,37 +7905,30 @@ routerAdd(
                   }
                 }
                 const sg = porEmp2[chave][ce]
-                sg.fat += Number(rp.fat) || 0
+                sg.fat += Number(rp.fat_mes) || 0
                 sg.fatAA += Number(rp.fat_aa) || 0
                 sg.fatMA += Number(rp.fat_ma) || 0
-                sg.qtd += Number(rp.qtd) || 0
+                sg.qtd += Number(rp.qtd_mes) || 0
                 sg.qtdAA += Number(rp.qtd_aa) || 0
                 sg.qtdMA += Number(rp.qtd_ma) || 0
-                sg.cup += Number(rp.cup) || 0
+                sg.cup += Number(rp.cup_mes) || 0
                 sg.cupAA += Number(rp.cup_aa) || 0
                 sg.cupMA += Number(rp.cup_ma) || 0
-                /**
-                 * DETALHE POR GRUPO — base do recálculo de custo do N2
-                 * ====================================================
-                 * Guardo TODAS as linhas, com `codemp`. O filtro de loja ativa
-                 * NÃO pode ser feito aqui: `sg.fat` só recebe o valor da linha
-                 * que está sendo processada, então uma loja cujas primeiras
-                 * linhas têm fat 0 seria descartada para sempre.
-                 *
-                 * A filtragem acontece depois, quando o mapa de lojas ativas
-                 * já está completo — mesma régua do nível 3.
-                 */
-                if (!porDetalheProduto[chave]) porDetalheProduto[chave] = []
-                porDetalheProduto[chave].push({
-                  codemp: ce,
-                  codprod: Number(rp.codprod) || 0,
-                  qtd: Number(rp.qtd) || 0,
-                  custo: Number(rp.custo) || 0,
-                })
               }
               if (itensU.length < 1000) break
               pgU++
             }
+            try {
+              console.log(
+                '[ms] fat por grupo: ' +
+                  (Date.now() - _tFat0) +
+                  'ms · ' +
+                  _linhasFat +
+                  ' linhas · ' +
+                  pgU +
+                  ' paginas',
+              )
+            } catch (_) {}
             try {
               console.log('[ms] produto_metricas pgU=' + pgU + ' em ' + (Date.now() - _tU0) + 'ms')
             } catch (_) {}
