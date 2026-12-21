@@ -716,6 +716,33 @@ routerAdd(
          */
         if (porParceiro && mesAlvo) {
           const tipoR = porParceiro.toLowerCase()
+          /**
+           * CACHE DO N2 — 21/12/2026.
+           * MEDIDO na tela: a primeira abertura deu "fetch error" — as tres
+           * consultas (total, lista e medias do ano) rodam em SERIE e a de
+           * medias varre o ANO INTEIRO por parceiro, estourando o prazo do
+           * navegador. Gravar a resposta resolve a segunda abertura e as
+           * seguintes; `forcar=1` ignora.
+           */
+          const chaveN2 =
+            'casafruti_fluxo_n2r1_' + campoR + '_' + tipoR + '_' + mesAlvo + '_' + (empF || 'todas')
+          if (String(q.forcar || '') !== '1') {
+            try {
+              const cN2 = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+                c: chaveN2,
+              })
+              if (cN2) {
+                const txtN2 = cN2.getString('payload')
+                if (txtN2) {
+                  const gN2 = JSON.parse(String(txtN2))
+                  if (gN2 && typeof gN2 === 'object') {
+                    gN2.cache = { hit: true }
+                    return e.json(200, gN2)
+                  }
+                }
+              }
+            } catch (_) {}
+          }
           let condR = ''
           if (tipoR === 'cmv') {
             condR = 'F.RECDESP = -1 AND F.CODNAT IN (' + NAT_MERC_R + ')'
@@ -923,7 +950,7 @@ routerAdd(
               media_ano: mapAno[String(row[0])] ? mapAno[String(row[0])].media_ano : null,
             })
           }
-          return e.json(200, {
+          const outN2 = {
             ok: true,
             modulo: 'resumo',
             tipo: porParceiro,
@@ -934,7 +961,23 @@ routerAdd(
             qtd_parceiros: qtdParceiros !== null ? qtdParceiros : lista.length,
             listados: lista.length,
             truncado: qtdParceiros !== null && qtdParceiros > lista.length,
-          })
+          }
+          /* grava para a proxima abertura — ver o comentario do cache acima */
+          try {
+            let recN2 = null
+            try {
+              recN2 = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveN2 })
+            } catch (_) {}
+            if (!recN2) {
+              const colN2 = $app.findCollectionByNameOrId('sankhya_cache')
+              recN2 = new Record(colN2)
+              recN2.set('chave', chaveN2)
+            }
+            recN2.set('payload', JSON.stringify(outN2))
+            recN2.set('gerado_em', new Date().toISOString())
+            $app.save(recN2)
+          } catch (_) {}
+          return e.json(200, outN2)
         }
 
         /**

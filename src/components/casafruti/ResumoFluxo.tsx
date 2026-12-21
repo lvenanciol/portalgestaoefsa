@@ -77,7 +77,7 @@ function token(): string {
 async function pegar(url: string): Promise<any> {
   const base = (pb as any).baseURL || ''
   const ctrl = new AbortController()
-  const timer = setTimeout(() => ctrl.abort(), 170000)
+  const timer = setTimeout(() => ctrl.abort(), 290000)
   try {
     const res = await fetch(base + url, {
       method: 'GET',
