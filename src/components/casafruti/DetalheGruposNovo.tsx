@@ -650,6 +650,8 @@ export function DetalheGruposNovo({
    * Ficam aqui, acima de todo hook que dependa delas.
    */
   const ehCmv = tipo === 'cmv'
+  /** card FATURAMENTO — unico onde as colunas R$ CMV e R$ CMC existem (CFAT 21/12) */
+  const ehFat = tipo === 'faturamento'
   const ehCupons = tipo === 'cupons'
   const ehTicket = tipo === 'ticket'
   const ehPreco = tipo === 'preco'
@@ -2043,6 +2045,46 @@ export function DetalheGruposNovo({
                 ? g.preco_mes || 0
                 : g.faturamento_mes,
     },
+    /**
+     * R$ CMV E R$ CMC — TAREFA CFAT a1/a2, 21/12/2026.
+     * ==============================================
+     * O DONO pediu, no nivel 1 do card FATURAMENTO:
+     *   a2) "R$ CMV" a direita de "R$ Mes" — custo dos produtos vendidos,
+     *       pelo MESMO custo do card CMV;
+     *   a1) "R$ CMC" a direita de "R$ CMV" — valor de compra por grupo,
+     *       pelo custo das notas de ENTRADA.
+     *
+     * Ambas so' aparecem no card Faturamento (`ehFat`): no card CMV a coluna
+     * de custo em R$ nao existe (la' o custo e' percentual) e nos cards de
+     * cupom/ticket/preco nao faz sentido. Isso mantem a regra do dono de nao
+     * mexer em indicador que nao foi pedido.
+     */
+    ...(ehFat
+      ? [
+          {
+            key: 'custo_reais',
+            titulo: 'R$ CMV',
+            largura: 112,
+            min: 90,
+            alinhamento: 'right' as const,
+            render: (g: any) => (
+              <span className="tabular-nums text-[12px] text-gray-600">{brl(g.custo_mes)}</span>
+            ),
+            valorOrdenacao: (g: any) => Number(g.custo_mes) || 0,
+          },
+          {
+            key: 'cmc_reais',
+            titulo: 'R$ CMC',
+            largura: 112,
+            min: 90,
+            alinhamento: 'right' as const,
+            render: (g: any) => (
+              <span className="tabular-nums text-[12px] text-gray-600">{brl(g.cmc_mes)}</span>
+            ),
+            valorOrdenacao: (g: any) => Number(g.cmc_mes) || 0,
+          },
+        ]
+      : []),
     {
       key: 'aa',
       titulo: ehCmv
