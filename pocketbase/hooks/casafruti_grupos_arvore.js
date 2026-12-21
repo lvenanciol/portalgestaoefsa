@@ -8624,9 +8624,19 @@ routerAdd(
                 const anC = mes === 12 ? ano + 1 : ano
                 const fimC = "TO_DATE('01/" + prC + '/' + anC + "','DD/MM/YYYY')"
                 const sq =
-                  'SELECT NVL(G.CODGRUPOPROD,-1) COD, NVL(G.DESCRGRUPOPROD,' +
-                  "'(sem grupo)'" +
-                  ') NOME, ROUND(SUM(NVL(ITE.VLRTOT,0)),2) CMC, ROUND(SUM(ITE.QTDNEG),2) QTD, ' +
+                  /**
+                   * AGRUPAR PELO GRUPO PAI — CORRIGIDO 21/12/2026.
+                   * O nivel 1 deste card e' por GRUPO DE TOPO (o pai), e nao
+                   * pelo subgrupo do produto. O CMC soma no PAI, com a MESMA
+                   * regra de arvore do resto do arquivo: quando CODGRUPAI e'
+                   * invalido (-999999999, nulo ou <= 0) o grupo e' de topo e o
+                   * pai e' ele mesmo.
+                   */
+                  'SELECT CASE WHEN G.CODGRUPAI IS NULL OR G.CODGRUPAI <= 0 OR G.CODGRUPAI = -999999999 ' +
+                  'THEN G.CODGRUPOPROD ELSE G.CODGRUPAI END COD, ' +
+                  'NVL(MAX(CASE WHEN G.CODGRUPAI IS NULL OR G.CODGRUPAI <= 0 OR G.CODGRUPAI = -999999999 ' +
+                  "THEN G.DESCRGRUPOPROD ELSE (SELECT MAX(P2.DESCRGRUPOPROD) FROM TGFGRU P2 WHERE P2.CODGRUPOPROD = G.CODGRUPAI) END),'(sem grupo)') NOME, " +
+                  'ROUND(SUM(NVL(ITE.VLRTOT,0)),2) CMC, ROUND(SUM(ITE.QTDNEG),2) QTD, ' +
                   'COUNT(DISTINCT CAB.NUNOTA) NFS FROM TGFCAB CAB ' +
                   'JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
                   'JOIN TGFPRO P ON P.CODPROD=ITE.CODPROD ' +
@@ -8639,7 +8649,8 @@ routerAdd(
                   iniC +
                   ' AND CAB.DTNEG<' +
                   fimC +
-                  " GROUP BY NVL(G.CODGRUPOPROD,-1), NVL(G.DESCRGRUPOPROD,'(sem grupo)')"
+                  ' GROUP BY CASE WHEN G.CODGRUPAI IS NULL OR G.CODGRUPAI <= 0 OR G.CODGRUPAI = -999999999 ' +
+                  'THEN G.CODGRUPOPROD ELSE G.CODGRUPAI END'
                 const rr = rodar(sq)
                 if (!rr.erro) {
                   mc = {}
