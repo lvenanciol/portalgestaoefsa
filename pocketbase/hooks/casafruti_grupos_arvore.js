@@ -486,7 +486,8 @@ routerAdd(
            *
            * Critério: `RECDESP = -1` E natureza de RECEITA (começa com 1).
            */
-          ' ROUND(SUM(CASE WHEN F.RECDESP = 1 THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) RECEITA_GERAL_AJUSTES, ' +          ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT IN (' +
+          ' ROUND(SUM(CASE WHEN F.RECDESP = 1 THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) RECEITA_GERAL_AJUSTES, ' +
+          ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT IN (' +
           NAT_MERC +
           ') THEN F.VLRDESDOB ELSE 0 END),2) MERC_TOT, ' +
           ' ROUND(SUM(CASE WHEN F.RECDESP = -1 AND F.CODNAT IN (' +
@@ -810,13 +811,13 @@ routerAdd(
         ') THEN VLRTOT ELSE 0 END),2) EFC_TOT, ' +
         ' ROUND(SUM(CASE WHEN RECDESP=-1 AND CODNAT NOT IN (' +
         NAT_MERC +
-        ') THEN VLRTOT ELSE 0 END),2) DESP_TOT, " +
+        ') THEN VLRTOT ELSE 0 END),2) DESP_TOT, ' +
         ' ROUND(SUM(CASE WHEN RECDESP=-1 AND CODNAT NOT IN (' +
         NAT_MERC +
-        ') THEN PAGO ELSE 0 END),2) DESP_PG, " +
+        ') THEN PAGO ELSE 0 END),2) DESP_PG, ' +
         ' ROUND(SUM(CASE WHEN RECDESP=-1 AND CODNAT NOT IN (' +
         NAT_MERC +
-        ') THEN AJ ELSE 0 END),2) DESP_AJ " +
+        ') THEN AJ ELSE 0 END),2) DESP_AJ ' +
         'FROM R GROUP BY JAN'
 
       const r3 = rodarF(sql3Janelas)
