@@ -7839,6 +7839,7 @@ routerAdd(
             let filtroLocal = "periodo = '" + String(ano) + String(mes).padStart(2, '0') + "'"
             if (empsU.length === 1) filtroLocal += ' && codemp = ' + empsU[0]
             let pgU = 0
+            const _tU0 = Date.now()
             while (pgU < 60) {
               let itensU = []
               try {
@@ -7905,6 +7906,9 @@ routerAdd(
               if (itensU.length < 1000) break
               pgU++
             }
+            try {
+              console.log('[ms] produto_metricas pgU=' + pgU + ' em ' + (Date.now() - _tU0) + 'ms')
+            } catch (_) {}
             /**
              * CONSOLIDA DEScartando LOJA SEM FATURAMENTO NO MÊS
              * (mesma regra do card: emp7 não compõe o consolidado).
@@ -8903,8 +8907,16 @@ routerAdd(
           }
 
           const nivelRecorte = nivel === 'filho' ? 'filho' : 'pai'
+          /* MARCO DE TEMPO — diagnostico 21/12/2026 (sonda removida depois) */
+          let _t0 = 0
+          try {
+            _t0 = Date.now()
+          } catch (_) {}
           const custoAAper = somarCustoPeriodo(perAA, empAtiva, nivelRecorte)
           const custoMAper = somarCustoPeriodo(perMA, empAtiva, nivelRecorte)
+          try {
+            console.log('[ms] somarCustoPeriodo=' + (Date.now() - _t0) + 'ms')
+          } catch (_) {}
 
           /**
            * NOMES DO CADASTRO — uma consulta para todo o nível (03/12/2026)
