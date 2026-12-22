@@ -11,6 +11,7 @@ import {
   PackagePlus,
   PackageCheck,
   Boxes,
+  List,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react'
@@ -240,6 +241,24 @@ function DetalheEstoque({
   const [cFim, setCFim] = useState(hojeBr())
   const [erroParam, setErroParam] = useState('')
   const [sel, setSel] = useState<LojaEst | null>(null)
+  /**
+   * TELA "TODOS" — TAREFA STOCK, 21/12/2026 (autorizada pelo dono).
+   * =============================================================
+   * Coluna "todos" no N1 que abre TODOS os estoques mensais da loja, todos
+   * os anos, com os mesmos campos do N1 e uma linha por periodo. Tela
+   * separada no MESMO nivel (decisao dele) e volta pelo botao.
+   *
+   * REGRA DA COLUNA (dono, 21/12/2026): TGFCTE.SEQUENCIA = 1 -> estoque
+   * mensal. A lista le `casafruti_estoque_resumo`, a MESMA fonte do N1:
+   * MEDIDO na emp 1, 21/12/2026 — resumo 202611 = 4.709 itens e
+   * R$ 576.292,71; N1 mostra R$ 576.299,10 (a diferenca e' o `sem_valor`
+   * do rodape). Agregar `estoque_periodo` seq=1 dava o DOBRO (R$ 1.065.936)
+   * e nao serve.
+   */
+  const [todosLoja, setTodosLoja] = useState<any>(null)
+  const [todosPeriodos, setTodosPeriodos] = useState<any[] | null>(null)
+  const [todosCarregando, setTodosCarregando] = useState(false)
+  const [todosErro, setTodosErro] = useState('')
   const [filtroGrupo, setFiltroGrupo] = useState<{ cod: any; nome: string } | null>(null)
   const [filtroSubgrupo, setFiltroSubgrupo] = useState<{ cod: any; nome: string } | null>(null)
   const [ocultarZerados, setOcultarZerados] = useState(false)
@@ -477,6 +496,29 @@ function DetalheEstoque({
       setErroItens(e?.message || String(e))
     } finally {
       setCarregandoItens(false)
+    }
+  }
+
+  /**
+   * ABRE A LISTA "TODOS" DA LOJA — TAREFA STOCK, 21/12/2026.
+   * Le a tabela local pelo endpoint `estoque-periodos?tipo=estoque`.
+   */
+  const abrirTodos = async (l: any) => {
+    setTodosLoja(l)
+    setTodosPeriodos(null)
+    setTodosErro('')
+    setTodosCarregando(true)
+    try {
+      const r = (await pb.send(
+        `/backend/v1/casafruti/estoque-periodos?tipo=estoque&empresa=${l.codemp}`,
+        { method: 'GET' },
+      )) as any
+      setTodosPeriodos(r?.periodos || [])
+    } catch (err: any) {
+      setTodosErro(String(err?.message || err || 'falha ao carregar'))
+      setTodosPeriodos([])
+    } finally {
+      setTodosCarregando(false)
     }
   }
 
@@ -950,6 +992,33 @@ function DetalheEstoque({
    */
   const colunasLojas: ColunaGrid<any>[] = useMemo(
     () => [
+      /**
+       * COLUNA "TODOS" — TAREFA STOCK, 21/12/2026.
+       * Icone de lista que abre todos os estoques mensais da loja, em
+       * todos os anos. Fica antes do codigo: e' uma ACAO sobre a loja.
+       */
+      {
+        key: 'todos',
+        titulo: '',
+        largura: 44,
+        min: 44,
+        fixa: true,
+        alinhamento: 'center' as const,
+        render: (l: any) => (
+          <button
+            type="button"
+            title="Ver todos os estoques desta loja"
+            onClick={(ev) => {
+              ev.stopPropagation()
+              void abrirTodos(l)
+            }}
+            className="inline-flex items-center justify-center h-6 w-6 rounded hover:bg-gray-200 text-gray-500 hover:text-gray-800"
+          >
+            <List className="h-3.5 w-3.5" />
+          </button>
+        ),
+        valorOrdenacao: () => 0,
+      },
       {
         key: 'codemp',
         titulo: 'Cód',
@@ -1421,7 +1490,110 @@ function DetalheEstoque({
             </div>
           )}
 
-          {!sel && !carregando && (
+          {/**
+           * TELA "TODOS" DA LOJA — TAREFA STOCK, 21/12/2026.
+           * Ramo do corpo no MESMO nivel do N1: substitui a grade de lojas
+           * enquanto aberta. Clicar na linha abre o N2 -> N3 -> N4 da loja.
+           */}
+          {todosLoja && (
+            <div className="p-2">
+              <div className="flex items-center gap-2 px-1 pb-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTodosLoja(null)
+                    setTodosPeriodos(null)
+                    setTodosErro('')
+                  }}
+                  className="inline-flex items-center gap-1 rounded border border-gray-300 px-2 py-1 text-[11px] text-gray-700 hover:bg-gray-100"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  Voltar
+                </button>
+                <span className="text-[12px] font-semibold text-gray-800">
+                  Todos os estoques · {todosLoja.empresa}
+                </span>
+                <span className="text-[11px] text-gray-500">
+                  {todosPeriodos ? `· ${todosPeriodos.length} período(s)` : ''}
+                </span>
+              </div>
+
+              {todosCarregando && (
+                <div className="flex items-center gap-2 px-2 py-6 text-[12px] text-gray-500">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Carregando os estoques…
+                </div>
+              )}
+
+              {!todosCarregando && todosErro && (
+                <div className="flex items-center gap-2 px-2 py-6 text-[12px] text-red-600">
+                  <AlertTriangle className="h-4 w-4" />
+                  {todosErro}
+                </div>
+              )}
+
+              {!todosCarregando && !todosErro && todosPeriodos && todosPeriodos.length === 0 && (
+                <div className="px-2 py-6 text-[12px] text-gray-500">
+                  Esta loja não tem estoque registrado.
+                </div>
+              )}
+
+              {!todosCarregando && !todosErro && todosPeriodos && todosPeriodos.length > 0 && (
+                <table className="w-full border-collapse text-[12px]">
+                  <thead>
+                    <tr className="bg-gray-50 text-gray-600">
+                      <th className="border-b px-2 py-1.5 text-left font-medium">Data</th>
+                      <th className="border-b px-2 py-1.5 text-left font-medium">Competência</th>
+                      <th className="border-b px-2 py-1.5 text-left font-medium">Origem</th>
+                      <th className="border-b px-2 py-1.5 text-right font-medium">Itens</th>
+                      <th className="border-b px-2 py-1.5 text-right font-medium">Valor</th>
+                      <th className="border-b px-2 py-1.5 text-center font-medium">Abrir</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {todosPeriodos.map((p: any, i: number) => (
+                      <tr
+                        key={`${p.data}-${p.periodo}-${i}`}
+                        className="hover:bg-blue-50 cursor-pointer"
+                        onDoubleClick={() => void abrirLoja(todosLoja)}
+                      >
+                        <td className="border-b px-2 py-1.5 tabular-nums text-gray-800">
+                          {dtBr(p.data)}
+                        </td>
+                        <td className="border-b px-2 py-1.5 tabular-nums text-gray-600">
+                          {p.periodo}
+                        </td>
+                        <td className="border-b px-2 py-1.5 text-gray-500">
+                          {p.origem === 'atual' ? 'saldo do dia' : 'contagem'}
+                        </td>
+                        <td className="border-b px-2 py-1.5 text-right tabular-nums text-gray-700">
+                          {Number(p.itens || 0).toLocaleString('pt-BR')}
+                        </td>
+                        <td className="border-b px-2 py-1.5 text-right tabular-nums font-semibold text-gray-800">
+                          {brl(p.valor)}
+                        </td>
+                        <td className="border-b px-2 py-1.5 text-center">
+                          <button
+                            type="button"
+                            onClick={(ev) => {
+                              ev.stopPropagation()
+                              void abrirLoja(todosLoja)
+                            }}
+                            title="Abrir o detalhe desta loja"
+                            className="inline-flex items-center justify-center h-6 w-6 rounded hover:bg-gray-200 text-gray-500 hover:text-gray-800"
+                          >
+                            <PackageCheck className="h-3.5 w-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          )}
+
+          {!sel && !carregando && !todosLoja && (
             <GridConfiguravel
               generico={null as unknown as any}
               id="casafruti-estoque-lojas"
