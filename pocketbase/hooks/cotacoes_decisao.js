@@ -343,6 +343,111 @@ routerAdd(
 )
 
 // ============================================================================
+// SINCRONIZA `valor_estimado` COM OS ITENS — pendência 2, 22/12/2026
+// ============================================================================
+// POST /backend/v1/cotacoes/sincronizar-valores
+//   {} -> todas as cotações · { cotacao_id } -> uma só
+//
+// O DONO: "valor estimado deve assumir o valor da cotação".
+//
+// A tela já deriva o valor dos itens na leitura, mas o CAMPO no banco seguia
+// 0 em 12 de 12 cotações — o que quebra relatório, exportação, integração e
+// qualquer consulta direta ao PocketBase. Este é o passo que corrige o
+// passado; daqui para frente a tela sincroniza a cada edição de item.
+//
+// REGRA: só grava quando a soma é > 0, para nunca zerar uma cotação antiga
+// que tem valor no campo e nenhum item com preço.
+// ============================================================================
+routerAdd(
+  'POST',
+  '/backend/v1/cotacoes/sincronizar-valores',
+  (e) => {
+    const auth = e.auth
+    if (!auth) return e.unauthorizedError('Autenticação obrigatória.')
+
+    let isAdmin = false
+    try {
+      const gid = auth.getString('grupo_id')
+      if (gid) {
+        const g = $app.findRecordById('grupos_permissao', gid)
+        isAdmin = String(g.getString('nome')).trim() === 'Admin'
+      }
+    } catch (_) {}
+    if (!isAdmin) throw new ForbiddenError('Só um administrador pode sincronizar valores.')
+
+    const body = e.requestInfo().body || {}
+    const soUma = String(body.cotacao_id || '').trim()
+
+    let cotacoes = []
+    try {
+      cotacoes = soUma
+        ? [$app.findRecordById('cotacoes', soUma)]
+        : $app.findRecordsByFilter('cotacoes', '', '-created', 500, 0)
+    } catch (errC) {
+      return e.badRequestError('Cotação não encontrada: ' + String(errC).slice(0, 100))
+    }
+
+    let atualizadas = 0
+    let mantidas = 0
+    const detalhe = []
+    for (const cot of cotacoes) {
+      const id = cot.id
+      let soma = 0
+      try {
+        const its = $app.findRecordsByFilter(
+          'cotacoes_itens',
+          "cotacao_id = '" + id + "'",
+          'ordem',
+          500,
+          0,
+        )
+        for (const it of its) {
+          soma += (it.getFloat('quantidade') || 0) * (it.getFloat('valor_estimado_unitario') || 0)
+        }
+      } catch (_) {}
+      soma = Math.round(soma * 100) / 100
+      const atual = cot.getFloat('valor_estimado') || 0
+      if (soma <= 0) {
+        mantidas++
+        continue
+      }
+      if (Math.abs(atual - soma) < 0.01) {
+        mantidas++
+        continue
+      }
+      try {
+        cot.set('valor_estimado', soma)
+        $app.save(cot)
+        atualizadas++
+        detalhe.push({ numero: cot.getString('numero'), de: atual, para: soma })
+      } catch (errS) {
+        detalhe.push({ numero: cot.getString('numero'), erro: String(errS).slice(0, 90) })
+      }
+    }
+
+    try {
+      console.log(
+        '[cotacoes/sincronizar-valores] total=' +
+          cotacoes.length +
+          ' atualizadas=' +
+          atualizadas +
+          ' mantidas=' +
+          mantidas,
+      )
+    } catch (_) {}
+
+    return e.json(200, {
+      ok: true,
+      total: cotacoes.length,
+      atualizadas: atualizadas,
+      mantidas: mantidas,
+      detalhe: detalhe.slice(0, 40),
+    })
+  },
+  $apis.requireAuth(),
+)
+
+// ============================================================================
 // DECISÃO POR ITEM DA COTAÇÃO — item c do dono, 22/12/2026
 // ============================================================================
 // POST /backend/v1/cotacoes/decidir-item
