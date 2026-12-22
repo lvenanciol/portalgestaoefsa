@@ -1558,7 +1558,19 @@ function DetalheEstoque({
                         onDoubleClick={() => void abrirLoja(todosLoja)}
                       >
                         <td className="border-b px-2 py-1.5 tabular-nums text-gray-800">
-                          {dtBr(p.data)}
+                          {/* 22/12/2026 (opcao D): sem detalhe quente, a data
+                              fica em cinza — a 1a abertura leva 30-90 s no ERP. */}
+                          <span className={p.tem_detalhe ? '' : 'text-gray-400'}>
+                            {dtBr(p.data)}
+                          </span>
+                          {p.tem_detalhe ? null : (
+                            <span
+                              className="ml-1 text-[10px] text-gray-400"
+                              title="Esta data ainda não foi aberta nenhuma vez: o detalhe vem do ERP na hora (30 a 90 s). A partir da primeira abertura fica instantâneo."
+                            >
+                              · a abrir
+                            </span>
+                          )}
                         </td>
                         <td className="border-b px-2 py-1.5 tabular-nums text-gray-600">
                           {p.periodo}
