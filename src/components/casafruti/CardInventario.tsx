@@ -286,6 +286,7 @@ function DetalheInventario({
   admIgnoradas: string[]
   onFechar: () => void
 }) {
+  /**
    * TELA "TODOS" — TAREFA INVTR, 21/12/2026 (autorizada pelo dono).
    * ==============================================================
    * O DONO: coluna "todos" com icone no N1 que abre TODOS os inventarios
