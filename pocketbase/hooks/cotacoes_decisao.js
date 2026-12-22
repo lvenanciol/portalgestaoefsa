@@ -1675,25 +1675,3 @@ onRecordDeleteRequest((e) => {
   }
   return e.next()
 }, 'cotacoes')
-
-// ===== SONDA TEMPORARIA (remover) =====
-routerAdd('GET', '/backend/v1/cotacoes/notif-tmp', (e) => {
-  if (!e.auth) return e.unauthorizedError('x')
-  let txt = ''
-  try {
-    const todos = $app.findRecordsByFilter('notificacoes', '', '-created', 10, 0)
-    txt += 'total lido pelo servidor: ' + todos.length + '\n'
-    for (const n of todos) {
-      txt +=
-        n.getString('tipo') +
-        ' | ' +
-        n.getString('usuario_email') +
-        ' | ' +
-        n.getString('titulo').slice(0, 50) +
-        '\n'
-    }
-  } catch (er) {
-    txt += 'ERRO ' + String(er).slice(0, 200)
-  }
-  return e.string(200, txt)
-})
