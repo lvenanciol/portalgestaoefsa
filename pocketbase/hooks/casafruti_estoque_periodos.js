@@ -37,6 +37,35 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-periodos', (e) => {
   const empFiltro = String(q.empresa || '').trim()
   const soEmp = /^\d+$/.test(empFiltro)
 
+  /**
+   * CACHE QUENTE DO N4, POR (loja, data) — 22/12/2026 (opcao D).
+   * Declarado AQUI, fora dos dois ramos, porque o Inventario e o Estoque
+   * usam o mesmo mapa. Antes ficava dentro do ramo do Inventario e o ramo
+   * do Estoque nao o enxergava (ReferenceError engolido por catch).
+   */
+  const detCache = {}
+  try {
+    let pc = 0
+    while (pc < 40) {
+      const rc = $app.findRecordsByFilter(
+        'sankhya_cache',
+        'chave ~ {:p}',
+        'gerado_em',
+        500,
+        pc * 500,
+      )
+      if (!rc || !rc.length) break
+      for (const c of rc) {
+        /* chave: casafruti_estoq_p_<tipo>_<emp>_<AAAAMMDD>_<grupo> */
+        const k = String(c.getString('chave') || '')
+        const mm = k.match(/^casafruti_estoq_p_[a-z]+_(\d+)_(\d{8})_/)
+        if (mm) detCache[mm[1] + '|' + mm[2]] = 1
+      }
+      if (rc.length < 500) break
+      pc++
+    }
+  } catch (_) {}
+
   /* ---------------- INVENTARIO: leitura direta do resumo ---------------- */
   if (tipo === 'inventario') {
     /**
@@ -63,15 +92,31 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-periodos', (e) => {
       } catch (_) {}
       return e.json(502, { ok: false, erro: 'periodos: ' + String(err) })
     }
+    /**
+     * ONDE EXISTE DETALHE (N4) — 22/12/2026 (opcao D do dono).
+     * =======================================================
+     * O N4 le TGFCTE no ERP e funciona em TODA data (medido 22/12 em
+     * 2026-09-30, 2026-06-30 e 2025-06-30), mas a PRIMEIRA abertura custa
+     * 32-90 s. Abrir uma data que ninguem nunca abriu e' lento — e o dono
+     * precisa saber disso ANTES de clicar, nao depois de esperar.
+     *
+     * Aqui marco `tem_detalhe` por (loja, data): se ja existe resposta em
+     * `casafruti_estoque_periodo` E cache quente em `sankhya_cache`, a data
+     * abre instantanea. Sem isso a lista mostra a data em cinza com a dica.
+     */
     const out = []
     for (const r of linhas || []) {
+      const ce = r.getInt('codemp')
+      const dt = String(r.get('data_ref') || '').slice(0, 10)
       out.push({
-        codemp: r.getInt('codemp'),
+        codemp: ce,
         periodo: String(r.getString('periodo') || ''),
-        data: String(r.get('data_ref') || '').slice(0, 10),
+        data: dt,
         itens: r.getFloat('itens') || 0,
         valor: r.getFloat('valor') || 0,
         linhas_sem_custo: r.getFloat('linhas_sem_custo') || 0,
+        /** true = o N4 abre sem esperar o ERP (cache quente) */
+        tem_detalhe: !!detCache[String(ce) + '|' + dt.replace(/-/g, '')],
       })
     }
     try {
@@ -123,6 +168,15 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-periodos', (e) => {
       valor_negativo: r.getFloat('valor_negativo') || 0,
       linhas_sem_custo: r.getFloat('linhas_sem_custo') || 0,
       origem: String(r.getString('tipo_estoque') || ''),
+      /** idem: true = N4 abre instantaneo (cache quente) — 22/12/2026 */
+      tem_detalhe:
+        !!detCache[
+          String(r.getInt('codemp')) +
+            '|' +
+            String(r.get('data_ref') || '')
+              .slice(0, 10)
+              .replace(/-/g, '')
+        ],
     })
   }
 
