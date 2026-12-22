@@ -1560,7 +1560,25 @@ routerAdd(
       const listaIds = codemps.join(',')
       const SQL_AGG =
         'WITH U AS ( ' +
-        '  SELECT CODEMP, MAX(DTCONTAGEM) D FROM TGFCTE WHERE SEQUENCIA = 1 AND CODEMP IN (' +
+        /**
+         * A MESMA DATA DO `itens` DA GRADE — 22/12/2026 (PENDENCIAS 1 e 2).
+         * ==============================================================
+         * O DEFEITO: a grade misturava DUAS datas na MESMA linha.
+         *   `itens` e `data` vinham da maior data de CONTAGEM (seq > 1);
+         *   `faltas`, `sobras` e `valor_estoque` vinham deste consolidado,
+         *   que escolhia `SEQUENCIA = 1` — o FECHAMENTO DO MES.
+         *
+         * MEDIDO na emp 1 (22/12/2026), na linha que o dono le:
+         *   data 10/11 · 4.709 itens · estoque R$ 853.897,91
+         *   FALTAS -R$ 966.968,55   <- maior que o estoque da loja inteira
+         * A emp 4: estoque R$ 779.190,19 e faltas -R$ 996.152,20.
+         *
+         * AGORA a data e' a MESMA das duas leituras: a da contagem vigente.
+         * `QSD` (seq 1, o que o sistema dizia ter) e `QINV` (seq 2, o que a
+         * contagem achou) sao os dois lados do MESMO inventario — e' assim
+         * que faltas e sobras passam a fazer sentido.
+         */
+        '  SELECT CODEMP, MAX(DTCONTAGEM) D FROM TGFCTE WHERE NVL(SEQUENCIA,1) > 1 AND CODEMP IN (' +
         listaIds +
         ') GROUP BY CODEMP ' +
         '), B AS ( ' +
@@ -1723,7 +1741,25 @@ routerAdd(
       try {
         const SQL_PEND =
           'WITH U AS ( ' +
-          '  SELECT CODEMP, MAX(DTCONTAGEM) D FROM TGFCTE WHERE SEQUENCIA = 1 AND CODEMP IN (' +
+          /**
+           * A MESMA DATA DO `itens` DA GRADE — 22/12/2026 (PENDENCIAS 1 e 2).
+           * ==============================================================
+           * O DEFEITO: a grade misturava DUAS datas na MESMA linha.
+           *   `itens` e `data` vinham da maior data de CONTAGEM (seq > 1);
+           *   `faltas`, `sobras` e `valor_estoque` vinham deste consolidado,
+           *   que escolhia `SEQUENCIA = 1` — o FECHAMENTO DO MES.
+           *
+           * MEDIDO na emp 1 (22/12/2026), na linha que o dono le:
+           *   data 10/11 · 4.709 itens · estoque R$ 853.897,91
+           *   FALTAS -R$ 966.968,55   <- maior que o estoque da loja inteira
+           * A emp 4: estoque R$ 779.190,19 e faltas -R$ 996.152,20.
+           *
+           * AGORA a data e' a MESMA das duas leituras: a da contagem vigente.
+           * `QSD` (seq 1, o que o sistema dizia ter) e `QINV` (seq 2, o que a
+           * contagem achou) sao os dois lados do MESMO inventario — e' assim
+           * que faltas e sobras passam a fazer sentido.
+           */
+          '  SELECT CODEMP, MAX(DTCONTAGEM) D FROM TGFCTE WHERE NVL(SEQUENCIA,1) > 1 AND CODEMP IN (' +
           listaIds +
           ') GROUP BY CODEMP ' +
           '), B AS ( ' +
