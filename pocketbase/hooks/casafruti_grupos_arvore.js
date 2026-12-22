@@ -7596,6 +7596,7 @@ routerAdd(
                     filtroMs += ' && codemp = ' + empsMs[0]
                   }
                   let pgMs = 1
+                  const _tSC = Date.now()
                   while (pgMs <= 30) {
                     const rMs = $http.send({
                       url:
@@ -7683,7 +7684,12 @@ routerAdd(
                   }
                   try {
                     console.log(
-                      '[arv] sem_custo metricas: grupos=' + Object.keys(metricasSemCusto).length,
+                      '[ms] sem_custo: ' +
+                        (Date.now() - _tSC) +
+                        'ms · pg=' +
+                        pgMs +
+                        ' · grupos=' +
+                        Object.keys(metricasSemCusto).length,
                     )
                   } catch (_) {}
                 } catch (_msErr) {
