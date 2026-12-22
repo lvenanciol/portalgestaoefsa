@@ -1406,6 +1406,17 @@ routerAdd(
           codemp: Number(k),
           empresa: NOMES[k] || 'Loja ' + k,
           ult_data: d.data || null,
+          /**
+           * DE ONDE VEM A DATA — 22/12/2026.
+           * ================================
+           * `mensal` = a linha e' o FECHAMENTO do mes (o numero que o card
+           * deve mostrar). `contagem` = nao havia fechamento para a
+           * competencia pedida (tipico do MES CORRENTE, que ainda nao
+           * fechou), entao a linha e' a ultima contagem. A tela mostra o
+           * rotulo para o dono nao ler contagem como fechamento.
+           */
+          origem_data:
+            String(d.origem || '') === 'mensal' ? 'fechamento' : String(d.origem || 'contagem'),
           itens: Number(d.itens) || 0,
           valor: vMes.mapa[k],
           valor_ma: vMA.mapa[k] !== undefined ? vMA.mapa[k] : null,
