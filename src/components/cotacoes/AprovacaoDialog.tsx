@@ -5,6 +5,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import { Loader2, Check, X, PencilLine, Send, AlertTriangle, Info } from 'lucide-react'
 import { decidirCotacao, type AcaoDecisao, type StatusCotacao } from '@/services/cotacoes-service'
+import pb from '@/lib/pocketbase/client'
 
 // ============================================================================
 // APROVAÇÃO DA COTAÇÃO — Fase 4 (mockup 07)
