@@ -16,33 +16,72 @@ let cache: { permissoes: Permissoes | null; expiraEm: number } = {
   expiraEm: 0,
 }
 
+/**
+ * SINGLE-FLIGHT — item h, 22/12/2026.
+ * ===================================
+ * MEDIDO na abertura da cotação: `grupos_permissao` era buscado **5 vezes**.
+ *
+ * CAUSA: o cache só era preenchido DEPOIS da resposta. Os 5 componentes que
+ * usam `useGate`/`useBotoes` montam no mesmo tick, todos encontravam
+ * `expiraEm === 0` (vazio) e todos disparavam a mesma requisição. O cache
+ * existia, mas só protegia chamadas SEPARADAS no tempo — não as simultâneas.
+ *
+ * CORREÇÃO: guardar a promise em andamento. Quem chamar enquanto ela não
+ * resolve recebe a MESMA promise, sem tocar na rede. 5 requisições → 1.
+ *
+ * `force = true` ignora a promise em voo de propósito: quem força quer dado
+ * novo (troca de usuário, salvou permissões) e não pode receber o resultado
+ * de uma chamada que começou antes da mudança.
+ */
+let emVoo: Promise<Permissoes | null> | null = null
+
 export async function carregarPermissoes(force = false): Promise<Permissoes | null> {
   const agora = Date.now()
   if (!force && cache.expiraEm > agora) return cache.permissoes
-  try {
-    const user = pb.authStore.record
-    if (!user) return null
-    const grupoId = user.grupo_id
-    if (!grupoId) return null
-    const grupo = await pb.collection('grupos_permissao').getOne(grupoId)
-    let permissoes: Record<string, Record<string, boolean>> | null = null
+
+  /**
+   * Já existe uma busca em andamento e ninguém está forçando: devolve a
+   * mesma promise. É esta linha que elimina as 4 requisições repetidas.
+   */
+  if (!force && emVoo) return emVoo
+
+  const busca = (async (): Promise<Permissoes | null> => {
     try {
-      permissoes =
-        typeof grupo.permissoes === 'string' ? JSON.parse(grupo.permissoes) : grupo.permissoes
+      const user = pb.authStore.record
+      if (!user) return null
+      const grupoId = user.grupo_id
+      if (!grupoId) return null
+      const grupo = await pb.collection('grupos_permissao').getOne(grupoId)
+      let permissoes: Record<string, Record<string, boolean>> | null = null
+      try {
+        permissoes =
+          typeof grupo.permissoes === 'string' ? JSON.parse(grupo.permissoes) : grupo.permissoes
+      } catch (_) {
+        permissoes = null
+      }
+      const p: Permissoes = {
+        escopo: grupo.escopo || 'grupo',
+        empresaId: user.empresa_id || '',
+        unidadeId: user.unidade_id || '',
+        grupoNome: grupo.nome,
+        permissoes,
+      }
+      cache = { permissoes: p, expiraEm: agora + 5 * 60 * 1000 }
+      return p
     } catch (_) {
-      permissoes = null
+      return null
     }
-    const p: Permissoes = {
-      escopo: grupo.escopo || 'grupo',
-      empresaId: user.empresa_id || '',
-      unidadeId: user.unidade_id || '',
-      grupoNome: grupo.nome,
-      permissoes,
-    }
-    cache = { permissoes: p, expiraEm: agora + 5 * 60 * 1000 }
-    return p
-  } catch (_) {
-    return null
+  })()
+
+  emVoo = busca
+  try {
+    return await busca
+  } finally {
+    /**
+     * LIMPA SEMPRE, inclusive no erro: uma promise rejeitada que ficasse
+     * guardada travaria toda chamada seguinte na mesma falha.
+     */
+    if (emVoo === busca) emVoo = null
   }
 }
 
@@ -52,6 +91,13 @@ export function permissoesCache(): Permissoes | null {
 
 export function limparCachePermissoes() {
   cache = { permissoes: null, expiraEm: 0 }
+  /**
+   * A promise em voo também cai: ela carrega o GRUPO do usuário que estava
+   * logado. Mantê-la faria o usuário seguinte receber as permissões do
+   * anterior — que é justamente o defeito que `limparCachePermissoes`
+   * existe para evitar depois de um login.
+   */
+  emVoo = null
 }
 
 // can('financeiro-contabil', 'ver') → boolean
