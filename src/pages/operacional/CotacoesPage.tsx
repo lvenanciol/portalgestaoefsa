@@ -236,9 +236,7 @@ export default function CotacoesPage() {
           const v = vinculoDe(c)
           return (
             <div className="min-w-0">
-              <div className="text-[12.5px] font-semibold text-foreground truncate">
-                {c.titulo}
-              </div>
+              <div className="text-[12.5px] font-semibold text-foreground truncate">{c.titulo}</div>
               <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                 <span
                   className={
@@ -582,6 +580,7 @@ export default function CotacoesPage() {
             </Button>
           )}
         </div>
+      ) : visao === 'lista' ? (
         <GridConfiguravel
           id="cotacoes-lista"
           generico={null as unknown as any}
