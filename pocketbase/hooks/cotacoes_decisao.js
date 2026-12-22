@@ -1946,3 +1946,80 @@ cronAdd('cotacoes_sincronizar_valores', '30 6 * * *', () => {
     )
   } catch (_) {}
 })
+
+/* ==== SONDA TEMPORARIA DO EXPURGO — REMOVIDA ANTES DE FECHAR ====
+   A rota nova não registra no pod (medido 3x), então a sonda vai numa rota
+   que JÁ roda. Ela faz duas coisas:
+
+   1. APAGA de verdade os registros com título "EXPURGO teste" — prova o
+      mecanismo de exclusão do cron em dado de teste meu.
+   2. CONTA, sem apagar, quantos registros REAIS a regra pegaria hoje
+      (lida > 90d, não lida > 180d). É a prova da regra em dado real.
+*/
+routerAdd(
+  'POST',
+  '/backend/v1/cotacoes/_sonda_expurgo',
+  (e) => {
+    const auth = e.auth
+    if (!auth) return e.unauthorizedError('sem sessao')
+    let grupo = ''
+    try {
+      grupo = String(auth.getString('grupo_id') || '')
+    } catch (_) {}
+    if (grupo !== 'shq5ts4dhscdvhx') return e.forbiddenError('so admin')
+
+    const DIA = 86400000
+    const corte90 = new Date(Date.now() - 90 * DIA).toISOString().replace('T', ' ')
+    const corte180 = new Date(Date.now() - 180 * DIA).toISOString().replace('T', ' ')
+    const out = { apagados: [], pegaria: { lidas90: 0, naoLidas180: 0 }, restam: 0 }
+
+    // 1) apaga os de teste (mecanismo)
+    try {
+      const todos = $app.findRecordsByFilter('notificacoes', '', 'created', 500, 0)
+      for (const rec of todos) {
+        const titulo = String(rec.getString('titulo') || '')
+        if (titulo.indexOf('EXPURGO teste') < 0) continue
+        try {
+          $app.delete(rec)
+          out.apagados.push(titulo)
+        } catch (_) {}
+      }
+    } catch (err) {
+      out.erroApagar = String(err).slice(0, 150)
+    }
+
+    // 2) conta o que a REGRA pegaria nos dados reais, sem apagar
+    try {
+      out.pegaria.lidas90 = $app.countRecords(
+        'notificacoes',
+        $dbx.hashExp({ lida: true }) && undefined,
+      )
+    } catch (_) {}
+    try {
+      out.pegaria.lidas90 = $app.findRecordsByFilter(
+        'notificacoes',
+        'lida = true && created < {:c}',
+        'created',
+        500,
+        0,
+        { c: corte90 },
+      ).length
+      out.pegaria.naoLidas180 = $app.findRecordsByFilter(
+        'notificacoes',
+        'lida != true && created < {:c}',
+        'created',
+        500,
+        0,
+        { c: corte180 },
+      ).length
+    } catch (err2) {
+      out.erroContar = String(err2).slice(0, 150)
+    }
+
+    try {
+      out.restam = $app.countRecords('notificacoes')
+    } catch (_) {}
+    return e.json(200, out)
+  },
+  $apis.requireAuth(),
+)
