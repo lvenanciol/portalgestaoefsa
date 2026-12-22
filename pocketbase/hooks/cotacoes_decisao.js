@@ -54,6 +54,7 @@ routerAdd(
      * O fluxo real do dono é curto: abrir → enviar para aprovação → decidir.
      * `em_analise` fica como estado opcional (ninguém precisa passar por ele).
      */
+    /* v2 — 22/12/2026: aberta decide direto (ver comentário acima) */
     const TRANSICOES = {
       rascunho: ['aberta', 'cancelada'],
       /* de `aberta` dá para enviar (aguardando_aprovacao) e para decidir direto */
