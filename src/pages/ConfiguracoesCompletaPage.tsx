@@ -710,8 +710,8 @@ export default function ConfiguracoesCompletaPage() {
                 Armazenamento do navegador
               </div>
               <p className="text-[12px] text-gray-500 mt-0.5">
-                O portal guarda cache das telas para abrir mais rápido. Se este número
-                chegar perto do limite, o <strong>login falha</strong> — limpe aqui antes.
+                O portal guarda cache das telas para abrir mais rápido. Se este número chegar perto
+                do limite, o <strong>login falha</strong> — limpe aqui antes.
               </p>
             </div>
             <div className="text-right shrink-0">
