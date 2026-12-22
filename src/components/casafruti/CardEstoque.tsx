@@ -1564,7 +1564,13 @@ function DetalheEstoque({
                           {p.periodo}
                         </td>
                         <td className="border-b px-2 py-1.5 text-gray-500">
-                          {p.origem === 'atual' ? 'saldo do dia' : 'contagem'}
+                          {/* 22/12/2026: 'mensal' e' o FECHAMENTO do mes; so'
+                              o que nao for mensal nem atual e' contagem. */}
+                          {p.origem === 'mensal'
+                            ? 'fechamento'
+                            : p.origem === 'atual'
+                              ? 'saldo do dia'
+                              : 'contagem'}
                         </td>
                         <td className="border-b px-2 py-1.5 text-right tabular-nums text-gray-700">
                           {Number(p.itens || 0).toLocaleString('pt-BR')}
