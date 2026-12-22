@@ -456,7 +456,34 @@ routerAdd(
             const t = String(r.getString('tipo') || '(vazio)')
             porTipo[t] = (porTipo[t] || 0) + 1
           }
-          return { total: total, porMes: porMes, porTipo: porTipo }
+          let lidas = 0
+          let naoLidas = 0
+          const porIdade = { '0-30': 0, '31-90': 0, '91-180': 0, '181+': 0 }
+          const lidasAntigas = { '0-30': 0, '31-90': 0, '91-180': 0, '181+': 0 }
+          const agora = Date.now()
+          for (const r of rows) {
+            const l = r.getBool('lida')
+            if (l) lidas++
+            else naoLidas++
+            const c = r.getString('created')
+            let dias = 0
+            try {
+              dias = Math.floor((agora - new Date(c.replace(' ', 'T')).getTime()) / 86400000)
+            } catch (_) {}
+            const faixa =
+              dias <= 30 ? '0-30' : dias <= 90 ? '31-90' : dias <= 180 ? '91-180' : '181+'
+            porIdade[faixa]++
+            if (l) lidasAntigas[faixa]++
+          }
+          return {
+            total: total,
+            lidas: lidas,
+            naoLidas: naoLidas,
+            porMes: porMes,
+            porTipo: porTipo,
+            porIdade: porIdade,
+            lidasPorIdade: lidasAntigas,
+          }
         } catch (err) {
           return { erro: String(err).slice(0, 200) }
         }
