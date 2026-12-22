@@ -1257,12 +1257,12 @@ routerAdd(
          * -488,49 (emp 6) e +5.014,64 (emp 11). A funcao e' a regua oficial
          * do custo, entao ela FICA.
          */
+        /**
+         * `atual` NAO tem mais TTL: saldo do momento e' sempre ERP (22/12/2026).
+         * O parametro `&ttl=` continua aceito e ignorado para nao quebrar
+         * chamadas antigas da tela.
+         */
         const ttlMin = 0
-        const ttlMin = (function () {
-          const vT = parseInt(String(q.ttl || '2'), 10)
-          if (isNaN(vT) || vT < 1) return 2
-          return Math.min(60, vT)
-        })()
         const TTL_MS = ttlMin * 60 * 1000
         ttlMinAtual = ttlMin
         let doCache = null
