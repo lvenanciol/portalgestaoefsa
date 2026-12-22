@@ -3,11 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Leaf, Mail, Lock, Eye, EyeOff, Loader2 } from 'lucide-react'
 import { useAuth } from '@/hooks/use-auth'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
-import {
-  rotaPosLogin,
-  carregarPermissoes,
-  limparCachePermissoes,
-} from '@/services/permissoes-service'
+import { rotaPosLogin, carregarPermissoes } from '@/services/permissoes-service'
 import pb from '@/lib/pocketbase/client'
 import { Relogio } from '@/components/common/Relogio'
 
@@ -155,10 +151,19 @@ export default function Login() {
     }
     // TAREFA ALERTAS (12/11/2026): destino pós-login dependente de permissão —
     // com dashboard → "/", sem → /inicio (ou primeira tela concedida, caso do
-    // Suprimentos → Tarefas & Agenda). O cache é forçado a recarregar porque
-    // acabou de trocar de usuário (o usePermissoes também invalida pelo id).
-    limparCachePermissoes()
-    const perm = await carregarPermissoes(true)
+    // Suprimentos → Tarefas & Agenda).
+    //
+    // ITEM h — 22/12/2026: esta era a SEGUNDA busca de `grupos_permissao` no
+    // login. `signIn` já dispara `usePermissoes`, que limpa o cache e busca as
+    // permissões do usuário novo; esta linha limpava de novo e buscava outra
+    // vez, em paralelo. Duas requisições idênticas, e a segunda ainda podia
+    // apagar o cache que a primeira tinha acabado de preencher.
+    //
+    // O cache JÁ está limpo aqui: `signIn` chama `authWithPassword`, e
+    // `usePermissoes` invalida pelo id do usuário. Não precisa limpar de novo.
+    // Se o cache estiver vazio (caso normal), `carregarPermissoes` deduplica
+    // com a busca que o hook já disparou, em vez de abrir outra.
+    const perm = await carregarPermissoes()
     navigate(rotaPosLogin(perm), { replace: true })
   }
 
