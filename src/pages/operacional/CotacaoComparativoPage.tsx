@@ -54,6 +54,20 @@ interface Coluna {
   itensCobertos: number
   /** false quando a proposta não cotou item elegível — total não é comparável */
   coberturaCompleta: boolean
+  /**
+   * ATENDE A QUANTIDADE PEDIDA — 22/12/2026.
+   * ========================================
+   * Cotar o item não basta: tem de ofertar a quantidade pedida. O total passa
+   * a cobrar a quantidade PEDIDA (item 1), então quem ofertou 4 de 10 aparece
+   * com o preço correto da compra — mas não tem como entregar 10.
+   *
+   * Sem esta flag, o fornecedor que ofertou menos vencia ficando mais barato
+   * justamente por não ofertar tudo. É o mesmo defeito da cobertura, uma
+   * camada abaixo.
+   */
+  atendeQuantidade: boolean
+  /** itens elegíveis em que ofertou menos do que o pedido */
+  itensInsuficientes: number
   porItem: Record<
     string,
     {
@@ -189,12 +203,14 @@ export default function CotacaoComparativoPage() {
       // total elegível: só os itens que ainda podem ser comprados
       let somaElegivel = 0
       let cobertos = 0
+      let insuficientesEleg = 0
       for (const it of elegiveis) {
         const ip = porItem[String(it.id)]
         if (!ip) continue
         const v = Number(ip.valor_unitario) || 0
         if (v <= 0) continue
         cobertos++
+        if (ip.quantidade_insuficiente) insuficientesEleg++
         const pedida = Number(ip.quantidade_pedida) || 0
         const q = Number(ip.quantidade_ofertada) || 0
         somaElegivel += pedida > 0 ? pedida * v : q > 0 ? q * v : v
@@ -209,6 +225,8 @@ export default function CotacaoComparativoPage() {
         itensElegiveis: elegiveis.length,
         itensCobertos: cobertos,
         coberturaCompleta: elegiveis.length > 0 && cobertos === elegiveis.length,
+        atendeQuantidade: insuficientesEleg === 0,
+        itensInsuficientes: insuficientesEleg,
         porItem: porItem,
       }
     })
@@ -313,11 +331,19 @@ export default function CotacaoComparativoPage() {
    */
   const disputa = useMemo(() => {
     const comPreco = colunas.filter((c) => c.totalElegivel > 0)
-    const completas = comPreco.filter((c) => c.coberturaCompleta)
+    /**
+     * HABILITADA = cotou TODOS os itens elegíveis E ofertou a quantidade
+     * pedida em todos eles. As duas coisas são o mesmo problema visto de
+     * ângulos diferentes: proposta que "cobre" menos não é mais barata, é
+     * incompleta.
+     */
+    const habilitadas = comPreco.filter((c) => c.coberturaCompleta && c.atendeQuantidade)
     return {
-      candidatas: completas.length ? completas : comPreco,
-      completas: completas.length,
-      parciais: comPreco.length - completas.length,
+      candidatas: habilitadas.length ? habilitadas : comPreco,
+      habilitadas: habilitadas.length,
+      fora: comPreco.length - habilitadas.length,
+      // quantas saíram só por quantidade (para o aviso ser específico)
+      foraPorQuantidade: comPreco.filter((c) => c.coberturaCompleta && !c.atendeQuantidade).length,
     }
   }, [colunas])
 
@@ -334,6 +360,9 @@ export default function CotacaoComparativoPage() {
     return disputa.candidatas.reduce((a, b) => {
       if (b.totalElegivel !== a.totalElegivel) {
         return b.totalElegivel < a.totalElegivel ? b : a
+      }
+      if (b.itensInsuficientes !== a.itensInsuficientes) {
+        return b.itensInsuficientes < a.itensInsuficientes ? b : a
       }
       if (b.itensCobertos !== a.itensCobertos) {
         return b.itensCobertos > a.itensCobertos ? b : a
@@ -368,7 +397,11 @@ export default function CotacaoComparativoPage() {
         melhor.itensCobertos +
         ' de ' +
         melhor.itensElegiveis +
-        ', recusados fora da conta)'
+        ', recusados fora da conta' +
+        (melhor.itensInsuficientes > 0
+          ? '; ressalva: quantidade abaixo do pedido em ' + melhor.itensInsuficientes + ' item(ns)'
+          : '') +
+        ')'
       await selecionarPropostaVencedora(String(id), melhor.propostaId, ultimas, base)
       toast({
         title: 'Proposta escolhida',
@@ -378,7 +411,10 @@ export default function CotacaoComparativoPage() {
           fmt(melhor.totalElegivel) +
           (melhor.coberturaCompleta
             ? ''
-            : ' · cotou ' + melhor.itensCobertos + ' de ' + melhor.itensElegiveis + ' itens'),
+            : ' · cotou ' + melhor.itensCobertos + ' de ' + melhor.itensElegiveis + ' itens') +
+          (melhor.itensInsuficientes > 0
+            ? ' · ' + melhor.itensInsuficientes + ' item(ns) abaixo do pedido'
+            : ''),
       })
       void carregar()
     } catch (e: any) {
@@ -525,6 +561,17 @@ export default function CotacaoComparativoPage() {
                 {melhor.nome} cotou {melhor.itensCobertos} de {melhor.itensElegiveis} itens
               </span>
             ) : null}
+            {/* ESCOLHIDO COM RESSALVA DE QUANTIDADE — 22/12/2026.
+                Quando ninguém atende tudo, a escolha cai na melhor proposta
+                mesmo assim, mas a tela diz o que está faltando. Sem isso o
+                usuário lê "Escolher X" e não sabe que X não entrega o pedido. */}
+            {melhor && melhor.coberturaCompleta && !melhor.atendeQuantidade ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-red-300 bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold text-red-700">
+                <AlertTriangle className="h-2.5 w-2.5" />
+                {melhor.nome} ofertou menos do pedido em {melhor.itensInsuficientes}{' '}
+                {melhor.itensInsuficientes === 1 ? 'item' : 'itens'}
+              </span>
+            ) : null}
             {/* QUANTIDADE INSUFICIENTE — pendência 1, 22/12/2026.
                 O total agora cobra a quantidade PEDIDA. Se o fornecedor
                 ofertou menos, o número dele fica correto para a compra mas
@@ -539,12 +586,15 @@ export default function CotacaoComparativoPage() {
                 {insuficientes} oferta(s) abaixo do pedido
               </span>
             ) : null}
-            {disputa.parciais > 0 && melhor && melhor.coberturaCompleta ? (
+            {disputa.fora > 0 && melhor && melhor.coberturaCompleta ? (
               <span
                 className="text-[10px] text-muted-foreground"
-                title="Propostas que não cotaram todos os itens elegíveis ficaram fora da disputa"
+                title="Ficaram fora da disputa: não cotaram todos os itens elegíveis ou ofertaram menos do que a quantidade pedida"
               >
-                {disputa.parciais} proposta(s) fora por não cotar todos os itens
+                {disputa.fora} proposta(s) fora
+                {disputa.foraPorQuantidade > 0
+                  ? ' (' + disputa.foraPorQuantidade + ' por quantidade abaixo do pedido)'
+                  : ' por não cotar todos os itens'}
               </span>
             ) : null}
           </div>
@@ -562,6 +612,18 @@ export default function CotacaoComparativoPage() {
                       </div>
                       <div className="text-[9.5px] font-normal normal-case text-muted-foreground">
                         {fmt(c.totalElegivel)}
+                        {!c.atendeQuantidade ? (
+                          <span
+                            className="ml-1 text-red-600"
+                            title={
+                              'Ofertou menos do que a quantidade pedida em ' +
+                              c.itensInsuficientes +
+                              ' item(ns): não atende o pedido'
+                            }
+                          >
+                            ↓
+                          </span>
+                        ) : null}
                         {!c.coberturaCompleta ? (
                           <span
                             className="ml-1 text-amber-600"
