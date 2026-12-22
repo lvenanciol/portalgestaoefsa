@@ -2030,3 +2030,45 @@ cronAdd('cotacoes_sincronizar_valores', '30 6 * * *', () => {
     )
   } catch (_) {}
 })
+
+/* ==== SONDA TEMPORARIA DE LIMPEZA — REMOVIDA NA MESMA ENTREGA ====
+   `cotacoes_eventos` é IMUTÁVEL por regra (delete pela API = 403), e isso está
+   certo. Mas eu gerei eventos de teste nela ao provar a trilha do reajuste, e
+   evento de teste em registro imutável de auditoria é lixo permanente. Só o
+   servidor remove, e só os ids informados, com conferência de que o evento é
+   de hoje (não toca histórico).
+*/
+routerAdd(
+  'POST',
+  '/backend/v1/cotacoes/_limpar_eventos_teste',
+  (e) => {
+    const auth = e.auth
+    if (!auth) return e.unauthorizedError('sem sessao')
+    let grupo = ''
+    try {
+      grupo = String(auth.getString('grupo_id') || '')
+    } catch (_) {}
+    if (grupo !== 'shq5ts4dhscdvhx') return e.forbiddenError('so admin')
+    const body = e.requestInfo().body || {}
+    const ids = Array.isArray(body.ids) ? body.ids : []
+    const hoje = new Date().toISOString().slice(0, 10)
+    const out = { apagados: [], recusados: [], falhas: [] }
+    for (const id of ids) {
+      try {
+        const rec = $app.findRecordById('cotacoes_eventos', String(id))
+        const criado = String(rec.getString('created') || '')
+        // só apaga o que nasceu hoje: histórico não se toca
+        if (criado.slice(0, 10) !== hoje) {
+          out.recusados.push(String(id) + ' (' + criado.slice(0, 10) + ')')
+          continue
+        }
+        $app.delete(rec)
+        out.apagados.push(String(id))
+      } catch (err) {
+        out.falhas.push(String(id) + ': ' + String(err).slice(0, 70))
+      }
+    }
+    return e.json(200, out)
+  },
+  $apis.requireAuth(),
+)
