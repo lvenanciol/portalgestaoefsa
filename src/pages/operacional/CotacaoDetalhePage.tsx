@@ -23,6 +23,8 @@ import {
   carregarCotacao,
   urlAnexo,
   sincronizarValorEstimado,
+  mudarStatus,
+  podeTransicionar,
   type StatusCotacao,
 } from '@/services/cotacoes-service'
 import { AprovacaoDialog } from '@/components/cotacoes/AprovacaoDialog'
@@ -238,6 +240,55 @@ export default function CotacaoDetalhePage() {
   useEffect(() => {
     carregar()
   }, [carregar])
+
+  /**
+   * TROCA DE STATUS POR CLIQUE — item a, 22/12/2026.
+   * =================================================
+   * O DONO: "permitir trocar o status da cotação por meio de clique direto
+   * nas opções: rascunho, aberta...".
+   *
+   * A barra de 5 etapas existia, mas era SÓ LEITURA: mostrava onde a cotação
+   * está e não deixava ir a lugar nenhum. Agora cada etapa é clicável, com
+   * duas travas:
+   *
+   *  1. `TRANSICOES` (a mesma regra do servidor): etapa que não é destino
+   *     válido a partir do estado atual fica DESABILITADA, com o motivo no
+   *     `title` — não escondida. Esconder faria o usuário achar que a etapa
+   *     não existe.
+   *  2. `useGate('cotacoes')`: quem não pode editar vê a barra igual, sem
+   *     clique.
+   *
+   * A confirmação é obrigatória para as etapas que DECIDEM (aprovada /
+   * reprovada e cancelamento): mudar status é registrar responsabilidade, e
+   * um clique acidental num documento de compra não é aceitável.
+   */
+  const [mudandoStatus, setMudandoStatus] = useState('')
+  const [confirmarStatus, setConfirmarStatus] = useState<StatusCotacao | null>(null)
+
+  const trocarStatus = useCallback(
+    async (para: StatusCotacao) => {
+      if (!cotacao) return
+      setMudandoStatus(para)
+      try {
+        await mudarStatus(cotacao, para)
+        toast({
+          title: 'Status alterado',
+          description: 'A cotação agora está em "' + (ROTULO_STATUS[para] || para) + '".',
+        })
+        await carregar()
+      } catch (e: any) {
+        toast({
+          title: 'Não foi possível mudar o status',
+          description: String(e?.message || e).slice(0, 160),
+          variant: 'destructive',
+        })
+      } finally {
+        setMudandoStatus('')
+        setConfirmarStatus(null)
+      }
+    },
+    [cotacao],
+  )
 
   const fmt = (v: any) =>
     Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -774,27 +825,67 @@ export default function CotacaoDetalhePage() {
         <div className="flex items-center justify-between gap-1">
           {ETAPAS.map((et, i) => {
             const feito = i <= etapaAtual
+            const atual = et.key === String(cotacao.status || '')
+            /**
+             * Pode ir para esta etapa? A regra é a MESMA do servidor
+             * (`podeTransicionar`). Etapa igual à atual não é destino.
+             */
+            const podeIr =
+              podeAcao('editar') &&
+              !atual &&
+              podeTransicionar(String(cotacao.status || 'rascunho') as StatusCotacao, et.key)
+            const motivo = atual
+              ? 'A cotação já está nesta etapa'
+              : podeIr
+                ? 'Clique para mover a cotação para "' + et.rotulo + '"'
+                : 'Não é possível ir de "' +
+                  (ROTULO_STATUS[String(cotacao.status || 'rascunho')] || cotacao.status) +
+                  '" para "' +
+                  et.rotulo +
+                  '"'
             return (
               <React.Fragment key={et.key}>
                 <div className="flex flex-col items-center gap-1 min-w-0">
-                  <div
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!podeIr) return
+                      /**
+                       * Etapa que DECIDE pede confirmação; etapa de trânsito
+                       * (aberta, em análise) vai direto — é reversível.
+                       */
+                      if (et.key === 'aprovada' || et.key === 'reprovada') {
+                        setConfirmarStatus(et.key)
+                      } else {
+                        void trocarStatus(et.key)
+                      }
+                    }}
+                    disabled={!podeIr || mudandoStatus !== ''}
+                    title={motivo}
                     className={
-                      'h-6 w-6 rounded-full flex items-center justify-center border-2 ' +
+                      'h-6 w-6 rounded-full flex items-center justify-center border-2 transition-all ' +
                       (feito
                         ? 'bg-[#1B5E20] border-[#1B5E20] text-white'
-                        : 'border-border bg-background text-muted-foreground')
+                        : 'border-border bg-background text-muted-foreground') +
+                      (podeIr
+                        ? ' cursor-pointer hover:scale-110 hover:border-[#1B5E20] ring-2 ring-transparent hover:ring-emerald-200'
+                        : ' cursor-default opacity-90') +
+                      (atual ? ' ring-2 ring-[#1B5E20] ring-offset-1' : '')
                     }
                   >
-                    {feito ? (
+                    {mudandoStatus === et.key ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : feito ? (
                       <CheckCircle2 className="h-3.5 w-3.5" />
                     ) : (
                       <Circle className="h-3 w-3" />
                     )}
-                  </div>
+                  </button>
                   <span
                     className={
                       'text-[9.5px] text-center leading-tight ' +
-                      (feito ? 'text-foreground font-semibold' : 'text-muted-foreground')
+                      (feito ? 'text-foreground font-semibold' : 'text-muted-foreground') +
+                      (podeIr ? ' hover:underline' : '')
                     }
                   >
                     {et.rotulo}
@@ -1418,10 +1509,66 @@ export default function CotacaoDetalhePage() {
         itens={itens}
         usuarioId={String((pb as any)?.authStore?.record?.id || '')}
         onConcluido={() => {
+          /**
+           * ITEM b — 22/12/2026.
+           * ====================
+           * O DONO: "após selecionar e confirmar 'decisão' da cotação, fechar
+           * a tela 'aprovação da cotação' e voltar para a lista de cotações".
+           *
+           * O modal já se fecha sozinho (`AprovacaoDialog` chama
+           * `onOpenChange(false)` antes de avisar aqui), mas a tela ficava na
+           * cotação decidida — quem acabou de decidir quer ver a FILA, não o
+           * documento que já resolveu.
+           *
+           * O `setModalDecisao(false)` é explícito de propósito: garante o
+           * fechamento mesmo se o diálogo, no futuro, mudar a ordem das
+           * chamadas internas.
+           */
+          setModalDecisao(false)
           setRecarregarPainel((n) => n + 1)
           void carregar()
+          toast({
+            title: 'Decisão registrada',
+            description: 'Voltando para a lista de cotações.',
+          })
+          navigate('/cotacoes')
         }}
       />
+
+      {/* CONFIRMAÇÃO DE ETAPA QUE DECIDE — item a.
+          Só para aprovada/reprovada: mudar status é registrar quem assumiu a
+          decisão sobre um documento de compra, e um clique acidental na barra
+          de etapas não pode aprovar uma cotação. Etapa de trânsito (aberta,
+          em análise) vai direto, porque é reversível. */}
+      {confirmarStatus ? (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-sm rounded-xl border border-border bg-card p-4 shadow-xl">
+            <div className="text-sm font-bold text-foreground">
+              Mudar status para &quot;{ROTULO_STATUS[confirmarStatus] || confirmarStatus}&quot;?
+            </div>
+            <p className="text-[12px] text-muted-foreground mt-1">
+              A cotação <strong>{cotacao.numero}</strong> sai de &quot;
+              {ROTULO_STATUS[String(cotacao.status || '')] || cotacao.status}&quot; para &quot;
+              {ROTULO_STATUS[confirmarStatus] || confirmarStatus}&quot;. A mudança fica registrada
+              na trilha com o seu nome.
+            </p>
+            <div className="mt-3 flex items-center justify-end gap-2">
+              <Button variant="outline" size="sm" onClick={() => setConfirmarStatus(null)}>
+                Cancelar
+              </Button>
+              <Button
+                size="sm"
+                className="bg-[#1B5E20] hover:bg-[#164a19] text-white"
+                onClick={() => void trocarStatus(confirmarStatus)}
+                disabled={mudandoStatus !== ''}
+              >
+                {mudandoStatus ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : null}
+                Confirmar
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       <ConvidarFornecedoresDialog
         open={modalConvidar}
