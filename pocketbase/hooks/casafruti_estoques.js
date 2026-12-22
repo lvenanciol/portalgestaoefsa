@@ -4769,6 +4769,17 @@ routerAdd(
     const ano = n(q.ano) || new Date().getFullYear()
     const mes = n(q.mes) || new Date().getMonth() + 1
     const per = String(ano) + String(mes).padStart(2, '0')
+    /**
+     * O TIPO GRAVADO E' SEMPRE 'inventario' — 22/12/2026.
+     * A colecao tem INDICE UNICO em (codemp, periodo, tipo_estoque). Gravar
+     * `mensal` colidia com o registro 'inventario' existente e a
+     * reconstrucao falhava com "Value must be unique" — o N1 seguia lendo
+     * a contagem e nada mudava. MEDIDO no retorno da rota.
+     *
+     * `mensal` / `contagem` passam a ser so' o pedido de QUAL sequencia soma:
+     * mensal = seq 1, contagem = seq > 1. A chave gravada continua
+     * 'inventario', que e' a que a tela le.
+     */
     const tipo = String(q.tipo_estoque || 'inventario')
     /**
      * UMA LOJA POR CHAMADA — 18/12/2026.
