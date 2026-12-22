@@ -74,90 +74,60 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-periodos', (e) => {
     return e.json(200, { ok: true, tipo: tipo, total: out.length, periodos: out })
   }
 
-  /* ---------------- ESTOQUE: agrega estoque_periodo seq=1 ---------------- */
-  if (!soEmp) {
-    /* consolidado varreria 394 mil linhas: devolve vazio com o motivo */
-    return e.json(200, {
-      ok: true,
-      tipo: tipo,
-      total: 0,
-      periodos: [],
-      aviso: 'informe ?empresa=<codemp>',
-    })
-  }
-
-  const mapa = {}
-  let pg = 0
-  const t0 = Date.now()
-  while (pg < 120) {
-    let lote = []
+  /* ---------------- ESTOQUE: a mesma fonte do N1 ---------------- */
+  /**
+   * POR QUE AQUI NAO AGREGO `casafruti_estoque_periodo`
+   * ===================================================
+   * Eu tentei, e nao fecha com o N1. MEDIDO na emp 1, 21/12/2026:
+   *   agregando periodo seq=1 .......... 4.575 itens · R$ 1.065.936,45
+   *   o N1 do card Estoques mostra ..... 4.709 itens · R$   576.299,10
+   * A tabela local tem a MESMA data em duas competencias e as linhas de
+   * seq=1 nao sao a copia de apuracao que o N1 le (o ERP tem 4.709
+   * produtos em seq=2 nessa data e 4.644 em seq=1).
+   *
+   * A fonte que fecha com o N1 e' `casafruti_estoque_resumo`: para a emp 1
+   * em 202611 ela guarda 4.709 itens e R$ 576.292,71 — e o N1 mostra
+   * R$ 576.299,10 (a diferenca de R$ 6,39 e' o `sem_valor` do rodape).
+   *
+   * ESCOPO HONESTO: o resumo guarda de 5 a 6 linhas por loja (as
+   * competencias que a carga fechou), nao as 28-51 datas que o ERP tem.
+   * A lista "todos" mostra o que existe na base, com o tipo de cada linha
+   * — nunca inventa periodo. Ampliar a cobertura e' trabalho de CARGA.
+   */
+  let filtro = ''
+  if (soEmp) filtro = 'codemp = ' + empFiltro
+  let linhas = []
+  try {
+    linhas = $app.findRecordsByFilter(
+      'casafruti_estoque_resumo',
+      filtro,
+      'codemp,-data_ref',
+      2000,
+      0,
+    )
+  } catch (err) {
     try {
-      lote = $app.findRecordsByFilter(
-        'casafruti_estoque_periodo',
-        'codemp = ' + empFiltro + ' && sequencia = 1',
-        'id',
-        1000,
-        pg * 1000,
-      )
-    } catch (err) {
-      try {
-        console.log('[periodos] estoque falhou: ' + String(err).slice(0, 160))
-      } catch (_) {}
-      return e.json(502, { ok: false, erro: 'periodos estoque: ' + String(err) })
-    }
-    if (!lote || !lote.length) break
-    for (const r of lote) {
-      const d = String(r.get('data_ref') || '').slice(0, 10)
-      if (!d) continue
-      const per = String(r.getString('periodo') || '')
-      if (!per) continue
-      if (!mapa[per]) mapa[per] = { maiorData: '', datas: {} }
-      const g = mapa[per]
-      if (d > g.maiorData) g.maiorData = d
-      const chave = d
-      if (!g.datas[chave]) g.datas[chave] = { itens: 0, valor: 0, prods: {} }
-      const ac = g.datas[chave]
-      const cp = String(r.getInt('codprod'))
-      /* cada produto conta UMA vez por (competencia, data) */
-      if (ac.prods[cp]) continue
-      ac.prods[cp] = 1
-      if ((r.getFloat('qtd') || 0) !== 0) ac.itens += 1
-      ac.valor += r.getFloat('valor') || 0
-    }
-    if (lote.length < 1000) break
-    pg++
+      console.log('[periodos] estoque falhou: ' + String(err).slice(0, 160))
+    } catch (_) {}
+    return e.json(502, { ok: false, erro: 'periodos estoque: ' + String(err) })
   }
 
   const out = []
-  for (const per in mapa) {
-    const g = mapa[per]
-    const ac = g.datas[g.maiorData]
-    if (!ac) continue
+  for (const r of linhas || []) {
     out.push({
-      codemp: Number(empFiltro),
-      data: g.maiorData,
-      periodo: per,
-      itens: ac.itens,
-      valor: Math.round(ac.valor * 100) / 100,
-      linhas_sem_custo: 0,
+      codemp: r.getInt('codemp'),
+      periodo: String(r.getString('periodo') || ''),
+      data: String(r.get('data_ref') || '').slice(0, 10),
+      itens: r.getFloat('itens') || 0,
+      valor: r.getFloat('valor') || 0,
+      valor_negativo: r.getFloat('valor_negativo') || 0,
+      linhas_sem_custo: r.getFloat('linhas_sem_custo') || 0,
+      origem: String(r.getString('tipo_estoque') || ''),
     })
   }
-  out.sort(function (a, b) {
-    return a.data < b.data ? 1 : a.data > b.data ? -1 : 0
-  })
 
   try {
-    console.log(
-      '[periodos] estoque emp=' +
-        empFiltro +
-        ' -> ' +
-        out.length +
-        ' competencias · ' +
-        (pg + 1) +
-        ' paginas · ' +
-        (Date.now() - t0) +
-        'ms',
-    )
+    console.log('[periodos] estoque emp=' + (empFiltro || 'todas') + ' -> ' + out.length)
   } catch (_) {}
 
   return e.json(200, { ok: true, tipo: tipo, total: out.length, periodos: out })
