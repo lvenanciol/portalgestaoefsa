@@ -56,9 +56,16 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-periodos', (e) => {
       )
       if (!rc || !rc.length) break
       for (const c of rc) {
-        /* chave: casafruti_estoq_p_<tipo>_<emp>_<AAAAMMDD>_<grupo> */
+        /**
+         * chave: casafruti_estoq_p_<tipo>_<emp>_<AAAAMMDD|auto>_<grupo>
+         *
+         * `auto` = a chamada nao passou `data_ref` e a rota usou a maior
+         * data do periodo. Nesse caso o cache NAO identifica a data, entao
+         * ele nao pode servir de prova para nenhuma linha (marcar tudo como
+         * quente seria mentir na tela). So' a data explicita conta.
+         */
         const k = String(c.getString('chave') || '')
-        const mm = k.match(/^casafruti_estoq_p_[a-z]+_(\d+)_(\d{8})_/)
+        const mm = k.match(/^casafruti_estoq_p_[a-z]+_([0-9]+)_([0-9]{8})_[0-9]+$/)
         if (mm) detCache[mm[1] + '|' + mm[2]] = 1
       }
       if (rc.length < 500) break
