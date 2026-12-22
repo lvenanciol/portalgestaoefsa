@@ -1975,7 +1975,14 @@ routerAdd(
 
     // 1) apaga os de teste (mecanismo)
     try {
-      const todos = $app.findRecordsByFilter('notificacoes', '', 'created', 500, 0)
+      /**
+       * ORDEM DESCRESCENTE — erro meu na primeira versão da sonda.
+       * Com 'created' crescente os 500 primeiros são os mais ANTIGOS e os
+       * registros de teste (mais novos) ficavam fora da janela: a sonda
+       * devolvia `apagados: []` e parecia que o delete não funcionava.
+       * É a mesma armadilha de paginação que já me pegou no estoque.
+       */
+      const todos = $app.findRecordsByFilter('notificacoes', '', '-created', 500, 0)
       for (const rec of todos) {
         const titulo = String(rec.getString('titulo') || '')
         if (titulo.indexOf('EXPURGO teste') < 0) continue
