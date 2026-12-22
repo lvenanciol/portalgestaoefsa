@@ -43,6 +43,14 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-periodos', (e) => {
    * usam o mesmo mapa. Antes ficava dentro do ramo do Inventario e o ramo
    * do Estoque nao o enxergava (ReferenceError engolido por catch).
    */
+  /**
+   * ISO (2026-11-30) -> DDMMYYYY (30112026), o formato da chave do cache.
+   * Vazio quando a data nao e' ISO — nunca inventa chave.
+   */
+  const ddmmaaaa = function (iso) {
+    const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/)
+    return m ? m[3] + m[2] + m[1] : ''
+  }
   const detCache = {}
   try {
     let pc = 0
@@ -128,8 +136,16 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-periodos', (e) => {
         itens: r.getFloat('itens') || 0,
         valor: r.getFloat('valor') || 0,
         linhas_sem_custo: r.getFloat('linhas_sem_custo') || 0,
-        /** true = o N4 abre sem esperar o ERP (cache quente) */
-        tem_detalhe: !!detCache[String(ce) + '|' + dt.replace(/-/g, '')],
+        /**
+         * true = o N4 abre sem esperar o ERP (cache quente).
+         *
+         * CUIDADO COM O FORMATO — 22/12/2026: a chave do cache usa
+         * **DDMMYYYY** (`casafruti_estoq_p_inventario_1_30112026_10100`),
+         * enquanto `data_ref` e' ISO `2026-11-30`. Tirar os hifens do ISO
+         * produzia `20261130` e NENHUMA linha casava — foi o que deixou
+         * `tem_detalhe` sempre false na primeira tentativa.
+         */
+        tem_detalhe: !!detCache[String(ce) + '|' + ddmmaaaa(dt)],
       })
     }
     try {
@@ -184,11 +200,7 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-periodos', (e) => {
       /** idem: true = N4 abre instantaneo (cache quente) — 22/12/2026 */
       tem_detalhe:
         !!detCache[
-          String(r.getInt('codemp')) +
-            '|' +
-            String(r.get('data_ref') || '')
-              .slice(0, 10)
-              .replace(/-/g, '')
+          String(r.getInt('codemp')) + '|' + ddmmaaaa(String(r.get('data_ref') || '').slice(0, 10))
         ],
     })
   }
