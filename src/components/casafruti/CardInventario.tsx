@@ -126,32 +126,6 @@ export function CardInventarioCasafruti({ ano, mes }: { ano: number; mes: number
   const [adm, setAdm] = useState<string[]>([])
   const [aberto, setAberto] = useState(false)
   /**
-   * TELA "TODOS" — TAREFA INVTR, 21/12/2026 (autorizada pelo dono).
-   * ==============================================================
-   * O DONO: coluna "todos" com icone no N1 que abre TODOS os inventarios
-   * da loja, todos os anos, com os mesmos campos do N1 e uma linha por
-   * data. Clicar na linha abre N2 -> N3 -> N4, como no N1.
-   *
-   * E' tela SEPARADA no MESMO nivel (decisao dele): nao substitui a grade
-   * de lojas, e' um ramo do corpo, e volta pelo mesmo botao.
-   *
-   * A REGRA DA COLUNA (definida pelo dono em 21/12/2026):
-   *   TGFCTE.SEQUENCIA = 1  -> estoque mensal      -> card Estoques
-   *   TGFCTE.SEQUENCIA > 1  -> contagem/inventario -> card Inventario
-   *
-   * MEDIDO no ERP (emp 1, 21/12/2026): a sequencia 1 existe em TODAS as
-   * datas (fim de mes e contagens), porque toda contagem grava o par
-   * antes(1)/depois(2); a sequencia > 1 so existe nas contagens.
-   *  10/11/2026 seq1 4.644 · seq2 4.709   <- contagem
-   *  30/09/2026 seq1 4.418 · sem seq2     <- estoque mensal
-   * Por isso a lista do INVENTARIO filtra pela EXISTENCIA de sequencia > 1
-   * (o que a carga ja separa em `tipo_estoque = 'inventario'`).
-   */
-  const [todosLoja, setTodosLoja] = useState<any>(null)
-  const [todosPeriodos, setTodosPeriodos] = useState<any[] | null>(null)
-  const [todosCarregando, setTodosCarregando] = useState(false)
-  const [todosErro, setTodosErro] = useState('')
-
   useEffect(() => {
     let vivo = true
     ;(async () => {
@@ -312,6 +286,31 @@ function DetalheInventario({
   admIgnoradas: string[]
   onFechar: () => void
 }) {
+   * TELA "TODOS" — TAREFA INVTR, 21/12/2026 (autorizada pelo dono).
+   * ==============================================================
+   * O DONO: coluna "todos" com icone no N1 que abre TODOS os inventarios
+   * da loja, todos os anos, com os mesmos campos do N1 e uma linha por
+   * data. Clicar na linha abre N2 -> N3 -> N4, como no N1.
+   *
+   * E' tela SEPARADA no MESMO nivel (decisao dele): nao substitui a grade
+   * de lojas, e' um ramo do corpo, e volta pelo mesmo botao.
+   *
+   * A REGRA DA COLUNA (definida pelo dono em 21/12/2026):
+   *   TGFCTE.SEQUENCIA = 1  -> estoque mensal      -> card Estoques
+   *   TGFCTE.SEQUENCIA > 1  -> contagem/inventario -> card Inventario
+   *
+   * MEDIDO no ERP (emp 1, 21/12/2026): a sequencia 1 existe em TODAS as
+   * datas (fim de mes e contagens), porque toda contagem grava o par
+   * antes(1)/depois(2); a sequencia > 1 so existe nas contagens.
+   *  10/11/2026 seq1 4.644 · seq2 4.709   <- contagem
+   *  30/09/2026 seq1 4.418 · sem seq2     <- estoque mensal
+   * Por isso a lista do INVENTARIO filtra pela EXISTENCIA de sequencia > 1
+   * (o que a carga ja separa em `tipo_estoque = 'inventario'`).
+   */
+  const [todosLoja, setTodosLoja] = useState<any>(null)
+  const [todosPeriodos, setTodosPeriodos] = useState<any[] | null>(null)
+  const [todosCarregando, setTodosCarregando] = useState(false)
+  const [todosErro, setTodosErro] = useState('')
   const [telaCheia, setTelaCheia] = useState(false)
   /**
    * TIME (a), 18/12/2026 — o painel precisa saber se a sidebar está oculta.
@@ -655,9 +654,10 @@ function DetalheInventario({
     setTodosErro('')
     setTodosCarregando(true)
     try {
-      const r = await buscar(
+      const r = (await pb.send(
         `/backend/v1/casafruti/estoque-periodos?tipo=inventario&empresa=${l.codemp}`,
-      )
+        { method: 'GET' },
+      )) as any
       setTodosPeriodos(r?.periodos || [])
     } catch (err: any) {
       setTodosErro(String(err?.message || err || 'falha ao carregar'))
