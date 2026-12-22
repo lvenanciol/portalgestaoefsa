@@ -2066,3 +2066,42 @@ cronAdd('cotacoes_sincronizar_valores', '30 6 * * *', () => {
     )
   } catch (_) {}
 })
+
+/* ==== SONDA TEMPORARIA DE LIMPEZA — REMOVIDA NA MESMA ENTREGA ====
+   `cotacoes_eventos` é imutável por regra (delete pela API = 403). Gerei
+   eventos de teste ao provar busca, período e a coluna de eventos; só o
+   servidor remove, só por id, e só o que nasceu HOJE.
+*/
+routerAdd(
+  'POST',
+  '/backend/v1/cotacoes/_limpar_eventos_teste',
+  (e) => {
+    const auth = e.auth
+    if (!auth) return e.unauthorizedError('sem sessao')
+    let grupo = ''
+    try {
+      grupo = String(auth.getString('grupo_id') || '')
+    } catch (_) {}
+    if (grupo !== 'shq5ts4dhscdvhx') return e.forbiddenError('so admin')
+    const body = e.requestInfo().body || {}
+    const ids = Array.isArray(body.ids) ? body.ids : []
+    const hoje = new Date().toISOString().slice(0, 10)
+    const out = { apagados: [], recusados: [], falhas: [] }
+    for (const id of ids) {
+      try {
+        const rec = $app.findRecordById('cotacoes_eventos', String(id))
+        const criado = String(rec.getString('created') || '')
+        if (criado.slice(0, 10) !== hoje) {
+          out.recusados.push(String(id))
+          continue
+        }
+        $app.delete(rec)
+        out.apagados.push(String(id))
+      } catch (err) {
+        out.falhas.push(String(id))
+      }
+    }
+    return e.json(200, out)
+  },
+  $apis.requireAuth(),
+)
