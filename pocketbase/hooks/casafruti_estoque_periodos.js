@@ -50,7 +50,7 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-periodos', (e) => {
     let linhas = []
     try {
       linhas = $app.findRecordsByFilter(
-        'casafruti_estoque_resumo',
+        'casafruti_estoque_hist',
         filtro,
         'codemp,-data_ref',
         2000,
