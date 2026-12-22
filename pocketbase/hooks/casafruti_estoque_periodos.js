@@ -3,21 +3,22 @@
  * PERIODOS DE ESTOQUE E INVENTARIO — TAREFAS INVTR e STOCK, 21/12/2026
  * ===================================================================
  * O DONO pediu, no nivel 1 dos cards Inventario e Estoques, uma coluna
- * "todos" com icone que abre TODOS os periodos da loja (todos os anos),
- * no mesmo layout do N1, uma linha por periodo.
+ * "todos" que abre TODOS os periodos da loja (todos os anos), no mesmo
+ * layout do N1, uma linha por periodo.
  *
  * A REGRA DA COLUNA (definida pelo dono em 21/12/2026):
- *   `TGFCTE.SEQUENCIA = 1`  -> ESTOQUE MENSAL      -> card Estoques
- *   `TGFCTE.SEQUENCIA > 1`  -> CONTAGEM / INVENTARIO -> card Inventario
+ *   TGFCTE.SEQUENCIA = 1  -> ESTOQUE MENSAL       -> card Estoques
+ *   TGFCTE.SEQUENCIA > 1  -> CONTAGEM / INVENTARIO -> card Inventario
  *
- * O QUE ESTA ROTA FAZ
- * Le a tabela local `casafruti_estoque_resumo`, que ja tem uma linha por
- * (loja, competencia, tipo) com itens e valor — as MESMAS colunas que o N1
- * mostra. Nao recalcula nada e nao vai ao ERP: e' leitura de indice.
- *
- * PARAMETROS
- *   tipo = inventario | estoque   (inventario -> SEQUENCIA > 1; estoque -> = 1)
- *   empresa = codemp (opcional; sem ele devolve todas as lojas)
+ * DUAS FONTES, DE PROPOSITO
+ *  · INVENTARIO: `casafruti_estoque_resumo` ja tem uma linha por
+ *    (loja, competencia, tipo='inventario') com itens e valor — leitura
+ *    de indice, 1 consulta.
+ *  · ESTOQUE: o resumo NAO guarda o estoque mensal (so 'inventario' e
+ *    'atual'). A fonte e' `casafruti_estoque_periodo` com sequencia = 1;
+ *    agrego por data somando `valor` e `qtd`, que e' exatamente o que o N1
+ *    do card Estoques mostra. Medido: emp 1 tem 23.912 linhas (24 paginas
+ *    de 1.000) — ~4 s, e so' quando o usuario abre aquela loja.
  */
 routerAdd('GET', '/backend/v1/casafruti/estoque-periodos', (e) => {
   const auth = e.auth
@@ -26,65 +27,118 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-periodos', (e) => {
   const q = e.requestInfo().query || {}
   const tipo = String(q.tipo || 'inventario').trim()
   const empFiltro = String(q.empresa || '').trim()
+  const soEmp = /^\d+$/.test(empFiltro)
 
-  /**
-   * O "tipo_estoque" gravado na tabela separa as duas leituras:
-   *   'inventario' -> contagem (SEQUENCIA > 1)
-   *   'atual'      -> saldo do dia (nao e' o estoque mensal)
-   * O estoque MENSAL vem de `casafruti_estoque_periodo` com sequencia = 1,
-   * e a tabela de resumo guarda isso como `tipo_estoque = 'mensal'` quando
-   * a carga roda o fechamento. Para nao depender do rotulo, filtro pelo
-   * que existe: inventario usa 'inventario' e estoque usa tudo que NAO for
-   * 'atual' nem 'inventario'.
-   */
-  let filtro = ''
+  /* ---------------- INVENTARIO: leitura direta do resumo ---------------- */
   if (tipo === 'inventario') {
-    filtro = "tipo_estoque = 'inventario'"
-  } else {
-    filtro = "tipo_estoque != 'inventario' && tipo_estoque != 'atual'"
-  }
-  if (/^\d+$/.test(empFiltro)) filtro += ' && codemp = ' + empFiltro
-
-  let linhas = []
-  try {
-    linhas = $app.findRecordsByFilter(
-      'casafruti_estoque_resumo',
-      filtro,
-      'codemp,-data_ref',
-      2000,
-      0,
-    )
-  } catch (err) {
-    /* ERRO NAO VIRA LISTA VAZIA — varredura item (d), 21/12/2026 */
+    let filtro = "tipo_estoque = 'inventario'"
+    if (soEmp) filtro += ' && codemp = ' + empFiltro
+    let linhas = []
     try {
-      console.log('[periodos] falhou: ' + String(err).slice(0, 160))
+      linhas = $app.findRecordsByFilter(
+        'casafruti_estoque_resumo',
+        filtro,
+        'codemp,-data_ref',
+        2000,
+        0,
+      )
+    } catch (err) {
+      /* ERRO NAO VIRA LISTA VAZIA — varredura item (d), 21/12/2026 */
+      try {
+        console.log('[periodos] inventario falhou: ' + String(err).slice(0, 160))
+      } catch (_) {}
+      return e.json(502, { ok: false, erro: 'periodos: ' + String(err) })
+    }
+    const out = []
+    for (const r of linhas || []) {
+      out.push({
+        codemp: r.getInt('codemp'),
+        periodo: String(r.getString('periodo') || ''),
+        data: String(r.get('data_ref') || '').slice(0, 10),
+        itens: r.getFloat('itens') || 0,
+        valor: r.getFloat('valor') || 0,
+        linhas_sem_custo: r.getFloat('linhas_sem_custo') || 0,
+      })
+    }
+    try {
+      console.log('[periodos] inventario emp=' + (empFiltro || 'todas') + ' -> ' + out.length)
     } catch (_) {}
-    return e.json(502, { ok: false, erro: 'periodos: ' + String(err) })
+    return e.json(200, { ok: true, tipo: tipo, total: out.length, periodos: out })
   }
 
-  const out = []
-  for (const r of linhas || []) {
-    out.push({
-      codemp: r.getInt('codemp'),
-      periodo: String(r.getString('periodo') || ''),
-      data: String(r.get('data_ref') || '').slice(0, 10),
-      itens: r.getFloat('itens') || 0,
-      valor: r.getFloat('valor') || 0,
-      valor_negativo: r.getFloat('valor_negativo') || 0,
-      qtd_negativa: r.getFloat('qtd_negativa') || 0,
-      linhas_sem_custo: r.getFloat('linhas_sem_custo') || 0,
+  /* ---------------- ESTOQUE: agrega estoque_periodo seq=1 ---------------- */
+  if (!soEmp) {
+    /* consolidado nao cabe: seria varrer 394 mil linhas. Devolve as lojas. */
+    return e.json(200, {
+      ok: true,
+      tipo: tipo,
+      total: 0,
+      periodos: [],
+      aviso: 'informe ?empresa=<codemp>',
     })
   }
 
+  const porData = {}
+  let pg = 0
+  const t0 = Date.now()
+  while (pg < 120) {
+    let lote = []
+    try {
+      lote = $app.findRecordsByFilter(
+        'casafruti_estoque_periodo',
+        'codemp = ' + empFiltro + ' && sequencia = 1',
+        'data_ref,id',
+        1000,
+        pg * 1000,
+      )
+    } catch (err) {
+      try {
+        console.log('[periodos] estoque falhou: ' + String(err).slice(0, 160))
+      } catch (_) {}
+      return e.json(502, { ok: false, erro: 'periodos estoque: ' + String(err) })
+    }
+    if (!lote || !lote.length) break
+    for (const r of lote) {
+      const d = String(r.get('data_ref') || '').slice(0, 10)
+      if (!d) continue
+      if (!porData[d]) {
+        porData[d] = {
+          codemp: r.getInt('codemp'),
+          data: d,
+          periodo: d.slice(0, 4) + d.slice(5, 7),
+          itens: 0,
+          valor: 0,
+        }
+      }
+      const v = r.getFloat('valor') || 0
+      const qd = r.getFloat('qtd') || 0
+      /* so' conta item com quantidade: e' a regua do N1 (item existente) */
+      if (qd !== 0) porData[d].itens += 1
+      porData[d].valor += v
+    }
+    if (lote.length < 1000) break
+    pg++
+  }
+
+  const out = Object.keys(porData)
+    .map(function (k) {
+      return porData[k]
+    })
+    .sort(function (a, b) {
+      return a.data < b.data ? 1 : a.data > b.data ? -1 : 0
+    })
+
   try {
     console.log(
-      '[periodos] tipo=' +
-        tipo +
-        ' emp=' +
-        (empFiltro || 'todas') +
+      '[periodos] estoque emp=' +
+        empFiltro +
         ' -> ' +
         out.length +
-        ' linhas',
+        ' datas · ' +
+        (pg + 1) +
+        ' paginas · ' +
+        (Date.now() - t0) +
+        'ms',
     )
   } catch (_) {}
 
