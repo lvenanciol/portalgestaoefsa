@@ -1523,16 +1523,30 @@ routerAdd(
 
     let consolidado = null
     let cacheCons = null
-    try {
-      cacheCons = $app.findFirstRecordByFilter(
-        'sankhya_cache',
-        "chave = '" + chaveConsolidado + "'",
-      )
-      if (cacheCons) {
-        const g = JSON.parse(cacheCons.getString('payload') || '{}')
-        if (g && g.ok) consolidado = g
-      }
-    } catch (_) {}
+    /**
+     * `forcar=1` TAMBEM IGNORA O CACHE DO CONSOLIDADO — 22/12/2026.
+     * ============================================================
+     * MEDIDO: `?forcar=1` recarregava tudo MENOS este cache, que vinha de
+     * 29/11/2026. O `forcar` era pedido, o numero nao mudava, e eu concluia
+     * que a correcao nao tinha efeito — quando na verdade ela nunca rodava.
+     *
+     * MEDIDO na emp 1: com o cache antigo, `itens` vinha da contagem
+     * (4.709, data 10/11) e `valor_estoque` do fechamento (R$ 853.897,91,
+     * data 30/11) — dois numeros de datas diferentes na MESMA linha, e
+     * "faltas" de R$ -966.968,55 numa loja cujo estoque era R$ 853 mil.
+     */
+    if (!pedeForcar) {
+      try {
+        cacheCons = $app.findFirstRecordByFilter(
+          'sankhya_cache',
+          "chave = '" + chaveConsolidado + "'",
+        )
+        if (cacheCons) {
+          const g = JSON.parse(cacheCons.getString('payload') || '{}')
+          if (g && g.ok) consolidado = g
+        }
+      } catch (_) {}
+    }
 
     /**
      * O CONSOLIDADO VEM DO CACHE — e o cache esconde campo novo.
