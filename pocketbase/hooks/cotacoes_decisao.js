@@ -1956,6 +1956,15 @@ cronAdd('cotacoes_sincronizar_valores', '30 6 * * *', () => {
   let atualizadas = 0
   let mantidas = 0
   let total = 0
+  /**
+   * TETO DE EVENTOS DA TRILHA POR RODADA — pendência 2, 22/12/2026.
+   * 100 é folgado para o volume real (12 cotações) e baixo o bastante para
+   * uma importação em massa não despejar centenas de linhas de rotina na
+   * linha do tempo. O valor gravado NUNCA é limitado — só o evento.
+   */
+  const TETO_EVENTOS_CRON = 100
+  let eventosCron = 0
+  let consolidadosCron = 0
   try {
     const cotacoes = $app.findRecordsByFilter('cotacoes', '', '-created', 500, 0)
     total = cotacoes.length
@@ -1988,26 +1997,50 @@ cronAdd('cotacoes_sincronizar_valores', '30 6 * * *', () => {
          * automático das 03:30 BRT mudaria valores toda madrugada e a
          * trilha nunca saberia. Cron não tem usuário: `autor_nome` diz
          * que foi rotina, e `origem` = 'sistema' separa do clique humano.
+         *
+         * TETO DE EVENTOS — pendência 2, 22/12/2026.
+         * ===========================================
+         * Um evento por cotação alterada. Hoje são 12 cotações e cabe; mas se
+         * um dia a rotina realinhar 300 (importação, mudança de regra de
+         * item), são 300 linhas de "rotina diária" na trilha de uma cotação
+         * cada — e a linha do tempo de um documento de compra vira diário de
+         * máquina.
+         *
+         * TETO_EVENTOS_CRON por rodada preserva o registro do que importa: o
+         * valor GRAVADO é sempre atualizado em TODAS as cotações; a trilha
+         * registra as primeiras 100 alterações da rodada.
+         *
+         * O que passa do teto não fica em silêncio: a rodada LOGA
+         * `consolidados=N` no console do Cloud, que é o registro operacional
+         * da rotina. Escolha consciente: evento de rotina em massa na trilha
+         * de um documento de compra prejudica mais a leitura do que ajuda —
+         * quem precisa do total sabe onde procurar (o log), e quem lê a
+         * trilha vê as decisões, não o diário da máquina.
          */
         try {
-          const colEvC = $app.findCollectionByNameOrId('cotacoes_eventos')
-          const evC = new Record(colEvC)
-          evC.set('cotacao_id', cot.id)
-          evC.set('tipo', 'sincronizacao_valor')
-          evC.set(
-            'descricao',
-            'Valor estimado realinhado pela soma dos itens (rotina diária): ' +
-              atual.toFixed(2) +
-              ' -> ' +
-              soma.toFixed(2),
-          )
-          evC.set(
-            'valor_novo',
-            JSON.stringify({ de: atual, para: soma, origem: 'sincronizacao_cron' }),
-          )
-          evC.set('autor_nome', 'Rotina automática')
-          evC.set('origem', 'sistema')
-          $app.save(evC)
+          if (eventosCron < TETO_EVENTOS_CRON) {
+            const colEvC = $app.findCollectionByNameOrId('cotacoes_eventos')
+            const evC = new Record(colEvC)
+            evC.set('cotacao_id', cot.id)
+            evC.set('tipo', 'sincronizacao_valor')
+            evC.set(
+              'descricao',
+              'Valor estimado realinhado pela soma dos itens (rotina diária): ' +
+                atual.toFixed(2) +
+                ' -> ' +
+                soma.toFixed(2),
+            )
+            evC.set(
+              'valor_novo',
+              JSON.stringify({ de: atual, para: soma, origem: 'sincronizacao_cron' }),
+            )
+            evC.set('autor_nome', 'Rotina automática')
+            evC.set('origem', 'sistema')
+            $app.save(evC)
+            eventosCron++
+          } else {
+            consolidadosCron++
+          }
         } catch (_evC) {}
       } catch (_) {}
     }
@@ -2024,6 +2057,9 @@ cronAdd('cotacoes_sincronizar_valores', '30 6 * * *', () => {
         atualizadas +
         ' mantidas=' +
         mantidas +
+        ' eventos=' +
+        eventosCron +
+        (consolidadosCron ? ' consolidados=' + consolidadosCron : '') +
         ' ' +
         (Date.now() - t0) +
         'ms',

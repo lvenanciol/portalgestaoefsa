@@ -29,6 +29,9 @@ import {
   CalendarClock,
   Link2,
   Building2,
+  RotateCcw,
+  RefreshCw,
+  Filter,
 } from 'lucide-react'
 
 // ============================================================================
@@ -60,6 +63,14 @@ const ICONE_EVENTO: Record<string, React.ReactNode> = {
   conclusao: <Check className="h-3 w-3" />,
   cancelamento: <X className="h-3 w-3" />,
   comentario: <PencilLine className="h-3 w-3" />,
+  /**
+   * TIPOS DA APROVAÇÃO PARCIAL E DO REAJUSTE — 22/12/2026.
+   * Sem ícone próprio eles caíam no pontinho genérico e ficavam
+   * indistinguíveis de criação numa lista longa.
+   */
+  aprovacao_item: <Check className="h-3 w-3" />,
+  reabertura_item: <RotateCcw className="h-3 w-3" />,
+  sincronizacao_valor: <RefreshCw className="h-3 w-3" />,
 }
 
 const COR_EVENTO: Record<string, string> = {
@@ -70,6 +81,41 @@ const COR_EVENTO: Record<string, string> = {
   solicitacao_alteracao: 'bg-amber-500 text-white',
   proposta_selecionada: 'bg-blue-600 text-white',
   envio_aprovacao: 'bg-[#1B5E20] text-white',
+  aprovacao_item: 'bg-emerald-600 text-white',
+  reabertura_item: 'bg-amber-500 text-white',
+  /**
+   * REAJUSTE DE VALOR — cinza de propósito.
+   * É evento AUTOMÁTICO (cron e realinhamento), não decisão de gente. Pintá-lo
+   * de verde ou azul o colocaria no mesmo nível de "aprovado" na leitura
+   * rápida da linha do tempo, que é exatamente o que a decisão humana não é.
+   */
+  sincronizacao_valor: 'bg-slate-400 text-white',
+}
+
+/**
+ * RÓTULO HUMANO DE CADA TIPO — pendência 1, 22/12/2026.
+ * =====================================================
+ * Era usado só o valor cru do SELECT (`sincronizacao_valor`), que na tela
+ * aparece como palavra colada com underline. Serve para o filtro e para o
+ * agrupamento: um rótulo legível deixa o filtro utilizável sem consultar o
+ * banco para saber o que cada string significa.
+ */
+const ROTULO_EVENTO: Record<string, string> = {
+  criacao: 'Criação',
+  abertura: 'Abertura',
+  convite: 'Convite',
+  proposta_recebida: 'Proposta recebida',
+  proposta_selecionada: 'Proposta selecionada',
+  envio_aprovacao: 'Envio para aprovação',
+  aprovacao: 'Aprovação',
+  reprovacao: 'Reprovação',
+  solicitacao_alteracao: 'Solicitação de alteração',
+  conclusao: 'Conclusão',
+  cancelamento: 'Cancelamento',
+  comentario: 'Comentário',
+  aprovacao_item: 'Decisão por item',
+  reabertura_item: 'Item reaberto',
+  sincronizacao_valor: 'Reajuste de valor',
 }
 
 export default function CotacaoTrilhaPage() {
@@ -87,6 +133,19 @@ export default function CotacaoTrilhaPage() {
   const [propostas, setPropostas] = useState<any[]>([])
   const [itensProposta, setItensProposta] = useState<any[]>([])
   const [modalAprovacao, setModalAprovacao] = useState(false)
+  /**
+   * FILTRO POR TIPO DE EVENTO — pendência 1, 22/12/2026.
+   * =====================================================
+   * O DONO: "a Trilha não filtra por tipo: reajuste automático e decisão
+   * humana aparecem juntos e misturam a leitura".
+   *
+   * Com o cron de reajuste rodando toda madrugada, a linha do tempo passa a
+   * receber eventos automáticos no meio das decisões. Sem separar, quem lê
+   * a trilha para saber "quem aprovou o quê" tem de pular linha de rotina.
+   *
+   * `''` = todos. Guarda a CHAVE do tipo, não o rótulo.
+   */
+  const [filtroTipo, setFiltroTipo] = useState('')
 
   const eu = (pb.authStore.record as any) || {}
 
@@ -272,6 +331,30 @@ export default function CotacaoTrilhaPage() {
     }
   }
 
+  /**
+   * AGRUPAMENTO POR TIPO — alimenta o seletor de filtro.
+   * Só os tipos que EXISTEM nesta cotação entram: um seletor com 15 opções
+   * vazias é ruído. A contagem vem junto porque ela é a informação que o
+   * dono usa para saber o que está olhando ("14 reajustes, 3 decisões").
+   */
+  const tiposPresentes = useMemo(() => {
+    const c: Record<string, number> = {}
+    for (const ev of eventos) {
+      const t = String(ev.tipo || '')
+      if (!t) continue
+      c[t] = (c[t] || 0) + 1
+    }
+    return Object.keys(c)
+      .map((t) => ({ tipo: t, rotulo: ROTULO_EVENTO[t] || t, qtd: c[t] }))
+      .sort((a, b) => b.qtd - a.qtd || a.rotulo.localeCompare(b.rotulo))
+  }, [eventos])
+
+  /** eventos que a tela desenha — o filtro é só de LEITURA, não apaga nada */
+  const eventosVisiveis = useMemo(
+    () => (filtroTipo ? eventos.filter((e) => String(e.tipo || '') === filtroTipo) : eventos),
+    [eventos, filtroTipo],
+  )
+
   if (carregando) {
     return (
       <div className="flex items-center justify-center py-24 text-muted-foreground text-sm">
@@ -341,18 +424,49 @@ export default function CotacaoTrilhaPage() {
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4">
         {/* LINHA DO TEMPO */}
         <div className="rounded-xl border border-border bg-card">
-          <div className="px-3 py-2 border-b border-border">
+          <div className="px-3 py-2 border-b border-border flex items-center gap-2 flex-wrap">
             <span className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
-              Histórico ({eventos.length})
+              Histórico ({filtroTipo ? eventosVisiveis.length + ' de ' : ''}
+              {eventos.length})
             </span>
+            {/* SELETOR DE TIPO — pendência 1. Só aparece quando há mais de um
+                tipo; com um tipo só ele não teria o que separar. */}
+            {tiposPresentes.length > 1 ? (
+              <div className="ml-auto flex items-center gap-1">
+                <Filter className="h-3 w-3 text-muted-foreground" />
+                <select
+                  value={filtroTipo}
+                  onChange={(e) => setFiltroTipo(e.target.value)}
+                  className="h-6 rounded border border-border bg-background px-1 text-[10.5px] text-foreground"
+                  title="Filtrar a linha do tempo por tipo de evento"
+                >
+                  <option value="">Todos ({eventos.length})</option>
+                  {tiposPresentes.map((t) => (
+                    <option key={t.tipo} value={t.tipo}>
+                      {t.rotulo} ({t.qtd})
+                    </option>
+                  ))}
+                </select>
+                {filtroTipo ? (
+                  <button
+                    type="button"
+                    onClick={() => setFiltroTipo('')}
+                    className="text-[10px] text-muted-foreground underline"
+                    title="Limpar o filtro"
+                  >
+                    limpar
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
           </div>
-          {eventos.length === 0 ? (
+          {eventosVisiveis.length === 0 ? (
             <div className="px-3 py-10 text-center text-[12px] text-muted-foreground">
-              Sem eventos registrados.
+              {filtroTipo ? 'Nenhum evento deste tipo nesta cotação.' : 'Sem eventos registrados.'}
             </div>
           ) : (
             <div className="px-4 py-3">
-              {eventos.map((ev, i) => {
+              {eventosVisiveis.map((ev, i) => {
                 const tipo = String(ev.tipo || '')
                 const cor = COR_EVENTO[tipo] || 'bg-[#1B5E20] text-white'
                 return (
@@ -367,7 +481,9 @@ export default function CotacaoTrilhaPage() {
                           <span className="h-1.5 w-1.5 rounded-full bg-white" />
                         )}
                       </div>
-                      {i < eventos.length - 1 && <div className="w-px flex-1 bg-border my-0.5" />}
+                      {i < eventosVisiveis.length - 1 && (
+                        <div className="w-px flex-1 bg-border my-0.5" />
+                      )}
                     </div>
                     <div className="min-w-0 flex-1 pb-4">
                       <div className="text-[12.5px] text-foreground leading-snug">
