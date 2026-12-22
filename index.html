@@ -50,8 +50,12 @@
           // updateViaCache:'none' + update() a cada carga: o navegador não pode
           // reutilizar um sw.js do cache HTTP, então o preview sempre pega o
           // build recém-gerado (sem esperar publish nem hard-reload).
+          // Caminho ABSOLUTO na raiz (caminho real publicado pelo build): um
+          // caminho relativo './sw.js' resolve contra a URL do DOCUMENTO — numa
+          // rota SPA com barra final (ex.: /tarefas/) virava /tarefas/sw.js e
+          // devolvia 404 ao atualizar o SW ("bad HTTP response code (404)").
           navigator.serviceWorker
-            .register('./sw.js', { scope: './', updateViaCache: 'none' })
+            .register('/sw.js', { scope: '/', updateViaCache: 'none' })
             .then(function(reg) {
               try { reg.update(); } catch (e) {}
             })
