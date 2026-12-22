@@ -859,6 +859,7 @@ routerAdd(
                     const _dd = h.getString('data_ref')
                     const _ee = h.getInt('codemp')
                     recAg = {
+                      origem: h.getString('tipo_estoque') || 'mensal',
                       getInt: function (k) {
                         return k === 'codemp' ? _ee : k === 'itens' ? _ii : 0
                       },
@@ -891,6 +892,7 @@ routerAdd(
             } catch (_) {}
             for (const recAg of linhasAg) {
               const itAg = {
+                origem: recAg.origem || 'mensal',
                 codemp: recAg.getInt('codemp'),
                 valor: recAg.getFloat('valor'),
                 itens: recAg.getInt('itens'),
@@ -905,6 +907,10 @@ routerAdd(
                 data: itAg.data_ref || null,
                 itens: Number(itAg.itens) || 0,
                 sem_custo: Number(itAg.linhas_sem_custo) || 0,
+                /** 'fechamento' quando a data vem de seq=1 pura; 'contagem'
+                 *  quando a competencia ainda nao fechou (mes corrente) e a
+                 *  linha e' a ultima contagem — 22/12/2026. */
+                origem: itAg.origem || 'mensal',
               }
               somaAg += vAg
               itensAg += Number(itAg.itens) || 0
