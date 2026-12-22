@@ -441,53 +441,6 @@ routerAdd(
       total: cotacoes.length,
       atualizadas: atualizadas,
       mantidas: mantidas,
-      // MEDIÇÃO TEMPORÁRIA — REMOVIDA ANTES DE FECHAR.
-      // A rota nova não registra no pod; meço `notificacoes` por esta rota,
-      // que já funciona, sem precisar de console no navegador.
-      _notif: (function () {
-        try {
-          const total = $app.countRecords('notificacoes')
-          const rows = $app.findRecordsByFilter('notificacoes', '', '-created', 5000, 0)
-          const porMes = {}
-          const porTipo = {}
-          for (const r of rows) {
-            const d = String(r.getString('created') || '').slice(0, 7)
-            porMes[d] = (porMes[d] || 0) + 1
-            const t = String(r.getString('tipo') || '(vazio)')
-            porTipo[t] = (porTipo[t] || 0) + 1
-          }
-          let lidas = 0
-          let naoLidas = 0
-          const porIdade = { '0-30': 0, '31-90': 0, '91-180': 0, '181+': 0 }
-          const lidasAntigas = { '0-30': 0, '31-90': 0, '91-180': 0, '181+': 0 }
-          const agora = Date.now()
-          for (const r of rows) {
-            const l = r.getBool('lida')
-            if (l) lidas++
-            else naoLidas++
-            const c = r.getString('created')
-            let dias = 0
-            try {
-              dias = Math.floor((agora - new Date(c.replace(' ', 'T')).getTime()) / 86400000)
-            } catch (_) {}
-            const faixa =
-              dias <= 30 ? '0-30' : dias <= 90 ? '31-90' : dias <= 180 ? '91-180' : '181+'
-            porIdade[faixa]++
-            if (l) lidasAntigas[faixa]++
-          }
-          return {
-            total: total,
-            lidas: lidas,
-            naoLidas: naoLidas,
-            porMes: porMes,
-            porTipo: porTipo,
-            porIdade: porIdade,
-            lidasPorIdade: lidasAntigas,
-          }
-        } catch (err) {
-          return { erro: String(err).slice(0, 200) }
-        }
-      })(),
       detalhe: detalhe.slice(0, 40),
     })
   },

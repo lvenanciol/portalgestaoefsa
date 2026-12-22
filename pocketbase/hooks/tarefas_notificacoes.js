@@ -1072,3 +1072,159 @@ cronAdd('cotacoes_prazo_diario', '0 11 * * *', () => {
     console.warn('[cotacoes_prazo] erro geral: ' + String(err).slice(0, 200))
   }
 })
+
+// ============================================================================
+// EXPURGO DE NOTIFICAÇÕES — pendência 4, 22/12/2026
+// ============================================================================
+// O DONO: "sinos antigos de tarefa acumulados, sem expurgo".
+//
+// MEDIDO ANTES DE ESCREVER (rota de sync, 22/12): 1.100 registros, 245 lidos,
+// 855 NÃO lidos, 497 em dez/2026 e 603 em nov/2026, ZERO acima de 90 dias.
+// Então não é um problema de dado velho: é um problema de NÃO TER REGRA. A
+// coleção só cresce, e sem expurgo em algum momento a lista do sino (que o
+// sino do topo carrega em toda sessão) fica pesada.
+//
+// REGRA (conservadora, em duas partes):
+//
+//  1. LIDA e com mais de 90 dias -> apaga. É o caso seguro: alguém já viu e
+//     o fato não é mais notícia.
+//  2. NÃO lida e com mais de 180 dias -> apaga. Um sino que ninguém abriu em
+//     seis meses não vai ser aberto; manter só engorda a coleção. O prazo é
+//     o dobro do primeiro justamente porque não houve leitura.
+//
+// NUNCA apaga: registro dos últimos 90 dias (lido) ou 180 dias (não lido),
+// seja qual for o tipo. Cotação e tarefa seguem a mesma regra — separar por
+// tipo criaria exceção sem motivo e a tela não distingue.
+//
+// SEGURANÇA: teto por rodada (500) para a rodada nunca estourar o tempo do
+// cron; o que sobrar fica para o dia seguinte. Contagem logada sempre, mesmo
+// quando não apaga nada — sem log, "não apagou" e "não rodou" são iguais.
+// ============================================================================
+cronAdd('notificacoes_expurgo', '20 7 * * *', () => {
+  /** mesmo portão de configuração das outras rotinas (Gestão Alertas). */
+  const _cronBate = function (expr, d) {
+    const p = String(expr || '')
+      .trim()
+      .split(/\s+/)
+    if (p.length < 5) return false
+    const bate = function (campo, valor, minV, maxV) {
+      if (campo === '*' || campo === '?') return true
+      const partes = String(campo).split(',')
+      for (let i = 0; i < partes.length; i++) {
+        let faixa = partes[i]
+        let passo = 1
+        const barra = faixa.indexOf('/')
+        if (barra >= 0) {
+          passo = parseInt(faixa.slice(barra + 1), 10)
+          if (isNaN(passo) || passo < 1) passo = 1
+          faixa = faixa.slice(0, barra)
+        }
+        let ini = 0
+        let fim = 0
+        if (faixa === '*' || faixa === '') {
+          ini = minV
+          fim = maxV
+        } else if (faixa.indexOf('-') > 0) {
+          const ab = faixa.split('-')
+          ini = parseInt(ab[0], 10)
+          fim = parseInt(ab[1], 10)
+        } else {
+          ini = parseInt(faixa, 10)
+          fim = barra >= 0 ? maxV : ini
+        }
+        if (isNaN(ini) || isNaN(fim)) continue
+        if (valor < ini || valor > fim) continue
+        if (passo > 1 && (valor - ini) % passo !== 0) continue
+        return true
+      }
+      return false
+    }
+    return (
+      bate(p[0], d.getUTCMinutes(), 0, 59) &&
+      bate(p[1], d.getUTCHours(), 0, 23) &&
+      bate(p[2], d.getUTCDate(), 1, 31) &&
+      bate(p[3], d.getUTCMonth() + 1, 1, 12) &&
+      bate(p[4], d.getUTCDay(), 0, 6)
+    )
+  }
+  const _deveRodar = function (nome, padrao) {
+    let expr = padrao
+    try {
+      let cfg = null
+      try {
+        cfg = $app.findFirstRecordByFilter('alertas_crons', 'chave = {:c}', { c: nome })
+      } catch (_) {}
+      if (cfg) {
+        if (cfg.getBool && cfg.getBool('ativo') === false) return false
+        const ex = String(cfg.getString('expressao') || '')
+        if (ex) expr = ex
+      }
+    } catch (_) {}
+    return _cronBate(expr, new Date())
+  }
+  if (!_deveRodar('notificacoes_expurgo', '20 7 * * *')) return
+
+  const TETO = 500
+  const DIA = 86400000
+  const corteLida = new Date(Date.now() - 90 * DIA).toISOString().replace('T', ' ')
+  const corteNaoLida = new Date(Date.now() - 180 * DIA).toISOString().replace('T', ' ')
+  let apagadasLidas = 0
+  let apagadasNaoLidas = 0
+  let sobrou = 0
+  try {
+    // A) lidas com mais de 90 dias
+    try {
+      const velhasLidas = $app.findRecordsByFilter(
+        'notificacoes',
+        'lida = true && created < {:c}',
+        'created',
+        TETO,
+        0,
+        { c: corteLida },
+      )
+      if (velhasLidas.length >= TETO) sobrou = 1
+      for (const r of velhasLidas) {
+        try {
+          $app.delete(r)
+          apagadasLidas++
+        } catch (_) {}
+      }
+    } catch (e1) {
+      console.log('[notificacoes_expurgo] lidas falhou: ' + String(e1).slice(0, 120))
+    }
+    // B) não lidas com mais de 180 dias — teto restante
+    const resta = TETO - apagadasLidas
+    if (resta > 0) {
+      try {
+        const velhasNao = $app.findRecordsByFilter(
+          'notificacoes',
+          'lida != true && created < {:c}',
+          'created',
+          resta,
+          0,
+          { c: corteNaoLida },
+        )
+        if (velhasNao.length >= resta) sobrou = 1
+        for (const r of velhasNao) {
+          try {
+            $app.delete(r)
+            apagadasNaoLidas++
+          } catch (_) {}
+        }
+      } catch (e2) {
+        console.log('[notificacoes_expurgo] nao lidas falhou: ' + String(e2).slice(0, 120))
+      }
+    }
+    console.log(
+      '[notificacoes_expurgo] lidas>90d=' +
+        apagadasLidas +
+        ' naoLidas>180d=' +
+        apagadasNaoLidas +
+        ' restam=' +
+        ($app.countRecords('notificacoes') || 0) +
+        (sobrou ? ' (teto atingido, segue amanha)' : ''),
+    )
+  } catch (err) {
+    console.log('[notificacoes_expurgo] erro geral: ' + String(err).slice(0, 180))
+  }
+})
