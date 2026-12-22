@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useRef, useState, useCallback } from 'react'
 import {
   carregarPermissoes,
   permissoesCache,
@@ -30,7 +30,7 @@ export function usePermissoes() {
 
   useEffect(() => {
     let ativo = true
-    carregarPermissoes().then((p) => {
+    carregarPermissoes().then((p: Permissoes | null) => {
       if (!ativo) return
       setPermissoes(p)
       setCarregando(false)
@@ -48,12 +48,31 @@ export function usePermissoes() {
   // 11/11/2026 — invalida o cache quando o USUÁRIO TROCA (login/logout direto
   // no authStore). Sem isto, o cache de 5 min do usuário anterior sobrevivia à
   // troca de conta no mesmo dispositivo e o novo usuário via menus do antigo.
+  //
+  // ITEM h — 22/12/2026: esta invalidação era a SEGUNDA das 5 chamadas a
+  // `grupos_permissao` na abertura. Ela limpava o cache e forçava uma busca
+  // NOVA mesmo quando o efeito de mount acima já tinha disparado a busca do
+  // MESMO usuário — as duas corriam em paralelo. Agora ela só age quando o
+  // usuário REALMENTE mudou em relação ao que já está carregado:
+  //   · primeira execução (cache vazio) -> deixa o efeito de mount buscar;
+  //   · mesmo usuário -> nada a fazer;
+  //   · usuário diferente -> limpa e força, que é o caso de segurança.
   const usuarioId = pb.authStore.record?.id || ''
+  const usuarioCarregado = useRef<string>('')
   useEffect(() => {
+    if (!usuarioId) return
+    if (usuarioCarregado.current === usuarioId) return
+    const jaTemCache = permissoesCache() !== null
+    if (usuarioCarregado.current === '' && jaTemCache) {
+      // primeira execução com cache já quente (veio de outra rota): vale
+      usuarioCarregado.current = usuarioId
+      return
+    }
+    usuarioCarregado.current = usuarioId
     limparCachePermissoes()
     setPermissoes(null)
     setCarregando(true)
-    carregarPermissoes(true).then((p) => {
+    carregarPermissoes(true).then((p: Permissoes | null) => {
       setPermissoes(p)
       setCarregando(false)
     })
