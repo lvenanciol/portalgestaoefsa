@@ -21,8 +21,10 @@ import {
   ROTULO_STATUS,
   corStatus,
   carregarCotacao,
+  urlAnexo,
   type StatusCotacao,
 } from '@/services/cotacoes-service'
+import { AprovacaoDialog } from '@/components/cotacoes/AprovacaoDialog'
 import {
   ArrowLeft,
   Loader2,
@@ -96,6 +98,21 @@ export default function CotacaoDetalhePage() {
 
   const [modalConvidar, setModalConvidar] = useState(false)
   const [modalProposta, setModalProposta] = useState(false)
+  /**
+   * DECISÃO DA COTAÇÃO — item d, 22/12/2026.
+   * ========================================
+   * O DONO: "verifique e informe como o aprovador executa a aprovação /
+   * rejeição / suspensão pois não localizei opção para executar e notificar
+   * aos envolvidos".
+   *
+   * CAUSA RAIZ MEDIDA: o componente `AprovacaoDialog` EXISTE (com Aprovar,
+   * Reprovar, Solicitar alteração, Enviar para aprovação e Cancelar, além do
+   * e-mail de notificação), mas **nunca era importado nem renderizado em
+   * nenhuma tela**. Busca no projeto: zero ocorrências de `AprovacaoDialog`
+   * fora do próprio arquivo. Ou seja: o aprovador não tinha por onde decidir —
+   * exatamente o que o dono relatou.
+   */
+  const [modalDecisao, setModalDecisao] = useState(false)
   const [parceiroAlvo, setParceiroAlvo] = useState<{ id: string; nome: string } | null>(null)
   const [recarregarPainel, setRecarregarPainel] = useState(0)
 
@@ -107,6 +124,78 @@ export default function CotacaoDetalhePage() {
   const [formItem, setFormItem] = useState<any>({})
   const [salvandoItem, setSalvandoItem] = useState(false)
   const [adicionandoItem, setAdicionandoItem] = useState(false)
+
+  /**
+   * ANEXOS — item a, 22/12/2026.
+   * =============================
+   * O DONO: "após anexar qualquer tipo de arquivo, o sistema não está
+   * exibindo arquivos anexados na cotação".
+   *
+   * CAUSA RAIZ MEDIDA: o anexo só podia ser escolhido no MODAL DE CRIAÇÃO
+   * (`CotacaoFormDialog`). A tela de detalhe — que é onde a cotação vive —
+   * não tinha nem lista dos anexos nem campo para acrescentar outros. O
+   * arquivo era gravado corretamente em `cotacoes.anexos`, mas ficava
+   * invisível para sempre: não havia um único `cotacao.anexos` no código
+   * desta página.
+   *
+   * Agora a tela lista o que existe (com download), permite anexar mais
+   * (até o limite de 10 da coleção) e remover.
+   */
+  const [enviandoAnexo, setEnviandoAnexo] = useState(false)
+
+  const anexosCotacao: string[] = Array.isArray(cotacao?.anexos)
+    ? (cotacao.anexos as any[]).map(String).filter(Boolean)
+    : []
+
+  const anexarArquivos = async (lista: FileList | null) => {
+    if (!lista || !lista.length || !cotacao?.id) return
+    const escolhidos = Array.from(lista)
+    const total = anexosCotacao.length + escolhidos.length
+    if (total > 10) {
+      toast({
+        title: 'Máximo de 10 anexos',
+        description:
+          'A cotação já tem ' +
+          anexosCotacao.length +
+          '; cabem mais ' +
+          Math.max(0, 10 - anexosCotacao.length) +
+          '.',
+        variant: 'destructive',
+      })
+      return
+    }
+    setEnviandoAnexo(true)
+    try {
+      const fd = new FormData()
+      for (const arq of escolhidos) fd.append('anexos', arq)
+      await pb.collection('cotacoes').update(String(cotacao.id), fd)
+      await carregar()
+      toast({
+        title: 'Anexo(s) enviado(s)',
+        description: escolhidos.length + ' arquivo(s) anexado(s) à cotação.',
+      })
+    } catch (e: any) {
+      const msg = String(e?.response?.message || e?.message || e)
+      toast({ title: 'Falha ao anexar', description: msg.slice(0, 160), variant: 'destructive' })
+    } finally {
+      setEnviandoAnexo(false)
+    }
+  }
+
+  const removerAnexo = async (nome: string) => {
+    if (!cotacao?.id) return
+    setEnviandoAnexo(true)
+    try {
+      await pb.collection('cotacoes').update(String(cotacao.id), { 'anexos-': nome })
+      await carregar()
+      toast({ title: 'Anexo removido' })
+    } catch (e: any) {
+      const msg = String(e?.response?.message || e?.message || e)
+      toast({ title: 'Falha ao remover', description: msg.slice(0, 160), variant: 'destructive' })
+    } finally {
+      setEnviandoAnexo(false)
+    }
+  }
 
   const carregar = useCallback(async () => {
     if (!id) return
@@ -180,7 +269,24 @@ export default function CotacaoDetalhePage() {
     return melhor
   }, [ultimaPorFornecedor])
 
-  const valorEstimado = Number(cotacao?.valor_estimado) || 0
+  /**
+   * VALOR ESTIMADO: SOMA DOS ITENS, NÃO O CAMPO GRAVADO — item c, 22/12/2026.
+   * ========================================================================
+   * O DONO: "o sistema não atualiza valores resumo na sidebar".
+   *
+   * CAUSA RAIZ: `valorEstimado` lia `cotacao.valor_estimado`, um campo que a
+   * tela só grava quando alguém o digita no formulário. Item adicionado,
+   * editado ou removido NÃO mexia nele — então a sidebar continuava com o
+   * número velho (ou zero) enquanto a caixa de itens mudava.
+   *
+   * AGORA: o resumo deriva dos itens (quantidade x valor unitário), que é a
+   * mesma régua que o total do item usa na caixa de itens. O campo gravado
+   * fica como RESERVA, para cotação antiga cujo item veio sem valor.
+   */
+  const somaItens = (itens || []).reduce(function (s, it) {
+    return s + (Number(it.quantidade) || 0) * (Number(it.valor_estimado_unitario) || 0)
+  }, 0)
+  const valorEstimado = somaItens > 0 ? somaItens : Number(cotacao?.valor_estimado) || 0
   const economia = melhorProposta ? valorEstimado - Number(melhorProposta.valor_total) : 0
   const economiaPct = valorEstimado > 0 ? (economia / valorEstimado) * 100 : 0
 
@@ -538,6 +644,44 @@ export default function CotacaoDetalhePage() {
               <UserPlus className="h-3.5 w-3.5 mr-1.5" /> Convidar
             </Button>
           )}
+          {/*
+           * BOTÃO DE DECISÃO — item d, 22/12/2026.
+           * =====================================
+           * O `AprovacaoDialog` existia mas nunca era aberto por ninguém:
+           * não havia botão. Aqui ele aparece para o aprovador da cotação e
+           * para quem administra, nos estados em que há decisão a tomar.
+           *
+           * O aviso ao usuário é literal para o dono saber o caminho:
+           *   aguardando_aprovacao -> Aprovar / Solicitar alteração / Reprovar
+           *   em_analise | devolvida -> Enviar para aprovação
+           */}
+          {(() => {
+            const st = String(cotacao?.status || '')
+            const podeDecidir =
+              st === 'aguardando_aprovacao' || st === 'em_analise' || st === 'devolvida'
+            if (!podeDecidir) return null
+            const ids: string[] = Array.isArray(cotacao?.aprovador_ids)
+              ? cotacao.aprovador_ids.map(String)
+              : []
+            const meuId = String((pb as any)?.authStore?.record?.id || '')
+            const souAprovador = meuId && ids.indexOf(meuId) >= 0
+            if (!souAprovador && !podeAcao('editar')) return null
+            const rotulo = st === 'aguardando_aprovacao' ? 'Decidir' : 'Enviar para aprovação'
+            return (
+              <Button
+                size="sm"
+                className="h-9 bg-[#1B5E20] hover:bg-[#164a19] text-white"
+                onClick={() => setModalDecisao(true)}
+                title={
+                  st === 'aguardando_aprovacao'
+                    ? 'Aprovar, solicitar alteração ou reprovar esta cotação'
+                    : 'Enviar esta cotação para o aprovador decidir'
+                }
+              >
+                <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" /> {rotulo}
+              </Button>
+            )
+          })()}
         </div>
       </div>
 
@@ -734,6 +878,82 @@ export default function CotacaoDetalhePage() {
 
         {/* ---------------- COLUNA CENTRAL ---------------- */}
         <div className="space-y-3 min-w-0">
+          {/*
+           * ANEXOS DA COTAÇÃO — item a, 22/12/2026.
+           * =======================================
+           * Antes esta caixa não existia: o arquivo era gravado na criação e
+           * nunca mais aparecia. Agora lista, deixa baixar, anexar mais e
+           * remover — com o limite de 10 da própria coleção.
+           */}
+          <div className="rounded-xl border border-border bg-card">
+            <div className="px-3 py-2 border-b border-border flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+                Anexos ({anexosCotacao.length})
+              </span>
+              {podeAcao('editar') ? (
+                <label
+                  className={
+                    'inline-flex items-center gap-1 h-7 px-2 rounded-md border border-border text-[11px] cursor-pointer hover:bg-muted/60 ' +
+                    (enviandoAnexo ? 'opacity-50 pointer-events-none' : '')
+                  }
+                  title="Qualquer tipo de arquivo · até 10 no total · 50 MB cada"
+                >
+                  {enviandoAnexo ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Plus className="h-3 w-3" />
+                  )}
+                  Anexar
+                  <input
+                    type="file"
+                    multiple
+                    className="hidden"
+                    onChange={(ev) => {
+                      void anexarArquivos(ev.target.files)
+                      ev.target.value = ''
+                    }}
+                  />
+                </label>
+              ) : null}
+            </div>
+            {anexosCotacao.length === 0 ? (
+              <div className="px-3 py-4 text-center text-[12px] text-muted-foreground">
+                Nenhum arquivo anexado ainda.
+              </div>
+            ) : (
+              <div className="divide-y divide-border">
+                {anexosCotacao.map((nome) => {
+                  const url = urlAnexo(cotacao, nome)
+                  const limpo = nome.replace(/^[a-z0-9]{15}_/i, '')
+                  return (
+                    <div key={nome} className="px-3 py-1.5 flex items-center gap-2">
+                      <FileText className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                      <a
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[11.5px] text-foreground truncate flex-1 hover:underline"
+                        title={limpo}
+                      >
+                        {limpo}
+                      </a>
+                      {podeAcao('editar') ? (
+                        <button
+                          type="button"
+                          onClick={() => void removerAnexo(nome)}
+                          className="p-1 rounded text-muted-foreground hover:text-red-600 hover:bg-red-50 shrink-0"
+                          title="Remover anexo"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      ) : null}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+
           {/* FORNECEDORES E PROPOSTAS */}
           <div className="rounded-xl border border-border bg-card">
             <div className="px-3 py-2 border-b border-border flex items-center justify-between gap-2">
@@ -954,11 +1174,37 @@ export default function CotacaoDetalhePage() {
                         <span className="text-[11.5px] text-muted-foreground tabular-nums shrink-0">
                           {it.quantidade} {it.unidade || ''}
                         </span>
-                        {it.valor_estimado_unitario > 0 && (
-                          <span className="text-[11.5px] text-muted-foreground tabular-nums shrink-0 w-24 text-right">
-                            {fmt(it.valor_estimado_unitario)}
-                          </span>
-                        )}
+                        {/*
+                         * R$ UNITÁRIO E R$ TOTAL DO ITEM — item b, 22/12/2026.
+                         * ==================================================
+                         * O DONO: "a caixa de itens solicitados não exibe
+                         * R$ Unitário e R$ Total do item".
+                         *
+                         * MEDIDO no código: só havia UMA coluna de valor, e
+                         * só quando `valor_estimado_unitario > 0`; o total do
+                         * item (quantidade x unitário) NUNCA era exibido, e
+                         * item com valor 0 ficava sem coluna nenhuma — a linha
+                         * mudava de largura e parecia faltar dado.
+                         */}
+                        <div className="shrink-0 w-24 text-right">
+                          <div className="text-[11px] text-muted-foreground tabular-nums">
+                            {fmt(it.valor_estimado_unitario || 0)}
+                          </div>
+                          <div className="text-[9px] uppercase tracking-wide text-muted-foreground/70">
+                            unit.
+                          </div>
+                        </div>
+                        <div className="shrink-0 w-28 text-right">
+                          <div className="text-[11.5px] font-semibold text-foreground tabular-nums">
+                            {fmt(
+                              (Number(it.quantidade) || 0) *
+                                (Number(it.valor_estimado_unitario) || 0),
+                            )}
+                          </div>
+                          <div className="text-[9px] uppercase tracking-wide text-muted-foreground/70">
+                            total
+                          </div>
+                        </div>
                         {podeAcao('editar') ? (
                           <div className="flex items-center gap-0.5 shrink-0">
                             <button
@@ -998,6 +1244,26 @@ export default function CotacaoDetalhePage() {
       </div>
 
       {/* ---------------- MODAIS ---------------- */}
+      {/**
+       * MODAL DE DECISÃO — item d.
+       * `usuarioId` sai do registro autenticado (`authStore.record`): neste
+       * PocketBase `authStore.model` vem vazio (defeito conhecido do projeto),
+       * então a leitura correta é `record`.
+       */}
+      <AprovacaoDialog
+        open={modalDecisao}
+        onOpenChange={setModalDecisao}
+        cotacao={cotacao}
+        valorEscolhido={melhorProposta ? Number(melhorProposta.valor_total) || 0 : 0}
+        fornecedorEscolhido={melhorProposta?.expand?.parceiro_id?.nome || ''}
+        estimado={valorEstimado}
+        usuarioId={String((pb as any)?.authStore?.record?.id || '')}
+        onConcluido={() => {
+          setRecarregarPainel((n) => n + 1)
+          void carregar()
+        }}
+      />
+
       <ConvidarFornecedoresDialog
         open={modalConvidar}
         onOpenChange={setModalConvidar}
