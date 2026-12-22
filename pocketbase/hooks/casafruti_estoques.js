@@ -822,6 +822,8 @@ routerAdd(
              * empresas com ele — 12 consultas indexadas, custo desprezivel.
              */
             const EMPS_AG = [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+            /* ultimo dia da competencia pedida — teto da reserva do historico */
+            const fimDoMesHist = new Date(Date.UTC(ano, mes, 0)).toISOString().slice(0, 10)
             const linhasAg = []
             for (const empAg of EMPS_AG) {
               try {
@@ -872,6 +874,45 @@ routerAdd(
                     }
                   }
                 } catch (_) {}
+                if (!recAg) {
+                  /**
+                   * RESERVA: A DATA MAIS RECENTE DO HISTORICO — 22/12/2026.
+                   * ====================================================
+                   * Quando a competencia pedida nao tem fechamento (tipico do
+                   * MES CORRENTE), a linha do card passa a ser a ultima
+                   * contagem DISPONIVEL no historico, com `origem=contagem` —
+                   * e o dono ve' que nao e' fechamento. Antes caia no agregado
+                   * antigo, que trazia uma data de outro mes sem aviso.
+                   */
+                  try {
+                    const qualquer = $app.findRecordsByFilter(
+                      'casafruti_estoque_hist',
+                      'codemp = ' + empAg + " && data_ref <= '" + fimDoMesHist + "'",
+                      '-data_ref',
+                      1,
+                      0,
+                    )
+                    if (qualquer && qualquer.length) {
+                      const hq = qualquer[0]
+                      const _vq = hq.getFloat('valor')
+                      const _iq = hq.getInt('itens')
+                      const _dq = hq.getString('data_ref')
+                      const _eq = hq.getInt('codemp')
+                      recAg = {
+                        origem: hq.getString('tipo_estoque') || 'contagem',
+                        getInt: function (k) {
+                          return k === 'codemp' ? _eq : k === 'itens' ? _iq : 0
+                        },
+                        getFloat: function (k) {
+                          return k === 'valor' ? _vq : 0
+                        },
+                        getString: function (k) {
+                          return k === 'data_ref' ? _dq : ''
+                        },
+                      }
+                    }
+                  } catch (_) {}
+                }
                 if (!recAg) {
                   try {
                     recAg = $app.findFirstRecordByFilter(
