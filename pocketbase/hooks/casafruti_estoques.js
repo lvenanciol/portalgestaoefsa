@@ -2370,7 +2370,24 @@ routerAdd(
           if (txtP) {
             const objP = JSON.parse(txtP)
             const quandoP = Date.parse(String(objP && objP.quando))
-            if (quandoP && Date.now() - quandoP < 10 * 60 * 1000) {
+            /**
+             * TTL DO N4 — 22/12/2026 (opcao E autorizada pelo dono).
+             * =====================================================
+             * O N4 de uma competencia FECHADA nao muda mais: o ERP nao
+             * reescreve TGFCTE do passado. Com 10 min, porem, a primeira
+             * abertura custava 78-90 s (medido na emp 1) e a segunda
+             * expirava antes do proximo uso.
+             *
+             * MEDIDO: com o cache quente a mesma tela responde 0,1 s.
+             * A competencia CORRENTE continua com 10 min, porque ela ainda
+             * recebe contagem.
+             */
+            const ttlP =
+              per <
+              String(new Date().getFullYear()) + String(new Date().getMonth() + 1).padStart(2, '0')
+                ? 30 * 24 * 60 * 60 * 1000
+                : 10 * 60 * 1000
+            if (quandoP && Date.now() - quandoP < ttlP) {
               const dadosP = objP.dados
               if (dadosP && dadosP.ok) {
                 dadosP.cache = { hit: true, idade_min: Math.round((Date.now() - quandoP) / 60000) }
@@ -2697,7 +2714,15 @@ routerAdd(
       String(q.grupo || '-') +
       '_' +
       String(q.cobertura || '-')
-    let ttlGruposMin = 10
+    /**
+     * TTL DO N2/N3 — 22/12/2026 (opcao E autorizada pelo dono).
+     * Competencia fechada nao muda no ERP; a corrente continua com 10 min.
+     * MEDIDO: N2/N3 frios ~11 s; quentes ~50 ms.
+     */
+    const ttlGruposMin =
+      per < String(new Date().getFullYear()) + String(new Date().getMonth() + 1).padStart(2, '0')
+        ? 30 * 24 * 60
+        : 10
     if (modoGrupos && String(q.forcar || '') !== '1') {
       try {
         const recCG = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
