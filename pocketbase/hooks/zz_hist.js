@@ -121,7 +121,7 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
 
   let colRes = null
   try {
-    colRes = $app.findCollectionByNameOrId('casafruti_estoque_resumo')
+    colRes = $app.findCollectionByNameOrId('casafruti_estoque_hist')
   } catch (_) {}
   if (!colRes) return e.json(500, { ok: false, erro: 'colecao resumo ausente' })
 
@@ -131,17 +131,17 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
   for (const d of Object.keys(porData)) {
     const g = porData[d]
     nDatas++
-    const periodo = d.slice(0, 4) + d.slice(5, 7) + '_' + d.replace(/-/g, '')
+    const periodo = d.slice(0, 4) + d.slice(5, 7)
     /**
      * A LINHA DA LISTA E' A DO ESTOQUE MENSAL (seq 1); quando a data NAO tem
      * sequencia 1 pura (so contagem), nao entra como mensal.
      */
     if (g.seq1) {
       try {
-        const f1 = "periodo = '" + periodo + "' && codemp = " + emp + " && tipo_estoque = 'mensal'"
+        const f1 = "data_ref = '" + d + "' && codemp = " + emp + " && tipo_estoque = 'mensal'"
         let rec1 = null
         try {
-          rec1 = $app.findFirstRecordByFilter('casafruti_estoque_resumo', f1)
+          rec1 = $app.findFirstRecordByFilter('casafruti_estoque_hist', f1)
         } catch (_) {}
         const a1 = rec1 || new Record(colRes)
         a1.set('codemp', emp)
@@ -150,7 +150,6 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
         a1.set('tipo_estoque', 'mensal')
         a1.set('itens', g.seq1.prods)
         a1.set('valor', g.seq1.valor)
-        a1.set('linhas_sem_custo', 0)
         $app.save(a1)
         gravados.push({ data: d, tipo: 'mensal', itens: g.seq1.prods, valor: g.seq1.valor })
       } catch (err1) {
@@ -159,11 +158,10 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
     }
     if (g.seq2) {
       try {
-        const f2 =
-          "periodo = '" + periodo + "' && codemp = " + emp + " && tipo_estoque = 'contagem'"
+        const f2 = "data_ref = '" + d + "' && codemp = " + emp + " && tipo_estoque = 'contagem'"
         let rec2 = null
         try {
-          rec2 = $app.findFirstRecordByFilter('casafruti_estoque_resumo', f2)
+          rec2 = $app.findFirstRecordByFilter('casafruti_estoque_hist', f2)
         } catch (_) {}
         const a2 = rec2 || new Record(colRes)
         a2.set('codemp', emp)
@@ -172,7 +170,6 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
         a2.set('tipo_estoque', 'contagem')
         a2.set('itens', g.seq2.prods)
         a2.set('valor', g.seq2.valor)
-        a2.set('linhas_sem_custo', 0)
         $app.save(a2)
         gravados.push({ data: d, tipo: 'contagem', itens: g.seq2.prods, valor: g.seq2.valor })
       } catch (err2) {
