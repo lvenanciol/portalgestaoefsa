@@ -4802,19 +4802,30 @@ routerAdd(
         let lote = []
         try {
           /**
-           * SÓ A SEQUÊNCIA 2 (EST. DEPOIS) — 18/12/2026 (TAREFA ESTOQUE).
-           * ==========================================================
-           * A partir de 0420 esta tabela guarda as DUAS contagens: 1 = EST.
-           * ANTES e 2 = EST. DEPOIS. A primeira versão desta reconstrução
-           * somava as duas e o agregado da loja 1 foi para R$ 1.639.897,17
-           * com 9.237 itens (4.646 + 4.591) — o DOBRO.
+           * SEQUENCIA = 1 — ESTOQUE MENSAL — CORRIGIDO 22/12/2026 (PENDENCIA 1).
+           * =================================================================
+           * A regra do dono (21/12/2026) e':
+           *   SEQUENCIA = 1 -> ESTOQUE MENSAL        (card Estoques)
+           *   SEQUENCIA > 1 -> CONTAGEM / INVENTARIO (card Inventario)
            *
-           * O número que as telas exibem é o EST. DEPOIS, a contagem física.
-           * `sequencia = 2` é obrigatório aqui.
+           * Aqui estava fixo `sequencia = 2` (EST. DEPOIS, o modelo antigo).
+           * Como o card Estoques le este agregado, ele mostrava a CONTAGEM no
+           * lugar do fechamento do mes.
+           *
+           * MEDIDO no ERP (22/12/2026, emp 1):
+           *   seq 2 (contagem 10/11) ... 4.644 produtos · R$ 1.065.893,13
+           *   seq 1 (fechamento 30/11) . 5.020 produtos · R$   853.897,91
+           *
+           * O `tipo` do agregado separa as duas leituras: 'inventario' usa a
+           * contagem (seq > 1) e o mensal usa seq = 1.
            */
           lote = $app.findRecordsByFilter(
             'casafruti_estoque_periodo',
-            "periodo = '" + per + "' && codemp = " + emp + ' && sequencia = 2',
+            "periodo = '" +
+              per +
+              "' && codemp = " +
+              emp +
+              (tipo === 'inventario' ? ' && sequencia > 1' : ' && sequencia = 1'),
             '',
             500,
             (pg - 1) * 500,
