@@ -146,6 +146,21 @@ export default function CotacaoTrilhaPage() {
    * `''` = todos. Guarda a CHAVE do tipo, não o rótulo.
    */
   const [filtroTipo, setFiltroTipo] = useState('')
+  /**
+   * BUSCA E PERÍODO NA TRILHA — pendência 4, 22/12/2026.
+   * ====================================================
+   * Com o cron de reajuste rodando, a trilha de uma cotação longa chega a
+   * dezenas de linhas. Filtrar por tipo não basta: quem procura "quem pediu
+   * laudo do extintor" precisa buscar no TEXTO, e quem investiga um período
+   * precisa recortar por data.
+   *
+   * `busca` casa em `descricao` e `autor_nome` (os dois campos que a pessoa
+   * lê na linha). Datas em `YYYY-MM-DD` porque é o formato do `<input
+   * type="date">`; a comparação é por prefixo do `created`, que já vem ISO.
+   */
+  const [busca, setBusca] = useState('')
+  const [de, setDe] = useState('')
+  const [ate, setAte] = useState('')
 
   const eu = (pb.authStore.record as any) || {}
 
@@ -349,11 +364,26 @@ export default function CotacaoTrilhaPage() {
       .sort((a, b) => b.qtd - a.qtd || a.rotulo.localeCompare(b.rotulo))
   }, [eventos])
 
-  /** eventos que a tela desenha — o filtro é só de LEITURA, não apaga nada */
-  const eventosVisiveis = useMemo(
-    () => (filtroTipo ? eventos.filter((e) => String(e.tipo || '') === filtroTipo) : eventos),
-    [eventos, filtroTipo],
-  )
+  /**
+   * EVENTOS QUE A TELA DESENHA — tipo + busca + período, nessa ordem.
+   * O filtro é só de LEITURA: nada é apagado nem alterado.
+   */
+  const eventosVisiveis = useMemo(() => {
+    const t = busca.trim().toLowerCase()
+    return eventos.filter((e) => {
+      if (filtroTipo && String(e.tipo || '') !== filtroTipo) return false
+      const dia = String(e.created || '').slice(0, 10)
+      // >= e <= comparam texto de data ISO, que ordena igual ao calendário
+      if (de && dia < de) return false
+      if (ate && dia > ate) return false
+      if (!t) return true
+      const alvo = (String(e.descricao || '') + ' ' + String(e.autor_nome || '')).toLowerCase()
+      return alvo.indexOf(t) >= 0
+    })
+  }, [eventos, filtroTipo, busca, de, ate])
+
+  /** true quando ALGUM filtro está ativo — usado no rótulo e nos vazios */
+  const filtrando = Boolean(filtroTipo || busca.trim() || de || ate)
 
   if (carregando) {
     return (
@@ -426,7 +456,7 @@ export default function CotacaoTrilhaPage() {
         <div className="rounded-xl border border-border bg-card">
           <div className="px-3 py-2 border-b border-border flex items-center gap-2 flex-wrap">
             <span className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
-              Histórico ({filtroTipo ? eventosVisiveis.length + ' de ' : ''}
+              Histórico ({filtrando ? eventosVisiveis.length + ' de ' : ''}
               {eventos.length})
             </span>
             {/* SELETOR DE TIPO — pendência 1. Só aparece quando há mais de um
@@ -447,22 +477,56 @@ export default function CotacaoTrilhaPage() {
                     </option>
                   ))}
                 </select>
-                {filtroTipo ? (
-                  <button
-                    type="button"
-                    onClick={() => setFiltroTipo('')}
-                    className="text-[10px] text-muted-foreground underline"
-                    title="Limpar o filtro"
-                  >
-                    limpar
-                  </button>
-                ) : null}
               </div>
             ) : null}
+            {filtrando ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setFiltroTipo('')
+                  setBusca('')
+                  setDe('')
+                  setAte('')
+                }}
+                className="text-[10px] text-muted-foreground underline"
+                title="Limpar todos os filtros"
+              >
+                limpar
+              </button>
+            ) : null}
+          </div>
+          {/* BARRA DE BUSCA E PERÍODO — pendência 4, 22/12/2026.
+              Fica sob o título: buscar no TEXTO (descrição e autor) e recortar
+              por data são as duas perguntas que a trilha não respondia. */}
+          <div className="px-3 py-1.5 border-b border-border flex items-center gap-1.5 flex-wrap">
+            <input
+              type="text"
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+              placeholder="Buscar na descrição ou no autor..."
+              className="h-6 flex-1 min-w-[140px] rounded border border-border bg-background px-1.5 text-[10.5px] text-foreground"
+            />
+            <input
+              type="date"
+              value={de}
+              onChange={(e) => setDe(e.target.value)}
+              className="h-6 rounded border border-border bg-background px-1 text-[10.5px] text-foreground"
+              title="A partir de"
+            />
+            <span className="text-[10px] text-muted-foreground">até</span>
+            <input
+              type="date"
+              value={ate}
+              onChange={(e) => setAte(e.target.value)}
+              className="h-6 rounded border border-border bg-background px-1 text-[10.5px] text-foreground"
+              title="Até"
+            />
           </div>
           {eventosVisiveis.length === 0 ? (
             <div className="px-3 py-10 text-center text-[12px] text-muted-foreground">
-              {filtroTipo ? 'Nenhum evento deste tipo nesta cotação.' : 'Sem eventos registrados.'}
+              {filtrando
+                ? 'Nenhum evento atende aos filtros aplicados.'
+                : 'Sem eventos registrados.'}
             </div>
           ) : (
             <div className="px-4 py-3">

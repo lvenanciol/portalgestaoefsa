@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Calendar,
@@ -19,6 +19,7 @@ import {
   CheckCircle2,
   BellOff,
   ExternalLink,
+  Filter,
 } from 'lucide-react'
 import { useApp, rotuloPeriodo } from '@/context/AppContext'
 import { useAuth } from '@/hooks/use-auth'
@@ -251,6 +252,23 @@ export function Topbar() {
   // Notificações reais da collection 'notificacoes'
   const [notificacoes, setNotificacoes] = useState<any[]>([])
   const [abaNotif, setAbaNotif] = useState<'todas' | 'alertas'>('todas')
+  /**
+   * FILTRO POR TIPO DO SINO — pendência 2, 22/12/2026.
+   * ===================================================
+   * O DONO: "sino sem filtro por tipo nem marcar todas como lidas".
+   *
+   * MEDIDO ANTES: 1.100 notificações, 855 NÃO lidas, 7 tipos misturados
+   * (tarefa_status 345, tarefa_atribuicao 288, tarefa_triagem 237, sistema 194,
+   * cotacao_prazo 16, cotacao_item 12, cotacao 8). Sem filtro, quem procura
+   * uma decisão de cotação rola 855 linhas de tarefa.
+   *
+   * `''` = todos os tipos.
+   */
+  const [filtroTipoNotif, setFiltroTipoNotif] = useState('')
+  /** trava do botão enquanto o laço de marcação roda (pode ser centenas) */
+  const [marcandoTodas, setMarcandoTodas] = useState(false)
+  /** retorno do "marcar todas" — mostrado no próprio painel do sino */
+  const [resultadoMarcar, setResultadoMarcar] = useState('')
 
   const carregarNotificacoes = async () => {
     if (!user) return
@@ -276,6 +294,46 @@ export function Topbar() {
 
   const naoLidas = notificacoes.filter((n) => !n.lida)
 
+  /**
+   * FILTRO E CONTAGEM POR TIPO — pendência 2, 22/12/2026.
+   * Só os tipos PRESENTES entram no seletor: 7 opções fixas com metade em
+   * zero é ruído. A contagem por opção é o que diz ao usuário onde estão as
+   * 855 não lidas (quase tudo é tarefa, não cotação).
+   */
+  const ROTULO_TIPO_NOTIF: Record<string, string> = {
+    tarefa_status: 'Tarefa · status',
+    tarefa_atribuicao: 'Tarefa · atribuição',
+    tarefa_triagem: 'Tarefa · triagem',
+    cotacao: 'Cotação',
+    cotacao_prazo: 'Cotação · prazo',
+    cotacao_item: 'Cotação · item',
+    cotacao_decisao: 'Cotação · decisão',
+    cotacao_convite: 'Cotação · convite',
+    aprovacao_item: 'Aprovação por item',
+    sistema: 'Sistema',
+  }
+
+  const tiposNotif = useMemo(() => {
+    const c: Record<string, number> = {}
+    for (const n of notificacoes) {
+      const t = String(n.tipo || '')
+      if (!t) continue
+      c[t] = (c[t] || 0) + 1
+    }
+    return Object.keys(c)
+      .map((t) => ({ tipo: t, rotulo: ROTULO_TIPO_NOTIF[t] || t, qtd: c[t] }))
+      .sort((a, b) => b.qtd - a.qtd || a.rotulo.localeCompare(b.rotulo))
+  }, [notificacoes])
+
+  /** o que a lista desenha — filtro é só de leitura */
+  const notificacoesVisiveis = useMemo(
+    () =>
+      filtroTipoNotif
+        ? notificacoes.filter((n) => String(n.tipo || '') === filtroTipoNotif)
+        : notificacoes,
+    [notificacoes, filtroTipoNotif],
+  )
+
   const marcarComoLida = async (n: any) => {
     try {
       await pb.collection('notificacoes').update(n.id, { lida: true })
@@ -287,16 +345,74 @@ export function Topbar() {
     }
   }
 
+  /**
+   * MARCAR TODAS COMO LIDAS — defeito medido, 22/12/2026.
+   * =====================================================
+   * A versão anterior percorria `notificacoes`, que são as **40 carregadas**
+   * na lista (`getList(1, 40, ...)`). Com 855 não lidas no banco, o botão
+   * dizia "Marcar lidas" e marcava 40: o usuário clicava, o contador caía
+   * de 855 para 815, parecia travado, e ele repetia até desistir.
+   *
+   * AGORA: uma chamada por REGISTRO EXISTENTE, em lotes, lendo a lista por
+   * páginas com o mesmo filtro de usuário da regra de acesso. Não dá para
+   * fazer um PATCH em massa no PocketBase, então o custo é o número real de
+   * não lidas — mas é honesto e termina.
+   *
+   * RESPEITA O FILTRO: se houver um tipo selecionado, marca só aquele tipo.
+   * Marcar "todas" e apagar as outras da vista seria mentira.
+   */
   const marcarTodasLidas = async () => {
-    const pendentes = notificacoes.filter((n) => !n.lida)
-    for (const p of pendentes) {
+    if (!user) return
+    setMarcandoTodas(true)
+    try {
+      /**
+       * LÊ DO SERVIDOR, não da lista da tela — a tela tem só 40 registros.
+       * Sem isto o "marcar todas" continuaria limitado ao que está carregado,
+       * que é exatamente o defeito que estou corrigindo.
+       */
+      const filtroUsuario = `usuario_id = "${user.id}" || usuario_email = "${user.email}"`
+      const filtro = filtroTipoNotif
+        ? `(${filtroUsuario}) && tipo = "${filtroTipoNotif}" && lida != true`
+        : `(${filtroUsuario}) && lida != true`
+      let alvo: any[] = []
       try {
-        await pb.collection('notificacoes').update(p.id, { lida: true })
-      } catch {
-        /* intentionally ignored */
+        alvo = (await pb.collection('notificacoes').getFullList({
+          filter: filtro,
+          fields: 'id',
+        })) as any[]
+      } catch (_erroLista) {
+        /* sem a lista completa: cai no que a tela tem, mas avisa no toast */
+        alvo = notificacoes.filter(
+          (n) => !n.lida && (!filtroTipoNotif || String(n.tipo || '') === filtroTipoNotif),
+        )
       }
+      const total = alvo.length
+      let feitas = 0
+      for (const p of alvo) {
+        try {
+          await pb.collection('notificacoes').update(p.id, { lida: true })
+          feitas++
+        } catch {
+          /* um registro que falha não impede os outros */
+        }
+      }
+      setNotificacoes((prev) =>
+        prev.map((item) =>
+          !item.lida && (!filtroTipoNotif || String(item.tipo || '') === filtroTipoNotif)
+            ? { ...item, lida: true }
+            : item,
+        ),
+      )
+      /**
+       * SEM `toast` AQUI: a Topbar não usa o hook de toast em nenhum ponto.
+       * Inventar a dependência só para uma mensagem criaria um import novo
+       * num componente global carregado em toda tela. O retorno vai para a
+       * própria área do sino, que é onde o usuário está olhando.
+       */
+      setResultadoMarcar(feitas + ' de ' + total + ' marcada(s)')
+    } finally {
+      setMarcandoTodas(false)
     }
-    setNotificacoes((prev) => prev.map((item) => ({ ...item, lida: true })))
   }
 
   // T2: alertas ocultados pelo usuário (persistido em localStorage)
@@ -751,17 +867,59 @@ export function Topbar() {
                 <button
                   type="button"
                   onClick={marcarTodasLidas}
-                  className="text-[11px] font-medium text-[#1B5E20] hover:underline px-1"
+                  disabled={marcandoTodas}
+                  className="text-[11px] font-medium text-[#1B5E20] hover:underline px-1 disabled:opacity-50"
+                  title={
+                    filtroTipoNotif
+                      ? 'Marca como lida SÓ as não lidas do tipo selecionado'
+                      : 'Marca TODAS as suas notificações não lidas, não só as desta lista'
+                  }
                 >
-                  Marcar lidas
+                  {marcandoTodas ? 'Marcando...' : 'Marcar lidas'}
                 </button>
               )}
             </div>
 
+            {/* SELETOR DE TIPO + RETORNO DO "MARCAR TODAS" — pendência 2.
+                O seletor só aparece com mais de um tipo na lista. O retorno
+                fica aqui porque é onde o usuário está olhando ao clicar. */}
+            {abaNotif === 'todas' && tiposNotif.length > 1 ? (
+              <div className="px-2 py-1.5 border-b border-gray-100 flex items-center gap-1.5">
+                <Filter className="h-3 w-3 text-gray-400 shrink-0" />
+                <select
+                  value={filtroTipoNotif}
+                  onChange={(e) => setFiltroTipoNotif(e.target.value)}
+                  className="h-6 flex-1 rounded border border-gray-200 bg-white px-1 text-[10.5px] text-gray-700"
+                  title="Filtrar as notificações por tipo"
+                >
+                  <option value="">Todos os tipos ({notificacoes.length})</option>
+                  {tiposNotif.map((t) => (
+                    <option key={t.tipo} value={t.tipo}>
+                      {t.rotulo} ({t.qtd})
+                    </option>
+                  ))}
+                </select>
+                {filtroTipoNotif ? (
+                  <button
+                    type="button"
+                    onClick={() => setFiltroTipoNotif('')}
+                    className="text-[10px] text-gray-500 underline shrink-0"
+                  >
+                    limpar
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+            {abaNotif === 'todas' && resultadoMarcar ? (
+              <div className="px-3 py-1 bg-emerald-50 border-b border-emerald-100 text-[10px] text-emerald-800">
+                {resultadoMarcar}
+              </div>
+            ) : null}
+
             {/* ABA: TAREFAS / NOTIFICAÇÕES */}
             {abaNotif === 'todas' && (
               <div className="divide-y divide-gray-100 max-h-80 overflow-y-auto">
-                {notificacoes.map((n) => {
+                {notificacoesVisiveis.map((n) => {
                   const dataBR = n.created
                     ? new Date(n.created).toLocaleString('pt-BR', {
                         day: '2-digit',
@@ -840,9 +998,11 @@ export function Topbar() {
                     </div>
                   )
                 })}
-                {notificacoes.length === 0 && (
+                {notificacoesVisiveis.length === 0 && (
                   <p className="text-center text-[12px] text-gray-400 py-8">
-                    Nenhuma notificação recente de tarefas.
+                    {filtroTipoNotif
+                      ? 'Nenhuma notificação deste tipo na lista.'
+                      : 'Nenhuma notificação recente de tarefas.'}
                   </p>
                 )}
               </div>

@@ -29,7 +29,7 @@ import {
 } from 'lucide-react'
 import { ROTULO_STATUS, corStatus, type StatusCotacao } from '@/services/cotacoes-service'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
-import { Paperclip } from 'lucide-react'
+import { Paperclip, History } from 'lucide-react'
 
 // ============================================================================
 // COTAÇÕES — lista e quadro (mesma tela, duas visões)
@@ -72,6 +72,40 @@ export default function CotacoesPage() {
    */
   const [motivosRecusa, setMotivosRecusa] = useState<Record<string, string>>({})
   const [itensRecusados, setItensRecusados] = useState<Record<string, number>>({})
+  /**
+   * EVENTOS DA TRILHA POR COTAÇÃO — pendência 5, 22/12/2026.
+   * ========================================================
+   * O dono: o export da grade não leva a contagem de eventos de cada cotação.
+   * Quem audita fora do sistema precisa saber quais cotações TÊM histórico e
+   * quantas linhas — a coluna entrega isso no arquivo sem abrir uma por uma.
+   *
+   * `eventosUltimo[k]` traz o tipo do evento MAIS RECENTE, que é a pergunta
+   * seguinte natural ("quantos eventos" → "qual foi o último").
+   */
+  /**
+   * RÓTULO DO TIPO DE EVENTO para o arquivo exportado — pendência 5.
+   * O SELECT guarda `sincronizacao_valor`; numa planilha entregue a alguém,
+   * "reajuste de valor" se lê e "sincronizacao_valor" não.
+   */
+  const ROTULO_EVENTO_GRADE: Record<string, string> = {
+    criacao: 'criação',
+    abertura: 'abertura',
+    convite: 'convite',
+    proposta_recebida: 'proposta recebida',
+    proposta_selecionada: 'proposta selecionada',
+    envio_aprovacao: 'envio para aprovação',
+    aprovacao: 'aprovação',
+    reprovacao: 'reprovação',
+    solicitacao_alteracao: 'solicitação de alteração',
+    conclusao: 'conclusão',
+    cancelamento: 'cancelamento',
+    comentario: 'comentário',
+    aprovacao_item: 'decisão por item',
+    reabertura_item: 'item reaberto',
+    sincronizacao_valor: 'reajuste de valor',
+  }
+  const [eventosPorCotacao, setEventosPorCotacao] = useState<Record<string, number>>({})
+  const [eventosUltimo, setEventosUltimo] = useState<Record<string, string>>({})
   const [visao, setVisao] = useState<'lista' | 'quadro'>(() => {
     try {
       return localStorage.getItem('cotacoes_visao') === 'quadro' ? 'quadro' : 'lista'
@@ -166,6 +200,31 @@ export default function CotacoesPage() {
       setValorPorCotacao(somaItens)
       setMotivosRecusa(motivosRecusa)
       setItensRecusados(itensRecusados)
+
+      /**
+       * CONTAGEM DE EVENTOS POR COTAÇÃO — pendência 5.
+       * Uma consulta só, agrupada em memória: são poucas cotações e a
+       * trilha é imutável, então não há risco de ler valor parcial.
+       */
+      try {
+        const evs = await pb.collection('cotacoes_eventos').getFullList({
+          fields: 'cotacao_id,tipo,created',
+          sort: 'created',
+        })
+        const cont: Record<string, number> = {}
+        const ultimo: Record<string, string> = {}
+        for (const e of evs as any[]) {
+          const k = String(e.cotacao_id || '')
+          if (!k) continue
+          cont[k] = (cont[k] || 0) + 1
+          // ordenado por created: o último que passar é o mais recente
+          ultimo[k] = String(e.tipo || '')
+        }
+        setEventosPorCotacao(cont)
+        setEventosUltimo(ultimo)
+      } catch (_ev) {
+        /* contagem é informativa: não impede a lista */
+      }
       setCotacoes(lista)
       try {
         const convites = await pb.collection('cotacoes_fornecedores').getFullList({
@@ -368,6 +427,45 @@ export default function CotacoesPage() {
         valorOrdenacao: (c: any) => itensRecusados[String(c.id)] || 0,
         valorNumero: (c: any) => itensRecusados[String(c.id)] || 0,
         valorTexto: (c: any) => motivosRecusa[String(c.id)] || '',
+        filtravel: false,
+      },
+      {
+        /**
+         * EVENTOS DA TRILHA — pendência 5, 22/12/2026.
+         * =============================================
+         * A contagem no `render` (para leitura) e no `valorTexto` (para o
+         * arquivo exportado, que é o que o `GridConfiguravel` lê). O texto
+         * junta a contagem com o tipo do ÚLTIMO evento: "4 (último:
+         * reajuste de valor)" responde de imediato se a cotação andou.
+         */
+        key: 'eventos',
+        titulo: 'Eventos',
+        largura: 110,
+        min: 80,
+        alinhamento: 'center',
+        tooltip:
+          'Quantos eventos a trilha desta cotação tem, e qual foi o mais recente. A contagem vai no arquivo exportado.',
+        render: (c: any) => {
+          const n = eventosPorCotacao[String(c.id)] || 0
+          if (!n) return <span className="text-[11px] text-muted-foreground/50">—</span>
+          return (
+            <span
+              className="inline-flex items-center gap-1 text-[11px] text-muted-foreground"
+              title={'Último evento: ' + (eventosUltimo[String(c.id)] || '—')}
+            >
+              <History className="h-3 w-3" />
+              {n}
+            </span>
+          )
+        },
+        valorOrdenacao: (c: any) => eventosPorCotacao[String(c.id)] || 0,
+        valorNumero: (c: any) => eventosPorCotacao[String(c.id)] || 0,
+        valorTexto: (c: any) => {
+          const n = eventosPorCotacao[String(c.id)] || 0
+          if (!n) return ''
+          const u = eventosUltimo[String(c.id)] || ''
+          return n + (u ? ' (último: ' + (ROTULO_EVENTO_GRADE[u] || u) + ')' : '')
+        },
         filtravel: false,
       },
       {
