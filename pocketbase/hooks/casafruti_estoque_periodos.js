@@ -78,7 +78,19 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-periodos', (e) => {
     })
   }
 
+  /**
+   * DEDUPLICAR POR (DATA, PRODUTO) — medido em 21/12/2026.
+   * ======================================================
+   * A mesma data aparece gravada em DUAS competencias (a carga grava a
+   * contagem no mes dela e no mes seguinte). MEDIDO na emp 1:
+   *   data 2026-11-10 em periodo 202611 -> 4.644 linhas
+   *   data 2026-11-10 em periodo 202612 -> 4.644 linhas (as MESMAS)
+   * Somar as duas dava 9.150 itens e R$ 2.131.872,90 — o DOBRO do N1, que
+   * mostra 4.709 itens e R$ 576 mil. Por isso guardo o conjunto de produtos
+   * ja vistos em cada data e conto cada um UMA vez.
+   */
   const porData = {}
+  const vistos = {}
   let pg = 0
   const t0 = Date.now()
   while (pg < 120) {
@@ -109,12 +121,15 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-periodos', (e) => {
           itens: 0,
           valor: 0,
         }
+        vistos[d] = {}
       }
-      const v = r.getFloat('valor') || 0
+      const cp = String(r.getInt('codprod'))
+      if (vistos[d][cp]) continue
+      vistos[d][cp] = 1
       const qd = r.getFloat('qtd') || 0
       /* so' conta item com quantidade: e' a regua do N1 (item existente) */
       if (qd !== 0) porData[d].itens += 1
-      porData[d].valor += v
+      porData[d].valor += r.getFloat('valor') || 0
     }
     if (lote.length < 1000) break
     pg++
