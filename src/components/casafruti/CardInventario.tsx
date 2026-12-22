@@ -125,7 +125,6 @@ export function CardInventarioCasafruti({ ano, mes }: { ano: number; mes: number
   const [ultima, setUltima] = useState<string | null>(null)
   const [adm, setAdm] = useState<string[]>([])
   const [aberto, setAberto] = useState(false)
-  /**
   useEffect(() => {
     let vivo = true
     ;(async () => {
