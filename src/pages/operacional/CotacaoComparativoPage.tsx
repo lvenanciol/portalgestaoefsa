@@ -36,8 +36,24 @@ interface Coluna {
   propostaId: string
   parceiroId: string
   nome: string
+  /** total de TODOS os itens da proposta (inclusive recusados) */
   total: number
   gravado: number
+  /**
+   * TOTAL ELEGÍVEL — pendência 2, 22/12/2026.
+   * ==========================================
+   * Soma só os itens que AINDA PODEM SER COMPRADOS (tudo menos `reprovado`).
+   * É a base do "Escolher fornecedor": item recusado não é comprado de
+   * ninguém, então não pode pesar na escolha de quem fornece. Antes o
+   * vencedor saía do total cheio e o item recusado podia eleger o fornecedor
+   * errado.
+   */
+  totalElegivel: number
+  /** quantos itens elegíveis esta proposta tem e quantos ela realmente cobriu */
+  itensElegiveis: number
+  itensCobertos: number
+  /** false quando a proposta não cotou item elegível — total não é comparável */
+  coberturaCompleta: boolean
   porItem: Record<string, { valor_unitario: number; quantidade_ofertada: number }>
 }
 
@@ -100,8 +116,23 @@ export default function CotacaoComparativoPage() {
     return Object.keys(porParceiro).map((k) => porParceiro[k])
   }, [propostas])
 
+  /**
+   * DECISÃO POR ITEM DA COTAÇÃO — pendência 2, 22/12/2026.
+   * ======================================================
+   * Mapa itemId -> aprovacao, para os totais das colunas respeitarem a
+   * aprovação parcial. Vive fora de `colunas` porque `itens` muda sem as
+   * propostas mudarem.
+   */
+  const aprovacaoPorItem = useMemo(() => {
+    const m: Record<string, string> = {}
+    for (const it of itens) m[String(it.id)] = String(it.aprovacao_item || 'pendente')
+    return m
+  }, [itens])
+
   /** colunas: fornecedor + total recalculado dos itens */
   const colunas = useMemo<Coluna[]>(() => {
+    // itens que ainda podem ser comprados (tudo menos reprovado)
+    const elegiveis = itens.filter((it) => aprovacaoPorItem[String(it.id)] !== 'reprovado')
     return ultimas.map((p: any) => {
       const meus = itensProposta.filter((ip) => String(ip.proposta_id) === String(p.id))
       const porItem: Record<string, any> = {}
@@ -125,16 +156,32 @@ export default function CotacaoComparativoPage() {
         }
         soma += q * v
       }
+      // total elegível: só os itens que ainda podem ser comprados
+      let somaElegivel = 0
+      let cobertos = 0
+      for (const it of elegiveis) {
+        const ip = porItem[String(it.id)]
+        if (!ip) continue
+        const v = Number(ip.valor_unitario) || 0
+        if (v <= 0) continue
+        cobertos++
+        const q = Number(ip.quantidade_ofertada) || 0
+        somaElegivel += q > 0 ? q * v : v
+      }
       return {
         propostaId: String(p.id),
         parceiroId: String(p.parceiro_id || ''),
         nome: p.expand?.parceiro_id?.nome || 'Fornecedor',
         total: Math.round(soma * 100) / 100,
         gravado: Number(p.valor_total) || 0,
+        totalElegivel: Math.round(somaElegivel * 100) / 100,
+        itensElegiveis: elegiveis.length,
+        itensCobertos: cobertos,
+        coberturaCompleta: elegiveis.length > 0 && cobertos === elegiveis.length,
         porItem: porItem,
       }
     })
-  }, [ultimas, itensProposta])
+  }, [ultimas, itensProposta, itens, aprovacaoPorItem])
 
   /** linhas: um item da cotação × valor unitário de cada fornecedor */
   const linhas = useMemo(() => {
@@ -205,11 +252,52 @@ export default function CotacaoComparativoPage() {
     }
   }, [linhas])
 
-  const melhor = useMemo(() => {
-    if (!colunas.length) return null
-    return colunas.reduce((a, b) => (b.total > 0 && b.total < a.total ? b : a), colunas[0])
+  /**
+   * ESCOLHA DO FORNECEDOR — pendência 2, 22/12/2026.
+   * =================================================
+   * Antes: `colunas.reduce` comparando `total` — o total CHEIO, com os itens
+   * recusados dentro. Item recusado não é comprado de ninguém, então ele
+   * podia eleger o fornecedor errado.
+   *
+   * Agora:
+   *  · a base é `totalElegivel` (tudo menos reprovado);
+   *  · só entra na disputa quem cotou TODOS os itens elegíveis — proposta
+   *    que deixou item de fora sai mais barata sem ser melhor;
+   *  · se ninguém cobriu tudo, cai no maior número de itens cobertos, para
+   *    não travar a escolha (mas a tela avisa).
+   */
+  const disputa = useMemo(() => {
+    const comPreco = colunas.filter((c) => c.totalElegivel > 0)
+    const completas = comPreco.filter((c) => c.coberturaCompleta)
+    return {
+      candidatas: completas.length ? completas : comPreco,
+      completas: completas.length,
+      parciais: comPreco.length - completas.length,
+    }
   }, [colunas])
-  const economia = melhor && totalEstimado > 0 ? totalEstimado - melhor.total : 0
+
+  const melhor = useMemo(() => {
+    if (!disputa.candidatas.length) return null
+    // desempate: menor elegível, depois mais itens cobertos, depois nome
+    return disputa.candidatas.reduce((a, b) => {
+      if (b.totalElegivel !== a.totalElegivel) {
+        return b.totalElegivel < a.totalElegivel ? b : a
+      }
+      if (b.itensCobertos !== a.itensCobertos) {
+        return b.itensCobertos > a.itensCobertos ? b : a
+      }
+      return a.nome.localeCompare(b.nome) <= 0 ? a : b
+    })
+  }, [disputa])
+
+  /** economia comparada com a MESMA base da escolha (só itens elegíveis) */
+  const totalEstimadoElegivel = useMemo(
+    () =>
+      linhas.reduce((s, l) => (l.aprovacao === 'reprovado' ? s : s + (l.valorEstimado || 0)), 0),
+    [linhas],
+  )
+  const economia =
+    melhor && totalEstimadoElegivel > 0 ? totalEstimadoElegivel - melhor.totalElegivel : 0
 
   const fmt = (v: any) =>
     Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -218,15 +306,27 @@ export default function CotacaoComparativoPage() {
     if (!melhor || salvando) return
     setSalvando(true)
     try {
-      await selecionarPropostaVencedora(
-        String(id),
-        melhor.propostaId,
-        ultimas,
-        'Menor total recalculado dos itens',
-      )
+      /**
+       * A justificativa gravada na trilha diz SOBRE O QUE a escolha foi feita.
+       * Sem isso, seis meses depois ninguém sabe se o total considerou os
+       * itens recusados — foi exatamente o defeito desta pendência.
+       */
+      const base =
+        'Menor total dos itens elegíveis (' +
+        melhor.itensCobertos +
+        ' de ' +
+        melhor.itensElegiveis +
+        ', recusados fora da conta)'
+      await selecionarPropostaVencedora(String(id), melhor.propostaId, ultimas, base)
       toast({
         title: 'Proposta escolhida',
-        description: melhor.nome + ' · ' + fmt(melhor.total),
+        description:
+          melhor.nome +
+          ' · ' +
+          fmt(melhor.totalElegivel) +
+          (melhor.coberturaCompleta
+            ? ''
+            : ' · cotou ' + melhor.itensCobertos + ' de ' + melhor.itensElegiveis + ' itens'),
       })
       void carregar()
     } catch (e: any) {
@@ -344,17 +444,41 @@ export default function CotacaoComparativoPage() {
                 ) : null}
               </>
             ) : null}
+            {/* MELHOR TOTAL PASSOU A SER O ELEGÍVEL — pendência 2, 22/12/2026.
+                O número antigo somava os itens recusados e não era o critério
+                da escolha: mostrava um valor que ninguém vai pagar. */}
             {melhor ? (
               <span className="text-[11.5px] text-muted-foreground">
-                Melhor total: <strong className="text-foreground">{fmt(melhor.total)}</strong>
+                Melhor total:{' '}
+                <strong className="text-foreground">{fmt(melhor.totalElegivel)}</strong>
+                {totaisPorDecisao.recusado > 0 ? (
+                  <span className="text-[10px]"> (sem recusados)</span>
+                ) : null}
                 {' · '}
                 {economia < 0 ? 'Acima do estimado' : 'Economia'}:{' '}
                 <strong className={economia >= 0 ? 'text-emerald-700' : 'text-red-600'}>
                   {fmt(Math.abs(economia))}
-                  {totalEstimado > 0
-                    ? ' (' + ((Math.abs(economia) / totalEstimado) * 100).toFixed(1) + '%)'
+                  {totalEstimadoElegivel > 0
+                    ? ' (' + ((Math.abs(economia) / totalEstimadoElegivel) * 100).toFixed(1) + '%)'
                     : ''}
                 </strong>
+              </span>
+            ) : null}
+            {/* AVISO DE COBERTURA — quem não cotou tudo não é "mais barato",
+                é incompleto. Aparece só quando a escolha caiu em proposta
+                parcial ou quando alguma ficou de fora por isso. */}
+            {melhor && !melhor.coberturaCompleta ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                <AlertTriangle className="h-2.5 w-2.5" />
+                {melhor.nome} cotou {melhor.itensCobertos} de {melhor.itensElegiveis} itens
+              </span>
+            ) : null}
+            {disputa.parciais > 0 && melhor && melhor.coberturaCompleta ? (
+              <span
+                className="text-[10px] text-muted-foreground"
+                title="Propostas que não cotaram todos os itens elegíveis ficaram fora da disputa"
+              >
+                {disputa.parciais} proposta(s) fora por não cotar todos os itens
               </span>
             ) : null}
           </div>
@@ -371,7 +495,21 @@ export default function CotacaoComparativoPage() {
                         {c.nome}
                       </div>
                       <div className="text-[9.5px] font-normal normal-case text-muted-foreground">
-                        {fmt(c.total)}
+                        {fmt(c.totalElegivel)}
+                        {!c.coberturaCompleta ? (
+                          <span
+                            className="ml-1 text-amber-600"
+                            title={
+                              'Cotou ' +
+                              c.itensCobertos +
+                              ' de ' +
+                              c.itensElegiveis +
+                              ' itens elegíveis'
+                            }
+                          >
+                            ({c.itensCobertos}/{c.itensElegiveis})
+                          </span>
+                        ) : null}
                         {c.gravado > 0 && Math.abs(c.gravado - c.total) >= 0.01 ? (
                           <span className="inline-flex items-center gap-0.5 ml-1 text-amber-600">
                             <AlertTriangle className="h-2.5 w-2.5" />
@@ -449,7 +587,16 @@ export default function CotacaoComparativoPage() {
                   </td>
                   {colunas.map((c) => (
                     <td key={c.propostaId} className="px-3 py-2 text-right tabular-nums">
+                      {/* O rodapé continua mostrando o total CHEIO (é o que a
+                          proposta vale), mas agora com o elegível logo abaixo
+                          quando os dois diferem: é a diferença que explica por
+                          que o vencedor não é o de menor total. */}
                       {c.total ? fmt(c.total) : '—'}
+                      {Math.abs(c.total - c.totalElegivel) >= 0.01 ? (
+                        <div className="text-[9.5px] font-normal text-emerald-700">
+                          {fmt(c.totalElegivel)} elegível
+                        </div>
+                      ) : null}
                     </td>
                   ))}
                 </tr>
