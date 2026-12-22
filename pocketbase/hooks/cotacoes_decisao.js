@@ -1946,38 +1946,3 @@ cronAdd('cotacoes_sincronizar_valores', '30 6 * * *', () => {
     )
   } catch (_) {}
 })
-
-/* ==== SONDA TEMPORARIA DE LIMPEZA — REMOVIDA NA MESMA ENTREGA ====
-   A trilha (`cotacoes_eventos`) é IMUTÁVEL por regra: delete pela API dá 403,
-   e isso é o desenho correto. Mas eu criei eventos de TESTE nela hoje ao
-   provar a decisão por item, e evento de teste em trilha de auditoria é
-   exatamente o tipo de lixo que não se quer num registro imutável. Só o
-   servidor remove, e só pelo id informado.
-*/
-routerAdd(
-  'POST',
-  '/backend/v1/cotacoes/_limpar_eventos_teste',
-  (e) => {
-    const auth = e.auth
-    if (!auth) return e.unauthorizedError('sem sessao')
-    let grupo = ''
-    try {
-      grupo = String(auth.getString('grupo_id') || '')
-    } catch (_) {}
-    if (grupo !== 'shq5ts4dhscdvhx') return e.forbiddenError('so admin')
-    const body = e.requestInfo().body || {}
-    const ids = Array.isArray(body.ids) ? body.ids : []
-    const out = { apagados: [], falhas: [] }
-    for (const id of ids) {
-      try {
-        const rec = $app.findRecordById('cotacoes_eventos', String(id))
-        $app.delete(rec)
-        out.apagados.push(String(id))
-      } catch (err) {
-        out.falhas.push(String(id) + ': ' + String(err).slice(0, 80))
-      }
-    }
-    return e.json(200, out)
-  },
-  $apis.requireAuth(),
-)
