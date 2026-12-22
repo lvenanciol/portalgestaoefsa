@@ -192,7 +192,53 @@ export async function sincronizarValorEstimado(
     }
     soma = Math.round(soma * 100) / 100
     if (soma === 0 && opts && opts.manterSeVazio) return null
+
+    /**
+     * LER ANTES DE GRAVAR — a trilha precisa do valor ANTERIOR.
+     * Sem isso o evento registraria "0 -> 17.519" toda vez, mesmo quando
+     * nada mudou, e a trilha viraria ruído em vez de registro.
+     */
+    let anterior: number | null = null
+    try {
+      const cot = await pb.collection('cotacoes').getOne(cotacaoId, {
+        fields: 'valor_estimado,numero',
+      })
+      anterior = Number((cot as any).valor_estimado) || 0
+    } catch (_) {}
+
     await pb.collection('cotacoes').update(cotacaoId, { valor_estimado: soma })
+
+    /**
+     * TRILHA DO REAJUSTE PELA TELA — pendência 1, 22/12/2026.
+     * ======================================================
+     * A edição de item já regravava `valor_estimado`, mas não deixava
+     * rastro. Cotação é documento de compra: valor que muda sem registro
+     * de quando e quanto não se defende depois. Só grava quando o valor
+     * REALMENTE mudou (>= R$ 0,01), para a trilha não encher de evento
+     * idêntico a cada abertura de item.
+     *
+     * Nunca lança: falhar na trilha não pode desfazer a edição do item.
+     */
+    if (anterior !== null && Math.abs(anterior - soma) >= 0.01) {
+      try {
+        const me = pb.authStore.model as any
+        await pb.collection('cotacoes_eventos').create({
+          cotacao_id: cotacaoId,
+          tipo: 'sincronizacao_valor',
+          descricao:
+            'Valor estimado realinhado pela edição de item: ' +
+            anterior.toFixed(2) +
+            ' -> ' +
+            soma.toFixed(2),
+          valor_novo: { de: anterior, para: soma, origem: 'tela' },
+          autor_id: me?.id || undefined,
+          autor_nome: me?.name || me?.email || 'usuário',
+          origem: 'web',
+        })
+      } catch (_ev) {
+        /* silencioso de propósito: a edição já foi gravada */
+      }
+    }
     return soma
   } catch (e) {
     console.warn('[cotacoes] valor_estimado não sincronizado:', e)

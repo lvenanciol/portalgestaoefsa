@@ -387,6 +387,21 @@ routerAdd(
       return e.badRequestError('Cotação não encontrada: ' + String(errC).slice(0, 100))
     }
 
+    /**
+     * NOME DE QUEM DISPAROU — vai para a trilha. Falha ao ler não impede a
+     * sincronização: o valor é o que importa, o nome é registro.
+     */
+    let nomeAutor = ''
+    try {
+      nomeAutor = String(auth.getString('name') || auth.getString('email') || '')
+    } catch (_) {}
+    try {
+      if (!nomeAutor) {
+        const u = $app.findRecordById('_pb_users_auth_', auth.id)
+        nomeAutor = String(u.getString('name') || u.getString('email') || u.id)
+      }
+    } catch (_) {}
+
     let atualizadas = 0
     let mantidas = 0
     const detalhe = []
@@ -420,6 +435,49 @@ routerAdd(
         $app.save(cot)
         atualizadas++
         detalhe.push({ numero: cot.getString('numero'), de: atual, para: soma })
+        /**
+         * TRILHA DO REAJUSTE — pendência 1, 22/12/2026.
+         * =============================================
+         * Esta rota (e o cron dela) MUDOU `valor_estimado` de 11 cotações
+         * sem registrar nada. A cotação é documento de compra: valor que
+         * muda sem autor e sem hora é valor que ninguém consegue defender
+         * depois. A trilha já existia desde a fundação (`cotacoes_eventos`)
+         * e era usada por decisão, convite e criação — só o reajuste não
+         * escrevia nela.
+         *
+         * POR QUE `origem` = 'sistema': o cron roda sem usuário, e a rota
+         * manual pode ser disparada pelo dono ou por um script. O campo diz
+         * de onde veio, não quem clicou — quem clicou vai em `autor_*`.
+         * Quando não há chamador autenticado (cron), `autor_id` fica vazio
+         * e `autor_nome` diz "Rotina automática".
+         */
+        try {
+          const colEv = $app.findCollectionByNameOrId('cotacoes_eventos')
+          const ev = new Record(colEv)
+          ev.set('cotacao_id', id)
+          ev.set('tipo', 'sincronizacao_valor')
+          ev.set(
+            'descricao',
+            'Valor estimado realinhado pela soma dos itens: ' +
+              atual.toFixed(2) +
+              ' -> ' +
+              soma.toFixed(2) +
+              ' (por ' +
+              (nomeAutor || 'rotina') +
+              ')',
+          )
+          ev.set('valor_novo', JSON.stringify({ de: atual, para: soma, origem: 'sincronizacao' }))
+          if (auth && auth.id) {
+            ev.set('autor_id', auth.id)
+            ev.set('autor_nome', nomeAutor)
+          } else {
+            ev.set('autor_nome', 'Rotina automática')
+          }
+          ev.set('origem', 'sistema')
+          $app.save(ev)
+        } catch (_ev) {
+          /* trilha é registro: falhar nela não desfaz o valor já gravado */
+        }
       } catch (errS) {
         detalhe.push({ numero: cot.getString('numero'), erro: String(errS).slice(0, 90) })
       }
@@ -1925,6 +1983,32 @@ cronAdd('cotacoes_sincronizar_valores', '30 6 * * *', () => {
         cot.set('valor_estimado', soma)
         $app.save(cot)
         atualizadas++
+        /**
+         * TRILHA NO CRON — mesma pendência 1. Sem isto, o reajuste
+         * automático das 03:30 BRT mudaria valores toda madrugada e a
+         * trilha nunca saberia. Cron não tem usuário: `autor_nome` diz
+         * que foi rotina, e `origem` = 'sistema' separa do clique humano.
+         */
+        try {
+          const colEvC = $app.findCollectionByNameOrId('cotacoes_eventos')
+          const evC = new Record(colEvC)
+          evC.set('cotacao_id', cot.id)
+          evC.set('tipo', 'sincronizacao_valor')
+          evC.set(
+            'descricao',
+            'Valor estimado realinhado pela soma dos itens (rotina diária): ' +
+              atual.toFixed(2) +
+              ' -> ' +
+              soma.toFixed(2),
+          )
+          evC.set(
+            'valor_novo',
+            JSON.stringify({ de: atual, para: soma, origem: 'sincronizacao_cron' }),
+          )
+          evC.set('autor_nome', 'Rotina automática')
+          evC.set('origem', 'sistema')
+          $app.save(evC)
+        } catch (_evC) {}
       } catch (_) {}
     }
   } catch (err) {
