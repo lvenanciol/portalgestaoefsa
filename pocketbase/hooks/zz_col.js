@@ -1,24 +1,27 @@
 /// <reference path="../pb_data/types.d.ts" />
 routerAdd('GET', '/backend/v1/zz/col', (e) => {
   if (!e.auth) return e.unauthorizedError('x')
-  let out = 'inicio'
-  try {
-    const c = $app.findCollectionByNameOrId('tarefas')
-    out = 'tipo campos=' + typeof c.fields + ' keys=' + Object.keys(c).join(',')
-    let lista = null
+  const out = {}
+  for (const nome of ['tarefas', 'cotacoes', 'cotacoes_itens']) {
     try {
-      lista = c.fields()
-    } catch (_) {}
-    out += ' | fields()=' + (lista ? lista.length : 'n/a')
-    if (lista) {
+      const c = $app.findCollectionByNameOrId(nome)
+      const campos = []
+      const lista = c.fields || []
       for (let i = 0; i < lista.length; i++) {
         const f = lista[i]
-        if ((f.name || '') === 'descricao')
-          out += ' | descricao type=' + f.type + ' max=' + f.max + ' valueMax=' + f.valueMax
+        campos.push({
+          n: f.name,
+          t: f.type,
+          max: f.max,
+          vmax: f.valueMax,
+          maxSelect: f.maxSelect,
+          maxSize: f.maxSize,
+        })
       }
+      out[nome] = campos
+    } catch (er) {
+      out[nome] = 'ERR ' + String(er).slice(0, 120)
     }
-  } catch (er) {
-    out = 'ERR ' + String(er).slice(0, 200)
   }
-  return e.json(200, { r: out })
+  return e.json(200, out)
 })
