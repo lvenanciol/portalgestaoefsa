@@ -4828,7 +4828,16 @@ routerAdd(
               per +
               "' && codemp = " +
               emp +
-              (tipo === 'inventario' ? ' && sequencia > 1' : ' && sequencia = 1'),
+              /**
+               * O TIPO DO AGREGADO E' O DA LEITURA — 22/12/2026.
+               * O N1 le `tipo_estoque = 'inventario'`, mas o estoque MENSAL
+               * (sequencia = 1) e' o que este card deve mostrar. Se eu gravar
+               * com tipo 'mensal', o N1 nao encontra e cai no resumo antigo.
+               * Entao gravo SEMPRE no tipo 'inventario' (a chave que a tela
+               * le) e a SEQUENCIA decide o conteudo: mensal = seq 1,
+               * contagem = seq > 1.
+               */
+              (tipo === 'mensal' ? ' && sequencia = 1' : ' && sequencia > 1'),
             '',
             500,
             (pg - 1) * 500,
@@ -4870,7 +4879,15 @@ routerAdd(
         const alvo = rec || new Record(colAg)
         alvo.set('periodo', per)
         alvo.set('codemp', emp)
-        alvo.set('tipo_estoque', tipo)
+        /**
+         * GRAVA SEMPRE NO TIPO QUE A TELA LE — 22/12/2026.
+         * O N1 busca `tipo_estoque = 'inventario'`. O pedido `mensal` muda
+         * so' qual SEQUENCIA entra no calculo (mensal = seq 1, contagem =
+         * seq > 1); a chave gravada continua 'inventario', senao o N1 nao
+         * acha e volta ao resumo antigo. MEDIDO: com `mensal` gravado como
+         * chave propria, o N1 seguia mostrando a contagem de 10/11.
+         */
+        alvo.set('tipo_estoque', tipo === 'mensal' ? 'inventario' : tipo)
         alvo.set('valor', valor)
         alvo.set('itens', itens)
         alvo.set('linhas_sem_custo', semC)
