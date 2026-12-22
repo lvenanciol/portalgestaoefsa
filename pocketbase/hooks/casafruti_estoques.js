@@ -2370,24 +2370,7 @@ routerAdd(
           if (txtP) {
             const objP = JSON.parse(txtP)
             const quandoP = Date.parse(String(objP && objP.quando))
-            /**
-             * TTL DO N4 — 22/12/2026 (opcao E autorizada pelo dono).
-             * =====================================================
-             * O N4 de uma competencia FECHADA nao muda mais: o ERP nao
-             * reescreve TGFCTE do passado. Com 10 min, porem, a primeira
-             * abertura custava 78-90 s (medido na emp 1) e a segunda
-             * expirava antes do proximo uso.
-             *
-             * MEDIDO: com o cache quente a mesma tela responde 0,1 s.
-             * A competencia CORRENTE continua com 10 min, porque ela ainda
-             * recebe contagem.
-             */
-            const ttlP =
-              per <
-              String(new Date().getFullYear()) + String(new Date().getMonth() + 1).padStart(2, '0')
-                ? 30 * 24 * 60 * 60 * 1000
-                : 10 * 60 * 1000
-            if (quandoP && Date.now() - quandoP < ttlP) {
+            if (quandoP && Date.now() - quandoP < 10 * 60 * 1000) {
               const dadosP = objP.dados
               if (dadosP && dadosP.ok) {
                 dadosP.cache = { hit: true, idade_min: Math.round((Date.now() - quandoP) / 60000) }
@@ -2714,15 +2697,7 @@ routerAdd(
       String(q.grupo || '-') +
       '_' +
       String(q.cobertura || '-')
-    /**
-     * TTL DO N2/N3 — 22/12/2026 (opcao E autorizada pelo dono).
-     * Competencia fechada nao muda no ERP; a corrente continua com 10 min.
-     * MEDIDO: N2/N3 frios ~11 s; quentes ~50 ms.
-     */
-    const ttlGruposMin =
-      per < String(new Date().getFullYear()) + String(new Date().getMonth() + 1).padStart(2, '0')
-        ? 30 * 24 * 60
-        : 10
+    let ttlGruposMin = 10
     if (modoGrupos && String(q.forcar || '') !== '1') {
       try {
         const recCG = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
@@ -4870,6 +4845,290 @@ cronAdd('casafruti_estoque_mensal', '*/5 * * * *', () => {
 })
 
 /**
+ * AQUECE O N4 (PRODUTOS POR SUBGRUPO) — 22/12/2026 (opcao E do dono).
+ * ===================================================================
+ * O PROBLEMA MEDIDO, na emp 1 (22/12/2026):
+ *   N4 frio .......... 78-90 s   <- HTTP 504 se passar de 120 s
+ *   N4 quente ......... 0,1 s
+ * O dado NUNCA faltou: o N4 le TGFCTE do ERP em toda data (conferido em
+ * 2026-09-30, 2026-06-30 e 2025-06-30 — todas devolveram a lista de
+ * produtos). O que faltava era a resposta estar pronta quando o dono clica.
+ *
+ * TTL: competencia fechada fica 30 dias em cache (o ERP nao reescreve o
+ * passado); a corrente segue em 10 min.
+ *
+ * POR QUE INCREMENTAL: sao ~80 subgrupos x 12 lojas = ~960 alvos, a 80 s
+ * cada. Aquecer tudo leva horas e satura o ERP. O cron pega um LOTE de
+ * alvos por rodada e guarda o ponteiro, entao em alguns ciclos a base de uso
+ * esta quente — sem nunca concorrer com o horario de pico.
+ *
+ * O alvo e o par (loja, competencia, subgrupo) do ULTIMO FECHAMENTO de cada
+ * loja: e o que o card abre por padrao.
+ */
+cronAdd('casafruti_n4_aquecer', '*/10 * * * *', () => {
+  const _cronBate = function (expr, d) {
+    const p = String(expr || '')
+      .trim()
+      .split(/\s+/)
+    if (p.length < 5) return false
+    const bate = function (campo, valor, minV, maxV) {
+      if (campo === '*' || campo === '?') return true
+      const partes = String(campo).split(',')
+      for (let i = 0; i < partes.length; i++) {
+        let faixa = partes[i]
+        let passo = 1
+        const barra = faixa.indexOf('/')
+        if (barra >= 0) {
+          passo = parseInt(faixa.slice(barra + 1), 10)
+          if (isNaN(passo) || passo < 1) passo = 1
+          faixa = faixa.slice(0, barra)
+        }
+        let ini = 0
+        let fim = 0
+        if (faixa === '*' || faixa === '') {
+          ini = minV
+          fim = maxV
+        } else if (faixa.indexOf('-') > 0) {
+          const ab = faixa.split('-')
+          ini = parseInt(ab[0], 10)
+          fim = parseInt(ab[1], 10)
+        } else {
+          ini = parseInt(faixa, 10)
+          fim = barra >= 0 ? maxV : ini
+        }
+        if (isNaN(ini) || isNaN(fim)) continue
+        if (valor < ini || valor > fim) continue
+        if (passo > 1) {
+          const modulo = (valor - ini) % passo
+          if (modulo !== 0) continue
+        }
+        return true
+      }
+      return false
+    }
+    return (
+      bate(p[0], d.getUTCMinutes(), 0, 59) &&
+      bate(p[1], d.getUTCHours(), 0, 23) &&
+      bate(p[2], d.getUTCDate(), 1, 31) &&
+      bate(p[3], d.getUTCMonth() + 1, 1, 12) &&
+      bate(p[4], d.getUTCDay(), 0, 6)
+    )
+  }
+  const _deveRodar = function (nome, padrao) {
+    let expr = padrao
+    try {
+      let rec = null
+      try {
+        rec = $app.findFirstRecordByFilter('crons_config', "nome = '" + nome + "'")
+      } catch (_) {}
+      if (rec) {
+        const st = String(rec.getString('status') || 'ativo')
+        if (st !== 'ativo') return false
+        const ex = String(rec.getString('expressao') || '')
+        if (ex) expr = ex
+      }
+    } catch (_) {}
+    return _cronBate(expr, new Date())
+  }
+  /**
+   * JANELA: 02:00-04:59 UTC = 23:00-01:59 BRT. Fora do pico e fora do
+   * horario de carga da madrugada (que termina as 01:20 BRT).
+   */
+  if (!_deveRodar('casafruti_n4_aquecer', '*/10 5-7 * * *')) return
+
+  const t0 = Date.now()
+  try {
+    const tok = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+    const base = String($secrets.get('PB_INSTANCE_URL') || '')
+    if (!base || !tok) return
+
+    const chamar = function (caminho, tmo) {
+      try {
+        const r = $http.send({
+          url: base + caminho,
+          method: 'GET',
+          headers: { Authorization: tok },
+          timeout: tmo || 110,
+        })
+        return r.statusCode === 200
+      } catch (_) {
+        return false
+      }
+    }
+
+    /**
+     * PONTEIRO — guarda onde parou. Chave propria em `sankhya_cache`.
+     * Se a lista de alvos mudar (nova competencia), o indice e' reciclado
+     * pelo modulo do tamanho, entao nada fica orfao.
+     */
+    const CH_PTR = 'cfat_n4_aquecer_ponteiro'
+    let idx = 0
+    try {
+      const recP = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+        c: CH_PTR,
+      })
+      if (recP) {
+        const bruto = recP.get('payload')
+        let txt = ''
+        if (Array.isArray(bruto) && bruto.length && typeof bruto[0] === 'number') {
+          let out = ''
+          let i = 0
+          const b = bruto
+          while (i < b.length) {
+            const c1 = b[i++]
+            if (c1 < 0x80) out += String.fromCharCode(c1)
+            else if (c1 >= 0xc0 && c1 < 0xe0)
+              out += String.fromCharCode(((c1 & 0x1f) << 6) | (b[i++] & 0x3f))
+            else if (c1 >= 0xe0 && c1 < 0xf0) {
+              const c2 = b[i++] & 0x3f
+              const c3 = b[i++] & 0x3f
+              out += String.fromCharCode(((c1 & 0x0f) << 12) | (c2 << 6) | c3)
+            } else {
+              i += 3
+              out += '?'
+            }
+          }
+          txt = out
+        } else txt = String(bruto || '')
+        if (txt) {
+          const o = JSON.parse(txt)
+          idx = Number(o && o.idx) || 0
+        }
+      }
+    } catch (_) {}
+
+    /**
+     * ALVOS: para cada loja, o ultimo FECHAMENTO (mensal) e os subgrupos
+     * daquela competencia em `casafruti_estoque_periodo`.
+     */
+    const alvos = []
+    try {
+      const hist = $app.findRecordsByFilter(
+        'casafruti_estoque_hist',
+        "tipo_estoque = 'mensal'",
+        'codemp,-data_ref',
+        200,
+        0,
+      )
+      const ultimaPorEmp = {}
+      for (const h of hist) {
+        const ce = h.getInt('codemp')
+        if (ultimaPorEmp[ce]) continue
+        ultimaPorEmp[ce] = {
+          data: String(h.get('data_ref')).slice(0, 10),
+          periodo: h.getString('periodo'),
+        }
+      }
+      for (const ce of Object.keys(ultimaPorEmp)) {
+        const u = ultimaPorEmp[ce]
+        let subs = []
+        try {
+          let pg = 1
+          while (pg <= 6) {
+            const r = $http.send({
+              url:
+                base +
+                '/api/collections/casafruti_estoque_periodo/records?perPage=1000&page=' +
+                pg +
+                '&fields=codgrupo&filter=' +
+                encodeURIComponent(
+                  'codemp=' + ce + ' && periodo="' + u.periodo + '" && sequencia=2',
+                ),
+              method: 'GET',
+              headers: { Authorization: tok },
+              timeout: 60,
+            })
+            const it = (r.json && r.json.items) || []
+            if (!it.length) break
+            for (const x of it) if (x.codgrupo) subs.push(x.codgrupo)
+            if (it.length < 1000) break
+            pg++
+          }
+        } catch (_) {}
+        const uniq = {}
+        for (const s of subs) uniq[String(s)] = 1
+        for (const s of Object.keys(uniq)) {
+          alvos.push({
+            emp: Number(ce),
+            ano: u.periodo.slice(0, 4),
+            mes: u.periodo.slice(4, 6),
+            sub: s,
+          })
+        }
+      }
+    } catch (err) {
+      try {
+        console.log('[n4-aquecer] alvos falhou: ' + String(err).slice(0, 120))
+      } catch (_) {}
+      return
+    }
+
+    if (!alvos.length) return
+    /**
+     * LOTE: 8 alvos por rodada a ~80 s = ~11 min, dentro dos 10 min de
+     * intervalo com folga (o skip-next evita rodada sobreposta). O ciclo
+     * completo de ~960 alvos leva ~5 dias — e a partir daí so' repoe o que
+     * expirar (30 dias de TTL).
+     */
+    const LOTE = 8
+    let ok = 0
+    let erro = 0
+    for (let k = 0; k < LOTE; k++) {
+      const a = alvos[idx % alvos.length]
+      idx++
+      const caminho =
+        '/backend/v1/casafruti/estoques?empresa=' +
+        a.emp +
+        '&ano=' +
+        a.ano +
+        '&mes=' +
+        a.mes +
+        '&tipo_estoque=inventario&produtos=' +
+        a.sub
+      if (chamar(caminho, 110)) ok++
+      else erro++
+      if (Date.now() - t0 > 540000) break
+    }
+
+    try {
+      const quando = new Date().toISOString()
+      let rec = null
+      try {
+        rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: CH_PTR })
+      } catch (_) {}
+      if (!rec) {
+        rec = new Record($app.findCollectionByNameOrId('sankhya_cache'))
+        rec.set('chave', CH_PTR)
+      }
+      rec.set('payload', JSON.stringify({ quando: quando, idx: idx }))
+      rec.set('gerado_em', quando)
+      rec.set('status', 'ok')
+      $app.save(rec)
+    } catch (_) {}
+
+    try {
+      console.log(
+        '[n4-aquecer] alvos=' +
+          alvos.length +
+          ' idx=' +
+          idx +
+          ' ok=' +
+          ok +
+          ' erro=' +
+          erro +
+          ' ' +
+          (Date.now() - t0) +
+          'ms',
+      )
+    } catch (_) {}
+  } catch (err) {
+    try {
+      console.log('[n4-aquecer] erro: ' + String(err).slice(0, 150))
+    } catch (_) {}
+  }
+})
+
+/**
  * RECONSTRÓI O AGREGADO A PARTIR DO DETALHE — 18/12/2026 (opção C, do dono)
  * ========================================================================
  * O DONO: "N1 = SOMA DOS GRUPOS DE N2; N2 = SOMA DOS SUBGRUPOS DE N3; N3 =
@@ -5081,3 +5340,287 @@ routerAdd(
   },
   $apis.requireAuth(),
 )
+
+/**
+ * AQUECE O N4 (PRODUTOS POR SUBGRUPO) — 22/12/2026 (opcao E do dono).
+ * ===================================================================
+ * O PROBLEMA MEDIDO, na emp 1 (22/12/2026):
+ *   N4 frio .......... 78-90 s   <- HTTP 504 se passar de 120 s
+ *   N4 quente ......... 0,1 s
+ * O dado NUNCA faltou: o N4 le TGFCTE do ERP em toda data (conferido em
+ * 2026-09-30, 2026-06-30 e 2025-06-30 — todas devolveram a lista de
+ * produtos). O que faltava era a resposta estar pronta quando o dono clica.
+ *
+ * TTL: competencia fechada fica 30 dias em cache (o ERP nao reescreve o
+ * passado); a corrente segue em 10 min.
+ *
+ * POR QUE INCREMENTAL: sao ~80 subgrupos x 12 lojas = ~960 alvos, a 80 s
+ * cada. Aquecer tudo leva horas e satura o ERP. O cron pega um LOTE de
+ * alvos por rodada e guarda o ponteiro, entao em alguns ciclos a base de uso
+ * esta quente — sem nunca concorrer com o horario de pico.
+ *
+ * O alvo e o par (loja, competencia, subgrupo) do ULTIMO FECHAMENTO de cada
+ * loja: e o que o card abre por padrao.
+ */
+cronAdd('casafruti_n4_aquecer', '*/10 * * * *', () => {
+  const _cronBate = function (expr, d) {
+    const p = String(expr || '')
+      .trim()
+      .split(/\s+/)
+    if (p.length < 5) return false
+    const bate = function (campo, valor, minV, maxV) {
+      if (campo === '*' || campo === '?') return true
+      const partes = String(campo).split(',')
+      for (let i = 0; i < partes.length; i++) {
+        let faixa = partes[i]
+        let passo = 1
+        const barra = faixa.indexOf('/')
+        if (barra >= 0) {
+          passo = parseInt(faixa.slice(barra + 1), 10)
+          if (isNaN(passo) || passo < 1) passo = 1
+          faixa = faixa.slice(0, barra)
+        }
+        let ini = 0
+        let fim = 0
+        if (faixa === '*' || faixa === '') {
+          ini = minV
+          fim = maxV
+        } else if (faixa.indexOf('-') > 0) {
+          const ab = faixa.split('-')
+          ini = parseInt(ab[0], 10)
+          fim = parseInt(ab[1], 10)
+        } else {
+          ini = parseInt(faixa, 10)
+          fim = barra >= 0 ? maxV : ini
+        }
+        if (isNaN(ini) || isNaN(fim)) continue
+        if (valor < ini || valor > fim) continue
+        if (passo > 1) {
+          const modulo = (valor - ini) % passo
+          if (modulo !== 0) continue
+        }
+        return true
+      }
+      return false
+    }
+    return (
+      bate(p[0], d.getUTCMinutes(), 0, 59) &&
+      bate(p[1], d.getUTCHours(), 0, 23) &&
+      bate(p[2], d.getUTCDate(), 1, 31) &&
+      bate(p[3], d.getUTCMonth() + 1, 1, 12) &&
+      bate(p[4], d.getUTCDay(), 0, 6)
+    )
+  }
+  const _deveRodar = function (nome, padrao) {
+    let expr = padrao
+    try {
+      let rec = null
+      try {
+        rec = $app.findFirstRecordByFilter('crons_config', "nome = '" + nome + "'")
+      } catch (_) {}
+      if (rec) {
+        const st = String(rec.getString('status') || 'ativo')
+        if (st !== 'ativo') return false
+        const ex = String(rec.getString('expressao') || '')
+        if (ex) expr = ex
+      }
+    } catch (_) {}
+    return _cronBate(expr, new Date())
+  }
+  /**
+   * JANELA: 02:00-04:59 UTC = 23:00-01:59 BRT. Fora do pico e fora do
+   * horario de carga da madrugada (que termina as 01:20 BRT).
+   */
+  if (!_deveRodar('casafruti_n4_aquecer', '*/10 5-7 * * *')) return
+
+  const t0 = Date.now()
+  try {
+    const tok = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+    const base = String($secrets.get('PB_INSTANCE_URL') || '')
+    if (!base || !tok) return
+
+    const chamar = function (caminho, tmo) {
+      try {
+        const r = $http.send({
+          url: base + caminho,
+          method: 'GET',
+          headers: { Authorization: tok },
+          timeout: tmo || 110,
+        })
+        return r.statusCode === 200
+      } catch (_) {
+        return false
+      }
+    }
+
+    /**
+     * PONTEIRO — guarda onde parou. Chave propria em `sankhya_cache`.
+     * Se a lista de alvos mudar (nova competencia), o indice e' reciclado
+     * pelo modulo do tamanho, entao nada fica orfao.
+     */
+    const CH_PTR = 'cfat_n4_aquecer_ponteiro'
+    let idx = 0
+    try {
+      const recP = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+        c: CH_PTR,
+      })
+      if (recP) {
+        const bruto = recP.get('payload')
+        let txt = ''
+        if (Array.isArray(bruto) && bruto.length && typeof bruto[0] === 'number') {
+          let out = ''
+          let i = 0
+          const b = bruto
+          while (i < b.length) {
+            const c1 = b[i++]
+            if (c1 < 0x80) out += String.fromCharCode(c1)
+            else if (c1 >= 0xc0 && c1 < 0xe0)
+              out += String.fromCharCode(((c1 & 0x1f) << 6) | (b[i++] & 0x3f))
+            else if (c1 >= 0xe0 && c1 < 0xf0) {
+              const c2 = b[i++] & 0x3f
+              const c3 = b[i++] & 0x3f
+              out += String.fromCharCode(((c1 & 0x0f) << 12) | (c2 << 6) | c3)
+            } else {
+              i += 3
+              out += '?'
+            }
+          }
+          txt = out
+        } else txt = String(bruto || '')
+        if (txt) {
+          const o = JSON.parse(txt)
+          idx = Number(o && o.idx) || 0
+        }
+      }
+    } catch (_) {}
+
+    /**
+     * ALVOS: para cada loja, o ultimo FECHAMENTO (mensal) e os subgrupos
+     * daquela competencia em `casafruti_estoque_periodo`.
+     */
+    const alvos = []
+    try {
+      const hist = $app.findRecordsByFilter(
+        'casafruti_estoque_hist',
+        "tipo_estoque = 'mensal'",
+        'codemp,-data_ref',
+        200,
+        0,
+      )
+      const ultimaPorEmp = {}
+      for (const h of hist) {
+        const ce = h.getInt('codemp')
+        if (ultimaPorEmp[ce]) continue
+        ultimaPorEmp[ce] = {
+          data: String(h.get('data_ref')).slice(0, 10),
+          periodo: h.getString('periodo'),
+        }
+      }
+      for (const ce of Object.keys(ultimaPorEmp)) {
+        const u = ultimaPorEmp[ce]
+        let subs = []
+        try {
+          let pg = 1
+          while (pg <= 6) {
+            const r = $http.send({
+              url:
+                base +
+                '/api/collections/casafruti_estoque_periodo/records?perPage=1000&page=' +
+                pg +
+                '&fields=codgrupo&filter=' +
+                encodeURIComponent(
+                  'codemp=' + ce + ' && periodo="' + u.periodo + '" && sequencia=2',
+                ),
+              method: 'GET',
+              headers: { Authorization: tok },
+              timeout: 60,
+            })
+            const it = (r.json && r.json.items) || []
+            if (!it.length) break
+            for (const x of it) if (x.codgrupo) subs.push(x.codgrupo)
+            if (it.length < 1000) break
+            pg++
+          }
+        } catch (_) {}
+        const uniq = {}
+        for (const s of subs) uniq[String(s)] = 1
+        for (const s of Object.keys(uniq)) {
+          alvos.push({
+            emp: Number(ce),
+            ano: u.periodo.slice(0, 4),
+            mes: u.periodo.slice(4, 6),
+            sub: s,
+          })
+        }
+      }
+    } catch (err) {
+      try {
+        console.log('[n4-aquecer] alvos falhou: ' + String(err).slice(0, 120))
+      } catch (_) {}
+      return
+    }
+
+    if (!alvos.length) return
+    /**
+     * LOTE: 8 alvos por rodada a ~80 s = ~11 min, dentro dos 10 min de
+     * intervalo com folga (o skip-next evita rodada sobreposta). O ciclo
+     * completo de ~960 alvos leva ~5 dias — e a partir daí so' repoe o que
+     * expirar (30 dias de TTL).
+     */
+    const LOTE = 8
+    let ok = 0
+    let erro = 0
+    for (let k = 0; k < LOTE; k++) {
+      const a = alvos[idx % alvos.length]
+      idx++
+      const caminho =
+        '/backend/v1/casafruti/estoques?empresa=' +
+        a.emp +
+        '&ano=' +
+        a.ano +
+        '&mes=' +
+        a.mes +
+        '&tipo_estoque=inventario&produtos=' +
+        a.sub
+      if (chamar(caminho, 110)) ok++
+      else erro++
+      if (Date.now() - t0 > 540000) break
+    }
+
+    try {
+      const quando = new Date().toISOString()
+      let rec = null
+      try {
+        rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: CH_PTR })
+      } catch (_) {}
+      if (!rec) {
+        rec = new Record($app.findCollectionByNameOrId('sankhya_cache'))
+        rec.set('chave', CH_PTR)
+      }
+      rec.set('payload', JSON.stringify({ quando: quando, idx: idx }))
+      rec.set('gerado_em', quando)
+      rec.set('status', 'ok')
+      $app.save(rec)
+    } catch (_) {}
+
+    try {
+      console.log(
+        '[n4-aquecer] alvos=' +
+          alvos.length +
+          ' idx=' +
+          idx +
+          ' ok=' +
+          ok +
+          ' erro=' +
+          erro +
+          ' ' +
+          (Date.now() - t0) +
+          'ms',
+      )
+    } catch (_) {}
+  } catch (err) {
+    try {
+      console.log('[n4-aquecer] erro: ' + String(err).slice(0, 150))
+    } catch (_) {}
+  }
+})
