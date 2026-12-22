@@ -1,4 +1,5 @@
 /// <reference path="../pb_data/types.d.ts" />
+/** SONDA TEMPORARIA — paridade custo base x funcao ERP. Remover. */
 routerAdd('GET', '/backend/v1/zz/p4', (e) => {
   if (!e.auth) return e.unauthorizedError('x')
   const edge = String($secrets.get('PGE_EDGE_URL') || '')
@@ -51,38 +52,73 @@ routerAdd('GET', '/backend/v1/zz/p4', (e) => {
       return { ms: Date.now() - t0, erro: String(er).slice(0, 120) }
     }
   }
+  const emp = parseInt(String((e.requestInfo().query || {}).empresa || '1'), 10)
   const FILTRO =
     'FROM TGFEST E LEFT JOIN TGFPRO P ON P.CODPROD = E.CODPROD ' +
     'LEFT JOIN TGFGRU G ON G.CODGRUPOPROD = P.CODGRUPOPROD ' +
-    'WHERE E.CODEMP IN (1,3,4,6,7,8,9,10,11,12,13,14) ' +
+    'WHERE E.CODEMP = ' +
+    emp +
+    ' ' +
     '  AND (G.CODGRUPOPROD IS NULL OR G.CODGRUPOPROD NOT IN (130300,140000,150000,160000)) ' +
     '  AND (G.CODGRUPAI IS NULL OR G.CODGRUPAI NOT IN (130300,140000,150000,160000)) '
-  const out = {}
-  // SO QUANTIDADE — saldo do momento, sem custo
-  out.qtd = rodar(
-    'SELECT E.CODEMP, COUNT(*) ITENS, ROUND(SUM(NVL(E.ESTOQUE,0)),4) QTD, ' +
-      'SUM(CASE WHEN NVL(E.ESTOQUE,0) <> 0 THEN 1 ELSE 0 END) COM_SALDO ' +
+  const out = { empresa: emp }
+  // 1) produto a produto do ERP
+  const t0 = Date.now()
+  const p = rodar(
+    'SELECT E.CODPROD, NVL(SUM(E.ESTOQUE),0) QTD ' +
       FILTRO +
-      'GROUP BY E.CODEMP ORDER BY E.CODEMP',
+      'GROUP BY E.CODPROD ORDER BY E.CODPROD',
   )
-  // PRODUTO A PRODUTO (para casar com a base local de custo)
-  out.prod = rodar(
-    'SELECT E.CODEMP, E.CODPROD, NVL(SUM(E.ESTOQUE),0) QTD ' +
-      FILTRO +
-      'GROUP BY E.CODEMP, E.CODPROD ORDER BY E.CODEMP, E.CODPROD',
-  )
-  // quantos registros de custo a base tem por empresa
-  let cob = {}
+  out.erp_ms = p.ms
+  out.erp_linhas = (p.linhas || []).length
+  const qtd = {}
+  for (const r of p.linhas || []) qtd[String(Number(r[0]))] = Number(r[1]) || 0
+  // 2) custo da base local, na data de hoje (teto)
+  const hoje = new Date().toISOString().slice(0, 10)
+  const mapaC = {}
   try {
-    for (const emp of [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]) {
-      let n = 0
-      try {
-        const rr = $app.findRecordsByFilter('casafruti_custo', 'codemp = ' + emp, '-data_ref', 1, 0)
-        n = rr && rr.length ? 1 : 0
-      } catch (_) {}
-      cob[emp] = n
+    const rs = $app.findRecordsByFilter(
+      'casafruti_custo',
+      'codemp = ' + emp + " && data_ref <= '" + hoje + "'",
+      'codprod,-data_ref',
+      200000,
+      0,
+    )
+    for (const c of rs) {
+      const k = String(c.getInt('codprod'))
+      if (mapaC[k] === undefined) mapaC[k] = c.getFloat('cussemicm') || 0
     }
-  } catch (_) {}
-  out.base_custo_ok = cob
+    out.base_linhas = rs.length
+  } catch (er) {
+    out.base_erro = String(er).slice(0, 150)
+  }
+  out.base_produtos = Object.keys(mapaC).length
+  // 3) total pelo custo da base (regua > 0.01)
+  let vBase = 0
+  let nSem = 0
+  let nBase = 0
+  for (const k of Object.keys(qtd)) {
+    const q = qtd[k]
+    const cb = mapaC[k]
+    const c = cb !== undefined && cb > 0.01 ? cb : 0
+    if (c === 0 && q !== 0) nSem++
+    if (cb !== undefined && cb > 0.01) nBase++
+    vBase += Math.round(q * c * 100) / 100
+  }
+  out.valor_base = Math.round(vBase * 100) / 100
+  out.com_custo_base = nBase
+  out.sem_custo = nSem
+  // 4) total pela funcao do ERP
+  const f = rodar(
+    'SELECT ROUND(SUM(NVL(E.ESTOQUE,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(E.CODPROD, TRUNC(SYSDATE), E.CODEMP, NULL),0)),2) VALOR, COUNT(*) ITENS ' +
+      FILTRO +
+      'GROUP BY E.CODEMP',
+  )
+  out.erp_func_ms = f.ms
+  out.valor_funcao = f.linhas && f.linhas[0] ? Number(f.linhas[0][0]) : null
+  out.itens_funcao = f.linhas && f.linhas[0] ? Number(f.linhas[0][1]) : null
+  out.dif =
+    out.valor_funcao !== null ? Math.round((out.valor_base - out.valor_funcao) * 100) / 100 : null
+  out.total_ms = Date.now() - t0
   return e.json(200, out)
 })
