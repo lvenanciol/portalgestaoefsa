@@ -263,7 +263,9 @@ function chavesDoCache(): Array<{ k: string; em: number; bytes: number }> {
       let em = 0
       try {
         em = Number(JSON.parse(v)?.em) || 0
-      } catch (_) {}
+      } catch (_lixo) {
+        /* entrada ilegível conta como a mais antiga: será a primeira a sair */
+      }
       out.push({ k, em, bytes: (k.length + v.length) * 2 })
     }
   } catch (_) {
