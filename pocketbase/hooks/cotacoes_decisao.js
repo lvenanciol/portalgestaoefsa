@@ -1946,3 +1946,37 @@ cronAdd('cotacoes_sincronizar_valores', '30 6 * * *', () => {
     )
   } catch (_) {}
 })
+
+/* ==== SONDA TEMPORARIA — REMOVER NA MESMA ENTREGA ==== */
+
+// SONDA TEMPORARIA (remover na mesma entrega)
+routerAdd('GET', '/backend/v1/_sonda_notif', (e) => {
+  const out = {}
+  try {
+    const total = $app.countRecords('notificacoes')
+    out.total = total
+    const lidas = $app.countRecords('notificacoes', $dbx.hashExp({ lida: true }))
+    out.lidas = lidas
+    // por mes
+    const porMes = {}
+    const rows = $app.findRecordsByFilter('notificacoes', '', '-created', 5000, 0)
+    for (const r of rows) {
+      const d = String(r.getString('created') || '').slice(0, 7)
+      porMes[d] = (porMes[d] || 0) + 1
+    }
+    out.porMes = porMes
+    // por tipo
+    const porTipo = {}
+    for (const r of rows) {
+      const t = String(r.getString('tipo') || '(vazio)')
+      porTipo[t] = (porTipo[t] || 0) + 1
+    }
+    out.porTipo = porTipo
+    out.amostra = rows
+      .slice(0, 3)
+      .map((r) => ({ c: r.getString('created'), t: r.getString('tipo'), l: r.getBool('lida') }))
+  } catch (err) {
+    out.erro = String(err).slice(0, 200)
+  }
+  return e.json(200, out)
+})

@@ -10,8 +10,18 @@ import {
   selecionarPropostaVencedora,
   type StatusCotacao,
 } from '@/services/cotacoes-service'
-import { ArrowLeft, Loader2, Check, FileText, AlertTriangle, Trophy } from 'lucide-react'
+import {
+  ArrowLeft,
+  Loader2,
+  Check,
+  FileText,
+  AlertTriangle,
+  Trophy,
+  Download,
+  ChevronDown,
+} from 'lucide-react'
 import { corStatus } from '@/services/cotacoes-service'
+import { exportarGrade, type FormatoExport } from '@/lib/exportar-grade'
 
 // ============================================================================
 // COMPARATIVO DE PROPOSTAS — Fase 4
@@ -94,6 +104,8 @@ export default function CotacaoComparativoPage() {
   const [propostas, setPropostas] = useState<any[]>([])
   const [itensProposta, setItensProposta] = useState<any[]>([])
   const [salvando, setSalvando] = useState(false)
+  /** menu de exportação do comparativo — pendência 2 da rodada 2 */
+  const [menuExport, setMenuExport] = useState(false)
 
   const carregar = useCallback(async () => {
     if (!id) return
@@ -354,6 +366,23 @@ export default function CotacaoComparativoPage() {
     return n
   }, [linhas])
 
+  /**
+   * QUANTAS OFERTAS EXCEDEM O PEDIDO — pendência 1, 22/12/2026 (rodada 2).
+   * ======================================================================
+   * O total já conta a quantidade PEDIDA, então o excedente não distorce o
+   * preço. Mas ele não era sinalizado em lugar nenhum que somasse: só havia
+   * o `+N` cinza dentro da célula, fácil de não ver. A consequência prática
+   * é o usuário comparar propostas achando que leva 15 quando leva 10 — ou
+   * cobrar do fornecedor a quantidade que ele ofertou a mais.
+   *
+   * Aqui só CONTA; o total já está certo. Aviso informativo, não erro.
+   */
+  const excedentes = useMemo(() => {
+    let n = 0
+    for (const l of linhas) for (const c of l.celulas) if (c.excedente) n++
+    return n
+  }, [linhas])
+
   const melhor = useMemo(() => {
     if (!disputa.candidatas.length) return null
     // desempate: menor elegível, depois mais itens cobertos, depois nome
@@ -428,6 +457,119 @@ export default function CotacaoComparativoPage() {
     }
   }
 
+  /**
+   * EXPORTAR O COMPARATIVO — pendência 2, 22/12/2026 (rodada 2).
+   * ===========================================================
+   * O DONO: o comparativo não exportava a si mesmo; só a lista de cotações
+   * tinha arquivo. Quem decide a compra precisa levar a comparação para a
+   * reunião — e a tela não saía do navegador.
+   *
+   * O arquivo tem UMA LINHA POR ITEM e uma coluna por fornecedor, igual à
+   * tabela. Colunas fixas: item, quantidade pedida, estimado, decisão e
+   * motivo. Depois uma coluna por fornecedor com o valor unitário (vazio
+   * quando ele não cotou). No fim, uma linha de TOTAL que traz o CHEIO e o
+   * ELEGÍVEL de cada um — é a diferença entre os dois que explica a escolha.
+   */
+  const exportarComparativo = async (fmt: FormatoExport) => {
+    try {
+      const cols = [
+        { titulo: 'Item', numerica: false, valor: (r: any) => String(r.descricao || '') },
+        { titulo: 'Qtd pedida', numerica: true, valor: (r: any) => String(r.quantidade ?? '') },
+        { titulo: 'Unidade', numerica: false, valor: (r: any) => String(r.unidade || '') },
+        {
+          titulo: 'Estimado (R$)',
+          numerica: true,
+          valor: (r: any) => (r.valorEstimado ? r.valorEstimado.toFixed(2) : ''),
+        },
+        { titulo: 'Decisão', numerica: false, valor: (r: any) => String(r.aprovacao || '') },
+        { titulo: 'Motivo da recusa', numerica: false, valor: (r: any) => String(r.motivo || '') },
+        ...colunas.map((c) => ({
+          titulo: c.nome,
+          numerica: true,
+          valor: (r: any) => {
+            const cel = (r.celulas || []).find(
+              (x: any) => String(x.parceiroId) === String(c.parceiroId),
+            )
+            const v = Number(cel?.valorUnitario) || 0
+            if (v <= 0) return ''
+            // quantidade ofertada diferente entra entre parênteses no arquivo:
+            // é a única forma de o número não mentir sobre o que se compra
+            const qo = Number(cel?.quantidadeOfertada) || 0
+            const qp = Number(r.quantidade) || 0
+            if (cel?.insuficiente) return v.toFixed(2) + ' (oferta ' + qo + ' de ' + qp + ')'
+            if (cel?.excedente) return v.toFixed(2) + ' (oferta ' + qo + ', pedido ' + qp + ')'
+            return v.toFixed(2)
+          },
+        })),
+      ]
+
+      /** linha de total: cheio e elegível, porque é a diferença que decide */
+      const totalLinha: any = {
+        descricao: 'TOTAL',
+        quantidade: '',
+        unidade: '',
+        valorEstimado: totalEstimado,
+        aprovacao: '',
+        motivo: '',
+        celulas: [],
+      }
+      const colsComTotal = cols.map((c, i) => {
+        if (i < 6) return c
+        const filho = colunas[i - 6]
+        return {
+          ...c,
+          valor: (r: any) => {
+            if (r !== totalLinha) return c.valor(r)
+            const cheio = filho.total
+            const eleg = filho.totalElegivel
+            if (!cheio && !eleg) return ''
+            return Math.abs(cheio - eleg) >= 0.01
+              ? cheio.toFixed(2) + ' (elegível ' + eleg.toFixed(2) + ')'
+              : cheio.toFixed(2)
+          },
+        }
+      })
+
+      const cabecalho = [
+        {
+          rotulo: 'Cotação',
+          valor: String(cotacao?.numero || '') + ' — ' + String(cotacao?.titulo || ''),
+        },
+        { rotulo: 'Empresa', valor: String(cotacao?.empresa || '') },
+        { rotulo: 'Status', valor: String(cotacao?.status || '') },
+        { rotulo: 'Itens', valor: String(itens.length) },
+        { rotulo: 'Estimado', valor: fmt(totalEstimado) },
+        { rotulo: 'Aprovado', valor: fmt(totaisPorDecisao.aprovado) },
+        { rotulo: 'Recusado', valor: fmt(totaisPorDecisao.recusado) },
+        { rotulo: 'Pendente', valor: fmt(totaisPorDecisao.pendente) },
+        {
+          rotulo: 'Escolhido',
+          valor: melhor ? melhor.nome + ' (' + fmt(melhor.totalElegivel) + ')' : '(nenhum)',
+        },
+        {
+          rotulo: 'Critério da escolha',
+          valor:
+            'Menor total dos itens elegíveis: recusados fora da conta, só quem cotou ' +
+            'todos os itens elegíveis e ofertou a quantidade pedida',
+        },
+        { rotulo: 'Propostas', valor: String(colunas.length) },
+      ]
+
+      await exportarGrade(fmt, {
+        titulo: 'Comparativo ' + String(cotacao?.numero || ''),
+        cabecalho,
+        colunas: colsComTotal,
+        linhas: [...linhas, totalLinha],
+      })
+    } catch (e: any) {
+      toast({
+        title: 'Não foi possível exportar',
+        description: String(e?.message || e).slice(0, 160),
+        variant: 'destructive',
+      })
+    }
+  }
+
   if (carregando) {
     return (
       <div className="flex items-center justify-center py-24 text-muted-foreground text-sm">
@@ -471,21 +613,63 @@ export default function CotacaoComparativoPage() {
             <p className="text-[11.5px] text-muted-foreground mt-0.5 truncate">{cotacao.titulo}</p>
           </div>
         </div>
-        {melhor && podeAcao('editar') ? (
-          <Button
-            size="sm"
-            className="h-9 bg-[#1B5E20] hover:bg-[#164a19] text-white shrink-0"
-            onClick={() => void escolher()}
-            disabled={salvando}
-          >
-            {salvando ? (
-              <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-            ) : (
-              <Trophy className="h-3.5 w-3.5 mr-1.5" />
-            )}
-            Escolher {melhor.nome}
-          </Button>
-        ) : null}
+        <div className="flex items-center gap-2 shrink-0">
+          {/* EXPORTAR O COMPARATIVO — pendência 2 da rodada 2.
+            Mesmos 4 formatos do `GridConfiguravel`, para a tela não ter um
+            comportamento diferente das outras grades do PGE. */}
+          <div className="relative">
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-9"
+              onClick={() => setMenuExport((v) => !v)}
+              title="Exportar o comparativo"
+              disabled={!linhas.length}
+            >
+              <Download className="h-3.5 w-3.5 mr-1.5" /> Exportar
+              <ChevronDown className="h-3 w-3 ml-1 text-muted-foreground" />
+            </Button>
+            {menuExport ? (
+              <div className="absolute right-0 z-50 mt-1 w-44 rounded-lg border border-border bg-card shadow-xl">
+                {(
+                  [
+                    { f: 'xlsx' as const, label: 'Excel (.xlsx)' },
+                    { f: 'csv' as const, label: 'CSV (.csv)' },
+                    { f: 'pdf' as const, label: 'PDF (.pdf)' },
+                    { f: 'docx' as const, label: 'Word (.doc)' },
+                  ] as const
+                ).map((o) => (
+                  <button
+                    key={o.f}
+                    type="button"
+                    onClick={() => {
+                      setMenuExport(false)
+                      void exportarComparativo(o.f)
+                    }}
+                    className="w-full px-3 py-1.5 text-[11px] text-foreground hover:bg-muted text-left"
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+          {melhor && podeAcao('editar') ? (
+            <Button
+              size="sm"
+              className="h-9 bg-[#1B5E20] hover:bg-[#164a19] text-white shrink-0"
+              onClick={() => void escolher()}
+              disabled={salvando}
+            >
+              {salvando ? (
+                <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+              ) : (
+                <Trophy className="h-3.5 w-3.5 mr-1.5" />
+              )}
+              Escolher {melhor.nome}
+            </Button>
+          ) : null}
+        </div>
       </div>
 
       {colunas.length === 0 ? (
@@ -584,6 +768,18 @@ export default function CotacaoComparativoPage() {
               >
                 <AlertTriangle className="h-2.5 w-2.5" />
                 {insuficientes} oferta(s) abaixo do pedido
+              </span>
+            ) : null}
+            {/* OFERTA ACIMA DO PEDIDO — pendência 1 da rodada 2.
+                Informativo (cinza, não vermelho): o total está certo, mas o
+                usuário precisa saber que a proposta oferece mais do que foi
+                pedido — o excedente não entra na compra nem no preço. */}
+            {excedentes > 0 ? (
+              <span
+                className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground"
+                title="Ofertou mais do que a quantidade pedida: a conta usa a PEDIDA e o excedente não entra na compra"
+              >
+                {excedentes} oferta(s) acima do pedido
               </span>
             ) : null}
             {disputa.fora > 0 && melhor && melhor.coberturaCompleta ? (
