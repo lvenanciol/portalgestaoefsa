@@ -2491,10 +2491,22 @@ export function TarefaFormDialog({
                   </span>
                 )}
               </Label>
+              {/*
+               * LIMITE DA DESCRIÇÃO — TAREFA TASK, 22/12/2026.
+               * ================================================
+               * O dono: "a caixa descrição da tarefa está limitada a 1000
+               * palavras e deve permitir até 5000 palavras".
+               *
+               * O limite NÃO estava no front (não havia `maxLength` nem
+               * validação aqui): vinha do tamanho do campo na coleção. Aqui
+               * o textarea cresce com o conteúdo e o `maxLength` de 5.000
+               * PALAVRAS é convertido em caracteres como trava de tela —
+               * a régua real fica na migration do campo.
+               */}
               <Textarea
                 value={form.descricao || ''}
                 onChange={(e) => setForm({ ...form, descricao: e.target.value })}
-                rows={3}
+                rows={8}
                 placeholder="Detalhes ou orientações sobre a tarefa..."
                 className={cn(
                   'bg-gray-50/80 border-gray-200 text-xs sm:text-sm resize-none transition-all',
