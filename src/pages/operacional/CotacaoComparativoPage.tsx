@@ -109,7 +109,17 @@ export default function CotacaoComparativoPage() {
       for (const ip of meus) {
         const q = Number(ip.quantidade_ofertada) || 0
         const v = Number(ip.valor_unitario) || 0
-        porItem[String(ip.item_cotacao_id)] = {
+        /**
+         * NOME DO CAMPO CORRETO — 22/12/2026 (pendência 1).
+         * ==================================================
+         * Era `ip.item_cotacao_id`, que NÃO EXISTE: a coleção
+         * `cotacoes_propostas_itens` guarda `cotacao_item_id` (confirmado na
+         * migration 088_cotacoes_fundacao). O mapa saía com a chave
+         * `undefined` para todas as linhas e a coluna do fornecedor vinha
+         * vazia em TODA linha — o comparativo parecia não ter dados.
+         */
+        const iid = String(ip.cotacao_item_id || '')
+        porItem[iid] = {
           valor_unitario: v,
           quantidade_ofertada: q,
         }

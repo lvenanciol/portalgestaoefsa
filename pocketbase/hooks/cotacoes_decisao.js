@@ -1813,3 +1813,136 @@ onRecordDeleteRequest((e) => {
   }
   return e.next()
 }, 'cotacoes')
+// ============================================================================
+// CRON: SINCRONIZA `valor_estimado` DAS COTAÇÕES — pendência 3, 22/12/2026
+// ============================================================================
+// O campo `cotacoes.valor_estimado` é derivado dos itens. A tela o regrava a
+// cada edição de item, mas:
+//   · item criado por API/integração não passa pela tela;
+//   · cotação antiga ficou com 0 (corrigido uma vez pela rota manual);
+//   · se alguém apagar itens direto no banco, o campo fica para trás.
+//
+// Este cron roda 1x por dia de madrugada e realinha tudo. É barato: uma
+// consulta de itens por cotação (12 hoje) e só grava o que divergir.
+//
+// GUARDA: nunca grava 0 — cotação sem item com preço mantém o valor atual.
+// ============================================================================
+cronAdd('cotacoes_sincronizar_valores', '30 6 * * *', () => {
+  const _cronBate = function (expr, d) {
+    const p = String(expr || '')
+      .trim()
+      .split(/\s+/)
+    if (p.length < 5) return false
+    const bate = function (campo, valor, minV, maxV) {
+      if (campo === '*' || campo === '?') return true
+      const partes = String(campo).split(',')
+      for (let i = 0; i < partes.length; i++) {
+        let faixa = partes[i]
+        let passo = 1
+        const barra = faixa.indexOf('/')
+        if (barra >= 0) {
+          passo = parseInt(faixa.slice(barra + 1), 10)
+          if (isNaN(passo) || passo < 1) passo = 1
+          faixa = faixa.slice(0, barra)
+        }
+        let ini = 0
+        let fim = 0
+        if (faixa === '*' || faixa === '') {
+          ini = minV
+          fim = maxV
+        } else if (faixa.indexOf('-') > 0) {
+          const ab = faixa.split('-')
+          ini = parseInt(ab[0], 10)
+          fim = parseInt(ab[1], 10)
+        } else {
+          ini = parseInt(faixa, 10)
+          fim = barra >= 0 ? maxV : ini
+        }
+        if (isNaN(ini) || isNaN(fim)) continue
+        if (valor < ini || valor > fim) continue
+        if (passo > 1 && (valor - ini) % passo !== 0) continue
+        return true
+      }
+      return false
+    }
+    return (
+      bate(p[0], d.getUTCMinutes(), 0, 59) &&
+      bate(p[1], d.getUTCHours(), 0, 23) &&
+      bate(p[2], d.getUTCDate(), 1, 31) &&
+      bate(p[3], d.getUTCMonth() + 1, 1, 12) &&
+      bate(p[4], d.getUTCDay(), 0, 6)
+    )
+  }
+  /**
+   * PORTAO DA TELA (Gestão Alertas). O registro é diário; quem manda é a
+   * configuração. Falha de leitura => PADRÃO (perder config não desliga).
+   */
+  const _deveRodar = function (nome, padrao) {
+    let expr = padrao
+    try {
+      let cfg = null
+      try {
+        cfg = $app.findFirstRecordByFilter('alertas_crons', 'chave = {:c}', { c: nome })
+      } catch (_) {}
+      if (cfg) {
+        if (cfg.getBool && cfg.getBool('ativo') === false) return false
+        const ex = String(cfg.getString('expressao') || '')
+        if (ex) expr = ex
+      }
+    } catch (_) {}
+    return _cronBate(expr, new Date())
+  }
+  if (!_deveRodar('cotacoes_sincronizar_valores', '30 6 * * *')) return
+
+  const t0 = Date.now()
+  let atualizadas = 0
+  let mantidas = 0
+  let total = 0
+  try {
+    const cotacoes = $app.findRecordsByFilter('cotacoes', '', '-created', 500, 0)
+    total = cotacoes.length
+    for (const cot of cotacoes) {
+      let soma = 0
+      try {
+        const its = $app.findRecordsByFilter(
+          'cotacoes_itens',
+          "cotacao_id = '" + cot.id + "'",
+          'ordem',
+          500,
+          0,
+        )
+        for (const it of its) {
+          soma += (it.getFloat('quantidade') || 0) * (it.getFloat('valor_estimado_unitario') || 0)
+        }
+      } catch (_) {}
+      soma = Math.round(soma * 100) / 100
+      const atual = cot.getFloat('valor_estimado') || 0
+      if (soma <= 0 || Math.abs(atual - soma) < 0.01) {
+        mantidas++
+        continue
+      }
+      try {
+        cot.set('valor_estimado', soma)
+        $app.save(cot)
+        atualizadas++
+      } catch (_) {}
+    }
+  } catch (err) {
+    try {
+      console.log('[cotacoes_sincronizar] erro: ' + String(err).slice(0, 150))
+    } catch (_) {}
+  }
+  try {
+    console.log(
+      '[cotacoes_sincronizar] total=' +
+        total +
+        ' atualizadas=' +
+        atualizadas +
+        ' mantidas=' +
+        mantidas +
+        ' ' +
+        (Date.now() - t0) +
+        'ms',
+    )
+  } catch (_) {}
+})

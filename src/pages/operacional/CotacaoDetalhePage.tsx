@@ -1274,6 +1274,18 @@ export default function CotacaoDetalhePage() {
                               {it.especificacao}
                             </div>
                           ) : null}
+                          {/* MOTIVO DA RECUSA VISÍVEL — pendência 2, 22/12/2026.
+                              Antes o motivo só existia no `title` do selo: no
+                              toque/mobile ninguém vê tooltip. Agora é uma
+                              linha vermelha sob a descrição do item. */}
+                          {String(it.aprovacao_item || '') === 'reprovado' && it.motivo_item ? (
+                            <div
+                              className="text-[9.5px] text-red-600 truncate"
+                              title={String(it.motivo_item)}
+                            >
+                              recusado: {String(it.motivo_item)}
+                            </div>
+                          ) : null}
                         </div>
                         <span className="text-[11.5px] text-muted-foreground tabular-nums shrink-0">
                           {it.quantidade} {it.unidade || ''}
