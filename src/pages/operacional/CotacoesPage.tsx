@@ -28,6 +28,8 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import { ROTULO_STATUS, corStatus, type StatusCotacao } from '@/services/cotacoes-service'
+import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
+import { Paperclip } from 'lucide-react'
 
 // ============================================================================
 // COTAÇÕES — lista e quadro (mesma tela, duas visões)
@@ -61,6 +63,8 @@ export default function CotacoesPage() {
   const [carregando, setCarregando] = useState(true)
   const [cotacoes, setCotacoes] = useState<any[]>([])
   const [contagemForn, setContagemForn] = useState<Record<string, number>>({})
+  /** soma dos itens por cotação — itens a/f, 22/12/2026 */
+  const [valorPorCotacao, setValorPorCotacao] = useState<Record<string, number>>({})
   const [visao, setVisao] = useState<'lista' | 'quadro'>(() => {
     try {
       return localStorage.getItem('cotacoes_visao') === 'quadro' ? 'quadro' : 'lista'
@@ -99,6 +103,38 @@ export default function CotacoesPage() {
         sort: '-created',
         expand: 'projeto_id,tarefa_id,ata_id,solicitante_id,aprovador_id',
       })
+      /**
+       * VALOR REAL DE CADA COTAÇÃO — itens a e f, 22/12/2026.
+       * ====================================================
+       * O DONO: "a lista de cotações e o card valor em aberto estão sem
+       * valores" e "valor estimado deve assumir o valor da cotação".
+       *
+       * CAUSA RAIZ MEDIDA: a lista inteira lia `c.valor_estimado`, um campo
+       * que só é gravado se alguém o digitar no formulário. Das 12 cotações,
+       * TODAS tinham `valor_estimado = 0` — e a COT-0012 tem item de
+       * R$ 4.000,00. Então a coluna Valor mostrava "—" e o card "Valor em
+       * aberto" mostrava R$ 0,00.
+       *
+       * AGORA: somo os itens de todas as cotações de uma vez (uma consulta,
+       * não uma por cotação) e uso esse total. O campo gravado fica como
+       * reserva quando a cotação não tem item.
+       */
+      const somaItens: Record<string, number> = {}
+      try {
+        const its = await pb.collection('cotacoes_itens').getFullList({
+          fields: 'cotacao_id,quantidade,valor_estimado_unitario',
+        })
+        for (const it of its as any[]) {
+          const k = String(it.cotacao_id || '')
+          if (!k) continue
+          const q = Number(it.quantidade) || 0
+          const u = Number(it.valor_estimado_unitario) || 0
+          somaItens[k] = (somaItens[k] || 0) + q * u
+        }
+      } catch (_si) {
+        /* sem itens legíveis: cai no campo gravado */
+      }
+      setValorPorCotacao(somaItens)
       setCotacoes(lista)
       try {
         const convites = await pb.collection('cotacoes_fornecedores').getFullList({
@@ -149,6 +185,159 @@ export default function CotacoesPage() {
     })
   }, [cotacoes, busca, filtroStatus, filtroEmpresa])
 
+  /**
+   * VALOR DA COTAÇÃO — soma dos itens, com o campo gravado como reserva.
+   * item f do dono (22/12/2026): "valor estimado deve assumir o valor da
+   * cotação". A cotação COT-0012 tem item de R$ 4.000 e valor_estimado 0;
+   * usar o campo cru mostrava "—" na lista e R$ 0,00 no card.
+   */
+  const valorDe = useCallback(
+    (c: any): number => {
+      const s = valorPorCotacao[String(c?.id || '')]
+      if (s !== undefined && s > 0) return s
+      return Number(c?.valor_estimado) || 0
+    },
+    [valorPorCotacao],
+  )
+
+  /**
+   * COLUNAS DA LISTA — item e do dono (22/12/2026).
+   * ==============================================
+   * O DONO: "as colunas da lista de cotações devem ser reorganizáveis,
+   * redimensionáveis por clique e arrasto e ordenáveis por clique simples".
+   *
+   * A lista era um `grid-cols-12` fixo: nenhuma coluna se movia, nenhuma
+   * largura mudava, e clicar no cabeçalho não ordenava nada. Agora usa o
+   * `GridConfiguravel` — o mesmo componente das outras grades do PGE, que já
+   * persiste a configuração por usuário.
+   *
+   * A COLUNA ANEXO é o item d: mostra o ícone de clipe quando a cotação tem
+   * arquivo, com a contagem no title.
+   */
+  const colunasLista = useMemo<ColunaGrid<any>[]>(
+    () => [
+      {
+        key: 'numero',
+        titulo: 'Número',
+        largura: 130,
+        min: 100,
+        fixa: true,
+        render: (c: any) => (
+          <span className="font-mono text-[11px] text-muted-foreground">{c.numero || '—'}</span>
+        ),
+        valorOrdenacao: (c: any) => String(c.numero || ''),
+      },
+      {
+        key: 'titulo',
+        titulo: 'Título',
+        largura: 320,
+        min: 160,
+        render: (c: any) => {
+          const v = vinculoDe(c)
+          return (
+            <div className="min-w-0">
+              <div className="text-[12.5px] font-semibold text-foreground truncate">
+                {c.titulo}
+              </div>
+              <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                <span
+                  className={
+                    'inline-flex items-center rounded-full border px-1.5 py-0.5 text-[9.5px] font-semibold ' +
+                    corStatus(String(c.status || ''))
+                  }
+                >
+                  {ROTULO_STATUS[String(c.status)] || c.status || '—'}
+                </span>
+                {v && (
+                  <span
+                    className="inline-flex items-center gap-0.5 rounded border border-border bg-muted px-1 py-0.5 text-[9.5px] text-muted-foreground"
+                    title={v.nome}
+                  >
+                    <Link2 className="h-2.5 w-2.5" /> {v.tipo}
+                  </span>
+                )}
+              </div>
+            </div>
+          )
+        },
+        valorOrdenacao: (c: any) => String(c.titulo || '').toLowerCase(),
+      },
+      {
+        key: 'empresa',
+        titulo: 'Empresa',
+        largura: 130,
+        min: 90,
+        render: (c: any) => (
+          <span className="text-[11.5px] text-muted-foreground truncate">{c.empresa || '—'}</span>
+        ),
+        valorOrdenacao: (c: any) => String(c.empresa || ''),
+      },
+      {
+        key: 'fornecedores',
+        titulo: 'Forn.',
+        largura: 70,
+        min: 55,
+        alinhamento: 'center',
+        render: (c: any) => (
+          <span className="text-[11.5px] text-muted-foreground">{contagemForn[c.id] || 0}</span>
+        ),
+        valorOrdenacao: (c: any) => contagemForn[c.id] || 0,
+      },
+      {
+        /** COLUNA ANEXO — item d do dono, 22/12/2026 */
+        key: 'anexo',
+        titulo: 'Anexo',
+        largura: 70,
+        min: 55,
+        alinhamento: 'center',
+        tooltip: 'Clipe = a cotação tem arquivo anexado. O número é a quantidade.',
+        render: (c: any) => {
+          const n = Array.isArray(c.anexos) ? c.anexos.length : 0
+          if (!n) return <span className="text-[11px] text-muted-foreground/50">—</span>
+          return (
+            <span
+              className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#1B5E20]"
+              title={n + ' arquivo(s) anexado(s): ' + (c.anexos as any[]).join(', ')}
+            >
+              <Paperclip className="h-3.5 w-3.5" />
+              {n}
+            </span>
+          )
+        },
+        valorOrdenacao: (c: any) => (Array.isArray(c.anexos) ? c.anexos.length : 0),
+      },
+      {
+        key: 'prazo',
+        titulo: 'Prazo',
+        largura: 115,
+        min: 90,
+        render: (c: any) => (
+          <span className="text-[11.5px] text-muted-foreground inline-flex items-center gap-1">
+            <CalendarDays className="h-3 w-3" /> {fmtData(c.prazo_resposta)}
+          </span>
+        ),
+        valorOrdenacao: (c: any) => String(c.prazo_resposta || ''),
+      },
+      {
+        key: 'valor',
+        titulo: 'Valor',
+        largura: 130,
+        min: 100,
+        alinhamento: 'right',
+        render: (c: any) => {
+          const v = valorDe(c)
+          return (
+            <span className="text-[12px] font-semibold text-foreground tabular-nums">
+              {v > 0 ? fmt(v) : '—'}
+            </span>
+          )
+        },
+        valorOrdenacao: (c: any) => valorDe(c),
+      },
+    ],
+    [contagemForn, valorDe],
+  )
+
   const kpis = useMemo(() => {
     const hoje = new Date()
     hoje.setHours(0, 0, 0, 0)
@@ -162,7 +351,8 @@ export default function CotacoesPage() {
       const s = String(c.status || '')
       if (s === 'rascunho' || s === 'aberta' || s === 'em_analise') {
         abertas++
-        valorAberto += Number(c.valor_estimado) || 0
+        /* valor REAL: soma dos itens; o campo gravado é só reserva */
+        valorAberto += valorDe(c)
       }
       if (s === 'aguardando_aprovacao') aguardando++
       if (s === 'aprovada' || s === 'concluida') {
@@ -171,7 +361,7 @@ export default function CotacoesPage() {
       }
     }
     return { abertas, aguardando, aprovadasMes, valorAberto }
-  }, [cotacoes])
+  }, [cotacoes, valorPorCotacao])
 
   const fmt = (v: any) =>
     Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -392,66 +582,25 @@ export default function CotacoesPage() {
             </Button>
           )}
         </div>
-      ) : visao === 'lista' ? (
-        <div className="rounded-xl border border-border bg-card overflow-hidden">
-          <div className="grid grid-cols-12 gap-2 px-3 py-2 bg-muted text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-            <div className="col-span-2">Número</div>
-            <div className="col-span-4">Título</div>
-            <div className="col-span-2">Empresa</div>
-            <div className="col-span-1 text-center">Forn.</div>
-            <div className="col-span-2">Prazo</div>
-            <div className="col-span-1 text-right">Valor</div>
-          </div>
-          {filtradas.map((c) => {
-            const v = vinculoDe(c)
-            return (
-              <div
-                key={c.id}
-                onClick={() => navigate('/cotacoes/' + c.id)}
-                className="grid grid-cols-12 gap-2 px-3 py-2 border-t border-border items-center hover:bg-muted/40 cursor-pointer"
-              >
-                <div className="col-span-2 font-mono text-[11px] text-muted-foreground">
-                  {c.numero || '—'}
-                </div>
-                <div className="col-span-4 min-w-0">
-                  <div className="text-[12.5px] font-semibold text-foreground truncate">
-                    {c.titulo}
-                  </div>
-                  <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                    <span
-                      className={
-                        'inline-flex items-center rounded-full border px-1.5 py-0.5 text-[9.5px] font-semibold ' +
-                        corStatus(String(c.status || ''))
-                      }
-                    >
-                      {ROTULO_STATUS[String(c.status)] || c.status || '—'}
-                    </span>
-                    {v && (
-                      <span
-                        className="inline-flex items-center gap-0.5 rounded border border-border bg-muted px-1 py-0.5 text-[9.5px] text-muted-foreground"
-                        title={v.nome}
-                      >
-                        <Link2 className="h-2.5 w-2.5" /> {v.tipo}
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <div className="col-span-2 text-[11.5px] text-muted-foreground truncate">
-                  {c.empresa || '—'}
-                </div>
-                <div className="col-span-1 text-center text-[11.5px] text-muted-foreground">
-                  {contagemForn[c.id] || 0}
-                </div>
-                <div className="col-span-2 text-[11.5px] text-muted-foreground inline-flex items-center gap-1">
-                  <CalendarDays className="h-3 w-3" /> {fmtData(c.prazo_resposta)}
-                </div>
-                <div className="col-span-1 text-right text-[12px] font-semibold text-foreground tabular-nums">
-                  {c.valor_estimado ? fmt(c.valor_estimado) : '—'}
-                </div>
-              </div>
-            )
-          })}
-        </div>
+        <GridConfiguravel
+          id="cotacoes-lista"
+          generico={null as unknown as any}
+          colunas={colunasLista}
+          linhas={filtradas}
+          chaveLinha={(c: any, i: number) => String(c.id || i)}
+          onRowClick={(c: any) => navigate('/cotacoes/' + c.id)}
+          vazio="Nenhuma cotação encontrada."
+          alturaMax={620}
+          exportar
+          tituloExport="Cotações"
+          cabecalhoExport={[
+            { rotulo: 'Busca', valor: busca || '(todas)' },
+            { rotulo: 'Status', valor: filtroStatus },
+            { rotulo: 'Empresa', valor: filtroEmpresa },
+            { rotulo: 'Registros', valor: String(filtradas.length) },
+            { rotulo: 'Valor total', valor: fmt(kpis.valorAberto) },
+          ]}
+        />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-6 gap-2">
           {COLUNAS_QUADRO.map((col) => {

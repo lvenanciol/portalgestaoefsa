@@ -473,6 +473,55 @@ export default function CotacaoDetalhePage() {
     }
   }
 
+  /**
+   * DECISÃO POR ITEM — item c do dono, 22/12/2026.
+   * ============================================
+   * O DONO: "permitir aprovar itens parciais da cotação".
+   *
+   * Antes só existia a decisão da cotação inteira. Agora o aprovador aprova
+   * ou recusa item por item pela rota `POST /cotacoes/decidir-item`, que já
+   * grava trilha, sino e e-mail para o solicitante.
+   */
+  const [decidindoItem, setDecidindoItem] = useState<string | null>(null)
+  const decidirItem = async (itemId: string, aprovacao: 'aprovado' | 'reprovado' | 'pendente') => {
+    setDecidindoItem(itemId)
+    try {
+      const r = await pb.send('/backend/v1/cotacoes/decidir-item', {
+        method: 'POST',
+        body: { cotacao_id: String(cotacao?.id || ''), itens: [{ id: itemId, aprovacao }] },
+      })
+      await carregar()
+      setRecarregarPainel((n) => n + 1)
+      const rotulo =
+        aprovacao === 'aprovado' ? 'aprovado' : aprovacao === 'reprovado' ? 'recusado' : 'reaberto'
+      toast({
+        title: 'Item ' + rotulo,
+        description: r?.avisados ? 'Solicitante avisado (sino e e-mail).' : undefined,
+      })
+    } catch (e: any) {
+      const msg = String(e?.response?.message || e?.message || e)
+      toast({
+        title: 'Falha ao decidir item',
+        description: msg.slice(0, 160),
+        variant: 'destructive',
+      })
+    } finally {
+      setDecidindoItem(null)
+    }
+  }
+  /** o usuário logado pode decidir itens? (aprovador da cotação ou admin) */
+  const podeDecidirItens = (() => {
+    const meuId = String((pb as any)?.authStore?.record?.id || '')
+    const ids: string[] = Array.isArray(cotacao?.aprovador_ids)
+      ? (cotacao.aprovador_ids as any[]).map(String)
+      : []
+    const antigo = String(cotacao?.aprovador_id || '')
+    if (antigo && ids.indexOf(antigo) < 0) ids.push(antigo)
+    const st = String(cotacao?.status || '')
+    const fase = st === 'aguardando_aprovacao' || st === 'aprovada' || st === 'em_analise'
+    return fase && (ids.indexOf(meuId) >= 0 || podeAcao('editar'))
+  })()
+
   if (carregando) {
     return (
       <div className="flex items-center justify-center py-24 text-muted-foreground text-sm">
@@ -657,16 +706,47 @@ export default function CotacaoDetalhePage() {
            */}
           {(() => {
             const st = String(cotacao?.status || '')
+            /**
+             * ESTADOS COM AÇÃO DISPONÍVEL — corrigido 22/12/2026 (item b).
+             * ========================================================
+             * O DONO: "botão decidir e enviar citados não estão visíveis".
+             *
+             * CAUSA MEDIDA: a 1ª versão só aceitava `aguardando_aprovacao`,
+             * `em_analise` e `devolvida`. Só que TODAS as 12 cotações do
+             * sistema estavam em **`aberta`** — e nesse estado o botão não
+             * aparecia para ninguém. Era exatamente isso: o botão existia no
+             * código e não na tela.
+             *
+             * Agora `aberta` também mostra "Enviar para aprovação" (é de lá
+             * que se manda para o aprovador) e `rascunho` mostra "Abrir
+             * cotação", que é o passo que destrava a fila.
+             */
             const podeDecidir =
-              st === 'aguardando_aprovacao' || st === 'em_analise' || st === 'devolvida'
+              st === 'aguardando_aprovacao' ||
+              st === 'em_analise' ||
+              st === 'devolvida' ||
+              st === 'aberta' ||
+              st === 'rascunho'
             if (!podeDecidir) return null
             const ids: string[] = Array.isArray(cotacao?.aprovador_ids)
               ? cotacao.aprovador_ids.map(String)
               : []
             const meuId = String((pb as any)?.authStore?.record?.id || '')
             const souAprovador = meuId && ids.indexOf(meuId) >= 0
-            if (!souAprovador && !podeAcao('editar')) return null
-            const rotulo = st === 'aguardando_aprovacao' ? 'Decidir' : 'Enviar para aprovação'
+            /* em `aberta`/`rascunho` quem manda é o solicitante; nas fases de
+               aprovação, o aprovador (ou admin, via podeAcao('editar')) */
+            const souSolicitante = meuId && String(cotacao?.solicitante_id || '') === meuId
+            if (st === 'aguardando_aprovacao') {
+              if (!souAprovador && !podeAcao('editar')) return null
+            } else if (!souSolicitante && !souAprovador && !podeAcao('editar')) return null
+            const rotulo =
+              st === 'aguardando_aprovacao'
+                ? 'Decidir'
+                : st === 'aberta'
+                  ? 'Enviar para aprovação'
+                  : st === 'rascunho'
+                    ? 'Abrir cotação'
+                    : 'Enviar para aprovação'
             return (
               <Button
                 size="sm"
@@ -1162,8 +1242,28 @@ export default function CotacaoDetalhePage() {
                           {i + 1}
                         </span>
                         <div className="min-w-0 flex-1">
-                          <div className="text-[12px] font-medium text-foreground truncate">
-                            {it.descricao}
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <div className="text-[12px] font-medium text-foreground truncate">
+                              {it.descricao}
+                            </div>
+                            {/*
+                             * SELO DA DECISÃO POR ITEM — item c, 22/12/2026.
+                             * Verde aprovado, vermelho recusado, cinza pendente.
+                             * Sem selo o aprovador não sabia o que já decidiu.
+                             */}
+                            {String(it.aprovacao_item || 'pendente') !== 'pendente' ? (
+                              <span
+                                className={
+                                  'shrink-0 inline-flex items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-[9px] font-semibold ' +
+                                  (String(it.aprovacao_item) === 'aprovado'
+                                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                                    : 'border-red-300 bg-red-50 text-red-700')
+                                }
+                                title={it.motivo_item ? String(it.motivo_item) : undefined}
+                              >
+                                {String(it.aprovacao_item) === 'aprovado' ? 'aprovado' : 'recusado'}
+                              </span>
+                            ) : null}
                           </div>
                           {it.especificacao ? (
                             <div className="text-[10px] text-muted-foreground truncate">
@@ -1205,6 +1305,48 @@ export default function CotacaoDetalhePage() {
                             total
                           </div>
                         </div>
+                        {/*
+                         * BOTÕES DE DECISÃO DO ITEM — item c, 22/12/2026.
+                         * Aparecem só para o aprovador (ou admin) e só nas
+                         * fases de análise/aprovação. Verde aprova, vermelho
+                         * recusa, e o decidido pode voltar a pendente.
+                         */}
+                        {podeDecidirItens ? (
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            {String(it.aprovacao_item || 'pendente') === 'pendente' ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={decidindoItem === String(it.id)}
+                                  onClick={() => void decidirItem(String(it.id), 'aprovado')}
+                                  className="p-1 rounded text-emerald-700 hover:bg-emerald-50 disabled:opacity-40"
+                                  title="Aprovar este item"
+                                >
+                                  <Check className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={decidindoItem === String(it.id)}
+                                  onClick={() => void decidirItem(String(it.id), 'reprovado')}
+                                  className="p-1 rounded text-red-600 hover:bg-red-50 disabled:opacity-40"
+                                  title="Recusar este item"
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={decidindoItem === String(it.id)}
+                                onClick={() => void decidirItem(String(it.id), 'pendente')}
+                                className="p-1 rounded text-muted-foreground hover:bg-muted/70 disabled:opacity-40"
+                                title="Voltar este item para pendente"
+                              >
+                                <RefreshCw className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
+                        ) : null}
                         {podeAcao('editar') ? (
                           <div className="flex items-center gap-0.5 shrink-0">
                             <button
