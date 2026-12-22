@@ -28,6 +28,26 @@ routerAdd(
   '/backend/v1/alertas/catalogo',
   (e) => {
     /**
+     * PERMISSÃO — antes de qualquer consulta ou montagem da resposta.
+     * Superusuário passa. Usuário comum passa só se o grupo for o permitido
+     * ('shq5ts4dhscdvhx') ou se o grupo se chamar 'Admin' em grupos_permissao.
+     * Sem permissão: 403 e a consulta de alertas não roda.
+     */
+    let ehPermitido = e.hasSuperuserAuth()
+    if (!ehPermitido && e.auth) {
+      try {
+        const gid = e.auth.getString('grupo_id')
+        if (gid === 'shq5ts4dhscdvhx') {
+          ehPermitido = true
+        } else if (gid) {
+          const g = $app.findRecordById('grupos_permissao', gid)
+          ehPermitido = String(g.getString('nome')).trim() === 'Admin'
+        }
+      } catch (_) {}
+    }
+    if (!ehPermitido) throw new ForbiddenError('Seu grupo nao tem acesso a este modulo do portal.')
+
+    /**
      * CATÁLOGO — espelha os `cronAdd` do projeto, levantados em 19/12/2026.
      * `padrao_cron` é o que o código define; `intervalo_humano` é a mesma
      * coisa em linguagem de gente (o dono pediu "definir intervalos" e ler
