@@ -1400,3 +1400,20 @@ onRecordDeleteRequest((e) => {
   }
   return e.next()
 }, 'cotacoes')
+
+// ==================== SONDA TEMPORARIA DE SCHEMA (remover) ====================
+routerAdd('GET', '/backend/v1/cotacoes/schema-tmp', (e) => {
+  if (!e.auth) return e.unauthorizedError('x')
+  let txt = ''
+  for (const nome of ['cotacoes_itens', 'notificacoes']) {
+    try {
+      const c = $app.findCollectionByNameOrId(nome)
+      const lista = c.fields || []
+      txt += '### ' + nome + '\n'
+      for (let i = 0; i < lista.length; i++) txt += '  ' + String(lista[i].name) + '\n'
+    } catch (er) {
+      txt += '### ' + nome + ' ERRO ' + String(er).slice(0, 100) + '\n'
+    }
+  }
+  return e.string(200, txt)
+})
