@@ -1,2 +1,2 @@
 /// <reference path="../pb_data/types.d.ts" />
-// sonda removida
+// rota movida para casafruti_estoque_hist.js
