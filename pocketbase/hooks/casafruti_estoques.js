@@ -5103,12 +5103,22 @@ cronAdd('casafruti_n4_aquecer', '*/10 * * * *', () => {
 
     if (!alvos.length) return
     /**
-     * LOTE: 8 alvos por rodada a ~80 s = ~11 min, dentro dos 10 min de
-     * intervalo com folga (o skip-next evita rodada sobreposta). O ciclo
-     * completo de ~960 alvos leva ~5 dias — e a partir daí so' repoe o que
-     * expirar (30 dias de TTL).
+     * LOTE E RITMO — 22/12/2026 (pendencia 2).
+     * =========================================
+     * O lote era 8 e cada alvo custava ate' 80 s (via ERP), o que dava ~10
+     * min por rodada e **9 dias** para os 1.294 alvos de agora (fechamento +
+     * contagem de cada loja) — lento demais para valer como aquecimento.
+     *
+     * MEDIDO: com `data_ref` explicita a rota usa o detalhe LOCAL e responde
+     * em **1,1-2,7 s** (nao 80 s). Entao o lote pode ser 60 e a rodada ainda
+     * fecha em ~1-3 min. Os 1.294 alvos completam em ~2 dias pela janela do
+     * cron (02:00-04:59 BRT), e depois so' repoe o que expirar (TTL 30 dias).
+     *
+     * O teto de tempo da rodada (540 s) continua como rede de seguranca: se
+     * o ERP engasgar, a rodada para e o ponteiro ja gravado preserva o
+     * progresso.
      */
-    const LOTE = 8
+    const LOTE = 60
     let ok = 0
     let erro = 0
     for (let k = 0; k < LOTE; k++) {
@@ -5130,7 +5140,7 @@ cronAdd('casafruti_n4_aquecer', '*/10 * * * *', () => {
         a.data +
         '&produtos=' +
         a.sub
-      if (chamar(caminho, 110)) ok++
+      if (chamar(caminho, 30)) ok++
       else erro++
       if (Date.now() - t0 > 540000) break
     }
