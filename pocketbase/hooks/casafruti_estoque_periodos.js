@@ -47,9 +47,15 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-periodos', (e) => {
   try {
     let pc = 0
     while (pc < 40) {
+      /**
+       * FILTRO EM STRING LITERAL — 22/12/2026.
+       * `findRecordsByFilter(col, 'chave ~ {:p}', ...)` NAO faz bind de
+       * parametro: a rota lancava e o `catch` mudo deixava `detCache`
+       * vazio, entao TODA linha saia com `tem_detalhe: false` (medido).
+       */
       const rc = $app.findRecordsByFilter(
         'sankhya_cache',
-        'chave ~ {:p}',
+        "chave ~ 'casafruti_estoq_p_'",
         'gerado_em',
         500,
         pc * 500,
