@@ -150,10 +150,18 @@ routerAdd(
     const souAprovador = aprovadores.indexOf(auth.id) >= 0
     const souSolicitante = String(cot.getString('solicitante_id') || '') === auth.id
 
+    /**
+     * APROVAR/REPROVAR — admin também decide (22/12/2026).
+     * =====================================================
+     * A tela já mostrava o botão para o admin (`podeAcao('editar')`), mas o
+     * servidor só aceitava o aprovador nominal — o clique dava 403. Alinhar
+     * os dois é obrigatório: permissão de tela sem permissão de servidor é
+     * botão que mente.
+     */
     if (acao === 'aprovar' || acao === 'reprovar') {
-      if (!souAprovador) {
+      if (!souAprovador && !isAdmin) {
         throw new ForbiddenError(
-          'Só os aprovadores definidos na cotação podem aprovar ou reprovar.',
+          'Só os aprovadores definidos na cotação (ou um administrador) podem aprovar ou reprovar.',
         )
       }
     } else if (acao === 'solicitar_alteracao') {
