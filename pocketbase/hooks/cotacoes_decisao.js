@@ -180,11 +180,31 @@ routerAdd(
     }
 
     const emailAvisado = { enviado: false, para: '' }
+    /** verdadeiro quando a notificação de sino foi gravada — item h */
+    let sinoAvisado = false
     if (querNotificarEmail) {
       try {
+        /**
+         * QUEM RECEBE — 22/12/2026 (item d/h).
+         * O envio para aprovação TEM de avisar o APROVADOR, não o
+         * solicitante: é ele quem tem de decidir. Antes a lógica pegava o
+         * solicitante e, quando o próprio solicitante enviava, escolhia o
+         * primeiro aprovador — funcionava por acidente quando havia um
+         * aprovador, mas não avisava ninguém no caso comum.
+         */
         let dest = null
+        if (acao === 'enviar_aprovacao') {
+          for (const a of aprovadores) {
+            if (a && a !== auth.id) {
+              try {
+                dest = $app.findRecordById('users', a)
+                if (dest) break
+              } catch (_) {}
+            }
+          }
+        }
         let alvoId = String(cot.getString('solicitante_id') || '')
-        if (souSolicitante) {
+        if (!dest && souSolicitante) {
           alvoId = ''
           for (const a of aprovadores) {
             if (a && a !== auth.id) {
@@ -193,7 +213,7 @@ routerAdd(
             }
           }
         }
-        if (alvoId && alvoId !== auth.id) dest = $app.findRecordById('users', alvoId)
+        if (!dest && alvoId && alvoId !== auth.id) dest = $app.findRecordById('users', alvoId)
         if (dest) {
           const para = String(dest.getString('email') || '').trim()
           if (para && para.indexOf('@') > 0) {
@@ -224,6 +244,50 @@ routerAdd(
             emailAvisado.enviado = true
             emailAvisado.para = para
           }
+
+          /**
+           * SINO DA DECISÃO — item h do dono, 22/12/2026 (PENDENCIA 3).
+           * ========================================================
+           * O DONO: "resolver sino não grava: notificacoes com 0 registros".
+           *
+           * CAUSA RAIZ MEDIDA: esta rota enfileirava o E-MAIL e nunca criava
+           * a notificação de sino. O único lugar que gravava em
+           * `notificacoes` para cotação era o aviso de PRAZO, e mesmo esse
+           * depende do cron e de a cotação já ter sido avisada antes — por
+           * isso a coleção seguia com 0 registros.
+           *
+           * Agora cada decisão grava o sino de quem recebeu o e-mail, com a
+           * rota da cotação para o clique abrir o documento certo.
+           */
+          try {
+            if (!dest.getBool('notificacoes_desativadas')) {
+              const colN = $app.findCollectionByNameOrId('notificacoes')
+              const n = new Record(colN)
+              n.set('usuario_id', dest.id)
+              n.set('usuario_email', para)
+              n.set('titulo', ('Cotação ' + numero + ' — ' + ROTULO[acao]).slice(0, 190))
+              n.set(
+                'mensagem',
+                (
+                  titulo +
+                  '\nDecisão: ' +
+                  ROTULO[acao] +
+                  '\nPor: ' +
+                  autorNome +
+                  (justificativa ? '\nJustificativa: ' + justificativa : '')
+                ).slice(0, 900),
+              )
+              n.set('tipo', 'cotacao_decisao')
+              n.set('rota', '/cotacoes/' + cotacaoId)
+              n.set('autor_nome', autorNome.slice(0, 120))
+              n.set('autor_email', String(auth.getString('email') || '').slice(0, 160))
+              n.set('lida', false)
+              $app.save(n)
+              sinoAvisado = true
+            }
+          } catch (errS) {
+            console.log('[cotacoes/decidir] sino falhou: ' + String(errS).slice(0, 160))
+          }
         }
       } catch (errM) {
         console.log('[cotacoes/decidir] e-mail não enfileirado: ' + String(errM).slice(0, 160))
@@ -235,10 +299,221 @@ routerAdd(
       status: destino,
       acao: acao,
       email: emailAvisado,
+      sino: sinoAvisado,
       whatsapp: {
         enviado: false,
         motivo: 'Canal não implementado neste projeto — só a configuração da conta existe.',
       },
+    })
+  },
+  $apis.requireAuth(),
+)
+
+// ============================================================================
+// DECISÃO POR ITEM DA COTAÇÃO — item c do dono, 22/12/2026
+// ============================================================================
+// POST /backend/v1/cotacoes/decidir-item
+//   { cotacao_id, itens: [{ id, aprovacao: 'aprovado'|'reprovado'|'pendente', motivo }] }
+//
+// O DONO: "permitir aprovar itens parciais da cotação".
+//
+// Antes só existia decisão da COTAÇÃO INTEIRA. Agora cada item tem a sua, e
+// a cotação pode ser aprovada com itens recusados — o valor aprovado passa a
+// ser a soma apenas dos itens aprovados.
+//
+// PERMISSÃO: a mesma de aprovar a cotação (aprovador ou admin). O solicitante
+// NÃO decide item.
+// ============================================================================
+routerAdd(
+  'POST',
+  '/backend/v1/cotacoes/decidir-item',
+  (e) => {
+    const auth = e.auth
+    if (!auth) return e.unauthorizedError('Autenticação obrigatória.')
+
+    const body = e.requestInfo().body || {}
+    const cotacaoId = String(body.cotacao_id || '').trim()
+    const itensPedido = Array.isArray(body.itens) ? body.itens : []
+    if (!cotacaoId) return e.badRequestError('Informe a cotação.')
+    if (!itensPedido.length) return e.badRequestError('Informe ao menos um item.')
+
+    let cot = null
+    try {
+      cot = $app.findRecordById('cotacoes', cotacaoId)
+    } catch (_) {
+      return e.notFoundError('Cotação não encontrada.')
+    }
+
+    /* ---- permissão: aprovador ou admin ---- */
+    let isAdmin = false
+    try {
+      const gid = auth.getString('grupo_id')
+      if (gid) {
+        const g = $app.findRecordById('grupos_permissao', gid)
+        isAdmin = String(g.getString('nome')).trim() === 'Admin'
+      }
+    } catch (_) {}
+
+    let aprovadores = []
+    try {
+      const raw = cot.get('aprovador_ids')
+      if (Array.isArray(raw)) aprovadores = raw.map(String)
+      else {
+        const s = cot.getString('aprovador_ids')
+        if (s) {
+          const a = JSON.parse(s)
+          if (Array.isArray(a)) aprovadores = a.map(String)
+        }
+      }
+    } catch (_) {}
+    const antigo = String(cot.getString('aprovador_id') || '')
+    if (antigo && aprovadores.indexOf(antigo) < 0) aprovadores.push(antigo)
+    const souAprovador = aprovadores.indexOf(auth.id) >= 0
+    if (!souAprovador && !isAdmin) {
+      throw new ForbiddenError('Só os aprovadores definidos na cotação podem decidir itens.')
+    }
+
+    const VALIDOS = ['aprovado', 'reprovado', 'pendente']
+    const agora = new Date().toISOString()
+    const autorNome = auth.getString('name') || auth.getString('email')
+    const feitos = []
+    const erros = []
+
+    for (const ped of itensPedido) {
+      const itemId = String(ped.id || '').trim()
+      const decisao = String(ped.aprovacao || '').trim()
+      const motivo = String(ped.motivo || '').trim()
+      if (!itemId) continue
+      if (VALIDOS.indexOf(decisao) < 0) {
+        erros.push(itemId + ': decisão inválida')
+        continue
+      }
+      try {
+        const it = $app.findRecordById('cotacoes_itens', itemId)
+        /* o item tem de ser DESTA cotação — evita decidir item de outra */
+        if (String(it.getString('cotacao_id') || '') !== cotacaoId) {
+          erros.push(itemId + ': não pertence a esta cotação')
+          continue
+        }
+        it.set('aprovacao_item', decisao)
+        if (decisao === 'pendente') {
+          it.set('aprovado_em', '')
+          it.set('aprovado_por', '')
+          it.set('motivo_item', '')
+        } else {
+          it.set('aprovado_em', agora)
+          it.set('aprovado_por', auth.id)
+          it.set('motivo_item', motivo.slice(0, 1000))
+        }
+        $app.save(it)
+        feitos.push({ id: itemId, descricao: it.getString('descricao'), aprovacao: decisao })
+      } catch (errI) {
+        erros.push(itemId + ': ' + String(errI).slice(0, 90))
+      }
+    }
+
+    /* ---- trilha: um evento por decisão de item ---- */
+    try {
+      const colEv = $app.findCollectionByNameOrId('cotacoes_eventos')
+      const resumo = feitos
+        .map(function (f) {
+          return f.descricao + ' → ' + f.aprovacao
+        })
+        .join(' · ')
+      if (resumo) {
+        const ev = new Record(colEv)
+        ev.set('cotacao_id', cotacaoId)
+        ev.set('tipo', 'aprovacao_item')
+        ev.set('descricao', 'Decisão por item: ' + resumo + ' — por ' + autorNome)
+        ev.set('valor_novo', JSON.stringify({ itens: feitos }))
+        ev.set('autor_id', auth.id)
+        ev.set('autor_nome', autorNome)
+        ev.set('origem', 'web')
+        $app.save(ev)
+      }
+    } catch (errEv) {
+      console.log('[cotacoes/decidir-item] trilha falhou: ' + String(errEv).slice(0, 160))
+    }
+
+    /* ---- sino + e-mail para o solicitante ---- */
+    let avisados = 0
+    let detalheSino = []
+    try {
+      const colN = $app.findCollectionByNameOrId('notificacoes')
+      const colF = $app.findCollectionByNameOrId('emails_fila')
+      const numero = String(cot.getString('numero') || '')
+      const destino = String(cot.getString('solicitante_id') || '')
+      if (destino && destino !== auth.id) {
+        let u = null
+        try {
+          u = $app.findRecordById('users', destino)
+        } catch (_) {}
+        if (u && !u.getBool('notificacoes_desativadas')) {
+          const email = String(u.getString('email') || '').trim()
+          const titulo = 'Cotação ' + numero + ': itens decididos'
+          const msg =
+            autorNome +
+            ' decidiu ' +
+            feitos.length +
+            ' item(ns) da cotação ' +
+            numero +
+            '. Abra a cotação para ver quais foram aprovados.'
+          try {
+            const n = new Record(colN)
+            n.set('usuario_id', u.id)
+            n.set('usuario_email', email)
+            n.set('titulo', titulo.slice(0, 190))
+            n.set('mensagem', msg.slice(0, 900))
+            n.set('tipo', 'cotacao_item')
+            n.set('rota', '/cotacoes/' + cotacaoId)
+            n.set('lida', false)
+            $app.save(n)
+            avisados++
+          } catch (errN) {
+            detalheSino.push('sino: ' + String(errN).slice(0, 80))
+          }
+          if (email && email.indexOf('@') > 0) {
+            try {
+              const f = new Record(colF)
+              f.set('para', email)
+              f.set('assunto', titulo.slice(0, 190))
+              f.set(
+                'corpo_texto',
+                msg +
+                  '\n\nAbrir: https://portal-de-gestao-executivo-b4d94.goskip.app/cotacoes/' +
+                  cotacaoId,
+              )
+              f.set('status', 'pendente')
+              f.set('modelo', 'cotacao_item')
+              f.set('tentativas', 0)
+              $app.save(f)
+            } catch (errF) {
+              detalheSino.push('fila: ' + String(errF).slice(0, 80))
+            }
+          }
+        }
+      }
+    } catch (errA) {
+      detalheSino.push('aviso: ' + String(errA).slice(0, 100))
+    }
+
+    try {
+      console.log(
+        '[cotacoes/decidir-item] ' +
+          cotacaoId +
+          ' itens=' +
+          feitos.length +
+          ' erros=' +
+          erros.length,
+      )
+    } catch (_) {}
+
+    return e.json(200, {
+      ok: true,
+      itens: feitos,
+      erros: erros,
+      avisados: avisados,
+      detalhe: detalheSino,
     })
   },
   $apis.requireAuth(),
@@ -1400,20 +1675,3 @@ onRecordDeleteRequest((e) => {
   }
   return e.next()
 }, 'cotacoes')
-
-// ==================== SONDA TEMPORARIA DE SCHEMA (remover) ====================
-routerAdd('GET', '/backend/v1/cotacoes/schema-tmp', (e) => {
-  if (!e.auth) return e.unauthorizedError('x')
-  let txt = ''
-  for (const nome of ['cotacoes_itens', 'notificacoes']) {
-    try {
-      const c = $app.findCollectionByNameOrId(nome)
-      const lista = c.fields || []
-      txt += '### ' + nome + '\n'
-      for (let i = 0; i < lista.length; i++) txt += '  ' + String(lista[i].name) + '\n'
-    } catch (er) {
-      txt += '### ' + nome + ' ERRO ' + String(er).slice(0, 100) + '\n'
-    }
-  }
-  return e.string(200, txt)
-})
