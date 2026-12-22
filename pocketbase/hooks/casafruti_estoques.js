@@ -4884,7 +4884,21 @@ routerAdd(
         try {
           rec = $app.findFirstRecordByFilter(
             'casafruti_estoque_agregado',
-            "periodo = '" + per + "' && codemp = " + emp + " && tipo_estoque = '" + tipo + "'",
+            /**
+             * BUSCA PELA CHAVE QUE VAI GRAVAR — 22/12/2026.
+             * O filtro usava `tipo`, que pode ser 'mensal'/'contagem', mas a
+             * gravacao sempre cai em 'inventario' (indice unico). Buscando
+             * pelo tipo pedido, o registro existente nao era encontrado, um
+             * NOVO era criado e o save falhava com "Value must be unique" —
+             * o N1 nunca atualizava. MEDIDO no log da rota.
+             */
+            "periodo = '" +
+              per +
+              "' && codemp = " +
+              emp +
+              " && tipo_estoque = '" +
+              (tipo === 'mensal' ? 'inventario' : tipo) +
+              "'",
           )
         } catch (_) {}
         const alvo = rec || new Record(colAg)
