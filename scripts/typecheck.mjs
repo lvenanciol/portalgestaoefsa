@@ -27,8 +27,10 @@
 //   - `tsc` em ~480 arquivos pode estourar a memória do sandbox:
 //     subimos o heap para 4096 MB.
 //   - O exit code do filho é lido explicitamente; não confiamos só no throw.
+//
+// MEDIÇÃO (22/12/2026): o build passa setup → typecheck → build. Para saber
+// quanto o typecheck custa, compare o tempo de apply_changes antes/depois.
 // ============================================================================
-
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -40,7 +42,24 @@ const GERAR_BASELINE = process.argv.includes('--gravar-baseline')
 
 function rodarTsc() {
   // --noEmit: não gera arquivos; -p: usa o projeto do app (src + tailwind).
-  const args = ['-p', 'tsconfig.app.json', '--noEmit', '--pretty', 'false']
+  //
+  // INCREMENTAL (22/12/2026 — lentidão do bot): o tsc recompilava os 276
+  // arquivos de src/ do zero em TODO build, e o baseline está zerado (nenhum
+  // erro a reportar). Com --incremental + tsBuildInfoFile dentro de
+  // node_modules/.cache, o tsc relê só o que mudou desde o build anterior.
+  // O cache mora em node_modules (já no .gitignore), então não suja o repo.
+  // Se o cache não existir (primeiro build, pod recriado), cai no caminho
+  // antigo: checagem completa, mesmo resultado.
+  const args = [
+    '-p',
+    'tsconfig.app.json',
+    '--noEmit',
+    '--pretty',
+    'false',
+    '--incremental',
+    '--tsBuildInfoFile',
+    'node_modules/.cache/tsbuildinfo-typecheck.json',
+  ]
   try {
     const saida = execFileSync(TSC, args, {
       cwd: RAIZ,
@@ -82,10 +101,12 @@ function log(txt) {
   process.stdout.write(txt + '\n')
 }
 
+const tInicio = Date.now()
 const { codigo, saida } = rodarTsc()
+const tFim = Date.now()
 
 if (codigo === 0) {
-  log('[typecheck] OK — nenhum erro de tipo.')
+  log('[typecheck] OK — nenhum erro de tipo. (' + (tFim - tInicio) + 'ms)')
   // se havia baseline e agora está limpo, remove para não mascarar o futuro
   if (existsSync(BASELINE)) {
     const antigos = JSON.parse(readFileSync(BASELINE, 'utf8'))
