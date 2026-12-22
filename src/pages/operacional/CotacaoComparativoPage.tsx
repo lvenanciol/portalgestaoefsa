@@ -470,7 +470,13 @@ export default function CotacaoComparativoPage() {
    * quando ele não cotou). No fim, uma linha de TOTAL que traz o CHEIO e o
    * ELEGÍVEL de cada um — é a diferença entre os dois que explica a escolha.
    */
-  const exportarComparativo = async (fmt: FormatoExport) => {
+  /**
+   * ATENÇÃO AO NOME DO PARÂMETRO — 22/12/2026.
+   * Era `fmt`, que sombreava o helper `fmt()` de moeda usado logo abaixo nas
+   * linhas de cabeçalho: `fmt(totalEstimado)` virava "formato não é função"
+   * (TS2349). Agora `formato`.
+   */
+  const exportarComparativo = async (formato: FormatoExport) => {
     try {
       const cols = [
         { titulo: 'Item', numerica: false, valor: (r: any) => String(r.descricao || '') },
@@ -555,7 +561,7 @@ export default function CotacaoComparativoPage() {
         { rotulo: 'Propostas', valor: String(colunas.length) },
       ]
 
-      await exportarGrade(fmt, {
+      await exportarGrade(formato, {
         titulo: 'Comparativo ' + String(cotacao?.numero || ''),
         cabecalho,
         colunas: colsComTotal,
