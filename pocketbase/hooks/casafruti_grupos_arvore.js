@@ -7591,6 +7591,22 @@ routerAdd(
                     .filter(function (x) {
                       return /^\d+$/.test(x)
                     })
+                  /**
+                   * NAO VARRER produto_metricas QUANDO NAO HA' RECORTE
+                   * ================================================
+                   * Medido em 22/12/2026 (mensagem [ms] sem_custo): este bloco
+                   * levava 2.300 ms por abertura do card CMV, paginando 30 x
+                   * 1.000 linhas de produto_metricas — para montar
+                   * `metricasSemCusto`, que SO' e' lido quando o filtro "itens
+                   * sem custo" esta' ligado (`soSemCusto`).
+                   *
+                   * Sem o filtro, o mapa nunca e' consultado: a varredura era
+                   * trabalho puro jogado fora em toda abertura.
+                   */
+                  if (!soSemCusto) {
+                    pgMs = 31
+                    throw new Error('__sem_custo_desligado__')
+                  }
                   let filtroMs = 'periodo="' + periodoM2 + '"'
                   if (empsMs.length === 1) {
                     filtroMs += ' && codemp = ' + empsMs[0]
