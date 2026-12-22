@@ -5053,6 +5053,9 @@ cronAdd('casafruti_n4_aquecer', '*/10 * * * *', () => {
             ano: u.periodo.slice(0, 4),
             mes: u.periodo.slice(4, 6),
             sub: s,
+            /** a data EXATA — sem ela a chave do cache vira `auto` e a
+             *  lista "todos" nao consegue marcar a linha como quente. */
+            data: u.data,
           })
         }
       }
@@ -5076,6 +5079,11 @@ cronAdd('casafruti_n4_aquecer', '*/10 * * * *', () => {
     for (let k = 0; k < LOTE; k++) {
       const a = alvos[idx % alvos.length]
       idx++
+      /**
+       * A ORDEM DOS PARAMETROS IMPORTA PARA A CHAVE — 22/12/2026.
+       * `data_ref` tem de ir junto: sem ela a rota escolhe a maior data da
+       * competencia (chave `auto`), que nao identifica a linha da lista.
+       */
       const caminho =
         '/backend/v1/casafruti/estoques?empresa=' +
         a.emp +
@@ -5083,7 +5091,9 @@ cronAdd('casafruti_n4_aquecer', '*/10 * * * *', () => {
         a.ano +
         '&mes=' +
         a.mes +
-        '&tipo_estoque=inventario&produtos=' +
+        '&tipo_estoque=inventario&data_ref=' +
+        a.data +
+        '&produtos=' +
         a.sub
       if (chamar(caminho, 110)) ok++
       else erro++
