@@ -38,12 +38,36 @@ routerAdd(
     const ACOES = ['aprovar', 'reprovar', 'solicitar_alteracao', 'cancelar', 'enviar_aprovacao']
     if (ACOES.indexOf(acao) < 0) return e.badRequestError('Ação inválida: ' + acao)
 
+    /**
+     * TRANSICOES — corrigido em 22/12/2026 (item b do dono).
+     * =====================================================
+     * O DONO: "botão 'enviar para aprovação' não permite aprovar", com print
+     * do modal mostrando SÓ "Cancelar cotação".
+     *
+     * CAUSA RAIZ: a cotação estava em `aberta`, e `aberta` só permitia
+     * `em_analise` e `cancelada`.
+     *   · `em_analise` NÃO tem ação nenhuma que leve até ele (nenhuma rota
+     *     grava esse status) — então `aberta` era um BECO SEM SAÍDA;
+     *   · `aprovada` também não estava permitido, logo o modal só oferecia
+     *     Cancelar, exatamente como o print mostrou.
+     *
+     * O fluxo real do dono é curto: abrir → enviar para aprovação → decidir.
+     * `em_analise` fica como estado opcional (ninguém precisa passar por ele).
+     */
     const TRANSICOES = {
       rascunho: ['aberta', 'cancelada'],
-      aberta: ['em_analise', 'cancelada'],
-      em_analise: ['aguardando_aprovacao', 'cancelada'],
+      /* de `aberta` dá para enviar (aguardando_aprovacao) e para decidir direto */
+      aberta: [
+        'em_analise',
+        'aguardando_aprovacao',
+        'aprovada',
+        'reprovada',
+        'devolvida',
+        'cancelada',
+      ],
+      em_analise: ['aguardando_aprovacao', 'aprovada', 'reprovada', 'devolvida', 'cancelada'],
       aguardando_aprovacao: ['aprovada', 'reprovada', 'devolvida'],
-      devolvida: ['em_analise', 'cancelada'],
+      devolvida: ['em_analise', 'aguardando_aprovacao', 'cancelada'],
       aprovada: ['concluida', 'cancelada'],
       reprovada: ['cancelada'],
       concluida: [],

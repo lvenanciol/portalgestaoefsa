@@ -1399,6 +1399,7 @@ export default function CotacaoDetalhePage() {
         valorEscolhido={melhorProposta ? Number(melhorProposta.valor_total) || 0 : 0}
         fornecedorEscolhido={melhorProposta?.expand?.parceiro_id?.nome || ''}
         estimado={valorEstimado}
+        itens={itens}
         usuarioId={String((pb as any)?.authStore?.record?.id || '')}
         onConcluido={() => {
           setRecarregarPainel((n) => n + 1)

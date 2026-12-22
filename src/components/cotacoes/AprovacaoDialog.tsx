@@ -34,6 +34,8 @@ interface Props {
   estimado: number
   /** quem é o usuário da sessão, para saber se é ele o aprovador */
   usuarioId: string
+  /** itens da cotação — para a decisão PARCIAL (item c, 22/12/2026) */
+  itens?: any[]
   onConcluido?: () => void
 }
 
@@ -45,34 +47,53 @@ type Opcao = {
   disponivel: (status: StatusCotacao) => boolean
 }
 
+/**
+ * DECISÕES DISPONÍVEIS POR STATUS — corrigido 22/12/2026 (item b do dono).
+ * ======================================================================
+ * O DONO: "botão 'enviar para aprovação' não permite aprovar", com print do
+ * modal oferecendo SÓ "Cancelar cotação".
+ *
+ * CAUSA RAIZ: `aprovar`, `solicitar_alteracao` e `reprovar` só existiam em
+ * `aguardando_aprovacao`. Mas enviar para aprovação leva a cotação a esse
+ * status — e ENQUANTO ela está em `aberta` (todas estão) o modal não oferecia
+ * decisão nenhuma. Ficou comprovado no print.
+ *
+ * AGORA a decisão existe onde o dono precisa dela:
+ *   aberta | em_analise | aguardando_aprovacao | devolvida -> decidir
+ *   rascunho | aberta | em_analise | devolvida            -> enviar
+ * E `aberta` também pode enviar, para o fluxo curto: abrir -> enviar -> decidir.
+ */
+const STATUS_DECIDE = ['aberta', 'em_analise', 'aguardando_aprovacao', 'devolvida']
+const STATUS_ENVIA = ['rascunho', 'aberta', 'em_analise', 'devolvida']
+
 const OPCOES: Opcao[] = [
   {
     acao: 'aprovar',
     rotulo: 'Aprovar',
     icone: <Check className="h-3.5 w-3.5" />,
     exigeJustificativa: false,
-    disponivel: (s) => s === 'aguardando_aprovacao',
+    disponivel: (s) => STATUS_DECIDE.indexOf(s) >= 0,
   },
   {
     acao: 'solicitar_alteracao',
     rotulo: 'Solicitar alteração',
     icone: <PencilLine className="h-3.5 w-3.5" />,
     exigeJustificativa: true,
-    disponivel: (s) => s === 'aguardando_aprovacao',
+    disponivel: (s) => STATUS_DECIDE.indexOf(s) >= 0,
   },
   {
     acao: 'reprovar',
     rotulo: 'Reprovar',
     icone: <X className="h-3.5 w-3.5" />,
     exigeJustificativa: true,
-    disponivel: (s) => s === 'aguardando_aprovacao',
+    disponivel: (s) => STATUS_DECIDE.indexOf(s) >= 0,
   },
   {
     acao: 'enviar_aprovacao',
     rotulo: 'Enviar para aprovação',
     icone: <Send className="h-3.5 w-3.5" />,
     exigeJustificativa: false,
-    disponivel: (s) => s === 'em_analise' || s === 'devolvida',
+    disponivel: (s) => STATUS_ENVIA.indexOf(s) >= 0,
   },
   {
     acao: 'cancelar',
@@ -92,6 +113,7 @@ export function AprovacaoDialog({
   fornecedorEscolhido,
   estimado,
   usuarioId,
+  itens,
   onConcluido,
 }: Props) {
   const [acao, setAcao] = useState<AcaoDecisao | null>(null)
@@ -112,6 +134,40 @@ export function AprovacaoDialog({
 
   const disponiveis = useMemo(() => OPCOES.filter((o) => o.disponivel(status)), [status])
   const escolhida = disponiveis.filter((o) => o.acao === acao)[0] || null
+
+  /**
+   * DECISÃO PARCIAL POR ITEM — item c do dono, 22/12/2026.
+   * =====================================================
+   * O DONO: "permitir aprovar itens parciais da cotação AO INVÉS DE TODOS".
+   *
+   * A rota `/cotacoes/decidir-item` já existia, mas só era alcançável pelos
+   * botões ✓/✗ dentro da lista de itens. O APROVADOR decide pelo modal — e
+   * ali não havia item nenhum, só a decisão do todo. Agora o modal lista os
+   * itens com marcar/desmarcar, e o valor aprovado passa a ser a soma dos
+   * itens marcados, não o total cheio.
+   *
+   * `escolhaItens` começa com TODOS marcados (aprovar tudo é o caso comum) e
+   * o aprovador desmarca o que recusa.
+   */
+  const listaItens = Array.isArray(itens) ? itens : []
+  const [escolhaItens, setEscolhaItens] = useState<Record<string, boolean>>({})
+  useEffect(() => {
+    if (!open) return
+    const m: Record<string, boolean> = {}
+    for (const it of listaItens) {
+      /* item já recusado antes continua desmarcado */
+      m[String(it.id)] = String(it.aprovacao_item || 'pendente') !== 'reprovado'
+    }
+    setEscolhaItens(m)
+  }, [open, itens])
+
+  const algumDesmarcado = listaItens.some((it) => escolhaItens[String(it.id)] === false)
+  const totalMarcado = listaItens.reduce(function (s, it) {
+    if (escolhaItens[String(it.id)] === false) return s
+    return s + (Number(it.quantidade) || 0) * (Number(it.valor_estimado_unitario) || 0)
+  }, 0)
+  /** valor que a decisão aprova: o total dos itens marcados quando há itens */
+  const valorAprovado = listaItens.length ? totalMarcado : valorEscolhido
 
   const economia = estimado > 0 && valorEscolhido > 0 ? estimado - valorEscolhido : 0
   const economiaPct = estimado > 0 ? (economia / estimado) * 100 : 0
@@ -153,6 +209,37 @@ export function AprovacaoDialog({
     setSalvando(true)
     setErro('')
     try {
+      /**
+       * DECISÃO PARCIAL: grava item por item ANTES da decisão do todo.
+       * O que ficou desmarcado vira `reprovado` com o motivo da decisão.
+       * Assim a cotação pode ser APROVADA com itens recusados — que é o
+       * pedido do dono ("ao invés de todos").
+       */
+      try {
+        if (listaItens.length && (acao === 'aprovar' || acao === 'reprovar')) {
+          const mudancas = listaItens
+            .map(function (it) {
+              const marcado = escolhaItens[String(it.id)] !== false
+              const alvo = marcado ? 'aprovado' : 'reprovado'
+              if (String(it.aprovacao_item || 'pendente') === alvo) return null
+              return {
+                id: String(it.id),
+                aprovacao: alvo,
+                motivo: marcado ? '' : justificativa.trim() || 'Item recusado na aprovação',
+              }
+            })
+            .filter(Boolean)
+          if (mudancas.length) {
+            await pb.send('/backend/v1/cotacoes/decidir-item', {
+              method: 'POST',
+              body: { cotacao_id: String(cotacao.id), itens: mudancas },
+            })
+          }
+        }
+      } catch (eIt) {
+        /* não impede a decisão do todo — mas avisa */
+        setErro('Itens: ' + String((eIt as any)?.message || eIt).slice(0, 140))
+      }
       const r = await decidirCotacao(String(cotacao.id), acao, justificativa.trim(), notificarEmail)
       if (onConcluido) onConcluido()
       onOpenChange(false)
@@ -218,8 +305,13 @@ export function AprovacaoDialog({
               Valor aprovado
             </div>
             <div className="text-[12px] font-bold text-foreground tabular-nums">
-              {valorEscolhido > 0 ? fmt(valorEscolhido) : '—'}
+              {valorAprovado > 0 ? fmt(valorAprovado) : '—'}
             </div>
+            {algumDesmarcado ? (
+              <div className="text-[9px] text-amber-700 font-semibold">
+                parcial (de {fmt(valorEscolhido)})
+              </div>
+            ) : null}
           </div>
           <div className="min-w-0">
             <div className="text-[9.5px] uppercase tracking-wide text-muted-foreground font-semibold">
@@ -255,6 +347,69 @@ export function AprovacaoDialog({
             {aprovadorNome}
           </strong>
         </p>
+
+        {/* ------- ITENS: APROVAÇÃO PARCIAL (item c, 22/12/2026) ------- */}
+        {listaItens.length > 0 ? (
+          <div className="mt-1 rounded-lg border border-border">
+            <div className="flex items-center justify-between px-3 py-1.5 border-b border-border bg-muted/30">
+              <span className="text-[10.5px] uppercase tracking-wide text-muted-foreground font-semibold">
+                Itens ({listaItens.length}) — desmarque o que NÃO aprova
+              </span>
+              <button
+                type="button"
+                className="text-[10px] text-[#1B5E20] font-semibold hover:underline"
+                onClick={() => {
+                  const todos = !algumDesmarcado
+                  const m: Record<string, boolean> = {}
+                  for (const it of listaItens) m[String(it.id)] = !todos
+                  setEscolhaItens(m)
+                }}
+              >
+                {algumDesmarcado ? 'marcar todos' : 'desmarcar todos'}
+              </button>
+            </div>
+            <div className="max-h-[168px] overflow-auto divide-y divide-border">
+              {listaItens.map((it, i) => {
+                const marcado = escolhaItens[String(it.id)] !== false
+                const q = Number(it.quantidade) || 0
+                const u = Number(it.valor_estimado_unitario) || 0
+                return (
+                  <label
+                    key={String(it.id)}
+                    className="flex items-center gap-2 px-3 py-1.5 cursor-pointer hover:bg-muted/30"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={marcado}
+                      onChange={(ev) =>
+                        setEscolhaItens({ ...escolhaItens, [String(it.id)]: ev.target.checked })
+                      }
+                      className="h-3.5 w-3.5 accent-[#1B5E20] shrink-0"
+                    />
+                    <span className="text-[10px] font-mono text-muted-foreground w-4 shrink-0">
+                      {i + 1}
+                    </span>
+                    <span
+                      className={
+                        'text-[11.5px] flex-1 min-w-0 truncate ' +
+                        (marcado ? 'text-foreground' : 'text-muted-foreground line-through')
+                      }
+                      title={String(it.descricao || '')}
+                    >
+                      {it.descricao}
+                    </span>
+                    <span className="text-[10.5px] text-muted-foreground tabular-nums shrink-0">
+                      {q} {it.unidade || ''}
+                    </span>
+                    <span className="text-[11px] font-semibold tabular-nums shrink-0 w-24 text-right">
+                      {fmt(q * u)}
+                    </span>
+                  </label>
+                )
+              })}
+            </div>
+          </div>
+        ) : null}
 
         {/* ------- DECISÃO ------- */}
         <div className="mt-1">
