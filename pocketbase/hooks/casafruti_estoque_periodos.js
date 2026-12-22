@@ -7,18 +7,26 @@
  * layout do N1, uma linha por periodo.
  *
  * A REGRA DA COLUNA (definida pelo dono em 21/12/2026):
- *   TGFCTE.SEQUENCIA = 1  -> ESTOQUE MENSAL       -> card Estoques
+ *   TGFCTE.SEQUENCIA = 1  -> ESTOQUE MENSAL        -> card Estoques
  *   TGFCTE.SEQUENCIA > 1  -> CONTAGEM / INVENTARIO -> card Inventario
  *
- * DUAS FONTES, DE PROPOSITO
- *  · INVENTARIO: `casafruti_estoque_resumo` ja tem uma linha por
- *    (loja, competencia, tipo='inventario') com itens e valor — leitura
- *    de indice, 1 consulta.
- *  · ESTOQUE: o resumo NAO guarda o estoque mensal (so 'inventario' e
- *    'atual'). A fonte e' `casafruti_estoque_periodo` com sequencia = 1;
- *    agrego por data somando `valor` e `qtd`, que e' exatamente o que o N1
- *    do card Estoques mostra. Medido: emp 1 tem 23.912 linhas (24 paginas
- *    de 1.000) — ~4 s, e so' quando o usuario abre aquela loja.
+ * INVENTARIO — le `casafruti_estoque_resumo` (tipo='inventario'), que ja tem
+ * uma linha por (loja, competencia) com itens e valor. Leitura de indice.
+ *
+ * ESTOQUE — o resumo NAO guarda o estoque mensal (so 'inventario' e 'atual'),
+ * entao agrego `casafruti_estoque_periodo` com sequencia = 1.
+ *
+ * DOIS DEFEITOS MEDIDOS na emp 1, em 21/12/2026, que a agregacao evita:
+ *  1) A MESMA DATA EM DUAS COMPETENCIAS. A data 2026-11-10 aparece com
+ *     4.644 linhas em periodo=202611 E em periodo=202612. Somar as duas
+ *     dava 9.150 itens e R$ 2.131.872,90 — o dobro do N1.
+ *  2) A COMPETENCIA ERRADA. A de 202612 vale R$ 1.065.936,45 e a de 202611
+ *     vale R$ 576.292,71; o N1 do card mostra R$ 576.299,10. A certa e' a
+ *     competencia do MES DA DATA.
+ * O N1 mostra, por competencia, a contagem MAIS RECENTE daquele mes — e' o
+ * mesmo criterio do SQL do card (MAX(DTCONTAGEM) com SEQUENCIA = 1). Entao
+ * aqui: agrupo por competencia, pego a maior data dela e somo as linhas
+ * dessa (competencia, data), contando cada produto uma vez.
  */
 routerAdd('GET', '/backend/v1/casafruti/estoque-periodos', (e) => {
   const auth = e.auth
@@ -68,7 +76,7 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-periodos', (e) => {
 
   /* ---------------- ESTOQUE: agrega estoque_periodo seq=1 ---------------- */
   if (!soEmp) {
-    /* consolidado nao cabe: seria varrer 394 mil linhas. Devolve as lojas. */
+    /* consolidado varreria 394 mil linhas: devolve vazio com o motivo */
     return e.json(200, {
       ok: true,
       tipo: tipo,
@@ -78,19 +86,7 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-periodos', (e) => {
     })
   }
 
-  /**
-   * DEDUPLICAR POR (DATA, PRODUTO) — medido em 21/12/2026.
-   * ======================================================
-   * A mesma data aparece gravada em DUAS competencias (a carga grava a
-   * contagem no mes dela e no mes seguinte). MEDIDO na emp 1:
-   *   data 2026-11-10 em periodo 202611 -> 4.644 linhas
-   *   data 2026-11-10 em periodo 202612 -> 4.644 linhas (as MESMAS)
-   * Somar as duas dava 9.150 itens e R$ 2.131.872,90 — o DOBRO do N1, que
-   * mostra 4.709 itens e R$ 576 mil. Por isso guardo o conjunto de produtos
-   * ja vistos em cada data e conto cada um UMA vez.
-   */
-  const porData = {}
-  const vistos = {}
+  const mapa = {}
   let pg = 0
   const t0 = Date.now()
   while (pg < 120) {
@@ -99,7 +95,7 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-periodos', (e) => {
       lote = $app.findRecordsByFilter(
         'casafruti_estoque_periodo',
         'codemp = ' + empFiltro + ' && sequencia = 1',
-        'data_ref,id',
+        'id',
         1000,
         pg * 1000,
       )
@@ -113,35 +109,42 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-periodos', (e) => {
     for (const r of lote) {
       const d = String(r.get('data_ref') || '').slice(0, 10)
       if (!d) continue
-      if (!porData[d]) {
-        porData[d] = {
-          codemp: r.getInt('codemp'),
-          data: d,
-          periodo: d.slice(0, 4) + d.slice(5, 7),
-          itens: 0,
-          valor: 0,
-        }
-        vistos[d] = {}
-      }
+      const per = String(r.getString('periodo') || '')
+      if (!per) continue
+      if (!mapa[per]) mapa[per] = { maiorData: '', datas: {} }
+      const g = mapa[per]
+      if (d > g.maiorData) g.maiorData = d
+      const chave = d
+      if (!g.datas[chave]) g.datas[chave] = { itens: 0, valor: 0, prods: {} }
+      const ac = g.datas[chave]
       const cp = String(r.getInt('codprod'))
-      if (vistos[d][cp]) continue
-      vistos[d][cp] = 1
-      const qd = r.getFloat('qtd') || 0
-      /* so' conta item com quantidade: e' a regua do N1 (item existente) */
-      if (qd !== 0) porData[d].itens += 1
-      porData[d].valor += r.getFloat('valor') || 0
+      /* cada produto conta UMA vez por (competencia, data) */
+      if (ac.prods[cp]) continue
+      ac.prods[cp] = 1
+      if ((r.getFloat('qtd') || 0) !== 0) ac.itens += 1
+      ac.valor += r.getFloat('valor') || 0
     }
     if (lote.length < 1000) break
     pg++
   }
 
-  const out = Object.keys(porData)
-    .map(function (k) {
-      return porData[k]
+  const out = []
+  for (const per in mapa) {
+    const g = mapa[per]
+    const ac = g.datas[g.maiorData]
+    if (!ac) continue
+    out.push({
+      codemp: Number(empFiltro),
+      data: g.maiorData,
+      periodo: per,
+      itens: ac.itens,
+      valor: Math.round(ac.valor * 100) / 100,
+      linhas_sem_custo: 0,
     })
-    .sort(function (a, b) {
-      return a.data < b.data ? 1 : a.data > b.data ? -1 : 0
-    })
+  }
+  out.sort(function (a, b) {
+    return a.data < b.data ? 1 : a.data > b.data ? -1 : 0
+  })
 
   try {
     console.log(
@@ -149,7 +152,7 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-periodos', (e) => {
         empFiltro +
         ' -> ' +
         out.length +
-        ' datas · ' +
+        ' competencias · ' +
         (pg + 1) +
         ' paginas · ' +
         (Date.now() - t0) +
