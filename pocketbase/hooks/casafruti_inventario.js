@@ -354,7 +354,20 @@ routerAdd(
         '              THEN C.CODPROD END) SEM_CUSTO ' +
         'FROM TGFCTE C ' +
         'JOIN ( SELECT CODEMP, MAX(DTCONTAGEM) D FROM TGFCTE ' +
-        '       WHERE SEQUENCIA IN (1,2) ' +
+        /**
+         * SO' DATAS DE CONTAGEM — 22/12/2026.
+         * ===================================
+         * A regra do dono (21/12/2026): SEQUENCIA > 1 = CONTAGEM /
+         * INVENTARIO, que e' o que este card mostra. `SEQUENCIA = 1`
+         * existe em TODA data (fechamento mensal E contagem, porque a
+         * contagem grava o par antes=1/depois=2), entao `IN (1,2)` deixava
+         * a data maxima cair no fechamento mensal — o card mostrava
+         * "inventario" onde nao houve contagem nenhuma.
+         *
+         * MEDIDO no ERP (22/12/2026): a ultima data com par 1/2 difere da
+         * ultima com sequencia > 1 em 8 das 14 lojas.
+         */
+        '       WHERE NVL(SEQUENCIA,1) > 1 ' +
         (temCompetencia
           ? "         AND DTCONTAGEM <= TO_DATE('" + fimMesInv + "','DD/MM/YYYY') "
           : '') +
@@ -459,7 +472,7 @@ routerAdd(
         'LEFT JOIN TGFCTE C1 ON C1.CODEMP = C.CODEMP AND C1.DTCONTAGEM = C.DTCONTAGEM ' +
         '  AND C1.CODPROD = C.CODPROD AND C1.SEQUENCIA = 1 ' +
         'JOIN ( SELECT CODEMP, MAX(DTCONTAGEM) D FROM TGFCTE ' +
-        '       WHERE SEQUENCIA IN (1,2) ' +
+        '       WHERE NVL(SEQUENCIA,1) > 1 ' +
         (temCompetencia
           ? "         AND DTCONTAGEM <= TO_DATE('" + fimMesInv + "','DD/MM/YYYY') "
           : '') +

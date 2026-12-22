@@ -158,10 +158,27 @@ routerAdd(
       "','DD/MM/YYYY') " +
       (empC ? '      AND K1.CODEMP = ' + empC + ' ' : '') +
       '      AND K1.SEQUENCIA = 1 ' +
-      '      AND EXISTS ( SELECT 1 FROM TGFCTE K2 ' +
-      '                   WHERE K2.CODEMP = K1.CODEMP ' +
-      '                     AND K2.DTCONTAGEM = K1.DTCONTAGEM ' +
-      '                     AND K2.SEQUENCIA = 2 ) ' +
+      /**
+       * O `EXISTS (... SEQUENCIA = 2)` SAIU — 22/12/2026.
+       * ================================================
+       * A regra do dono (21/12/2026) e':
+       *   SEQUENCIA = 1 -> ESTOQUE MENSAL (este card)
+       *   SEQUENCIA > 1 -> CONTAGEM / INVENTARIO (card Inventario)
+       *
+       * O filtro exigia que a data tivesse TAMBEM uma linha de sequencia 2,
+       * ou seja, obrigava a data a ser uma CONTAGEM. O card Estoques passava
+       * a mostrar a contagem no lugar do fechamento mensal.
+       *
+       * MEDIDO na emp 1, 22/12/2026:
+       *   com o EXISTS .... 10/11/2026 · 4.644 produtos · R$ 1.065.893,13
+       *   sem o EXISTS .... 30/11/2026 · 5.020 produtos · R$   853.897,91
+       * O 10/11 e' a contagem (tem par 1/2); o 30/11 e' o fechamento do mes,
+       * que e' o que este card deve mostrar.
+       *
+       * Em 8 das 14 lojas a ultima data e' contagem e o numero exibido era o
+       * da contagem: emp 6, 8, 9, 10, 11 e 12 (e emp 1 e 3 com contagem
+       * depois do fechamento).
+       */
       '    GROUP BY K1.CODEMP ' +
       '  ) M ON M.CODEMP = K.CODEMP AND M.MAXDT = K.DTCONTAGEM ' +
       ' ) C ' +
