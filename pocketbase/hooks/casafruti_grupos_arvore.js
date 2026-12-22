@@ -8910,47 +8910,61 @@ routerAdd(
            * o dono definiu.
            */
           semCustoCmv = {}
-          try {
-            const tokSCm = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
-            const urlSCm = String($secrets.get('PB_INSTANCE_URL') || '')
-            /* `ano` e `mes` vivem no escopo do handler — `periodoM2` só existe
-               no ramo de faturamento, por isso o ReferenceError anterior. */
-            const perSCm = String(ano) + String(mes).padStart(2, '0')
-            let pgSCm = 1
-            while (pgSCm <= 30) {
-              const rSCm = $http.send({
-                url:
-                  urlSCm +
-                  '/api/collections/casafruti_produto_metricas/records?perPage=1000&page=' +
-                  pgSCm +
-                  '&fields=codgrupai,codgrupo,custo&filter=' +
-                  encodeURIComponent('periodo="' + perSCm + '"'),
-                method: 'GET',
-                headers: { Authorization: tokSCm },
-                timeout: 60,
-              })
-              const itSCm = (rSCm.json && rSCm.json.items) || []
-              if (!itSCm.length) break
-              for (const xs2 of itSCm) {
-                if (Number(xs2.custo) > 0.01) continue
-                const kp3 = String(xs2.codgrupai)
-                const kf3 = String(xs2.codgrupo)
-                if (kp3 !== 'null') semCustoCmv[kp3] = (semCustoCmv[kp3] || 0) + 1
-                if (kf3 !== 'null') semCustoCmv[kf3] = (semCustoCmv[kf3] || 0) + 1
-              }
-              if (itSCm.length < 1000) break
-              pgSCm++
-            }
+          /**
+           * SO' COM O FILTRO "SEM CUSTO" LIGADO — 22/12/2026.
+           * ==============================================
+           * Medido no log: este bloco levava 2.200 ms por abertura do card CMV
+           * (`[cmv] sem custo por grupo`), paginando ate 30 x 1.000 linhas de
+           * produto_metricas. `semCustoCmv` so' e' lido quando o dono marca
+           * "itens sem custo"; sem o filtro era trabalho jogado fora.
+           */
+          if (!soSemCusto) {
             try {
-              console.log(
-                '[cmv] sem custo por grupo: ' + Object.keys(semCustoCmv).length + ' chaves',
-              )
-            } catch (_) {}
-          } catch (eSCm) {
-            try {
-              console.log('[cmv] sem custo falhou: ' + String(eSCm).slice(0, 120))
+              console.log('[cmv] sem custo por grupo: pulado (filtro desligado)')
             } catch (_) {}
           }
+          if (soSemCusto)
+            try {
+              const tokSCm = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
+              const urlSCm = String($secrets.get('PB_INSTANCE_URL') || '')
+              /* `ano` e `mes` vivem no escopo do handler — `periodoM2` só existe
+               no ramo de faturamento, por isso o ReferenceError anterior. */
+              const perSCm = String(ano) + String(mes).padStart(2, '0')
+              let pgSCm = 1
+              while (pgSCm <= 30) {
+                const rSCm = $http.send({
+                  url:
+                    urlSCm +
+                    '/api/collections/casafruti_produto_metricas/records?perPage=1000&page=' +
+                    pgSCm +
+                    '&fields=codgrupai,codgrupo,custo&filter=' +
+                    encodeURIComponent('periodo="' + perSCm + '"'),
+                  method: 'GET',
+                  headers: { Authorization: tokSCm },
+                  timeout: 60,
+                })
+                const itSCm = (rSCm.json && rSCm.json.items) || []
+                if (!itSCm.length) break
+                for (const xs2 of itSCm) {
+                  if (Number(xs2.custo) > 0.01) continue
+                  const kp3 = String(xs2.codgrupai)
+                  const kf3 = String(xs2.codgrupo)
+                  if (kp3 !== 'null') semCustoCmv[kp3] = (semCustoCmv[kp3] || 0) + 1
+                  if (kf3 !== 'null') semCustoCmv[kf3] = (semCustoCmv[kf3] || 0) + 1
+                }
+                if (itSCm.length < 1000) break
+                pgSCm++
+              }
+              try {
+                console.log(
+                  '[cmv] sem custo por grupo: ' + Object.keys(semCustoCmv).length + ' chaves',
+                )
+              } catch (_) {}
+            } catch (eSCm) {
+              try {
+                console.log('[cmv] sem custo falhou: ' + String(eSCm).slice(0, 120))
+              } catch (_) {}
+            }
         } catch (ecg) {
           try {
             console.log('[cmv] cmv_grupo falhou: ' + String(ecg).slice(0, 110))
