@@ -39,7 +39,13 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-periodos', (e) => {
 
   /* ---------------- INVENTARIO: leitura direta do resumo ---------------- */
   if (tipo === 'inventario') {
-    let filtro = "tipo_estoque = 'inventario'"
+    /**
+     * FONTE: `casafruti_estoque_hist` — 22/12/2026 (PENDENCIA 2).
+     * A tabela antiga (`estoque_resumo`) tem indice unico por competencia e
+     * so cabia UMA data por mes; a loja tem contagem no meio do mes e
+     * fechamento no fim. O historico guarda uma linha por (loja, data, tipo).
+     */
+    let filtro = "tipo_estoque = 'contagem'"
     if (soEmp) filtro += ' && codemp = ' + empFiltro
     let linhas = []
     try {
@@ -94,17 +100,11 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-periodos', (e) => {
    * A lista "todos" mostra o que existe na base, com o tipo de cada linha
    * — nunca inventa periodo. Ampliar a cobertura e' trabalho de CARGA.
    */
-  let filtro = ''
-  if (soEmp) filtro = 'codemp = ' + empFiltro
+  let filtro = "tipo_estoque = 'mensal'"
+  if (soEmp) filtro += ' && codemp = ' + empFiltro
   let linhas = []
   try {
-    linhas = $app.findRecordsByFilter(
-      'casafruti_estoque_resumo',
-      filtro,
-      'codemp,-data_ref',
-      2000,
-      0,
-    )
+    linhas = $app.findRecordsByFilter('casafruti_estoque_hist', filtro, 'codemp,-data_ref', 2000, 0)
   } catch (err) {
     try {
       console.log('[periodos] estoque falhou: ' + String(err).slice(0, 160))
