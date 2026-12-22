@@ -22,6 +22,7 @@ import {
   corStatus,
   carregarCotacao,
   urlAnexo,
+  sincronizarValorEstimado,
   type StatusCotacao,
 } from '@/services/cotacoes-service'
 import { AprovacaoDialog } from '@/components/cotacoes/AprovacaoDialog'
@@ -421,6 +422,7 @@ export default function CotacaoDetalhePage() {
         valor_estimado_unitario: Number(formItem.valor_estimado_unitario) || 0,
       })
       setItemEditando(null)
+      await sincronizarValorEstimado(String(id))
       await carregar()
       toast({ title: 'Item atualizado' })
     } catch (e: any) {
@@ -455,6 +457,7 @@ export default function CotacaoDetalhePage() {
         valor_estimado_unitario: novo.valor_estimado_unitario ?? '',
       })
       setItemEditando(String(novo.id))
+      await sincronizarValorEstimado(String(id))
       toast({ title: 'Item adicionado — edite e salve' })
     } catch (e: any) {
       toast({ title: 'Não foi possível adicionar o item', variant: 'destructive' })
@@ -466,6 +469,7 @@ export default function CotacaoDetalhePage() {
   const excluirItem = async (itemId: string) => {
     try {
       await pb.collection('cotacoes_itens').delete(itemId)
+      await sincronizarValorEstimado(String(id))
       await carregar()
       toast({ title: 'Item removido' })
     } catch (e: any) {

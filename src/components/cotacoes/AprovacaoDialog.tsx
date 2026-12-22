@@ -11,14 +11,6 @@ import pb from '@/lib/pocketbase/client'
 // APROVAÇÃO DA COTAÇÃO — Fase 4 (mockup 07)
 // ============================================================================
 //
-// Quatro decisões + envio para aprovação. A TELA NÃO GRAVA STATUS: chama
-// `decidirCotacao`, que passa pelo hook `/backend/v1/cotacoes/decidir`. É lá
-// que mora quem pode o quê — se a regra ficasse aqui, bastava chamar a API.
-//
-// JUSTIFICATIVA: obrigatória em reprovar e solicitar alteração (e em cancelar,
-// por ser destrutiva). O botão desabilita enquanto vazia — mas o servidor
-// recusa de novo, porque a tela não é o portão.
-//
 // NOTIFICAÇÃO: o mockup mostra "e-mail e WhatsApp". Aqui só o E-MAIL é
 // oferecido porque é o único canal que o projeto entrega de verdade (fila
 // `emails_fila` drenada pelo cron). WhatsApp existe como configuração de
@@ -136,6 +128,30 @@ export function AprovacaoDialog({
   const disponiveis = useMemo(() => OPCOES.filter((o) => o.disponivel(status)), [status])
   const escolhida = disponiveis.filter((o) => o.acao === acao)[0] || null
 
+  const economia = estimado > 0 && valorEscolhido > 0 ? estimado - valorEscolhido : 0
+  const economiaPct = estimado > 0 ? (economia / estimado) * 100 : 0
+
+  // APROVADOR MÚLTIPLO (11/12/2026): qualquer um dos aprovadores decide.
+  const listaAprovadores = (() => {
+    const l: string[] = Array.isArray(cotacao?.aprovador_ids)
+      ? cotacao.aprovador_ids.map(String)
+      : []
+    const antigo = String(cotacao?.aprovador_id || '')
+    if (antigo && l.indexOf(antigo) < 0) l.push(antigo)
+    return l
+  })()
+  const souAprovador = listaAprovadores.indexOf(String(usuarioId || '')) >= 0
+  const nomesAprov = (cotacao?.expand?.aprovadores as any[]) || []
+  const aprovadorNome =
+    nomesAprov.length > 0
+      ? nomesAprov
+          .map((a: any) => a?.name || a?.email)
+          .filter(Boolean)
+          .join(', ')
+      : cotacao?.expand?.aprovador_id?.name ||
+        cotacao?.expand?.aprovador_id?.email ||
+        'não definido'
+
   /**
    * DECISÃO PARCIAL POR ITEM — item c do dono, 22/12/2026.
    * =====================================================
@@ -163,36 +179,26 @@ export function AprovacaoDialog({
   }, [open, itens])
 
   const algumDesmarcado = listaItens.some((it) => escolhaItens[String(it.id)] === false)
+
+  /**
+   * MOTIVO POR ITEM — pendência 1, 22/12/2026.
+   * ===========================================
+   * Antes o item recusado recebia a justificativa GERAL da cotação. Agora o
+   * aprovador pode escrever o motivo daquele item, que é o que a trilha
+   * registra e o que o fornecedor precisa saber.
+   */
+  const [motivoItem, setMotivoItem] = useState<Record<string, string>>({})
+  useEffect(() => {
+    if (!open) return
+    setMotivoItem({})
+  }, [open, itens])
+
   const totalMarcado = listaItens.reduce(function (s, it) {
     if (escolhaItens[String(it.id)] === false) return s
     return s + (Number(it.quantidade) || 0) * (Number(it.valor_estimado_unitario) || 0)
   }, 0)
   /** valor que a decisão aprova: o total dos itens marcados quando há itens */
   const valorAprovado = listaItens.length ? totalMarcado : valorEscolhido
-
-  const economia = estimado > 0 && valorEscolhido > 0 ? estimado - valorEscolhido : 0
-  const economiaPct = estimado > 0 ? (economia / estimado) * 100 : 0
-
-  // APROVADOR MÚLTIPLO (11/12/2026): qualquer um dos aprovadores decide.
-  const listaAprovadores = (() => {
-    const l: string[] = Array.isArray(cotacao?.aprovador_ids)
-      ? cotacao.aprovador_ids.map(String)
-      : []
-    const antigo = String(cotacao?.aprovador_id || '')
-    if (antigo && l.indexOf(antigo) < 0) l.push(antigo)
-    return l
-  })()
-  const souAprovador = listaAprovadores.indexOf(String(usuarioId || '')) >= 0
-  const nomesAprov = (cotacao?.expand?.aprovadores as any[]) || []
-  const aprovadorNome =
-    nomesAprov.length > 0
-      ? nomesAprov
-          .map((a: any) => a?.name || a?.email)
-          .filter(Boolean)
-          .join(', ')
-      : cotacao?.expand?.aprovador_id?.name ||
-        cotacao?.expand?.aprovador_id?.email ||
-        'não definido'
 
   const bloqueio = (() => {
     if (!escolhida) return ''
@@ -212,7 +218,7 @@ export function AprovacaoDialog({
     try {
       /**
        * DECISÃO PARCIAL: grava item por item ANTES da decisão do todo.
-       * O que ficou desmarcado vira `reprovado` com o motivo da decisão.
+       * O que ficou desmarcado vira `reprovado` com o SEU motivo (pendência 1).
        * Assim a cotação pode ser APROVADA com itens recusados — que é o
        * pedido do dono ("ao invés de todos").
        */
@@ -226,7 +232,11 @@ export function AprovacaoDialog({
               return {
                 id: String(it.id),
                 aprovacao: alvo,
-                motivo: marcado ? '' : justificativa.trim() || 'Item recusado na aprovação',
+                motivo: marcado
+                  ? ''
+                  : String(motivoItem[String(it.id)] || '').trim() ||
+                    justificativa.trim() ||
+                    'Item recusado na aprovação',
               }
             })
             .filter(Boolean)
@@ -375,37 +385,51 @@ export function AprovacaoDialog({
                 const q = Number(it.quantidade) || 0
                 const u = Number(it.valor_estimado_unitario) || 0
                 return (
-                  <label
-                    key={String(it.id)}
-                    className="flex items-center gap-2 px-3 py-1.5 cursor-pointer hover:bg-muted/30"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={marcado}
-                      onChange={(ev) =>
-                        setEscolhaItens({ ...escolhaItens, [String(it.id)]: ev.target.checked })
-                      }
-                      className="h-3.5 w-3.5 accent-[#1B5E20] shrink-0"
-                    />
-                    <span className="text-[10px] font-mono text-muted-foreground w-4 shrink-0">
-                      {i + 1}
-                    </span>
-                    <span
-                      className={
-                        'text-[11.5px] flex-1 min-w-0 truncate ' +
-                        (marcado ? 'text-foreground' : 'text-muted-foreground line-through')
-                      }
-                      title={String(it.descricao || '')}
-                    >
-                      {it.descricao}
-                    </span>
-                    <span className="text-[10.5px] text-muted-foreground tabular-nums shrink-0">
-                      {q} {it.unidade || ''}
-                    </span>
-                    <span className="text-[11px] font-semibold tabular-nums shrink-0 w-24 text-right">
-                      {fmt(q * u)}
-                    </span>
-                  </label>
+                  <div key={String(it.id)} className="px-3 py-1.5 hover:bg-muted/30">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={marcado}
+                        onChange={(ev) =>
+                          setEscolhaItens({ ...escolhaItens, [String(it.id)]: ev.target.checked })
+                        }
+                        className="h-3.5 w-3.5 accent-[#1B5E20] shrink-0"
+                      />
+                      <span className="text-[10px] font-mono text-muted-foreground w-4 shrink-0">
+                        {i + 1}
+                      </span>
+                      <span
+                        className={
+                          'text-[11.5px] flex-1 min-w-0 truncate ' +
+                          (marcado ? 'text-foreground' : 'text-muted-foreground line-through')
+                        }
+                        title={String(it.descricao || '')}
+                      >
+                        {it.descricao}
+                      </span>
+                      <span className="text-[10.5px] text-muted-foreground tabular-nums shrink-0">
+                        {q} {it.unidade || ''}
+                      </span>
+                      <span className="text-[11px] font-semibold tabular-nums shrink-0 w-24 text-right">
+                        {fmt(q * u)}
+                      </span>
+                    </div>
+                    {/* MOTIVO DO ITEM — pendência 1, 22/12/2026.
+                        Aparece só quando o item está desmarcado (vai ser
+                        recusado): o aprovador diz POR QUE aquele item não
+                        passa, e é esse texto que fica na trilha. */}
+                    {!marcado ? (
+                      <input
+                        type="text"
+                        value={motivoItem[String(it.id)] || ''}
+                        onChange={(ev) =>
+                          setMotivoItem({ ...motivoItem, [String(it.id)]: ev.target.value })
+                        }
+                        placeholder="Motivo da recusa deste item (opcional)"
+                        className="mt-1 ml-5 w-[calc(100%-1.25rem)] rounded border border-red-200 bg-red-50/40 px-2 py-1 text-[10.5px] text-foreground placeholder:text-red-300 focus:outline-none focus:ring-1 focus:ring-red-300"
+                      />
+                    ) : null}
+                  </div>
                 )
               })}
             </div>
@@ -494,19 +518,20 @@ export function AprovacaoDialog({
         </label>
 
         {bloqueio ? (
-          <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11.5px] text-amber-800 inline-flex items-start gap-1.5">
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+          <div className="flex items-start gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
+            <AlertTriangle className="h-3 w-3 mt-0.5 shrink-0" />
             <span>{bloqueio}</span>
           </div>
         ) : null}
 
         {erro ? (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-[11.5px] text-red-700">
-            {erro}
+          <div className="flex items-start gap-1.5 rounded-md border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] text-red-700">
+            <AlertTriangle className="h-3 w-3 mt-0.5 shrink-0" />
+            <span>{erro}</span>
           </div>
         ) : null}
 
-        <div className="flex justify-end gap-2 mt-1">
+        <div className="flex items-center justify-end gap-2 pt-1">
           <Button
             variant="outline"
             size="sm"
@@ -517,17 +542,16 @@ export function AprovacaoDialog({
           </Button>
           <Button
             size="sm"
-            className="bg-[#1B5E20] hover:bg-[#164a19] text-white font-bold"
-            onClick={confirmar}
-            disabled={salvando || !acao || !!bloqueio}
+            className="bg-[#1B5E20] hover:bg-[#164a19] text-white"
+            onClick={() => void confirmar()}
+            disabled={!acao || salvando || !!bloqueio}
           >
             {salvando ? (
-              <>
-                <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Registrando...
-              </>
-            ) : (
-              'Confirmar decisão'
-            )}
+              <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+            ) : escolhida ? (
+              <span className="mr-1.5">{escolhida.icone}</span>
+            ) : null}
+            {escolhida ? escolhida.rotulo : 'Confirmar'}
           </Button>
         </div>
       </DialogContent>

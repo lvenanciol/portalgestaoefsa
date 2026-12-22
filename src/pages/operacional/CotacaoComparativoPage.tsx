@@ -1,50 +1,44 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/hooks/use-toast'
 import { useGate } from '@/services/botoes-service'
 import {
   ROTULO_STATUS,
-  corStatus,
   carregarCotacao,
-  reenviarConvite,
+  selecionarPropostaVencedora,
+  type StatusCotacao,
 } from '@/services/cotacoes-service'
-import {
-  ArrowLeft,
-  Loader2,
-  Check,
-  Trophy,
-  Download,
-  Info,
-  Send,
-  AlertTriangle,
-  FileText,
-} from 'lucide-react'
+import { ArrowLeft, Loader2, Check, FileText, AlertTriangle, Trophy } from 'lucide-react'
+import { corStatus } from '@/services/cotacoes-service'
 
 // ============================================================================
-// COMPARATIVO DE PROPOSTAS — Fase 3
+// COMPARATIVO DE PROPOSTAS — Fase 4
 // ============================================================================
 //
 // REGRA CENTRAL: o menor preço é POR ITEM, nunca por total. Comparar totais
-// esconde o item em que um fornecedor é caro e outro barato — é justamente a
-// informação que decide a compra.
+// esconde o fornecedor que é barato num item e caro em outro.
 //
 // O TOTAL de cada coluna é RECALCULADO dos itens da proposta; o valor gravado
-// aparece ao lado quando diverge, para o número da tela não mentir.
-//
-// 11/12/2026: o cabeçalho mostra solicitante e TODOS os aprovadores (a cotação
-// pode ter mais de um e qualquer um deles decide).
+// só aparece como conferência, quando difere.
 //
 // A comparação é feita AQUI, sobre itens da cotação × itens das propostas —
-// sem depender de função de serviço com assinatura diferente.
+// nunca sobre o `valor_total` digitado no formulário.
+//
+// APROVAÇÃO PARCIAL (pendência 3, 22/12/2026): cada item traz a sua decisão
+// (`aprovado` / `recusado` / pendente) e o motivo. O cabeçalho mostra os
+// totais separados, porque "estimado" sozinho mistura item que ninguém vai
+// comprar com item que vai.
 // ============================================================================
 
-const ROTULO_CONVITE: Record<string, string> = {
-  convidado: 'convidado',
-  enviado: 'enviado',
-  recusou: 'recusou',
-  respondido: 'respondido',
+interface Coluna {
+  propostaId: string
+  parceiroId: string
+  nome: string
+  total: number
+  gravado: number
+  porItem: Record<string, { valor_unitario: number; quantidade_ofertada: number }>
 }
 
 export default function CotacaoComparativoPage() {
@@ -55,12 +49,11 @@ export default function CotacaoComparativoPage() {
 
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
-  const [salvando, setSalvando] = useState(false)
   const [cotacao, setCotacao] = useState<any>(null)
   const [itens, setItens] = useState<any[]>([])
-  const [convidados, setConvidados] = useState<any[]>([])
   const [propostas, setPropostas] = useState<any[]>([])
   const [itensProposta, setItensProposta] = useState<any[]>([])
+  const [salvando, setSalvando] = useState(false)
 
   const carregar = useCallback(async () => {
     if (!id) return
@@ -71,28 +64,16 @@ export default function CotacaoComparativoPage() {
       setCotacao(base.cotacao)
       setItens(base.itens)
       try {
-        const conv = await pb.collection('cotacoes_fornecedores').getFullList({
-          filter: 'cotacao_id = "' + id + '"',
-          expand: 'parceiro_id',
-        })
-        setConvidados(conv as any[])
-      } catch (_c) {
-        setConvidados([])
-      }
-      try {
         const props = await pb.collection('cotacoes_propostas').getFullList({
           filter: 'cotacao_id = "' + id + '"',
           sort: '-versao,-created',
           expand: 'parceiro_id',
         })
         setPropostas(props as any[])
-        const ids = (props as any[]).map((p) => String(p.id))
-        if (ids.length) {
-          const its = await pb.collection('cotacoes_propostas_itens').getFullList({
-            filter: ids.map((x) => 'proposta_id = "' + x + '"').join(' || '),
-          })
-          setItensProposta(its as any[])
-        } else setItensProposta([])
+        const its = await pb.collection('cotacoes_propostas_itens').getFullList({
+          filter: props.map((p: any) => 'proposta_id = "' + p.id + '"').join(' || ') || 'id = ""',
+        })
+        setItensProposta(its as any[])
       } catch (_p) {
         setPropostas([])
         setItensProposta([])
@@ -105,42 +86,42 @@ export default function CotacaoComparativoPage() {
   }, [id])
 
   useEffect(() => {
-    carregar()
+    void carregar()
   }, [carregar])
 
-  /** última versão por fornecedor — é o que conta na comparação */
+  /** só a ÚLTIMA versão de cada fornecedor entra na comparação */
   const ultimas = useMemo(() => {
-    const mapa: Record<string, any> = {}
+    const porParceiro: Record<string, any> = {}
     for (const p of propostas) {
-      const pid = String(p.parceiro_id || '')
-      if (!pid) continue
-      if (!mapa[pid] || Number(p.versao) > Number(mapa[pid].versao)) mapa[pid] = p
+      const k = String(p.parceiro_id || '')
+      const v = Number(p.versao) || 1
+      if (!porParceiro[k] || v > (Number(porParceiro[k].versao) || 1)) porParceiro[k] = p
     }
-    return Object.keys(mapa).map((k) => mapa[k])
+    return Object.keys(porParceiro).map((k) => porParceiro[k])
   }, [propostas])
 
   /** colunas: fornecedor + total recalculado dos itens */
-  const colunas = useMemo(() => {
-    return ultimas.map((p) => {
+  const colunas = useMemo<Coluna[]>(() => {
+    return ultimas.map((p: any) => {
       const meus = itensProposta.filter((ip) => String(ip.proposta_id) === String(p.id))
-      let soma = 0
       const porItem: Record<string, any> = {}
+      let soma = 0
       for (const ip of meus) {
-        const iid = String(ip.cotacao_item_id || '')
-        porItem[iid] = ip
-        const qtd = Number(ip.quantidade_ofertada) || 0
-        const vu = Number(ip.valor_unitario) || 0
-        soma += qtd ? qtd * vu : vu
+        const q = Number(ip.quantidade_ofertada) || 0
+        const v = Number(ip.valor_unitario) || 0
+        porItem[String(ip.item_cotacao_id)] = {
+          valor_unitario: v,
+          quantidade_ofertada: q,
+        }
+        soma += q * v
       }
       return {
         propostaId: String(p.id),
         parceiroId: String(p.parceiro_id || ''),
         nome: p.expand?.parceiro_id?.nome || 'Fornecedor',
-        versao: Number(p.versao) || 1,
-        status: String(p.status || ''),
         total: Math.round(soma * 100) / 100,
         gravado: Number(p.valor_total) || 0,
-        porItem,
+        porItem: porItem,
       }
     })
   }, [ultimas, itensProposta])
@@ -167,11 +148,22 @@ export default function CotacaoComparativoPage() {
               validos.map((c) => c.valorUnitario),
             )
           : 0
+      /**
+       * DECISÃO DO ITEM VAI PARA O COMPARATIVO — pendência 3, 22/12/2026.
+       * ==================================================================
+       * Com a aprovação parcial, o comparativo precisa dizer quais itens
+       * foram aprovados e quais foram recusados: sem isso o "menor total"
+       * mistura item que ninguém vai comprar com item que vai, e a economia
+       * calculada mente.
+       */
+      const decisao = String(it.aprovacao_item || 'pendente')
       return {
         itemId: String(it.id),
         descricao: it.descricao,
         quantidade: it.quantidade,
         unidade: it.unidade,
+        aprovacao: decisao,
+        motivo: String(it.motivo_item || ''),
         valorEstimado: (Number(it.quantidade) || 0) * (Number(it.valor_estimado_unitario) || 0),
         celulas: celulas.map((c) => ({
           ...c,
@@ -185,6 +177,24 @@ export default function CotacaoComparativoPage() {
     () => linhas.reduce((s, l) => s + (l.valorEstimado || 0), 0),
     [linhas],
   )
+  /** totais separados por decisão do item — pendência 3, 22/12/2026 */
+  const totaisPorDecisao = useMemo(() => {
+    let aprovado = 0
+    let recusado = 0
+    let pendente = 0
+    for (const l of linhas) {
+      const v = l.valorEstimado || 0
+      if (l.aprovacao === 'aprovado') aprovado += v
+      else if (l.aprovacao === 'reprovado') recusado += v
+      else pendente += v
+    }
+    return {
+      aprovado: Math.round(aprovado * 100) / 100,
+      recusado: Math.round(recusado * 100) / 100,
+      pendente: Math.round(pendente * 100) / 100,
+    }
+  }, [linhas])
+
   const melhor = useMemo(() => {
     if (!colunas.length) return null
     return colunas.reduce((a, b) => (b.total > 0 && b.total < a.total ? b : a), colunas[0])
@@ -194,63 +204,28 @@ export default function CotacaoComparativoPage() {
   const fmt = (v: any) =>
     Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
-  const selecionarVencedora = async () => {
+  const escolher = async () => {
     if (!melhor || salvando) return
     setSalvando(true)
     try {
-      // marca a escolhida e devolve as outras ao estado anterior
-      for (const p of propostas) {
-        const atual = String(p.status || '')
-        if (String(p.id) === melhor.propostaId) {
-          if (atual !== 'selecionada')
-            await pb.collection('cotacoes_propostas').update(String(p.id), {
-              status: 'selecionada',
-            })
-        } else if (atual === 'selecionada') {
-          await pb.collection('cotacoes_propostas').update(String(p.id), { status: 'em_analise' })
-        }
-      }
-      try {
-        await pb.collection('cotacoes_eventos').create({
-          cotacao_id: String(cotacao.id),
-          tipo: 'proposta_selecionada',
-          descricao:
-            'Proposta de ' +
-            melhor.nome +
-            ' selecionada — ' +
-            fmt(melhor.total) +
-            ' (menor preço por item)',
-          autor_id: (pb.authStore.record as any)?.id || '',
-          autor_nome: (pb.authStore.record as any)?.name || '',
-          origem: 'web',
-        })
-      } catch (_e) {
-        /* falha na trilha NAO bloqueia a selecao ja gravada */
-      }
-      toast({ title: 'Proposta de ' + melhor.nome + ' selecionada' })
-      carregar()
+      await selecionarPropostaVencedora(
+        String(id),
+        melhor.propostaId,
+        'Menor total recalculado dos itens',
+      )
+      toast({
+        title: 'Proposta escolhida',
+        description: melhor.nome + ' · ' + fmt(melhor.total),
+      })
+      void carregar()
     } catch (e: any) {
       toast({
-        title: 'Não foi possível selecionar',
+        title: 'Não foi possível escolher',
         description: String(e?.message || e).slice(0, 160),
         variant: 'destructive',
       })
     } finally {
       setSalvando(false)
-    }
-  }
-
-  const reenviar = async (conv: any) => {
-    try {
-      await reenviarConvite(String(cotacao.id), conv)
-      toast({ title: 'Convite reenviado' })
-      carregar()
-    } catch (e: any) {
-      toast({
-        title: 'Não foi possível reenviar',
-        description: String(e?.message || e).slice(0, 160),
-        variant: 'destructive',
-      })
     }
   }
 
@@ -275,62 +250,43 @@ export default function CotacaoComparativoPage() {
     )
   }
 
-  const nomesAprovadores = ((cotacao.expand?.aprovadores as any[]) || [])
-    .map((a: any) => a?.name || a?.email)
-    .filter(Boolean)
-
   return (
     <div className="space-y-4 pb-10">
       <div className="flex items-start justify-between gap-3 pb-3 border-b border-border">
-        <div className="min-w-0">
-          <div className="text-[11.5px] text-muted-foreground inline-flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => navigate('/cotacoes')}
-              className="hover:text-foreground"
-            >
-              Cotações
-            </button>
-            <span>/</span>
-            <button
-              type="button"
-              onClick={() => navigate('/cotacoes/' + cotacao.id)}
-              className="font-mono hover:text-foreground"
-            >
-              {cotacao.numero}
-            </button>
-            <span>/</span>
-            <span className="text-foreground font-semibold">Comparativo</span>
+        <div className="flex items-start gap-2 min-w-0">
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 shrink-0"
+            onClick={() => navigate('/cotacoes/' + String(id))}
+          >
+            <ArrowLeft className="h-3.5 w-3.5 mr-1" /> Voltar
+          </Button>
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold text-foreground tracking-tight truncate">
+              <span className="font-mono text-muted-foreground font-normal text-[15px] mr-2">
+                {cotacao.numero}
+              </span>
+              Comparativo de propostas
+            </h1>
+            <p className="text-[11.5px] text-muted-foreground mt-0.5 truncate">{cotacao.titulo}</p>
           </div>
-          <h1 className="text-xl lg:text-[23px] font-bold text-foreground tracking-tight mt-1">
-            Comparativo de propostas
-          </h1>
-          <p className="text-[11.5px] text-muted-foreground mt-0.5 truncate">{cotacao.titulo}</p>
-          <p className="text-[11px] text-muted-foreground mt-1">
-            Solicitante:{' '}
-            <strong className="text-foreground">
-              {cotacao.expand?.solicitante_id?.name || '—'}
-            </strong>
-            {' · '}Aprovador{nomesAprovadores.length > 1 ? 'es' : ''}:{' '}
-            <strong className="text-foreground">
-              {nomesAprovadores.length
-                ? nomesAprovadores.join(', ')
-                : cotacao.expand?.aprovador_id?.name || 'não definido'}
-            </strong>
-          </p>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
-          {podeAcao('editar') && colunas.length > 0 ? (
-            <Button
-              size="sm"
-              className="h-9 bg-[#1B5E20] hover:bg-[#164a19] text-white font-bold"
-              onClick={selecionarVencedora}
-              disabled={salvando}
-            >
-              <Trophy className="h-3.5 w-3.5 mr-1.5" /> Selecionar vencedora
-            </Button>
-          ) : null}
-        </div>
+        {melhor && podeAcao('editar') ? (
+          <Button
+            size="sm"
+            className="h-9 bg-[#1B5E20] hover:bg-[#164a19] text-white shrink-0"
+            onClick={() => void escolher()}
+            disabled={salvando}
+          >
+            {salvando ? (
+              <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+            ) : (
+              <Trophy className="h-3.5 w-3.5 mr-1.5" />
+            )}
+            Escolher {melhor.nome}
+          </Button>
+        ) : null}
       </div>
 
       {colunas.length === 0 ? (
@@ -355,6 +311,28 @@ export default function CotacaoComparativoPage() {
             <span className="text-[11.5px] text-muted-foreground">
               Estimado: <strong className="text-foreground">{fmt(totalEstimado)}</strong>
             </span>
+            {/* TOTAIS POR DECISÃO — pendência 3, 22/12/2026.
+                Com aprovação parcial, "estimado" sozinho engana: mostra
+                quanto do valor está aprovado, recusado e ainda pendente. */}
+            {totaisPorDecisao.aprovado > 0 || totaisPorDecisao.recusado > 0 ? (
+              <>
+                {totaisPorDecisao.aprovado > 0 ? (
+                  <span className="inline-flex items-center rounded-full border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+                    aprovado {fmt(totaisPorDecisao.aprovado)}
+                  </span>
+                ) : null}
+                {totaisPorDecisao.recusado > 0 ? (
+                  <span className="inline-flex items-center rounded-full border border-red-300 bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold text-red-700">
+                    recusado {fmt(totaisPorDecisao.recusado)}
+                  </span>
+                ) : null}
+                {totaisPorDecisao.pendente > 0 ? (
+                  <span className="inline-flex items-center rounded-full border border-border bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                    pendente {fmt(totaisPorDecisao.pendente)}
+                  </span>
+                ) : null}
+              </>
+            ) : null}
             {melhor ? (
               <span className="text-[11.5px] text-muted-foreground">
                 Melhor total: <strong className="text-foreground">{fmt(melhor.total)}</strong>
@@ -371,19 +349,24 @@ export default function CotacaoComparativoPage() {
           </div>
 
           <div className="rounded-xl border border-border bg-card overflow-x-auto">
-            <table className="w-full text-[11.5px]">
+            <table className="w-full border-collapse text-[12px] min-w-[720px]">
               <thead>
-                <tr className="bg-muted text-[10px] uppercase tracking-wide text-muted-foreground">
-                  <th className="text-left px-3 py-2 font-semibold">Item</th>
-                  <th className="text-right px-3 py-2 font-semibold">Estimado</th>
+                <tr className="bg-muted text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                  <th className="px-3 py-2 text-left">Item</th>
+                  <th className="px-3 py-2 text-right">Estimado</th>
                   {colunas.map((c) => (
-                    <th key={c.parceiroId} className="text-right px-3 py-2 font-semibold">
-                      <div className="truncate max-w-[160px]" title={c.nome}>
+                    <th key={c.propostaId} className="px-3 py-2 text-right">
+                      <div className="truncate max-w-[140px]" title={c.nome}>
                         {c.nome}
                       </div>
-                      <div className="text-[9px] normal-case font-normal">
-                        v{c.versao}
-                        {c.status === 'selecionada' ? ' · selecionada' : ''}
+                      <div className="text-[9.5px] font-normal normal-case text-muted-foreground">
+                        {fmt(c.total)}
+                        {c.gravado > 0 && Math.abs(c.gravado - c.total) >= 0.01 ? (
+                          <span className="inline-flex items-center gap-0.5 ml-1 text-amber-600">
+                            <AlertTriangle className="h-2.5 w-2.5" />
+                            {fmt(c.gravado)}
+                          </span>
+                        ) : null}
                       </div>
                     </th>
                   ))}
@@ -393,10 +376,30 @@ export default function CotacaoComparativoPage() {
                 {linhas.map((l) => (
                   <tr key={l.itemId} className="border-t border-border">
                     <td className="px-3 py-1.5">
-                      <div className="font-medium text-foreground">{l.descricao}</div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-medium text-foreground">{l.descricao}</span>
+                        {/* selo da decisão do item — pendência 3, 22/12/2026 */}
+                        {l.aprovacao === 'aprovado' ? (
+                          <span className="shrink-0 rounded-full border border-emerald-300 bg-emerald-50 px-1 py-0.5 text-[8.5px] font-semibold text-emerald-800">
+                            aprovado
+                          </span>
+                        ) : l.aprovacao === 'reprovado' ? (
+                          <span
+                            className="shrink-0 rounded-full border border-red-300 bg-red-50 px-1 py-0.5 text-[8.5px] font-semibold text-red-700"
+                            title={l.motivo || undefined}
+                          >
+                            recusado
+                          </span>
+                        ) : null}
+                      </div>
                       <div className="text-[10px] text-muted-foreground">
                         {l.quantidade} {l.unidade || ''}
                       </div>
+                      {l.aprovacao === 'reprovado' && l.motivo ? (
+                        <div className="text-[9px] text-red-600 mt-0.5" title={l.motivo}>
+                          {String(l.motivo).slice(0, 80)}
+                        </div>
+                      ) : null}
                     </td>
                     <td className="px-3 py-1.5 text-right tabular-nums text-muted-foreground">
                       {l.valorEstimado ? fmt(l.valorEstimado) : '—'}
@@ -424,73 +427,24 @@ export default function CotacaoComparativoPage() {
                     ))}
                   </tr>
                 ))}
-                <tr className="border-t-2 border-border bg-muted/40 font-bold">
-                  <td className="px-3 py-2">Total</td>
+              </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-border bg-muted/50 font-semibold">
+                  <td className="px-3 py-2 text-[11px] uppercase tracking-wide text-muted-foreground">
+                    Total
+                  </td>
                   <td className="px-3 py-2 text-right tabular-nums">
                     {totalEstimado ? fmt(totalEstimado) : '—'}
                   </td>
                   {colunas.map((c) => (
-                    <td key={c.parceiroId} className="px-3 py-2 text-right tabular-nums">
+                    <td key={c.propostaId} className="px-3 py-2 text-right tabular-nums">
                       {c.total ? fmt(c.total) : '—'}
-                      {c.gravado > 0 && Math.abs(c.gravado - c.total) > 0.01 ? (
-                        <span
-                          className="block text-[9.5px] font-normal text-amber-600"
-                          title="Valor gravado na proposta — a tela soma os itens."
-                        >
-                          gravado {fmt(c.gravado)}
-                        </span>
-                      ) : null}
                     </td>
                   ))}
                 </tr>
-              </tbody>
+              </tfoot>
             </table>
           </div>
-
-          {convidados.length > 0 ? (
-            <div className="rounded-xl border border-border bg-card">
-              <div className="px-3 py-2 border-b border-border">
-                <span className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
-                  Convidados ({convidados.length})
-                </span>
-              </div>
-              <div className="divide-y divide-border">
-                {convidados.map((c: any) => {
-                  const tem = propostas.some(
-                    (p: any) => String(p.parceiro_id) === String(c.parceiro_id),
-                  )
-                  return (
-                    <div key={c.id} className="px-3 py-2 flex items-center gap-3">
-                      <span className="text-[12px] font-medium text-foreground truncate flex-1">
-                        {c.expand?.parceiro_id?.nome || 'Fornecedor'}
-                      </span>
-                      <span className="text-[10.5px] text-muted-foreground shrink-0">
-                        {tem
-                          ? 'proposta recebida'
-                          : ROTULO_CONVITE[String(c.status_convite)] || 'convidado'}
-                      </span>
-                      {!tem && podeAcao('convidar') ? (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-7 text-[11px] shrink-0"
-                          onClick={() => reenviar(c)}
-                        >
-                          <Send className="h-3 w-3 mr-1" /> Reenviar
-                        </Button>
-                      ) : null}
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          ) : null}
-
-          <p className="text-[10.5px] text-muted-foreground inline-flex items-start gap-1">
-            <Info className="h-3 w-3 mt-0.5 shrink-0" />
-            O menor preço é marcado POR ITEM. O total de cada coluna é a soma dos itens da proposta;
-            quando o valor gravado diverge, os dois aparecem.
-          </p>
         </>
       )}
     </div>

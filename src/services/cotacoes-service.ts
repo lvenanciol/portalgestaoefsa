@@ -111,13 +111,24 @@ export async function proximoNumero(): Promise<string> {
   return prefixo + seq
 }
 
-/** Transições válidas. O que não está aqui não é oferecido na tela. */
+/**
+ * Transições válidas. O que não está aqui não é oferecido na tela.
+ *
+ * ALINHADO AO SERVIDOR EM 22/12/2026 — e isto era um resquício do item b:
+ * o hook `cotacoes_decisao.js` já aceitava decidir a partir de `aberta`, mas
+ * ESTA tabela (que a tela usa para habilitar/desabilitar ação) continuava
+ * com a regra antiga. Resultado: o modal escondia a decisão mesmo com o
+ * servidor pronto — duas fontes da mesma regra, uma corrigida e a outra não.
+ *
+ * REGRA: `aberta` decide direto (aprovar/reprovar) E envia para aprovação.
+ * `em_analise` existe como estado opcional, não como passagem obrigatória.
+ */
 export const TRANSICOES: Record<StatusCotacao, StatusCotacao[]> = {
   rascunho: ['aberta', 'cancelada'],
-  aberta: ['em_analise', 'cancelada'],
-  em_analise: ['aguardando_aprovacao', 'cancelada'],
+  aberta: ['em_analise', 'aguardando_aprovacao', 'aprovada', 'reprovada', 'devolvida', 'cancelada'],
+  em_analise: ['aguardando_aprovacao', 'aprovada', 'reprovada', 'devolvida', 'cancelada'],
   aguardando_aprovacao: ['aprovada', 'reprovada', 'devolvida'],
-  devolvida: ['em_analise', 'cancelada'],
+  devolvida: ['em_analise', 'aguardando_aprovacao', 'cancelada'],
   aprovada: ['concluida', 'cancelada'],
   reprovada: ['cancelada'],
   concluida: [],
@@ -150,6 +161,43 @@ export function corStatus(s: string): string {
   if (v === 'em_analise') return 'bg-blue-50 text-blue-700 border-blue-200'
   if (v === 'reprovada' || v === 'cancelada') return 'bg-red-50 text-red-700 border-red-200'
   return 'bg-gray-100 text-gray-700 border-gray-200'
+}
+
+/**
+ * REGRAVA `cotacoes.valor_estimado` A PARTIR DOS ITENS — pendência 2, 22/12/2026.
+ * ==========================================================================
+ * O valor exibido já é a soma dos itens (feita na leitura), mas o CAMPO no
+ * banco ficava em 0. Isso quebra qualquer coisa que leia a cotação fora da
+ * tela nova: relatório, exportação, integração, consulta direta ao PocketBase.
+ *
+ * Aqui a soma vai de volta para o banco. Chame depois de criar/editar/
+ * remover item. Nunca lança: falhar aqui não pode impedir a edição do item.
+ *
+ * `manterSeVazio` evita zerar uma cotação antiga que tem valor no campo e
+ * nenhum item com preço — sobrescrever com 0 apagaria dado legítimo.
+ */
+export async function sincronizarValorEstimado(
+  cotacaoId: string,
+  opts?: { manterSeVazio?: boolean },
+): Promise<number | null> {
+  if (!cotacaoId) return null
+  try {
+    const its = await pb.collection('cotacoes_itens').getFullList({
+      filter: 'cotacao_id = "' + cotacaoId + '"',
+      fields: 'quantidade,valor_estimado_unitario',
+    })
+    let soma = 0
+    for (const it of its as any[]) {
+      soma += (Number(it.quantidade) || 0) * (Number(it.valor_estimado_unitario) || 0)
+    }
+    soma = Math.round(soma * 100) / 100
+    if (soma === 0 && opts && opts.manterSeVazio) return null
+    await pb.collection('cotacoes').update(cotacaoId, { valor_estimado: soma })
+    return soma
+  } catch (e) {
+    console.warn('[cotacoes] valor_estimado não sincronizado:', e)
+    return null
+  }
 }
 
 /** Grava um evento na trilha. Nunca falha a operação principal por causa disto. */
@@ -676,6 +724,29 @@ export type AcaoDecisao =
   | 'solicitar_alteracao'
   | 'cancelar'
   | 'enviar_aprovacao'
+
+/**
+ * DECISÃO POR ITEM — item c de 22/12/2026, com motivo POR ITEM (pendência 1).
+ * ==========================================================================
+ * A rota `/cotacoes/decidir-item` sempre aceitou `motivo` em cada item; a
+ * tela é que mandava só a justificativa geral. Aqui o motivo viaja junto com
+ * o item, então a trilha registra POR QUE aquele item específico foi
+ * recusado — o que o aprovador escreveu no campo do próprio item.
+ *
+ * `itens` é `{ id, aprovacao, motivo? }[]`. Devolve o que o servidor
+ * respondeu (`{ ok, itens, erros, avisados }`).
+ */
+export async function decidirItensCotacao(
+  cotacaoId: string,
+  itens: Array<{ id: string; aprovacao: 'aprovado' | 'reprovado' | 'pendente'; motivo?: string }>,
+): Promise<any> {
+  if (!cotacaoId) throw new Error('Informe a cotação.')
+  if (!Array.isArray(itens) || !itens.length) throw new Error('Informe ao menos um item.')
+  return pb.send('/backend/v1/cotacoes/decidir-item', {
+    method: 'POST',
+    body: { cotacao_id: cotacaoId, itens: itens },
+  })
+}
 
 export async function decidirCotacao(
   cotacaoId: string,
