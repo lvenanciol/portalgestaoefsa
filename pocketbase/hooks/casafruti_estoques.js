@@ -1239,15 +1239,25 @@ routerAdd(
         /* v2 — 18/12/2026: a v1 guardava o total com JOIN TGFPRO e grupo do produto sem o 2o filtro */
         const CHAVE_CACHE_ATUAL = 'casafruti_estoque_atual_v2'
         /**
-         * TTL CONFIGURÁVEL — decisão do dono 09/12/2026
-         * ============================================
-         * O DONO: "quero 2 min para dado mais fresco, 30 min para menos idas
-         * ao ERP — é uma linha".
+         * SALDO ATUAL VAI SEMPRE AO ERP — DECISÃO DO DONO 22/12/2026 (item 4)
+         * ===================================================================
+         * O DONO: "N1 atual deve ir sempre ao ERP (saldo do momento)".
          *
-         * Então o TTL vem da tela: `&ttl=2` (padrão) ou `&ttl=30`. A faixa
-         * aceita é 1..60 minutos. O cache é UM só; o TTL só decide se a cópia
-         * existente ainda serve ou se vale pagar o ERP de novo.
+         * Antes o tipo `atual` servia copia de ate 60 min (`&ttl=30`), o que
+         * contradiz a propria definicao do card: `atual` e' o saldo de AGORA.
+         *
+         * O cache continua sendo GRAVADO (serve de historico e de base para
+         * o aquecimento), mas o tipo `atual` NAO o consome: toda abertura
+         * consulta `TGFEST` na hora.
+         *
+         * MEDIDO (22/12/2026): ERP frio 14,5-54,6 s; o custo esta' na
+         * `CFSA_GET_CUS_MED_SEM_ICMS`, que sozinha leva 13,9 s dos 14,5 s.
+         * Tirar a funcao (so' quantidade) cai para 1,4 s, MAS o valor em R$
+         * divergiria: medido contra a base local, R$ -3.473,77 (emp 1),
+         * -488,49 (emp 6) e +5.014,64 (emp 11). A funcao e' a regua oficial
+         * do custo, entao ela FICA.
          */
+        const ttlMin = 0
         const ttlMin = (function () {
           const vT = parseInt(String(q.ttl || '2'), 10)
           if (isNaN(vT) || vT < 1) return 2
@@ -1256,7 +1266,12 @@ routerAdd(
         const TTL_MS = ttlMin * 60 * 1000
         ttlMinAtual = ttlMin
         let doCache = null
-        if (String(q.forcar || '') !== '1') {
+        /**
+         * `atual` NUNCA le o cache (decisao do dono 22/12/2026).
+         * A condicao fica explicita em vez de depender do TTL: se alguem
+         * reintroduzir um TTL maior, o saldo do momento continua correto.
+         */
+        if (ttlMin > 0 && String(q.forcar || '') !== '1') {
           try {
             const recC = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
               c: CHAVE_CACHE_ATUAL,
@@ -4998,65 +5013,85 @@ cronAdd('casafruti_n4_aquecer', '*/10 * * * *', () => {
     } catch (_) {}
 
     /**
-     * ALVOS: para cada loja, o ultimo FECHAMENTO (mensal) e os subgrupos
-     * daquela competencia em `casafruti_estoque_periodo`.
+     * ALVOS: o ULTIMO FECHAMENTO **e** A ULTIMA CONTAGEM de cada loja —
+     * pendencia 1, 22/12/2026.
+     * ==================================================================
+     * A 1a versao aquecia so' o ultimo fechamento. Mas o card abre na
+     * contagem quando a competencia corrente ainda nao fechou (emp 6, 8, 9,
+     * 10, 11 e 12 — medido), entao justamente essas lojas abriam frias.
+     *
+     * Agora cada loja contribui com ate' DUAS datas: a maior `mensal` e a
+     * maior `contagem`. O ponteiro antigo continua valido: a lista so'
+     * cresce no fim e o indice anda por modulo do tamanho.
      */
     const alvos = []
     try {
       const hist = $app.findRecordsByFilter(
         'casafruti_estoque_hist',
-        "tipo_estoque = 'mensal'",
+        '',
         'codemp,-data_ref',
-        200,
+        2000,
         0,
       )
-      const ultimaPorEmp = {}
+      const ultPor = {}
       for (const h of hist) {
         const ce = h.getInt('codemp')
-        if (ultimaPorEmp[ce]) continue
-        ultimaPorEmp[ce] = {
+        const tp = h.getString('tipo_estoque')
+        if (tp !== 'mensal' && tp !== 'contagem') continue
+        if (!ultPor[ce]) ultPor[ce] = {}
+        if (ultPor[ce][tp]) continue
+        ultPor[ce][tp] = {
           data: String(h.get('data_ref')).slice(0, 10),
           periodo: h.getString('periodo'),
         }
       }
-      for (const ce of Object.keys(ultimaPorEmp)) {
-        const u = ultimaPorEmp[ce]
-        let subs = []
-        try {
-          let pg = 1
-          while (pg <= 6) {
-            const r = $http.send({
-              url:
-                base +
-                '/api/collections/casafruti_estoque_periodo/records?perPage=1000&page=' +
-                pg +
-                '&fields=codgrupo&filter=' +
-                encodeURIComponent(
-                  'codemp=' + ce + ' && periodo="' + u.periodo + '" && sequencia=2',
-                ),
-              method: 'GET',
-              headers: { Authorization: tok },
-              timeout: 60,
+      const datasPorEmp = {}
+      for (const ce of Object.keys(ultPor)) {
+        datasPorEmp[ce] = []
+        for (const tp of ['mensal', 'contagem']) {
+          const u = ultPor[ce][tp]
+          if (u && datasPorEmp[ce].indexOf(u.data) < 0) datasPorEmp[ce].push(u)
+        }
+      }
+      for (const ce of Object.keys(datasPorEmp)) {
+        for (const u of datasPorEmp[ce]) {
+          let subs = []
+          try {
+            let pg = 1
+            while (pg <= 6) {
+              const r = $http.send({
+                url:
+                  base +
+                  '/api/collections/casafruti_estoque_periodo/records?perPage=1000&page=' +
+                  pg +
+                  '&fields=codgrupo&filter=' +
+                  encodeURIComponent(
+                    'codemp=' + ce + ' && periodo="' + u.periodo + '" && sequencia=2',
+                  ),
+                method: 'GET',
+                headers: { Authorization: tok },
+                timeout: 60,
+              })
+              const it = (r.json && r.json.items) || []
+              if (!it.length) break
+              for (const x of it) if (x.codgrupo) subs.push(x.codgrupo)
+              if (it.length < 1000) break
+              pg++
+            }
+          } catch (_) {}
+          const uniq = {}
+          for (const s of subs) uniq[String(s)] = 1
+          for (const s of Object.keys(uniq)) {
+            alvos.push({
+              emp: Number(ce),
+              ano: u.periodo.slice(0, 4),
+              mes: u.periodo.slice(4, 6),
+              sub: s,
+              /** a data EXATA — sem ela a chave do cache vira `auto` e a
+               *  lista "todos" nao consegue marcar a linha como quente. */
+              data: u.data,
             })
-            const it = (r.json && r.json.items) || []
-            if (!it.length) break
-            for (const x of it) if (x.codgrupo) subs.push(x.codgrupo)
-            if (it.length < 1000) break
-            pg++
           }
-        } catch (_) {}
-        const uniq = {}
-        for (const s of subs) uniq[String(s)] = 1
-        for (const s of Object.keys(uniq)) {
-          alvos.push({
-            emp: Number(ce),
-            ano: u.periodo.slice(0, 4),
-            mes: u.periodo.slice(4, 6),
-            sub: s,
-            /** a data EXATA — sem ela a chave do cache vira `auto` e a
-             *  lista "todos" nao consegue marcar a linha como quente. */
-            data: u.data,
-          })
         }
       }
     } catch (err) {
