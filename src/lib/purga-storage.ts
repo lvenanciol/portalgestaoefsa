@@ -126,6 +126,36 @@ export function purgarCacheLocal(tudo = false): { apagadas: number; kbLiberados:
 }
 
 /**
+ * TETO GLOBAL — pendência 2, 22/12/2026.
+ * =======================================
+ * As famílias têm teto próprio (cache do Desempenho 1,5 MB, PEN 1 MB, grid
+ * 300 KB), mas nada garantia o total: três famílias dentro do próprio teto
+ * somadas ainda podem encher 10 MB. Esta função é a única checagem global —
+ * **2 MB** de folga é o suficiente para a credencial e para uma sessão de
+ * trabalho, e deixa o storage muito longe da quota do navegador.
+ *
+ * Chame no mount do app e antes de qualquer gravação grande. Devolve o que
+ * liberou para a tela poder dizer.
+ */
+export const TETO_GLOBAL_KB = 2048
+
+export function garantirEspacoLocal(): { liberou: boolean; kbLiberados: number } {
+  const antes = usoLocalStorageKB()
+  if (antes <= TETO_GLOBAL_KB) return { liberou: false, kbLiberados: 0 }
+  purgarCacheLocal(false)
+  const depois = usoLocalStorageKB()
+  /**
+   * Se só o cache não bastou, a segunda onda libera as grades — elas se
+   * reconstroem com o padrão e são bem menos caras que perder o acesso.
+   */
+  if (depois > TETO_GLOBAL_KB) {
+    purgarCacheLocal(true)
+    return { liberou: true, kbLiberados: Math.round((antes - usoLocalStorageKB()) * 10) / 10 }
+  }
+  return { liberou: true, kbLiberados: Math.round((antes - depois) * 10) / 10 }
+}
+
+/**
  * GRAVA SEM ESTOURAR — tenta; se a quota recusar, purga e tenta de novo.
  * É esta função que o login usa, então o erro de quota nunca mais chega à
  * tela como "credenciais inválidas".

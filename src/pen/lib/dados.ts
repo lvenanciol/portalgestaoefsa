@@ -134,11 +134,94 @@ function lerCache<T>(c: Colecao, escopo: CompanyScopeId): T[] {
   }
 }
 
-function gravarCache<T>(c: Colecao, escopo: CompanyScopeId, itens: T[]) {
+/**
+ * CACHE DO PEN COM TETO — pendência 1, 22/12/2026.
+ * ================================================
+ * `chaveCache(c, escopo)` = `pge_pen_sync_v1:cache:<colecao>:<escopo>`, com
+ * 6 coleções × 4 escopos (`all`, `extrafruti`, `casafruti`, `foldbox`) = até
+ * **24 chaves**, cada uma com os itens inteiros. Não tinha teto nem poda:
+ * a família só crescia conforme o usuário trocava de empresa no PEN.
+ *
+ * A purga do login (`purga-storage.ts`) já cobre quando o storage enche, mas
+ * isso é o bombeiro. Aqui é o freio: o cache do PEN é derivado do banco e
+ * pode ser jogado fora a qualquer momento — a próxima abertura recarrega.
+ *
+ * TETO: 1 MB somando a família. Passando disso, as chaves MAIS ANTIGAS saem
+ * (as marcas de sincronização ficam, para o incremental não perder a
+ * referência de "o que já tenho").
+ */
+const MAX_KB_PEN_CACHE = 1024
+
+function chavesCachePen(): Array<{ k: string; bytes: number }> {
+  const out: Array<{ k: string; bytes: number }> = []
   try {
-    localStorage.setItem(chaveCache(c, escopo), JSON.stringify(itens))
+    const alvo = ':cache:'
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i) || ''
+      // só a família de CACHE: as marcas (`pge_pen_sync_v1:<col>:<escopo>`)
+      // não têm `:cache:` e não entram na poda
+      if (k.indexOf('pge_pen_sync_v1') !== 0 || k.indexOf(alvo) < 0) continue
+      const v = localStorage.getItem(k) || ''
+      out.push({ k, bytes: (k.length + v.length) * 2 })
+    }
   } catch (_e) {
-    /* sem storage: a próxima carga será completa */
+    /* storage inacessível */
+  }
+  return out
+}
+
+/** mantém a família abaixo do teto; devolve quantas saíram */
+function podarCachePen(): number {
+  try {
+    const atuais = chavesCachePen()
+    let kb = atuais.reduce((s, x) => s + x.bytes, 0) / 1024
+    if (kb <= MAX_KB_PEN_CACHE) return 0
+    /**
+     * Sem timestamp por chave, a ordem de remoção é a de inserção do storage
+     * (que é a ordem em que as chaves foram criadas neste navegador). É
+     * suficiente: qualquer uma que saia é reconstruída do banco.
+     */
+    let removidas = 0
+    for (const item of atuais) {
+      if (kb <= MAX_KB_PEN_CACHE) break
+      localStorage.removeItem(item.k)
+      kb -= item.bytes / 1024
+      removidas++
+    }
+    return removidas
+  } catch (_e) {
+    return 0
+  }
+}
+
+function gravarCache<T>(c: Colecao, escopo: CompanyScopeId, itens: T[]) {
+  const chave = chaveCache(c, escopo)
+  let valor = ''
+  try {
+    valor = JSON.stringify(itens)
+  } catch (_e) {
+    return
+  }
+  /**
+   * Uma única entrada acima do teto não é gravada: ocuparia a família
+   * inteira e seria podada na chamada seguinte — gravar seria só gastar.
+   */
+  if ((chave.length + valor.length) * 2 > MAX_KB_PEN_CACHE * 1024) return
+  try {
+    podarCachePen()
+    localStorage.setItem(chave, valor)
+  } catch (_e) {
+    /**
+     * QUOTA: joga fora a família de cache do PEN (é a maior e a mais
+     * descartável que este módulo controla) e tenta uma vez. Se ainda não
+     * couber, não grava — a próxima carga vai ao banco.
+     */
+    try {
+      for (const item of chavesCachePen()) localStorage.removeItem(item.k)
+      localStorage.setItem(chave, valor)
+    } catch (_e2) {
+      /* sem espaço: próxima carga completa */
+    }
   }
 }
 

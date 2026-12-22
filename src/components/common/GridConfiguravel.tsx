@@ -167,11 +167,83 @@ function carregar(id: string): Partial<ConfigSalva> {
   }
 }
 
+/**
+ * TETO DA FAMÍLIA `grid:` — pendência 3, 22/12/2026.
+ * ==================================================
+ * `grid:<email>@<id>` é uma chave por GRADE e por USUÁRIO. O PGE tem **114
+ * grades**; com poucos usuários personalizando muitas telas, a família vira
+ * a maior do storage só com configuração de coluna — e dá para reconstruí-la
+ * clicando de novo, ao contrário da credencial.
+ *
+ * TETO: 300 KB. Passando, saem as chaves que ninguém tocou há mais tempo —
+ * para isso cada configuração grava `_em` (timestamp) junto. Configuração
+ * antiga sem `_em` conta como a mais velha e sai primeiro, que é o certo:
+ * é a que veio de versão anterior e não foi reescrita desde então.
+ */
+const MAX_KB_GRID = 300
+
+function chavesGrid(): Array<{ k: string; em: number; bytes: number }> {
+  const out: Array<{ k: string; em: number; bytes: number }> = []
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i) || ''
+      if (k.indexOf(PREFIXO) !== 0) continue
+      const v = localStorage.getItem(k) || ''
+      let em = 0
+      try {
+        em = Number(JSON.parse(v)?._em) || 0
+      } catch (_lixo) {
+        /* entrada ilegível conta como a mais antiga */
+      }
+      out.push({ k, em, bytes: (k.length + v.length) * 2 })
+    }
+  } catch (_e) {
+    /* storage inacessível */
+  }
+  return out
+}
+
+/** mantém a família abaixo do teto, tirando as menos usadas recentemente */
+function podarGrid() {
+  try {
+    const atuais = chavesGrid()
+    let kb = atuais.reduce((s, x) => s + x.bytes, 0) / 1024
+    if (kb <= MAX_KB_GRID) return
+    atuais.sort((a, b) => a.em - b.em)
+    for (const item of atuais) {
+      if (kb <= MAX_KB_GRID) break
+      localStorage.removeItem(item.k)
+      kb -= item.bytes / 1024
+    }
+  } catch (_e) {
+    /* nada a podar */
+  }
+}
+
 function salvar(id: string, cfg: ConfigSalva) {
   try {
-    localStorage.setItem(PREFIXO + chaveDoUsuario(id), JSON.stringify(cfg))
+    podarGrid()
+    /**
+     * `_em` marca quando esta grade foi salva por último — é o critério da
+     * poda. Fica DENTRO do JSON para não precisar de chave extra por grade.
+     * Quem lê a config ignora campos desconhecidos, então não quebra nada.
+     */
+    localStorage.setItem(PREFIXO + chaveDoUsuario(id), JSON.stringify({ ...cfg, _em: Date.now() }))
   } catch (_) {
-    /* localStorage indisponível — segue sem persistir */
+    /**
+     * QUOTA: a família `grid:` é configuração de coluna — descartável e
+     * reconstruível. Libera a família inteira e tenta uma vez; se ainda não
+     * couber, segue sem persistir (a tela funciona com o padrão).
+     */
+    try {
+      for (const item of chavesGrid()) localStorage.removeItem(item.k)
+      localStorage.setItem(
+        PREFIXO + chaveDoUsuario(id),
+        JSON.stringify({ ...cfg, _em: Date.now() }),
+      )
+    } catch (_e2) {
+      /* localStorage indisponível — segue sem persistir */
+    }
   }
   // se quem personalizou é o ADMIN, essa config vira o PADRÃO de todos
   //
