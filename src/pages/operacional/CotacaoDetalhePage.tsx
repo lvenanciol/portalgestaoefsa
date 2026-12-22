@@ -262,6 +262,33 @@ export default function CotacaoDetalhePage() {
    * reprovada e cancelamento): mudar status é registrar responsabilidade, e
    * um clique acidental num documento de compra não é aceitável.
    */
+  /**
+   * EXCLUSÃO NA TELA DE DETALHE — item e, 22/12/2026.
+   * `excluirAberto` abre a confirmação; `apagando` trava o botão enquanto
+   * a chamada corre. Depois de apagar, a lista é o destino natural: a tela
+   * que aponta para um registro inexistente não deve continuar aberta.
+   */
+  const [excluirAberto, setExcluirAberto] = useState(false)
+  const [apagando, setApagando] = useState(false)
+
+  const confirmarExclusao = useCallback(async () => {
+    if (!cotacao) return
+    setApagando(true)
+    try {
+      await pb.collection('cotacoes').delete(String(cotacao.id))
+      toast({ title: 'Cotação excluída', description: String(cotacao.numero || '') })
+      navigate('/cotacoes')
+    } catch (e: any) {
+      toast({
+        title: 'Não foi possível excluir',
+        description: String(e?.message || e).slice(0, 160),
+        variant: 'destructive',
+      })
+      setApagando(false)
+      setExcluirAberto(false)
+    }
+  }, [cotacao])
+
   const [mudandoStatus, setMudandoStatus] = useState('')
   const [confirmarStatus, setConfirmarStatus] = useState<StatusCotacao | null>(null)
 
@@ -705,6 +732,25 @@ export default function CotacaoDetalhePage() {
                     <Pencil className="h-3.5 w-3.5" />
                   </button>
                 )}
+                {/**
+                 * EXCLUIR NA TELA DA COTAÇÃO — item e, 22/12/2026.
+                 * O DONO: "na tela de visualização de cotação, incluir ícone
+                 * para excluir a cotação".
+                 *
+                 * Permissão própria (`excluir`, não `editar`): quem edita não
+                 * necessariamente apaga. E a confirmação nomeia a cotação —
+                 * apagar documento de compra com um clique não é aceitável.
+                 */}
+                {podeAcao('excluir') ? (
+                  <button
+                    type="button"
+                    onClick={() => setExcluirAberto(true)}
+                    className="p-1 rounded text-muted-foreground hover:text-red-600 hover:bg-red-50"
+                    title="Excluir cotação"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                ) : null}
               </div>
               <p className="text-[11.5px] text-muted-foreground mt-1">
                 {[cotacao.empresa, cotacao.centro_resultado, cotacao.expand?.solicitante_id?.name]
@@ -1534,6 +1580,39 @@ export default function CotacaoDetalhePage() {
           navigate('/cotacoes')
         }}
       />
+
+      {/* CONFIRMAÇÃO DE EXCLUSÃO — item e, 22/12/2026.
+          Nomeia a cotação: com a tela cheia de dados, "tem certeza?" sem
+          dizer o que sai não é confirmação. */}
+      {excluirAberto ? (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-sm rounded-xl border border-border bg-card p-4 shadow-xl">
+            <div className="text-sm font-bold text-foreground">Excluir esta cotação?</div>
+            <p className="text-[12px] text-muted-foreground mt-1">
+              <strong className="text-foreground">{cotacao.numero}</strong> —{' '}
+              {cotacao.titulo || '(sem título)'}
+            </p>
+            <p className="text-[11.5px] text-red-600 mt-2">
+              Itens, propostas, convites, mensagens e a trilha desta cotação também saem. Não há
+              como desfazer.
+            </p>
+            <div className="mt-3 flex items-center justify-end gap-2">
+              <Button variant="outline" size="sm" onClick={() => setExcluirAberto(false)}>
+                Cancelar
+              </Button>
+              <Button
+                size="sm"
+                className="bg-red-600 hover:bg-red-700 text-white"
+                onClick={() => void confirmarExclusao()}
+                disabled={apagando}
+              >
+                {apagando ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : null}
+                Excluir
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {/* CONFIRMAÇÃO DE ETAPA QUE DECIDE — item a.
           Só para aprovada/reprovada: mudar status é registrar quem assumiu a

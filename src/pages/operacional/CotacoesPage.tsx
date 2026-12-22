@@ -29,7 +29,7 @@ import {
 } from 'lucide-react'
 import { ROTULO_STATUS, corStatus, type StatusCotacao } from '@/services/cotacoes-service'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
-import { Paperclip, History } from 'lucide-react'
+import { Paperclip, History, Pencil, Trash2, Loader2 } from 'lucide-react'
 
 // ============================================================================
 // COTAÇÕES — lista e quadro (mesma tela, duas visões)
@@ -57,6 +57,46 @@ const COLUNAS_QUADRO: StatusCotacao[] = [
 export default function CotacoesPage() {
   const { toast } = useToast()
   const { podeAcao } = useGate('cotacoes')
+  /**
+   * EXCLUSÃO COM CONFIRMAÇÃO — item c, 22/12/2026.
+   * Guarda a cotação clicada; o diálogo abaixo lê daqui. `null` = fechado.
+   */
+  /**
+   * MENU DE COLUNAS AO LADO DE LISTA/QUADRO — item g, 22/12/2026.
+   * ==============================================================
+   * O DONO: "criar menu de colunas à direita do botão quadro com opções para
+   * exibir/ocultar/renomear".
+   *
+   * O editor JÁ EXISTE dentro do `GridConfiguravel` (exibir, ocultar,
+   * renomear, arrastar, largura, persistência por usuário). Este estado
+   * apenas o abre de fora, pela prop `menuColunas` que a grade já suporta —
+   * nada de um segundo editor paralelo, que duplicaria a regra e as duas
+   * versões divergiriam.
+   *
+   * O botão só aparece na visão LISTA: no Quadro não há colunas.
+   */
+  const [menuColunas, setMenuColunas] = useState(false)
+  const [excluindo, setExcluindo] = useState<any>(null)
+  const [apagando, setApagando] = useState(false)
+
+  const confirmarExclusao = async () => {
+    if (!excluindo) return
+    setApagando(true)
+    try {
+      await pb.collection('cotacoes').delete(String(excluindo.id))
+      toast({ title: 'Cotação excluída', description: String(excluindo.numero || '') })
+      setExcluindo(null)
+      await carregar()
+    } catch (e: any) {
+      toast({
+        title: 'Não foi possível excluir',
+        description: String(e?.message || e).slice(0, 160),
+        variant: 'destructive',
+      })
+    } finally {
+      setApagando(false)
+    }
+  }
   const navigate = useNavigate()
   const { empresas } = useApp()
 
@@ -355,10 +395,26 @@ export default function CotacoesPage() {
         titulo: 'Empresa',
         largura: 130,
         min: 90,
+        /**
+         * EMPRESA COM ÍCONE + NOME — item d, 22/12/2026.
+         * ==============================================
+         * O DONO: "a coluna empresa na lista de cotações deve exibir ícone +
+         * nome da empresa". Era só texto cinza — indistinguível numa lista em
+         * que a empresa é o primeiro filtro mental de quem lê.
+         *
+         * `EmpresaIcon` já existia e é usado no filtro e nos cartões; aqui ele
+         * entra na CÉLULA, com a sigla/cor da identidade visual quando não há
+         * logomarca cadastrada. O texto fica como `valorTexto` para o export
+         * não levar a sigla no lugar do nome.
+         */
         render: (c: any) => (
-          <span className="text-[11.5px] text-muted-foreground truncate">{c.empresa || '—'}</span>
+          <span className="inline-flex items-center gap-1.5 min-w-0">
+            <EmpresaIcon nome={String(c.empresa || '')} className="h-3.5 w-3.5 shrink-0" />
+            <span className="text-[11.5px] text-foreground truncate">{c.empresa || '—'}</span>
+          </span>
         ),
         valorOrdenacao: (c: any) => String(c.empresa || ''),
+        valorTexto: (c: any) => String(c.empresa || ''),
       },
       {
         key: 'fornecedores',
@@ -496,8 +552,73 @@ export default function CotacoesPage() {
         },
         valorOrdenacao: (c: any) => valorDe(c),
       },
+      {
+        /**
+         * COLUNA DE AÇÕES — item c, 22/12/2026.
+         * =======================================
+         * O DONO: "incluir coluna com botões de ação editar e excluir na
+         * grade/lista de cotações".
+         *
+         * Decisões:
+         *  · `fixa` — ação não é dado: rolar até o fim da tabela para
+         *    achar "excluir" é o tipo de atrito que faz o usuário abrir a
+         *    cotação só para apagar.
+         *  · `podeAcao` — quem não tem permissão não vê o botão (o servidor
+         *    também recusa; a tela evita oferecer o que daria 403).
+         *  · `stopPropagation` — a linha inteira navega para o detalhe; sem
+         *    isto, clicar em "excluir" ABRIRIA a cotação antes de apagar.
+         *  · excluir pede confirmação e mostra o número da cotação: apagar
+         *    documento com um clique sem confirmação não é aceitável.
+         */
+        key: 'acoes',
+        titulo: 'Ações',
+        largura: 84,
+        min: 70,
+        alinhamento: 'center',
+        fixa: true,
+        tooltip: 'Editar abre o formulário; excluir pede confirmação.',
+        render: (c: any) => (
+          <span className="inline-flex items-center gap-1" onClick={(ev) => ev.stopPropagation()}>
+            {podeAcao('editar') ? (
+              <button
+                type="button"
+                title="Editar cotação (abre a cotação no modo de edição)"
+                onClick={(ev) => {
+                  ev.stopPropagation()
+                  /**
+                   * ABRE A COTAÇÃO, não um formulário solto na lista.
+                   * A edição de cotação envolve dados, itens, anexos, convites
+                   * e valor — tudo já está na tela de detalhe, que tem o botão
+                   * "Editar cotação". Montar um segundo editor aqui duplicaria
+                   * a regra em dois lugares (o defeito do `cotacoes-service` ×
+                   * `cotacoes_decisao` que já corrigi duas vezes).
+                   */
+                  navigate('/cotacoes/' + String(c.id) + '?editar=1')
+                }}
+                className="h-6 w-6 inline-flex items-center justify-center rounded border border-border text-muted-foreground hover:text-foreground hover:bg-muted"
+              >
+                <Pencil className="h-3 w-3" />
+              </button>
+            ) : null}
+            {podeAcao('excluir') ? (
+              <button
+                type="button"
+                title="Excluir cotação"
+                onClick={(ev) => {
+                  ev.stopPropagation()
+                  setExcluindo(c)
+                }}
+                className="h-6 w-6 inline-flex items-center justify-center rounded border border-border text-red-600 hover:bg-red-50"
+              >
+                <Trash2 className="h-3 w-3" />
+              </button>
+            ) : null}
+          </span>
+        ),
+        valorOrdenacao: () => '',
+      },
     ],
-    [contagemForn, valorDe],
+    [contagemForn, valorDe, podeAcao],
   )
 
   const kpis = useMemo(() => {
@@ -735,6 +856,23 @@ export default function CotacoesPage() {
           >
             <Columns3 className="h-3.5 w-3.5" /> Quadro
           </button>
+          {/* MENU DE COLUNAS — item g. Só na visão lista, porque no quadro
+              não existe coluna para exibir/ocultar/renomear. */}
+          {visao === 'lista' ? (
+            <button
+              type="button"
+              onClick={() => setMenuColunas((v) => !v)}
+              className={
+                'h-9 inline-flex items-center gap-1.5 rounded-md border px-2.5 text-[12px] font-semibold transition-colors ' +
+                (menuColunas
+                  ? 'border-[#1B5E20] bg-[#1B5E20] text-white'
+                  : 'border-border bg-card text-foreground hover:bg-muted')
+              }
+              title="Exibir, ocultar e renomear colunas desta lista"
+            >
+              <Columns3 className="h-3.5 w-3.5" /> Colunas
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -766,6 +904,8 @@ export default function CotacoesPage() {
           onRowClick={(c: any) => navigate('/cotacoes/' + c.id)}
           vazio="Nenhuma cotação encontrada."
           alturaMax={620}
+          menuColunas={menuColunas}
+          onFecharColunas={() => setMenuColunas(false)}
           exportar
           tituloExport="Cotações"
           cabecalhoExport={[
@@ -835,6 +975,39 @@ export default function CotacoesPage() {
           })}
         </div>
       )}
+
+      {/* CONFIRMAÇÃO DE EXCLUSÃO — item c.
+          Mostra o NÚMERO e o TÍTULO: com 12 linhas iguais na tela, "tem
+          certeza?" sem dizer o que será apagado não é confirmação. */}
+      {excluindo ? (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-sm rounded-xl border border-border bg-card p-4 shadow-xl">
+            <div className="text-sm font-bold text-foreground">Excluir cotação?</div>
+            <p className="text-[12px] text-muted-foreground mt-1">
+              <strong className="text-foreground">{excluindo.numero}</strong> —{' '}
+              {excluindo.titulo || '(sem título)'}
+            </p>
+            <p className="text-[11.5px] text-red-600 mt-2">
+              Os itens, propostas, convites e a trilha desta cotação também saem. Não há como
+              desfazer.
+            </p>
+            <div className="mt-3 flex items-center justify-end gap-2">
+              <Button variant="outline" size="sm" onClick={() => setExcluindo(null)}>
+                Cancelar
+              </Button>
+              <Button
+                size="sm"
+                className="bg-red-600 hover:bg-red-700 text-white"
+                onClick={() => void confirmarExclusao()}
+                disabled={apagando}
+              >
+                {apagando ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : null}
+                Excluir
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       <CotacaoFormDialog
         open={formAberto}
