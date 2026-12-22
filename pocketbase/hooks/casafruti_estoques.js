@@ -825,14 +825,58 @@ routerAdd(
             const linhasAg = []
             for (const empAg of EMPS_AG) {
               try {
-                const recAg = $app.findFirstRecordByFilter(
-                  'casafruti_estoque_agregado',
-                  "periodo = '" +
-                    per +
-                    "' && codemp = " +
-                    empAg +
-                    " && tipo_estoque = 'inventario'",
-                )
+                /**
+                 * O N1 LE O HISTORICO POR DATA — 22/12/2026 (PENDENCIA 1+2).
+                 * =================================================================
+                 * O agregado antigo e' uma linha por (loja, competencia) e a
+                 * data dele vinha da CONTAGEM. O historico tem uma linha por
+                 * (loja, DATA, tipo) — entao aqui tomo, para a competencia
+                 * pedida, a MAIOR data de `tipo_estoque = 'mensal'`, que pela
+                 * regra do dono (21/12/2026) e' o FECHAMENTO MENSAL.
+                 *
+                 * MEDIDO (emp 1, 22/12/2026): mensal 30/11 = 5.020 produtos e
+                 * R$ 853.897,91; a contagem de 10/11 dava 4.709 e R$ 576.292,22.
+                 * O card mostrava a contagem.
+                 *
+                 * Reserva: se o historico nao tiver a competencia, cai no
+                 * agregado antigo — nenhuma tela fica vazia.
+                 */
+                let recAg = null
+                try {
+                  const histL = $app.findRecordsByFilter(
+                    'casafruti_estoque_hist',
+                    "periodo = '" + per + "' && codemp = " + empAg + " && tipo_estoque = 'mensal'",
+                    '-data_ref',
+                    1,
+                    0,
+                  )
+                  if (histL && histL.length) {
+                    const h = histL[0]
+                    const sat = new Record(
+                      $app.findCollectionByNameOrId('casafruti_estoque_agregado'),
+                    )
+                    sat.set('codemp', h.getInt('codemp'))
+                    sat.set('periodo', per)
+                    sat.set('tipo_estoque', 'inventario')
+                    sat.set('valor', h.getFloat('valor'))
+                    sat.set('itens', h.getInt('itens'))
+                    sat.set('data_ref', h.getString('data_ref'))
+                    sat.set('linhas_sem_custo', 0)
+                    recAg = sat
+                  }
+                } catch (_) {}
+                if (!recAg) {
+                  try {
+                    recAg = $app.findFirstRecordByFilter(
+                      'casafruti_estoque_agregado',
+                      "periodo = '" +
+                        per +
+                        "' && codemp = " +
+                        empAg +
+                        " && tipo_estoque = 'inventario'",
+                    )
+                  } catch (_) {}
+                }
                 if (recAg) linhasAg.push(recAg)
               } catch (_) {}
             }
