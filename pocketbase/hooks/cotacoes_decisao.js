@@ -248,10 +248,17 @@ routerAdd(
         }
         if (!dest && alvoId && alvoId !== auth.id) dest = $app.findRecordById('users', alvoId)
         if (dest) {
+          /**
+           * numero/titulo ficam NESTE escopo (if (dest)), nao dentro do
+           * if (para && ...): o bloco do SINO abaixo usa as duas variaveis e
+           * vivia fora do escopo onde eram declaradas, o que dava
+           * "ReferenceError: numero is not defined" e impedia o sino de
+           * gravar. Correcao 22/12/2026.
+           */
+          const numero = String(cot.getString('numero') || '')
+          const titulo = String(cot.getString('titulo') || '')
           const para = String(dest.getString('email') || '').trim()
           if (para && para.indexOf('@') > 0) {
-            const numero = String(cot.getString('numero') || '')
-            const titulo = String(cot.getString('titulo') || '')
             const assunto = 'Cotação ' + numero + ' — ' + ROTULO[acao]
             const texto =
               'Cotação: ' +
