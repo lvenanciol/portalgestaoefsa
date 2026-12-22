@@ -852,17 +852,23 @@ routerAdd(
                   )
                   if (histL && histL.length) {
                     const h = histL[0]
-                    const sat = new Record(
-                      $app.findCollectionByNameOrId('casafruti_estoque_agregado'),
-                    )
-                    sat.set('codemp', h.getInt('codemp'))
-                    sat.set('periodo', per)
-                    sat.set('tipo_estoque', 'inventario')
-                    sat.set('valor', h.getFloat('valor'))
-                    sat.set('itens', h.getInt('itens'))
-                    sat.set('data_ref', h.getString('data_ref'))
-                    sat.set('linhas_sem_custo', 0)
-                    recAg = sat
+                    /* OBJETO SIMPLES, NAO `new Record` — 22/12/2026: o laco
+                       abaixo so' chama getInt/getFloat/getString. */
+                    const _vv = h.getFloat('valor')
+                    const _ii = h.getInt('itens')
+                    const _dd = h.getString('data_ref')
+                    const _ee = h.getInt('codemp')
+                    recAg = {
+                      getInt: function (k) {
+                        return k === 'codemp' ? _ee : k === 'itens' ? _ii : 0
+                      },
+                      getFloat: function (k) {
+                        return k === 'valor' ? _vv : 0
+                      },
+                      getString: function (k) {
+                        return k === 'data_ref' ? _dd : k === 'tipo_estoque' ? 'inventario' : ''
+                      },
+                    }
                   }
                 } catch (_) {}
                 if (!recAg) {
