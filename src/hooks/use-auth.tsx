@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, useCallback, ReactNode } from 'react'
 import pb from '@/lib/pocketbase/client'
+import { purgarCacheLocal, setItemComPurga, usoLocalStorageKB } from '@/lib/purga-storage'
 import { useNavigate } from 'react-router-dom'
 
 // Fase 3 — Autenticação Skip Cloud: login/logout, timeout de inatividade
@@ -171,13 +172,66 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [isAuthenticated, timeoutMin, signOut])
 
+  /**
+   * LOGIN QUE SOBREVIVE A STORAGE CHEIO — 22/12/2026.
+   * ==================================================
+   * O DONO mandou print: ao logar aparecia
+   *   "Failed to execute 'setItem' on 'Storage': Setting the value of
+   *    'pocketbase_auth' exceeded the quota."
+   *
+   * A senha estava certa. `authWithPassword` grava o token no localStorage e
+   * o NAVEGADOR recusou porque o espaço acabou. Como o `catch` devolvia o
+   * erro cru, a tela o exibia — e a mensagem aponta para senha, que não tem
+   * nada a ver.
+   *
+   * AGORA, em ordem:
+   *  1. se o storage já está apertado, purga o cache descartável ANTES;
+   *  2. autentica;
+   *  3. se ainda estourar, purga e tenta UMA segunda vez;
+   *  4. se a segunda falhar, devolve erro com `tipo: 'quota'` para a tela
+   *     dizer a verdade ("liberei o cache, tente novamente") em vez de
+   *     "credenciais inválidas".
+   *
+   * Nada de credencial é apagado: a purga só toca cache derivado.
+   */
   const signIn = async (email: string, password: string) => {
     try {
-      await pb.collection('users').authWithPassword(email, password)
-      localStorage.setItem(AUDIT_KEY, '1')
+      // 1. espaço apertado (>= 3 MB de ~5 MB): limpa antes de tentar
+      if (usoLocalStorageKB() > 3072) purgarCacheLocal(false)
+
+      try {
+        await pb.collection('users').authWithPassword(email, password)
+      } catch (e1: any) {
+        // 3. parece quota? libera e tenta de novo — UMA vez
+        const msg = String(e1?.message || e1 || '')
+        if (/quota|exceeded|setItem/i.test(msg)) {
+          purgarCacheLocal(true)
+          await pb.collection('users').authWithPassword(email, password)
+        } else {
+          throw e1
+        }
+      }
+
+      // grava a marca de auditoria sem estourar (pode ser o próximo a falhar)
+      setItemComPurga(AUDIT_KEY, '1')
       registrarAuditoria('login')
       return { error: null }
-    } catch (error) {
+    } catch (error: any) {
+      /**
+       * QUOTA NA SEGUNDA TENTATIVA: erro próprio, com o motivo certo.
+       * Devolver o erro cru do navegador faria a tela culpar a senha.
+       */
+      const msg = String(error?.message || error || '')
+      if (/quota|exceeded|setItem/i.test(msg)) {
+        return {
+          error: {
+            message:
+              'O armazenamento do navegador está cheio. Limpei o cache do portal; ' +
+              'clique em Entrar novamente.',
+            tipo: 'quota',
+          },
+        }
+      }
       return { error }
     }
   }

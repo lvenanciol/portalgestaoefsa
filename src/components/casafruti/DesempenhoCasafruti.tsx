@@ -227,11 +227,89 @@ function lerLocal(url: string): { em: number; dados: any } | null {
   }
 }
 
-function gravarLocal(url: string, em: number, dados: any) {
+/**
+ * CACHE LOCAL COM TETO — 22/12/2026.
+ * ===================================
+ * DEFEITO MEDIDO: a chave é `PREFIXO_LS + url`, e a URL carrega ano, mês,
+ * nível, tipo e grupo. Cada combinação visitada vira uma chave nova com o
+ * payload INTEIRO. A expiração só apaga a URL que foi consultada de novo —
+ * nada varria o acumulado. Com meses de uso, o localStorage encheu e o
+ * LOGIN passou a falhar com "setItem ... exceeded the quota", porque é o
+ * login que grava `pocketbase_auth` no mesmo storage.
+ *
+ * AGORA, três freios:
+ *  1. `MAX_CHAVES_CACHE`: no máximo 24 chaves desta família (4 URLs × 6
+ *     combinações é o que a tela realmente usa). Ao passar, as mais ANTIGAS
+ *     saem.
+ *  2. `MAX_KB_CACHE`: teto de 1,5 MB somando a família inteira.
+ *  3. Gravação que falha por quota purga esta família e tenta de novo; se
+ *     ainda não couber, simplesmente não grava — o cache de memória serve a
+ *     sessão e a próxima visita recarrega do backend.
+ *
+ * O cache é conveniência (evita 109 s de recálculo), NUNCA a fonte da
+ * verdade: perder tudo aqui custa uma recarga, perder credencial custa o
+ * acesso do usuário.
+ */
+const MAX_CHAVES_CACHE = 24
+const MAX_KB_CACHE = 1536
+
+function chavesDoCache(): Array<{ k: string; em: number; bytes: number }> {
+  const out: Array<{ k: string; em: number; bytes: number }> = []
   try {
-    window.localStorage.setItem(PREFIXO_LS + url, JSON.stringify({ em, dados }))
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i) || ''
+      if (k.indexOf(PREFIXO_LS) !== 0) continue
+      const v = window.localStorage.getItem(k) || ''
+      let em = 0
+      try {
+        em = Number(JSON.parse(v)?.em) || 0
+      } catch (_) {}
+      out.push({ k, em, bytes: (k.length + v.length) * 2 })
+    }
   } catch (_) {
-    // quota cheia ou modo privado: o cache de memória continua valendo
+    /* storage inacessível */
+  }
+  return out
+}
+
+/** mantém a família dentro dos dois tetos, começando pelas mais antigas */
+function podarCacheLocal() {
+  try {
+    const atuais = chavesDoCache()
+    let kb = atuais.reduce((s, x) => s + x.bytes, 0) / 1024
+    if (atuais.length <= MAX_CHAVES_CACHE && kb <= MAX_KB_CACHE) return
+    // mais antigas primeiro
+    atuais.sort((a, b) => a.em - b.em)
+    let i = 0
+    while (i < atuais.length && (atuais.length - i > MAX_CHAVES_CACHE || kb > MAX_KB_CACHE)) {
+      window.localStorage.removeItem(atuais[i].k)
+      kb -= atuais[i].bytes / 1024
+      i++
+    }
+  } catch (_) {
+    /* sem storage: nada a podar */
+  }
+}
+
+function gravarLocal(url: string, em: number, dados: any) {
+  const chave = PREFIXO_LS + url
+  const valor = JSON.stringify({ em, dados })
+  /** acima de ~2 MB uma única entrada já basta para estourar: não grava */
+  if ((chave.length + valor.length) * 2 > MAX_KB_CACHE * 1024) return
+  try {
+    podarCacheLocal()
+    window.localStorage.setItem(chave, valor)
+  } catch (_) {
+    /**
+     * QUOTA: libera a família inteira e tenta mais uma vez. Se ainda não
+     * couber, desiste em silêncio — o cache de memória cobre a sessão.
+     */
+    try {
+      for (const c of chavesDoCache()) window.localStorage.removeItem(c.k)
+      window.localStorage.setItem(chave, valor)
+    } catch (_2) {
+      /* sem espaço: a próxima carga vai ao backend */
+    }
   }
 }
 

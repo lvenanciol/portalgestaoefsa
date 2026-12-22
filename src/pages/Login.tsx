@@ -23,6 +23,12 @@ export default function Login() {
   const [lembrar, setLembrar] = useState(true)
   const [showSenha, setShowSenha] = useState(false)
   const [erro, setErro] = useState('')
+  /**
+   * Storage estava cheio e já foi purgado — o próximo clique tende a passar.
+   * Muda o rótulo do botão e o tom da mensagem para o usuário entender que
+   * não é problema de senha.
+   */
+  const [quotaResolvida, setQuotaResolvida] = useState(false)
   const [loading, setLoading] = useState(false)
   const [recuperar, setRecuperar] = useState(false)
   const [msgRecuperar, setMsgRecuperar] = useState('')
@@ -121,7 +127,30 @@ export default function Login() {
     const { error } = await signIn(email, senha)
     setLoading(false)
     if (error) {
-      setErro(getErrorMessage(error) || 'Credenciais inválidas.')
+      /**
+       * ERRO DE ARMAZENAMENTO NÃO É ERRO DE SENHA — 22/12/2026.
+       * ======================================================
+       * O dono mandou print do login mostrando
+       *   "Failed to execute 'setItem' on 'Storage': Setting the value of
+       *    'pocketbase_auth' exceeded the quota."
+       * O `getErrorMessage` repassava o texto cru do navegador: o usuário lê
+       * uma frase sobre storage numa tela de senha e não sabe o que fazer.
+       *
+       * Quando `signIn` marca `tipo: 'quota'`, ele JÁ purgou o cache e só
+       * falta o usuário clicar de novo. Aqui mostramos exatamente isso, e
+       * marcamos `quotaResolvida` para o botão aparecer como "Tentar
+       * novamente" em vez de repetir o mesmo texto de credencial.
+       */
+      const tipo = String((error as any)?.tipo || '')
+      if (tipo === 'quota') {
+        setErro(
+          String((error as any)?.message || '') ||
+            'O armazenamento do navegador está cheio. Limpei o cache do portal; clique em Entrar novamente.',
+        )
+        setQuotaResolvida(true)
+      } else {
+        setErro(getErrorMessage(error) || 'Credenciais inválidas.')
+      }
       return
     }
     // TAREFA ALERTAS (12/11/2026): destino pós-login dependente de permissão —
@@ -194,7 +223,12 @@ export default function Login() {
                   type="email"
                   required
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value)
+                    // mexer no formulário limpa o aviso anterior
+                    if (erro) setErro('')
+                    if (quotaResolvida) setQuotaResolvida(false)
+                  }}
                   placeholder="seu@email.com.br"
                   className="w-full h-11 pl-10 pr-3 text-sm bg-gray-50 border border-gray-200 rounded-lg text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#1B5E20]/20 focus:border-[#1B5E20]/40 transition-all"
                 />
@@ -211,7 +245,11 @@ export default function Login() {
                   type={showSenha ? 'text' : 'password'}
                   required
                   value={senha}
-                  onChange={(e) => setSenha(e.target.value)}
+                  onChange={(e) => {
+                    setSenha(e.target.value)
+                    if (erro) setErro('')
+                    if (quotaResolvida) setQuotaResolvida(false)
+                  }}
                   placeholder="••••••••"
                   className="w-full h-11 pl-10 pr-10 text-sm bg-gray-50 border border-gray-200 rounded-lg text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#1B5E20]/20 focus:border-[#1B5E20]/40 transition-all"
                 />
@@ -262,7 +300,7 @@ export default function Login() {
               className="w-full h-11 rounded-lg bg-[#1B5E20] hover:bg-[#0F3D13] text-white text-sm font-bold transition-colors focus:outline-none focus:ring-2 focus:ring-[#1B5E20]/40 disabled:opacity-60 inline-flex items-center justify-center gap-2"
             >
               {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-              {loading ? 'Entrando...' : 'Entrar'}
+              {loading ? 'Entrando...' : quotaResolvida ? 'Tentar novamente' : 'Entrar'}
             </button>
           </form>
         </div>
