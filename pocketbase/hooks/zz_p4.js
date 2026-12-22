@@ -1,5 +1,4 @@
 /// <reference path="../pb_data/types.d.ts" />
-/** SONDA TEMPORARIA — custo do N1 atual. Remover depois. */
 routerAdd('GET', '/backend/v1/zz/p4', (e) => {
   if (!e.auth) return e.unauthorizedError('x')
   const edge = String($secrets.get('PGE_EDGE_URL') || '')
@@ -45,8 +44,7 @@ routerAdd('GET', '/backend/v1/zz/p4', (e) => {
       const rb = (d.data && d.data.responseBody) || {}
       return {
         ms: Date.now() - t0,
-        status: res.statusCode,
-        linhas: (rb.rows || []).length,
+        linhas: rb.rows || [],
         erro: rb.rows === undefined ? 'sem rows' : null,
       }
     } catch (er) {
@@ -60,26 +58,31 @@ routerAdd('GET', '/backend/v1/zz/p4', (e) => {
     '  AND (G.CODGRUPOPROD IS NULL OR G.CODGRUPOPROD NOT IN (130300,140000,150000,160000)) ' +
     '  AND (G.CODGRUPAI IS NULL OR G.CODGRUPAI NOT IN (130300,140000,150000,160000)) '
   const out = {}
-  // A: como está hoje (funcao 2x por linha)
-  out.a_atual = rodar(
-    'SELECT E.CODEMP, ROUND(SUM(NVL(E.ESTOQUE,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(E.CODPROD, TRUNC(SYSDATE), E.CODEMP, NULL),0)),2) VALOR, ' +
-      'COUNT(*) ITENS, SUM(CASE WHEN NVL(E.ESTOQUE,0) <> 0 AND NVL(CFSA_GET_CUS_MED_SEM_ICMS(E.CODPROD, TRUNC(SYSDATE), E.CODEMP, NULL),0) <= 0.01 THEN 1 ELSE 0 END) SEM_CUSTO ' +
+  // SO QUANTIDADE — saldo do momento, sem custo
+  out.qtd = rodar(
+    'SELECT E.CODEMP, COUNT(*) ITENS, ROUND(SUM(NVL(E.ESTOQUE,0)),4) QTD, ' +
+      'SUM(CASE WHEN NVL(E.ESTOQUE,0) <> 0 THEN 1 ELSE 0 END) COM_SALDO ' +
       FILTRO +
       'GROUP BY E.CODEMP ORDER BY E.CODEMP',
   )
-  // B: so quantidade (sem custo) — piso do tempo
-  out.b_sem_custo = rodar(
-    'SELECT E.CODEMP, COUNT(*) ITENS, ROUND(SUM(NVL(E.ESTOQUE,0)),4) QTD ' +
+  // PRODUTO A PRODUTO (para casar com a base local de custo)
+  out.prod = rodar(
+    'SELECT E.CODEMP, E.CODPROD, NVL(SUM(E.ESTOQUE),0) QTD ' +
       FILTRO +
-      'GROUP BY E.CODEMP ORDER BY E.CODEMP',
+      'GROUP BY E.CODEMP, E.CODPROD ORDER BY E.CODEMP, E.CODPROD',
   )
-  // C: funcao 1x por linha (guarda o custo em subconsulta)
-  out.c_funcao_1x = rodar(
-    'SELECT CODEMP, ROUND(SUM(QTD * CUSTO),2) VALOR, COUNT(*) ITENS, ' +
-      'SUM(CASE WHEN QTD <> 0 AND CUSTO <= 0.01 THEN 1 ELSE 0 END) SEM_CUSTO FROM ( ' +
-      'SELECT E.CODEMP CODEMP, NVL(E.ESTOQUE,0) QTD, NVL(CFSA_GET_CUS_MED_SEM_ICMS(E.CODPROD, TRUNC(SYSDATE), E.CODEMP, NULL),0) CUSTO ' +
-      FILTRO +
-      ') T GROUP BY CODEMP ORDER BY CODEMP',
-  )
+  // quantos registros de custo a base tem por empresa
+  let cob = {}
+  try {
+    for (const emp of [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]) {
+      let n = 0
+      try {
+        const rr = $app.findRecordsByFilter('casafruti_custo', 'codemp = ' + emp, '-data_ref', 1, 0)
+        n = rr && rr.length ? 1 : 0
+      } catch (_) {}
+      cob[emp] = n
+    }
+  } catch (_) {}
+  out.base_custo_ok = cob
   return e.json(200, out)
 })
