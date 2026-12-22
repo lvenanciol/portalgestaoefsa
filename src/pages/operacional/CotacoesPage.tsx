@@ -65,6 +65,13 @@ export default function CotacoesPage() {
   const [contagemForn, setContagemForn] = useState<Record<string, number>>({})
   /** soma dos itens por cotação — itens a/f, 22/12/2026 */
   const [valorPorCotacao, setValorPorCotacao] = useState<Record<string, number>>({})
+  /**
+   * MOTIVO DA RECUSA POR COTAÇÃO — pendência 2, 22/12/2026.
+   * A grade é uma linha por cotação, então o motivo dos itens entra
+   * agregado: texto para a coluna/export e contagem para o selo.
+   */
+  const [motivosRecusa, setMotivosRecusa] = useState<Record<string, string>>({})
+  const [itensRecusados, setItensRecusados] = useState<Record<string, number>>({})
   const [visao, setVisao] = useState<'lista' | 'quadro'>(() => {
     try {
       return localStorage.getItem('cotacoes_visao') === 'quadro' ? 'quadro' : 'lista'
@@ -120,9 +127,22 @@ export default function CotacoesPage() {
        * reserva quando a cotação não tem item.
        */
       const somaItens: Record<string, number> = {}
+      /**
+       * MOTIVO DA RECUSA POR COTAÇÃO — pendência 2, 22/12/2026.
+       * ======================================================
+       * O DONO: o export da grade não leva `motivo_item`. Como a grade é uma
+       * linha por COTAÇÃO, o motivo entra agregado por cotação:
+       *   · `motivosRecusa[k]`   -> "Descrição: motivo" separado por " | "
+       *   · `itensRecusados[k]`  -> quantos itens foram recusados
+       * Sem isso o arquivo exportado não explicava nenhuma decisão.
+       */
+      const motivosRecusa: Record<string, string> = {}
+      const itensRecusados: Record<string, number> = {}
       try {
         const its = await pb.collection('cotacoes_itens').getFullList({
-          fields: 'cotacao_id,quantidade,valor_estimado_unitario',
+          fields:
+            'cotacao_id,quantidade,valor_estimado_unitario,descricao,aprovacao_item,motivo_item,ordem',
+          sort: 'ordem',
         })
         for (const it of its as any[]) {
           const k = String(it.cotacao_id || '')
@@ -130,11 +150,22 @@ export default function CotacoesPage() {
           const q = Number(it.quantidade) || 0
           const u = Number(it.valor_estimado_unitario) || 0
           somaItens[k] = (somaItens[k] || 0) + q * u
+          if (String(it.aprovacao_item || '') === 'reprovado') {
+            itensRecusados[k] = (itensRecusados[k] || 0) + 1
+            const motivo = String(it.motivo_item || '').trim()
+            const desc = String(it.descricao || '').trim()
+            const pedaco = desc && motivo ? desc + ': ' + motivo : motivo || desc
+            if (pedaco) {
+              motivosRecusa[k] = motivosRecusa[k] ? motivosRecusa[k] + ' | ' + pedaco : pedaco
+            }
+          }
         }
       } catch (_si) {
         /* sem itens legíveis: cai no campo gravado */
       }
       setValorPorCotacao(somaItens)
+      setMotivosRecusa(motivosRecusa)
+      setItensRecusados(itensRecusados)
       setCotacoes(lista)
       try {
         const convites = await pb.collection('cotacoes_fornecedores').getFullList({
@@ -305,6 +336,41 @@ export default function CotacoesPage() {
         valorOrdenacao: (c: any) => (Array.isArray(c.anexos) ? c.anexos.length : 0),
       },
       {
+        /**
+         * MOTIVO DA RECUSA — pendência 2, 22/12/2026.
+         * ============================================
+         * O DONO: "o motivo_item não sai no export da grade de cotações".
+         *
+         * A grade é uma linha por COTAÇÃO e o motivo é por ITEM. A coluna
+         * mostra a contagem de itens recusados e o `valorTexto` entrega o
+         * motivo de cada um — é o `valorTexto` que o export do
+         * `GridConfiguravel` lê, porque `render` devolve ReactNode e não
+         * serve para arquivo.
+         */
+        key: 'motivo_recusa',
+        titulo: 'Recusados',
+        largura: 150,
+        min: 90,
+        tooltip:
+          'Itens recusados nesta cotação. O texto do motivo vai no arquivo exportado, um por item.',
+        render: (c: any) => {
+          const n = itensRecusados[String(c.id)] || 0
+          if (!n) return <span className="text-[11px] text-muted-foreground/50">—</span>
+          return (
+            <span
+              className="inline-flex items-center gap-1 rounded-full border border-red-300 bg-red-50 px-1.5 py-0.5 text-[9.5px] font-semibold text-red-700"
+              title={motivosRecusa[String(c.id)] || ''}
+            >
+              {n}
+            </span>
+          )
+        },
+        valorOrdenacao: (c: any) => itensRecusados[String(c.id)] || 0,
+        valorNumero: (c: any) => itensRecusados[String(c.id)] || 0,
+        valorTexto: (c: any) => motivosRecusa[String(c.id)] || '',
+        filtravel: false,
+      },
+      {
         key: 'prazo',
         titulo: 'Prazo',
         largura: 115,
@@ -384,7 +450,17 @@ export default function CotacoesPage() {
   }
 
   const exportarCsv = () => {
-    const cab = ['Numero', 'Titulo', 'Empresa', 'Status', 'Prazo', 'ValorEstimado', 'Vinculo']
+    const cab = [
+      'Numero',
+      'Titulo',
+      'Empresa',
+      'Status',
+      'Prazo',
+      'ValorEstimado',
+      'Vinculo',
+      'ItensRecusados',
+      'MotivoRecusa',
+    ]
     const linhas = filtradas.map((c) => {
       const v = vinculoDe(c)
       return [
@@ -395,6 +471,8 @@ export default function CotacoesPage() {
         fmtData(c.prazo_resposta),
         Number(c.valor_estimado) || 0,
         v ? v.tipo : '',
+        itensRecusados[String(c.id)] || 0,
+        motivosRecusa[String(c.id)] || '',
       ]
     })
     const csv = [cab, ...linhas]
@@ -598,6 +676,12 @@ export default function CotacoesPage() {
             { rotulo: 'Empresa', valor: filtroEmpresa },
             { rotulo: 'Registros', valor: String(filtradas.length) },
             { rotulo: 'Valor total', valor: fmt(kpis.valorAberto) },
+            {
+              rotulo: 'Itens recusados',
+              valor: String(
+                Object.keys(itensRecusados).reduce((s, k) => s + (itensRecusados[k] || 0), 0),
+              ),
+            },
           ]}
         />
       ) : (

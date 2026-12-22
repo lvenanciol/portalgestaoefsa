@@ -54,7 +54,17 @@ interface Coluna {
   itensCobertos: number
   /** false quando a proposta não cotou item elegível — total não é comparável */
   coberturaCompleta: boolean
-  porItem: Record<string, { valor_unitario: number; quantidade_ofertada: number }>
+  porItem: Record<
+    string,
+    {
+      valor_unitario: number
+      quantidade_ofertada: number
+      /** quantidade que a cotação PEDE — é ela que define quanto se compra */
+      quantidade_pedida: number
+      /** ofertou menos do que foi pedido: não atende a quantidade */
+      quantidade_insuficiente: boolean
+    }
+  >
 }
 
 export default function CotacaoComparativoPage() {
@@ -133,6 +143,21 @@ export default function CotacaoComparativoPage() {
   const colunas = useMemo<Coluna[]>(() => {
     // itens que ainda podem ser comprados (tudo menos reprovado)
     const elegiveis = itens.filter((it) => aprovacaoPorItem[String(it.id)] !== 'reprovado')
+    /**
+     * QUANTIDADE PEDIDA É A QUE MANDA — pendência 1, 22/12/2026.
+     * ==========================================================
+     * A regra anterior somava `quantidade_ofertada × valor_unitario`. Mas eu
+     * compro a quantidade que EU pedi: se o fornecedor ofertou 8 de 10, eu
+     * não vou comprar 10 dele — o total precisa refletir 8 (e avisar), não
+     * 10; e se ofertou 12, o excedente não me interessa, conta 10.
+     *
+     * Comparar ofertada contra ofertada premiava quem ofertou quantidade
+     * diferente sem que o total significasse a mesma compra.
+     */
+    const qtdPedidaPorItem: Record<string, number> = {}
+    for (const it of itens) {
+      qtdPedidaPorItem[String(it.id)] = Number(it.quantidade) || 0
+    }
     return ultimas.map((p: any) => {
       const meus = itensProposta.filter((ip) => String(ip.proposta_id) === String(p.id))
       const porItem: Record<string, any> = {}
@@ -150,11 +175,16 @@ export default function CotacaoComparativoPage() {
          * vazia em TODA linha — o comparativo parecia não ter dados.
          */
         const iid = String(ip.cotacao_item_id || '')
+        const pedida = qtdPedidaPorItem[iid] || 0
+        // a quantidade que entra na conta é a PEDIDA; sem pedida, a ofertada
+        const qtdConta = pedida > 0 ? pedida : q
         porItem[iid] = {
           valor_unitario: v,
           quantidade_ofertada: q,
+          quantidade_pedida: pedida,
+          quantidade_insuficiente: pedida > 0 && q > 0 && q < pedida,
         }
-        soma += q * v
+        soma += qtdConta * v
       }
       // total elegível: só os itens que ainda podem ser comprados
       let somaElegivel = 0
@@ -165,8 +195,9 @@ export default function CotacaoComparativoPage() {
         const v = Number(ip.valor_unitario) || 0
         if (v <= 0) continue
         cobertos++
+        const pedida = Number(ip.quantidade_pedida) || 0
         const q = Number(ip.quantidade_ofertada) || 0
-        somaElegivel += q > 0 ? q * v : v
+        somaElegivel += pedida > 0 ? pedida * v : q > 0 ? q * v : v
       }
       return {
         propostaId: String(p.id),
@@ -191,9 +222,23 @@ export default function CotacaoComparativoPage() {
         return {
           parceiroId: c.parceiroId,
           valorUnitario: ip ? Number(ip.valor_unitario) || 0 : 0,
-          quantidadeDiferente: ip
+          /**
+           * TRÊS CASOS, NÃO UM — pendência 1, 22/12/2026.
+           * ============================================
+           * Antes: `quantidadeDiferente` (booleano). Marcava com ⚠ tanto quem
+           * ofertou 8 de 10 quanto quem ofertou 12 de 10 — mas o primeiro é
+           * um problema (não atende) e o segundo é irrelevante (sobra não se
+           * compra). Agora:
+           *   · `insuficiente` -> ⚠ vermelho: ofertou MENOS do que foi pedido
+           *   · `excedente`    -> ícone cinza: ofertou MAIS, conta o pedido
+           *   · `sem_qtd`      -> ofertou sem quantidade: usa a pedida
+           */
+          quantidadeOfertada: ip ? Number(ip.quantidade_ofertada) || 0 : 0,
+          insuficiente: ip ? Boolean(ip.quantidade_insuficiente) : false,
+          excedente: ip
             ? Number(ip.quantidade_ofertada) > 0 &&
-              Number(ip.quantidade_ofertada) !== Number(it.quantidade)
+              Number(it.quantidade) > 0 &&
+              Number(ip.quantidade_ofertada) > Number(it.quantidade)
             : false,
         }
       })
@@ -275,6 +320,13 @@ export default function CotacaoComparativoPage() {
       parciais: comPreco.length - completas.length,
     }
   }, [colunas])
+
+  /** quantas células ofertaram menos do que o pedido — aviso de cabeçalho */
+  const insuficientes = useMemo(() => {
+    let n = 0
+    for (const l of linhas) for (const c of l.celulas) if (c.insuficiente) n++
+    return n
+  }, [linhas])
 
   const melhor = useMemo(() => {
     if (!disputa.candidatas.length) return null
@@ -473,6 +525,20 @@ export default function CotacaoComparativoPage() {
                 {melhor.nome} cotou {melhor.itensCobertos} de {melhor.itensElegiveis} itens
               </span>
             ) : null}
+            {/* QUANTIDADE INSUFICIENTE — pendência 1, 22/12/2026.
+                O total agora cobra a quantidade PEDIDA. Se o fornecedor
+                ofertou menos, o número dele fica correto para a compra mas
+                ele não consegue entregar: precisa aparecer no cabeçalho, não
+                só no ⚠ da célula. */}
+            {insuficientes > 0 ? (
+              <span
+                className="inline-flex items-center gap-1 rounded-full border border-red-300 bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold text-red-700"
+                title="Ofertou menos do que a quantidade pedida em N células: a conta usa a pedida, mas o fornecimento não atende"
+              >
+                <AlertTriangle className="h-2.5 w-2.5" />
+                {insuficientes} oferta(s) abaixo do pedido
+              </span>
+            ) : null}
             {disputa.parciais > 0 && melhor && melhor.coberturaCompleta ? (
               <span
                 className="text-[10px] text-muted-foreground"
@@ -569,8 +635,29 @@ export default function CotacaoComparativoPage() {
                         ) : (
                           <span className="text-muted-foreground/60">—</span>
                         )}
-                        {cel.quantidadeDiferente ? (
-                          <AlertTriangle className="h-3 w-3 text-amber-500 inline ml-1" />
+                        {cel.insuficiente ? (
+                          <span
+                            className="inline-flex items-center gap-0.5 ml-1 text-[9.5px] font-normal text-red-600 align-middle"
+                            title={
+                              'Ofertou ' +
+                              cel.quantidadeOfertada +
+                              ' de uma quantidade pedida maior: o total cobra a quantidade PEDIDA e o fornecedor não a atende'
+                            }
+                          >
+                            <AlertTriangle className="h-3 w-3" />
+                            {cel.quantidadeOfertada}
+                          </span>
+                        ) : cel.excedente ? (
+                          <span
+                            className="inline-flex items-center ml-1 text-[9.5px] font-normal text-muted-foreground align-middle"
+                            title={
+                              'Ofertou ' +
+                              cel.quantidadeOfertada +
+                              ', acima do pedido: a conta usa a quantidade PEDIDA'
+                            }
+                          >
+                            +{cel.quantidadeOfertada}
+                          </span>
                         ) : null}
                       </td>
                     ))}
