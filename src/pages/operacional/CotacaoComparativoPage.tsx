@@ -211,6 +211,7 @@ export default function CotacaoComparativoPage() {
       await selecionarPropostaVencedora(
         String(id),
         melhor.propostaId,
+        ultimas,
         'Menor total recalculado dos itens',
       )
       toast({
