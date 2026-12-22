@@ -204,7 +204,9 @@ export async function sincronizarValorEstimado(
         fields: 'valor_estimado,numero',
       })
       anterior = Number((cot as any).valor_estimado) || 0
-    } catch (_) {}
+    } catch (_lerAnterior) {
+      /* sem o valor anterior não há como registrar de->para: pula a trilha */
+    }
 
     await pb.collection('cotacoes').update(cotacaoId, { valor_estimado: soma })
 
