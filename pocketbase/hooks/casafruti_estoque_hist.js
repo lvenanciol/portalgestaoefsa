@@ -356,7 +356,9 @@ routerAdd('GET', '/backend/v1/casafruti/_sonda_faixa', (e) => {
   if (!e.auth) return e.unauthorizedError('auth')
   const q = e.requestInfo().query || {}
   // descobrir onde o pod guarda os hooks
-  let arq = '/pb/pb_hooks/' + String(q.arq || 'casafruti_grupos_arvore.js')
+  let arq =
+    '/data/portal-de-gestao-executivo-b4d94/pb_hooks/' +
+    String(q.arq || 'casafruti_grupos_arvore.js')
   if (q.auto === '1') {
     const base = '/data/portal-de-gestao-executivo-b4d94'
     const dirs = [
@@ -400,6 +402,10 @@ routerAdd('GET', '/backend/v1/casafruti/_sonda_faixa', (e) => {
     txt = toString($os.readFile(arq))
   } catch (ec) {
     erro = String(ec).slice(0, 200)
+  }
+  if (q.raw === '1') {
+    e.response.header().set('Content-Type', 'text/plain; charset=utf-8')
+    return e.string(200, txt.slice(off, off + len))
   }
   return e.json(200, {
     ok: !erro,
