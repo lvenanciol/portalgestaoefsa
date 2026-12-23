@@ -269,6 +269,18 @@ describe('api_gate.js — paridade das 5 copias do mapa de permissoes', () => {
     expect(primeiro['documentos']).toEqual(['documentos-importacoes', 'financeiro-contabil'])
   })
 
+  it('as 5 copias implementam o gate da ABA (aba_atas revoga a colecao atas)', () => {
+    // 23/12/2026: a matriz ja tinha o checkbox "Aba Atas" em Documentos e ja
+    // gravava `aba_atas:off`, mas NINGUEM lia. Agora as 5 copias do api_gate
+    // precisam honrar a marcacao; se uma so esquecer, a aba some da tela e a
+    // API continua entregando o dado — pior que nao ter o gate.
+    const ocorrencias = (fonte.match(/aba_atas:off/g) || []).length
+    expect(
+      ocorrencias,
+      'esperava o gate da aba nas 5 copias do api_gate, achei ' + ocorrencias,
+    ).toBeGreaterThanOrEqual(5)
+  })
+
   it('nenhuma colecao mistura os modulos das atas com outro dono', () => {
     // o defeito antigo: atas e atas_reunioes listavam um ao outro.
     for (const colecao of Object.keys(blocos[0])) {

@@ -6734,6 +6734,33 @@ routerAdd(
 
     const precisoCusto = tipo === 'cmv'
     const filtroEmp = /^\d+$/.test(empFiltro) ? ' AND CAB.CODEMP = ' + empFiltro + ' ' : ''
+    /**
+     * FILTRO DE EMPRESA PARA A SUBCONSULTA `NOTA` — CORRIGIDO 23/12/2026 (item 1).
+     * =========================================================================
+     * DEFEITO MEDIDO: a loja 11 (CD RJ) devolvia HTTP 502 em `grupos-arvore`
+     * com `ORA-00904: "CAB"."CODEMP": identificador inválido`, em TODOS os
+     * meses e TODOS os tipos. As outras 11 lojas respondiam 200; o
+     * consolidado (sem `empresa`) também.
+     *
+     * CAUSA: dentro das CTEs `NOTA` (a do `montarNota` e a do `SQL` final) a
+     * tabela TGFCAB é lida com o alias **`C`**:
+     *
+     *     WHERE I.NUNOTA IN ( SELECT C.NUNOTA FROM TGFCAB C WHERE ... )
+     *
+     * e o `filtroEmp` — que fala de `CAB` — era concatenado ali dentro. O
+     * Oracle não tem `CAB` naquele escopo e recusa a consulta inteira.
+     *
+     * POR QUE SÓ A LOJA 11: `filtroEmp` é string VAZIA quando não há
+     * `empresa` (o consolidado) e também para nenhuma outra loja… na verdade
+     * o defeito atinge qualquer loja. As outras respondiam 200 porque o
+     * resultado delas vem de `casafruti_grupo_metricas` (caminho rápido) e
+     * este SQL nem era executado. O **CD RJ não tem métrica de venda**
+     * (ele transfere, não vende), então caía sempre neste SQL e quebrava.
+     * Prova: `sem_movimento_tipoloja` e `metricas_local` na resposta.
+     *
+     * CORREÇÃO: um filtro com o alias certo para usar dentro das CTEs.
+     */
+    const filtroEmpC = /^\d+$/.test(empFiltro) ? ' AND C.CODEMP = ' + empFiltro + ' ' : ''
 
     /**
      * CAMINHO RÁPIDO DAS MÉTRICAS — lê `casafruti_grupo_metricas` (29/11/2026)
@@ -10068,7 +10095,7 @@ routerAdd(
         iniJ +
         ' AND C.DTNEG < ' +
         fimJ +
-        filtroEmp +
+        filtroEmpC +
         ' ) GROUP BY I.NUNOTA ), ' +
         /**
          * K = custo por produto/empresa até a data.
@@ -10230,7 +10257,7 @@ routerAdd(
       iniAA +
       '    AND C.DTNEG < ' +
       fim +
-      filtroEmp +
+      filtroEmpC +
       '  ) GROUP BY I.NUNOTA ' +
       ')' +
       (precisoCusto
