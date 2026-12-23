@@ -947,10 +947,46 @@ routerAdd(
       ok: true,
       medido_em: new Date().toISOString(),
       resumo: {
-        pares_total: totalPares,
-        pares_ok: totalFeitos,
-        pares_faltando: totalPares - totalFeitos,
-        percentual: totalPares ? Math.round((totalFeitos / totalPares) * 1000) / 10 : 0,
+        /**
+         * O RESUMO USA A MESMA REGUA DO PORTAO — 23/12/2026.
+         * Antes somava `totalPares` (13 meses x 11 lojas = 143), contando a
+         * emp 14 em meses em que ela nem existia no faturamento. Dava 91,4% e
+         * `pares_faltando: 17` num sistema que está completo — número que
+         * contradiz a lista logo abaixo dele.
+         *
+         * Agora soma o que cada periodo declara em `lojas_total`, que já
+         * desconta as lojas sem movimento.
+         */
+        pares_total: periodos.reduce(function (a, p) {
+          return a + p.lojas_total
+        }, 0),
+        pares_ok: periodos.reduce(function (a, p) {
+          return a + p.lojas_ok
+        }, 0),
+        pares_faltando: periodos.reduce(function (a, p) {
+          return a + (p.faltando || []).length
+        }, 0),
+        periodos_completos: periodos.filter(function (p) {
+          return p.completo
+        }).length,
+        periodos_total: periodos.length,
+        completo: periodos.every(function (p) {
+          return p.completo
+        }),
+        percentual:
+          periodos.reduce(function (a, p) {
+            return a + p.lojas_total
+          }, 0) > 0
+            ? Math.round(
+                (periodos.reduce(function (a, p) {
+                  return a + p.lojas_ok
+                }, 0) /
+                  periodos.reduce(function (a, p) {
+                    return a + p.lojas_total
+                  }, 0)) *
+                  1000,
+              ) / 10
+            : 0,
       },
       periodos: periodos,
     })
