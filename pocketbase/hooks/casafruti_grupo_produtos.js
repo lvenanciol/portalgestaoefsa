@@ -1699,6 +1699,29 @@ routerAdd(
               return (Number(x.faturamento_mes) || 0) > 0
             })
           })()
+          /**
+           * R$ CMC NO CAMINHO LOCAL — TAREFA CFAT c1/c2, 23/12/2026.
+           * ==================================================
+           * Este é o retorno que a TELA consome (fonte local
+           * `casafruti_produto_metricas`). O `produtos.push` mais abaixo é do
+           * caminho ERP e não é alcançado por este ramo — por isso o CMC tem
+           * de ser acrescentado AQUI, senão o N3 continua sem as colunas.
+           *
+           * Mapa consultado UMA vez por abertura (`mapaCmcProduto` tem cache
+           * por período+lojas). Produto sem entrada no período fica `null` e a
+           * tela desenha "—" — mesma regra do N2 (decisão de 22/12).
+           */
+          const cmcLocal = mapaCmcProduto(String(ano) + String(mes).padStart(2, '0'))
+          const comCmc = listaN3.map(function (x) {
+            const m2 = cmcLocal[String(Number(x.codprod))]
+            const fat2 = Number(x.faturamento_mes) || 0
+            return Object.assign({}, x, {
+              cmc_mes: m2 ? Math.round(m2.cmc * 100) / 100 : null,
+              cmc_qtd_mes: m2 ? Math.round(m2.qtd * 100) / 100 : null,
+              cmc_nfs_mes: m2 ? m2.nfs : 0,
+              cmc_pct_mes: m2 && fat2 > 0 ? Math.round((m2.cmc / fat2) * 10000) / 100 : null,
+            })
+          })
           return e.json(200, {
             ok: true,
             empresa: 'Casafruti',
@@ -1706,8 +1729,8 @@ routerAdd(
             tipo: tipo,
             periodo: 'Mês ' + mm + '/' + ano,
             comparativos: { aa: 'mesmo mês de ' + (ano - 1), ma: mmMA + '/' + anoMA },
-            total: listaN3.length,
-            produtos: listaN3,
+            total: comCmc.length,
+            produtos: comCmc,
             sem_custo: semCustoN3,
             cache: { hit: false, fonte: 'casafruti_produto_metricas' },
           })
