@@ -11,5 +11,8 @@
 // acompanhava as versões — e fazia o dono concluir que o navegador servia
 // bundle antigo.
 // ============================================================================
-export const APP_VERSION = '0.0.3121'
-export const APP_BUILD = '9269fb4'
+// CUSTO DO TYPECHECK NESTE BUILD (Fase 1, 23/12/2026)
+// typecheck: 2754 ms (2.75 s) em 2026-12-23T10:03:13Z
+// ============================================================================
+export const APP_VERSION = '0.0.3122'
+export const APP_BUILD = '1f31282'

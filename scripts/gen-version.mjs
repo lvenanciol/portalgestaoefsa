@@ -53,6 +53,33 @@ try {
   hash = ''
 }
 
+/**
+ * DURAÇÃO DO TYPECHECK — FASE 1, 23/12/2026.
+ * =========================================
+ * typecheck.mjs roda ANTES deste script no prebuild e grava a própria
+ * duração em node_modules/.cache/typecheck-ultimo.txt. Aqui o número é
+ * embutido no comentário do arquivo gerado, que é versionado — assim o
+ * tempo do typecheck fica legível sem depender de log de build, que não
+ * chega ao agente por MCP.
+ *
+ * Se o arquivo não existir (typecheck pulado, pod novo), a linha sai como
+ * "nao medido" em vez de inventar um número.
+ */
+let linhaTypecheck = 'typecheck: nao medido neste build.'
+try {
+  const p = resolve(raiz, 'node_modules', '.cache', 'typecheck-ultimo.txt')
+  if (existsSync(p)) {
+    const t = JSON.parse(readFileSync(p, 'utf8'))
+    if (t && typeof t.ms === 'number') {
+      const seg = (t.ms / 1000).toFixed(2)
+      linhaTypecheck =
+        'typecheck: ' + t.ms + ' ms (' + seg + ' s) em ' + String(t.em || '').slice(0, 19) + 'Z'
+    }
+  }
+} catch (_) {
+  /* sem medicao, sem quebra */
+}
+
 const conteudo = `// ============================================================================
 // ARQUIVO GERADO — NÃO EDITAR À MÃO.
 //
@@ -65,6 +92,9 @@ const conteudo = `// ===========================================================
 // gravável pelo agente). Este era o único ponto do pipeline que não
 // acompanhava as versões — e fazia o dono concluir que o navegador servia
 // bundle antigo.
+// ============================================================================
+// CUSTO DO TYPECHECK NESTE BUILD (Fase 1, 23/12/2026)
+// ${linhaTypecheck}
 // ============================================================================
 export const APP_VERSION = '${versao}'
 export const APP_BUILD = '${hash}'

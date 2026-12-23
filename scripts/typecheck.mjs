@@ -105,6 +105,34 @@ const tInicio = Date.now()
 const { codigo, saida } = rodarTsc()
 const tFim = Date.now()
 
+/**
+ * REGISTRO DA DURAÇÃO — FASE 1, 23/12/2026.
+ * ==========================================
+ * PROBLEMA: a instrumentação acima imprimia a duração no STDOUT do build, e
+ * o stdout não chega a quem investiga por MCP — skip_cloud_list_logs cobre
+ * só runtime (requests, hooks, e-mails, crons). O número existia e era
+ * invisível, então o ganho do --incremental nunca pôde ser medido.
+ *
+ * AGORA: cada execução grava {ms, em} em node_modules/.cache/typecheck-ultimo.txt.
+ * gen-version.mjs roda logo depois no prebuild e lê este arquivo para embutir
+ * a duração no comentário de src/lib/app-version.ts — que é versionado e
+ * portanto legível por qualquer um, sem depender de log.
+ *
+ * node_modules/.cache NÃO é versionado (.gitignore), então isto não suja o
+ * repositório. Se a escrita falhar, o build segue: medir não pode quebrar.
+ */
+try {
+  const cacheDir = join(RAIZ, 'node_modules', '.cache')
+  mkdirSync(cacheDir, { recursive: true })
+  writeFileSync(
+    join(cacheDir, 'typecheck-ultimo.txt'),
+    JSON.stringify({ ms: tFim - tInicio, em: new Date().toISOString() }),
+    'utf8',
+  )
+} catch (_) {
+  /* medir não pode quebrar o build */
+}
+
 if (codigo === 0) {
   log('[typecheck] OK — nenhum erro de tipo. (' + (tFim - tInicio) + 'ms)')
   // se havia baseline e agora está limpo, remove para não mascarar o futuro
