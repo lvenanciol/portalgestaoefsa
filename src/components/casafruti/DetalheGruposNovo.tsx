@@ -2083,6 +2083,73 @@ export function DetalheGruposNovo({
             ),
             valorOrdenacao: (g: any) => Number(g.cmc_mes) || 0,
           },
+          /**
+           * % CMC E % CMV — TAREFA CFAT a1/a2, 22/12/2026.
+           * ===========================================
+           * O DONO:
+           *   a2) "% CMV" a direita de "R$ CMV", pelo MESMO campo do card CMV;
+           *   a1) "% CMC" a direita de "R$ CMC" = (R$ CMC / R$ Mes).
+           *
+           * Como `custo_mes` e `cmc_mes` vem no MESMO objeto do
+           * `faturamento_mes`, as duas contas sao no front — nenhum campo novo
+           * no backend.
+           *
+           * "% CMV" usa `custo_mes`, que e' exatamente a origem do indicador
+           * do card CMV (derivado de `produto_metricas` -> `cmv_grupo`), entao
+           * as duas telas mostram o mesmo numero para o mesmo grupo.
+           *
+           * R$ MES = 0 -> mostra "0,00%" (decisao do dono, 22/12/2026).
+           */
+          {
+            key: 'cmv_pct',
+            titulo: '% CMV',
+            largura: 88,
+            min: 70,
+            alinhamento: 'right' as const,
+            render: (g: any) => {
+              const f = Number(g.faturamento_mes) || 0
+              const c = Number(g.custo_mes) || 0
+              const pct = f > 0 ? (c / f) * 100 : 0
+              return (
+                <span className="tabular-nums text-[12px] text-gray-600">
+                  {pct.toLocaleString('pt-BR', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}
+                  %
+                </span>
+              )
+            },
+            valorOrdenacao: (g: any) => {
+              const f = Number(g.faturamento_mes) || 0
+              return f > 0 ? ((Number(g.custo_mes) || 0) / f) * 100 : 0
+            },
+          },
+          {
+            key: 'cmc_pct',
+            titulo: '% CMC',
+            largura: 88,
+            min: 70,
+            alinhamento: 'right' as const,
+            render: (g: any) => {
+              const f = Number(g.faturamento_mes) || 0
+              const m = Number(g.cmc_mes) || 0
+              const pct = f > 0 ? (m / f) * 100 : 0
+              return (
+                <span className="tabular-nums text-[12px] text-gray-600">
+                  {pct.toLocaleString('pt-BR', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}
+                  %
+                </span>
+              )
+            },
+            valorOrdenacao: (g: any) => {
+              const f = Number(g.faturamento_mes) || 0
+              return f > 0 ? ((Number(g.cmc_mes) || 0) / f) * 100 : 0
+            },
+          },
         ]
       : []),
     {

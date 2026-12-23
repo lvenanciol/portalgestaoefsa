@@ -137,6 +137,35 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-periodos', (e) => {
         valor: r.getFloat('valor') || 0,
         linhas_sem_custo: r.getFloat('linhas_sem_custo') || 0,
         /**
+         * COLUNAS DO N1 NA LISTA "TODOS" — TAREFA INVTR a, 22/12/2026.
+         * ===========================================================
+         * O dono: "ao clicar no icone 'todos' a tela que lista todos os
+         * inventarios existentes deve exibir todas as colunas do N1 da tela
+         * inventarios, ou seja, data, est. antes, est. depois, qtd itens,
+         * faltas...".
+         *
+         * Os campos ja' existiam no detalhe (N2/N3); faltavam AQUI, na rota,
+         * porque ela projetava so' itens/valor. Sem projetar, a tela nao tem
+         * o que desenhar — nao era problema de layout.
+         *
+         * `depois` e' derivado da regra do dono (antes + faltas + sobras) e
+         * sai calculado do servidor, para a lista e o card nao divergirem.
+         */
+        estoque_antes: r.getFloat('estoque_antes') || 0,
+        faltas: r.getFloat('faltas') || 0,
+        sobras: r.getFloat('sobras') || 0,
+        ajuste_liquido: r.getFloat('ajuste_liquido') || 0,
+        qtd_faltas: r.getFloat('qtd_faltas') || 0,
+        qtd_sobras: r.getFloat('qtd_sobras') || 0,
+        perc_quebra: r.getFloat('perc_quebra') || 0,
+        depois:
+          Math.round(
+            ((r.getFloat('estoque_antes') || 0) +
+              (r.getFloat('faltas') || 0) +
+              (r.getFloat('sobras') || 0)) *
+              100,
+          ) / 100,
+        /**
          * true = o N4 abre sem esperar o ERP (cache quente).
          *
          * CUIDADO COM O FORMATO — 22/12/2026: a chave do cache usa
@@ -174,6 +203,24 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-periodos', (e) => {
    * A lista "todos" mostra o que existe na base, com o tipo de cada linha
    * — nunca inventa periodo. Ampliar a cobertura e' trabalho de CARGA.
    */
+  /**
+   * `mensal` = SEQ 1 **E SEM SEQ > 1 NA DATA** — TAREFA STOCK b, 22/12/2026.
+   * ====================================================================
+   * REGRA DO DONO (reafirmada hoje): `SEQUENCIA = 1` = estoque mensal;
+   * `SEQUENCIA > 1` = contagem. Mas MEDIDO no ERP: `SEQUENCIA = 1` existe em
+   * TODA data, inclusive nas de contagem (a contagem grava o par 1/2).
+   *
+   * Consequencia medida antes desta correcao: 6 de 12 lojas apareciam no card
+   * Estoques com data de CONTAGEM rotulada `mensal` (emp 6 04/12, emp 8 16/12,
+   * emp 9 14/12, emp 10 10/12, emp 11 03/12, emp 12 08/12) e o total do card
+   * misturava contagem com fechamento.
+   *
+   * O criterio correto, e' o que a carga passa a gravar: a data e' `mensal`
+   * somente quando tem seq = 1 e NAO tem nenhuma linha com seq > 1.
+   * Enquanto a carga nova nao roda, o filtro de baixo usa a marca ja' gravada
+   * e o cruzamento com `contagem` — assim a lista nunca mostra data de
+   * contagem como se fosse fechamento.
+   */
   let filtro = "tipo_estoque = 'mensal'"
   if (soEmp) filtro += ' && codemp = ' + empFiltro
   let linhas = []
@@ -186,8 +233,69 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-periodos', (e) => {
     return e.json(502, { ok: false, erro: 'periodos estoque: ' + String(err) })
   }
 
+  /**
+   * DATAS QUE SAO CONTAGEM — para excluir da lista de `mensal`.
+   * Uma data com qualquer linha `contagem` tem seq > 1, logo nao e' fechamento.
+   */
+  const datasContagem = {}
+  try {
+    let fc = "tipo_estoque = 'contagem'"
+    if (soEmp) fc += ' && codemp = ' + empFiltro
+    const lc = $app.findRecordsByFilter('casafruti_estoque_hist', fc, '', 4000, 0)
+    for (const rc of lc || []) {
+      datasContagem[rc.getInt('codemp') + '|' + String(rc.get('data_ref') || '').slice(0, 10)] =
+        true
+    }
+  } catch (_) {}
+
+  /**
+   * ULTIMA COPIA DE CADA MES — TAREFA STOCK c, 22/12/2026.
+   * Regra do dono: "se um mesmo mes possuir mais de uma copia de estoque,
+   * considere sempre a ultima copia de estoque do mes".
+   * `linhas` vem ordenado por codemp e -data_ref (mais recente primeiro),
+   * entao a primeira ocorrencia de cada (loja, competencia) e' a ultima
+   * copia do mes. As demais sao descartadas.
+   */
+  const jaVista = {}
+  const finais = []
+  for (const r of linhas || []) {
+    const ce = r.getInt('codemp')
+    const dt = String(r.get('data_ref') || '').slice(0, 10)
+    /* data com contagem nao e' fechamento mensal */
+    if (datasContagem[ce + '|' + dt]) continue
+    const per = String(r.getString('periodo') || '')
+    const chaveMes = ce + '|' + per
+    if (jaVista[chaveMes]) continue
+    jaVista[chaveMes] = true
+    finais.push(r)
+  }
+  linhas = finais
+
+  /**
+   * VALOR POR (LOJA, COMPETENCIA) — base do M.A e do A.A da lista.
+   * Montado das linhas que sobraram (so' fechamento, so' a ultima do mes).
+   */
+  const valorPorComp = {}
+  for (const r of linhas || []) {
+    const ce = r.getInt('codemp')
+    const per = String(r.getString('periodo') || '')
+    valorPorComp[ce + '|' + per] = r.getFloat('valor') || 0
+  }
+  const compMenos1 = function (per) {
+    const s = String(per || '')
+    if (s.length !== 6) return ''
+    let a = Number(s.slice(0, 4))
+    let m = Number(s.slice(4, 6)) - 1
+    if (m === 0) {
+      m = 12
+      a -= 1
+    }
+    return String(a) + String(m).padStart(2, '0')
+  }
+
   const out = []
   for (const r of linhas || []) {
+    const perDoReg = String(r.getString('periodo') || '')
     out.push({
       codemp: r.getInt('codemp'),
       periodo: String(r.getString('periodo') || ''),
@@ -196,6 +304,19 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-periodos', (e) => {
       valor: r.getFloat('valor') || 0,
       valor_negativo: r.getFloat('valor_negativo') || 0,
       linhas_sem_custo: r.getFloat('linhas_sem_custo') || 0,
+      /**
+       * M.A E A.A NA LISTA "TODOS" — TAREFA STOCK a, 22/12/2026.
+       * ======================================================
+       * O N1 do card mostra R$ Estoque · R$ Estoque M.A · % Var M.A ·
+       * R$ Estoque A.A · % Var A.A. A lista "todos" mostrava so' `valor`.
+       *
+       * As duas colunas saem do PROPRIO historico, cada uma na sua
+       * competencia: M.A = competencia anterior; A.A = mesmo mes do ano
+       * anterior. `null` quando nao existe a competencia — a tela mostra
+       * "—" em vez de zero, que seria mentira.
+       */
+      valor_ma: valorPorComp[r.getInt('codemp') + '|' + compMenos1(perDoReg)],
+      valor_aa: valorPorComp[r.getInt('codemp') + '|' + String(Number(perDoReg) - 100)],
       origem: String(r.getString('tipo_estoque') || ''),
       /** idem: true = N4 abre instantaneo (cache quente) — 22/12/2026 */
       tem_detalhe:

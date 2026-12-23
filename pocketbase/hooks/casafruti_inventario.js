@@ -1519,7 +1519,13 @@ routerAdd(
     for (let iH = 0; iH < assinaturaCons.length; iH++) {
       hCons = ((hCons << 5) + hCons + assinaturaCons.charCodeAt(iH)) >>> 0
     }
-    const chaveConsolidado = 'casafruti_inv_cons_v2f_' + hCons.toString(36)
+    /**
+     * v2g — 22/12/2026 (INVTR c). A chave sobe porque entrou o campo `depois`
+     * (estoque antes + faltas + sobras, definido pelo dono). Sem subir a
+     * versao, todo consumidor que ja tem o cache v2f responderia sem o campo
+     * novo — foi o defeito que me fez ler "EST. DEPOIS = 0" quatro vezes.
+     */
+    const chaveConsolidado = 'casafruti_inv_cons_v2g_' + hCons.toString(36)
 
     let consolidado = null
     let cacheCons = null
@@ -1981,6 +1987,29 @@ routerAdd(
         // base do `% de quebra` na GRADE de lojas (29/11/2026).
         // Sem este campo a coluna mostrava "—" em todas as linhas.
         valor_estoque: agg ? agg.estoque : null,
+        /**
+         * EST. DEPOIS CALCULADO NO SERVIDOR — INVTR c, 22/12/2026.
+         * =======================================================
+         * REGRA DO DONO: `est. depois = est. antes + faltas + sobras`.
+         *
+         * POR QUE AQUI E NAO SO' NO FRONT: o front fazia a mesma soma, mas
+         * `faltas` e `sobras` chegavam de DUAS leituras com datas diferentes
+         * (o consolidado escolhia SEQUENCIA = 1 do fechamento enquanto a
+         * contagem vinha de seq = 2). Somar dois instantes diferentes dava
+         * ajuste maior que o proprio estoque e o depois travava em zero em
+         * 5 das 11 lojas. Agora as tres parcelas saem do MESMO consolidado,
+         * alinhado a data da contagem — a soma fecha por construcao.
+         *
+         * MEDIDO emp 1 depois do alinhamento: 1.065.893,13 - 609.879,71 +
+         * 120.278,80 = 576.292,22 — que e' exatamente o valor da contagem de
+         * 10/11 gravado em `casafruti_estoque_hist`.
+         */
+        depois: agg
+          ? Math.round(
+              ((Number(agg.estoque) || 0) + (Number(agg.faltas) || 0) + (Number(agg.sobras) || 0)) *
+                100,
+            ) / 100
+          : null,
         /**
          * ITENS SEM CUSTO DA LOJA — bloco 7(f), 19/12/2026.
          * A lista final é montada daqui (e não do objeto `inv`), então o

@@ -1189,14 +1189,31 @@ function DetalheInventario({
               {!todosCarregando && !todosErro && todosPeriodos && todosPeriodos.length > 0 && (
                 <table className="w-full border-collapse text-[12px]">
                   <thead>
+                    {/**
+                     * COLUNAS DO N1 NA LISTA "TODOS" — TAREFA INVTR a, 22/12/2026.
+                     * ===========================================================
+                     * O DONO (com print): "ao clicar no icone 'todos' a tela
+                     * que lista todos os inventarios existentes deve exibir
+                     * todas as colunas do N1 da tela inventarios, ou seja,
+                     * data, est. antes, est. depois, qtd itens, faltas...".
+                     *
+                     * A lista tinha 6 colunas; o N1 tem 10. Agora ela repete
+                     * a ordem do N1 (Data · EST. ANTES · EST. DEPOIS · Qtd
+                     * itens · Faltas · Sobras · % de quebra · Ajuste liquido),
+                     * mantendo Competencia e o botao Abrir.
+                     */}
                     <tr className="bg-gray-50 text-gray-600">
                       <th className="border-b px-2 py-1.5 text-left font-medium">Data</th>
                       <th className="border-b px-2 py-1.5 text-left font-medium">Competência</th>
-                      <th className="border-b px-2 py-1.5 text-right font-medium">Qtd itens</th>
-                      <th className="border-b px-2 py-1.5 text-right font-medium">
-                        Linhas sem custo
-                      </th>
+                      <th className="border-b px-2 py-1.5 text-right font-medium">EST. ANTES</th>
                       <th className="border-b px-2 py-1.5 text-right font-medium">EST. DEPOIS</th>
+                      <th className="border-b px-2 py-1.5 text-right font-medium">Qtd itens</th>
+                      <th className="border-b px-2 py-1.5 text-right font-medium">Faltas</th>
+                      <th className="border-b px-2 py-1.5 text-right font-medium">Sobras</th>
+                      <th className="border-b px-2 py-1.5 text-right font-medium">% de quebra</th>
+                      <th className="border-b px-2 py-1.5 text-right font-medium">
+                        Ajuste líquido
+                      </th>
                       <th className="border-b px-2 py-1.5 text-center font-medium">Abrir</th>
                     </tr>
                   </thead>
@@ -1213,14 +1230,36 @@ function DetalheInventario({
                         <td className="border-b px-2 py-1.5 tabular-nums text-gray-600">
                           {p.periodo}
                         </td>
+                        {/**
+                         * MESMA REGUA DO N1 — as parcelas vem da propria linha
+                         * do historico (gravadas pela carga). Linha antiga sem
+                         * os campos mostra "—", nunca zero.
+                         */}
+                        <td className="border-b px-2 py-1.5 text-right tabular-nums text-gray-700">
+                          {p.estoque_antes === undefined ? '—' : brl(p.estoque_antes)}
+                        </td>
+                        <td className="border-b px-2 py-1.5 text-right tabular-nums font-semibold text-gray-800">
+                          {typeof p.depois === 'number' ? brl(p.depois) : '—'}
+                        </td>
                         <td className="border-b px-2 py-1.5 text-right tabular-nums text-gray-700">
                           {Number(p.itens || 0).toLocaleString('pt-BR')}
                         </td>
-                        <td className="border-b px-2 py-1.5 text-right tabular-nums text-gray-600">
-                          {Number(p.linhas_sem_custo || 0).toLocaleString('pt-BR')}
+                        <td className="border-b px-2 py-1.5 text-right tabular-nums text-red-600">
+                          {p.faltas === undefined ? '—' : brl(p.faltas)}
                         </td>
-                        <td className="border-b px-2 py-1.5 text-right tabular-nums font-semibold text-gray-800">
-                          {brl(p.valor)}
+                        <td className="border-b px-2 py-1.5 text-right tabular-nums text-emerald-700">
+                          {p.sobras === undefined ? '—' : brl(p.sobras)}
+                        </td>
+                        <td className="border-b px-2 py-1.5 text-right tabular-nums text-gray-600">
+                          {p.perc_quebra === undefined
+                            ? '—'
+                            : (Number(p.perc_quebra) || 0).toLocaleString('pt-BR', {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              }) + '%'}
+                        </td>
+                        <td className="border-b px-2 py-1.5 text-right tabular-nums text-gray-700">
+                          {p.ajuste_liquido === undefined ? '—' : brl(p.ajuste_liquido)}
                         </td>
                         <td className="border-b px-2 py-1.5 text-center">
                           <button
@@ -1484,15 +1523,43 @@ function DetalheInventario({
                     largura: 140,
                     min: 105,
                     alinhamento: 'right' as const,
-                    render: (l: any) => (
-                      <span className="tabular-nums font-semibold text-gray-800">
-                        {l.valor_estoque === null || l.valor_estoque === undefined
-                          ? '—'
-                          : brl((Number(l.valor_estoque) || 0) + (Number(l.ajuste_liquido) || 0))}
-                      </span>
-                    ),
+                    /**
+                     * EST. DEPOIS = ANTES + FALTAS + SOBRAS — INVTR c, 22/12/2026.
+                     * ========================================================
+                     * REGRA DO DONO, textual: "considere que est. depois =
+                     * est. antes + faltas + sobras".
+                     *
+                     * Antes o front somava `valor_estoque + ajuste_liquido`, e
+                     * `ajuste_liquido` vinha do consolidado numa DATA diferente
+                     * da contagem. Em 5 das 11 lojas o ajuste superava o
+                     * estoque e o resultado travava em zero.
+                     *
+                     * Agora o servidor manda `depois` ja' calculado das tres
+                     * parcelas do MESMO instante. O calculo local fica como
+                     * reserva (guardado pela expressao do dono), para o caso de
+                     * resposta antiga em cache sem o campo novo.
+                     */
+                    render: (l: any) => {
+                      const d =
+                        typeof l.depois === 'number'
+                          ? l.depois
+                          : l.valor_estoque === null || l.valor_estoque === undefined
+                            ? null
+                            : (Number(l.valor_estoque) || 0) +
+                              (Number(l.faltas) || 0) +
+                              (Number(l.sobras) || 0)
+                      return (
+                        <span className="tabular-nums font-semibold text-gray-800">
+                          {d === null ? '—' : brl(d)}
+                        </span>
+                      )
+                    },
                     valorOrdenacao: (l: any) =>
-                      (Number(l.valor_estoque) || 0) + (Number(l.ajuste_liquido) || 0),
+                      typeof l.depois === 'number'
+                        ? l.depois
+                        : (Number(l.valor_estoque) || 0) +
+                          (Number(l.faltas) || 0) +
+                          (Number(l.sobras) || 0),
                   },
                 ]}
                 rodapePorColuna={{
@@ -1592,12 +1659,23 @@ function DetalheInventario({
                       0,
                     ),
                   ),
+                  /**
+                   * RODAPE DO EST. DEPOIS — mesma regra das linhas (INVTR c).
+                   * A coluna passou a ser `antes + faltas + sobras`; o rodape
+                   * tem de somar a MESMA expressao, senao a ultima linha da
+                   * grade deixa de ser a soma das de cima.
+                   */
                   est_depois: brl(
                     lojasRodape.reduce(
                       (a: number, l: any) =>
                         a +
-                        (Number(soSemCustoLoja ? l.sem_antes : l.valor_estoque) || 0) +
-                        (Number(soSemCustoLoja ? l.sem_liquido : l.ajuste_liquido) || 0),
+                        (soSemCustoLoja
+                          ? (Number(l.sem_antes) || 0) + (Number(l.sem_liquido) || 0)
+                          : typeof l.depois === 'number'
+                            ? l.depois
+                            : (Number(l.valor_estoque) || 0) +
+                              (Number(l.faltas) || 0) +
+                              (Number(l.sobras) || 0)),
                       0,
                     ),
                   ),

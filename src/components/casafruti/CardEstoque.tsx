@@ -1546,7 +1546,25 @@ function DetalheEstoque({
                       <th className="border-b px-2 py-1.5 text-left font-medium">Competência</th>
                       <th className="border-b px-2 py-1.5 text-left font-medium">Origem</th>
                       <th className="border-b px-2 py-1.5 text-right font-medium">Itens</th>
-                      <th className="border-b px-2 py-1.5 text-right font-medium">Valor</th>
+                      <th className="border-b px-2 py-1.5 text-right font-medium">R$ Estoque</th>
+                      {/**
+                       * M.A E A.A NA LISTA "TODOS" — TAREFA STOCK a, 22/12/2026.
+                       * ======================================================
+                       * O DONO (com print): a lista "todos" deve exibir as
+                       * mesmas colunas do N1 — R$ Estoque, R$ Estoque M.A,
+                       * % Var M.A, R$ Estoque A.A, % Var A.A.
+                       *
+                       * As duas colunas vem da propria rota, cada uma na sua
+                       * competencia (mes anterior e mesmo mes do ano anterior).
+                       */}
+                      <th className="border-b px-2 py-1.5 text-right font-medium">
+                        R$ Estoque M.A
+                      </th>
+                      <th className="border-b px-2 py-1.5 text-right font-medium">% Var M.A</th>
+                      <th className="border-b px-2 py-1.5 text-right font-medium">
+                        R$ Estoque A.A
+                      </th>
+                      <th className="border-b px-2 py-1.5 text-right font-medium">% Var A.A</th>
                       <th className="border-b px-2 py-1.5 text-center font-medium">Abrir</th>
                     </tr>
                   </thead>
@@ -1589,6 +1607,39 @@ function DetalheEstoque({
                         </td>
                         <td className="border-b px-2 py-1.5 text-right tabular-nums font-semibold text-gray-800">
                           {brl(p.valor)}
+                        </td>
+                        {/**
+                         * M.A / A.A — calculados contra o valor DESTA linha.
+                         * `null` = a competencia nao existe no historico: mostra
+                         * "—" em vez de zero, que seria um numero falso.
+                         */}
+                        <td className="border-b px-2 py-1.5 text-right tabular-nums text-gray-700">
+                          {p.valor_ma === null || p.valor_ma === undefined ? '—' : brl(p.valor_ma)}
+                        </td>
+                        <td className="border-b px-2 py-1.5 text-right tabular-nums text-gray-600">
+                          {p.valor_ma === null || p.valor_ma === undefined || !p.valor_ma
+                            ? '—'
+                            : (
+                                ((Number(p.valor) - Number(p.valor_ma)) / Number(p.valor_ma)) *
+                                100
+                              ).toLocaleString('pt-BR', {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              }) + '%'}
+                        </td>
+                        <td className="border-b px-2 py-1.5 text-right tabular-nums text-gray-700">
+                          {p.valor_aa === null || p.valor_aa === undefined ? '—' : brl(p.valor_aa)}
+                        </td>
+                        <td className="border-b px-2 py-1.5 text-right tabular-nums text-gray-600">
+                          {p.valor_aa === null || p.valor_aa === undefined || !p.valor_aa
+                            ? '—'
+                            : (
+                                ((Number(p.valor) - Number(p.valor_aa)) / Number(p.valor_aa)) *
+                                100
+                              ).toLocaleString('pt-BR', {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              }) + '%'}
                         </td>
                         <td className="border-b px-2 py-1.5 text-center">
                           <button
