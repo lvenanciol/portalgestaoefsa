@@ -345,3 +345,31 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
     amostra: gravados.slice(0, 4),
   })
 })
+
+/**
+ * SONDA DE LEITURA POR FAIXA — 23/12/2026.
+ * O `skip_file_read` trunca em 253 KB e o `casafruti_grupos_arvore.js` tem
+ * ~458 KB: o bloco final (CMC/despesas) fica invisivel. Esta rota le do disco
+ * do pod e devolve a faixa pedida. REMOVER depois da medicao.
+ */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_faixa', (e) => {
+  if (!e.auth) return e.unauthorizedError('auth')
+  const q = e.requestInfo().query || {}
+  const arq = '/pb/pb_hooks/' + String(q.arq || 'casafruti_grupos_arvore.js')
+  const off = Math.max(0, parseInt(String(q.off || '0'), 10) || 0)
+  const len = Math.min(60000, Math.max(1000, parseInt(String(q.len || '20000'), 10) || 20000))
+  let txt = ''
+  let erro = null
+  try {
+    txt = toString($os.readFile(arq))
+  } catch (ec) {
+    erro = String(ec).slice(0, 200)
+  }
+  return e.json(200, {
+    ok: !erro,
+    erro: erro,
+    total: txt.length,
+    off: off,
+    trecho: txt.slice(off, off + len),
+  })
+})
