@@ -868,11 +868,25 @@ routerAdd(
      * `q.padrao` continua valendo como último recurso, para sondar um job que
      * ainda não esteja no catálogo.
      */
+    /**
+     * ORDEM DE BUSCA DO PADRÃO — corrigida 23/12/2026.
+     * `q.padrao` > COLEÇÃO com valor > CATÁLOGO.
+     *
+     * Por que a coleção vem antes do catálogo, e não depois: a coleção é o que
+     * a TELA edita. Se alguém trocar o intervalo por lá, a sonda tem de
+     * refletir a tela — é justamente o que se quer testar. Mas 3 dos 4
+     * registros existentes têm `padrao_cron` VAZIO (só `casafruti_desp_aquecer`
+     * tem valor), e um campo vazio não pode zerar a decisão: nesse caso o
+     * catálogo entra. Medido antes da correção: 3 de 4 jobs devolviam
+     * `rodaria=false` sempre.
+     */
     let padrao = String(q.padrao || '').trim()
+    let padraoOrigem = padrao ? 'query' : ''
     if (!padrao) {
       try {
         const rec = $app.findFirstRecordByFilter('alertas_crons', 'chave = {:c}', { c: chave })
         if (rec) padrao = String(rec.getString('padrao_cron') || '').trim()
+        if (padrao) padraoOrigem = 'colecao'
       } catch (_) {}
     }
     if (!padrao) {
@@ -919,6 +933,7 @@ routerAdd(
       chave: chave,
       quando_utc: quando.toISOString(),
       padrao_codigo: padrao,
+      padrao_origem: padraoOrigem || 'catalogo',
       decisao: decisao,
       rodaria: decisao.roda,
     })
