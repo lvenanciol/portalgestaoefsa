@@ -6820,12 +6820,13 @@ routerAdd(
      * E, na decisao seguinte: `<SEM GRUPO>` (codgrupo 0) "deve sair!";
      * `OUTROS` (130000) "Nao exclui!".
      *
-     * O CMV JA os excluia; so' o FATURAMENTO os trazia, e so' por causa do
-     * bloco `GRUPO QUE SO' TEM ENTRADA`, que anexa todo grupo do mapa de CMC ao
-     * N1 (tem custo de entrada, mas nao tem venda). Medido no consolidado de
-     * dez/2026: DEPESAS R$ 1.302.648,18 + ATIVO FIXO R$ 71.116,27 +
-     * `<SEM GRUPO>` R$ 989.696,88 = R$ 2.363.461,33 de CMC que saem da tela.
-     * O R$ Mes nao muda (os tres tem 0,00).
+     * DEFEITO MEDIDO: o CMV ja os excluia (12 linhas no N1), mas o FATURAMENTO
+     * trazia 15 — os tres so' entravam por causa do bloco `GRUPO QUE SO' TEM
+     * ENTRADA`, que anexa todo grupo do mapa de CMC ao N1 (tem custo de
+     * entrada, nao tem venda). Consolidado dez/2026: DEPESAS
+     * R$ 1.302.648,18 + ATIVO FIXO R$ 71.116,27 + `<SEM GRUPO>`
+     * R$ 989.696,88 = R$ 2.363.461,33 de CMC que saem da tela. O R$ Mes nao
+     * muda (os tres tem 0,00).
      *
      * CONSEQUENCIA ACEITA PELO DONO: o total de R$ CMC da tela deixa de fechar
      * com o ERP nesses R$ 2.363.461,33. E' a regra de negocio — o que nao e'
@@ -6835,10 +6836,12 @@ routerAdd(
      * Os grupos de revenda do PGE sao 10000..130000; nenhum comeca por esses
      * dois digitos, por isso o prefixo basta — e e' conferivel na tela.
      *
-     * ESCOPO: definida AQUI, no nivel da funcao, e nao dentro do `try` das
-     * metricas — as tres saidas (metricas, CMV e SQL ao vivo) precisam dela, e
-     * uma versao dentro de um bloco deixava as outras duas sem a funcao
-     * (`ReferenceError: ehRevenda is not defined`, medido no log de 14:51).
+     * ESCOPO — DEFINIDA AQUI, NO NIVEL DA FUNCAO, E SO' AQUI.
+     * As TRES saidas da rota dependem dela (metricas, CMV e SQL ao vivo).
+     * Uma versao declarada dentro de um bloco deixava as outras sem a funcao
+     * (`ReferenceError: ehRevenda is not defined`, medido no log de 14:51) e o
+     * caminho das metricas caia no SQL ao vivo — que foi o que fez o R$ CMC
+     * zerar e o R$ Mes subir. Declaracao unica, fora de qualquer `try`.
      */
     const ehRevenda = function (cod) {
       const s = String(cod === null || cod === undefined ? '' : cod).trim()
@@ -8906,46 +8909,6 @@ routerAdd(
                * NULO quando nao houver linha do proprio subgrupo — e o front
                * desenha "—". NAO rateio o CMC do pai entre os filhos: seria
                * numero derivado, nao o que o ERP tem.
-               */
-              /**
-               * GRUPOS QUE NAO SAO DE REVENDA — TAREFA CFAT a0, 23/12/2026.
-               * ==========================================================
-               * O DONO (com print): "FATURAMENTO, CMV, CUPONS, TICKET MEDIO,
-               * PRECO MEDIO, PERDAS, CONSUMO, INVENTARIO e ESTOQUE nao devem
-               * considerar/exibir os grupos pai 140000, 150000, 160000 e seus
-               * subgrupos, pois nao referem-se a grupos e subgrupos de produtos
-               * para revenda".
-               *
-               *   140000 = SERVICOS · 150000 = DESPESAS · 160000 = ATIVO FIXO
-               *
-               * E na decisao seguinte: `<SEM GRUPO>` (codgrupo 0) "deve sair!";
-               * `OUTROS` (130000) "Nao exclui!".
-               *
-               * O CMV JA os excluia; so' o FATURAMENTO os trazia — e so' por
-               * causa do bloco `GRUPO QUE SO' TEM ENTRADA`, que anexa todo
-               * grupo do mapa de CMC ao N1 (tem custo de entrada, mas nao tem
-               * venda). Medido no consolidado de dez/2026: DEPESAS
-               * R$ 1.302.648,18 + ATIVO FIXO R$ 71.116,27 + `<SEM GRUPO>`
-               * R$ 989.696,88 = R$ 2.363.461,33 de CMC que saem da tela.
-               * O R$ Mes nao muda (os tres tem 0,00).
-               *
-               * CONSEQUENCIA ACEITA PELO DONO: o total de R$ CMC da tela deixa
-               * de fechar com o ERP nesses R$ 2.363.461,33. E' a regra de
-               * negocio: o que nao e' produto de revenda nao entra.
-               *
-               * A exclusao vale para o N1 (grupo de topo) e tambem para os
-               * filhos (140000xx...): o teste e' por PREFIXO, nao so' igualdade.
-               */
-              /**
-               * Regra da exclusao, em uma linha:
-               *   sai o codgrupo 0 (`<SEM GRUPO>`) e tudo que comeca por 14,
-               *   15 ou 16 — os grupos 140000 (SERVICOS), 150000 (DESPESAS) e
-               *   160000 (ATIVO FIXO) e os subgrupos deles.
-               *   130000 (`OUTROS`) FICA, por decisao do dono.
-               *
-               * Os grupos de revenda do PGE sao 10000..130000 (HORTIFRUTI,
-               * MERCEARIA, ..., NAO ALIMENTAR, OUTROS) — nenhum comeca por 14,
-               * 15 ou 16. Por isso o prefixo de 2 digitos basta e e' conferivel.
                */
               const usados = {}
               for (const g2 of gruposM2) {
