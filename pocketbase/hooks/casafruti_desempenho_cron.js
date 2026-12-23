@@ -771,7 +771,16 @@ cronAdd('casafruti_custo_manter', '*/5 * * * *', () => {
 
   /* as quatro lojas que NUNCA tiveram custo entram primeiro */
   const FILA = [10, 12, 13, 14, 1, 3, 4, 6, 7, 8, 9]
-  const POR_RODADA = 2
+  /**
+   * LOJAS POR RODADA — 2 -> 6 em 23/12/2026.
+   * ========================================
+   * Com a janela de 45 dias cada loja leva ~11-15 s (medido: 5.026 linhas,
+   * 11,3 s), contra 43 s com 400 dias. Seis lojas cabem em ~90 s, bem abaixo
+   * do teto prático do `$http.send`. As 11 da fila fecham em DUAS noites, em
+   * vez de seis — e a varredura completa de domingo continua pegando o
+   * retroativo com 2 lojas de 400 dias, porque ali a janela é larga.
+   */
+  const POR_RODADA = varreduraCompleta ? 2 : 6
 
   /* ponteiro em `sankhya_cache`: qual posição da fila atacar hoje */
   const CHAVE = 'cfat_custo_ponteiro'
@@ -781,6 +790,35 @@ cronAdd('casafruti_custo_manter', '*/5 * * * *', () => {
     if (p) pos = Number(p.getString('payload') || '0') || 0
   } catch (_) {}
   if (pos < 0 || pos >= FILA.length) pos = 0
+
+  /**
+   * JANELA INCREMENTAL — 23/12/2026 (notificacao do Skip sobre a carga).
+   * ===================================================================
+   * O DEFEITO: este cron pedia `&dias=400` TODA NOITE para cada loja. MEDIDO
+   * na emp 10: 400 dias = 75.830 linhas lidas = 43 s por loja; 30 dias =
+   * 5.026 linhas = 11 s. Como a carga fazia uma consulta ao banco por linha
+   * (corrigido na mesma entrega) e roda 2 lojas por noite, uma volta na fila
+   * de 11 lojas levava DIAS e o custo do dia nunca entrava — exatamente o que
+   * a notificacao aponta: "a carga diaria nao termina e o CMV fica
+   * desatualizado".
+   *
+   * O QUE MUDA: o custo NOVO do ERP sempre cai nas datas recentes. Varrer 400
+   * dias toda noite relê 13 meses que já estão gravados. Agora:
+   *
+   *   · ROTINA (padrao): `dias=45` — cobre o mês corrente e o fechamento
+   *     anterior com folga, em ~11-15 s por loja. Duas lojas por noite passam
+   *     a terminar bem dentro do tempo.
+   *
+   *   · VARREDURA COMPLETA (`dias=400`): uma vez por SEMANA, na noite de
+   *     domingo (UTC), quando o ponteiro volta ao início da fila. Pega
+   *     eventual custo retroativo sem custar caro todo dia.
+   *
+   * A janela larga continua disponível para chamada manual
+   * (`?custo=carga&dias=400`), que é como eu audito.
+   */
+  const hojeC = new Date()
+  const varreduraCompleta = hojeC.getUTCDay() === 0
+  const janelaDias = varreduraCompleta ? 400 : 45
 
   let ok = 0
   let falhas = 0
@@ -794,7 +832,9 @@ cronAdd('casafruti_custo_manter', '*/5 * * * *', () => {
           pbUrl +
           '/backend/v1/casafruti/grupos-arvore?custo=carga&empresa=' +
           emp +
-          '&dias=400&orcamento=55',
+          '&dias=' +
+          janelaDias +
+          '&orcamento=55',
         method: 'GET',
         headers: { Authorization: pbTok },
         timeout: 120,
@@ -810,7 +850,11 @@ cronAdd('casafruti_custo_manter', '*/5 * * * *', () => {
             ' lidas=' +
             (d.lidas || 0) +
             ' seg=' +
-            (d.segundos || 0),
+            (d.segundos || 0) +
+            ' janela=' +
+            janelaDias +
+            'd' +
+            (varreduraCompleta ? ' (varredura completa)' : ''),
         )
       } else {
         falhas++
