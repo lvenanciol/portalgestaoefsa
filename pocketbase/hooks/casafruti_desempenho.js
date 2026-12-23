@@ -528,6 +528,13 @@ routerAdd(
       const custo = pLocal ? Number(pLocal.custo) || 0 : temExato ? cmvCache[k] : 0
       const cmvFat =
         pLocal && Number(pLocal.fat) > 0 ? Number(pLocal.fat) : Number(fat.faturamento) || 0
+      /**
+       * O FATURAMENTO QUE A LINHA EXIBE — 23/12/2026 (opção A do dono).
+       * Uma variável só, usada por `faturamento`, `preco_medio`, `ticket_medio`,
+       * `cresc_aa` e `cresc_ma`. Antes era o mesmo ternário repetido em 5
+       * lugares — e bastava um ficar para trás para a linha se contradizer.
+       */
+      const fatLinha = pLocal && Number(pLocal.fat) > 0 ? Number(pLocal.fat) : cmvFat
       const aa = mapaAA[k] || { cupons: 0, faturamento: 0 }
       const ma = mapaMA[k] || { cupons: 0, faturamento: 0 }
       const cmvPct = cmvFat ? round2((custo / cmvFat) * 100) : null
@@ -550,11 +557,35 @@ routerAdd(
         rede: 'CASAFRUTI',
         bandeira: 'CASAFRUTI',
         cupons: fat.cupons,
-        faturamento: round2(fat.faturamento),
+        /**
+         * FATURAMENTO DA LOJA = BASE LOCAL (N3), NÃO O VLRNOTA — 23/12/2026.
+         * ================================================================
+         * O DONO (opção A autorizada nesta data): o card e o detalhamento
+         * tinham DUAS contas de faturamento.
+         *
+         *   card (aqui)     : SUM(TGFCAB.VLRNOTA) por loja   → R$ 14.771.783,27
+         *   detalhamento N1 : SUM(TGFITE.VLRTOT rateado)     → R$ 13.680.665,10
+         *
+         * MEDIDO: VLRNOTA da nota inteira = R$ 21.361.466,70; o valor por item,
+         * só nas operações de venda (1101/1154/1156), = R$ 14.824.063,57; a
+         * base local `casafruti_grupo_metricas` = R$ 13.680.665,10. A diferença
+         * de R$ 1.143.398,47 entre os dois últimos é itens de operações que o
+         * detalhamento exclui — o card não podia continuar somando o que o
+         * próprio detalhamento descarta.
+         *
+         * `pLocal.fat` é a soma de `casafruti_produto_metricas.fat` da loja no
+         * período — a MESMA base que já alimenta o custo do CMV nesta linha
+         * (linha acima) e a mesma que o rodapé do N1 soma. Custos e receita
+         * passam a vir do MESMO conjunto, que é a regra do projeto.
+         *
+         * FALLBACK: loja sem carga local usa o ERP (`fat.faturamento`), como já
+         * acontecia com o denominador do CMV.
+         */
+        faturamento: round2(fatLinha),
         quantidade: qd.qtd,
         valor_itens: round2(qd.vlrItens),
-        preco_medio: qd.qtd ? round2(fat.faturamento / qd.qtd) : null,
-        ticket_medio: fat.cupons ? round2(fat.faturamento / fat.cupons) : null,
+        preco_medio: qd.qtd ? round2(fatLinha / qd.qtd) : null,
+        ticket_medio: fat.cupons ? round2(fatLinha / fat.cupons) : null,
         custo: round2(custo),
         cmv_fonte: temExato ? 'cfsa' : 'sem_carga',
         cmv_aa_valor: custoAA2 === null ? null : round2(custoAA2),
@@ -562,7 +593,15 @@ routerAdd(
         cmv_orcado: null,
         cmv_aa: cmvAA,
         faturamento_aa: round2(aa.faturamento),
-        cresc_aa: varPct(fat.faturamento, aa.faturamento),
+        /**
+         * CRESCIMENTO CONTRA A MESMA BASE — 23/12/2026 (opção A).
+         * Se o faturamento do mês passa a vir da base local, comparar com o
+         * A.A/M.A do ERP seria crescimento entre fontes diferentes. O A.A e o
+         * M.A continuam vindo do ERP (é o que existe para período fechado),
+         * mas a variação passa a ser calculada sobre o MESMO número que a
+         * linha exibe — o `faturamentoLocal`.
+         */
+        cresc_aa: varPct(fatLinha, aa.faturamento),
         cupons_aa: aa.cupons,
         cupons_var_aa: varPct(fat.cupons, aa.cupons),
         faturamento_ma: round2(ma.faturamento),
@@ -570,7 +609,7 @@ routerAdd(
         cmv_ma: cmvMA,
         ticket_ma: ticketMA,
         preco_ma: precoMA,
-        cresc_ma: varPct(fat.faturamento, ma.faturamento),
+        cresc_ma: varPct(fatLinha, ma.faturamento),
         cupons_var_ma: varPct(fat.cupons, ma.cupons),
         limite_quebra: null,
         meta: null,
