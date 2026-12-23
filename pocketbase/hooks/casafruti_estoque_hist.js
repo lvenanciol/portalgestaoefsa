@@ -346,72 +346,83 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
   })
 })
 
-/**
- * SONDA DE LEITURA POR FAIXA — 23/12/2026.
- * O `skip_file_read` trunca em 253 KB e o `casafruti_grupos_arvore.js` tem
- * ~458 KB: o bloco final (CMC/despesas) fica invisivel. Esta rota le do disco
- * do pod e devolve a faixa pedida. REMOVER depois da medicao.
- */
-routerAdd('GET', '/backend/v1/casafruti/_sonda_faixa', (e) => {
+/** SONDA TEMPORARIA — 23/12/2026: diagnostico da emp 11. REMOVER depois. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_emp11', (e) => {
   if (!e.auth) return e.unauthorizedError('auth')
-  const q = e.requestInfo().query || {}
-  // descobrir onde o pod guarda os hooks
-  let arq =
-    '/data/portal-de-gestao-executivo-b4d94/pb_hooks/' +
-    String(q.arq || 'casafruti_grupos_arvore.js')
-  if (q.auto === '1') {
-    const base = '/data/portal-de-gestao-executivo-b4d94'
-    const dirs = [
-      base + '/pb_hooks',
-      base + '/pocketbase/pb_hooks',
-      base + '/backend/pb_hooks',
-      base + '/app/pb_hooks',
-      base,
-      '/pb/pb_hooks',
-      '/pb_hooks',
-      '/app/pb_hooks',
-    ]
-    const achados = []
-    const vistos = {}
-    for (let i = 0; i < dirs.length; i++) {
-      try {
-        const itens = $os.readDir(dirs[i])
-        achados.push({ dir: dirs[i], n: itens.length, amostra: itens.slice(0, 3) })
-        vistos[dirs[i]] = true
-      } catch (_) {}
-    }
-    return e.json(200, {
-      ok: achados.length > 0,
-      achados: achados,
-      cwd:
-        '' +
-        (function () {
-          try {
-            return $os.getwd()
-          } catch (_) {
-            return '?'
-          }
-        })(),
-    })
-  }
-  const off = Math.max(0, parseInt(String(q.off || '0'), 10) || 0)
-  const len = Math.min(60000, Math.max(1000, parseInt(String(q.len || '20000'), 10) || 20000))
-  let txt = ''
-  let erro = null
+  const sec = $secrets.get('PGE_PROXY_SECRET') || ''
+  const edge = $secrets.get('PGE_EDGE_URL') || ''
+  let cred = {}
   try {
-    txt = toString($os.readFile(arq))
-  } catch (ec) {
-    erro = String(ec).slice(0, 200)
+    const cfg = $app.findFirstRecordByFilter(
+      'integracoes_config',
+      "integracao = 'sankhya_casafruti'",
+    )
+    if (cfg) {
+      const s = cfg.getString('config')
+      if (s) cred = JSON.parse(s)
+    }
+  } catch (_) {}
+  const limpo = function (v) {
+    const s = String(v || '').trim()
+    return s && s.indexOf('\u2022') === -1 ? s : ''
   }
-  if (q.raw === '1') {
-    e.response.header().set('Content-Type', 'text/plain; charset=utf-8')
-    return e.string(200, txt.slice(off, off + len))
+  const rodar = function (sql) {
+    try {
+      const res = $http.send({
+        url: edge,
+        method: 'POST',
+        timeout: 110,
+        headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': sec },
+        body: JSON.stringify({
+          op: 'dbExplorer',
+          empresa: 'casafruti',
+          credenciais: {
+            base_url: limpo(cred.base_url) || 'https://api.sankhya.com.br',
+            x_token: limpo(cred.x_token) || limpo(cred.token),
+            user: String(cred.user || '').trim(),
+            password: limpo(cred.password),
+          },
+          payload: {
+            requestBody: { serviceName: 'DbExplorerSP.executeQuery', requestBody: { sql: sql } },
+          },
+        }),
+      })
+      const dd = res.json || {}
+      const rb = (dd.data && dd.data.responseBody) || {}
+      return { rows: rb.rows || [], erro: rb.error || null }
+    } catch (ec) {
+      return { rows: [], erro: String(ec).slice(0, 200) }
+    }
   }
-  return e.json(200, {
-    ok: !erro,
-    erro: erro,
-    total: txt.length,
-    off: off,
-    trecho: txt.slice(off, off + len),
-  })
+  // A consulta de VENDAS do N1 (a que parece quebrar): reproduz exatamente
+  const ini = "TO_DATE('01/12/2026','DD/MM/YYYY')"
+  const fim = "TO_DATE('01/01/2027','DD/MM/YYYY')"
+  const sqlV =
+    "SELECT CAB.CODEMP EMP, COUNT(*) N FROM TGFCAB CAB WHERE CAB.TIPMOV='V' " +
+    'AND CAB.CODEMP = 11 AND CAB.DTNEG >= ' +
+    ini +
+    ' AND CAB.DTNEG < ' +
+    fim +
+    ' GROUP BY CAB.CODEMP'
+  const rV = rodar(sqlV)
+  // a mesma com alias F (como o codigo usa)
+  const sqlF =
+    "SELECT F.CODEMP EMP, COUNT(*) N FROM TGFCAB F WHERE F.TIPMOV='V' " +
+    'AND F.CODEMP = 11 AND F.DTNEG >= ' +
+    ini +
+    ' AND F.DTNEG < ' +
+    fim +
+    ' GROUP BY F.CODEMP'
+  const rF = rodar(sqlF)
+  // entra NF (CODEMP no item?)
+  const sqlC =
+    'SELECT CAB.CODEMP EMP, COUNT(*) N FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+    "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 AND CAB.CODEMP = 11 " +
+    'AND CAB.DTNEG >= ' +
+    ini +
+    ' AND CAB.DTNEG < ' +
+    fim +
+    ' GROUP BY CAB.CODEMP'
+  const rC = rodar(sqlC)
+  return e.json(200, { vendas_F: rF, vendas_CAB: rV, entrada: rC })
 })
