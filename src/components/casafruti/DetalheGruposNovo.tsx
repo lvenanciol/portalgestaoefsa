@@ -65,6 +65,32 @@ const pct = (v?: number | null, d = 2) =>
     ? '—'
     : `${v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d })}%`
 /**
+ * % CMC SEM SENTIDO — 23/12/2026
+ * ==============================
+ * O DONO viu `OUTROS` com **166.087,34%** de % CMC no N1 de dez/2026.
+ *
+ * MEDIDO: `OUTROS` tem R$ 1.081,44 de faturamento e R$ 1.796.134,98 de CMC.
+ * Não é erro de conta — é a definição do grupo: compra-se no grupo de topo e
+ * vende-se no subgrupo, então um grupo com quase nenhuma venda e muita compra
+ * produz qualquer percentual. Os outros 11 grupos ficam entre 18% e 129%,
+ * faixa normal de varejo alimentar.
+ *
+ * O número está CERTO e o dono decidiu (21/12) **não excluir** o grupo. Mas
+ * exibir 166.087% não informa nada e faz o resto da coluna parecer errado —
+ * quem lê perde tempo investigando um número que já se sabe correto.
+ *
+ * REGRA: acima de `CORTE_PCT_ABSURDO` o percentual não é exibido; mostra "—".
+ * O R$ CMC e o R$ Mês continuam visíveis, então a informação que importa
+ * (o valor comprado) permanece na tela. Nada é escondido, só o quociente que
+ * não tem leitura.
+ */
+const CORTE_PCT_ABSURDO = 1000
+const pctRazao = (v?: number | null, d = 2) => {
+  if (v === null || v === undefined) return '—'
+  if (Math.abs(v) > CORTE_PCT_ABSURDO) return '—'
+  return pct(v, d)
+}
+/**
  * VARIAÇÃO EM PONTOS PERCENTUAIS — 07/12/2026
  * ==========================================
  * O DONO (item 1a): "o rodapé das colunas 'Var a.a (p.p)' e 'Var M.A (p.p)'
@@ -2435,7 +2461,9 @@ export function DetalheGruposNovo({
       render: (p) => {
         if (p.cmc_pct_mes === null || p.cmc_pct_mes === undefined)
           return <span className="tabular-nums text-[12px] text-gray-400">—</span>
-        return <span className="tabular-nums text-[12px] text-gray-600">{pct(p.cmc_pct_mes)}</span>
+        return (
+          <span className="tabular-nums text-[12px] text-gray-600">{pctRazao(p.cmc_pct_mes)}</span>
+        )
       },
       valorOrdenacao: (p) => Number(p.cmc_pct_mes) || 0,
     },
@@ -4011,7 +4039,7 @@ export function DetalheGruposNovo({
                    * percentuais. `null` (nenhum produto com entrada) → "—".
                    */
                   cmc_reais: totais.cmc === null ? '—' : brl(totais.cmc),
-                  cmc_pct: totais.cmcPct === null ? '—' : pct(totais.cmcPct),
+                  cmc_pct: pctRazao(totais.cmcPct),
                   /**
                    * TICKET DO SUBGRUPO NO RODAPÉ — item 3 (04/12/2026)
                    * ==================================================
@@ -4178,7 +4206,7 @@ export function DetalheGruposNovo({
                   custo_reais: ehFat || ehCmv ? brl(totais.cmv) : '',
                   cmc_reais: ehFat ? (totais.cmc === null ? '—' : brl(totais.cmc)) : '',
                   cmv_pct: ehFat ? pct(totais.cmvPct) : ehCmv ? pct(totais.cmvPct) : '',
-                  cmc_pct: ehFat ? (totais.cmcPct === null ? '—' : pct(totais.cmcPct)) : '',
+                  cmc_pct: ehFat ? pctRazao(totais.cmcPct) : '',
                   delta: '',
                 }}
               />
