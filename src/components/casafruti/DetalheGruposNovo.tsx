@@ -2218,10 +2218,29 @@ export function DetalheGruposNovo({
                 return <span className="tabular-nums text-[12px] text-gray-400">—</span>
               }
               const m = Number(g.cmc_mes) || 0
-              const pct = f > 0 ? (m / f) * 100 : 0
+              const v = f > 0 ? (m / f) * 100 : 0
+              /**
+               * QUOCIENTE SEM LEITURA -> "—" — 23/12/2026.
+               * O dono viu `OUTROS` com 166.087,34% aqui. MEDIDO: R$ 1.081,44
+               * de faturamento e R$ 1.796.134,98 de CMC — o número está certo
+               * (compra no grupo, venda no subgrupo) e o grupo fica, por
+               * decisão de 21/12. Mas 166 mil por cento não informa nada e faz
+               * a coluna inteira parecer errada. Acima do corte mostra "—";
+               * R$ CMC e R$ Mês seguem visíveis, então nada se perde.
+               */
+              if (Math.abs(v) > CORTE_PCT_ABSURDO) {
+                return (
+                  <span
+                    className="tabular-nums text-[12px] text-gray-400"
+                    title="Compra lancada no grupo e venda no subgrupo: o quociente nao tem leitura"
+                  >
+                    —
+                  </span>
+                )
+              }
               return (
                 <span className="tabular-nums text-[12px] text-gray-600">
-                  {pct.toLocaleString('pt-BR', {
+                  {v.toLocaleString('pt-BR', {
                     minimumFractionDigits: 2,
                     maximumFractionDigits: 2,
                   })}
