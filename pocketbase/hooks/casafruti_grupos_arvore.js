@@ -10657,7 +10657,27 @@ routerAdd(
         console.log('[arv-cache] gravacao falhou: ' + String(eArv).slice(0, 160))
       } catch (_) {}
     }
-    return e.json(200, _resArv)
+    /**
+     * `_resArv` -> `out` — CORRIGIDO 23/12/2026.
+     * =========================================
+     * A rota terminava em `return e.json(200, _resArv)` e **`_resArv` nunca
+     * foi declarada em lugar nenhum deste arquivo**. Toda abertura que
+     * chegasse ao fim do handler lançava `ReferenceError: _resArv is not
+     * defined`, que o PocketBase devolve como HTTP 400
+     * ("Something went wrong while processing your request").
+     *
+     * POR QUE NINGUÉM VIA: o bloco logo acima grava `out` em `sankhya_cache`
+     * ANTES deste `return`. Então a PRIMEIRA abertura de qualquer loja
+     * respondia 400 e a SEGUNDA acertava o cache e respondia 200. O sintoma
+     * parecia intermitente e nunca era reproduzido em teste.
+     *
+     * A loja 11 (CD RJ) era a única que falhava SEMPRE, porque o SQL dela
+     * quebrava antes de gravar o cache (defeito corrigido nesta mesma rodada):
+     * sem cache, caía neste `return` em toda tentativa e o 400 era permanente.
+     *
+     * O objeto correto é `out`, construído e logado logo acima.
+     */
+    return e.json(200, out)
 
     // ------------------------------------------------------------------
     // SÓ GRAVA CACHE COM DADO (correção 27/11/2026)
