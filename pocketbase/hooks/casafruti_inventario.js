@@ -1938,6 +1938,31 @@ routerAdd(
           faltas: Math.round(tf * 100) / 100,
           sobras: Math.round(ts * 100) / 100,
           ajuste_liquido: Math.round(tl * 100) / 100,
+          /**
+           * EST. DEPOIS DO CONSOLIDADO — TAREFA INVTR a, 23/12/2026.
+           * =====================================================
+           * O DONO: "exibir como valor principal do card o valor da coluna
+           * EST. DEPOIS no rodapé totalizador de N1".
+           *
+           * A rota já mandava `depois` POR LOJA (soma das 11 = R$
+           * 11.582.690,44), mas o `consolidado` — que é o que o card fechado
+           * lê — não tinha o campo. A tela não tinha de onde tirar o número.
+           *
+           * IDENTIDADE, provada na emp 1 (nov/2026):
+           *   antes 1.065.893,13 + faltas -609.879,71 + sobras 120.278,80
+           *   = depois 576.292,22. É a mesma conta do rodapé.
+           */
+          depois: (function () {
+            let s = 0
+            for (const k of Object.keys(porEmpAgg)) {
+              const e = porEmpAgg[k]
+              s +=
+                (Number(e.estoque) || 0) +
+                (Number(e.faltas) || 0) +
+                (Number(e.sobras) || 0)
+            }
+            return Math.round(s * 100) / 100
+          })(),
           por_empresa: porEmpAgg,
         }
         // grava o cache
@@ -2075,15 +2100,10 @@ routerAdd(
             faltas: consolidado.faltas,
             sobras: consolidado.sobras,
             ajuste_liquido: consolidado.ajuste_liquido,
+            depois: consolidado.depois,
             calculado_em: consolidado.gerado_em,
           }
         : null,
-      adm_ignoradas: admIgnoradas,
-      empresas: lista,
-      cache: 'miss',
-    }
-    try {
-      const colN1 = $app.findCollectionByNameOrId('sankhya_cache')
       let recN1b = null
       try {
         recN1b = $app.findFirstRecordByFilter('sankhya_cache', "chave = '" + chaveN1 + "'")

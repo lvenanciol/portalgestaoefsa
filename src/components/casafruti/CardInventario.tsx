@@ -37,9 +37,14 @@ interface Consolidado {
   faltas: number
   sobras: number
   ajuste_liquido: number
+  /**
+   * EST. DEPOIS DO CONSOLIDADO — TAREFA INVTR a, 23/12/2026.
+   * Valor do estoque após o inventário (antes + faltas + sobras), somado
+   * nas lojas. É o número principal do card a partir desta data.
+   */
+  depois?: number
   calculado_em?: string
 }
-
 interface LojaInv {
   codemp: number
   empresa: string
@@ -215,6 +220,30 @@ export function CardInventarioCasafruti({ ano, mes }: { ano: number; mes: number
             </div>
           </div>
         </div>
+
+        {/*
+          EST. DEPOIS COMO VALOR PRINCIPAL DO CARD — TAREFA INVTR a, 23/12/2026.
+          ====================================================================
+          O DONO: "exibir como valor principal do card o valor da coluna EST.
+          DEPOIS no rodapé totalizador de N1 acima dos valores sobras, faltas,
+          líquido".
+
+          Antes o card fechado mostrava só os três blocos (Faltas · Sobras ·
+          Líquido) — todos DELTAS. O valor do estoque em si não aparecia: para
+          saber quanto a rede tem depois do inventário era preciso abrir.
+
+          ADITIVO: os três blocos não mudaram de lugar, cor nem valor.
+        */}
+        {cons && cons.depois !== null && cons.depois !== undefined && (
+          <div className="mt-2 shrink-0">
+            <div className="text-[7.5px] font-semibold uppercase tracking-wide text-gray-500 leading-none whitespace-nowrap">
+              Estoque depois
+            </div>
+            <div className="text-[15px] font-bold text-gray-900 tabular-nums leading-tight mt-0.5 break-all">
+              {brlMil(cons.depois)}
+            </div>
+          </div>
+        )}
 
         {cons && (
           <div className="mt-2 grid grid-cols-3 gap-1.5 shrink-0">
