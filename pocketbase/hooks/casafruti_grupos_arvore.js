@@ -8980,11 +8980,7 @@ routerAdd(
                *
                * `OUTROS` (130000) FICA — decisao explicita do dono.
                */
-              const GRUPOS_FORA_REVENDA = { 0: 1, 140000: 1, 150000: 1, 160000: 1 }
-              const ehRevenda = function (cod) {
-                const k = String(Number(cod))
-                return !GRUPOS_FORA_REVENDA[k]
-              }
+              /* (a funcao ehRevenda esta definida acima, junto da exclusao) */
               const faltantesCmc = []
               if (mc && nivel === 'pai') {
                 for (const kf2 in mc) {
