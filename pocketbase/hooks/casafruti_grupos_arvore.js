@@ -8865,6 +8865,55 @@ routerAdd(
                * desenha "—". NAO rateio o CMC do pai entre os filhos: seria
                * numero derivado, nao o que o ERP tem.
                */
+              /**
+               * GRUPOS QUE NAO SAO DE REVENDA — TAREFA CFAT a0, 23/12/2026.
+               * ==========================================================
+               * O DONO (com print): "FATURAMENTO, CMV, CUPONS, TICKET MEDIO,
+               * PRECO MEDIO, PERDAS, CONSUMO, INVENTARIO e ESTOQUE nao devem
+               * considerar/exibir os grupos pai 140000, 150000, 160000 e seus
+               * subgrupos, pois nao referem-se a grupos e subgrupos de produtos
+               * para revenda".
+               *
+               *   140000 = SERVICOS · 150000 = DESPESAS · 160000 = ATIVO FIXO
+               *
+               * E na decisao seguinte: `<SEM GRUPO>` (codgrupo 0) "deve sair!";
+               * `OUTROS` (130000) "Nao exclui!".
+               *
+               * O CMV JA os excluia; so' o FATURAMENTO os trazia — e so' por
+               * causa do bloco `GRUPO QUE SO' TEM ENTRADA`, que anexa todo
+               * grupo do mapa de CMC ao N1 (tem custo de entrada, mas nao tem
+               * venda). Medido no consolidado de dez/2026: DEPESAS
+               * R$ 1.302.648,18 + ATIVO FIXO R$ 71.116,27 + `<SEM GRUPO>`
+               * R$ 989.696,88 = R$ 2.363.461,33 de CMC que saem da tela.
+               * O R$ Mes nao muda (os tres tem 0,00).
+               *
+               * CONSEQUENCIA ACEITA PELO DONO: o total de R$ CMC da tela deixa
+               * de fechar com o ERP nesses R$ 2.363.461,33. E' a regra de
+               * negocio: o que nao e' produto de revenda nao entra.
+               *
+               * A exclusao vale para o N1 (grupo de topo) e tambem para os
+               * filhos (140000xx...): o teste e' por PREFIXO, nao so' igualdade.
+               */
+              /**
+               * Regra da exclusao, em uma linha:
+               *   sai o codgrupo 0 (`<SEM GRUPO>`) e tudo que comeca por 14,
+               *   15 ou 16 — os grupos 140000 (SERVICOS), 150000 (DESPESAS) e
+               *   160000 (ATIVO FIXO) e os subgrupos deles.
+               *   130000 (`OUTROS`) FICA, por decisao do dono.
+               *
+               * Os grupos de revenda do PGE sao 10000..130000 (HORTIFRUTI,
+               * MERCEARIA, ..., NAO ALIMENTAR, OUTROS) — nenhum comeca por 14,
+               * 15 ou 16. Por isso o prefixo de 2 digitos basta e e' conferivel.
+               */
+              const ehRevenda = function (cod) {
+                const s = String(cod === null || cod === undefined ? '' : cod).trim()
+                if (!s) return false
+                const k = String(Number(s))
+                if (k === '0' || k === 'NaN') return false
+                const dois = k.substring(0, 2)
+                if (k.length >= 5 && (dois === '14' || dois === '15' || dois === '16')) return false
+                return true
+              }
               const usados = {}
               for (const g2 of gruposM2) {
                 const k2 = String(g2.codgrupo)
@@ -8899,10 +8948,49 @@ routerAdd(
                  recorte e' 'os subgrupos DESTE grupo' e um subgrupo sem
                  venda nenhuma nao compoe o que o pai vendeu.
                  */
+              /**
+               * GRUPOS QUE NAO SAO DE REVENDA — TAREFA CFAT a0, 23/12/2026.
+               * ==========================================================
+               * O DONO (com print): "FATURAMENTO, CMV, CUPONS, TICKET MEDIO,
+               * PRECO MEDIO, PERDAS, CONSUMO, INVENTARIO e ESTOQUE nao devem
+               * considerar/exibir os grupos pai 140000, 150000, 160000 e seus
+               * subgrupos, pois nao referem-se a grupos e subgrupos de produtos
+               * para revenda".
+               *
+               *   140000 = SERVICOS
+               *   150000 = DESPESAS
+               *   160000 = ATIVO FIXO
+               *
+               * E na decisao seguinte, sobre `<SEM GRUPO>` (codgrupo 0):
+               *   "deve sair!"
+               * E sobre `OUTROS` (130000):
+               *   "Nao exclui!"
+               *
+               * ONTEM (23/12) ESTES TRES NAO APARECIAM PORQUE O CMV JA OS
+               * EXCLUIA; SO' O FATURAMENTO OS TRAZIA — e so' por causa deste
+               * bloco, que anexa TODO grupo do mapa de CMC ao N1 (o custo de
+               * entrada existe, mas a venda nao). Medido no consolidado de
+               * dez/2026: DEPESAS R$ 1.302.648,18 + ATIVO FIXO R$ 71.116,27
+               * + `<SEM GRUPO>` R$ 989.696,88 = R$ 2.363.461,33 de CMC que
+               * saem da tela. O R$ Mes nao muda (os tres tem 0,00).
+               *
+               * CONSEQUENCIA ACEITA PELO DONO: com isso o total de R$ CMC da
+               * tela deixa de fechar com o ERP nesses R$ 2.363.461,33. E' a
+               * regra de negocio: o que nao e' produto de revenda nao entra.
+               *
+               * `OUTROS` (130000) FICA — decisao explicita do dono.
+               */
+              const GRUPOS_FORA_REVENDA = { 0: 1, 140000: 1, 150000: 1, 160000: 1 }
+              const ehRevenda = function (cod) {
+                const k = String(Number(cod))
+                return !GRUPOS_FORA_REVENDA[k]
+              }
               const faltantesCmc = []
               if (mc && nivel === 'pai') {
                 for (const kf2 in mc) {
-                  if (!usados[kf2]) faltantesCmc.push(kf2)
+                  if (usados[kf2]) continue
+                  if (!ehRevenda(kf2)) continue
+                  faltantesCmc.push(kf2)
                 }
               }
               for (const kf2 of faltantesCmc) {
@@ -8966,6 +9054,16 @@ routerAdd(
                 console.log('[cfat cmc] falhou: ' + String(eC2).slice(0, 140))
               } catch (_) {}
             }
+            /**
+             * EXCLUSAO NA SAIDA — TAREFA CFAT a0 (23/12/2026).
+             * Aqui, e nao no inicio, de proposito: `gruposM2` e' montado por
+             * varios caminhos (as 3 janelas de metrica, o bloco de CMV e o
+             * `GRUPO QUE SO' TEM ENTRADA`). Filtrar na SAIDA garante que
+             * nenhum deles reintroduza 140000/150000/160000 ou `<SEM GRUPO>`.
+             */
+            const gruposFinais = gruposM2.filter(function (gF) {
+              return ehRevenda(gF && gF.codgrupo)
+            })
             return e.json(200, {
               ok: true,
               empresa: 'Casafruti',
@@ -8974,8 +9072,8 @@ routerAdd(
               tipo: tipo,
               periodo: 'Mês ' + mm + '/' + ano,
               comparativos: { aa: 'mesmo mês de ' + (ano - 1), ma: mmMA + '/' + anoMA },
-              total: gruposM2.length,
-              grupos: gruposM2,
+              total: gruposFinais.length,
+              grupos: gruposFinais,
               metricas_local: true,
               cache: { hit: false, fonte: 'casafruti_grupo_metricas' },
             })
@@ -9853,6 +9951,23 @@ routerAdd(
               produtos_sem_custo: Number(semCustoCmv[String(codStr)] || 0),
             })
           }
+          /**
+           * EXCLUSAO NA SAIDA DO CMV — CFAT a0, 23/12/2026.
+           * Mesma regra da saida de metricas: sai codgrupo 0 e prefixo 14/15/16.
+           * (O CMV nao trazia 150000/160000 — medido: 12 linhas contra 15 do
+           * Faturamento — mas `<SEM GRUPO>` vinha. Agora sai dos dois.)
+           */
+          const _cmvFinais = gruposCmv.filter(function (gC2) {
+            const sC2 = String(
+              gC2 && gC2.codgrupo !== null && gC2.codgrupo !== undefined ? gC2.codgrupo : '',
+            ).trim()
+            if (!sC2) return false
+            const kC2 = String(Number(sC2))
+            if (kC2 === '0' || kC2 === 'NaN') return false
+            const dC2 = kC2.substring(0, 2)
+            if (kC2.length >= 5 && (dC2 === '14' || dC2 === '15' || dC2 === '16')) return false
+            return true
+          })
           const _outCmv = {
             ok: true,
             empresa: 'Casafruti',
@@ -9861,8 +9976,8 @@ routerAdd(
             tipo: tipo,
             periodo: 'Mês ' + mm + '/' + ano,
             comparativos: { aa: 'mesmo mês de ' + (ano - 1), ma: mmMA + '/' + anoMA },
-            total: gruposCmv.length,
-            grupos: gruposCmv,
+            total: _cmvFinais.length,
+            grupos: _cmvFinais,
             // CMV por grupo não tem a base de faturamento aqui; o percentual
             // é calculado no cliente contra o faturamento do mesmo grupo.
             custo_local: true,
@@ -10445,6 +10560,28 @@ routerAdd(
           }).length,
       )
     } catch (_) {}
+    /**
+     * EXCLUSAO NA SAIDA PRINCIPAL — TAREFA CFAT a0, 23/12/2026.
+     * =========================================================
+     * Este e' o caminho SEM metricas locais (o SQL ao vivo). E' o que a loja
+     * 11 (CD RJ) percorre, e o unico que faltava: sem esta linha, os grupos
+     * 140000/150000/160000 e `<SEM GRUPO>` voltariam por aqui.
+     *
+     * Regra identica as outras duas saidas:
+     *   sai codgrupo 0 (`<SEM GRUPO>`) e prefixo 14/15/16;
+     *   `OUTROS` (130000) fica.
+     */
+    const gruposRevenda = grupos.filter(function (gR) {
+      const sR = String(
+        gR && gR.codgrupo !== null && gR.codgrupo !== undefined ? gR.codgrupo : '',
+      ).trim()
+      if (!sR) return false
+      const kR = String(Number(sR))
+      if (kR === '0' || kR === 'NaN') return false
+      const dR = kR.substring(0, 2)
+      if (kR.length >= 5 && (dR === '14' || dR === '15' || dR === '16')) return false
+      return true
+    })
     const out = {
       ok: true,
       empresa: 'Casafruti',
@@ -10453,8 +10590,8 @@ routerAdd(
       tipo: tipo,
       periodo: 'Mês ' + mm + '/' + ano,
       comparativos: { aa: 'mesmo mês de ' + (ano - 1), ma: mmMA + '/' + anoMA },
-      total: grupos.length,
-      grupos: grupos,
+      total: gruposRevenda.length,
+      grupos: gruposRevenda,
       cache: { hit: false },
     }
     /**
