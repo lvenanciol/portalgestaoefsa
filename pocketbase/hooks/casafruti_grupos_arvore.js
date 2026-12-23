@@ -5929,17 +5929,30 @@ routerAdd(
        */
       const indiceCusto = {}
       try {
-        let pgI = 0
+        /**
+         * CURSOR, NAO OFFSET — medido em 23/12/2026.
+         * ==========================================
+         * A primeira versao paginou com `pgI * TAM_I`. Com 120 mil registros
+         * na emp 10 isso sao 61 paginas e o offset crescente obriga o SQLite a
+         * VARRER tudo que ja passou: O(n^2). A carga continuou em 55 s.
+         *
+         * Agora o cursor anda por `codprod` (`codprod > ultimo`), que o indice
+         * resolve direto: O(n). Mesmo numero de leituras, sem a varredura
+         * repetida.
+         */
+        let ultimoProd = -1
         const TAM_I = 2000
-        while (pgI < 120) {
+        let voltasI = 0
+        while (voltasI < 200) {
+          voltasI++
           let loteI = []
           try {
             loteI = $app.findRecordsByFilter(
               'casafruti_custo',
-              'codemp = ' + empAlvo,
+              'codemp = ' + empAlvo + ' && codprod > ' + ultimoProd,
               'codprod',
               TAM_I,
-              pgI * TAM_I,
+              0,
             )
           } catch (_) {
             break
@@ -5947,9 +5960,10 @@ routerAdd(
           if (!loteI || !loteI.length) break
           for (const rI of loteI) {
             indiceCusto[String(rI.getInt('codprod')) + '|' + String(rI.getString('data_ref'))] = rI
+            const cpI = rI.getInt('codprod')
+            if (cpI > ultimoProd) ultimoProd = cpI
           }
           if (loteI.length < TAM_I) break
-          pgI++
         }
         try {
           console.log(
