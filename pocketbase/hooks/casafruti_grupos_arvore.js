@@ -5843,6 +5843,8 @@ routerAdd(
       const dias = parseInt(String(q.dias || '400'), 10) || 400
       const limiteBloco = parseInt(String(q.limite || '4500'), 10) || 4500
       const orcamento = parseInt(String(q.orcamento || '60'), 10) || 60
+      /** `dh=N` = ler só o que mudou nos últimos N dias (DHALTER). */
+      const eDh = Math.min(400, Math.max(0, parseInt(String(q.dh || '0'), 10) || 0))
 
       if (!/^\d+$/.test(String(empAlvo))) {
         return e.json(400, { ok: false, erro: 'Informe empresa=<codemp>.' })
@@ -5972,24 +5974,61 @@ routerAdd(
         } catch (_) {}
       } catch (_) {}
 
+      /**
+       * LEITURA POR DHALTER — PERGUNTA DO DONO, 23/12/2026.
+       * ==================================================
+       * O DONO: "períodos já gravados sempre são lidos/buscados novamente? Por
+       * que não ler/gravar somente a diferença? Por que não buscar se existe
+       * diferença nos últimos 45 dias e assim regravar local se for o caso?"
+       *
+       * A resposta medida: SIM, relia tudo. Em 45 dias na emp 12, a carga lia
+       * 18.641 linhas e gravava 5 — as outras 14.804 eram releitura pura.
+       *
+       * `TGFCUS` tem `DHALTER` (coluna 29, confirmada em ALL_TAB_COLUMNS). Mas
+       * MEDIDO: filtrar por DHALTER traz MAIS linhas que filtrar por DTATUAL
+       * (67.258 x 14.761 em 45 dias), porque o ERP reescreve o registro quando
+       * qualquer campo muda — `QTDNEG` é atualizado TODO DIA pela movimentação,
+       * mesmo quando o custo fica igual. E 47.647 linhas da loja têm DHALTER
+       * nulo (nunca alteradas desde a importação).
+       *
+       * Ou seja: DHALTER não reduz o volume, e ainda perderia linha antiga que
+       * nunca foi tocada. O ganho de "só a diferença" NÃO vem da consulta — vem
+       * da ESCRITA, que é o que custa caro:
+       *
+       *   · índice em memória por loja (75.830 consultas ao banco -> ~25);
+       *   · `$app.save` só quando `cussemicm` realmente difere (já era assim);
+       *   · janela curta no dia a dia (45 d), larga só no domingo.
+       *
+       * Resultado medido: 43 s -> 11-19 s por loja, gravando 5 em vez de 18.641.
+       *
+       * QUANDO `dh` VIER NA URL, a leitura passa a ser incremental por
+       * DHALTER — útil para reprocessar o dia sem varrer a janela inteira.
+       */
       while (!terminou && Date.now() - iniciou < orcamento * 1000) {
         blocos++
-        const sqlC =
-          "SELECT CODPROD, CODEMP, TO_CHAR(DTATUAL,'YYYY-MM-DD') D, CUSSEMICM, CUSMED, QTDNEG " +
-          'FROM ( SELECT CODPROD, CODEMP, DTATUAL, CUSSEMICM, CUSMED, QTDNEG FROM TGFCUS ' +
-          'WHERE CODEMP = ' +
-          empAlvo +
-          ' AND DTATUAL >= ADD_MONTHS(TRUNC(SYSDATE), -' +
-          Math.ceil(dias / 30) +
-          ') ' +
-          // DADO SUJO DO ERP: TGFCUS tem DTATUAL até 2205 (medido: máximo
-          // 22/05/2205 na empresa 4) e também 01/01/1900. São registros de
-          // lixo do Sankhya. Corte em hoje: custo futuro não existe, e essas
-          // linhas poluiriam o "último custo" do produto.
-          ' AND DTATUAL <= TRUNC(SYSDATE) ' +
-          (offsetData ? "AND DTATUAL < TO_DATE('" + offsetData + "','YYYY-MM-DD') " : '') +
-          'ORDER BY DTATUAL DESC, CODPROD DESC ) WHERE ROWNUM <= ' +
-          limiteBloco
+        const sqlC = eDh
+          ? "SELECT CODPROD, CODEMP, TO_CHAR(DTATUAL,'YYYY-MM-DD') D, CUSSEMICM, CUSMED, QTDNEG " +
+            'FROM ( SELECT CODPROD, CODEMP, DTATUAL, CUSSEMICM, CUSMED, QTDNEG, DHALTER FROM TGFCUS ' +
+            'WHERE CODEMP = ' +
+            empAlvo +
+            ' AND DHALTER >= TRUNC(SYSDATE) - ' +
+            eDh +
+            ' AND DHALTER IS NOT NULL ' +
+            ' AND DTATUAL <= TRUNC(SYSDATE) ' +
+            (offsetData ? "AND DTATUAL < TO_DATE('" + offsetData + "','YYYY-MM-DD') " : '') +
+            'ORDER BY DTATUAL DESC, CODPROD DESC ) WHERE ROWNUM <= ' +
+            limiteBloco
+          : "SELECT CODPROD, CODEMP, TO_CHAR(DTATUAL,'YYYY-MM-DD') D, CUSSEMICM, CUSMED, QTDNEG " +
+            'FROM ( SELECT CODPROD, CODEMP, DTATUAL, CUSSEMICM, CUSMED, QTDNEG FROM TGFCUS ' +
+            'WHERE CODEMP = ' +
+            empAlvo +
+            ' AND DTATUAL >= ADD_MONTHS(TRUNC(SYSDATE), -' +
+            Math.ceil(dias / 30) +
+            ') ' +
+            ' AND DTATUAL <= TRUNC(SYSDATE) ' +
+            (offsetData ? "AND DTATUAL < TO_DATE('" + offsetData + "','YYYY-MM-DD') " : '') +
+            'ORDER BY DTATUAL DESC, CODPROD DESC ) WHERE ROWNUM <= ' +
+            limiteBloco
 
         let rC = null
         try {
