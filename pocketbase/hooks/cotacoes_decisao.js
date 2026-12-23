@@ -1925,18 +1925,43 @@ cronAdd('cotacoes_sincronizar_valores', '30 6 * * *', () => {
         }
         if (isNaN(ini) || isNaN(fim)) continue
         if (valor < ini || valor > fim) continue
-        if (passo > 1 && (valor - ini) % passo !== 0) continue
-        return true
+        if (passo <= 1) return true
+        if ((valor - ini) % passo === 0) return true
       }
       return false
     }
-    return (
-      bate(p[0], d.getUTCMinutes(), 0, 59) &&
-      bate(p[1], d.getUTCHours(), 0, 23) &&
-      bate(p[2], d.getUTCDate(), 1, 31) &&
-      bate(p[3], d.getUTCMonth() + 1, 1, 12) &&
-      bate(p[4], d.getUTCDay(), 0, 6)
-    )
+    /**
+     * DIA DO MES E DIA DA SEMANA — ALINHADO AO PADRAO DO PROJETO, 23/12/2026.
+     * =======================================================================
+     * MEDIDO ANTES DE MUDAR: 9 hooks carregam este matcher e existiam 3
+     * versoes. Esta (a antiga) exigia que dia-do-mes E dia-da-semana
+     * batessem ao mesmo tempo; a dos outros 7 hooks aceita QUALQUER um dos
+     * dois, que e' a regra do cron do Unix.
+     *
+     * A diferenca e' material: `0 0 15 * 3` ("dia 15 ou toda quarta")
+     *   · versao nova (7 hooks)  → 5 disparos por mes
+     *   · versao antiga (aqui)   → 1 disparo (so o dia 15 que cai na quarta)
+     * Varri janeiro/2026 minuto a minuto: 5 de 44.640 contra 1.
+     *
+     * POR QUE MUDAR: um job que "para" por causa disso nao da erro — ele
+     * simplesmente deixa de rodar, e ninguem descobre. Perder config e' pior
+     * que rodar a mais.
+     *
+     * HOJE O EFEITO E' ZERO nestes dois hooks (os padroes em uso sao
+     * `30 6 * * *`, `20 7 * * *` e `0 11 * * *`, sem restricao de dia nas
+     * duas pontas), mas a divergencia ficava armada para quando alguem
+     * configurasse um padrao assim na tela da Gestao Alertas.
+     */
+    const domRestrito = p[2] !== '*'
+    const dowRestrito = p[4] !== '*'
+    if (!bate(p[0], d.getUTCMinutes(), 0, 59)) return false
+    if (!bate(p[1], d.getUTCHours(), 0, 23)) return false
+    if (!bate(p[3], d.getUTCMonth() + 1, 1, 12)) return false
+    if (domRestrito && dowRestrito) {
+      return bate(p[2], d.getUTCDate(), 1, 31) || bate(p[4], d.getUTCDay(), 0, 6)
+    }
+    if (!bate(p[4], d.getUTCDay(), 0, 6)) return false
+    return bate(p[2], d.getUTCDate(), 1, 31)
   }
   /**
    * PORTAO DA TELA (Gestão Alertas). O registro é diário; quem manda é a
