@@ -5904,6 +5904,59 @@ routerAdd(
       let blocos = 0
       let offsetData = ''
       let terminou = false
+      /**
+       * INDICE EM MEMORIA — 23/12/2026 (sugestao do Skip sobre a carga).
+       * ===============================================================
+       * O DEFEITO: dentro do laco de linhas havia
+       *   `$app.findFirstRecordByFilter('casafruti_custo', 'codprod=.. && codemp=.. && data_ref=..')`
+       * para CADA linha lida do ERP. MEDIDO na emp 10: 75.830 linhas lidas
+       * = 75.830 consultas ao banco + os `$app.save` correspondentes. A carga
+       * de UMA loja levava 45 s e gravava apenas 276 registros.
+       *
+       * A tabela tem 120.049 linhas na emp 10 e ~1,2 M no total, e o cron
+       * roda 2 lojas por noite (`10 2 * * *`, ponteiro `cfat_custo_ponteiro`).
+       * Com 45 s por loja e 11 lojas na fila, uma volta completa levava dias —
+       * era exatamente o que a notificacao do Skip apontou: "a carga diaria
+       * nao termina e o CMV fica desatualizado".
+       *
+       * A CORRECAO: ler os produtos DESTA loja uma vez, em blocos, e guardar
+       * o `record` de cada (data, produto) num mapa. O laco passa a consultar
+       * memória em vez do banco — 75.830 idas ao banco viram ~25 leituras
+       * paginadas.
+       *
+       * ESCOPO: só a loja desta execução (`codemp = <empAlvo>`). Ler a tabela
+       * inteira (1,2 M) nao cabe no tempo do request e nao é necessario.
+       */
+      const indiceCusto = {}
+      try {
+        let pgI = 0
+        const TAM_I = 2000
+        while (pgI < 120) {
+          let loteI = []
+          try {
+            loteI = $app.findRecordsByFilter(
+              'casafruti_custo',
+              'codemp = ' + empAlvo,
+              'codprod',
+              TAM_I,
+              pgI * TAM_I,
+            )
+          } catch (_) {
+            break
+          }
+          if (!loteI || !loteI.length) break
+          for (const rI of loteI) {
+            indiceCusto[String(rI.getInt('codprod')) + '|' + String(rI.getString('data_ref'))] = rI
+          }
+          if (loteI.length < TAM_I) break
+          pgI++
+        }
+        try {
+          console.log(
+            '[custo-carga] indice emp=' + empAlvo + ' registros=' + Object.keys(indiceCusto).length,
+          )
+        } catch (_) {}
+      } catch (_) {}
 
       while (!terminou && Date.now() - iniciou < orcamento * 1000) {
         blocos++
@@ -5976,12 +6029,11 @@ routerAdd(
           if (!cp || !ce || !dr) continue
           ultima = dr
           try {
+            /* CONSULTA NO MAPA, NAO NO BANCO — 23/12/2026.
+               Antes era `findFirstRecordByFilter` por linha (75.830 por loja). */
             let achou = null
             try {
-              achou = $app.findFirstRecordByFilter(
-                'casafruti_custo',
-                'codprod = ' + cp + ' && codemp = ' + ce + " && data_ref = '" + dr + "'",
-              )
+              achou = indiceCusto[String(cp) + '|' + dr] || null
             } catch (_) {
               achou = null
             }
