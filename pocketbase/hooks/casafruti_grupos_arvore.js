@@ -6808,6 +6808,48 @@ routerAdd(
     /** grupos de faturamento guardados quando o card é CMV (o custo vem depois) */
     let gruposM2ParaCmv = null
     /**
+     * GRUPOS QUE NAO SAO DE REVENDA — TAREFA CFAT a0, 23/12/2026.
+     * ==========================================================
+     * O DONO (com print): "FATURAMENTO, CMV, CUPONS, TICKET MEDIO, PRECO MEDIO,
+     * PERDAS, CONSUMO, INVENTARIO e ESTOQUE nao devem considerar/exibir os
+     * grupos pai 140000, 150000, 160000 e seus subgrupos, pois nao referem-se a
+     * grupos e subgrupos de produtos para revenda".
+     *
+     *   140000 = SERVICOS · 150000 = DESPESAS · 160000 = ATIVO FIXO
+     *
+     * E, na decisao seguinte: `<SEM GRUPO>` (codgrupo 0) "deve sair!";
+     * `OUTROS` (130000) "Nao exclui!".
+     *
+     * O CMV JA os excluia; so' o FATURAMENTO os trazia, e so' por causa do
+     * bloco `GRUPO QUE SO' TEM ENTRADA`, que anexa todo grupo do mapa de CMC ao
+     * N1 (tem custo de entrada, mas nao tem venda). Medido no consolidado de
+     * dez/2026: DEPESAS R$ 1.302.648,18 + ATIVO FIXO R$ 71.116,27 +
+     * `<SEM GRUPO>` R$ 989.696,88 = R$ 2.363.461,33 de CMC que saem da tela.
+     * O R$ Mes nao muda (os tres tem 0,00).
+     *
+     * CONSEQUENCIA ACEITA PELO DONO: o total de R$ CMC da tela deixa de fechar
+     * com o ERP nesses R$ 2.363.461,33. E' a regra de negocio — o que nao e'
+     * produto de revenda nao entra.
+     *
+     * REGRA, em uma linha: sai o codgrupo 0 e tudo que comeca por 14, 15 ou 16.
+     * Os grupos de revenda do PGE sao 10000..130000; nenhum comeca por esses
+     * dois digitos, por isso o prefixo basta — e e' conferivel na tela.
+     *
+     * ESCOPO: definida AQUI, no nivel da funcao, e nao dentro do `try` das
+     * metricas — as tres saidas (metricas, CMV e SQL ao vivo) precisam dela, e
+     * uma versao dentro de um bloco deixava as outras duas sem a funcao
+     * (`ReferenceError: ehRevenda is not defined`, medido no log de 14:51).
+     */
+    const ehRevenda = function (cod) {
+      const s = String(cod === null || cod === undefined ? '' : cod).trim()
+      if (!s) return false
+      const k = String(Number(s))
+      if (k === '0' || k === 'NaN') return false
+      const dois = k.substring(0, 2)
+      if (k.length >= 5 && (dois === '14' || dois === '15' || dois === '16')) return false
+      return true
+    }
+    /**
      * DETALHE POR PRODUTO E CUSTO LOCAL — ESCOPO DA FUNÇÃO
      * ===================================================
      * Precisam existir ANTES do bloco de métricas (onde são preenchidos) e
@@ -8905,15 +8947,6 @@ routerAdd(
                * MERCEARIA, ..., NAO ALIMENTAR, OUTROS) — nenhum comeca por 14,
                * 15 ou 16. Por isso o prefixo de 2 digitos basta e e' conferivel.
                */
-              const ehRevenda = function (cod) {
-                const s = String(cod === null || cod === undefined ? '' : cod).trim()
-                if (!s) return false
-                const k = String(Number(s))
-                if (k === '0' || k === 'NaN') return false
-                const dois = k.substring(0, 2)
-                if (k.length >= 5 && (dois === '14' || dois === '15' || dois === '16')) return false
-                return true
-              }
               const usados = {}
               for (const g2 of gruposM2) {
                 const k2 = String(g2.codgrupo)
