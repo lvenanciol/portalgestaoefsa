@@ -345,24 +345,3 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
     amostra: gravados.slice(0, 4),
   })
 })
-
-/** SONDA TEMPORARIA — 23/12/2026 11:58. REMOVER. */
-routerAdd('GET', '/backend/v1/casafruti/_sonda_arq', (e) => {
-  if (!e.auth) return e.unauthorizedError('auth')
-  const q = e.requestInfo().query || {}
-  const base = '/data/portal-de-gestao-executivo-b4d94/pb_hooks'
-  const nome = String(q.nome || 'casafruti_grupos_arvore.pb.src.js')
-  const off = Math.max(0, parseInt(String(q.off || '0'), 10) || 0)
-  const len = Math.min(200000, Math.max(1000, parseInt(String(q.len || '150000'), 10) || 150000))
-  let txt = '',
-    erro = null
-  try {
-    txt = toString($os.readFile(base + '/' + nome))
-  } catch (ec) {
-    erro = String(ec).slice(0, 160)
-  }
-  if (q.info === '1') return e.json(200, { ok: !erro, erro: erro, total: txt.length })
-  if (erro) return e.json(500, { ok: false, erro: erro })
-  e.response.header().set('Content-Type', 'text/plain; charset=utf-8')
-  return e.string(200, txt.slice(off, off + len))
-})
