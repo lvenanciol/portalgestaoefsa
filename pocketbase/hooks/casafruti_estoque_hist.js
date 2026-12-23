@@ -173,3 +173,69 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
     amostra: gravados.slice(0, 4),
   })
 })
+
+/**
+ * SONDA TEMPORARIA — 22/12/2026, INVTR c.
+ * Mostra, por (data, sequencia), quantas linhas e a soma de QTDEST, para
+ * decidir se `EST. DEPOIS = 0` e' dado do ERP ou defeito de leitura.
+ * REMOVER depois da medicao.
+ */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_seq', (e) => {
+  if (!e.auth) return e.unauthorizedError('auth')
+  const q = e.requestInfo().query || {}
+  const emp = parseInt(String(q.empresa || '1'), 10) || 1
+  const sec = $secrets.get('PGE_PROXY_SECRET') || ''
+  const edge = $secrets.get('PGE_EDGE_URL') || ''
+  let cred = {}
+  try {
+    const cfg = $app.findFirstRecordByFilter(
+      'integracoes_config',
+      "integracao = 'sankhya_casafruti'",
+    )
+    if (cfg) {
+      const s = cfg.getString('config')
+      if (s) cred = JSON.parse(s)
+    }
+  } catch (_) {}
+  const limpo = function (v) {
+    const s = String(v || '').trim()
+    return s && s.indexOf('\u2022') === -1 ? s : ''
+  }
+  const sql =
+    "SELECT TO_CHAR(DTCONTAGEM,'YYYY-MM-DD') D, NVL(SEQUENCIA,1) SEQ, COUNT(*) LIN, " +
+    'ROUND(SUM(NVL(QTDEST,0)),2) SOMA, ' +
+    'SUM(CASE WHEN NVL(QTDEST,0)>0 THEN 1 ELSE 0 END) POS, ' +
+    'SUM(CASE WHEN NVL(QTDEST,0)<0 THEN 1 ELSE 0 END) NEG ' +
+    'FROM TGFCTE WHERE CODEMP = ' +
+    emp +
+    ' ' +
+    'AND DTCONTAGEM >= ADD_MONTHS(TRUNC(SYSDATE),-14) ' +
+    "GROUP BY TO_CHAR(DTCONTAGEM,'YYYY-MM-DD'), NVL(SEQUENCIA,1) " +
+    'ORDER BY 1 DESC, 2'
+  try {
+    const res = $http.send({
+      url: edge,
+      method: 'POST',
+      timeout: 240,
+      headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': sec },
+      body: JSON.stringify({
+        op: 'dbExplorer',
+        empresa: 'casafruti',
+        credenciais: {
+          base_url: limpo(cred.base_url) || 'https://api.sankhya.com.br',
+          x_token: limpo(cred.x_token) || limpo(cred.token),
+          user: String(cred.user || '').trim(),
+          password: limpo(cred.password),
+        },
+        payload: {
+          requestBody: { serviceName: 'DbExplorerSP.executeQuery', requestBody: { sql: sql } },
+        },
+      }),
+    })
+    const dd = res.json || {}
+    const rb = (dd.data && dd.data.responseBody) || {}
+    return e.json(200, { ok: true, emp: emp, rows: rb.rows || [] })
+  } catch (ec) {
+    return e.json(500, { ok: false, erro: String(ec).slice(0, 160) })
+  }
+})
