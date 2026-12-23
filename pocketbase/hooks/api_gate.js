@@ -219,6 +219,20 @@ onRecordsListRequest((e) => {
       )
         return false
     }
+    // 23/12/2026 — ABA REVOGADA REVOGA O MODULO.
+    // Ata FORMAL (`atas`) e a aba "Aba Atas" dentro da tela Documentos. A
+    // matriz ja gravava `aba_atas:off` em permissoes.botoes.documentos, mas
+    // ninguem lia — o checkbox marcava e nada acontecia. Agora desmarcar a
+    // aba tira tambem o acesso a colecao, para a API nao seguir liberando o
+    // que a tela esconde. Espelha abaNegada/MODULO_ABA do permissoes-service.
+    const DONO_ABA = new Map([['atas', 'documentos']])
+    if (DONO_ABA.has(m)) {
+      const telaAba = DONO_ABA.get(m)
+      if (Array.isArray(BOTOES.get(telaAba))) {
+        const listaAba = BOTOES.get(telaAba)
+        if (listaAba.indexOf('aba_' + m + ':off') >= 0) return false
+      }
+    }
     const ent = PERM.get(m)
     if (ent && typeof ent === 'object' && ent.ver === true) return true
     if (tela && MODULOS_COM_MATRIZ.has(tela) && temBotoes) return true
@@ -376,6 +390,16 @@ onRecordViewRequest((e) => {
         b[tela].indexOf('crud_' + tela + '_todas:off') >= 0)
     )
       return false
+    // 23/12/2026 — ABA REVOGADA REVOGA O MODULO.
+    // Ata FORMAL (`atas`) e a aba "Aba Atas" dentro da tela Documentos. A
+    // matriz ja gravava `aba_atas:off` em permissoes.botoes.documentos, mas
+    // ninguem lia. Agora desmarcar a aba tira tambem o acesso a colecao.
+    if (
+      m === 'atas' &&
+      Array.isArray(b['documentos']) &&
+      b['documentos'].indexOf('aba_atas:off') >= 0
+    )
+      return false
     return true
   }
   let ok = false
@@ -519,6 +543,14 @@ onRecordCreateRequest((e) => {
       Array.isArray(b[tela]) &&
       (b[tela].indexOf('crud_' + tela + '_criar:off') >= 0 ||
         b[tela].indexOf('crud_' + tela + '_todas:off') >= 0)
+    )
+      return false
+    // 23/12/2026 — ABA REVOGADA REVOGA O MODULO.
+    // Ata FORMAL (`atas`) e a aba "Aba Atas" dentro da tela Documentos.
+    if (
+      m === 'atas' &&
+      Array.isArray(b['documentos']) &&
+      b['documentos'].indexOf('aba_atas:off') >= 0
     )
       return false
     return true
@@ -666,6 +698,14 @@ onRecordUpdateRequest((e) => {
         b[tela].indexOf('crud_' + tela + '_todas:off') >= 0)
     )
       return false
+    // 23/12/2026 — ABA REVOGADA REVOGA O MODULO.
+    // Ata FORMAL (`atas`) e a aba "Aba Atas" dentro da tela Documentos.
+    if (
+      m === 'atas' &&
+      Array.isArray(b['documentos']) &&
+      b['documentos'].indexOf('aba_atas:off') >= 0
+    )
+      return false
     return true
   }
   let ok = false
@@ -809,6 +849,14 @@ onRecordDeleteRequest((e) => {
       Array.isArray(b[tela]) &&
       (b[tela].indexOf('crud_' + tela + '_excluir:off') >= 0 ||
         b[tela].indexOf('crud_' + tela + '_todas:off') >= 0)
+    )
+      return false
+    // 23/12/2026 — ABA REVOGADA REVOGA O MODULO.
+    // Ata FORMAL (`atas`) e a aba "Aba Atas" dentro da tela Documentos.
+    if (
+      m === 'atas' &&
+      Array.isArray(b['documentos']) &&
+      b['documentos'].indexOf('aba_atas:off') >= 0
     )
       return false
     return true

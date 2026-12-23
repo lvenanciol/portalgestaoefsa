@@ -112,6 +112,11 @@ export function can(p: Permissoes | null, modulo: string, acao: string): boolean
   if (!p || !p.permissoes) return false
   const tela = MODULO_TELA[modulo]
   if (tela && crudNegado(p, tela, acao)) return false
+  // 23/12/2026 — ABA REVOGADA REVOGA O MÓDULO.
+  // Ata formal (`atas`) é a aba Atas de Documentos. Desmarcar "Aba Atas" na
+  // matriz precisa tirar o acesso à coleção, não só esconder a aba.
+  const donoAba = MODULO_ABA[modulo]
+  if (donoAba && abaNegada(p, donoAba.tela, donoAba.aba)) return false
   // ==================================================================
   // 19/11/2026 — TELAS NOVAS NASCEM SEM PERMISSÃO (diretiva do dono):
   // "Ao criar uma nova tela (...) a nova tela deve entrar no controle de
@@ -287,6 +292,42 @@ function crudNegado(p: Permissoes | null, tela: string, acao: string): boolean {
   const chave = 'crud_' + tela + '_' + acao + ':off'
   const colTodas = 'crud_' + tela + '_todas:off'
   return lista.map(String).includes(chave) || lista.map(String).includes(colTodas)
+}
+
+// 23/12/2026 — ABA REVOGADA NO CONTROLE DE ACESSOS.
+//
+// POR QUE ESTE HELPER EXISTE: a matriz já tinha o checkbox "Aba Atas" em
+// Documentos (ABAS_POR_TELA em ControleAcessos.tsx) e já GRAVAVA a marcação em
+// `permissoes.botoes.documentos` como `aba_atas` / `aba_atas:off`. Só que
+// NINGUÉM lia: nem o can() aqui, nem o api_gate.js do backend. O admin
+// desmarcava "Aba Atas" e nada acontecia — nem a aba sumia da tela, nem a API
+// negava a leitura da coleção `atas`.
+//
+// O DONO explicou a distinção real (23/12/2026):
+//   `atas`          = ATA FORMAL, registrada na junta comercial e em outros
+//                     órgãos — aparece na aba Atas de Documentos.
+//   `atas_reunioes` = REUNIÃO INTERNA (conselho, diretoria, setores) — tela /atas.
+// São coisas diferentes, e a ata formal deve poder ser liberada sem liberar o
+// acervo inteiro de Documentos. Este helper é o que torna isso possível.
+//
+// COMO FUNCIONA: a aba pertence a uma TELA da matriz (ex.: 'atas' é aba de
+// 'documentos'), e a marcação vive na lista de botoes DESSA tela. Quando a aba
+// está revogada, o módulo que só ela governa também fica revogado.
+function abaNegada(p: Permissoes | null, tela: string, aba: string): boolean {
+  if (!p || !p.permissoes) return false
+  const b = (p.permissoes as Record<string, unknown>)['botoes']
+  if (!b || typeof b !== 'object') return false
+  const lista = (b as Record<string, unknown>)[tela]
+  if (!Array.isArray(lista)) return false
+  return lista.map(String).includes('aba_' + aba + ':off')
+}
+
+// Módulo dono de uma aba: quando a aba é revogada, o módulo cai junto.
+// `atas` (coleção da aba Atas, dentro de Documentos) -> aba 'atas' da tela
+// 'documentos'. É o que permite liberar/revogar ATA FORMAL separadamente do
+// resto do acervo de Documentos & Importações.
+const MODULO_ABA: Record<string, { tela: string; aba: string }> = {
+  atas: { tela: 'documentos', aba: 'atas' },
 }
 
 // Menus visíveis: item oculto quando o grupo não tem 'ver' no módulo da rota.
