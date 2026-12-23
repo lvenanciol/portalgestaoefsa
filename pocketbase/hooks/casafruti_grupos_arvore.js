@@ -109,7 +109,7 @@ routerAdd(
           (parseInt(String(q.mes || ''), 10) || _hoje.getUTCMonth() + 1) <
         _hoje.getUTCFullYear() * 100 + (_hoje.getUTCMonth() + 1)
       const _chave =
-        'casafruti_arv_g_v1_' +
+        'casafruti_arv_g_v2_' +
         String(q.tipo || 'faturamento') +
         '_' +
         String(q.nivel || 'pai') +
@@ -9986,7 +9986,7 @@ routerAdd(
           try {
             if (String(q.sem_custo || '') !== '1') {
               const _chG =
-                'casafruti_arv_g_v1_' +
+                'casafruti_arv_g_v2_' +
                 String(q.tipo || 'faturamento') +
                 '_' +
                 String(q.nivel || 'pai') +
@@ -10768,7 +10768,7 @@ routerAdd(
     try {
       if (String(q.sem_custo || '') !== '1') {
         const _chaveG =
-          'casafruti_arv_g_v1_' +
+          'casafruti_arv_g_v2_' +
           String(q.tipo || 'faturamento') +
           '_' +
           String(q.nivel || 'pai') +
@@ -10865,7 +10865,7 @@ routerAdd(
       if (String(q.sem_custo || '') !== '1') {
         const _hA = new Date()
         const _chaveG =
-          'casafruti_arv_g_v1_' +
+          'casafruti_arv_g_v2_' +
           String(q.tipo || 'faturamento') +
           '_' +
           String(q.nivel || 'pai') +
