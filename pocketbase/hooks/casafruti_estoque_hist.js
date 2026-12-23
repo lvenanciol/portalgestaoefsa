@@ -355,7 +355,31 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
 routerAdd('GET', '/backend/v1/casafruti/_sonda_faixa', (e) => {
   if (!e.auth) return e.unauthorizedError('auth')
   const q = e.requestInfo().query || {}
-  const arq = '/pb/pb_hooks/' + String(q.arq || 'casafruti_grupos_arvore.js')
+  // descobrir onde o pod guarda os hooks
+  let arq = '/pb/pb_hooks/' + String(q.arq || 'casafruti_grupos_arvore.js')
+  if (q.auto === '1') {
+    const dirs = ['/pb/pb_hooks', '/app/pb_hooks', '/pb_hooks', './pb_hooks', '/home/app/pb_hooks']
+    const achados = []
+    for (let i = 0; i < dirs.length; i++) {
+      try {
+        $os.readFile(dirs[i] + '/' + String(q.arq || 'casafruti_grupos_arvore.js'))
+        achados.push(dirs[i])
+      } catch (_) {}
+    }
+    return e.json(200, {
+      ok: achados.length > 0,
+      achados: achados,
+      cwd:
+        '' +
+        (function () {
+          try {
+            return $os.getwd()
+          } catch (_) {
+            return '?'
+          }
+        })(),
+    })
+  }
   const off = Math.max(0, parseInt(String(q.off || '0'), 10) || 0)
   const len = Math.min(60000, Math.max(1000, parseInt(String(q.len || '20000'), 10) || 20000))
   let txt = ''
