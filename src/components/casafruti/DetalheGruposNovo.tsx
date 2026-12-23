@@ -1701,6 +1701,15 @@ export function DetalheGruposNovo({
         0,
       )
       /* CMV médio = soma(R$ CMV) ÷ soma(R$ Mês) — nunca média dos percentuais */
+      /**
+       * R$ CMC DO NÍVEL 3 — TAREFA CFAT c1 / e, 23/12/2026.
+       * `null` quando nenhum produto da lista tem CMC (nenhuma entrada no
+       * período): a tela desenha "—", a mesma regra do N2.
+       */
+      const cmcN3 = arr.some((p: any) => p.cmc_mes !== null && p.cmc_mes !== undefined)
+        ? arr.reduce((a: number, p: any) => a + (Number(p.cmc_mes) || 0), 0)
+        : null
+      /* CMV médio = soma(R$ CMV) ÷ soma(R$ Mês) — nunca média dos percentuais */
       return {
         mes: m,
         cmv: c,
@@ -1710,6 +1719,8 @@ export function DetalheGruposNovo({
         cupons: cup,
         aa,
         ma,
+        cmc: cmcN3,
+        cmcPct: m && cmcN3 !== null ? (cmcN3 / m) * 100 : null,
         varAA: aa ? ((m - aa) / aa) * 100 : null,
         varMA: ma ? ((m - ma) / ma) * 100 : null,
         cmvPct: m ? (c / m) * 100 : null,
@@ -2387,6 +2398,46 @@ export function DetalheGruposNovo({
         <span className="tabular-nums text-[12px] text-gray-600">{brl(cmvReaisDe(p))}</span>
       ),
       valorOrdenacao: (p) => cmvReaisDe(p) || 0,
+    },
+    /**
+     * R$ CMC E % CMC NO N3 — TAREFA CFAT c1/c2, 23/12/2026.
+     * =================================================
+     * O DONO: "inserir coluna 'R$ CMC' que deve exibir a soma dos valores nas
+     * NFs de Entrada do item exibido/listado" e "'% CMC' à direita de 'R$ CMC'
+     * = (R$ CMC / R$ Mês)".
+     *
+     * Ficam logo à DIREITA de R$ CMV, na mesma ordem do N1/N2
+     * (R$ CMV → R$ CMC → % CMV → % CMC), que é a leitura que o dono aprovou
+     * na CFAT a1. Não mexo na posição das colunas existentes para não
+     * invalidar a configuração de colunas que cada usuário já salvou.
+     *
+     * `null` → "—" (produto sem entrada no período), decisão de 22/12.
+     */
+    {
+      key: 'cmc_reais',
+      titulo: 'R$ CMC',
+      largura: 112,
+      min: 90,
+      alinhamento: 'right',
+      render: (p) => {
+        if (p.cmc_mes === null || p.cmc_mes === undefined)
+          return <span className="tabular-nums text-[12px] text-gray-400">—</span>
+        return <span className="tabular-nums text-[12px] text-gray-600">{brl(p.cmc_mes)}</span>
+      },
+      valorOrdenacao: (p) => Number(p.cmc_mes) || 0,
+    },
+    {
+      key: 'cmc_pct',
+      titulo: '% CMC',
+      largura: 88,
+      min: 70,
+      alinhamento: 'right',
+      render: (p) => {
+        if (p.cmc_pct_mes === null || p.cmc_pct_mes === undefined)
+          return <span className="tabular-nums text-[12px] text-gray-400">—</span>
+        return <span className="tabular-nums text-[12px] text-gray-600">{pct(p.cmc_pct_mes)}</span>
+      },
+      valorOrdenacao: (p) => Number(p.cmc_pct_mes) || 0,
     },
     {
       key: 'mes',
@@ -3952,6 +4003,15 @@ export function DetalheGruposNovo({
                   venda_media: totais.qtd ? brl(totais.mes / totais.qtd) : '—',
                   partic: '100,00%',
                   cmv_reais: brl(totais.cmv),
+                  /**
+                   * R$ CMC E % CMC NO RODAPE DO N3 — TAREFA CFAT e, 23/12/2026.
+                   * =====================================================
+                   * Mesma regra do N1/N2: R$ CMC é grandeza aditiva (soma);
+                   * % CMC é soma(cmc) ÷ soma(faturamento), nunca média de
+                   * percentuais. `null` (nenhum produto com entrada) → "—".
+                   */
+                  cmc_reais: totais.cmc === null ? '—' : brl(totais.cmc),
+                  cmc_pct: totais.cmcPct === null ? '—' : pct(totais.cmcPct),
                   /**
                    * TICKET DO SUBGRUPO NO RODAPÉ — item 3 (04/12/2026)
                    * ==================================================
