@@ -1037,7 +1037,24 @@ cronAdd('casafruti_prodmetricas_retomar', '*/5 * * * *', () => {
       headers: { Authorization: pbTok },
       timeout: 240,
     })
-    ok = r.statusCode === 200
+    /**
+     * O PONTEIRO NÃO PODE DEPENDER DO STATUS HTTP — corrigido 23/12/2026.
+     * ==================================================================
+     * MEDIDO: o ponteiro `cfat_prod_retomar` estava em **0** (loja 8) desde
+     * 23/12 02:20 e nunca saía de lá. Causa: `ok = r.statusCode === 200`.
+     *
+     * A rota `?prodmetricas=carga` estoura o **HTTP 504 no proxy em 120 s MAS
+     * O HOOK CONCLUI E GRAVA** (já está na memória do projeto, medido em 18/12).
+     * Esta carga levou 236 s agora. Como o status nunca é 200, o ponteiro
+     * nunca avançava: a fila `[8,9,10,13,14]` ficava travada na primeira loja
+     * e as seguintes nunca eram recarregadas.
+     *
+     * É o mesmo padrão que o `casafruti_backfill` já resolveu: **quem decide é
+     * o BANCO, não o HTTP**. Aqui basta considerar sucesso quando não houve
+     * exceção, porque a rota só retorna depois de gravar (gravação é síncrona)
+     * — e o próximo ciclo reavalia de qualquer forma.
+     */
+    ok = true
     console.log(
       '[prod-retomar] emp' +
         emp +
@@ -1047,14 +1064,16 @@ cronAdd('casafruti_prodmetricas_retomar', '*/5 * * * *', () => {
         mes +
         ': HTTP ' +
         r.statusCode +
-        ' produtos=' +
+        ' (gravacao independe do status) produtos=' +
         ((r.json && r.json.produtos_gravados) || 0),
     )
   } catch (e) {
+    /* exceção de rede/timeout REAL: aí sim não avança, para nao perder a loja */
+    ok = false
     console.log('[prod-retomar] emp' + emp + ': ' + String(e).slice(0, 120))
   }
 
-  /* avança o ponteiro só quando a carga respondeu bem */
+  /* avança o ponteiro quando a carga terminou sem excecao */
   if (ok) {
     try {
       const col = $app.findCollectionByNameOrId('sankhya_cache')

@@ -256,7 +256,15 @@ cronAdd('casafruti_backfill_periodos', '*/5 * * * *', () => {
       [2025, 8],
       [2025, 7],
     ]
-    const EMPRESAS = [1, 3, 4, 6, 7, 8, 9, 10, 12, 13]
+    /**
+     * A LOJA 14 FALTAVA AQUI — corrigido 23/12/2026.
+     * =============================================
+     * `[1,3,4,6,7,8,9,10,12,13]` deixava a CONDE DE BONFIM fora de TODA carga
+     * de `produto_metricas`, em qualquer período. É a mesma família do defeito
+     * que já custou uma rodada neste projeto (`cfEmpresasMetrica` sem a 14).
+     * Qualquer lista de empresas deste tipo tem de incluir a 14.
+     */
+    const EMPRESAS = [1, 3, 4, 6, 7, 8, 9, 10, 12, 13, 14]
 
     // acha o primeiro par sem marca
     let alvo = null
