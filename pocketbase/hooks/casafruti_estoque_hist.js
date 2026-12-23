@@ -404,11 +404,24 @@ routerAdd('GET', '/backend/v1/casafruti/_sonda_tgfcus', (e) => {
   ).rows.map(function (r) {
     return String(r[0])
   })
-  // 2) se existir DTALTER, quantas linhas mudaram nos ultimos 45 dias (emp 12)
-  if (out.colunas.indexOf('DTALTER') >= 0) {
-    out.dtalter = rodar(
-      'SELECT COUNT(*) N, MIN(DTALTER) DE, MAX(DTALTER) ATE FROM TGFCUS ' +
-        'WHERE CODEMP = 12 AND DTALTER >= ADD_MONTHS(TRUNC(SYSDATE), -2)',
+  // 2) mede: quantas linhas mudam de verdade em 45 dias x total da janela
+  if (out.colunas.indexOf('DHALTER') >= 0) {
+    out.dhalter_45 = rodar(
+      'SELECT COUNT(*) N FROM TGFCUS WHERE CODEMP = 12 AND DHALTER >= TRUNC(SYSDATE) - 45',
+    ).rows
+    out.dhalter_2d = rodar(
+      'SELECT COUNT(*) N FROM TGFCUS WHERE CODEMP = 12 AND DHALTER >= TRUNC(SYSDATE) - 2',
+    ).rows
+    out.total_45 = rodar(
+      'SELECT COUNT(*) N FROM TGFCUS WHERE CODEMP = 12 AND DTATUAL >= TRUNC(SYSDATE) - 45',
+    ).rows
+    out.dhalter_nula = rodar(
+      'SELECT COUNT(*) N FROM TGFCUS WHERE CODEMP = 12 AND DHALTER IS NULL',
+    ).rows
+    out.amostra = rodar(
+      "SELECT TO_CHAR(DHALTER,'YYYY-MM-DD HH24:MI') D, CODPROD, TO_CHAR(DTATUAL,'YYYY-MM-DD') DT " +
+        'FROM TGFCUS WHERE CODEMP = 12 AND DHALTER >= TRUNC(SYSDATE) - 45 ' +
+        'AND ROWNUM <= 5',
     ).rows
   }
   return e.json(200, { ok: true, out: out })
