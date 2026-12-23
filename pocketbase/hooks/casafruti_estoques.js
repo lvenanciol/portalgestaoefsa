@@ -1983,7 +1983,11 @@ routerAdd(
            */
           'WITH B AS ( SELECT CTE.CODEMP, CTE.DTCONTAGEM DTREF, CTE.CODPROD, ' +
           '  NVL(SUM(CASE WHEN CTE.SEQUENCIA = 1 THEN CTE.QTDEST ELSE 0 END),0) QTDESTSD, ' +
-          '  NVL(SUM(CASE WHEN CTE.SEQUENCIA = 2 THEN CTE.QTDEST ELSE 0 END),0) QTDINV ' +
+          /* QTDINV cai para seq 1 quando nao ha contagem — STOCK a, 22/12/2026:
+               em data de fechamento nao existe SEQUENCIA = 2, e o valor do
+               grupo saia zerado/da contagem em vez de fechar com o N1. */
+          '  NVL(SUM(CASE WHEN CTE.SEQUENCIA = 2 THEN CTE.QTDEST ELSE 0 END), ' +
+          '      NVL(SUM(CASE WHEN CTE.SEQUENCIA = 1 THEN CTE.QTDEST ELSE 0 END),0)) QTDINV ' +
           /**
            * `SEQUENCIA IN (1,2)` — 18/12/2026.
            * O WHERE filtrava `SEQUENCIA = 1`, então o `CASE WHEN SEQUENCIA = 2`
@@ -2560,7 +2564,11 @@ routerAdd(
              */
             'WITH B AS ( SELECT CTE.CODEMP, CTE.DTCONTAGEM DTREF, CTE.CODPROD, ' +
             '  NVL(SUM(CASE WHEN CTE.SEQUENCIA = 1 THEN CTE.QTDEST ELSE 0 END),0) QTDESTSD, ' +
-            '  NVL(SUM(CASE WHEN CTE.SEQUENCIA = 2 THEN CTE.QTDEST ELSE 0 END),0) QTDINV ' +
+            /* QTDINV cai para seq 1 quando nao ha contagem — STOCK a, 22/12/2026:
+               em data de fechamento nao existe SEQUENCIA = 2, e o valor do
+               grupo saia zerado/da contagem em vez de fechar com o N1. */
+            '  NVL(SUM(CASE WHEN CTE.SEQUENCIA = 2 THEN CTE.QTDEST ELSE 0 END), ' +
+            '      NVL(SUM(CASE WHEN CTE.SEQUENCIA = 1 THEN CTE.QTDEST ELSE 0 END),0)) QTDINV ' +
             '  FROM TGFCTE CTE WHERE CTE.CODEMP = ' +
             emp +
             '    AND CTE.SEQUENCIA IN (1,2) ' +
@@ -2790,7 +2798,11 @@ routerAdd(
             '  GROUP BY EST.CODEMP, EST.CODPROD ) '
           : 'WITH B AS ( SELECT CTE.CODEMP, CTE.DTCONTAGEM DTREF, CTE.CODPROD, ' +
             '  NVL(SUM(CASE WHEN CTE.SEQUENCIA = 1 THEN CTE.QTDEST ELSE 0 END),0) QTDESTSD, ' +
-            '  NVL(SUM(CASE WHEN CTE.SEQUENCIA = 2 THEN CTE.QTDEST ELSE 0 END),0) QTDINV ' +
+            /* QTDINV cai para seq 1 quando nao ha contagem — STOCK a, 22/12/2026:
+               em data de fechamento nao existe SEQUENCIA = 2, e o valor do
+               grupo saia zerado/da contagem em vez de fechar com o N1. */
+            '  NVL(SUM(CASE WHEN CTE.SEQUENCIA = 2 THEN CTE.QTDEST ELSE 0 END), ' +
+            '      NVL(SUM(CASE WHEN CTE.SEQUENCIA = 1 THEN CTE.QTDEST ELSE 0 END),0)) QTDINV ' +
             '  FROM TGFCTE CTE WHERE CTE.CODEMP = ' +
             emp +
             /* SEQUENCIA IN (1,2): senão o CASE da sequência 2 nunca casa (18/12/2026) */
