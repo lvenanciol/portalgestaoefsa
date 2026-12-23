@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-// @ts-expect-error - import cru via Vite (?raw); sem tipos de Node no escopo do app
 import fonteBruta from '../../pocketbase/hooks/api_gate.js?raw'
 
 /**
