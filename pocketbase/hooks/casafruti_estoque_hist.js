@@ -88,9 +88,32 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
     'FROM TGFCUS TC WHERE TC.CODEMP = C.CODEMP AND TC.CODPROD = C.CODPROD ' +
     'AND TC.DTATUAL <= C.DTCONTAGEM),0)),2) VALOR, ' +
     'SUM(CASE WHEN NVL(C.QTDEST,0) > 0 THEN 1 ELSE 0 END) PRODS_POS ' +
-    'FROM TGFCTE C WHERE C.CODEMP = ' +
+    /**
+     * MESMOS GRUPOS EXCLUIDOS DO N1 E DO N2 — STOCK a, 22/12/2026.
+     * ============================================================
+     * MEDIDO: emp 1 em 30/11 tinha N1 R$ 853.897,91 e soma N2 R$ 687.658,20
+     * (dif R$ 166.239,71); o N2 tinha 4.909 itens e o N1 5.020. Nas datas de
+     * CONTAGEM a diferenca era de centavos (emp 9 R$ 184,79, emp 10 R$ 2,60).
+     *
+     * CAUSA: o fechamento mensal (seq = 1) carrega despesa, servico e ativo
+     * fixo — e o N2 dos `?grupos=1` remove os grupos 130300, 140000, 150000
+     * e 160000 desde 18/12 (decisao do dono de 09/12: nao sao mercadoria em
+     * prateleira). O N1 que eu criei lia o total cru, com esses grupos dentro.
+     * Enquanto isso, N1 nunca seria igual a N2.
+     *
+     * A exclusao entra AQUI, na carga: assim todo consumidor do historico
+     * (card Estoques, lista "todos", M.A/A.A) le a mesma base do N2.
+     */
+    'FROM TGFCTE C ' +
+    'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = C.CODPROD ' +
+    'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
+    'WHERE C.CODEMP = ' +
     emp +
     ' ' +
+    '  AND (GRU.CODGRUPOPROD IS NULL OR GRU.CODGRUPOPROD NOT IN ' +
+    '(130300, 140000, 150000, 160000)) ' +
+    '  AND (GRU.CODGRUPAI IS NULL OR GRU.CODGRUPAI NOT IN ' +
+    '(140000, 150000, 160000)) ' +
     'AND C.DTCONTAGEM >= ADD_MONTHS(TRUNC(SYSDATE), -' +
     meses +
     ') ' +
