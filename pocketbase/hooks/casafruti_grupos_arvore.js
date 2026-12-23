@@ -8813,7 +8813,15 @@ routerAdd(
               const perC = String(ano) + String(mes).padStart(2, '0')
               const fechC =
                 ano * 100 + mes < new Date().getUTCFullYear() * 100 + (new Date().getUTCMonth() + 1)
-              const chC = 'casafruti_cmc_v3_' + perC + '_' + (empFiltro || 'todas')
+              /**
+               * A CHAVE CARREGA O NIVEL — TAREFA CFAT b0, 23/12/2026.
+               * O mesmo periodo tem DOIS mapas de CMC agora:
+               *   · nivel=pai   → por GRUPO DE TOPO (o pai do subgrupo)
+               *   · nivel=filho → por SUBGRUPO (o codgrupo do produto)
+               * Sem o nivel na chave, um sobrescreveria o outro no cache e o
+               * N2 leria o mapa do N1 (era o "R$ CMC = 0,00 nos 6 subgrupos").
+               */
+              const chC = 'casafruti_cmc_v6_' + perC + '_' + (empFiltro || 'todas') + '_' + nivel
               let mc = null
               try {
                 const rc = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chC })
@@ -8836,19 +8844,43 @@ routerAdd(
                 const prC = mes === 12 ? '01' : String(mes + 1).padStart(2, '0')
                 const anC = mes === 12 ? ano + 1 : ano
                 const fimC = "TO_DATE('01/" + prC + '/' + anC + "','DD/MM/YYYY')"
+                /**
+                 * AGRUPAMENTO DEPENDE DO NIVEL — TAREFA CFAT b0, 23/12/2026.
+                 * =====================================================
+                 * O DONO: "no nivel 2/N2 'subgrupos de produtos' a coluna
+                 * 'R$ CMC' deve exibir a soma dos valores nas NFs de Entrada
+                 * dos itens referentes ao subgrupo exibido/listado".
+                 *
+                 *   nivel=pai   → agrupa pelo GRUPO DE TOPO (codgrupaí)
+                 *                 quando valido; se nao, o proprio grupo.
+                 *   nivel=filho → agrupa pelo SUBGRUPO (codgrupoprod), que e'
+                 *                 o codgrupo que o N2 lista.
+                 *
+                 * NÃO É RATEIO. O CMC do subgrupo e' a soma REAL das entradas
+                 * dos itens daquele subgrupo — o mesmo numerador do N1, só
+                 * recortado por outro campo. Somando os subgrupos de um grupo
+                 * de topo, o total fecha com a linha do N1 (as duas leituras
+                 * vem do mesmo TGFITE.VLRTOT).
+                 *
+                 * Assim o N2 deixa de mostrar "—" (a decisão de 22/12 valia
+                 * enquanto o dado não existia; agora existe por construção).
+                 */
+                const colCmc =
+                  nivel === 'filho'
+                    ? 'NVL(G.CODGRUPOPROD,-1)'
+                    : 'CASE WHEN G.CODGRUPAI IS NULL OR G.CODGRUPAI <= 0 OR G.CODGRUPAI = -999999999 ' +
+                      'THEN G.CODGRUPOPROD ELSE G.CODGRUPAI END'
+                const nomeCmc =
+                  nivel === 'filho'
+                    ? "NVL(MAX(G.DESCRGRUPOPROD),'(sem grupo)')"
+                    : 'NVL(MAX(CASE WHEN G.CODGRUPAI IS NULL OR G.CODGRUPAI <= 0 OR G.CODGRUPAI = -999999999 ' +
+                      "THEN G.DESCRGRUPOPROD ELSE (SELECT MAX(P2.DESCRGRUPOPROD) FROM TGFGRU P2 WHERE P2.CODGRUPOPROD = G.CODGRUPAI) END),'(sem grupo)')"
                 const sq =
-                  /**
-                   * AGRUPAR PELO GRUPO PAI — CORRIGIDO 21/12/2026.
-                   * O nivel 1 deste card e' por GRUPO DE TOPO (o pai), e nao
-                   * pelo subgrupo do produto. O CMC soma no PAI, com a MESMA
-                   * regra de arvore do resto do arquivo: quando CODGRUPAI e'
-                   * invalido (-999999999, nulo ou <= 0) o grupo e' de topo e o
-                   * pai e' ele mesmo.
-                   */
-                  'SELECT CASE WHEN G.CODGRUPAI IS NULL OR G.CODGRUPAI <= 0 OR G.CODGRUPAI = -999999999 ' +
-                  'THEN G.CODGRUPOPROD ELSE G.CODGRUPAI END COD, ' +
-                  'NVL(MAX(CASE WHEN G.CODGRUPAI IS NULL OR G.CODGRUPAI <= 0 OR G.CODGRUPAI = -999999999 ' +
-                  "THEN G.DESCRGRUPOPROD ELSE (SELECT MAX(P2.DESCRGRUPOPROD) FROM TGFGRU P2 WHERE P2.CODGRUPOPROD = G.CODGRUPAI) END),'(sem grupo)') NOME, " +
+                  'SELECT ' +
+                  colCmc +
+                  ' COD, ' +
+                  nomeCmc +
+                  ' NOME, ' +
                   'ROUND(SUM(NVL(ITE.VLRTOT,0)),2) CMC, ROUND(SUM(ITE.QTDNEG),2) QTD, ' +
                   'COUNT(DISTINCT CAB.NUNOTA) NFS FROM TGFCAB CAB ' +
                   'JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
@@ -8862,8 +8894,8 @@ routerAdd(
                   iniC +
                   ' AND CAB.DTNEG<' +
                   fimC +
-                  ' GROUP BY CASE WHEN G.CODGRUPAI IS NULL OR G.CODGRUPAI <= 0 OR G.CODGRUPAI = -999999999 ' +
-                  'THEN G.CODGRUPOPROD ELSE G.CODGRUPAI END'
+                  ' GROUP BY ' +
+                  colCmc
                 const rr = rodar(sq)
                 if (!rr.erro) {
                   mc = {}
