@@ -878,16 +878,24 @@ routerAdd(
                   /**
                    * RESERVA: A DATA MAIS RECENTE DO HISTORICO — 22/12/2026.
                    * ====================================================
-                   * Quando a competencia pedida nao tem fechamento (tipico do
-                   * MES CORRENTE), a linha do card passa a ser a ultima
-                   * contagem DISPONIVEL no historico, com `origem=contagem` —
-                   * e o dono ve' que nao e' fechamento. Antes caia no agregado
-                   * antigo, que trazia uma data de outro mes sem aviso.
+                   * Quando a competencia pedida nao tem fechamento, a linha do
+                   * card mostra o ultimo ESTOQUE COPIADO que existir — nunca
+                   * uma contagem. Regra do dono (STOCK b/c, 22/12/2026): o
+                   * card de ESTOQUE le copia de fechamento; contagem pertence
+                   * ao card Inventario.
+                   *
+                   * Antes esta reserva pegava QUALQUER tipo, entao loja sem
+                   * fechamento no mes aparecia com data de contagem no card de
+                   * estoque — foi o que medi em 6 das 12 lojas.
                    */
                   try {
                     const qualquer = $app.findRecordsByFilter(
                       'casafruti_estoque_hist',
-                      'codemp = ' + empAg + " && data_ref <= '" + fimDoMesHist + "'",
+                      'codemp = ' +
+                        empAg +
+                        " && tipo_estoque = 'mensal' && data_ref <= '" +
+                        fimDoMesHist +
+                        "'",
                       '-data_ref',
                       1,
                       0,
@@ -1345,8 +1353,58 @@ routerAdd(
       if (tipo === 'inventario') {
         const anoMA = mes === 1 ? ano - 1 : ano
         const mesMA = mes === 1 ? 12 : mes - 1
-        const lMA = lerResumo(anoMA, mesMA, 'inventario')
-        const lAA = lerResumo(ano - 1, mes, 'inventario')
+        /**
+         * M.A E A.A VEM DO HISTORICO POR DATA — STOCK c, 22/12/2026.
+         * =========================================================
+         * MEDIDO antes desta correcao, na tela: `R$ Estoque M.A` saia
+         * IDENTICO ao `R$ Estoque` (0,00% de variacao) na emp 1, 3 e 4.
+         *
+         * CAUSA: M.A/A.A vinham de `casafruti_estoque_resumo`, que tem UMA
+         * linha por (loja, competencia) — e a carga grava nessa linha a
+         * competencia CORRENTE. Pedir "resumo de 202610" devolvia a mesma
+         * coisa que "resumo de 202611" quando era a mesma linha reaproveitada.
+         *
+         * `casafruti_estoque_hist` tem uma linha por (loja, DATA, tipo) e ja'
+         * guarda o fechamento de cada mes — e' a fonte certa para "estoque
+         * copiado no mes anterior" e "no mesmo mes do ano anterior", que e'
+         * exatamente o que o dono pediu.
+         *
+         * REGRA DO DONO APLICADA: "se um mesmo mes possuir mais de uma copia
+         * de estoque, considere sempre a ultima copia do mes" — por isso a
+         * ordenacao e' `-data_ref` e fica a PRIMEIRA de cada competencia.
+         */
+        const mapaHist = function (per) {
+          const mapa = {}
+          let total = 0
+          let achou = false
+          try {
+            const ls = $app.findRecordsByFilter(
+              'casafruti_estoque_hist',
+              "tipo_estoque = 'mensal' && periodo = '" + per + "'",
+              'codemp,-data_ref',
+              2000,
+              0,
+            )
+            const jaTem = {}
+            for (const rr of ls || []) {
+              const ce = String(rr.getInt('codemp'))
+              /* 1a ocorrencia por loja = ultima copia do mes (ordenado desc) */
+              if (jaTem[ce]) continue
+              jaTem[ce] = true
+              const v = rr.getFloat('valor') || 0
+              mapa[ce] = v
+              total += v
+              achou = true
+            }
+          } catch (_) {}
+          return { mapa: mapa, total: achou ? total : null }
+        }
+        const perMA = String(anoMA) + String(mesMA).padStart(2, '0')
+        const perAA = String(ano - 1) + String(mes).padStart(2, '0')
+        const hMA = mapaHist(perMA)
+        const hAA = mapaHist(perAA)
+        const lMA = hMA.total !== null ? hMA : lerResumo(anoMA, mesMA, 'inventario')
+        const lAA = hAA.total !== null ? hAA : lerResumo(ano - 1, mes, 'inventario')
         if (lMA.total !== null) vMA = lMA
         if (lAA.total !== null) vAA = lAA
         if (vMA.total === null || vAA.total === null) {
