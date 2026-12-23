@@ -358,17 +358,24 @@ routerAdd('GET', '/backend/v1/casafruti/_sonda_faixa', (e) => {
   // descobrir onde o pod guarda os hooks
   let arq = '/pb/pb_hooks/' + String(q.arq || 'casafruti_grupos_arvore.js')
   if (q.auto === '1') {
+    const base = '/data/portal-de-gestao-executivo-b4d94'
     const dirs = [
-      '/data/portal-de-gestao-executivo-b4d94/pb_hooks',
-      '/data/portal-de-gestao-executivo-b4d94/pocketbase/pb_hooks',
-      '/data/portal-de-gestao-executivo-b4d94/backend/pb_hooks',
-      '/data/portal-de-gestao-executivo-b4d94',
+      base + '/pb_hooks',
+      base + '/pocketbase/pb_hooks',
+      base + '/backend/pb_hooks',
+      base + '/app/pb_hooks',
+      base,
+      '/pb/pb_hooks',
+      '/pb_hooks',
+      '/app/pb_hooks',
     ]
     const achados = []
+    const vistos = {}
     for (let i = 0; i < dirs.length; i++) {
       try {
-        $os.readFile(dirs[i] + '/' + String(q.arq || 'casafruti_grupos_arvore.js'))
-        achados.push(dirs[i])
+        const itens = $os.readDir(dirs[i])
+        achados.push({ dir: dirs[i], n: itens.length, amostra: itens.slice(0, 3) })
+        vistos[dirs[i]] = true
       } catch (_) {}
     }
     return e.json(200, {
