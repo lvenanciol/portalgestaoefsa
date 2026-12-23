@@ -98,6 +98,26 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
     "GROUP BY TO_CHAR(C.DTCONTAGEM,'YYYY-MM-DD'), NVL(C.SEQUENCIA,1) " +
     'ORDER BY 1 DESC, 2'
 
+  const t0 = Date.now()
+  const r = rodar(sqlHist)
+  if (r.erro) {
+    try {
+      console.log('[historico] SQL falhou emp=' + emp + ': ' + r.erro)
+    } catch (_) {}
+    return e.json(502, { ok: false, erro: 'historico SQL: ' + r.erro })
+  }
+
+  const porData = {}
+  for (const row of r.rows || []) {
+    const d = String(row[0] || '').slice(0, 10)
+    if (!d) continue
+    const sq = Number(row[1]) || 1
+    if (!porData[d]) porData[d] = { seq1: null, seq2: null }
+    const reg = { prods: Number(row[2]) || 0, qtd: Number(row[3]) || 0, valor: Number(row[4]) || 0 }
+    if (sq === 1) porData[d].seq1 = reg
+    else if (!porData[d].seq2) porData[d].seq2 = reg
+  }
+
   /**
    * PARCELAS DE FALTAS/SOBRAS DA CONTAGEM — INVTR a + c, 22/12/2026.
    * ===============================================================
@@ -165,26 +185,6 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
         console.log('[historico] contagem falhou emp=' + emp + ': ' + rc.erro)
       } catch (_) {}
     }
-  }
-
-  const t0 = Date.now()
-  const r = rodar(sqlHist)
-  if (r.erro) {
-    try {
-      console.log('[historico] SQL falhou emp=' + emp + ': ' + r.erro)
-    } catch (_) {}
-    return e.json(502, { ok: false, erro: 'historico SQL: ' + r.erro })
-  }
-
-  const porData = {}
-  for (const row of r.rows || []) {
-    const d = String(row[0] || '').slice(0, 10)
-    if (!d) continue
-    const sq = Number(row[1]) || 1
-    if (!porData[d]) porData[d] = { seq1: null, seq2: null }
-    const reg = { prods: Number(row[2]) || 0, qtd: Number(row[3]) || 0, valor: Number(row[4]) || 0 }
-    if (sq === 1) porData[d].seq1 = reg
-    else if (!porData[d].seq2) porData[d].seq2 = reg
   }
 
   let colHist = null
