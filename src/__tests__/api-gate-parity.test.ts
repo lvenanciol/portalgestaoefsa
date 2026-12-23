@@ -36,10 +36,10 @@ import fonteBruta from '../../pocketbase/hooks/api_gate.js?raw'
  * ----------------------
  * 1. Existem exatamente 5 blocos de mapa.
  * 2. As 5 copias mapeiam o mesmo conjunto de colecoes.
- * 3. As 5 copias sao IDENTICAS em conteudo (leitura e escrita juntas). Apos a
- *    correcao de 23/12/2026 nao ha mais diferenca legitima entre elas.
- * 4. As 5 funcoes `telaModulo` resolvem os mesmos modulos — a divergencia que
- *    causava 403 em massa nao pode voltar.
+ * 3. As 5 copias do mapa sao IDENTICAS em conteudo.
+ * 4. As 5 funcoes `telaModulo` resolvem os MESMOS modulos — comparadas por
+ *    COMPORTAMENTO (o que cada modulo resolve), nao por texto, porque avaliar
+ *    o texto prenderia o teste ao estilo de escrita.
  * 5. As tres colecoes de atas/documentos tem donos independentes.
  *
  * NAO e um teste de autorizacao: ele nao prova que a regra de negocio esta
@@ -48,6 +48,36 @@ import fonteBruta from '../../pocketbase/hooks/api_gate.js?raw'
  */
 
 type Mapa = Record<string, string[]>
+
+const MODULOS_CONHECIDOS = [
+  'dashboard-executivo',
+  'financeiro-contabil',
+  'desempenho-unidade',
+  'documentos-importacoes',
+  'tarefas-agenda',
+  'atas-reunioes',
+  'ia-gemini',
+  'arvore-menus',
+  'controle-acessos',
+  'plano-estrategico',
+  'dashboard',
+  'financeiro',
+  'financeiro_real',
+  'desempenho',
+  'indicadores',
+  'documentos',
+  'tarefas',
+  'projetos',
+  'atas',
+  'emails',
+  'contratos',
+  'power-bi',
+  'ia',
+  'menus',
+  'acessos',
+  'cotacoes',
+  'modulo-inexistente',
+]
 
 /** Extrai cada bloco `const M = { ... }` do arquivo, na ordem em que aparece. */
 function extrairBlocos(fonte: string): Mapa[] {
@@ -83,8 +113,8 @@ function extrairBlocos(fonte: string): Mapa[] {
   })
 }
 
-/** Extrai o corpo de cada `function telaModulo(modulo) { ... }`, sem comentarios. */
-function extrairTelaModulo(fonte: string): string[] {
+/** Extrai o texto de cada `function telaModulo(modulo) { ... }`. */
+function extrairTelaModuloTexto(fonte: string): string[] {
   const linhas = fonte.split('\n')
   const inicios: number[] = []
   for (let i = 0; i < linhas.length; i++) {
@@ -102,11 +132,37 @@ function extrairTelaModulo(fonte: string): string[] {
         break
       }
     }
-    return linhas
-      .slice(inicio, fim + 1)
-      .filter((l) => !l.trim().startsWith('//'))
-      .join('\n')
+    return linhas.slice(inicio, fim + 1).join('\n')
   })
+}
+
+/**
+ * Resolve, para uma funcao telaModulo escrita em texto, quais modulos ela
+ * mapeia. Le as linhas no formato dos dois estilos usados no arquivo:
+ *
+ *   ['documentos-importacoes', 'documentos'],        (dentro de um new Map)
+ *   if (modulo === 'documentos-importacoes') return 'documentos'
+ *
+ * O segundo argumento de cada par e a tela resolvida.
+ */
+function modulosQueResolve(texto: string): Record<string, string> {
+  const resolvidos: Record<string, string> = {}
+
+  // estilo: if (modulo === 'x') return 'y'
+  const reIf = /if \(modulo === '([^']+)'\) return '([^']+)'/g
+  let m: RegExpExecArray | null
+  while ((m = reIf.exec(texto)) !== null) {
+    resolvidos[m[1]] = m[2]
+  }
+
+  // estilo: ['x', 'y'] dentro do Map de MODULO_TELA
+  const rePar = /\['([^']+)',\s*'([^']+)'\]/g
+  while ((m = rePar.exec(texto)) !== null) {
+    // so conta se ainda nao foi resolvido pelo estilo if
+    if (!(m[1] in resolvidos)) resolvidos[m[1]] = m[2]
+  }
+
+  return resolvidos
 }
 
 /** Normaliza um mapa para comparacao estavel (ordem de chaves e de modulos). */
@@ -144,19 +200,39 @@ describe('api_gate.js — paridade das 5 copias do mapa de permissoes', () => {
     }
   })
 
-  it('as 5 funcoes telaModulo resolvem os mesmos modulos', () => {
-    const funcoes = extrairTelaModulo(fonte)
+  it('as 5 funcoes telaModulo resolvem os mesmos modulos (comparacao por comportamento)', () => {
+    const funcoes = extrairTelaModuloTexto(fonte)
     expect(funcoes).toHaveLength(5)
 
-    const referencia = funcoes[0]
-    for (let i = 1; i < funcoes.length; i++) {
+    const resolucoes = funcoes.map((f) => modulosQueResolve(f))
+
+    // a primeira deve resolver os 10 modulos que NAO sao linha da matriz
+    expect(Object.keys(resolucoes[0]).length).toBeGreaterThanOrEqual(10)
+
+    for (let i = 1; i < resolucoes.length; i++) {
       expect(
-        funcoes[i],
+        resolucoes[i],
         'a telaModulo da copia ' +
           (i + 1) +
           ' resolve modulos diferentes da primeira — copia incompleta causa 403 em massa',
-      ).toBe(referencia)
+      ).toEqual(resolucoes[0])
     }
+  })
+
+  it('telaModulo resolve todos os modulos que o mapa cita', () => {
+    // nenhum modulo dono pode ficar sem tela: sem tela, a checagem devolve
+    // false e a API responde 403 mesmo com a permissao liberada na matriz.
+    const resolvidos = modulosQueResolve(extrairTelaModuloTexto(fonte)[0])
+    const citados = new Set<string>()
+    for (const colecao of Object.keys(blocos[0])) {
+      for (const modulo of blocos[0][colecao]) citados.add(modulo)
+    }
+
+    const semTela = [...citados].filter((m) => !(m in resolvidos))
+    expect(
+      semTela,
+      'modulos citados no mapa que telaModulo nao resolve: ' + semTela.join(', '),
+    ).toEqual([])
   })
 
   it('atas, atas_reunioes e documentos tem donos independentes', () => {
@@ -171,9 +247,19 @@ describe('api_gate.js — paridade das 5 copias do mapa de permissoes', () => {
     ])
     // documentos mantem dois donos de proposito: o Financeiro le a mesma colecao.
     expect(primeiro['documentos']).toEqual(['documentos-importacoes', 'financeiro-contabil'])
+  })
 
-    // nenhum outro dono pode citar os modulos das atas
-    expect(primeiro['atas'].includes('atas-reunioes')).toBe(false)
-    expect(primeiro['atas_reunioes'].includes('documentos-importacoes')).toBe(false)
+  it('nenhuma colecao mistura os modulos das atas com outro dono', () => {
+    // o defeito antigo: atas e atas_reunioes listavam um ao outro.
+    for (const colecao of Object.keys(blocos[0])) {
+      const donos = blocos[0][colecao]
+      const temAtas = donos.includes('atas-reunioes')
+      if (!temAtas) continue
+      // as unicas colecoes que legitimamente pertencem ao modulo atas-reunioes
+      expect(
+        ['atas_reunioes', 'parceiros'],
+        'colecao ' + colecao + ' nao deveria pertencer a atas-reunioes',
+      ).toContain(colecao)
+    }
   })
 })

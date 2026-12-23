@@ -81,8 +81,7 @@
 //     importacoes, atas-reunioes, tarefas-agenda, desempenho-unidade,
 //     ia-gemini, arvore-menus, controle-acessos e plano-estrategico, e a
 //     checagem caía em "sem tela -> false" -> 403 em view/criar/editar/excluir
-//     MESMO com a tela liberada na matriz. As cinco cópias agora resolvem os
-//     mesmos módulos, na mesma ordem.
+//     MESMO com a tela liberada na matriz. As cinco cópias agora são idênticas.
 //
 // Nenhuma permissão de grupo foi alterada por este patch: ele muda o MAPA e a
 // resolução módulo->tela, não o JSON de grupos_permissao.
@@ -142,8 +141,6 @@ onRecordsListRequest((e) => {
     }
   } catch (_) {}
   if (nome === 'Admin') return e.next()
-  // módulo → tela da matriz, espelhando MODULO_TELA + MODULOS_COM_MATRIZ do
-  // permissoes-service.ts (lookup por Map: sem acesso de chave variável)
   function telaModulo(modulo) {
     const MODULO_TELA = new Map([
       ['dashboard-executivo', 'dashboard'],
@@ -298,25 +295,46 @@ onRecordViewRequest((e) => {
   } catch (_) {}
   if (nome === 'Admin') return e.next()
   function telaModulo(modulo) {
-    // 23/12/2026 — CORRIGIDO: esta copia resolvia so 2 modulos, enquanto a do
-    // LIST resolvia 10. Efeito: view/create/update/delete devolviam tela=null
-    // para documentos-importacoes, atas-reunioes, tarefas-agenda,
-    // desempenho-unidade, ia-gemini, arvore-menus, controle-acessos e
-    // plano-estrategico -> a checagem devolvia false e a API respondia 403
-    // SEMPRE para grupo nao-Admin. As cinco copias agora resolvem os mesmos
-    // modulos, na mesma ordem do bloco de LIST (o teste de paridade em
-    // src/__tests__/api-gate-parity.test.ts trava essa igualdade).
-    if (modulo === 'dashboard-executivo') return 'dashboard'
-    if (modulo === 'financeiro-contabil') return 'financeiro'
-    if (modulo === 'desempenho-unidade') return 'desempenho'
-    if (modulo === 'documentos-importacoes') return 'documentos'
-    if (modulo === 'tarefas-agenda') return 'tarefas'
-    if (modulo === 'atas-reunioes') return 'atas'
-    if (modulo === 'ia-gemini') return 'ia'
-    if (modulo === 'arvore-menus') return 'menus'
-    if (modulo === 'controle-acessos') return 'acessos'
-    if (modulo === 'plano-estrategico') return 'plano-estrategico'
-    if (MODULOS_COM_MATRIZ[modulo]) return modulo
+    // 23/12/2026 — UNIFICADA: as cinco cópias usam exatamente esta
+    // implementação. Antes, a cópia do LIST resolvia 10 módulos e as de
+    // view/create/update/delete resolviam 2, o que fazia a API responder 403
+    // sempre para grupo não-Admin em documentos-importacoes, atas-reunioes,
+    // tarefas-agenda, desempenho-unidade, ia-gemini, arvore-menus,
+    // controle-acessos e plano-estrategico. O teste de paridade
+    // (src/__tests__/api-gate-parity.test.ts) trava essa igualdade.
+    const MODULO_TELA = new Map([
+      ['dashboard-executivo', 'dashboard'],
+      ['financeiro-contabil', 'financeiro'],
+      ['desempenho-unidade', 'desempenho'],
+      ['documentos-importacoes', 'documentos'],
+      ['tarefas-agenda', 'tarefas'],
+      ['atas-reunioes', 'atas'],
+      ['ia-gemini', 'ia'],
+      ['arvore-menus', 'menus'],
+      ['controle-acessos', 'acessos'],
+      ['plano-estrategico', 'plano-estrategico'],
+    ])
+    const MODULOS_COM_MATRIZ = new Map([
+      ['dashboard', 1],
+      ['financeiro', 1],
+      ['financeiro_real', 1],
+      ['desempenho', 1],
+      ['indicadores', 1],
+      ['documentos', 1],
+      ['tarefas', 1],
+      ['projetos', 1],
+      ['atas', 1],
+      ['emails', 1],
+      ['contratos', 1],
+      ['power-bi', 1],
+      ['ia', 1],
+      ['menus', 1],
+      ['acessos', 1],
+      ['cotacoes', 1],
+      ['plano-estrategico', 1],
+    ])
+    if (MODULO_TELA.has(modulo)) return MODULO_TELA.get(modulo)
+    if (MODULOS_COM_MATRIZ.has(modulo)) return modulo
     return null
   }
   // 19/11/2026 — TELA NOVA NASCE SEM PERMISSÃO (diretiva do dono).
@@ -427,25 +445,46 @@ onRecordCreateRequest((e) => {
   } catch (_) {}
   if (nome === 'Admin') return e.next()
   function telaModulo(modulo) {
-    // 23/12/2026 — CORRIGIDO: esta copia resolvia so 2 modulos, enquanto a do
-    // LIST resolvia 10. Efeito: view/create/update/delete devolviam tela=null
-    // para documentos-importacoes, atas-reunioes, tarefas-agenda,
-    // desempenho-unidade, ia-gemini, arvore-menus, controle-acessos e
-    // plano-estrategico -> a checagem devolvia false e a API respondia 403
-    // SEMPRE para grupo nao-Admin. As cinco copias agora resolvem os mesmos
-    // modulos, na mesma ordem do bloco de LIST (o teste de paridade em
-    // src/__tests__/api-gate-parity.test.ts trava essa igualdade).
-    if (modulo === 'dashboard-executivo') return 'dashboard'
-    if (modulo === 'financeiro-contabil') return 'financeiro'
-    if (modulo === 'desempenho-unidade') return 'desempenho'
-    if (modulo === 'documentos-importacoes') return 'documentos'
-    if (modulo === 'tarefas-agenda') return 'tarefas'
-    if (modulo === 'atas-reunioes') return 'atas'
-    if (modulo === 'ia-gemini') return 'ia'
-    if (modulo === 'arvore-menus') return 'menus'
-    if (modulo === 'controle-acessos') return 'acessos'
-    if (modulo === 'plano-estrategico') return 'plano-estrategico'
-    if (MODULOS_COM_MATRIZ[modulo]) return modulo
+    // 23/12/2026 — UNIFICADA: as cinco cópias usam exatamente esta
+    // implementação. Antes, a cópia do LIST resolvia 10 módulos e as de
+    // view/create/update/delete resolviam 2, o que fazia a API responder 403
+    // sempre para grupo não-Admin em documentos-importacoes, atas-reunioes,
+    // tarefas-agenda, desempenho-unidade, ia-gemini, arvore-menus,
+    // controle-acessos e plano-estrategico. O teste de paridade
+    // (src/__tests__/api-gate-parity.test.ts) trava essa igualdade.
+    const MODULO_TELA = new Map([
+      ['dashboard-executivo', 'dashboard'],
+      ['financeiro-contabil', 'financeiro'],
+      ['desempenho-unidade', 'desempenho'],
+      ['documentos-importacoes', 'documentos'],
+      ['tarefas-agenda', 'tarefas'],
+      ['atas-reunioes', 'atas'],
+      ['ia-gemini', 'ia'],
+      ['arvore-menus', 'menus'],
+      ['controle-acessos', 'acessos'],
+      ['plano-estrategico', 'plano-estrategico'],
+    ])
+    const MODULOS_COM_MATRIZ = new Map([
+      ['dashboard', 1],
+      ['financeiro', 1],
+      ['financeiro_real', 1],
+      ['desempenho', 1],
+      ['indicadores', 1],
+      ['documentos', 1],
+      ['tarefas', 1],
+      ['projetos', 1],
+      ['atas', 1],
+      ['emails', 1],
+      ['contratos', 1],
+      ['power-bi', 1],
+      ['ia', 1],
+      ['menus', 1],
+      ['acessos', 1],
+      ['cotacoes', 1],
+      ['plano-estrategico', 1],
+    ])
+    if (MODULO_TELA.has(modulo)) return MODULO_TELA.get(modulo)
+    if (MODULOS_COM_MATRIZ.has(modulo)) return modulo
     return null
   }
   const MODULOS_EXPLICITOS = {}
@@ -551,25 +590,46 @@ onRecordUpdateRequest((e) => {
   } catch (_) {}
   if (nome === 'Admin') return e.next()
   function telaModulo(modulo) {
-    // 23/12/2026 — CORRIGIDO: esta copia resolvia so 2 modulos, enquanto a do
-    // LIST resolvia 10. Efeito: view/create/update/delete devolviam tela=null
-    // para documentos-importacoes, atas-reunioes, tarefas-agenda,
-    // desempenho-unidade, ia-gemini, arvore-menus, controle-acessos e
-    // plano-estrategico -> a checagem devolvia false e a API respondia 403
-    // SEMPRE para grupo nao-Admin. As cinco copias agora resolvem os mesmos
-    // modulos, na mesma ordem do bloco de LIST (o teste de paridade em
-    // src/__tests__/api-gate-parity.test.ts trava essa igualdade).
-    if (modulo === 'dashboard-executivo') return 'dashboard'
-    if (modulo === 'financeiro-contabil') return 'financeiro'
-    if (modulo === 'desempenho-unidade') return 'desempenho'
-    if (modulo === 'documentos-importacoes') return 'documentos'
-    if (modulo === 'tarefas-agenda') return 'tarefas'
-    if (modulo === 'atas-reunioes') return 'atas'
-    if (modulo === 'ia-gemini') return 'ia'
-    if (modulo === 'arvore-menus') return 'menus'
-    if (modulo === 'controle-acessos') return 'acessos'
-    if (modulo === 'plano-estrategico') return 'plano-estrategico'
-    if (MODULOS_COM_MATRIZ[modulo]) return modulo
+    // 23/12/2026 — UNIFICADA: as cinco cópias usam exatamente esta
+    // implementação. Antes, a cópia do LIST resolvia 10 módulos e as de
+    // view/create/update/delete resolviam 2, o que fazia a API responder 403
+    // sempre para grupo não-Admin em documentos-importacoes, atas-reunioes,
+    // tarefas-agenda, desempenho-unidade, ia-gemini, arvore-menus,
+    // controle-acessos e plano-estrategico. O teste de paridade
+    // (src/__tests__/api-gate-parity.test.ts) trava essa igualdade.
+    const MODULO_TELA = new Map([
+      ['dashboard-executivo', 'dashboard'],
+      ['financeiro-contabil', 'financeiro'],
+      ['desempenho-unidade', 'desempenho'],
+      ['documentos-importacoes', 'documentos'],
+      ['tarefas-agenda', 'tarefas'],
+      ['atas-reunioes', 'atas'],
+      ['ia-gemini', 'ia'],
+      ['arvore-menus', 'menus'],
+      ['controle-acessos', 'acessos'],
+      ['plano-estrategico', 'plano-estrategico'],
+    ])
+    const MODULOS_COM_MATRIZ = new Map([
+      ['dashboard', 1],
+      ['financeiro', 1],
+      ['financeiro_real', 1],
+      ['desempenho', 1],
+      ['indicadores', 1],
+      ['documentos', 1],
+      ['tarefas', 1],
+      ['projetos', 1],
+      ['atas', 1],
+      ['emails', 1],
+      ['contratos', 1],
+      ['power-bi', 1],
+      ['ia', 1],
+      ['menus', 1],
+      ['acessos', 1],
+      ['cotacoes', 1],
+      ['plano-estrategico', 1],
+    ])
+    if (MODULO_TELA.has(modulo)) return MODULO_TELA.get(modulo)
+    if (MODULOS_COM_MATRIZ.has(modulo)) return modulo
     return null
   }
   const MODULOS_EXPLICITOS = {}
@@ -675,25 +735,46 @@ onRecordDeleteRequest((e) => {
   } catch (_) {}
   if (nome === 'Admin') return e.next()
   function telaModulo(modulo) {
-    // 23/12/2026 — CORRIGIDO: esta copia resolvia so 2 modulos, enquanto a do
-    // LIST resolvia 10. Efeito: view/create/update/delete devolviam tela=null
-    // para documentos-importacoes, atas-reunioes, tarefas-agenda,
-    // desempenho-unidade, ia-gemini, arvore-menus, controle-acessos e
-    // plano-estrategico -> a checagem devolvia false e a API respondia 403
-    // SEMPRE para grupo nao-Admin. As cinco copias agora resolvem os mesmos
-    // modulos, na mesma ordem do bloco de LIST (o teste de paridade em
-    // src/__tests__/api-gate-parity.test.ts trava essa igualdade).
-    if (modulo === 'dashboard-executivo') return 'dashboard'
-    if (modulo === 'financeiro-contabil') return 'financeiro'
-    if (modulo === 'desempenho-unidade') return 'desempenho'
-    if (modulo === 'documentos-importacoes') return 'documentos'
-    if (modulo === 'tarefas-agenda') return 'tarefas'
-    if (modulo === 'atas-reunioes') return 'atas'
-    if (modulo === 'ia-gemini') return 'ia'
-    if (modulo === 'arvore-menus') return 'menus'
-    if (modulo === 'controle-acessos') return 'acessos'
-    if (modulo === 'plano-estrategico') return 'plano-estrategico'
-    if (MODULOS_COM_MATRIZ[modulo]) return modulo
+    // 23/12/2026 — UNIFICADA: as cinco cópias usam exatamente esta
+    // implementação. Antes, a cópia do LIST resolvia 10 módulos e as de
+    // view/create/update/delete resolviam 2, o que fazia a API responder 403
+    // sempre para grupo não-Admin em documentos-importacoes, atas-reunioes,
+    // tarefas-agenda, desempenho-unidade, ia-gemini, arvore-menus,
+    // controle-acessos e plano-estrategico. O teste de paridade
+    // (src/__tests__/api-gate-parity.test.ts) trava essa igualdade.
+    const MODULO_TELA = new Map([
+      ['dashboard-executivo', 'dashboard'],
+      ['financeiro-contabil', 'financeiro'],
+      ['desempenho-unidade', 'desempenho'],
+      ['documentos-importacoes', 'documentos'],
+      ['tarefas-agenda', 'tarefas'],
+      ['atas-reunioes', 'atas'],
+      ['ia-gemini', 'ia'],
+      ['arvore-menus', 'menus'],
+      ['controle-acessos', 'acessos'],
+      ['plano-estrategico', 'plano-estrategico'],
+    ])
+    const MODULOS_COM_MATRIZ = new Map([
+      ['dashboard', 1],
+      ['financeiro', 1],
+      ['financeiro_real', 1],
+      ['desempenho', 1],
+      ['indicadores', 1],
+      ['documentos', 1],
+      ['tarefas', 1],
+      ['projetos', 1],
+      ['atas', 1],
+      ['emails', 1],
+      ['contratos', 1],
+      ['power-bi', 1],
+      ['ia', 1],
+      ['menus', 1],
+      ['acessos', 1],
+      ['cotacoes', 1],
+      ['plano-estrategico', 1],
+    ])
+    if (MODULO_TELA.has(modulo)) return MODULO_TELA.get(modulo)
+    if (MODULOS_COM_MATRIZ.has(modulo)) return modulo
     return null
   }
   const MODULOS_EXPLICITOS = {}
