@@ -2919,7 +2919,37 @@ routerAdd(
        */
       let rG = null
       let fonteGrupos = 'erp'
-      if (tipo === 'inventario') {
+      /**
+       * O DETALHE LOCAL NAO SERVE TODA DATA — STOCK a, 22/12/2026.
+       * =========================================================
+       * MEDIDO: `casafruti_estoque_periodo` tem produto a produto em 47 dos
+       * 412 pares (loja x data) — so' as datas de CONTAGEM. Nas datas de
+       * fechamento (30/11 etc.) ele simplesmente nao tem linha.
+       *
+       * Como o N1 passou a exibir o FECHAMENTO (item STOCK b), o N2 tentava
+       * o detalhe local, recebia 0 linhas e devolvia o valor da contagem de
+       * 10/11 — por isso a soma dos grupos nunca fechava com o N1.
+       *
+       * AGORA: com `data_ref` explicita, o detalhe local so' e' usado se ele
+       * realmente tem aquela data. Sem linha, cai no ERP, que tem todas.
+       */
+      let detalheTemData = true
+      if (tipo === 'inventario' && dataPedida) {
+        try {
+          const dtIso = dataPedida.split('/').reverse().join('-')
+          const chk = $app.findRecordsByFilter(
+            'casafruti_estoque_periodo',
+            'codemp = ' + emp + " && data_ref = '" + dtIso + "'",
+            '',
+            1,
+            0,
+          )
+          detalheTemData = !!(chk && chk.length)
+        } catch (_) {
+          detalheTemData = false
+        }
+      }
+      if (tipo === 'inventario' && detalheTemData) {
         try {
           const tokL = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
           const urlL = String($secrets.get('PB_INSTANCE_URL') || '')
