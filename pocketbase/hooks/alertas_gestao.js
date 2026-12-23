@@ -414,6 +414,26 @@ routerAdd(
   'POST',
   '/backend/v1/alertas/config',
   (e) => {
+    /**
+     * PERMISSÃO — antes de qualquer leitura ou gravação.
+     * Superusuário passa. Usuário comum passa só se o grupo for o permitido
+     * ('shq5ts4dhscdvhx') ou se o grupo se chamar 'Admin' em grupos_permissao.
+     * Sem permissão: 403 e a configuração não é alterada.
+     */
+    let ehPermitido = e.hasSuperuserAuth()
+    if (!ehPermitido && e.auth) {
+      try {
+        const gid = e.auth.getString('grupo_id')
+        if (gid === 'shq5ts4dhscdvhx') {
+          ehPermitido = true
+        } else if (gid) {
+          const g = $app.findRecordById('grupos_permissao', gid)
+          ehPermitido = String(g.getString('nome')).trim() === 'Admin'
+        }
+      } catch (_) {}
+    }
+    if (!ehPermitido) throw new ForbiddenError('Seu grupo nao tem acesso a este modulo do portal.')
+
     const b = e.requestInfo().body || {}
     const chave = String(b.chave || '').trim()
     if (!chave) return e.json(400, { ok: false, erro: 'Informe a chave do job.' })
@@ -480,6 +500,26 @@ routerAdd(
   'POST',
   '/backend/v1/alertas/executar',
   (e) => {
+    /**
+     * PERMISSÃO — antes de qualquer operação.
+     * Superusuário passa. Usuário comum passa só se o grupo for o permitido
+     * ('shq5ts4dhscdvhx') ou se o grupo se chamar 'Admin' em grupos_permissao.
+     * Sem permissão: 403 e nenhum job é disparado.
+     */
+    let ehPermitido = e.hasSuperuserAuth()
+    if (!ehPermitido && e.auth) {
+      try {
+        const gid = e.auth.getString('grupo_id')
+        if (gid === 'shq5ts4dhscdvhx') {
+          ehPermitido = true
+        } else if (gid) {
+          const g = $app.findRecordById('grupos_permissao', gid)
+          ehPermitido = String(g.getString('nome')).trim() === 'Admin'
+        }
+      } catch (_) {}
+    }
+    if (!ehPermitido) throw new ForbiddenError('Seu grupo nao tem acesso a este modulo do portal.')
+
     const b = e.requestInfo().body || {}
     const chave = String(b.chave || '').trim()
     if (!chave) return e.json(400, { ok: false, erro: 'Informe a chave do job.' })
@@ -635,6 +675,26 @@ routerAdd(
   'GET',
   '/backend/v1/alertas/historico',
   (e) => {
+    /**
+     * PERMISSÃO — antes de qualquer consulta.
+     * Superusuário passa. Usuário comum passa só se o grupo for o permitido
+     * ('shq5ts4dhscdvhx') ou se o grupo se chamar 'Admin' em grupos_permissao.
+     * Sem permissão: 403 e o histórico não é lido.
+     */
+    let ehPermitido = e.hasSuperuserAuth()
+    if (!ehPermitido && e.auth) {
+      try {
+        const gid = e.auth.getString('grupo_id')
+        if (gid === 'shq5ts4dhscdvhx') {
+          ehPermitido = true
+        } else if (gid) {
+          const g = $app.findRecordById('grupos_permissao', gid)
+          ehPermitido = String(g.getString('nome')).trim() === 'Admin'
+        }
+      } catch (_) {}
+    }
+    if (!ehPermitido) throw new ForbiddenError('Seu grupo nao tem acesso a este modulo do portal.')
+
     const q = e.requestInfo().query || {}
     const chave = String(q.chave || '').trim()
     if (!chave) return e.json(400, { ok: false, erro: 'Informe chave.' })
