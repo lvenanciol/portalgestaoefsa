@@ -594,13 +594,14 @@ routerAdd(
        * Onde produto_metricas tem dado, as duas batem no centavo — é a mesma
        * conta. A diferença é só COBERTURA.
        */
-      const gLocal = grupoMes[k]
+      /**
+       * `grupoMes[loja]` é o NÚMERO já somado (não um objeto com `.fat`).
+       * A primeira versão testava `gLocal.fat`, que em número é `undefined`,
+       * e o ternário caía sempre no fallback — a opção A não fazia efeito.
+       */
+      const gLocal = Number(grupoMes[k] || 0)
       const fatLinha =
-        gLocal && Number(gLocal.fat) > 0
-          ? Number(gLocal.fat)
-          : pLocal && Number(pLocal.fat) > 0
-            ? Number(pLocal.fat)
-            : cmvFat
+        gLocal > 0 ? gLocal : pLocal && Number(pLocal.fat) > 0 ? Number(pLocal.fat) : cmvFat
       const aa = mapaAA[k] || { cupons: 0, faturamento: 0 }
       const ma = mapaMA[k] || { cupons: 0, faturamento: 0 }
       const cmvPct = cmvFat ? round2((custo / cmvFat) * 100) : null
