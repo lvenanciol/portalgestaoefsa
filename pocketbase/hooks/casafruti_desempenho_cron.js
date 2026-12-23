@@ -1500,8 +1500,21 @@ cronAdd('casafruti_cmc_aquecer', '*/5 * * * *', () => {
         p.mes +
         '&nivel=pai&tipo=faturamento&forcar=1' +
         (emp ? '&empresa=' + emp : '')
+      /**
+       * CHAVE `v3` — CORRIGIDO 23/12/2026 (erro meu na primeira versão).
+       * Existem DUAS chaves de CMC no arquivo:
+       *   · `v3` (linha ~8728) — o caminho que a TELA usa, no bloco
+       *     `tipo=faturamento&nivel=pai` (CFAT a1). É esta que precisa estar
+       *     quente.
+       *   · `v1` (linha ~10447) — bloco antigo, posterior ao retorno da rota.
+       * Eu tinha apontado o cron para `v1`: as chaves existentes nos logs
+       * (`casafruti_cmc_v3_202612_*`, gravadas 12:09) confirmam que o v3 é o
+       * vivo. Aquecer o v1 seria trabalho jogado fora.
+       * A URL abaixo (`forcar=1` sem cache-hit) percorre exatamente o caminho
+       * que grava o `v3`.
+       */
       const chave =
-        'casafruti_cmc_v1_' + p.ano + String(p.mes).padStart(2, '0') + '_' + (emp || 'todas')
+        'casafruti_cmc_v3_' + p.ano + String(p.mes).padStart(2, '0') + '_' + (emp || 'todas')
       const t1 = Date.now()
       try {
         const r = $http.send({
