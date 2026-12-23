@@ -8412,7 +8412,23 @@ routerAdd(
                   iniCmc +
                   ' AND CAB.DTNEG<' +
                   fimCmc +
-                  ' GROUP BY CASE WHEN G.CODGRUPAI IS NULL OR G.CODGRUPAI <= 0 OR G.CODGRUPAI = -999999999 THEN NVL(G.CODGRUPOPROD,-1) ELSE G.CODGRUPAI END'
+                  /**
+                   * GROUP BY X SELECT — CORRIGIDO 23/12/2026 (item 2).
+                   * =========================================
+                   * ORA-00979 ("não é uma expressão GROUP BY"), a cada hora no
+                   * aquecimento. NÃO é erro de lógica: o Oracle compara a
+                   * expressão do SELECT com a do GROUP BY por TEXTO.
+                   *
+                   *   SELECT   ... THEN G.CODGRUPOPROD  ELSE G.CODGRUPAI END COD
+                   *   GROUP BY ... THEN NVL(G.CODGRUPOPROD,-1) ELSE ...  ← difere
+                   *
+                   * O `NVL` no GROUP BY tornava as duas expressões distintas
+                   * para o parser, e a consulta era recusada inteira — o mapa
+                   * de CMC ficava vazio e o cache nunca era gravado.
+                   *
+                   * Agora as duas são literalmente a MESMA string.
+                   */
+                  ' GROUP BY CASE WHEN G.CODGRUPAI IS NULL OR G.CODGRUPAI <= 0 OR G.CODGRUPAI = -999999999 THEN G.CODGRUPOPROD ELSE G.CODGRUPAI END'
                 const rCmc = rodar(sqlCmc)
                 if (rCmc.erro) {
                   try {
