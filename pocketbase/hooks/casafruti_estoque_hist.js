@@ -345,3 +345,71 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
     amostra: gravados.slice(0, 4),
   })
 })
+
+/**
+ * SONDA TEMPORARIA — 23/12/2026. Responde: o ERP permite pedir SO o que mudou?
+ * REMOVER depois da medicao.
+ */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_tgfcus', (e) => {
+  if (!e.auth) return e.unauthorizedError('auth')
+  const sec = $secrets.get('PGE_PROXY_SECRET') || ''
+  const edge = $secrets.get('PGE_EDGE_URL') || ''
+  let cred = {}
+  try {
+    const cfg = $app.findFirstRecordByFilter(
+      'integracoes_config',
+      "integracao = 'sankhya_casafruti'",
+    )
+    if (cfg) {
+      const s = cfg.getString('config')
+      if (s) cred = JSON.parse(s)
+    }
+  } catch (_) {}
+  const limpo = function (v) {
+    const s = String(v || '').trim()
+    return s && s.indexOf('\u2022') === -1 ? s : ''
+  }
+  const rodar = function (sql) {
+    try {
+      const res = $http.send({
+        url: edge,
+        method: 'POST',
+        timeout: 120,
+        headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': sec },
+        body: JSON.stringify({
+          op: 'dbExplorer',
+          empresa: 'casafruti',
+          credenciais: {
+            base_url: limpo(cred.base_url) || 'https://api.sankhya.com.br',
+            x_token: limpo(cred.x_token) || limpo(cred.token),
+            user: String(cred.user || '').trim(),
+            password: limpo(cred.password),
+          },
+          payload: {
+            requestBody: { serviceName: 'DbExplorerSP.executeQuery', requestBody: { sql: sql } },
+          },
+        }),
+      })
+      const dd = res.json || {}
+      const rb = (dd.data && dd.data.responseBody) || {}
+      return { rows: rb.rows || [], erro: rb.error || null }
+    } catch (ec) {
+      return { rows: [], erro: String(ec).slice(0, 120) }
+    }
+  }
+  const out = {}
+  // 1) TGFCUS tem coluna de alteracao?
+  out.colunas = rodar(
+    "SELECT COLUMN_NAME FROM ALL_TAB_COLUMNS WHERE TABLE_NAME = 'TGFCUS' ORDER BY COLUMN_ID",
+  ).rows.map(function (r) {
+    return String(r[0])
+  })
+  // 2) se existir DTALTER, quantas linhas mudaram nos ultimos 45 dias (emp 12)
+  if (out.colunas.indexOf('DTALTER') >= 0) {
+    out.dtalter = rodar(
+      'SELECT COUNT(*) N, MIN(DTALTER) DE, MAX(DTALTER) ATE FROM TGFCUS ' +
+        'WHERE CODEMP = 12 AND DTALTER >= ADD_MONTHS(TRUNC(SYSDATE), -2)',
+    ).rows
+  }
+  return e.json(200, { ok: true, out: out })
+})
