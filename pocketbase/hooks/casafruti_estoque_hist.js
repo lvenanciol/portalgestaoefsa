@@ -345,3 +345,96 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
     amostra: gravados.slice(0, 4),
   })
 })
+
+/** SONDA TEMPORARIA — 23/12/2026 12:25. Mede a diferenca de faturamento. REMOVER. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_fat', (e) => {
+  if (!e.auth) return e.unauthorizedError('auth')
+  const sec = $secrets.get('PGE_PROXY_SECRET') || ''
+  const edge = $secrets.get('PGE_EDGE_URL') || ''
+  let cred = {}
+  try {
+    const cfg = $app.findFirstRecordByFilter(
+      'integracoes_config',
+      "integracao = 'sankhya_casafruti'",
+    )
+    if (cfg) {
+      const s = cfg.getString('config')
+      if (s) cred = JSON.parse(s)
+    }
+  } catch (_) {}
+  const limpo = function (v) {
+    const s = String(v || '').trim()
+    return s && s.indexOf('\u2022') === -1 ? s : ''
+  }
+  const rodar = function (sql) {
+    try {
+      const res = $http.send({
+        url: edge,
+        method: 'POST',
+        timeout: 175,
+        headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': sec },
+        body: JSON.stringify({
+          op: 'dbExplorer',
+          empresa: 'casafruti',
+          credenciais: {
+            base_url: limpo(cred.base_url) || 'https://api.sankhya.com.br',
+            x_token: limpo(cred.x_token) || limpo(cred.token),
+            user: String(cred.user || '').trim(),
+            password: limpo(cred.password),
+          },
+          payload: {
+            requestBody: { serviceName: 'DbExplorerSP.executeQuery', requestBody: { sql: sql } },
+          },
+        }),
+      })
+      const dd = res.json || {}
+      const rb = (dd.data && dd.data.responseBody) || {}
+      return { rows: rb.rows || [], erro: rb.error || null }
+    } catch (ec) {
+      return { rows: [], erro: String(ec).slice(0, 160) }
+    }
+  }
+  const ini = "TO_DATE('01/12/2026','DD/MM/YYYY')"
+  const fim = "TO_DATE('01/01/2027','DD/MM/YYYY')"
+  const out = {}
+  /* 1) total da nota (o que a tela mostra hoje) */
+  out.vlrnota = rodar(
+    "SELECT ROUND(SUM(CAB.VLRNOTA),2) T FROM TGFCAB CAB WHERE CAB.TIPMOV='V' " +
+      'AND CAB.DTNEG>=' +
+      ini +
+      ' AND CAB.DTNEG<' +
+      fim +
+      ' AND CAB.CODEMP BETWEEN 1 AND 15',
+  ).rows
+  /* 2) total por item com rateio (sem filtro de grupo) */
+  out.item_total = rodar(
+    'SELECT ROUND(SUM(ITE.VLRTOT * (CAB.VLRNOTA / DECODE(CAB.VLRNOTA,0,1,' +
+      '(SELECT SUM(I2.VLRTOT) FROM TGFITE I2 WHERE I2.NUNOTA=CAB.NUNOTA)))),2) T ' +
+      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+      "WHERE CAB.TIPMOV='V' AND CAB.CODTIPOPER IN (1101,1154,1156) " +
+      'AND CAB.DTNEG>=' +
+      ini +
+      ' AND CAB.DTNEG<' +
+      fim +
+      ' AND CAB.CODEMP BETWEEN 1 AND 15',
+  ).rows
+  /* 3) por GRUPO PAI (a mesma regra do codigo) */
+  out.por_grupo = rodar(
+    'SELECT CASE WHEN G.CODGRUPAI IS NULL OR G.CODGRUPAI <= 0 OR G.CODGRUPAI = -999999999 ' +
+      'THEN NVL(G.CODGRUPOPROD,-1) ELSE G.CODGRUPAI END COD, ' +
+      'ROUND(SUM(ITE.VLRTOT * (CAB.VLRNOTA / DECODE(CAB.VLRNOTA,0,1,' +
+      '(SELECT SUM(I2.VLRTOT) FROM TGFITE I2 WHERE I2.NUNOTA=CAB.NUNOTA)))),2) FAT ' +
+      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+      'LEFT JOIN TGFPRO P ON P.CODPROD=ITE.CODPROD ' +
+      'LEFT JOIN TGFGRU G ON G.CODGRUPOPROD=P.CODGRUPOPROD ' +
+      "WHERE CAB.TIPMOV='V' AND CAB.CODTIPOPER IN (1101,1154,1156) " +
+      'AND CAB.DTNEG>=' +
+      ini +
+      ' AND CAB.DTNEG<' +
+      fim +
+      ' AND CAB.CODEMP BETWEEN 1 AND 15 ' +
+      'GROUP BY CASE WHEN G.CODGRUPAI IS NULL OR G.CODGRUPAI <= 0 OR G.CODGRUPAI = -999999999 ' +
+      'THEN NVL(G.CODGRUPOPROD,-1) ELSE G.CODGRUPAI END ORDER BY 1',
+  ).rows
+  return e.json(200, out)
+})
