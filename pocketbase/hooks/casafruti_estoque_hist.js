@@ -345,3 +345,87 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
     amostra: gravados.slice(0, 4),
   })
 })
+
+/** SONDA TEMPORARIA — 23/12/2026 12:42. Mede o custo do CMC por produto. REMOVER. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_cmcprod', (e) => {
+  if (!e.auth) return e.unauthorizedError('auth')
+  const q = e.requestInfo().query || {}
+  const emp = String(q.empresa || '1')
+  const sec = $secrets.get('PGE_PROXY_SECRET') || ''
+  const edge = $secrets.get('PGE_EDGE_URL') || ''
+  let cred = {}
+  try {
+    const cfg = $app.findFirstRecordByFilter(
+      'integracoes_config',
+      "integracao = 'sankhya_casafruti'",
+    )
+    if (cfg) {
+      const s = cfg.getString('config')
+      if (s) cred = JSON.parse(s)
+    }
+  } catch (_) {}
+  const limpo = function (v) {
+    const s = String(v || '').trim()
+    return s && s.indexOf('\u2022') === -1 ? s : ''
+  }
+  const rodar = function (sql) {
+    const t0 = Date.now()
+    try {
+      const res = $http.send({
+        url: edge,
+        method: 'POST',
+        timeout: 175,
+        headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': sec },
+        body: JSON.stringify({
+          op: 'dbExplorer',
+          empresa: 'casafruti',
+          credenciais: {
+            base_url: limpo(cred.base_url) || 'https://api.sankhya.com.br',
+            x_token: limpo(cred.x_token) || limpo(cred.token),
+            user: String(cred.user || '').trim(),
+            password: limpo(cred.password),
+          },
+          payload: {
+            requestBody: { serviceName: 'DbExplorerSP.executeQuery', requestBody: { sql: sql } },
+          },
+        }),
+      })
+      const dd = res.json || {}
+      const rb = (dd.data && dd.data.responseBody) || {}
+      return { rows: rb.rows || [], erro: rb.error || null, ms: Date.now() - t0 }
+    } catch (ec) {
+      return { rows: [], erro: String(ec).slice(0, 160), ms: Date.now() - t0 }
+    }
+  }
+  const ini = "TO_DATE('01/12/2026','DD/MM/YYYY')"
+  const fim = "TO_DATE('01/01/2027','DD/MM/YYYY')"
+  const t0 = Date.now()
+  const r = rodar(
+    'SELECT ITE.CODPROD, ROUND(SUM(NVL(ITE.VLRTOT,0)),2) CMC, ' +
+      'ROUND(SUM(ITE.QTDNEG),2) QTD, COUNT(DISTINCT CAB.NUNOTA) NFS ' +
+      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+      "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 " +
+      'AND CAB.CODEMP = ' +
+      emp +
+      ' ' +
+      'AND CAB.DTNEG>=' +
+      ini +
+      ' AND CAB.DTNEG<' +
+      fim +
+      ' GROUP BY ITE.CODPROD',
+  )
+  return e.json(200, {
+    ok: !r.erro,
+    erro: r.erro,
+    ms_erp: r.ms,
+    ms_total: Date.now() - t0,
+    linhas: (r.rows || []).length,
+    amostra: (r.rows || []).slice(0, 6),
+    soma_cmc:
+      Math.round(
+        (r.rows || []).reduce(function (a, x) {
+          return a + (Number(x[1]) || 0)
+        }, 0) * 100,
+      ) / 100,
+  })
+})
