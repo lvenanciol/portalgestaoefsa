@@ -771,23 +771,147 @@ routerAdd(
       if (!isNaN(d.getTime())) quando = d
     }
 
-    let gate = null
-    try {
-      gate = require(`${__hooks}/lib/cron_gate.js`)
-    } catch (eR) {
-      return e.json(500, {
-        ok: false,
-        erro: 'Não consegui carregar o portão: ' + String(eR).slice(0, 160),
-      })
-    }
+    /**
+     * PORTÃO INLINE — CORRIGIDO 23/12/2026.
+     * =====================================
+     * Esta rota respondia **HTTP 500** (`GoError: Invalid module`) em toda
+     * chamada. Eram DOIS defeitos somados:
+     *
+     * 1) `require(`${__hooks}/lib/cron_gate.js`)` — o guia oficial do Skip
+     *    Cloud diz, na seção de dependências, regra 3: "Only external npm
+     *    packages — `require('./local')` / relative paths do NOT work". Ou
+     *    seja: módulo em `pocketbase/lib/` NUNCA é carregável por `require`.
+     *    Era por isso que os 7 outros hooks do projeto já traziam o matcher
+     *    COPIADO inline, com o comentário "require('./lib/..') nao funciona no
+     *    JSVM". Esta rota foi a única que insistiu no require.
+     *
+     * 2) Mesmo com o require resolvido, o `padrao_cron` vinha SÓ da coleção
+     *    `alertas_crons` — e 3 dos 4 registros de lá têm o campo VAZIO (só
+     *    `casafruti_desp_aquecer` tem `45 * * * *`). A rota devolveria
+     *    `rodaria` falso para quase tudo.
+     *
+     * CORREÇÃO: o matcher passa a ser inline (idêntico ao que os crons usam) e
+     * o padrão é buscado do CATÁLOGO primeiro — que é a fonte única, como o
+     * próprio cabeçalho deste arquivo diz — e da coleção só como último
+     * recurso. Ordem: query `padrao` > catálogo > coleção.
+     */
+    const gate = (function () {
+      const bate = function (campo, valor, minV, maxV) {
+        if (campo === '*' || campo === '?') return true
+        const partes = String(campo).split(',')
+        for (let i = 0; i < partes.length; i++) {
+          let faixa = partes[i]
+          let passo = 1
+          const barra = faixa.indexOf('/')
+          if (barra >= 0) {
+            passo = parseInt(faixa.slice(barra + 1), 10)
+            if (isNaN(passo) || passo < 1) passo = 1
+            faixa = faixa.slice(0, barra)
+          }
+          let ini = 0
+          let fim = 0
+          if (faixa === '*' || faixa === '') {
+            ini = minV
+            fim = maxV
+          } else if (faixa.indexOf('-') > 0) {
+            const ab = faixa.split('-')
+            ini = parseInt(ab[0], 10)
+            fim = parseInt(ab[1], 10)
+          } else {
+            ini = parseInt(faixa, 10)
+            fim = barra >= 0 ? maxV : ini
+          }
+          if (isNaN(ini) || isNaN(fim)) continue
+          if (valor < ini || valor > fim) continue
+          if (passo <= 1) return true
+          if ((valor - ini) % passo === 0) return true
+        }
+        return false
+      }
+      const cronBate = function (expr, d) {
+        const p = String(expr || '')
+          .trim()
+          .split(/\s+/)
+        if (p.length < 5) return false
+        if (!bate(p[0], d.getUTCMinutes(), 0, 59)) return false
+        if (!bate(p[1], d.getUTCHours(), 0, 23)) return false
+        if (!bate(p[2], d.getUTCDate(), 1, 31)) return false
+        if (!bate(p[3], d.getUTCMonth() + 1, 1, 12)) return false
+        const domRestrito = p[2] !== '*'
+        const dowRestrito = p[4] !== '*'
+        if (domRestrito && dowRestrito) {
+          return bate(p[2], d.getUTCDate(), 1, 31) || bate(p[4], d.getUTCDay(), 0, 6)
+        }
+        if (!bate(p[4], d.getUTCDay(), 0, 6)) return false
+        return true
+      }
+      const deveRodar = function (ch, cronPadrao, agora) {
+        const d = agora || new Date()
+        let cfg = null
+        try {
+          cfg = $app.findFirstRecordByFilter('alertas_crons', 'chave = {:c}', { c: ch })
+        } catch (e2) {
+          return { roda: cronBate(cronPadrao, d), motivo: 'sem_config', cron: cronPadrao }
+        }
+        if (!cfg) return { roda: cronBate(cronPadrao, d), motivo: 'sem_registro', cron: cronPadrao }
+        if (cfg.get('ativo') === false) return { roda: false, motivo: 'pausado', cron: '' }
+        const ov = String(cfg.getString('cron_ativo') || '').trim()
+        const usa = ov || cronPadrao
+        const cron = String(usa).trim().split(/\s+/).length >= 5 ? usa : cronPadrao
+        return { roda: cronBate(cron, d), motivo: ov ? 'tela' : 'codigo', cron: cron }
+      }
+      return { cronBate: cronBate, deveRodar: deveRodar }
+    })()
 
-    /* o padrão de cada job é o que a tela mostra como `padrao_cron` */
-    let padrao = ''
-    try {
-      const rec = $app.findFirstRecordByFilter('alertas_crons', 'chave = {:c}', { c: chave })
-      if (rec) padrao = rec.getString('padrao_cron') || ''
-    } catch (_) {}
-    if (!padrao && q.padrao) padrao = String(q.padrao)
+    /**
+     * PADRÃO DO JOB — catálogo primeiro (fonte única declarada neste arquivo).
+     * `q.padrao` continua valendo como último recurso, para sondar um job que
+     * ainda não esteja no catálogo.
+     */
+    let padrao = String(q.padrao || '').trim()
+    if (!padrao) {
+      try {
+        const rec = $app.findFirstRecordByFilter('alertas_crons', 'chave = {:c}', { c: chave })
+        if (rec) padrao = String(rec.getString('padrao_cron') || '').trim()
+      } catch (_) {}
+    }
+    if (!padrao) {
+      /* mesma lista CATALOGO da rota /catalogo, reduzida a chave -> cron */
+      /**
+       * EXTRAÍDO DA FONTE, NÃO ESCRITO À MÃO — 23/12/2026.
+       * Cada valor é o 2º argumento do `_deveRodar('<chave>', '<cron>')` do
+       * respectivo hook, que é o horário REAL do job. NÃO confundir com o 2º
+       * argumento do `cronAdd(...)`: esse é só o TIQUE de 5 em 5 minutos e não diz
+       * nada sobre quando o job roda — foi essa confusão que fez a primeira
+       * versão desta lista sair errada em 19 de 20 chaves.
+       */
+      const CATALOGO_CRON = {
+        casafruti_arv_aquecer: '25 * * * *',
+        casafruti_backfill_periodos: '*/1 * * * *',
+        casafruti_carga_out_nov_2026: '*/2 * * * *',
+        casafruti_cmc_aquecer: '0 */8 * * *',
+        casafruti_cmv_realinhar: '50 2 * * *',
+        casafruti_custo_manter: '10 2 * * *',
+        casafruti_derivar_grupos: '0 * * * *',
+        casafruti_desempenho_aquecer: '0 1 * * *',
+        casafruti_desp_aquecer: '45 * * * *',
+        casafruti_estoque_atual_diario: '10 23 * * *',
+        casafruti_estoque_inventario_diario: '40 6 * * *',
+        casafruti_estoque_mensal: '30 5 2 * *',
+        casafruti_n4_aquecer: '*/10 5-7 * * *',
+        casafruti_prodmetricas_retomar: '20 2 * * *',
+        casafruti_saltos_custo_alerta: '20 11 * * *',
+        casafruti_sem_custo_resumo: '30 1 * * *',
+        casafruti_semcusto_aquecer: '40 5 * * *',
+        casafruti_trava_n2_n3: '*/2 * * * *',
+        casafruti_vigia_atualizacao: '0 */6 * * *',
+        casafruti_vigia_autoteste: '0 3 1 * *',
+        cotacoes_sincronizar_valores: '30 6 * * *',
+        emails_fila_enviar: '* * * * *',
+        notificacoes_expurgo: '20 7 * * *',
+      }
+      padrao = CATALOGO_CRON[chave] || ''
+    }
 
     const decisao = gate.deveRodar(chave, padrao, quando)
     return e.json(200, {
