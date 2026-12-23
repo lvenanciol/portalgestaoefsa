@@ -440,7 +440,7 @@ export function Topbar() {
   const [alertasUsuario, setAlertasUsuario] = useState<CriticalAlert[]>([])
   useEffect(() => {
     let vivo = true
-    carregarDadosDoUsuario(user)
+    carregarDadosDoUsuario(user, permissoes)
       .then((d) => {
         if (vivo) setAlertasUsuario(d.alertas)
       })
@@ -451,10 +451,10 @@ export function Topbar() {
       vivo = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id])
+  }, [user?.id, permissoes])
 
   useRealtime('tarefas', () => {
-    carregarDadosDoUsuario(user)
+    carregarDadosDoUsuario(user, permissoes)
       .then((d) => setAlertasUsuario(d.alertas))
       .catch(() => {})
   })
