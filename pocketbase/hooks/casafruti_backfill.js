@@ -848,14 +848,43 @@ routerAdd(
       for (const emp of EMPRESAS) {
         totalPares++
         let tem = false
-        if (per === '202610' || per === '202611') {
-          tem = true // carga provada em 13/12 (1.780 pares, 0 divergentes)
-        } else {
+        /**
+         * 202610 E 202611 ERAM "CARREGADOS POR DECRETO" — corrigido 23/12/2026.
+         * ===================================================================
+         * `if (per === '202610' || per === '202611') tem = true` marcava esses
+         * dois meses como completos SEM OLHAR O BANCO. O comentário dizia
+         * "carga provada em 13/12", mas hoje é 23/12 e a carga rodou de novo.
+         * Consequência: a rota de cobertura — que é o PORTÃO DE ACEITE do
+         * backfill — nunca mostraria falta nesses meses, mesmo que houvesse.
+         *
+         * A regra que já vale no resto do projeto: quem decide é o DADO, não a
+         * data em que alguém olhou. Agora os doze meses medem igual.
+         */
+        try {
+          const m = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+            c: 'cfat_per_' + per + '_' + emp,
+          })
+          tem = !!m
+        } catch (_) {}
+        /**
+         * SEM MARCA, MAS COM DADO: conta como carregado.
+         * A marca em `sankhya_cache` é um atalho; o dado em
+         * `casafruti_produto_metricas` é a prova. Já houve caso neste projeto
+         * de dado gravado e par não marcado (a carga que estourava no proxy e
+         * concluía no hook). Sem esta segunda checagem, a cobertura acusaria
+         * falta onde a tabela está cheia — e o backfill recarregaria à toa,
+         * gastando ERP.
+         */
+        if (!tem) {
           try {
-            const m = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
-              c: 'cfat_per_' + per + '_' + emp,
-            })
-            tem = !!m
+            const um = $app.findRecordsByFilter(
+              'casafruti_produto_metricas',
+              "periodo = '" + per + "' && codemp = " + emp,
+              'id',
+              1,
+              0,
+            )
+            tem = !!(um && um.length)
           } catch (_) {}
         }
         if (tem) {
