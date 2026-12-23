@@ -128,9 +128,27 @@ cronAdd('casafruti_tela_aquecer', '*/5 * * * *', () => {
         timeout: 240,
       })
       const ms = Date.now() - t0
+      /**
+       * LEITURA DO CACHE — CORRIGIDA 23/12/2026.
+       * =========================================
+       * As rotas respondem `cache: 'hit'` (STRING — ver casafruti_inventario.js
+       * linhas 195/644/695 e o N1 em 317). O teste anterior era
+       * `r.json.cache.hit === true`: numa string, `.hit` é sempre `undefined`,
+       * então a condição nunca era verdadeira e TODO acerto de cache era
+       * impresso como "(calculado agora)".
+       *
+       * MEDIDO (23/12): 5 chamadas seguidas da rota responderam em 1.096–1.646 ms
+       * com `cache: 'hit'` e `gerado_em` inalterado — cache quente — enquanto o
+       * log dizia "calculado agora". O log era o errado, não o cache.
+       *
+       * Aceita as duas formas ('hit' e {hit:true}) porque o projeto usa string
+       * hoje e pode mudar.
+       */
       let doCache = false
       try {
-        doCache = r.json && r.json.cache && r.json.cache.hit === true
+        const c = r.json && r.json.cache
+        if (c === 'hit') doCache = true
+        else if (c && typeof c === 'object' && c.hit === true) doCache = true
       } catch (_) {}
       log(
         rotulo +
