@@ -1782,6 +1782,15 @@ export function DetalheGruposNovo({
       (a, g) => a + custoDe(g, Number(g.faturamento_mes) || 0, g.cmv_mes),
       0,
     )
+    /**
+     * SOMA DO R$ CMC DAS LINHAS — TAREFA CFAT e, 23/12/2026.
+     * `null` quando NENHUMA linha tem CMC (N2 hoje). `null` e nao `0` porque a
+     * tela precisa distinguir "somou zero" de "nao existe CMC aqui" — a mesma
+     * razao que fez o card CMV usar "—" no lugar de 0,00% (decisao de 22/12).
+     */
+    const cmcMes = arr.some((g: any) => g?.cmc_mes !== null && g?.cmc_mes !== undefined)
+      ? arr.reduce((a, g: any) => a + (Number(g?.cmc_mes) || 0), 0)
+      : null
     const custoAA = arr.reduce((a, g) => {
       const c = g?.custo_aa
       if (c !== undefined && c !== null && isFinite(Number(c))) return a + Number(c)
@@ -1813,6 +1822,28 @@ export function DetalheGruposNovo({
       cmvPct: m ? (custoMes / m) * 100 : null,
       cmvAAPct: aa ? (custoAA / aa) * 100 : null,
       cmvMAPct: ma ? (custoMA / ma) * 100 : null,
+      /**
+       * R$ CMC NO RODAPÉ — TAREFA CFAT e, 23/12/2026.
+       * ============================================
+       * O DONO: "todas as telas dos cards FATURAMENTO, CMV, CUPONS, TICKET
+       * MEDIO, PRECO MEDIO, PERDAS, CONSUMO, INVENTARIO e ESTOQUE devem exibir
+       * rodape totalizador das colunas".
+       *
+       * MEDIDO ANTES: as colunas `cmc_reais` e `cmc_pct` existiam na grade
+       * desde a CFAT a1 (21/12), mas o rodapé não as cobria — o total ficava
+       * em branco nas duas.
+       *
+       * `cmc_mes` é grandeza aditiva (R$ de compra), então o total é SOMA —
+       * a mesma regra de `custo_mes`. A % é `soma(cmc) / soma(faturamento)`,
+       * nunca média de percentuais (mesma razão do CMV: média de taxa é
+       * arrastada por grupo pequeno com CMC extremo).
+       *
+       * Quando NENHUMA linha tem CMC (N2 hoje: o custo de entrada nasce no
+       * grupo, não no subgrupo), o total fica `null` e a tela desenha "—",
+       * respeitando a decisão de 22/12 (opção A: sem CMC mostra "—").
+       */
+      cmc: cmcMes,
+      cmcPct: m && cmcMes !== null ? (cmcMes / m) * 100 : null,
       /**
        * VARIAÇÃO EM P.P. PARA O CMV — 07/12/2026
        * =======================================
@@ -4072,6 +4103,22 @@ export function DetalheGruposNovo({
                           ? brl(kpis?.ticket_ma)
                           : brl(kpis?.preco_ma),
                   vma: ehCmv ? pp(totais.varMA) : pct(totais.varMA),
+                  /**
+                   * R$ CMV, R$ CMC E AS DUAS % — TAREFA CFAT e, 23/12/2026.
+                   * =====================================================
+                   * MEDIDO ANTES: estas colunas nao tinham total nenhum no
+                   * rodape do N1/N2. `custo_reais` passou a existir em 21/12
+                   * (CFAT a2) e `cmc_reais`/`cmc_pct` na CFAT a1 — nenhuma
+                   * entrou no rodape, que continuava com as 4 chaves antigas.
+                   *
+                   * `cmv_pct` e `cmc_pct` sao TAXA: o total e
+                   * soma(valor)/soma(faturamento), nunca media de percentuais.
+                   * `cmc` fica "—" quando nao existe CMC no nivel (N2).
+                   */
+                  custo_reais: ehFat || ehCmv ? brl(totais.cmv) : '',
+                  cmc_reais: ehFat ? (totais.cmc === null ? '—' : brl(totais.cmc)) : '',
+                  cmv_pct: ehFat ? pct(totais.cmvPct) : ehCmv ? pct(totais.cmvPct) : '',
+                  cmc_pct: ehFat ? (totais.cmcPct === null ? '—' : pct(totais.cmcPct)) : '',
                   delta: '',
                 }}
               />
