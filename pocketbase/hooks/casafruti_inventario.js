@@ -1956,10 +1956,7 @@ routerAdd(
             let s = 0
             for (const k of Object.keys(porEmpAgg)) {
               const e = porEmpAgg[k]
-              s +=
-                (Number(e.estoque) || 0) +
-                (Number(e.faltas) || 0) +
-                (Number(e.sobras) || 0)
+              s += (Number(e.estoque) || 0) + (Number(e.faltas) || 0) + (Number(e.sobras) || 0)
             }
             return Math.round(s * 100) / 100
           })(),
@@ -2108,7 +2105,8 @@ routerAdd(
       empresas: lista,
       cache: 'miss',
     }
-    let recN1b = null
+    try {
+      let recN1b = null
       try {
         recN1b = $app.findFirstRecordByFilter('sankhya_cache', "chave = '" + chaveN1 + "'")
       } catch (_) {}
