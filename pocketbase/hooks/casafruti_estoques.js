@@ -1403,6 +1403,26 @@ routerAdd(
         const perAA = String(ano - 1) + String(mes).padStart(2, '0')
         const hMA = mapaHist(perMA)
         const hAA = mapaHist(perAA)
+        try {
+          console.log(
+            '[stock-ma] ano=' +
+              ano +
+              ' mes=' +
+              mes +
+              ' tipo=' +
+              tipo +
+              ' perMA=' +
+              perMA +
+              ' achouMA=' +
+              (hMA.total !== null) +
+              ' totalMA=' +
+              hMA.total +
+              ' perAA=' +
+              perAA +
+              ' achouAA=' +
+              (hAA.total !== null),
+          )
+        } catch (_) {}
         const lMA = hMA.total !== null ? hMA : lerResumo(anoMA, mesMA, 'inventario')
         const lAA = hAA.total !== null ? hAA : lerResumo(ano - 1, mes, 'inventario')
         if (lMA.total !== null) vMA = lMA

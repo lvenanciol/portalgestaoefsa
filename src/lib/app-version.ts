@@ -11,5 +11,5 @@
 // acompanhava as versões — e fazia o dono concluir que o navegador servia
 // bundle antigo.
 // ============================================================================
-export const APP_VERSION = '0.0.3109'
-export const APP_BUILD = 'ab7d007'
+export const APP_VERSION = '0.0.3110'
+export const APP_BUILD = '684101a'
