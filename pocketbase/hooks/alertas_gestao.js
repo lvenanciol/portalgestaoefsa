@@ -142,6 +142,26 @@ routerAdd(
         critico: false,
       },
       {
+        /**
+         * CMC — 23/12/2026 (item 2 do dono: "o cron do CMC deve ser
+         * atualizado a cada 8h e deve constar na tela gestão alertas").
+         *
+         * `padrao_cron` tem de ser IDÊNTICO ao `cronAdd` em
+         * `casafruti_desempenho_cron.js` (`0 */8 * * *`), senão a tela mostra
+         * um intervalo e o código pratica outro — foi assim que o
+         * `arv_aquecer` ficou divergente antes.
+         */
+        chave: 'casafruti_cmc_aquecer',
+        titulo: 'Atualizar R$ CMC (custo das entradas)',
+        descricao:
+          'Refaz o R$ CMC por grupo de produto — a coluna à direita do R$ CMV no card Faturamento. Cobre as 11 lojas e o consolidado, mês corrente e anterior.',
+        hook: 'casafruti_desempenho_cron.js',
+        padrao_cron: '0 */8 * * *',
+        intervalo_humano: 'A cada 8 horas (00:00, 08:00, 16:00 BRT)',
+        categoria: 'Custo',
+        critico: false,
+      },
+      {
         chave: 'casafruti_cmv_realinhar',
         titulo: 'Realinhar CMV por grupo',
         descricao:

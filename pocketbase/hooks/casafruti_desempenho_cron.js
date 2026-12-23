@@ -1361,6 +1361,190 @@ cronAdd('casafruti_arv_aquecer', '*/5 * * * *', () => {
   )
 })
 
+/**
+ * CMC — CUSTO DAS ENTRADAS DE NF POR GRUPO — 23/12/2026 (item 2 do dono)
+ * ======================================================================
+ * O DONO: "o cron do CMC deve ser atualizado a cada 8h e deve constar na tela
+ * gestão alertas do PGE".
+ *
+ * O QUE E': a coluna `R$ CMC` do card Faturamento (N1) sai de uma consulta ao
+ * ERP sobre as NOTAS DE ENTRADA (TIPMOV='C'), agrupada por grupo de produto.
+ * O resultado vai para `sankhya_cache` na chave
+ * `casafruti_cmc_v1_<AAAAMM>_<empresa|todas>`.
+ *
+ * POR QUE UM CRON PROPRIO: antes, o CMC só era calculado quando alguém abria
+ * o card — e o cache de mês fechado valia 30 dias, o do mês corrente 720 min
+ * (12 h). Ou seja: o R$ CMC do mês corrente podia ficar 12 h velho, e a
+ * primeira abertura depois do vencimento pagava a consulta inteira (7,1 s
+ * medidos em set/2026, todas as lojas).
+ *
+ * AGORA: a cada 8 h o cache é refeito para TODAS as lojas e para o
+ * consolidado, dos dois períodos que a tela mostra (mês corrente e anterior).
+ * A abertura do card passa a ser leitura de cache em qualquer horário.
+ *
+ * JANELA: 8 h, não as 12 h do TTL antigo — o dono pediu 8 h e é o intervalo
+ * que mantém o cache sempre dentro da validade (8 < 12), então nunca vence
+ * entre duas rodadas.
+ */
+cronAdd('casafruti_cmc_aquecer', '*/5 * * * *', () => {
+  const _cronBate = function (expr, d) {
+    const p = String(expr || '')
+      .trim()
+      .split(/\s+/)
+    if (p.length < 5) return false
+    const bate = function (campo, valor, minV, maxV) {
+      if (campo === '*' || campo === '?') return true
+      const partes = String(campo).split(',')
+      for (let i = 0; i < partes.length; i++) {
+        let faixa = partes[i]
+        let passo = 1
+        const barra = faixa.indexOf('/')
+        if (barra >= 0) {
+          passo = parseInt(faixa.slice(barra + 1), 10)
+          if (isNaN(passo) || passo < 1) passo = 1
+          faixa = faixa.slice(0, barra)
+        }
+        let ini = 0
+        let fim = 0
+        if (faixa === '*' || faixa === '') {
+          ini = minV
+          fim = maxV
+        } else if (faixa.indexOf('-') > 0) {
+          const ab = faixa.split('-')
+          ini = parseInt(ab[0], 10)
+          fim = parseInt(ab[1], 10)
+        } else {
+          ini = parseInt(faixa, 10)
+          fim = barra >= 0 ? maxV : ini
+        }
+        if (isNaN(ini) || isNaN(fim)) continue
+        if (valor < ini || valor > fim) continue
+        if (passo <= 1) return true
+        if ((valor - ini) % passo === 0) return true
+      }
+      return false
+    }
+    const domRestrito = p[2] !== '*'
+    const dowRestrito = p[4] !== '*'
+    if (!bate(p[0], d.getUTCMinutes(), 0, 59)) return false
+    if (!bate(p[1], d.getUTCHours(), 0, 23)) return false
+    if (!bate(p[3], d.getUTCMonth() + 1, 1, 12)) return false
+    if (domRestrito && dowRestrito) {
+      return bate(p[2], d.getUTCDate(), 1, 31) || bate(p[4], d.getUTCDay(), 0, 6)
+    }
+    if (!bate(p[4], d.getUTCDay(), 0, 6)) return false
+    return bate(p[2], d.getUTCDate(), 1, 31)
+  }
+  const _deveRodar = function (chave, padrao) {
+    let cfg = null
+    try {
+      cfg = $app.findFirstRecordByFilter('alertas_crons', 'chave = {:c}', { c: chave })
+    } catch (e) {
+      return _cronBate(padrao, new Date())
+    }
+    if (!cfg) return _cronBate(padrao, new Date())
+    if (cfg.get('ativo') === false) return false
+    const ov = String(cfg.getString('cron_ativo') || '').trim()
+    const usa = ov && ov.split(/\s+/).length >= 5 ? ov : padrao
+    return _cronBate(usa, new Date())
+  }
+
+  if (!_deveRodar('casafruti_cmc_aquecer', '0 */8 * * *')) return
+  const _t0 = Date.now()
+  const log = function (m) {
+    try {
+      console.log('[cmc-aquecer] ' + m)
+    } catch (_) {}
+  }
+
+  let pbUrl = String($secrets.get('PGE_INTERNAL_URL') || '').replace(/\/$/, '')
+  if (!pbUrl || pbUrl.indexOf('http') !== 0) {
+    pbUrl = ''
+    try {
+      const stg = $app.settings()
+      const host = String((stg.meta && stg.meta.appURL) || '').replace(/\/$/, '')
+      if (host && host.indexOf('http') === 0) {
+        const m = host.match(/^https?:\/\/([a-z0-9]+)\.goskip\.app$/i)
+        pbUrl = m ? 'https://' + m[1] + '.shrd01.internal.goskip.dev' : host
+      }
+    } catch (_) {}
+  }
+  const pbTok = String($secrets.get('PB_SUPERUSER_TOKEN') || '').trim()
+  if (!pbUrl || !pbTok) {
+    log('sem host interno ou PB_SUPERUSER_TOKEN — nada a fazer')
+    return
+  }
+
+  const agora = new Date()
+  const ano = agora.getUTCFullYear()
+  const mes = agora.getUTCMonth() + 1
+  const anoAnt = mes === 1 ? ano - 1 : ano
+  const mesAnt = mes === 1 ? 12 : mes - 1
+  const periodos = [
+    { ano: ano, mes: mes },
+    { ano: anoAnt, mes: mesAnt },
+  ]
+  /* as 11 lojas + o consolidado (empresa vazia) */
+  const lojas = ['', '1', '3', '4', '6', '7', '8', '9', '10', '11', '12', '13', '14']
+
+  let ok = 0
+  let erro = 0
+  for (const p of periodos) {
+    for (const emp of lojas) {
+      /* o CMC só existe no N1 do card Faturamento */
+      const url =
+        pbUrl +
+        '/backend/v1/casafruti/grupos-arvore?ano=' +
+        p.ano +
+        '&mes=' +
+        p.mes +
+        '&nivel=pai&tipo=faturamento&forcar=1' +
+        (emp ? '&empresa=' + emp : '')
+      const chave =
+        'casafruti_cmc_v1_' + p.ano + String(p.mes).padStart(2, '0') + '_' + (emp || 'todas')
+      const t1 = Date.now()
+      try {
+        const r = $http.send({
+          url: url,
+          method: 'GET',
+          headers: { Authorization: pbTok },
+          timeout: 120,
+        })
+        const ms = Date.now() - t1
+        if (r.statusCode !== 200) {
+          erro++
+          log(chave + ' HTTP ' + r.statusCode + ' em ' + ms + 'ms')
+          continue
+        }
+        const corpo = r.json || {}
+        const gs = corpo.grupos || []
+        const comCmc = gs.filter(function (x) {
+          return Number(x.cmc_mes) > 0
+        }).length
+        if (!gs.length) {
+          erro++
+          log(chave + ' vazio — nao grava')
+          continue
+        }
+        ok++
+        log(chave + ' ok em ' + ms + 'ms (' + gs.length + ' grupos, ' + comCmc + ' com CMC)')
+      } catch (e1) {
+        erro++
+        log(chave + ' EXCECAO: ' + String(e1).slice(0, 90))
+      }
+    }
+  }
+  log(
+    'rodada concluida: ok=' +
+      ok +
+      ' erro=' +
+      erro +
+      ' em ' +
+      Math.round((Date.now() - _t0) / 1000) +
+      's',
+  )
+})
+
 cronAdd('casafruti_cmv_realinhar', '*/5 * * * *', () => {
   /**
    * PORTAO DO CRON — decide se roda AGORA (Gestão Alertas, 19/12/2026).
