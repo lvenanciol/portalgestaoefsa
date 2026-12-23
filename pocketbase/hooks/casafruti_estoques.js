@@ -1548,6 +1548,69 @@ routerAdd(
           sem_itens: ((vMes.sem_por_emp || {})[k] || {}).itens || 0,
         })
       }
+      /**
+       * M.A E A.A NA COMPETENCIA QUE A TELA MOSTRA — STOCK c, 22/12/2026.
+       * =================================================================
+       * MEDIDO na tela: `R$ Estoque M.A` saia IDENTICO ao `R$ Estoque`
+       * (0,00%) em todas as 12 lojas.
+       *
+       * CAUSA: o M.A era calculado a partir do mes SELECIONADO (202612),
+       * logo `mesMA` virava 202611 — que e' exatamente a competencia que o
+       * card exibe, porque dezembro ainda nao tem fechamento e cada loja cai
+       * na ultima copia de 30/11. Comparar 202611 com 202611 da 0,00% sempre.
+       *
+       * CORRECAO: a referencia passa a ser a competencia DA PROPRIA LINHA
+       * (`porEmp[loja].data`), nao o mes do filtro:
+       *   M.A = copia do mes anterior a competencia exibida
+       *   A.A = copia do mesmo mes no ano anterior
+       * que e' exatamente o que o dono pediu ("valor do estoque copiado no
+       * mes anterior" / "no mesmo mes no ano anterior").
+       */
+      if (tipo === 'inventario' && vMes.porEmp) {
+        try {
+          const histLoja = {}
+          const todos = $app.findRecordsByFilter(
+            'casafruti_estoque_hist',
+            "tipo_estoque = 'mensal'",
+            'codemp,-data_ref',
+            4000,
+            0,
+          )
+          for (const rh of todos || []) {
+            const ce = rh.getInt('codemp')
+            const per = String(rh.getString('periodo') || '')
+            if (!histLoja[ce]) histLoja[ce] = {}
+            /* 1a ocorrencia = ultima copia do mes (ordenado desc) */
+            if (histLoja[ce][per] === undefined) histLoja[ce][per] = rh.getFloat('valor') || 0
+          }
+          const menos1 = function (per) {
+            const s = String(per || '')
+            if (s.length !== 6) return ''
+            let a2 = Number(s.slice(0, 4))
+            let m2 = Number(s.slice(4, 6)) - 1
+            if (m2 === 0) {
+              m2 = 12
+              a2 -= 1
+            }
+            return String(a2) + String(m2).padStart(2, '0')
+          }
+          const novoMA = {}
+          const novoAA = {}
+          for (const ce of Object.keys(vMes.porEmp)) {
+            const dt = String(vMes.porEmp[ce].data || '')
+            if (dt.length < 7) continue
+            const per = dt.slice(0, 4) + dt.slice(5, 7)
+            const h = histLoja[Number(ce)] || {}
+            const vm = h[menos1(per)]
+            const va = h[String(Number(per) - 100)]
+            if (vm !== undefined) novoMA[ce] = vm
+            if (va !== undefined) novoAA[ce] = va
+          }
+          if (Object.keys(novoMA).length) vMA = { mapa: novoMA, total: Object.keys(novoMA).length }
+          if (Object.keys(novoAA).length) vAA = { mapa: novoAA, total: Object.keys(novoAA).length }
+        } catch (_) {}
+      }
+
       return e.json(200, {
         ok: true,
         empresa: 'Casafruti',
