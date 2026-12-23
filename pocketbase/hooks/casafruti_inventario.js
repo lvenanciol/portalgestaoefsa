@@ -2104,7 +2104,11 @@ routerAdd(
             calculado_em: consolidado.gerado_em,
           }
         : null,
-      let recN1b = null
+      adm_ignoradas: admIgnoradas,
+      empresas: lista,
+      cache: 'miss',
+    }
+    let recN1b = null
       try {
         recN1b = $app.findFirstRecordByFilter('sankhya_cache', "chave = '" + chaveN1 + "'")
       } catch (_) {}
