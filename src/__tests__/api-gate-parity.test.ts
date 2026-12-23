@@ -222,16 +222,36 @@ describe('api_gate.js — paridade das 5 copias do mapa de permissoes', () => {
   it('telaModulo resolve todos os modulos que o mapa cita', () => {
     // nenhum modulo dono pode ficar sem tela: sem tela, a checagem devolve
     // false e a API responde 403 mesmo com a permissao liberada na matriz.
-    const resolvidos = modulosQueResolve(extrairTelaModuloTexto(fonte)[0])
+    //
+    // Um modulo pode ser resolvido de DUAS formas, e as duas contam:
+    //   (a) por um par explicito em MODULO_TELA (ex.: atas-reunioes -> atas)
+    //   (b) por ser ele mesmo uma linha da matriz (ex.: projetos -> projetos),
+    //       via fallback `if (MODULOS_COM_MATRIZ.has(modulo)) return modulo`
+    // Ignorar (b) daria falso positivo em contratos, cotacoes, emails,
+    // indicadores, projetos e desempenho — todos resolvidos pelo fallback.
+    const texto = extrairTelaModuloTexto(fonte)[0]
+    const resolvidos = modulosQueResolve(texto)
+
+    const blocoMatriz = /const MODULOS_COM_MATRIZ = new Map\(\[([\s\S]*?)\]\)/.exec(texto)
+    const chavesMatriz = new Set<string>()
+    if (blocoMatriz) {
+      const reChave = /\['([^']+)',/g
+      let mm: RegExpExecArray | null
+      while ((mm = reChave.exec(blocoMatriz[1])) !== null) chavesMatriz.add(mm[1])
+    }
+
+    const resolve = (m: string) => m in resolvidos || chavesMatriz.has(m)
+
     const citados = new Set<string>()
     for (const colecao of Object.keys(blocos[0])) {
       for (const modulo of blocos[0][colecao]) citados.add(modulo)
     }
 
-    const semTela = [...citados].filter((m) => !(m in resolvidos))
+    const semTela = [...citados].filter((m) => !resolve(m))
     expect(
       semTela,
-      'modulos citados no mapa que telaModulo nao resolve: ' + semTela.join(', '),
+      'modulos citados no mapa que telaModulo nao resolve (nem por MODULO_TELA nem pelo fallback): ' +
+        semTela.join(', '),
     ).toEqual([])
   })
 
