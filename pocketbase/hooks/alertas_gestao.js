@@ -922,6 +922,8 @@ routerAdd(
         casafruti_vigia_autoteste: '0 3 1 * *',
         cotacoes_sincronizar_valores: '30 6 * * *',
         emails_fila_enviar: '* * * * *',
+        /* este NAO passa pelo portao: o cronAdd dele E o horario, a cada 2 horas */
+        emails_fila_vigia: '0 */2 * * *',
         notificacoes_expurgo: '20 7 * * *',
       }
       padrao = CATALOGO_CRON[chave] || ''
