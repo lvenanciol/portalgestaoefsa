@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+// @ts-expect-error - import cru via Vite (?raw); sem tipos de Node no escopo do app
+import fonteBruta from '../../pocketbase/hooks/api_gate.js?raw'
 
 /**
  * PARIDADE DAS 5 COPIAS DO MAPA DE PERMISSOES — api_gate.js
@@ -38,9 +38,11 @@ import { resolve } from 'node:path'
  *
  * NAO e um teste de autorizacao: ele nao prova que a regra esta correta, so
  * que as cinco copias concordam entre si.
+ *
+ * O arquivo e lido como texto pelo import `?raw` do Vite — de proposito: o
+ * escopo de tipos do app nao inclui `node:fs`, e o tsconfig.app.json esta no
+ * `preventAI` do .skip.config.json (nao editavel pelo agente).
  */
-
-const ARQUIVO = resolve(process.cwd(), 'pocketbase', 'hooks', 'api_gate.js')
 
 /**
  * DIVERGENCIA CONHECIDA — registrada em 23/12/2026, NAO presumida como correta.
@@ -106,7 +108,7 @@ function canonico(mapa: Mapa): string {
 }
 
 describe('api_gate.js — paridade das 5 copias do mapa de permissoes', () => {
-  const fonte = readFileSync(ARQUIVO, 'utf8')
+  const fonte = String(fonteBruta)
   const blocos = extrairBlocos(fonte)
 
   it('tem exatamente 5 blocos (um por callback)', () => {
