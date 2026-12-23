@@ -419,6 +419,100 @@ routerAdd(
       }
     }
 
+    /**
+     * R$ CMC POR PRODUTO — TAREFA CFAT c1/c2, 23/12/2026.
+     * ================================================
+     * O DONO: "no nível 3/N3 'Produtos' inserir coluna 'R$ CMC' que deve
+     * exibir a soma dos valores nas NFs de Entrada do item exibido/listado"
+     * e "a coluna '% CMC' à direita de 'R$ CMC' = (R$ CMC / R$ Mês)".
+     *
+     * MEDIDO ANTES DE IMPLEMENTAR (o dono exigiu a medição): agrupar TGFITE
+     * das notas de entrada por CODPROD custa **1,5 a 2,1 s por loja**
+     * (emp 1: 1.750 produtos em 1.574 ms · emp 12: 4.279 produtos em 2.146 ms).
+     * Longe do HTTP 504 que derrubou o `CFSA_GET_CUS_MED_SEM_ICMS` por linha em
+     * 05/12 — ali era uma FUNÇÃO por linha; aqui é SUM puro com GROUP BY, que o
+     * Oracle resolve pelo índice de NUNOTA.
+     *
+     * GUARDA EM CACHE pelo par (período, lojas): a consulta é idêntica para
+     * qualquer grupo aberto dentro do mesmo mês, e o N3 é aberto a cada clique.
+     * Mes fechado 30 dias, o resto 720 min — o mesmo TTL do resto da tela.
+     *
+     * Devolve `{ codprod: {cmc, qtd, nfs} }`. `null` quando o produto não tem
+     * entrada no período — e aí a tela desenha "—", não 0,00% (a mesma regra
+     * que o dono definiu em 22/12 para o N2).
+     */
+    const mapaCmcProduto = function (periodo) {
+      const out = {}
+      const fech =
+        ano * 100 + mes < new Date().getUTCFullYear() * 100 + (new Date().getUTCMonth() + 1)
+      const sufixo = empLista.length ? empLista.join('-') : 'todas'
+      const chaveC = 'casafruti_cmcp_v1_' + periodo + '_' + sufixo
+      if (String(q.forcar || '') !== '1') {
+        try {
+          const rc = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveC })
+          if (rc) {
+            let idade = NaN
+            try {
+              const b = String(rc.getString('gerado_em') || '').replace(' ', 'T')
+              const ms = new Date(b).getTime()
+              if (!isNaN(ms)) idade = (Date.now() - ms) / 60000
+            } catch (_) {}
+            if (!isNaN(idade) && idade < (fech ? 60 * 24 * 30 : 720)) {
+              const t = rc.getString('payload')
+              if (t) return JSON.parse(String(t))
+            }
+          }
+        } catch (_) {}
+      }
+      const iniC = "TO_DATE('01/" + String(mes).padStart(2, '0') + '/' + ano + "','DD/MM/YYYY')"
+      const prC = mes === 12 ? '01' : String(mes + 1).padStart(2, '0')
+      const anC = mes === 12 ? ano + 1 : ano
+      const fimC = "TO_DATE('01/" + prC + '/' + anC + "','DD/MM/YYYY')"
+      const fltEmp = empLista.length
+        ? ' AND CAB.CODEMP IN (' + empLista.join(',') + ') '
+        : ' AND CAB.CODEMP BETWEEN 1 AND 15 '
+      const sql =
+        'SELECT ITE.CODPROD, ROUND(SUM(NVL(ITE.VLRTOT,0)),2) CMC, ' +
+        'ROUND(SUM(ITE.QTDNEG),2) QTD, COUNT(DISTINCT CAB.NUNOTA) NFS ' +
+        'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+        "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 " +
+        fltEmp +
+        'AND CAB.DTNEG>=' +
+        iniC +
+        ' AND CAB.DTNEG<' +
+        fimC +
+        ' GROUP BY ITE.CODPROD'
+      const rC = rodar(sql)
+      if (rC.erro) {
+        try {
+          console.log('[gp cmc] SQL: ' + String(rC.erro).slice(0, 150))
+        } catch (_) {}
+        return out
+      }
+      for (const row of rC.rows || []) {
+        out[String(Number(row[0]))] = {
+          cmc: Number(row[1]) || 0,
+          qtd: Number(row[2]) || 0,
+          nfs: Number(row[3]) || 0,
+        }
+      }
+      try {
+        let rp = null
+        try {
+          rp = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveC })
+        } catch (_) {}
+        if (!rp) {
+          const cl = $app.findCollectionByNameOrId('sankhya_cache')
+          rp = new Record(cl)
+          rp.set('chave', chaveC)
+        }
+        rp.set('payload', JSON.stringify(out))
+        rp.set('gerado_em', new Date().toISOString())
+        $app.save(rp)
+      } catch (_) {}
+      return out
+    }
+
     const n = function (v) {
       if (v === null || v === undefined || v === '') return null
       const x = Number(v)
@@ -1887,6 +1981,14 @@ routerAdd(
       }
     }
 
+    /**
+     * R$ CMC POR PRODUTO — leitura do mapa, TAREFA CFAT c1/c2, 23/12/2026.
+     * Chamada UMA vez por abertura do N3: a consulta é a mesma para qualquer
+     * grupo aberto dentro do mês, e o resultado fica em cache.
+     */
+    const periodoCmc = String(ano) + String(mes).padStart(2, '0')
+    const cmcProd = mapaCmcProduto(periodoCmc)
+
     const produtos = []
     for (const cp of Object.keys(mapa)) {
       const p = mapa[cp]
@@ -1975,6 +2077,24 @@ routerAdd(
         qtd_mes: p.qtd_mes,
         qtd_aa: p.qtd_aa,
         qtd_ma: p.qtd_ma,
+        /**
+         * R$ CMC E % CMC NO N3 — TAREFA CFAT c1/c2, 23/12/2026.
+         * =================================================
+         * `cmc_mes` = soma de TGFITE.VLRTOT das notas de ENTRADA do PRODUTO
+         * no período. `cmc_pct_mes` = cmc_mes / faturamento_mes (R$ Mês).
+         *
+         * `null` (não 0) quando o produto não tem entrada no período: a tela
+         * desenha "—", a mesma regra que o dono definiu em 22/12 para o N2.
+         * Zero mentiria dizendo "não comprou nada", quando pode ser produto
+         * comprado em outro mês e vendido deste.
+         */
+        cmc_mes: cmcProd[String(p.codprod)] ? round2(cmcProd[String(p.codprod)].cmc) : null,
+        cmc_qtd_mes: cmcProd[String(p.codprod)] ? round2(cmcProd[String(p.codprod)].qtd) : null,
+        cmc_nfs_mes: cmcProd[String(p.codprod)] ? cmcProd[String(p.codprod)].nfs : 0,
+        cmc_pct_mes:
+          cmcProd[String(p.codprod)] && mesF > 0
+            ? round2((cmcProd[String(p.codprod)].cmc / mesF) * 100)
+            : null,
       })
     }
     produtos.sort(function (a, b) {
