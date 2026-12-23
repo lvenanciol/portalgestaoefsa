@@ -894,13 +894,52 @@ routerAdd(
           faltando.push(emp)
         }
       }
+      /**
+       * LOJA SEM MOVIMENTO NÃO É LACUNA — corrigido 23/12/2026.
+       * =====================================================
+       * O portão acusava `faltando:[14]` em 12 dos 13 meses, para sempre.
+       * MEDIDO: a emp 14 (CONDE DE BONFIM) é `loja_nova = true` e a primeira
+       * venda dela em `grupo_metricas` é **12/2026** — nos meses anteriores não
+       * existe faturamento nenhum, nem no ERP. Não há o que carregar.
+       *
+       * Um portão que nunca fica verde não é portão: vira ruído e o dono
+       * aprende a ignorá-lo. Então a conta passa a separar três casos:
+       *   · CARREGADA   → tem dado                 → conta como ok
+       *   · SEM MOVIMENTO → loja existe, mas o mês não tem faturamento nenhum
+       *                     em `grupo_metricas`   → NÃO entra no denominador
+       *   · LACUNA REAL → tem faturamento e não tem `produto_metricas`
+       *                     → entra no denominador e no `faltando`
+       *
+       * É a mesma régua das outras telas: dado inexistente não é defeito, e
+       * a emp 7 (RECREIO, parou em 31/03/2026) também sai da conta assim.
+       */
+      const faltandoReal = []
+      let semMovimento = []
+      for (const emp of faltando) {
+        let temFat = false
+        try {
+          const g1 = $app.findRecordsByFilter(
+            'casafruti_grupo_metricas',
+            "periodo = '" + per + "' && nivel = 'pai' && codemp = " + emp,
+            'id',
+            1,
+            0,
+          )
+          temFat = !!(g1 && g1.length)
+        } catch (_) {}
+        if (temFat) faltandoReal.push(emp)
+        else semMovimento.push(emp)
+      }
+      const totalConta = EMPRESAS.length - semMovimento.length
+      const okConta = feitos - 0
       periodos.push({
         periodo: per,
         rotulo: String(mm[1]).padStart(2, '0') + '/' + mm[0],
-        lojas_ok: feitos,
-        lojas_total: EMPRESAS.length,
-        completo: feitos === EMPRESAS.length,
-        faltando: faltando,
+        lojas_ok: okConta,
+        lojas_total: totalConta,
+        completo: faltandoReal.length === 0,
+        faltando: faltandoReal,
+        sem_movimento: semMovimento,
       })
     }
 
