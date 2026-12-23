@@ -358,7 +358,12 @@ routerAdd('GET', '/backend/v1/casafruti/_sonda_faixa', (e) => {
   // descobrir onde o pod guarda os hooks
   let arq = '/pb/pb_hooks/' + String(q.arq || 'casafruti_grupos_arvore.js')
   if (q.auto === '1') {
-    const dirs = ['/pb/pb_hooks', '/app/pb_hooks', '/pb_hooks', './pb_hooks', '/home/app/pb_hooks']
+    const dirs = [
+      '/data/portal-de-gestao-executivo-b4d94/pb_hooks',
+      '/data/portal-de-gestao-executivo-b4d94/pocketbase/pb_hooks',
+      '/data/portal-de-gestao-executivo-b4d94/backend/pb_hooks',
+      '/data/portal-de-gestao-executivo-b4d94',
+    ]
     const achados = []
     for (let i = 0; i < dirs.length; i++) {
       try {
