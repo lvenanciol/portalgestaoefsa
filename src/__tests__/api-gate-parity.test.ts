@@ -21,48 +21,31 @@ import fonteBruta from '../../pocketbase/hooks/api_gate.js?raw'
  *     onRecordDeleteRequest  (escrita)
  *
  * A duplicacao e divida consciente. O risco real nao e a duplicacao: e as
- * copias SE SEPARAREM. Se alguem adicionar uma colecao em quatro blocos e
- * esquecer o quinto, aquela operacao passa a usar a regra errada — e o defeito
- * so aparece quando um grupo perde acesso (ou ganha acesso indevido).
+ * copias SE SEPARAREM. Já aconteceu duas vezes neste arquivo:
+ *
+ *   1. `atas_reunioes` tinha donos diferentes em leitura e escrita, entao
+ *      quem tinha `documentos-importacoes` lia mas nao escrevia, e quem tinha
+ *      `atas` escrevia mas podia nao ler.
+ *   2. a funcao `telaModulo` das copias de view/create/update/delete resolvia
+ *      apenas 2 modulos, enquanto a do LIST resolvia 10 — o que fazia a API
+ *      responder 403 sempre, para grupo nao-Admin, em documentos-importacoes,
+ *      atas-reunioes, tarefas-agenda, desempenho-unidade, ia-gemini,
+ *      arvore-menus, controle-acessos e plano-estrategico.
  *
  * O QUE ESTE TESTE TRAVA
  * ----------------------
- * 1. As duas copias de LEITURA (list, view) tem de ser identicas.
- * 2. As tres copias de ESCRITA (create, update, delete) tem de ser identicas.
- * 3. A diferenca entre leitura e escrita e EXATAMENTE a conhecida, registrada
- *    abaixo em DIVERGENCIA_CONHECIDA, e nada alem dela.
+ * 1. Existem exatamente 5 blocos de mapa.
+ * 2. As 5 copias mapeiam o mesmo conjunto de colecoes.
+ * 3. As 5 copias sao IDENTICAS em conteudo (leitura e escrita juntas). Apos a
+ *    correcao de 23/12/2026 nao ha mais diferenca legitima entre elas.
+ * 4. As 5 funcoes `telaModulo` resolvem os mesmos modulos — a divergencia que
+ *    causava 403 em massa nao pode voltar.
+ * 5. As tres colecoes de atas/documentos tem donos independentes.
  *
- * Assim, qualquer divergencia NOVA falha o build, e a divergencia antiga fica
- * documentada em um lugar so, em vez de escondida no meio de 646 linhas.
- *
- * NAO e um teste de autorizacao: ele nao prova que a regra esta correta, so
- * que as cinco copias concordam entre si.
- *
- * O arquivo e lido como texto pelo import `?raw` do Vite — de proposito: o
- * escopo de tipos do app nao inclui `node:fs`, e o tsconfig.app.json esta no
- * `preventAI` do .skip.config.json (nao editavel pelo agente).
+ * NAO e um teste de autorizacao: ele nao prova que a regra de negocio esta
+ * correta, so que as cinco copias concordam entre si e que a independencia
+ * pedida pelo dono se mantem.
  */
-
-/**
- * DIVERGENCIA CONHECIDA — registrada em 23/12/2026, NAO presumida como correta.
- *
- * Em `atas_reunioes`, o mapa de LEITURA concede acesso a quem tem o modulo
- * `documentos-importacoes`; o mapa de ESCRITA concede a quem tem o modulo
- * `atas`. Consequencias:
- *
- *   - quem tem `documentos-importacoes` LE atas_reunioes, mas nao escreve;
- *   - quem tem `atas` ESCREVE atas_reunioes, mas pode nao conseguir ler.
- *
- * Pode ser intencional (duas telas distintas: "Atas" e "Atas de Reunioes") ou
- * pode ser erro de copia. NAO foi alterado porque mudar permissao exige
- * decisao do dono e teste por grupo. Este teste apenas garante que a diferenca
- * nao cresca sem alguem perceber.
- */
-const DIVERGENCIA_CONHECIDA = {
-  colecao: 'atas_reunioes',
-  leitura: ['atas-reunioes', 'documentos-importacoes'],
-  escrita: ['atas-reunioes', 'atas'],
-}
 
 type Mapa = Record<string, string[]>
 
@@ -100,6 +83,32 @@ function extrairBlocos(fonte: string): Mapa[] {
   })
 }
 
+/** Extrai o corpo de cada `function telaModulo(modulo) { ... }`, sem comentarios. */
+function extrairTelaModulo(fonte: string): string[] {
+  const linhas = fonte.split('\n')
+  const inicios: number[] = []
+  for (let i = 0; i < linhas.length; i++) {
+    if (/^\s*function telaModulo\(modulo\) \{/.test(linhas[i])) inicios.push(i)
+  }
+
+  return inicios.map((inicio) => {
+    let profundidade = 0
+    let fim = linhas.length - 1
+    for (let j = inicio; j < linhas.length; j++) {
+      profundidade += (linhas[j].match(/\{/g) || []).length
+      profundidade -= (linhas[j].match(/\}/g) || []).length
+      if (j > inicio && profundidade === 0) {
+        fim = j
+        break
+      }
+    }
+    return linhas
+      .slice(inicio, fim + 1)
+      .filter((l) => !l.trim().startsWith('//'))
+      .join('\n')
+  })
+}
+
 /** Normaliza um mapa para comparacao estavel (ordem de chaves e de modulos). */
 function canonico(mapa: Mapa): string {
   const chaves = Object.keys(mapa).sort()
@@ -125,66 +134,46 @@ describe('api_gate.js — paridade das 5 copias do mapa de permissoes', () => {
     }
   })
 
-  it('as duas copias de LEITURA sao identicas (list = view)', () => {
-    expect(canonico(blocos[1]), 'onRecordViewRequest diverge de onRecordsListRequest').toBe(
-      canonico(blocos[0]),
-    )
-  })
-
-  it('as tres copias de ESCRITA sao identicas (create = update = delete)', () => {
-    const escritaCreate = canonico(blocos[2])
-    expect(canonico(blocos[3]), 'onRecordUpdateRequest diverge de onRecordCreateRequest').toBe(
-      escritaCreate,
-    )
-    expect(canonico(blocos[4]), 'onRecordDeleteRequest diverge de onRecordCreateRequest').toBe(
-      escritaCreate,
-    )
-  })
-
-  it('a unica diferenca entre LEITURA e ESCRITA e a divergencia conhecida', () => {
-    const leitura = blocos[0]
-    const escrita = blocos[2]
-    const problemas: string[] = []
-
-    for (const colecao of Object.keys(leitura)) {
-      const a = [...leitura[colecao]].sort().join('|')
-      const b = [...(escrita[colecao] || [])].sort().join('|')
-      if (a === b) continue
-
-      if (colecao === DIVERGENCIA_CONHECIDA.colecao) {
-        const leituraEsperada = [...DIVERGENCIA_CONHECIDA.leitura].sort().join('|')
-        const escritaEsperada = [...DIVERGENCIA_CONHECIDA.escrita].sort().join('|')
-        if (a !== leituraEsperada || b !== escritaEsperada) {
-          problemas.push(
-            colecao +
-              ': divergencia mudou de forma nao registrada (leitura=' +
-              a +
-              ' escrita=' +
-              b +
-              ')',
-          )
-        }
-        continue
-      }
-
-      problemas.push(colecao + ': leitura=' + a + ' escrita=' + b)
+  it('as 5 copias do mapa sao identicas entre si', () => {
+    const referencia = canonico(blocos[0])
+    for (let i = 1; i < blocos.length; i++) {
+      expect(
+        canonico(blocos[i]),
+        'a copia ' + (i + 1) + ' do mapa diverge da primeira — as copias se separaram',
+      ).toBe(referencia)
     }
-
-    expect(
-      problemas,
-      'colecoes com leitura diferente da escrita:\n' + problemas.join('\n'),
-    ).toEqual([])
   })
 
-  it('a divergencia conhecida continua existindo exatamente como registrada', () => {
-    const leitura = blocos[0][DIVERGENCIA_CONHECIDA.colecao]
-    const escrita = blocos[2][DIVERGENCIA_CONHECIDA.colecao]
+  it('as 5 funcoes telaModulo resolvem os mesmos modulos', () => {
+    const funcoes = extrairTelaModulo(fonte)
+    expect(funcoes).toHaveLength(5)
 
-    expect(leitura, 'leitura de ' + DIVERGENCIA_CONHECIDA.colecao + ' mudou').toEqual(
-      DIVERGENCIA_CONHECIDA.leitura,
-    )
-    expect(escrita, 'escrita de ' + DIVERGENCIA_CONHECIDA.colecao + ' mudou').toEqual(
-      DIVERGENCIA_CONHECIDA.escrita,
-    )
+    const referencia = funcoes[0]
+    for (let i = 1; i < funcoes.length; i++) {
+      expect(
+        funcoes[i],
+        'a telaModulo da copia ' +
+          (i + 1) +
+          ' resolve modulos diferentes da primeira — copia incompleta causa 403 em massa',
+      ).toBe(referencia)
+    }
+  })
+
+  it('atas, atas_reunioes e documentos tem donos independentes', () => {
+    // diretiva do dono (23/12/2026): as tres permissoes nao se sobrepoem.
+    const primeiro = blocos[0]
+
+    expect(primeiro['atas'], 'atas deve pertencer so a documentos-importacoes').toEqual([
+      'documentos-importacoes',
+    ])
+    expect(primeiro['atas_reunioes'], 'atas_reunioes deve pertencer so a atas-reunioes').toEqual([
+      'atas-reunioes',
+    ])
+    // documentos mantem dois donos de proposito: o Financeiro le a mesma colecao.
+    expect(primeiro['documentos']).toEqual(['documentos-importacoes', 'financeiro-contabil'])
+
+    // nenhum outro dono pode citar os modulos das atas
+    expect(primeiro['atas'].includes('atas-reunioes')).toBe(false)
+    expect(primeiro['atas_reunioes'].includes('documentos-importacoes')).toBe(false)
   })
 })

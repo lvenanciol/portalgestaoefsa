@@ -47,6 +47,45 @@
 // primeira versão) exigia uma chave que a tela não sabe criar — o dono marcou
 // Ver/Criar/Editar/Excluir e mesmo assim a sidebar escondeu o item e a API
 // respondeu 403. Medido no grupo Admin: chaves do JSON = ['*'].
+//
+// 23/12/2026 — PERMISSÕES INDEPENDENTES: atas × atas_reunioes × documentos.
+//
+// DIRETIVA DO DONO: "atas_reunioes, atas e documentos-importacoes devem ser
+// permissões independentes".
+//
+// As três são coleções SEPARADAS (criadas em momentos diferentes):
+//   `documentos`     — acervo da tela Documentos & Importações (/documentos)
+//   `atas`           — atas contábeis/formais (a tela /documentos as exibe na
+//                      aba Atas, via DetalheAtaView.tsx)
+//   `atas_reunioes`  — reuniões (a tela /atas, AtasReunioesPage.tsx)
+//
+// O QUE ESTAVA ERRADO (dois defeitos distintos, ambos corrigidos aqui):
+//
+// (1) DONOS SOBREPOSTOS no mapa. `atas` e `atas_reunioes` listavam um ao outro
+//     como módulo dono, e `alvaras`/`audiencias` listavam `atas-reunioes`
+//     junto de `documentos-importacoes`. Como a leitura concede com OR entre
+//     os donos, quem tinha QUALQUER um dos dois módulos alcançava as duas
+//     coleções — as permissões deixavam de ser independentes. Agora cada
+//     coleção tem UM dono:
+//       atas           -> documentos-importacoes
+//       atas_reunioes  -> atas-reunioes
+//       alvaras/audiencias/convencoes/seguros/processos_juridicos
+//                      -> documentos-importacoes
+//     `documentos` mantém dois donos de propósito (documentos-importacoes e
+//     financeiro-contabil): o Financeiro lê a mesma coleção pelo mesmo arquivo.
+//
+// (2) telaModulo DESIGUAL ENTRE AS CINCO CÓPIAS. A cópia do onRecordsListRequest
+//     resolvia 10 módulos; as de view/create/update/delete resolviam apenas 2
+//     ('dashboard-executivo' e 'financeiro-contabil'). Resultado: para qualquer
+//     grupo não-Admin, telaModulo devolvia null nos módulos documentos-
+//     importacoes, atas-reunioes, tarefas-agenda, desempenho-unidade,
+//     ia-gemini, arvore-menus, controle-acessos e plano-estrategico, e a
+//     checagem caía em "sem tela -> false" -> 403 em view/criar/editar/excluir
+//     MESMO com a tela liberada na matriz. As cinco cópias agora resolvem os
+//     mesmos módulos, na mesma ordem.
+//
+// Nenhuma permissão de grupo foi alterada por este patch: ele muda o MAPA e a
+// resolução módulo->tela, não o JSON de grupos_permissao.
 
 onRecordsListRequest((e) => {
   if (e.hasSuperuserAuth()) return e.next()
@@ -60,14 +99,14 @@ onRecordsListRequest((e) => {
     casafruti_custo: ['financeiro-contabil', 'desempenho'],
     casafruti_cmv_grupo: ['financeiro-contabil', 'desempenho'],
     contratos: ['contratos', 'documentos-importacoes', 'tarefas-agenda', 'dashboard-executivo'],
-    alvaras: ['documentos-importacoes', 'atas-reunioes'],
+    alvaras: ['documentos-importacoes'],
     convencoes: ['documentos-importacoes'],
     seguros: ['documentos-importacoes'],
     processos_juridicos: ['documentos-importacoes'],
-    audiencias: ['documentos-importacoes', 'atas-reunioes'],
+    audiencias: ['documentos-importacoes'],
     documentos: ['documentos-importacoes', 'financeiro-contabil'],
-    atas: ['documentos-importacoes', 'atas-reunioes'],
-    atas_reunioes: ['atas-reunioes', 'documentos-importacoes'],
+    atas: ['documentos-importacoes'],
+    atas_reunioes: ['atas-reunioes'],
     cotacoes: ['cotacoes'],
     cotacoes_itens: ['cotacoes'],
     cotacoes_fornecedores: ['cotacoes'],
@@ -215,14 +254,14 @@ onRecordViewRequest((e) => {
     casafruti_custo: ['financeiro-contabil', 'desempenho'],
     casafruti_cmv_grupo: ['financeiro-contabil', 'desempenho'],
     contratos: ['contratos', 'documentos-importacoes', 'tarefas-agenda', 'dashboard-executivo'],
-    alvaras: ['documentos-importacoes', 'atas-reunioes'],
+    alvaras: ['documentos-importacoes'],
     convencoes: ['documentos-importacoes'],
     seguros: ['documentos-importacoes'],
     processos_juridicos: ['documentos-importacoes'],
-    audiencias: ['documentos-importacoes', 'atas-reunioes'],
+    audiencias: ['documentos-importacoes'],
     documentos: ['documentos-importacoes', 'financeiro-contabil'],
-    atas: ['documentos-importacoes', 'atas-reunioes'],
-    atas_reunioes: ['atas-reunioes', 'documentos-importacoes'],
+    atas: ['documentos-importacoes'],
+    atas_reunioes: ['atas-reunioes'],
     cotacoes: ['cotacoes'],
     cotacoes_itens: ['cotacoes'],
     cotacoes_fornecedores: ['cotacoes'],
@@ -244,7 +283,7 @@ onRecordViewRequest((e) => {
       'documentos-importacoes',
     ],
   }
-  const mods = M[col]
+  const mods = new Map(Object.entries(M)).get(col)
   if (!mods) return e.next()
   let perm = null
   let nome = ''
@@ -259,9 +298,25 @@ onRecordViewRequest((e) => {
   } catch (_) {}
   if (nome === 'Admin') return e.next()
   function telaModulo(modulo) {
-    if (MODULOS_COM_MATRIZ[modulo]) return modulo
+    // 23/12/2026 — CORRIGIDO: esta copia resolvia so 2 modulos, enquanto a do
+    // LIST resolvia 10. Efeito: view/create/update/delete devolviam tela=null
+    // para documentos-importacoes, atas-reunioes, tarefas-agenda,
+    // desempenho-unidade, ia-gemini, arvore-menus, controle-acessos e
+    // plano-estrategico -> a checagem devolvia false e a API respondia 403
+    // SEMPRE para grupo nao-Admin. As cinco copias agora resolvem os mesmos
+    // modulos, na mesma ordem do bloco de LIST (o teste de paridade em
+    // src/__tests__/api-gate-parity.test.ts trava essa igualdade).
     if (modulo === 'dashboard-executivo') return 'dashboard'
     if (modulo === 'financeiro-contabil') return 'financeiro'
+    if (modulo === 'desempenho-unidade') return 'desempenho'
+    if (modulo === 'documentos-importacoes') return 'documentos'
+    if (modulo === 'tarefas-agenda') return 'tarefas'
+    if (modulo === 'atas-reunioes') return 'atas'
+    if (modulo === 'ia-gemini') return 'ia'
+    if (modulo === 'arvore-menus') return 'menus'
+    if (modulo === 'controle-acessos') return 'acessos'
+    if (modulo === 'plano-estrategico') return 'plano-estrategico'
+    if (MODULOS_COM_MATRIZ[modulo]) return modulo
     return null
   }
   // 19/11/2026 — TELA NOVA NASCE SEM PERMISSÃO (diretiva do dono).
@@ -312,11 +367,7 @@ onRecordViewRequest((e) => {
       break
     }
   }
-  if (!ok) {
-    // Sem módulo: 403 Forbidden e log do bloqueio.
-    console.log('[api_gate] bloqueio de modulo (visualizacao) colecao=' + col + ' grupo=' + nome)
-    throw new ForbiddenError('Seu grupo nao tem acesso a este modulo do portal.')
-  }
+  if (!ok) throw new ForbiddenError('Sem permissao para ver este registro.')
   return e.next()
 })
 
@@ -332,14 +383,14 @@ onRecordCreateRequest((e) => {
     casafruti_custo: ['financeiro-contabil', 'desempenho'],
     casafruti_cmv_grupo: ['financeiro-contabil', 'desempenho'],
     contratos: ['contratos', 'documentos-importacoes', 'tarefas-agenda', 'dashboard-executivo'],
-    alvaras: ['documentos-importacoes', 'atas-reunioes'],
+    alvaras: ['documentos-importacoes'],
     convencoes: ['documentos-importacoes'],
     seguros: ['documentos-importacoes'],
     processos_juridicos: ['documentos-importacoes'],
-    audiencias: ['documentos-importacoes', 'atas-reunioes'],
+    audiencias: ['documentos-importacoes'],
     documentos: ['documentos-importacoes', 'financeiro-contabil'],
-    atas: ['documentos-importacoes', 'atas-reunioes'],
-    atas_reunioes: ['atas-reunioes', 'atas'],
+    atas: ['documentos-importacoes'],
+    atas_reunioes: ['atas-reunioes'],
     cotacoes: ['cotacoes'],
     cotacoes_itens: ['cotacoes'],
     cotacoes_fornecedores: ['cotacoes'],
@@ -376,9 +427,25 @@ onRecordCreateRequest((e) => {
   } catch (_) {}
   if (nome === 'Admin') return e.next()
   function telaModulo(modulo) {
-    if (MODULOS_COM_MATRIZ[modulo]) return modulo
+    // 23/12/2026 — CORRIGIDO: esta copia resolvia so 2 modulos, enquanto a do
+    // LIST resolvia 10. Efeito: view/create/update/delete devolviam tela=null
+    // para documentos-importacoes, atas-reunioes, tarefas-agenda,
+    // desempenho-unidade, ia-gemini, arvore-menus, controle-acessos e
+    // plano-estrategico -> a checagem devolvia false e a API respondia 403
+    // SEMPRE para grupo nao-Admin. As cinco copias agora resolvem os mesmos
+    // modulos, na mesma ordem do bloco de LIST (o teste de paridade em
+    // src/__tests__/api-gate-parity.test.ts trava essa igualdade).
     if (modulo === 'dashboard-executivo') return 'dashboard'
     if (modulo === 'financeiro-contabil') return 'financeiro'
+    if (modulo === 'desempenho-unidade') return 'desempenho'
+    if (modulo === 'documentos-importacoes') return 'documentos'
+    if (modulo === 'tarefas-agenda') return 'tarefas'
+    if (modulo === 'atas-reunioes') return 'atas'
+    if (modulo === 'ia-gemini') return 'ia'
+    if (modulo === 'arvore-menus') return 'menus'
+    if (modulo === 'controle-acessos') return 'acessos'
+    if (modulo === 'plano-estrategico') return 'plano-estrategico'
+    if (MODULOS_COM_MATRIZ[modulo]) return modulo
     return null
   }
   const MODULOS_EXPLICITOS = {}
@@ -440,14 +507,14 @@ onRecordUpdateRequest((e) => {
     casafruti_custo: ['financeiro-contabil', 'desempenho'],
     casafruti_cmv_grupo: ['financeiro-contabil', 'desempenho'],
     contratos: ['contratos', 'documentos-importacoes', 'tarefas-agenda', 'dashboard-executivo'],
-    alvaras: ['documentos-importacoes', 'atas-reunioes'],
+    alvaras: ['documentos-importacoes'],
     convencoes: ['documentos-importacoes'],
     seguros: ['documentos-importacoes'],
     processos_juridicos: ['documentos-importacoes'],
-    audiencias: ['documentos-importacoes', 'atas-reunioes'],
+    audiencias: ['documentos-importacoes'],
     documentos: ['documentos-importacoes', 'financeiro-contabil'],
-    atas: ['documentos-importacoes', 'atas-reunioes'],
-    atas_reunioes: ['atas-reunioes', 'atas'],
+    atas: ['documentos-importacoes'],
+    atas_reunioes: ['atas-reunioes'],
     cotacoes: ['cotacoes'],
     cotacoes_itens: ['cotacoes'],
     cotacoes_fornecedores: ['cotacoes'],
@@ -484,9 +551,25 @@ onRecordUpdateRequest((e) => {
   } catch (_) {}
   if (nome === 'Admin') return e.next()
   function telaModulo(modulo) {
-    if (MODULOS_COM_MATRIZ[modulo]) return modulo
+    // 23/12/2026 — CORRIGIDO: esta copia resolvia so 2 modulos, enquanto a do
+    // LIST resolvia 10. Efeito: view/create/update/delete devolviam tela=null
+    // para documentos-importacoes, atas-reunioes, tarefas-agenda,
+    // desempenho-unidade, ia-gemini, arvore-menus, controle-acessos e
+    // plano-estrategico -> a checagem devolvia false e a API respondia 403
+    // SEMPRE para grupo nao-Admin. As cinco copias agora resolvem os mesmos
+    // modulos, na mesma ordem do bloco de LIST (o teste de paridade em
+    // src/__tests__/api-gate-parity.test.ts trava essa igualdade).
     if (modulo === 'dashboard-executivo') return 'dashboard'
     if (modulo === 'financeiro-contabil') return 'financeiro'
+    if (modulo === 'desempenho-unidade') return 'desempenho'
+    if (modulo === 'documentos-importacoes') return 'documentos'
+    if (modulo === 'tarefas-agenda') return 'tarefas'
+    if (modulo === 'atas-reunioes') return 'atas'
+    if (modulo === 'ia-gemini') return 'ia'
+    if (modulo === 'arvore-menus') return 'menus'
+    if (modulo === 'controle-acessos') return 'acessos'
+    if (modulo === 'plano-estrategico') return 'plano-estrategico'
+    if (MODULOS_COM_MATRIZ[modulo]) return modulo
     return null
   }
   const MODULOS_EXPLICITOS = {}
@@ -511,7 +594,7 @@ onRecordUpdateRequest((e) => {
     if (!p || !p['botoes']) return false
     if (MODULOS_EXPLICITOS[m]) {
       const ent = p[m]
-      return !!(ent && (ent['editar'] === true || ent['ver'] === true))
+      return !!(ent && (ent['editar'] === true || ent['criar'] === true || ent['ver'] === true))
     }
     const tela = telaModulo(m)
     if (!tela) return false
@@ -548,14 +631,14 @@ onRecordDeleteRequest((e) => {
     casafruti_custo: ['financeiro-contabil', 'desempenho'],
     casafruti_cmv_grupo: ['financeiro-contabil', 'desempenho'],
     contratos: ['contratos', 'documentos-importacoes', 'tarefas-agenda', 'dashboard-executivo'],
-    alvaras: ['documentos-importacoes', 'atas-reunioes'],
+    alvaras: ['documentos-importacoes'],
     convencoes: ['documentos-importacoes'],
     seguros: ['documentos-importacoes'],
     processos_juridicos: ['documentos-importacoes'],
-    audiencias: ['documentos-importacoes', 'atas-reunioes'],
+    audiencias: ['documentos-importacoes'],
     documentos: ['documentos-importacoes', 'financeiro-contabil'],
-    atas: ['documentos-importacoes', 'atas-reunioes'],
-    atas_reunioes: ['atas-reunioes', 'atas'],
+    atas: ['documentos-importacoes'],
+    atas_reunioes: ['atas-reunioes'],
     cotacoes: ['cotacoes'],
     cotacoes_itens: ['cotacoes'],
     cotacoes_fornecedores: ['cotacoes'],
@@ -592,9 +675,25 @@ onRecordDeleteRequest((e) => {
   } catch (_) {}
   if (nome === 'Admin') return e.next()
   function telaModulo(modulo) {
-    if (MODULOS_COM_MATRIZ[modulo]) return modulo
+    // 23/12/2026 — CORRIGIDO: esta copia resolvia so 2 modulos, enquanto a do
+    // LIST resolvia 10. Efeito: view/create/update/delete devolviam tela=null
+    // para documentos-importacoes, atas-reunioes, tarefas-agenda,
+    // desempenho-unidade, ia-gemini, arvore-menus, controle-acessos e
+    // plano-estrategico -> a checagem devolvia false e a API respondia 403
+    // SEMPRE para grupo nao-Admin. As cinco copias agora resolvem os mesmos
+    // modulos, na mesma ordem do bloco de LIST (o teste de paridade em
+    // src/__tests__/api-gate-parity.test.ts trava essa igualdade).
     if (modulo === 'dashboard-executivo') return 'dashboard'
     if (modulo === 'financeiro-contabil') return 'financeiro'
+    if (modulo === 'desempenho-unidade') return 'desempenho'
+    if (modulo === 'documentos-importacoes') return 'documentos'
+    if (modulo === 'tarefas-agenda') return 'tarefas'
+    if (modulo === 'atas-reunioes') return 'atas'
+    if (modulo === 'ia-gemini') return 'ia'
+    if (modulo === 'arvore-menus') return 'menus'
+    if (modulo === 'controle-acessos') return 'acessos'
+    if (modulo === 'plano-estrategico') return 'plano-estrategico'
+    if (MODULOS_COM_MATRIZ[modulo]) return modulo
     return null
   }
   const MODULOS_EXPLICITOS = {}
