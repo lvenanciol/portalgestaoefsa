@@ -118,7 +118,7 @@ cronAdd('casafruti_derivar_grupos', '*/5 * * * *', () => {
   const LOTE = 200
   const pares = []
   for (const per of ['202610', '202611']) {
-    for (const emp of [1, 3, 4, 6, 7, 8, 9, 10, 12, 13]) {
+    for (const emp of [1, 3, 4, 6, 7, 8, 9, 10, 12, 13, 14]) {
       pares.push({ per: per, emp: emp })
     }
   }
@@ -326,7 +326,7 @@ cronAdd('casafruti_derivar_grupos', '*/5 * * * *', () => {
           if (lote.length < LOTE) break
           pg++
         }
-        for (const emp of [1, 3, 4, 6, 7, 8, 9, 10, 12, 13]) {
+        for (const emp of [1, 3, 4, 6, 7, 8, 9, 10, 12, 13, 14]) {
           let pgE = 0
           while (true) {
             const lote = $app.findRecordsByFilter(

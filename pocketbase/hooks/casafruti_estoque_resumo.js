@@ -77,7 +77,17 @@ routerAdd(
     } catch (_) {}
     if (!col) return e.json(500, { ok: false, erro: 'colecao de resumo ausente' })
 
-    const EMPRESAS = [1, 3, 4, 6, 7, 8, 9, 10, 12, 13]
+    /**
+     * A LOJA 14 ESTAVA FORA — corrigido 23/12/2026.
+     * =============================================
+     * MEDIDO: `casafruti_grupo_metricas` tem 93 registros da emp 14 e
+     * `casafruti_estoque_resumo` tem 4 — o dado existe e a tela exibe a loja.
+     * Mas esta lista, que decide QUEM É CARREGADO, não a incluía: a loja aparecia
+     * nos indicadores e nunca era recarregada. É a terceira ocorrência do mesmo
+     * defeito neste projeto (a primeira foi `cfEmpresasMetrica`), por isso o
+     * comentário fica colado na lista: toda lista de empresas inclui a 14.
+     */
+    const EMPRESAS = [1, 3, 4, 6, 7, 8, 9, 10, 12, 13, 14]
     let gravados = 0
     let doAgregado = 0
     let doLocal = 0

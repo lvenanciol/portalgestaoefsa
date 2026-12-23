@@ -553,7 +553,17 @@ cronAdd('casafruti_carga_out_nov_2026', '*/5 * * * *', () => {
     }
   } catch (_) {}
 
-  const empresas = [1, 3, 4, 6, 7, 8, 9, 10, 12, 13]
+  /**
+   * A LOJA 14 ESTAVA FORA — corrigido 23/12/2026.
+   * =============================================
+   * MEDIDO: `casafruti_grupo_metricas` tem 93 registros da emp 14 e
+   * `casafruti_estoque_resumo` tem 4 — o dado existe e a tela exibe a loja.
+   * Mas esta lista, que decide QUEM É CARREGADO, não a incluía: a loja aparecia
+   * nos indicadores e nunca era recarregada. É a terceira ocorrência do mesmo
+   * defeito neste projeto (a primeira foi `cfEmpresasMetrica`), por isso o
+   * comentário fica colado na lista: toda lista de empresas inclui a 14.
+   */
+  const empresas = [1, 3, 4, 6, 7, 8, 9, 10, 12, 13, 14]
   const alvos = [
     { ano: 2026, mes: 10 },
     { ano: 2026, mes: 11 },
@@ -1947,7 +1957,7 @@ cronAdd('casafruti_semcusto_aquecer', '*/5 * * * *', () => {
   const MESES = 3
   const CHAVE = 'cfat_semcusto_ponteiro'
   /* as 11 lojas com inventário; a 7 entra porque o painel a exibe */
-  const FILA = [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13]
+  const FILA = [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]
   let pos = 0
   try {
     const p = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: CHAVE })
