@@ -147,7 +147,7 @@ routerAdd(
          * atualizado a cada 8h e deve constar na tela gestão alertas").
          *
          * `padrao_cron` tem de ser IDÊNTICO ao `cronAdd` em
-         * `casafruti_desempenho_cron.js` (`0 */8 * * *`), senão a tela mostra
+         * `casafruti_desempenho_cron.js` (0, de 8 em 8 horas), senão a tela mostra
          * um intervalo e o código pratica outro — foi assim que o
          * `arv_aquecer` ficou divergente antes.
          */
