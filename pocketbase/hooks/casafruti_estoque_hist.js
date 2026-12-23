@@ -195,6 +195,7 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
 
   const gravados = []
   const erros = []
+  const removidos = []
   let nDatas = 0
   for (const d of Object.keys(porData)) {
     const g = porData[d]
@@ -259,6 +260,30 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
           )
         }
         $app.save(alvo)
+        /**
+         * LIMPEZA DO `mensal` FALSO — 22/12/2026 (TAREFA STOCK b).
+         * ======================================================
+         * A carga antiga gravava `mensal` sempre que `seq1` existia, e como
+         * `seq1` existe em toda data, as datas de CONTAGEM ficaram com uma
+         * linha `mensal` — que o card Estoques passou a ler como fechamento.
+         *
+         * Gravar certo daqui pra frente nao apaga o errado de antes: quando a
+         * data tem seq > 1, o registro `mensal` dessa mesma data e' removido
+         * aqui, na mesma passada. Sem isso o card continuaria mostrando
+         * contagem como fechamento (medido: emp 8 em 16/12 e 11/11).
+         */
+        if (tipo === 'contagem') {
+          try {
+            const falso = $app.findFirstRecordByFilter(
+              'casafruti_estoque_hist',
+              "data_ref = '" + d + "' && codemp = " + emp + " && tipo_estoque = 'mensal'",
+            )
+            if (falso) {
+              $app.delete(falso)
+              removidos.push(d)
+            }
+          } catch (_) {}
+        }
         gravados.push({ data: d, tipo: tipo, itens: reg.prods, valor: reg.valor })
       } catch (err) {
         erros.push({ data: d, tipo: tipo, erro: String(err).slice(0, 90) })
@@ -290,6 +315,7 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
     meses: meses,
     datas: nDatas,
     gravados: gravados.length,
+    removidos_mensal_falso: removidos.length,
     erros: erros.length,
     ms: Date.now() - t0,
     detalhe_erros: erros.slice(0, 6),
