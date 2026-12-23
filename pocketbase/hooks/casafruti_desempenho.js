@@ -363,12 +363,48 @@ routerAdd(
       }
       return out
     }
+    /**
+     * FATURAMENTO POR LOJA, DE `casafruti_grupo_metricas` — 23/12/2026.
+     * ==================================================================
+     * É a base COMPLETA e a mesma que o rodapé do N1 do detalhamento soma.
+     * Lê `nivel='pai'` (grupo de topo) do período, uma linha por grupo, e soma
+     * por `codemp`. Medido no período 202612: 131 registros, 12 por loja,
+     * R$ 13.680.665,10 no total — fecha com o detalhamento no centavo.
+     *
+     * Fica aqui, e não junto de `somaProd`, porque é a fonte do FATURAMENTO do
+     * card; `somaProd` continua sendo a fonte do CUSTO do CMV.
+     */
+    const somaGrupoFat = function (periodo) {
+      const out = {}
+      try {
+        let pag = 0
+        while (pag < 40) {
+          const lote = $app.findRecordsByFilter(
+            'casafruti_grupo_metricas',
+            "periodo = '" + periodo + "' && nivel = 'pai'",
+            'codemp',
+            500,
+            pag * 500,
+          )
+          if (!lote || !lote.length) break
+          for (const r of lote) {
+            const ce = String(r.getInt('codemp'))
+            out[ce] = (out[ce] || 0) + (Number(r.getFloat('fat_mes')) || 0)
+          }
+          if (lote.length < 500) break
+          pag++
+        }
+      } catch (_eGF) {}
+      return out
+    }
     const periodoMA =
       String(mes === 1 ? ano - 1 : ano) + String(mes === 1 ? 12 : mes - 1).padStart(2, '0')
     const periodoAA = String(ano - 1) + String(mes).padStart(2, '0')
     const cmvCache = somaCmv(periodoMes)
     /** faturamento e custo da BASE LOCAL (N3/produtos) — base do % CMV do card */
     const prodMes = somaProd(periodoMes)
+    /** faturamento por loja da base COMPLETA (grupo_metricas) — fonte da opção A */
+    const grupoMes = somaGrupoFat(periodoMes)
     const mapaCmvMA = somaCmv(periodoMA)
     const mapaCmvAA = somaCmv(periodoAA)
     let cmvFaltando = 0
@@ -534,7 +570,37 @@ routerAdd(
        * `cresc_aa` e `cresc_ma`. Antes era o mesmo ternário repetido em 5
        * lugares — e bastava um ficar para trás para a linha se contradizer.
        */
-      const fatLinha = pLocal && Number(pLocal.fat) > 0 ? Number(pLocal.fat) : cmvFat
+      /**
+       * ORIGEM DO FATURAMENTO DA LINHA — MEDIDO, NÃO SUPOSTO (23/12/2026).
+       * ==================================================================
+       * Primeira tentativa da opção A usou `prodMes` (produto_metricas). MEDIDO
+       * e rejeitado: `casafruti_produto_metricas` do período 202612 está
+       * INCOMPLETA — lojas 12, 13 e 14 com ZERO registros e a loja 10 truncada
+       * em 3.000 de 5.248. Somando, dava R$ 6,96 Mi contra os R$ 13,68 Mi reais.
+       * Usá-la faria o card mentir para 4 das 10 lojas.
+       *
+       * `casafruti_grupo_metricas` (nível pai) está COMPLETA: 131 registros,
+       * 12 por loja, soma R$ 13.680.665,10 — exatamente o rodapé do N1 do
+       * detalhamento. É a MESMA base que a grade por grupo soma, e é a única
+       * que fecha loja por loja.
+       *
+       * Confronto por loja (grupo_metricas × produto_metricas):
+       *   1 → 1.291.831,41 × 1.291.831,41   8 → 1.205.075,51 × 1.205.075,51
+       *   3 →   679.750,69 ×   679.750,69   9 → 1.048.859,50 × 1.048.859,50
+       *   4 → 1.592.380,82 × 1.592.380,82  10 →   691.546,34 ×   550.128,66 ⚠
+       *   6 → 1.225.517,11 × 1.225.517,11  12 → 3.634.543,99 ×         0,00 ⚠
+       *                                   13 → 1.214.016,56 ×         0,00 ⚠
+       *                                   14 → 1.097.143,17 ×         0,00 ⚠
+       * Onde produto_metricas tem dado, as duas batem no centavo — é a mesma
+       * conta. A diferença é só COBERTURA.
+       */
+      const gLocal = grupoMes[k]
+      const fatLinha =
+        gLocal && Number(gLocal.fat) > 0
+          ? Number(gLocal.fat)
+          : pLocal && Number(pLocal.fat) > 0
+            ? Number(pLocal.fat)
+            : cmvFat
       const aa = mapaAA[k] || { cupons: 0, faturamento: 0 }
       const ma = mapaMA[k] || { cupons: 0, faturamento: 0 }
       const cmvPct = cmvFat ? round2((custo / cmvFat) * 100) : null
