@@ -6624,16 +6624,6 @@ routerAdd(
     }
 
     const rodar = function (sql) {
-      /** SONDA 23/12: loga o SQL que falha (ORA-00904 na emp 11). REMOVER. */
-      const __tracoSql = function (err) {
-        try {
-          if (String(err).indexOf('ORA-') >= 0) {
-            console.log(
-              '[sql-falhou] ' + String(err).slice(0, 90) + ' || ' + String(sql).slice(0, 700),
-            )
-          }
-        } catch (_) {}
-      }
       try {
         const res = $http.send({
           url: edgeUrl,
