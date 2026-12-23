@@ -367,15 +367,43 @@ function DetalheInventario({
    * itens sem custo — assim o total do grupo diz quanto dele está sem custo
    * em vez de somar tudo.
    */
+  /**
+   * FLAG "LOJAS DESATIVADAS" — TAREFA INVTR a, 22/12/2026.
+   * =======================================================
+   * O DONO: "criar flag 'lojas desativadas' para que, somente quando flag
+   * marcada, incluir loja RECREIO que nao opera desde 31/03/26 e esta
+   * desativada".
+   *
+   * A loja 7 (RECREIO) NAO sai do banco nem da rota: ela continua la, com os
+   * valores dela. A flag apenas a ESCONDE na grade do N1 enquanto estiver
+   * desmarcada — assim quem quiser auditar o historico dela marca a caixa e
+   * ve exatamente o mesmo dado de antes.
+   *
+   * O criterio e' a LOJA 7 fixa (decisao do dono, 22/12/2026), nao um campo
+   * do cadastro: "desativada" aqui e' decisao de negocio, nao atributo que o
+   * ERP mantem.
+   */
+  const [mostrarDesativadas, setMostrarDesativadas] = useState(false)
+  const LOJAS_DESATIVADAS = [7]
   const [soSemCustoLoja, setSoSemCustoLoja] = useState(false)
   /**
    * A LISTA QUE A GRADE E O RODAPE COMPARTILHAM — INVENTARIO (a).
    * Uma fonte so: se a grade esconde uma loja, o rodape nao a soma.
    */
   const lojasRodape = useMemo(() => {
-    if (!soSemCustoLoja) return lojas
-    return (lojas || []).filter((l: any) => Number(l.sem_custo || 0) > 0)
-  }, [lojas, soSemCustoLoja])
+    /**
+     * LOJAS DESATIVADAS — TAREFA INVTR a, 22/12/2026.
+     * A loja 7 (RECREIO, encerrada em 31/03/26) so' entra na grade e no
+     * rodape quando a flag esta marcada. O filtro vem ANTES do "itens sem
+     * custo" de proposito: as duas condicoes se somam, e a loja desativada
+     * nao pode aparecer por ter item sem custo.
+     */
+    let base = (lojas || []).filter(
+      (l: any) => mostrarDesativadas || LOJAS_DESATIVADAS.indexOf(Number(l.codemp)) < 0,
+    )
+    if (soSemCustoLoja) base = base.filter((l: any) => Number(l.sem_custo || 0) > 0)
+    return base
+  }, [lojas, soSemCustoLoja, mostrarDesativadas])
   /**
    * GRUPOS RECOMPUTADOS COM O FILTRO "SEM CUSTO" — bloco 7(f), 19/12/2026.
    * Quando o filtro está marcado, N2 e N3 deixam de usar a lista que a rota
@@ -1303,6 +1331,25 @@ function DetalheInventario({
                     · {lojas.filter((l: any) => Number(l.sem_custo || 0) > 0).length} de{' '}
                     {lojas.length} loja(s)
                   </span>
+                )}
+              </label>
+              {/**
+               * FLAG "LOJAS DESATIVADAS" — TAREFA INVTR a, 22/12/2026.
+               * Desmarcada (padrao) a loja 7 (RECREIO) nao aparece no N1.
+               * Marcada, ela volta com os MESMOS valores de sempre.
+               */}
+              <label className="flex items-center gap-1.5 px-2 pb-2 text-[11px] text-gray-600 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={mostrarDesativadas}
+                  onChange={(e) => setMostrarDesativadas(e.target.checked)}
+                  className="h-3 w-3"
+                />
+                Lojas desativadas
+                {mostrarDesativadas ? (
+                  <span className="text-gray-400">· RECREIO incluída</span>
+                ) : (
+                  <span className="text-gray-400">· RECREIO (encerrada em 31/03/26) oculta</span>
                 )}
               </label>
               <GridConfiguravel

@@ -878,24 +878,16 @@ routerAdd(
                   /**
                    * RESERVA: A DATA MAIS RECENTE DO HISTORICO — 22/12/2026.
                    * ====================================================
-                   * Quando a competencia pedida nao tem fechamento, a linha do
-                   * card mostra o ultimo ESTOQUE COPIADO que existir — nunca
-                   * uma contagem. Regra do dono (STOCK b/c, 22/12/2026): o
-                   * card de ESTOQUE le copia de fechamento; contagem pertence
-                   * ao card Inventario.
-                   *
-                   * Antes esta reserva pegava QUALQUER tipo, entao loja sem
-                   * fechamento no mes aparecia com data de contagem no card de
-                   * estoque — foi o que medi em 6 das 12 lojas.
+                   * Quando a competencia pedida nao tem fechamento (tipico do
+                   * MES CORRENTE), a linha do card passa a ser a ultima
+                   * contagem DISPONIVEL no historico, com `origem=contagem` —
+                   * e o dono ve' que nao e' fechamento. Antes caia no agregado
+                   * antigo, que trazia uma data de outro mes sem aviso.
                    */
                   try {
                     const qualquer = $app.findRecordsByFilter(
                       'casafruti_estoque_hist',
-                      'codemp = ' +
-                        empAg +
-                        " && tipo_estoque = 'mensal' && data_ref <= '" +
-                        fimDoMesHist +
-                        "'",
+                      'codemp = ' + empAg + " && data_ref <= '" + fimDoMesHist + "'",
                       '-data_ref',
                       1,
                       0,
@@ -1353,58 +1345,8 @@ routerAdd(
       if (tipo === 'inventario') {
         const anoMA = mes === 1 ? ano - 1 : ano
         const mesMA = mes === 1 ? 12 : mes - 1
-        /**
-         * M.A E A.A VEM DO HISTORICO POR DATA — STOCK c, 22/12/2026.
-         * =========================================================
-         * MEDIDO antes desta correcao, na tela: `R$ Estoque M.A` saia
-         * IDENTICO ao `R$ Estoque` (0,00% de variacao) na emp 1, 3 e 4.
-         *
-         * CAUSA: M.A/A.A vinham de `casafruti_estoque_resumo`, que tem UMA
-         * linha por (loja, competencia) — e a carga grava nessa linha a
-         * competencia CORRENTE. Pedir "resumo de 202610" devolvia a mesma
-         * coisa que "resumo de 202611" quando era a mesma linha reaproveitada.
-         *
-         * `casafruti_estoque_hist` tem uma linha por (loja, DATA, tipo) e ja'
-         * guarda o fechamento de cada mes — e' a fonte certa para "estoque
-         * copiado no mes anterior" e "no mesmo mes do ano anterior", que e'
-         * exatamente o que o dono pediu.
-         *
-         * REGRA DO DONO APLICADA: "se um mesmo mes possuir mais de uma copia
-         * de estoque, considere sempre a ultima copia do mes" — por isso a
-         * ordenacao e' `-data_ref` e fica a PRIMEIRA de cada competencia.
-         */
-        const mapaHist = function (per) {
-          const mapa = {}
-          let total = 0
-          let achou = false
-          try {
-            const ls = $app.findRecordsByFilter(
-              'casafruti_estoque_hist',
-              "tipo_estoque = 'mensal' && periodo = '" + per + "'",
-              'codemp,-data_ref',
-              2000,
-              0,
-            )
-            const jaTem = {}
-            for (const rr of ls || []) {
-              const ce = String(rr.getInt('codemp'))
-              /* 1a ocorrencia por loja = ultima copia do mes (ordenado desc) */
-              if (jaTem[ce]) continue
-              jaTem[ce] = true
-              const v = rr.getFloat('valor') || 0
-              mapa[ce] = v
-              total += v
-              achou = true
-            }
-          } catch (_) {}
-          return { mapa: mapa, total: achou ? total : null }
-        }
-        const perMA = String(anoMA) + String(mesMA).padStart(2, '0')
-        const perAA = String(ano - 1) + String(mes).padStart(2, '0')
-        const hMA = mapaHist(perMA)
-        const hAA = mapaHist(perAA)
-        const lMA = hMA.total !== null ? hMA : lerResumo(anoMA, mesMA, 'inventario')
-        const lAA = hAA.total !== null ? hAA : lerResumo(ano - 1, mes, 'inventario')
+        const lMA = lerResumo(anoMA, mesMA, 'inventario')
+        const lAA = lerResumo(ano - 1, mes, 'inventario')
         if (lMA.total !== null) vMA = lMA
         if (lAA.total !== null) vAA = lAA
         if (vMA.total === null || vAA.total === null) {
@@ -1548,69 +1490,6 @@ routerAdd(
           sem_itens: ((vMes.sem_por_emp || {})[k] || {}).itens || 0,
         })
       }
-      /**
-       * M.A E A.A NA COMPETENCIA QUE A TELA MOSTRA — STOCK c, 22/12/2026.
-       * =================================================================
-       * MEDIDO na tela: `R$ Estoque M.A` saia IDENTICO ao `R$ Estoque`
-       * (0,00%) em todas as 12 lojas.
-       *
-       * CAUSA: o M.A era calculado a partir do mes SELECIONADO (202612),
-       * logo `mesMA` virava 202611 — que e' exatamente a competencia que o
-       * card exibe, porque dezembro ainda nao tem fechamento e cada loja cai
-       * na ultima copia de 30/11. Comparar 202611 com 202611 da 0,00% sempre.
-       *
-       * CORRECAO: a referencia passa a ser a competencia DA PROPRIA LINHA
-       * (`porEmp[loja].data`), nao o mes do filtro:
-       *   M.A = copia do mes anterior a competencia exibida
-       *   A.A = copia do mesmo mes no ano anterior
-       * que e' exatamente o que o dono pediu ("valor do estoque copiado no
-       * mes anterior" / "no mesmo mes no ano anterior").
-       */
-      if (tipo === 'inventario' && vMes.porEmp) {
-        try {
-          const histLoja = {}
-          const todos = $app.findRecordsByFilter(
-            'casafruti_estoque_hist',
-            "tipo_estoque = 'mensal'",
-            'codemp,-data_ref',
-            4000,
-            0,
-          )
-          for (const rh of todos || []) {
-            const ce = rh.getInt('codemp')
-            const per = String(rh.getString('periodo') || '')
-            if (!histLoja[ce]) histLoja[ce] = {}
-            /* 1a ocorrencia = ultima copia do mes (ordenado desc) */
-            if (histLoja[ce][per] === undefined) histLoja[ce][per] = rh.getFloat('valor') || 0
-          }
-          const menos1 = function (per) {
-            const s = String(per || '')
-            if (s.length !== 6) return ''
-            let a2 = Number(s.slice(0, 4))
-            let m2 = Number(s.slice(4, 6)) - 1
-            if (m2 === 0) {
-              m2 = 12
-              a2 -= 1
-            }
-            return String(a2) + String(m2).padStart(2, '0')
-          }
-          const novoMA = {}
-          const novoAA = {}
-          for (const ce of Object.keys(vMes.porEmp)) {
-            const dt = String(vMes.porEmp[ce].data || '')
-            if (dt.length < 7) continue
-            const per = dt.slice(0, 4) + dt.slice(5, 7)
-            const h = histLoja[Number(ce)] || {}
-            const vm = h[menos1(per)]
-            const va = h[String(Number(per) - 100)]
-            if (vm !== undefined) novoMA[ce] = vm
-            if (va !== undefined) novoAA[ce] = va
-          }
-          if (Object.keys(novoMA).length) vMA = { mapa: novoMA, total: Object.keys(novoMA).length }
-          if (Object.keys(novoAA).length) vAA = { mapa: novoAA, total: Object.keys(novoAA).length }
-        } catch (_) {}
-      }
-
       return e.json(200, {
         ok: true,
         empresa: 'Casafruti',
@@ -2121,6 +2000,13 @@ routerAdd(
               '      WHERE C2.CODEMP = ' +
               emp +
               '        AND C2.SEQUENCIA = 1 ' +
+              /* FECHAMENTO REAL, NAO CONTAGEM — STOCK a, 22/12/2026:
+                   SEQUENCIA = 1 existe tambem nas datas de contagem (par 1/2),
+                   entao o N2 caia na contagem e nao fechava com o N1. */
+              '        AND NOT EXISTS ( SELECT 1 FROM TGFCTE C3 ' +
+              '          WHERE C3.CODEMP = C2.CODEMP ' +
+              '            AND C3.DTCONTAGEM = C2.DTCONTAGEM ' +
+              '            AND C3.SEQUENCIA > 1 ) ' +
               "        AND C2.DTCONTAGEM < TO_DATE('01/" +
               proxM +
               '/' +
@@ -2380,6 +2266,13 @@ routerAdd(
               '      WHERE C2.CODEMP = ' +
               emp +
               '        AND C2.SEQUENCIA = 1 ' +
+              /* FECHAMENTO REAL, NAO CONTAGEM — STOCK a, 22/12/2026:
+                   SEQUENCIA = 1 existe tambem nas datas de contagem (par 1/2),
+                   entao o N2 caia na contagem e nao fechava com o N1. */
+              '        AND NOT EXISTS ( SELECT 1 FROM TGFCTE C3 ' +
+              '          WHERE C3.CODEMP = C2.CODEMP ' +
+              '            AND C3.DTCONTAGEM = C2.DTCONTAGEM ' +
+              '            AND C3.SEQUENCIA > 1 ) ' +
               "        AND C2.DTCONTAGEM < TO_DATE('01/" +
               proxM +
               '/' +
@@ -2677,6 +2570,13 @@ routerAdd(
                 '      WHERE C2.CODEMP = ' +
                 emp +
                 '        AND C2.SEQUENCIA = 1 ' +
+                /* FECHAMENTO REAL, NAO CONTAGEM — STOCK a, 22/12/2026:
+                   SEQUENCIA = 1 existe tambem nas datas de contagem (par 1/2),
+                   entao o N2 caia na contagem e nao fechava com o N1. */
+                '        AND NOT EXISTS ( SELECT 1 FROM TGFCTE C3 ' +
+                '          WHERE C3.CODEMP = C2.CODEMP ' +
+                '            AND C3.DTCONTAGEM = C2.DTCONTAGEM ' +
+                '            AND C3.SEQUENCIA > 1 ) ' +
                 "        AND C2.DTCONTAGEM < TO_DATE('01/" +
                 proxM +
                 '/' +
@@ -2901,6 +2801,13 @@ routerAdd(
                 '      WHERE C2.CODEMP = ' +
                 emp +
                 '        AND C2.SEQUENCIA = 1 ' +
+                /* FECHAMENTO REAL, NAO CONTAGEM — STOCK a, 22/12/2026:
+                   SEQUENCIA = 1 existe tambem nas datas de contagem (par 1/2),
+                   entao o N2 caia na contagem e nao fechava com o N1. */
+                '        AND NOT EXISTS ( SELECT 1 FROM TGFCTE C3 ' +
+                '          WHERE C3.CODEMP = C2.CODEMP ' +
+                '            AND C3.DTCONTAGEM = C2.DTCONTAGEM ' +
+                '            AND C3.SEQUENCIA > 1 ) ' +
                 "        AND C2.DTCONTAGEM < TO_DATE('01/" +
                 proxM +
                 '/' +

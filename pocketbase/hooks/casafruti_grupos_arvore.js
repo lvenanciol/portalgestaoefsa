@@ -8702,12 +8702,27 @@ routerAdd(
                   } catch (_) {}
                 }
               }
+              /**
+               * CMC DO SUBGRUPO VEM DO GRUPO PAI — TAREFA CFAT a3, 22/12/2026.
+               * =================================================================
+               * `mc` e' montado por GRUPO DE TOPO (o SQL agrupa por
+               * CODRUPOPROD), porque e' assim que a nota de entrada e'
+               * classificada: o custo de compra nasce no grupo, nao no
+               * subgrupo. Entao `mc[subgrupo]` nunca existe e o N2 ficava com
+               * R$ CMC = 0,00 nos 6 subgrupos.
+               *
+               * DECISAO DO DONO (22/12/2026), opcao A: subgrupo sem CMC
+               * proprio mostra "—", nao 0,00%. Entao aqui o valor continua
+               * NULO quando nao houver linha do proprio subgrupo — e o front
+               * desenha "—". NAO rateio o CMC do pai entre os filhos: seria
+               * numero derivado, nao o que o ERP tem.
+               */
               const usados = {}
               for (const g2 of gruposM2) {
                 const k2 = String(g2.codgrupo)
                 usados[k2] = true
                 const v2 = mc && mc[k2]
-                g2.cmc_mes = v2 ? Math.round(v2.cmc * 100) / 100 : 0
+                g2.cmc_mes = v2 ? Math.round(v2.cmc * 100) / 100 : null
                 g2.cmc_unit_mes =
                   v2 && v2.qtd > 0 ? Math.round((v2.cmc / v2.qtd) * 100) / 100 : null
                 g2.cmc_nfs_mes = v2 ? v2.nfs : 0
@@ -8716,9 +8731,28 @@ routerAdd(
               /* GRUPO QUE SO' TEM ENTRADA — 21/12/2026.
                  Anexar so' o que casava com a lista de VENDAS descartava o
                  grupo que comprou e nao vendeu no mes: o total do CMC nao
-                 fechava com o ERP. Todo grupo do mapa entra como linha. */
+                 fechava com o ERP. Todo grupo do mapa entra como linha.
+                 
+                 ⚠️ MAS SO' NO N1 — TAREFA CFAT a3, 22/12/2026.
+                 ============================================
+                 O dono (com print): dentro de HORTIFRUTI o N2 listava os 6
+                 subgrupos E mais 15 grupos do N1, todos com R$ Mes = 0,00 e
+                 R$ CMC cheio.
+                 
+                 CAUSA: este bloco anexava TODO grupo do mapa de CMC, sem
+                 olhar o pai aberto nem o nivel. Como o CMC por subgrupo nao
+                 existe (o custo de entrada e' lancado no grupo de topo), no
+                 N2 entrava exatamente o conjunto dos grupos — que e' o que o
+                 dono viu.
+                 
+                 N1 = grupo de topo: 'sem venda mas com compra' PRECISA
+                 aparecer (senao o total do CMC nao fecha com o ERP).
+                 N2 = subgrupo: so' entram os que tem alguma venda, porque o
+                 recorte e' 'os subgrupos DESTE grupo' e um subgrupo sem
+                 venda nenhuma nao compoe o que o pai vendeu.
+                 */
               const faltantesCmc = []
-              if (mc) {
+              if (mc && nivel === 'pai') {
                 for (const kf2 in mc) {
                   if (!usados[kf2]) faltantesCmc.push(kf2)
                 }

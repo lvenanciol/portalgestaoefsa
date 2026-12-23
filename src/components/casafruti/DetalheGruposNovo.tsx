@@ -2131,8 +2131,24 @@ export function DetalheGruposNovo({
             largura: 88,
             min: 70,
             alinhamento: 'right' as const,
+            /**
+             * % CMC — TAREFA CFAT a1/a3, 22/12/2026 (decisao do dono: opcao A).
+             * =================================================================
+             * Tres casos, e a diferenca entre eles importa:
+             *   · sem CMC (`cmc_mes` nulo) -> "—". E' o N2: o custo de entrada
+             *     e' lancado no GRUPO, nao no subgrupo, e ratear seria numero
+             *     derivado.
+             *   · com CMC e R$ Mes = 0 -> "0,00%" (decisao do dono).
+             *   · com os dois -> a divisao.
+             *
+             * Antes `Number(g.cmc_mes) || 0` transformava `null` em 0 e a tela
+             * dizia "0,00%" onde nao havia dado — mentira silenciosa.
+             */
             render: (g: any) => {
               const f = Number(g.faturamento_mes) || 0
+              if (g.cmc_mes === null || g.cmc_mes === undefined) {
+                return <span className="tabular-nums text-[12px] text-gray-400">—</span>
+              }
               const m = Number(g.cmc_mes) || 0
               const pct = f > 0 ? (m / f) * 100 : 0
               return (
