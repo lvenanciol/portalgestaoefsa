@@ -345,23 +345,3 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
     amostra: gravados.slice(0, 4),
   })
 })
-
-/** SONDA TEMPORARIA — 23/12/2026 12:12. Limpa cache envenenado da arvore. REMOVER. */
-routerAdd('POST', '/backend/v1/casafruti/_sonda_limpar_cache', (e) => {
-  if (!e.auth) return e.unauthorizedError('auth')
-  const q = e.requestInfo().query || {}
-  const pat = String(q.pat || 'casafruti_arv_g_v1_')
-  let n = 0
-  const apagadas = []
-  try {
-    const recs = $app.findRecordsByFilter('sankhya_cache', 'chave ~ {:p}', '', 3000, 0, { p: pat })
-    for (const r of recs || []) {
-      apagadas.push(r.getString('chave'))
-      $app.delete(r)
-      n++
-    }
-  } catch (ec) {
-    return e.json(500, { ok: false, erro: String(ec).slice(0, 200), apagadas: n })
-  }
-  return e.json(200, { ok: true, apagadas: n, chaves: apagadas.slice(0, 40) })
-})
