@@ -575,6 +575,7 @@ routerAdd(
          * para produto com custo <= R$ 0,01 e qtd_inventario > 0.
          */
         sem_antes: (scPorCodemp[String(codemp)] || {}).sem_antes || 0,
+        sem_depois: (scPorCodemp[String(codemp)] || {}).sem_depois || 0,
         sem_liquido: (scPorCodemp[String(codemp)] || {}).sem_liquido || 0,
         /**
          * FALTAS E SOBRAS DO RECORTE — Oportunidade 3, 20/12/2026.
