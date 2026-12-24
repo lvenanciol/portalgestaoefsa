@@ -346,8 +346,8 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
   })
 })
 
-/** SONDA TEMPORARIA — 24/12/2026 09:00. Mede TIPMOV de entrada. REMOVER. */
-routerAdd('GET', '/backend/v1/casafruti/_sonda_tipmov', (e) => {
+/** SONDA TEMPORARIA — 24/12/2026 09:05. Descricao dos CODTIPOPER. REMOVER. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_tipoper', (e) => {
   if (!e.auth) return e.unauthorizedError('auth')
   const sec = $secrets.get('PGE_PROXY_SECRET') || ''
   const edge = $secrets.get('PGE_EDGE_URL') || ''
@@ -394,42 +394,12 @@ routerAdd('GET', '/backend/v1/casafruti/_sonda_tipmov', (e) => {
       return { rows: [], erro: String(ec).slice(0, 160) }
     }
   }
-  const ini = "TO_DATE('01/11/2026','DD/MM/YYYY')"
-  const fim = "TO_DATE('01/12/2026','DD/MM/YYYY')"
   const out = {}
-  /* 1) TODO tipo de movimento no periodo, com entrada de item */
-  out.por_tipmov = rodar(
-    'SELECT CAB.TIPMOV, COUNT(DISTINCT CAB.NUNOTA) NFS, COUNT(*) LINHAS, ' +
-      'ROUND(SUM(NVL(ITE.VLRTOT,0)),2) VLR, ROUND(SUM(ITE.QTDNEG),2) QTD ' +
-      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
-      'WHERE CAB.DTNEG>=' +
-      ini +
-      ' AND CAB.DTNEG<' +
-      fim +
-      ' AND CAB.CODEMP BETWEEN 1 AND 15 AND ITE.QTDNEG>0 ' +
-      'GROUP BY CAB.TIPMOV ORDER BY 4 DESC',
-  )
-  /* 2) tipos distintos por CODEMP (a 11 e o CD) */
-  out.cd11 = rodar(
-    'SELECT CAB.TIPMOV, COUNT(DISTINCT CAB.NUNOTA) NFS, ROUND(SUM(NVL(ITE.VLRTOT,0)),2) VLR ' +
-      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
-      'WHERE CAB.DTNEG>=' +
-      ini +
-      ' AND CAB.DTNEG<' +
-      fim +
-      ' AND CAB.CODEMP = 11 AND ITE.QTDNEG>0 ' +
-      'GROUP BY CAB.TIPMOV ORDER BY 3 DESC',
-  )
-  /* 3) codtipoper de transferencia (o que o Sankhya usa) */
   out.tipoper = rodar(
-    'SELECT CAB.TIPMOV, CAB.CODTIPOPER, COUNT(*) N, ROUND(SUM(NVL(ITE.VLRTOT,0)),2) VLR ' +
-      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
-      'WHERE CAB.DTNEG>=' +
-      ini +
-      ' AND CAB.DTNEG<' +
-      fim +
-      ' AND CAB.CODEMP BETWEEN 1 AND 15 AND ITE.QTDNEG>0 ' +
-      'GROUP BY CAB.TIPMOV, CAB.CODTIPOPER ORDER BY CAB.TIPMOV, 4 DESC',
+    'SELECT CODTIPOPER, DESCRTIPOPER, TIPMOV, ATIVO FROM TGFTOP ' +
+      'WHERE CODTIPOPER IN (1401,1450,2003,1405,1500,1581,1403,1645,1050,1646,1159,' +
+      '1301,1350,1950,1551,1501,1516,1210,1212,1207,1224,1154,1150,1502,1111,1198) ' +
+      'ORDER BY TIPMOV, CODTIPOPER',
   )
   return e.json(200, out)
 })
