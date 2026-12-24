@@ -345,3 +345,36 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
     amostra: gravados.slice(0, 4),
   })
 })
+
+/** SONDA TEMPORARIA — 24/12/2026 11:35. O cache invn1 v2 tem depois? REMOVER. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_invcache', (e) => {
+  if (!e.auth) return e.unauthorizedError('auth')
+  const q = e.requestInfo().query || {}
+  const alvo = String(q.chave || 'casafruti_invn1_v2_202612')
+  const out = { chaves: [], payload: null, erro: null }
+  try {
+    const r = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: alvo })
+    if (r) {
+      out.gerado_em = r.getString('gerado_em')
+      const p = JSON.parse(r.getString('payload') || '{}')
+      out.chaves_payload = Object.keys(p)
+      out.consolidado = p.consolidado || null
+      out.tem_empresas = (p.empresas || []).length
+    }
+  } catch (ec) {
+    out.erro = String(ec).slice(0, 120)
+  }
+  try {
+    let pg = 0
+    while (pg < 10) {
+      const lote = $app.findRecordsByFilter('sankhya_cache', "chave ~ 'invn1'", 'chave', 100, 0)
+      if (!lote.length) break
+      for (const rg of lote)
+        out.chaves.push(rg.getString('chave') + ' @ ' + rg.getString('gerado_em'))
+      break
+    }
+  } catch (ec) {
+    out.erro2 = String(ec).slice(0, 100)
+  }
+  return e.json(200, out)
+})
