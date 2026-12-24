@@ -451,7 +451,7 @@ routerAdd(
        * produtos (teto de linhas do DbExplorerSP). Sem subir a versão a tela
        * continuaria lendo o mapa incompleto por até 30 dias.
        */
-      const chaveC = 'casafruti_cmcp_v3_' + periodo + '_' + sufixo
+      const chaveC = 'casafruti_cmcp_v4_' + periodo + '_' + sufixo
       if (String(q.forcar || '') !== '1') {
         try {
           const rc = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveC })
@@ -505,11 +505,25 @@ routerAdd(
       const faixaCmc = function (de, ate) {
         return (
           'SELECT ITE.CODPROD, ROUND(SUM(NVL(ITE.VLRTOT,0)),2) CMC, ' +
-          'ROUND(SUM(ITE.QTDNEG),2) QTD, COUNT(DISTINCT CAB.NUNOTA) NFS ' +
+          'ROUND(SUM(ITE.QTDNEG),2) QTD, COUNT(DISTINCT CAB.NUNOTA) NFS, ' +
+          /**
+           * O GRUPO E O SUBGRUPO DO PRODUTO VEM DAQUI — 24/12/2026.
+           * ====================================================
+           * O N3 lista os produtos de um grupo pelo que VENDEU. Um produto
+           * que so' teve ENTRADA no mes nao aparece — e o R$ CMC dele existe.
+           * Era a causa de N2 R$ 1.435.403,31 x N3 R$ 1.293,82 em OUTROS
+           * (364 produtos com entrada e ZERO venda, medido no ERP).
+           *
+           * Com o grupo no mapa, o N3 consegue completar a lista com quem so'
+           * teve entrada, igual ao que ja' foi feito no N2.
+           */
+          'PRO.CODGRUPOPROD CODGRUPO, NVL(GRU.CODGRUPAI, PRO.CODGRUPOPROD) CODGRUPAI ' +
           'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+          'JOIN TGFPRO PRO ON PRO.CODPROD=ITE.CODPROD ' +
+          'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD=PRO.CODGRUPOPROD ' +
           "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 " +
-          /* TOPs fora do CMC — decisao do dono, 24/12/2026 */
-          ' AND NVL(CAB.CODTIPOPER,0) NOT IN (1950,1301,1350,1645,1500,1200) ' +
+          /* TOPs fora do CMC — decisao do dono, 24/12/2026 (inclui a 1502) */
+          ' AND NVL(CAB.CODTIPOPER,0) NOT IN (1950,1301,1350,1645,1500,1200,1502) ' +
           fltEmp +
           'AND CAB.DTNEG>=' +
           iniC +
@@ -518,7 +532,7 @@ routerAdd(
           ' AND ITE.CODPROD >= ' +
           de +
           (ate > 0 ? ' AND ITE.CODPROD <= ' + ate : '') +
-          ' GROUP BY ITE.CODPROD'
+          ' GROUP BY ITE.CODPROD, PRO.CODGRUPOPROD, NVL(GRU.CODGRUPAI, PRO.CODGRUPOPROD)'
         )
       }
       const TETO_ERP = 5000
@@ -532,6 +546,9 @@ routerAdd(
             cmc: Number(row[1]) || 0,
             qtd: Number(row[2]) || 0,
             nfs: Number(row[3]) || 0,
+            /* grupo/subgrupo do produto — usados para completar o N3 */
+            codgrupo: Number(row[4]) || 0,
+            codgrupai: Number(row[5]) || 0,
           }
         }
       }
@@ -539,8 +556,8 @@ routerAdd(
       const rMax = rodar(
         'SELECT MAX(ITE.CODPROD) FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
           "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 " +
-          /* TOPs fora do CMC — decisao do dono, 24/12/2026 */
-          ' AND NVL(CAB.CODTIPOPER,0) NOT IN (1950,1301,1350,1645,1500,1200) ' +
+          /* TOPs fora do CMC — decisao do dono, 24/12/2026 (inclui a 1502) */
+          ' AND NVL(CAB.CODTIPOPER,0) NOT IN (1950,1301,1350,1645,1500,1200,1502) ' +
           fltEmp +
           'AND CAB.DTNEG>=' +
           iniC +
@@ -2126,6 +2143,69 @@ routerAdd(
     const periodoCmc = String(ano) + String(mes).padStart(2, '0')
     const cmcProd = mapaCmcProduto(periodoCmc)
 
+    /**
+     * COMPLETA O N3 COM QUEM SO' TEVE ENTRADA — 24/12/2026.
+     * ====================================================
+     * O DONO: "Verifique se as demais colunas conferem a composicao
+     * N3 -> N2 -> N1 -> N2 -> N3".
+     *
+     * CAUSA RAIZ MEDIDA: a lista do N3 sai de `sqlJanela`, que so' le VENDAS
+     * (`TIPMOV='V' AND CODTIPOPER IN 1101,1154,1156`). Um produto que teve
+     * ENTRADA no mes e nenhuma venda NAO ENTRA na lista — e o R$ CMC dele
+     * existe e ja' esta' somado no N2.
+     *
+     * MEDIDO no ERP (nov/2026, grupo OUTROS 130000):
+     *   produtos que venderam ...........     7
+     *   produtos com entrada ............   368   R$ 1.758.646,98 / 935 NFs
+     *   com entrada e SEM venda .........   364   <-- sumiam do N3
+     *
+     * E' o MESMO defeito que o N2 tinha, e a correcao segue a mesma regra:
+     * completa-se a lista com quem tem CMC e nao vendeu, com as colunas de
+     * venda ZERADAS (leitura fiel — ajuste/transferencia nao e' venda).
+     *
+     * O recorte e' pelo GRUPO aberto: o mapa de CMC cobre TODOS os grupos do
+     * periodo, entao sem recorte o N3 de OUTROS listaria a rede inteira.
+     */
+    try {
+      const gNum = Number(gid)
+      if (!isNaN(gNum) && gNum > 0) {
+        for (const cpC in cmcProd) {
+          if (mapa[cpC]) continue
+          const mC = cmcProd[cpC]
+          const ehDoGrupo = Number(mC.codgrupai) === gNum || Number(mC.codgrupo) === gNum
+          if (!ehDoGrupo) continue
+          /**
+           * Entra com a estrutura do produto e ZERO em venda/custo: sem venda
+           * nao ha faturamento, quantidade vendida nem CMV. O R$ CMC e' o do
+           * mapa, que e' o mesmo numerador do N2.
+           */
+          mapa[cpC] = {
+            codprod: Number(cpC),
+            produto: '(sem descricao no cadastro)',
+            codgrupo: Number(mC.codgrupo) || 0,
+            codgrupai: Number(mC.codgrupai) || 0,
+            fat_mes: 0,
+            fat_aa: 0,
+            fat_ma: 0,
+            custo_mes: 0,
+            custo_aa: 0,
+            custo_ma: 0,
+            qtd_mes: 0,
+            qtd_aa: 0,
+            qtd_ma: 0,
+            cup_mes: 0,
+            cup_aa: 0,
+            cup_ma: 0,
+            so_entrada: true,
+          }
+        }
+      }
+    } catch (_cN3) {
+      try {
+        console.log('[gp] completar N3 falhou: ' + String(_cN3).slice(0, 110))
+      } catch (_) {}
+    }
+
     const produtos = []
     for (const cp of Object.keys(mapa)) {
       const p = mapa[cp]
@@ -2232,6 +2312,8 @@ routerAdd(
           cmcProd[String(p.codprod)] && mesF > 0
             ? round2((cmcProd[String(p.codprod)].cmc / mesF) * 100)
             : null,
+        /** marca a linha que entrou so' por ter CMC (nao vendeu no mes) */
+        so_entrada: p.so_entrada === true,
       })
     }
     produtos.sort(function (a, b) {
