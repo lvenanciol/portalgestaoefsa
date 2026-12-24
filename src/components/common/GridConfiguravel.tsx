@@ -632,6 +632,8 @@ export function GridConfiguravel<T>({
   /** ref do div que rola a GRADE (o do overflow:auto), para ler o scrollLeft */
   const refScroll = useRef<HTMLDivElement | null>(null)
   const [larguraRodape, setLarguraRodape] = useState<number>(0)
+  /** largura REAL renderizada de cada coluna (lida dos <th> do corpo) */
+  const [largurasReais, setLargurasReais] = useState<Record<string, number>>({})
   const [posicaoRodape, setPosicaoRodape] = useState<number>(0)
   /**
    * SCROLL HORIZONTAL DO RODAPÉ — 21/12/2026 (TAREFA CASHFLOW c).
@@ -678,6 +680,43 @@ export function GridConfiguravel<T>({
       const util = alvoMed.clientWidth || r.width
       setLarguraRodape(Math.round(util))
       setPosicaoRodape(Math.round(r.left))
+      /**
+       * LARGURA REAL DE CADA COLUNA, LIDA DA TABELA DO CORPO.
+       * =====================================================
+       * O DONO: "O rodape totalizador do N1 continua desalinhado".
+       *
+       * CAUSA COMPLEMENTAR: o rodape monta a propria `<colgroup>` a partir de
+       * `larguras[c.key] || c.largura`. O corpo usa a MESMA expressao, mas com
+       * `tableLayout: fixed` o navegador DISTRIBUI a diferenca entre a soma
+       * pedida e a largura real: se a soma das colunas for menor que a tabela,
+       * ele alarga proporcionalmente; se maior, ele comprime. As duas tabelas
+       * fazem essa conta com larguras de tabela diferentes (uma com barra de
+       * rolagem, outra sem) e o resultado por coluna nao bate.
+       *
+       * CORRECAO: medir a largura RENDERIZADA de cada `<th>` do corpo e passar
+       * como largura fixa do `<col>` do rodape. Assim o rodape nao recalcula
+       * nada — copia o que o navegador de fato desenhou.
+       */
+      try {
+        const corpo = refScroll.current
+        if (corpo) {
+          const ths = corpo.querySelectorAll('thead th')
+          const novas: Record<string, number> = {}
+          ths.forEach((th) => {
+            const k = th.getAttribute('data-col')
+            if (!k) return
+            const w = Math.round(th.getBoundingClientRect().width)
+            if (w > 0) novas[k] = w
+          })
+          if (Object.keys(novas).length)
+            setLargurasReais((prev) => {
+              const igual =
+                Object.keys(novas).length === Object.keys(prev).length &&
+                Object.keys(novas).every((k) => prev[k] === novas[k])
+              return igual ? prev : novas
+            })
+        }
+      } catch (_) {}
     }
     medir()
     const obs = new ResizeObserver(medir)
@@ -2011,6 +2050,14 @@ export function GridConfiguravel<T>({
                 return (
                   <th
                     key={c.key}
+                    /**
+                     * `data-col` — o rodape se alinha por MEDICAO (24/12/2026).
+                     * O `ResizeObserver` le `thead th[data-col]` do corpo e usa
+                     * a largura RENDERIZADA como largura do `<col>` do rodape.
+                     * Sem este atributo a medicao nao sabe a qual coluna a
+                     * largura pertence.
+                     */
+                    data-col={c.key}
                     draggable
                     onDragStart={() => {
                       arrastouRef.current = true
@@ -2431,7 +2478,25 @@ export function GridConfiguravel<T>({
             overflow: 'hidden',
             position: 'fixed',
             bottom: 0,
-            zIndex: 40,
+            /**
+             * Z-INDEX ACIMA DO CONTEUDO, ABAIXO DO PAINEL DE TELA CHEIA.
+             * =========================================================
+             * O DONO: "O rodape totalizador do N1 continua desalinhado das
+             * respectivas colunas" (prints de 14:25 e 14:27).
+             *
+             * CAUSA MEDIDA: com o painel do card aberto, existem DOIS rodapes
+             * fixos na tela — o da grade da PAGINA (atras do painel) e o da
+             * grade do PAINEL. Ambos eram `position: fixed; bottom: 0;
+             * z-index: 40` contra o painel em `z-20` (que baixou de z-[70]
+             * para liberar o dropdown de periodo). O rodape da grade de TRAS
+             * passou a desenhar POR CIMA do painel branco, com as colunas e os
+             * totais do outro grid — lidos como "desalinhado".
+             *
+             * AGORA: z-index 10 — acima do conteudo da pagina, abaixo do
+             * painel (z-20). Com o painel aberto so' aparece o rodape do grid
+             * que esta na frente.
+             */
+            zIndex: 10,
             background: '#f9fafb',
             boxShadow: '0 -4px 10px -6px rgba(15,23,42,.18)',
             /**
@@ -2448,8 +2513,18 @@ export function GridConfiguravel<T>({
         >
           <table className="w-full text-[11px]" style={{ tableLayout: 'fixed' }}>
             <colgroup>
+              {/**
+               * LARGURA VEM DA MEDICAO DO CORPO quando existe; senao, do
+               * `larguras` salvo. E' o que faz o rodape cair exatamente sob
+               * cada coluna, sem recalcular distribuicao.
+               */}
               {colunasVisiveis.map((c) => (
-                <col key={c.key} style={{ width: (larguras[c.key] || c.largura) + 'px' }} />
+                <col
+                  key={c.key}
+                  style={{
+                    width: (largurasReais[c.key] || larguras[c.key] || c.largura) + 'px',
+                  }}
+                />
               ))}
             </colgroup>
             <tbody>

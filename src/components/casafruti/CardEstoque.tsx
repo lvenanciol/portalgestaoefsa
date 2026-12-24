@@ -330,6 +330,26 @@ function DetalheEstoque({
   const [cienteMesAberto, setCienteMesAberto] = useState<boolean>(
     () => CIENTE_STORE[chaveCienteAtual] === true,
   )
+  /**
+   * O "CIENTE" ACOMPANHA A CHAVE — item b, 24/12/2026.
+   * ==================================================
+   * O DONO: "o sistema exibe com INTERMITENCIA a caixa ... ao clicar no botao
+   * 'ciente' a caixa deve fechar ... e apos a conclusao do carregamento a
+   * caixa nao deve ser exibida novamente".
+   *
+   * CAUSA MEDIDA: o estado do Ciente so' era inicializado na MONTAGEM
+   * (`useState(() => ...)`). Quando o dono trocava o periodo, `ano`/`mes`
+   * mudavam, o `chaveCienteAtual` mudava — mas o estado continuava com o
+   * valor da competencia ANTERIOR. Resultado: intermitencia, porque o
+   * comportamento passava a depender de qual competencia estava aberta antes.
+   *
+   * AGORA: um efeito sincroniza o estado sempre que a chave muda, lendo o
+   * store. Ciente dado em nov/2026 nao vale para dez/2026, e vice-versa —
+   * cada competencia tem o seu.
+   */
+  useEffect(() => {
+    setCienteMesAberto(CIENTE_STORE[chaveCienteAtual] === true)
+  }, [chaveCienteAtual])
   const marcarCiente = (v: boolean) => {
     CIENTE_STORE[chaveCienteAtual] = v
     setCienteMesAberto(v)
@@ -422,7 +442,21 @@ function DetalheEstoque({
      * requisição é que não saía.
      */
     /* `ttlMin` entra: trocar 2↔30 min precisa refazer o pedido com o novo TTL */
-  }, [ano, mes, tipoEstoque, ttlMin])
+    /**
+     * `mesAberto` NAS DEPENDENCIAS — item a/a1 do dono, 24/12/2026.
+     * ============================================================
+     * O DONO: "ao alterar o periodo no dropdown para um mes fechado e depois
+     * voltar para um mes aberto, a atualizacao solicitada para o estoque
+     * atual nao esta ocorrendo".
+     *
+     * CAUSA MEDIDA: a URL deste efeito usa `mesAberto ? 'atual' : tipoEstoque`
+     * — mas `mesAberto` NAO estava na lista de dependencias. Trocar de
+     * competencia mudava `ano`/`mes` (e reexecutava), porem quando a base
+     * passava de fechamento para saldo atual SEM mudar ano/mes o efeito nao
+     * rodava de novo: a tela ficava com o numero anterior. Voltar para mes
+     * fechado tinha o mesmo problema, e a coluna tambem nao voltava.
+     */
+  }, [ano, mes, tipoEstoque, ttlMin, mesAberto])
 
   const consultar = async (l: LojaEst, cob: string, manterGrupos?: boolean) => {
     setErroItens('')
@@ -1140,7 +1174,14 @@ function DetalheEstoque({
          * anterior). Agora a flag tambem troca — e' o que o dono pediu nesta
          * rodada. Mes fechado sem a flag mantem "Último inventário".
          */
-        titulo: mesAberto || tipoEstoque === 'atual' ? 'Estoque atual' : 'Último inventário',
+        /**
+         * TITULO POR BASE — item a1 do dono, 24/12/2026.
+         * O DONO: "a coluna 'ultimo inventario' que para meses fechados deve
+         * chamar-se 'data estoque' nao esta sendo atualizada".
+         *   mes aberto / flag   -> "Estoque atual"   (saldo TGFEST)
+         *   mes fechado         -> "Data estoque"    (data do fechamento)
+         */
+        titulo: mesAberto || tipoEstoque === 'atual' ? 'Estoque atual' : 'Data estoque',
         largura: 130,
         min: 100,
         alinhamento: 'center',
