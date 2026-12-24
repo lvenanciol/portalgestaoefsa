@@ -8446,7 +8446,7 @@ routerAdd(
               const perCmc = String(ano) + String(mes).padStart(2, '0')
               const fechCmc =
                 ano * 100 + mes < new Date().getUTCFullYear() * 100 + (new Date().getUTCMonth() + 1)
-              const chaveCmc = 'casafruti_cmc_v7_' + perCmc + '_' + (empFiltro || 'todas')
+              const chaveCmc = 'casafruti_cmc_v8_' + perCmc + '_' + (empFiltro || 'todas')
               if (String(q.forcar || '') !== '1') {
                 try {
                   const cC = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
@@ -8856,7 +8856,7 @@ routerAdd(
                * Sem o nivel na chave, um sobrescreveria o outro no cache e o
                * N2 leria o mapa do N1 (era o "R$ CMC = 0,00 nos 6 subgrupos").
                */
-              const chC = 'casafruti_cmc_v7_' + perC + '_' + (empFiltro || 'todas') + '_' + nivel
+              const chC = 'casafruti_cmc_v8_' + perC + '_' + (empFiltro || 'todas') + '_' + nivel
               let mc = null
               try {
                 const rc = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chC })
@@ -9125,7 +9125,18 @@ routerAdd(
                   if (usados[kf2]) continue
                   if (!ehRevenda(kf2)) continue
                   if (nivel === 'filho' && !isNaN(paiNum)) {
-                    if (Number(mc[kf2].pai) !== paiNum) continue
+                    /**
+                     * SEM O PAI NO MAPA, NAO DESCARTA.
+                     * =================================
+                     * Se o payload vier de um cache anterior (sem o campo
+                     * `pai`) ou o grupo do produto estiver nulo, `pai` chega
+                     * `undefined`. Comparar direto excluia TUDO e o N2 voltava
+                     * a mostrar so' quem faturou. Aqui ausencia de dado nao
+                     * vira exclusao.
+                     */
+                    const pM = mc[kf2].pai
+                    if (pM !== undefined && pM !== null && Number(pM) > 0 && Number(pM) !== paiNum)
+                      continue
                   }
                   faltantesCmc.push(kf2)
                 }
