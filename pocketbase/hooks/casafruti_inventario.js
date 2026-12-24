@@ -299,7 +299,7 @@ routerAdd(
       Number(ano) === agoraN1.getFullYear() && Number(mes) === agoraN1.getMonth() + 1
     const TTL_N1_MS = 30 * 60 * 1000
     const chaveN1 =
-      'casafruti_invn1_v1_' +
+      'casafruti_invn1_v2_' +
       (temCompetencia ? String(ano) + String(mes).padStart(2, '0') : 'atual')
     if (!pedeForcar && !String(q.empresa || '').trim()) {
       try {
@@ -439,20 +439,41 @@ routerAdd(
      */
     const rSc = rodar(
       'SELECT C.CODEMP, ' +
-        '       SUM(NVL(C1.QTDEST,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0)) EST_ANTES, ' +
-        '       SUM((NVL(C.QTDEST,0) - NVL(C1.QTDEST,0)) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0)) LIQUIDO, ' +
+        /**
+         * RECORTE DEFINIDO PELO DONO — 24/12/2026 (TAREFA INVTR c).
+         * ========================================================
+         * O DONO, textual:
+         *   a) EST. ANTES = itens com quantidade no SISTEMA > 0 antes do
+         *      inventario E custo un. vazio ou <= 0,01
+         *   b) EST. DEPOIS = itens com quantidade no INVENTARIO > 0 depois do
+         *      inventario E custo un. vazio ou <= 0,01
+         *
+         * SAO DUAS REGUAS, NAO UMA. O SQL anterior filtrava apenas
+         * `C.QTDEST > 0` (quantidade CONTADA), o que:
+         *   · ACERTAVA o EST. DEPOIS;
+         *   · ERRAVA o EST. ANTES — o item que o inventario ZEROU
+         *     (sistema 40, contado 0) tem EST. ANTES e foi EXCLUIDO.
+         * E como e' justamente esse item que gera FALTA, as faltas do
+         * recorte saiam sempre ~0,00 (medido: R$ 0,10 na rede inteira),
+         * enquanto o total da loja mostrava -R$ 609.879,71. Foi o que o
+         * dono viu como "so a coluna EST. ANTES muda".
+         *
+         * AGORA cada parcela aplica a sua propria regua, e o WHERE so'
+         * mantem o item que pertence a PELO MENOS UMA das duas.
+         */
+        '       SUM(CASE WHEN NVL(C1.QTDEST,0) > 0 ' +
+        '         THEN NVL(C1.QTDEST,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0) ' +
+        '         ELSE 0 END) EST_ANTES, ' +
+        /* EST. DEPOIS do recorte — a mesma regua (inventario > 0) */
+        '       SUM(CASE WHEN NVL(C.QTDEST,0) > 0 ' +
+        '         THEN NVL(C.QTDEST,0) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0) ' +
+        '         ELSE 0 END) EST_DEPOIS, ' +
         /**
          * FALTAS E SOBRAS DO RECORTE — 20/12/2026 (Oportunidade 3).
          * =======================================================
-         * MEDIDO: com a flag "itens sem custo" marcada no N1, o rodape
-         * mostrava faltas R$ -3.854.698,93 e sobras R$ 1.886.647,95 — o total
-         * da empresa INTEIRA, enquanto as linhas ja mostravam o recorte
-         * (R$ 1,71). Eu as escondi atras de "—" porque nao existia o dado.
-         *
-         * Agora existem: a MESMA regua das linhas (custo <= 0,01 e
-         * qtd_inventario > 0), separando o que faltou do que sobrou.
-         *   FALTA  = qtd_inventario < qtd_sistema
-         *   SOBRA  = qtd_inventario > qtd_sistema
+         * FALTA  = tinha no sistema e nao no inventario
+         * SOBRA  = tinha no inventario e nao no sistema
+         * Cada uma com a sua regua, pela definicao do dono.
          */
         '       SUM(CASE WHEN NVL(C.QTDEST,0) < NVL(C1.QTDEST,0) ' +
         '         THEN (NVL(C1.QTDEST,0) - NVL(C.QTDEST,0)) * NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0) ' +
@@ -463,11 +484,11 @@ routerAdd(
         '       COUNT(*) QTD ' +
         'FROM TGFCTE C ' +
         /**
-         * LEFT JOIN, NÃO INNER — medido em 19/12/2026.
-         * Com INNER, o produto que NÃO tem linha de SEQUENCIA = 1 (produto
-         * novo, que só apareceu na contagem) era DESCARTADO, e o N1 contava
-         * 12 itens onde o contador `sem_custo` (que existe desde a rodada
-         * anterior) conta 46. LEFT mantém o produto e o NVL trata a falta.
+         * LEFT JOIN, NAO INNER — medido em 19/12/2026.
+         * Com INNER, o produto que NAO tem linha de SEQUENCIA = 1 (produto
+         * novo, que so apareceu na contagem) era DESCARTADO, e o N1 contava
+         * 12 itens onde o contador `sem_custo` conta 46. LEFT mantem o
+         * produto e o NVL trata a falta.
          */
         'LEFT JOIN TGFCTE C1 ON C1.CODEMP = C.CODEMP AND C1.DTCONTAGEM = C.DTCONTAGEM ' +
         '  AND C1.CODPROD = C.CODPROD AND C1.SEQUENCIA = 1 ' +
@@ -478,7 +499,9 @@ routerAdd(
           : '') +
         '       GROUP BY CODEMP ) U ' +
         '  ON U.CODEMP = C.CODEMP AND U.D = C.DTCONTAGEM ' +
-        'WHERE C.SEQUENCIA = 2 AND NVL(C.QTDEST,0) > 0 ' +
+        'WHERE C.SEQUENCIA = 2 ' +
+        /* o item pertence ao recorte se tem quantidade ANTES ou DEPOIS */
+        '  AND (NVL(C1.QTDEST,0) > 0 OR NVL(C.QTDEST,0) > 0) ' +
         '  AND NVL(CFSA_GET_CUS_MED_SEM_ICMS(C.CODPROD, C.DTCONTAGEM, C.CODEMP, NULL),0) <= 0.01 ' +
         'GROUP BY C.CODEMP',
     )
@@ -500,7 +523,15 @@ routerAdd(
         if (c === null) continue
         scPorCodemp[String(c)] = {
           sem_antes: Math.round((Number(row[1]) || 0) * 100) / 100,
-          sem_liquido: Math.round((Number(row[2]) || 0) * 100) / 100,
+          /**
+           * sem_liquido = EST. DEPOIS do recorte MENOS o EST. ANTES do
+           * recorte. Agora as duas parcelas vem do SQL, cada uma com a sua
+           * regua (definicao do dono, 24/12/2026):
+           *   sem_antes  -> itens com quantidade no SISTEMA > 0
+           *   sem_depois -> itens com quantidade no INVENTARIO > 0
+           */
+          sem_depois: Math.round((Number(row[2]) || 0) * 100) / 100,
+          sem_liquido: Math.round(((Number(row[2]) || 0) - (Number(row[1]) || 0)) * 100) / 100,
           /* FALTAS/SOBRAS do recorte — Oportunidade 3, 20/12/2026 */
           sem_faltas: Math.round((Number(row[3]) || 0) * 100) / 100,
           sem_sobras: Math.round((Number(row[4]) || 0) * 100) / 100,
@@ -2052,6 +2083,7 @@ routerAdd(
          * lugar do total da loja, para agrupar de fato.
          */
         sem_antes: emp.sem_antes || 0,
+        sem_depois: emp.sem_depois || 0,
         sem_liquido: emp.sem_liquido || 0,
         /**
          * FALTAS E SOBRAS DO RECORTE — Oportunidade 3, 20/12/2026.
