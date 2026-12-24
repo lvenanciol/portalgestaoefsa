@@ -345,3 +345,125 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
     amostra: gravados.slice(0, 4),
   })
 })
+
+/** SONDA TEMPORARIA — 24/12/2026 09:30. Origem dos AJUSTES no R$ CMC. REMOVER. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_ajuste', (e) => {
+  if (!e.auth) return e.unauthorizedError('auth')
+  const sec = $secrets.get('PGE_PROXY_SECRET') || ''
+  const edge = $secrets.get('PGE_EDGE_URL') || ''
+  let cred = {}
+  try {
+    const cfg = $app.findFirstRecordByFilter(
+      'integracoes_config',
+      "integracao = 'sankhya_casafruti'",
+    )
+    if (cfg) {
+      const s = cfg.getString('config')
+      if (s) cred = JSON.parse(s)
+    }
+  } catch (_) {}
+  const limpo = function (v) {
+    const s = String(v || '').trim()
+    return s && s.indexOf('\u2022') === -1 ? s : ''
+  }
+  const rodar = function (sql) {
+    try {
+      const res = $http.send({
+        url: edge,
+        method: 'POST',
+        timeout: 175,
+        headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': sec },
+        body: JSON.stringify({
+          op: 'dbExplorer',
+          empresa: 'casafruti',
+          credenciais: {
+            base_url: limpo(cred.base_url) || 'https://api.sankhya.com.br',
+            x_token: limpo(cred.x_token) || limpo(cred.token),
+            user: String(cred.user || '').trim(),
+            password: limpo(cred.password),
+          },
+          payload: {
+            requestBody: { serviceName: 'DbExplorerSP.executeQuery', requestBody: { sql: sql } },
+          },
+        }),
+      })
+      const dd = res.json || {}
+      const rb = (dd.data && dd.data.responseBody) || {}
+      return { rows: rb.rows || [], erro: rb.error || null }
+    } catch (ec) {
+      return { rows: [], erro: String(ec).slice(0, 160) }
+    }
+  }
+  const ini = "TO_DATE('01/11/2026','DD/MM/YYYY')"
+  const fim = "TO_DATE('01/12/2026','DD/MM/YYYY')"
+  const out = {}
+  /* A) TODA entrada C por TOP, com descricao */
+  out.todasC = rodar(
+    'SELECT CAB.CODTIPOPER, MAX(T.DESCROPER) DESC, COUNT(DISTINCT CAB.NUNOTA) NFS, ' +
+      'ROUND(SUM(NVL(ITE.VLRTOT,0)),2) VLR, ROUND(SUM(ITE.QTDNEG),2) QTD ' +
+      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+      'LEFT JOIN TGFTOP T ON T.CODTIPOPER=CAB.CODTIPOPER ' +
+      "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 AND CAB.DTNEG>=" +
+      ini +
+      ' AND CAB.DTNEG<' +
+      fim +
+      ' AND CAB.CODEMP BETWEEN 1 AND 15 ' +
+      'GROUP BY CAB.CODTIPOPER ORDER BY 4 DESC',
+  )
+  /* B) familia AJUSTE: 1200,1500,1208,1287,1220,1230,1025,1135,1205,1458,1448 */
+  out.familia = rodar(
+    'SELECT CAB.TIPMOV, CAB.CODTIPOPER, MAX(T.DESCROPER) DESC, COUNT(DISTINCT CAB.NUNOTA) NFS, ' +
+      'ROUND(SUM(NVL(ITE.VLRTOT,0)),2) VLR ' +
+      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+      'LEFT JOIN TGFTOP T ON T.CODTIPOPER=CAB.CODTIPOPER ' +
+      'WHERE CAB.CODTIPOPER IN (1200,1500,1208,1287,1220,1230,1025,1135,1205,1458,1448) ' +
+      ' AND CAB.DTNEG>=' +
+      ini +
+      ' AND CAB.DTNEG<' +
+      fim +
+      ' AND CAB.CODEMP BETWEEN 1 AND 15 AND ITE.QTDNEG>0 ' +
+      'GROUP BY CAB.TIPMOV, CAB.CODTIPOPER ORDER BY 5 DESC',
+  )
+  /* C) 1500 por loja */
+  out.top1500_loja = rodar(
+    'SELECT CAB.CODEMP, COUNT(DISTINCT CAB.NUNOTA) NFS, ROUND(SUM(NVL(ITE.VLRTOT,0)),2) VLR, ' +
+      'ROUND(SUM(ITE.QTDNEG),2) QTD ' +
+      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+      "WHERE CAB.TIPMOV='C' AND CAB.CODTIPOPER=1500 AND ITE.QTDNEG>0 " +
+      ' AND CAB.DTNEG>=' +
+      ini +
+      ' AND CAB.DTNEG<' +
+      fim +
+      ' AND CAB.CODEMP BETWEEN 1 AND 15 GROUP BY CAB.CODEMP ORDER BY 3 DESC',
+  )
+  /* D) as NFs de 1500 */
+  out.top1500_nfs = rodar(
+    'SELECT CAB.NUNOTA, CAB.CODEMP, TO_CHAR(CAB.DTNEG,' +
+      "'DD/MM/YYYY'" +
+      ') DT, ' +
+      'COUNT(*) ITENS, ROUND(SUM(NVL(ITE.VLRTOT,0)),2) VLR, ROUND(SUM(ITE.QTDNEG),2) QTD ' +
+      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+      "WHERE CAB.TIPMOV='C' AND CAB.CODTIPOPER=1500 AND ITE.QTDNEG>0 " +
+      ' AND CAB.DTNEG>=' +
+      ini +
+      ' AND CAB.DTNEG<' +
+      fim +
+      ' AND CAB.CODEMP BETWEEN 1 AND 15 ' +
+      'GROUP BY CAB.NUNOTA, CAB.CODEMP, CAB.DTNEG ORDER BY 5 DESC',
+  )
+  /* E) presenca de 1200/1500 nos ultimos 12 meses */
+  out.doze = rodar(
+    'SELECT TO_CHAR(CAB.DTNEG,' +
+      "'YYYYMM'" +
+      ') PER, CAB.CODTIPOPER, ' +
+      'COUNT(DISTINCT CAB.NUNOTA) NFS, ROUND(SUM(NVL(ITE.VLRTOT,0)),2) VLR ' +
+      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+      'WHERE CAB.CODTIPOPER IN (1200,1500) AND ITE.QTDNEG>0 ' +
+      ' AND CAB.DTNEG >= ADD_MONTHS(TRUNC(SYSDATE),-12) ' +
+      ' AND CAB.CODEMP BETWEEN 1 AND 15 ' +
+      'GROUP BY TO_CHAR(CAB.DTNEG,' +
+      "'YYYYMM'" +
+      '), CAB.CODTIPOPER ORDER BY 1, 2',
+  )
+  return e.json(200, out)
+})
