@@ -344,7 +344,7 @@ routerAdd(
      * SUBIR A VERSAO E' OBRIGATORIO: sem isso a tela continua lendo o
      * payload v5 em cache (12 h) e as duas correcoes "nao pegam".
      */
-    const VERSAO_GP = 'v6'
+    const VERSAO_GP = 'v7'
     const chaveProd =
       'casafruti_gp_' +
       VERSAO_GP +
@@ -1854,7 +1854,12 @@ routerAdd(
            * caminho ERP e não é alcançado por este ramo. Régua aplicada no
            * ponto de saída = uma régua, e local prevalece.
            */
-          const listaN3 = (function () {
+          /**
+           * `let`, nao `const`: o bloco de completar (abaixo) precisa poder
+           * SUBSTITUIR a lista quando ela e' uma copia filtrada. Era `const` e
+           * por isso o preenchimento nao teria efeito no recorte `sem_custo`.
+           */
+          let listaN3 = (function () {
             if (!semCustoN3) return produtosLocais
             return produtosLocais.filter(function (x) {
               const q2 = Number(x.qtd_mes) || 0
@@ -1880,6 +1885,97 @@ routerAdd(
            * tela desenha "—" — mesma regra do N2 (decisão de 22/12).
            */
           const cmcLocal = mapaCmcProduto(String(ano) + String(mes).padStart(2, '0'))
+          /**
+           * COMPLETA O N3 NO CAMINHO LOCAL — 24/12/2026.
+           * ===========================================
+           * O DONO (print de 24/12 18:31): no grupo OUTROS o N2 mostrava
+           * R$ 1.595.942,23 e o N3 somava R$ 675,39 — as linhas nao fechavam.
+           *
+           * CAUSA RAIZ: este e' o ramo que A TELA CONSOME
+           * (`produto_metricas`), e ele monta `listaN3` so' com o que a carga
+           * gravou. A carga grava produto que TEVE MOVIMENTO DE VENDA; produto
+           * que so' teve ENTRADA no mes nao existe na tabela.
+           *
+           * MEDIDO (dez/2026, INSUMOS 130100):
+           *   produto_metricas .........   20 produtos
+           *   mapa de CMC (ERP) ........  201 produtos
+           *   a tela mostrava ..........    9 (so' quem vendeu E tem CMC)
+           *
+           * CORRECAO: completa `listaN3` com os produtos do mapa de CMC que
+           * pertencem ao grupo aberto e nao estao na lista, com venda ZERADA.
+           * E' a mesma regra ja' aplicada no caminho ERP e no N2 — leitura
+           * fiel: ajuste/transferencia nao e' venda.
+           */
+          try {
+            const gNumL = Number(gid)
+            const jaTem = {}
+            for (const xL of listaN3) jaTem[String(Number(xL.codprod))] = true
+            /**
+             * SE O RECORTE `sem_custo` CRIOU UMA COPIA, trabalha sobre uma
+             * lista propria e REATRIBUI — empurrar na copia filtrada nao
+             * chegaria ao retorno.
+             */
+            if (semCustoN3) listaN3 = listaN3.slice()
+            const faltamN3 = []
+            for (const cpL in cmcLocal) {
+              if (jaTem[cpL]) continue
+              const mL = cmcLocal[cpL]
+              const ehDoGrupo = Number(mL.codgrupai) === gNumL || Number(mL.codgrupo) === gNumL
+              if (!ehDoGrupo) continue
+              faltamN3.push(cpL)
+            }
+            for (const cpL of faltamN3) {
+              const mL = cmcLocal[cpL]
+              listaN3.push({
+                codprod: Number(cpL),
+                produto: mL.descrprod || '(sem descricao)',
+                codgrupo: Number(mL.codgrupo) || 0,
+                codgrupai: Number(mL.codgrupai) || 0,
+                faturamento_mes: 0,
+                faturamento_aa: 0,
+                faturamento_ma: 0,
+                qtd_mes: 0,
+                qtd_aa: 0,
+                qtd_ma: 0,
+                custo_mes: 0,
+                custo_aa: 0,
+                custo_ma: 0,
+                cupons_mes: 0,
+                cupons_aa: 0,
+                cupons_ma: 0,
+                custo_medio_mes: null,
+                custo_medio_aa: null,
+                custo_medio_ma: null,
+                venda_media_mes: null,
+                venda_media_aa: null,
+                venda_media_ma: null,
+                preco_mes: null,
+                preco_aa: null,
+                preco_ma: null,
+                ticket_mes: null,
+                ticket_aa: null,
+                ticket_ma: null,
+                cmv_mes: null,
+                cmv_aa: null,
+                cmv_ma: null,
+                so_entrada: true,
+              })
+            }
+            try {
+              console.log(
+                '[gp local] grupo=' +
+                  gNumL +
+                  ' lista=' +
+                  listaN3.length +
+                  ' completados=' +
+                  faltamN3.length,
+              )
+            } catch (_) {}
+          } catch (_fN3) {
+            try {
+              console.log('[gp local] completar falhou: ' + String(_fN3).slice(0, 110))
+            } catch (_) {}
+          }
           const comCmc = listaN3.map(function (x) {
             const m2 = cmcLocal[String(Number(x.codprod))]
             const fat2 = Number(x.faturamento_mes) || 0
