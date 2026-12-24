@@ -70,7 +70,6 @@ interface LojaInv {
    *   sem_itens   = nº de produtos sem custo
    */
   sem_antes?: number | null
-  sem_depois?: number | null
   sem_liquido?: number | null
   sem_itens?: number | null
 }
@@ -1527,15 +1526,12 @@ function DetalheInventario({
                     largura: 130,
                     min: 95,
                     alinhamento: 'right' as const,
-                    render: (l: any) => {
-                      const v = soSemCustoLoja ? l.sem_faltas : l.faltas
-                      return (
-                        <span className="tabular-nums text-red-700">
-                          {v === null || v === undefined ? '—' : brl(v)}
-                        </span>
-                      )
-                    },
-                    valorOrdenacao: (l: any) => (soSemCustoLoja ? l.sem_faltas : l.faltas) || 0,
+                    render: (l: any) => (
+                      <span className="tabular-nums text-red-700">
+                        {l.faltas === null || l.faltas === undefined ? '—' : brl(l.faltas)}
+                      </span>
+                    ),
+                    valorOrdenacao: (l: any) => l.faltas || 0,
                   },
                   {
                     key: 'sobras',
@@ -1543,15 +1539,12 @@ function DetalheInventario({
                     largura: 130,
                     min: 95,
                     alinhamento: 'right' as const,
-                    render: (l: any) => {
-                      const v = soSemCustoLoja ? l.sem_sobras : l.sobras
-                      return (
-                        <span className="tabular-nums text-emerald-700">
-                          {v === null || v === undefined ? '—' : brl(v)}
-                        </span>
-                      )
-                    },
-                    valorOrdenacao: (l: any) => (soSemCustoLoja ? l.sem_sobras : l.sobras) || 0,
+                    render: (l: any) => (
+                      <span className="tabular-nums text-emerald-700">
+                        {l.sobras === null || l.sobras === undefined ? '—' : brl(l.sobras)}
+                      </span>
+                    ),
+                    valorOrdenacao: (l: any) => l.sobras || 0,
                   },
                   {
                     key: 'quebra',
@@ -1623,18 +1616,8 @@ function DetalheInventario({
                      * resposta antiga em cache sem o campo novo.
                      */
                     render: (l: any) => {
-                      /**
-                       * COM A FLAG "itens sem custo", a linha mostra o EST.
-                       * DEPOIS DO RECORTE (sem_depois), nunca o da loja
-                       * inteira — 24/12/2026. Antes so' EST. ANTES, Qtd itens
-                       * e Ajuste liquido trocavam, e a linha misturava R$ 1,71
-                       * de recorte com R$ 11 milhoes de total.
-                       */
-                      const d = soSemCustoLoja
-                        ? typeof l.sem_depois === 'number'
-                          ? l.sem_depois
-                          : null
-                        : typeof l.depois === 'number'
+                      const d =
+                        typeof l.depois === 'number'
                           ? l.depois
                           : l.valor_estoque === null || l.valor_estoque === undefined
                             ? null
