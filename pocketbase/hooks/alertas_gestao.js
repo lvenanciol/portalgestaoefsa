@@ -925,6 +925,14 @@ routerAdd(
         /* este NAO passa pelo portao: o cronAdd dele E o horario, a cada 2 horas */
         emails_fila_vigia: '0 */2 * * *',
         notificacoes_expurgo: '20 7 * * *',
+        /**
+         * RECALCULO DE dias_atraso — 23/12/2026.
+         * Nasceu junto com a correcao do campo, que ficava congelado porque
+         * so era escrito no update (ver `tarefas_dias_atraso_cron.js`).
+         * Sem entrar aqui, a tela da Gestao Alertas nao conheceria o job e o
+         * portao devolveria "sem padrao".
+         */
+        tarefas_recalcular_atraso: '10 8 * * *',
       }
       padrao = CATALOGO_CRON[chave] || ''
     }
