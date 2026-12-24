@@ -346,9 +346,10 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
   })
 })
 
-/** SONDA TEMPORARIA — 24/12/2026 09:05. Descricao dos CODTIPOPER. REMOVER. */
-routerAdd('GET', '/backend/v1/casafruti/_sonda_tipoper', (e) => {
+/** SONDA TEMPORARIA — 24/12/2026 09:08. Colunas de TGFTOP. REMOVER. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_tgf', (e) => {
   if (!e.auth) return e.unauthorizedError('auth')
+  const q = e.requestInfo().query || {}
   const sec = $secrets.get('PGE_PROXY_SECRET') || ''
   const edge = $secrets.get('PGE_EDGE_URL') || ''
   let cred = {}
@@ -395,11 +396,11 @@ routerAdd('GET', '/backend/v1/casafruti/_sonda_tipoper', (e) => {
     }
   }
   const out = {}
-  out.tipoper = rodar(
-    'SELECT CODTIPOPER, DESCRTIPOPER, TIPMOV, ATIVO FROM TGFTOP ' +
-      'WHERE CODTIPOPER IN (1401,1450,2003,1405,1500,1581,1403,1645,1050,1646,1159,' +
-      '1301,1350,1950,1551,1501,1516,1210,1212,1207,1224,1154,1150,1502,1111,1198) ' +
-      'ORDER BY TIPMOV, CODTIPOPER',
+  /* colunas de TGFTOP */
+  out.cols = rodar(
+    "SELECT COLUMN_NAME FROM ALL_TAB_COLUMNS WHERE TABLE_NAME='TGFTOP' " + 'ORDER BY COLUMN_ID',
   )
+  /* conta geral */
+  out.total = rodar('SELECT COUNT(*) FROM TGFTOP')
   return e.json(200, out)
 })
