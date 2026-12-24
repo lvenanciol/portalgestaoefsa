@@ -299,7 +299,7 @@ routerAdd(
       Number(ano) === agoraN1.getFullYear() && Number(mes) === agoraN1.getMonth() + 1
     const TTL_N1_MS = 30 * 60 * 1000
     const chaveN1 =
-      'casafruti_invn1_v2_' +
+      'casafruti_invn1_v3_' +
       (temCompetencia ? String(ano) + String(mes).padStart(2, '0') : 'atual')
     if (!pedeForcar && !String(q.empresa || '').trim()) {
       try {
