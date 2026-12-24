@@ -753,6 +753,16 @@ routerAdd(
               data: dataHoje,
               itens: Number(lE[2]) || 0,
               sem_custo: Number(lE[3]) || 0,
+              /**
+               * ORIGEM DO SALDO ATUAL — 24/12/2026.
+               * ===================================
+               * O ramo `atual` montava este objeto SEM `origem`. A lista
+               * "todos os estoques" le `origem` para escrever o rotulo da
+               * coluna e, sem o campo, caia no padrao `'contagem'` — a linha
+               * do saldo de hoje aparecia como "contagem", que e' outra coisa.
+               * Agora sai `'atual'` e a tela mostra "saldo do dia".
+               */
+              origem: 'atual',
             }
             totalE += vE
             semCE += Number(lE[3]) || 0
@@ -1490,36 +1500,6 @@ routerAdd(
           sem_itens: ((vMes.sem_por_emp || {})[k] || {}).itens || 0,
         })
       }
-      /**
-       * MES ABERTO — decisao do dono 24/12/2026.
-       * ========================================
-       * O DONO: "em mes aberto o mensal nao existe — so ha contagem. Entao o
-       * card/e suas telas devem considerar o estoque atual e antes de exibir o
-       * N1, exibir uma caixa de mensagem informando: 'Quando o mes ainda esta
-       * em aberto o valor exibido refere-se ao estoque atual no Sankhya'. A
-       * caixa deve ser fechada apos clicar no botao 'ciente' e exibir o N1."
-       *
-       * COMO SE DETECTA O MES ABERTO — medido em 24/12/2026:
-       * a competencia pedida nao tem NENHUM fechamento cuja `data_ref` caia
-       * DENTRO dela. Nao basta olhar `origem_data`: em dezembro as lojas sem
-       * contagem caem no fechamento de 30/11, que vem rotulado 'fechamento'
-       * mas e' do MES ANTERIOR.
-       *
-       * MEDIDO: dez/2026 -> 0 fechamentos em dezembro (6 lojas trazem 30/11 e
-       * 6 trazem contagem de dez) => mes aberto. nov/2026 -> 12 de 12 com
-       * fechamento em 30/11 => mes fechado.
-       */
-      let nFechNoMes = 0
-      let nContNoMes = 0
-      for (const eF of empresas) {
-        const dF = String(eF.ult_data || '')
-        if (!dF) continue
-        const noMesF = dF.slice(0, 7) === String(ano) + '-' + String(mes).padStart(2, '0')
-        if (!noMesF) continue
-        if (String(eF.origem_data || '') === 'fechamento') nFechNoMes++
-        else nContNoMes++
-      }
-      const mesAberto = tipo === 'inventario' && nFechNoMes === 0
       return e.json(200, {
         ok: true,
         empresa: 'Casafruti',
@@ -1527,10 +1507,6 @@ routerAdd(
         mes: mes,
         tipo_estoque: tipo,
         empresas: empresas,
-        /* MES ABERTO — 24/12/2026: a tela mostra a caixa antes do N1 */
-        mes_aberto: mesAberto,
-        lojas_fechamento_mes: nFechNoMes,
-        lojas_contagem_mes: nContNoMes,
         valor_estoque: vMes.total,
         valor_estoque_ma: vMA.total,
         valor_estoque_aa: vAA.total,

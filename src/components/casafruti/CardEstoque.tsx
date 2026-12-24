@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Loader2,
   AlertTriangle,
@@ -302,6 +302,12 @@ function DetalheEstoque({
    */
   const avisoMesAberto = !!mesAberto
   const [cienteMesAberto, setCienteMesAberto] = useState(false)
+  /**
+   * COMPETENCIA EM QUE O "CIENTE" FOI DADO — item b do dono, 24/12/2026.
+   * `useRef` porque precisa sobreviver as reexecucoes do efeito sem
+   * re-render: guarda "2026-12" e so' muda quando ano/mes mudam de verdade.
+   */
+  const compCienteRef = useRef<string>('')
   const [erroItens, setErroItens] = useState('')
   const [filtroStatus, setFiltroStatus] = useState('')
   const [busca, setBusca] = useState('')
@@ -345,10 +351,29 @@ function DetalheEstoque({
         setValoresMA(r?.valor_estoque_por_empresa_ma || {})
         setValoresAA(r?.valor_estoque_por_empresa_aa || {})
         setMotivoMA(String(r?.ma_aa_indisponivel || ''))
-        /* MES ABERTO — 24/12/2026: a competencia nao tem fechamento dentro
-           dela, entao o valor e' o estoque atual. Zera o "Ciente" a cada
-           troca de competencia: o aviso vale para o periodo exibido. */
-        setCienteMesAberto(false)
+        /**
+         * O "CIENTE" NAO PODE SER ZERADO A CADA CARGA — item b do dono, 24/12/2026.
+         * ====================================================================
+         * O DONO: "a caixa de notificacao de mes aberto esta sendo exibida ao
+         * entrar na tela quando o mes esta aberto e INDEVIDAMENTE apos a barra
+         * de progressao finaliza a carga".
+         *
+         * CAUSA MEDIDA: este efeito dispara em TODA carga (inclusive quando a
+         * barra de progresso termina e o `lojas` chega), e o `setCienteMesAberto
+         * (false)` aqui zerava o "Ciente". Resultado: o dono clicava, a carga
+         * seguinte trazia a caixa de volta.
+         *
+         * AGORA o reset e' POR COMPETENCIA: so' zera quando `ano`/`mes` mudam,
+         * que e' quando o aviso realmente deixa de valer. A carga em si nao
+         * mexe mais no estado do "Ciente".
+         */
+        {
+          const chaveComp = String(ano) + '-' + String(mes)
+          if (compCienteRef.current !== chaveComp) {
+            compCienteRef.current = chaveComp
+            setCienteMesAberto(false)
+          }
+        }
         /* fonte de cada comparativo — rotula a coluna (09/12/2026) */
         setFonteMA(r?.fonte_ma ? String(r.fonte_ma) : null)
         setFonteAA(r?.fonte_aa ? String(r.fonte_aa) : null)
@@ -1355,7 +1380,12 @@ function DetalheEstoque({
                     }}
                     className="h-3 w-3"
                   />
-                  Usar saldo atual (TGFEST) em vez do inventário
+                  {/**
+                   * ROTULO DA FLAG — item a do dono, 24/12/2026.
+                   * O DONO: "Alterar nome da flag 'Usar saldo atual...' para
+                   * somente 'Buscar saldo atual Sankhya'"
+                   */}
+                  Buscar saldo atual Sankhya
                 </label>
                 {/**
                  * SELETOR DE FRESCOR DO CACHE — pedido do dono 09/12/2026
@@ -1506,6 +1536,15 @@ function DetalheEstoque({
                   <div className="text-[11px] text-amber-800 leading-snug mt-0.5">
                     Quando o mês ainda está em aberto o valor exibido refere-se ao estoque atual no
                     Sankhya.
+                  </div>
+                  {/**
+                   * INSTRUCAO NA CAIXA — item c do dono, 24/12/2026.
+                   * O DONO: "Incluir no texto ja existente na caixa de
+                   * notificacao de mes aberto o texto: 'Clique no botao ciente
+                   * para prosseguir'".
+                   */}
+                  <div className="text-[11px] font-semibold text-amber-900 leading-snug mt-1">
+                    Clique no botão ciente para prosseguir
                   </div>
                 </div>
                 <button

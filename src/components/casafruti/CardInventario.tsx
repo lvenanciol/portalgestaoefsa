@@ -111,6 +111,31 @@ const brlMil = (v?: number | null) => {
   return brl(v)
 }
 
+/**
+ * Mi TRUNCADO — item a do dono, 24/12/2026.
+ * ========================================
+ * O DONO: "o valor das colunas EST. ANTES a esquerda e EST. DEPOIS a direita
+ * exibir no formato R$ 11,9Mi ao inves de 12Mi".
+ *
+ * CAUSA: `brlMil` usa `maximumFractionDigits: 1`, que ARREDONDA — 11.962.311,57
+ * virava "R$ 12 Mi" (11,96 -> 12,0). O dono quer o valor truncado em 1 casa:
+ * 11,9Mi. `Math.floor` no decimo garante que nunca sobe para o milhar cheio.
+ * Sem espaco antes de "Mi", como ele escreveu.
+ */
+const brlMiTrunc = (v?: number | null) => {
+  if (v === null || v === undefined) return '—'
+  const abs = Math.abs(v)
+  const sinal = v < 0 ? '-' : ''
+  if (abs >= 1_000_000) {
+    const d = Math.floor(abs / 100_000) / 10 /* trunca em 1 casa */
+    return `${sinal}R$ ${d.toLocaleString('pt-BR', {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    })}Mi`
+  }
+  return brlMil(v)
+}
+
 const num = (v?: number | null, dec = 2) =>
   v === null || v === undefined
     ? '—'
@@ -291,7 +316,7 @@ export function CardInventarioCasafruti({ ano, mes }: { ano: number; mes: number
                 Est. antes
               </div>
               <div className="text-[13px] font-bold text-gray-700 tabular-nums leading-tight mt-0.5 break-all">
-                {brlMil(espAntes)}
+                {brlMiTrunc(espAntes)}
               </div>
             </div>
             <div className="min-w-0 text-right">
@@ -299,7 +324,7 @@ export function CardInventarioCasafruti({ ano, mes }: { ano: number; mes: number
                 Est. depois
               </div>
               <div className="text-[15px] font-bold text-gray-900 tabular-nums leading-tight mt-0.5 break-all">
-                {brlMil(espDepois)}
+                {brlMiTrunc(espDepois)}
               </div>
             </div>
           </div>
