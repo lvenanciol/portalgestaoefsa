@@ -378,18 +378,6 @@ function DetalheEstoque({
         setValoresAA(r?.valor_estoque_por_empresa_aa || {})
         setMotivoMA(String(r?.ma_aa_indisponivel || ''))
         /**
-         * O "CIENTE" NAO PODE SER ZERADO A CADA CARGA — item b do dono, 24/12/2026.
-         * ====================================================================
-         * O DONO: "a caixa de notificacao de mes aberto esta sendo exibida ao
-         * entrar na tela quando o mes esta aberto e INDEVIDAMENTE apos a barra
-         * de progressao finaliza a carga".
-         *
-         * CAUSA MEDIDA: este efeito dispara em TODA carga (inclusive quando a
-         * AGORA o reset e' POR COMPETENCIA: so' zera quando `ano`/`mes` mudam,
-         * que e' quando o aviso realmente deixa de valer. A carga em si nao
-         * mexe mais no estado do "Ciente".
-         */
-        /**
          * O EFEITO NAO MEXE MAIS NO "CIENTE" — item b, 24/12/2026.
          * ======================================================
          * Antes havia aqui um `setCienteMesAberto(false)` condicionado a uma
