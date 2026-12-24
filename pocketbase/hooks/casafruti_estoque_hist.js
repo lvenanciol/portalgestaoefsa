@@ -442,45 +442,81 @@ routerAdd('GET', '/backend/v1/casafruti/_sonda_cmc2', (e) => {
   return e.json(200, out)
 })
 
-/** SONDA TEMPORARIA — 24/12/2026 08:12. Prova do teto do JSON no cache. REMOVER. */
-routerAdd('GET', '/backend/v1/casafruti/_sonda_teto', (e) => {
+/** SONDA TEMPORARIA — 24/12/2026 08:20. Quantas linhas o ERP devolve sem filtro de loja. REMOVER. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_linhas', (e) => {
   if (!e.auth) return e.unauthorizedError('auth')
-  const out = {}
-  for (let i = 1; i <= 12000; i++) out[String(i)] = { cmc: i * 1.5, qtd: 1, nfs: 1 }
-  const txt = JSON.stringify(out)
-  const col = $app.findCollectionByNameOrId('sankhya_cache')
-  let rec = null
+  const q = e.requestInfo().query || {}
+  const emp = String(q.empresa || '')
+  const sec = $secrets.get('PGE_PROXY_SECRET') || ''
+  const edge = $secrets.get('PGE_EDGE_URL') || ''
+  let cred = {}
   try {
-    rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: 'ZZ_teste_teto' })
+    const cfg = $app.findFirstRecordByFilter(
+      'integracoes_config',
+      "integracao = 'sankhya_casafruti'",
+    )
+    if (cfg) {
+      const s = cfg.getString('config')
+      if (s) cred = JSON.parse(s)
+    }
   } catch (_) {}
-  if (!rec) {
-    rec = new Record(col)
-    rec.set('chave', 'ZZ_teste_teto')
+  const limpo = function (v) {
+    const s = String(v || '').trim()
+    return s && s.indexOf('\u2022') === -1 ? s : ''
   }
-  rec.set('payload', txt)
-  rec.set('gerado_em', new Date().toISOString())
-  $app.save(rec)
-  /* relê do banco */
-  let lido = null
-  try {
-    const r2 = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: 'ZZ_teste_teto' })
-    if (r2) lido = r2.getString('payload')
-  } catch (_) {}
-  let nc = 0
-  try {
-    nc = Object.keys(JSON.parse(String(lido))).length
-  } catch (er) {
-    nc = -1
+  const rodar = function (sql) {
+    const t0 = Date.now()
+    try {
+      const res = $http.send({
+        url: edge,
+        method: 'POST',
+        timeout: 175,
+        headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': sec },
+        body: JSON.stringify({
+          op: 'dbExplorer',
+          empresa: 'casafruti',
+          credenciais: {
+            base_url: limpo(cred.base_url) || 'https://api.sankhya.com.br',
+            x_token: limpo(cred.x_token) || limpo(cred.token),
+            user: String(cred.user || '').trim(),
+            password: limpo(cred.password),
+          },
+          payload: {
+            requestBody: { serviceName: 'DbExplorerSP.executeQuery', requestBody: { sql: sql } },
+          },
+        }),
+      })
+      const dd = res.json || {}
+      const rb = (dd.data && dd.data.responseBody) || {}
+      return { rows: rb.rows || [], erro: rb.error || null, ms: Date.now() - t0 }
+    } catch (ec) {
+      return { rows: [], erro: String(ec).slice(0, 160), ms: Date.now() - t0 }
+    }
   }
-  /* apaga o teste */
-  try {
-    $app.delete(rec)
-  } catch (_) {}
+  const ini = "TO_DATE('01/11/2026','DD/MM/YYYY')"
+  const fim = "TO_DATE('01/12/2026','DD/MM/YYYY')"
+  const flt = emp ? ' AND CAB.CODEMP = ' + emp + ' ' : ' AND CAB.CODEMP BETWEEN 1 AND 15 '
+  const base =
+    'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+    "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 " +
+    flt +
+    'AND CAB.DTNEG>=' +
+    ini +
+    ' AND CAB.DTNEG<' +
+    fim
+  const r1 = rodar('SELECT COUNT(*) QTD, COUNT(DISTINCT ITE.CODPROD) PRODS ' + base)
+  const r2 = rodar(
+    'SELECT ITE.CODPROD, ROUND(SUM(NVL(ITE.VLRTOT,0)),2) CMC ' + base + ' GROUP BY ITE.CODPROD',
+  )
+  let soma = 0
+  for (const row of r2.rows || []) soma += Number(row[1]) || 0
   return e.json(200, {
-    gravado_chaves: Object.keys(out).length,
-    texto_chars: txt.length,
-    lido_chars: lido ? String(lido).length : 0,
-    lido_chaves: nc,
-    perdeu: Object.keys(out).length - nc,
+    empresa: emp || 'todas',
+    contagem: r1.rows,
+    ms_contagem: r1.ms,
+    linhas_grupadas: (r2.rows || []).length,
+    ms_grupo: r2.ms,
+    soma_cmc: Math.round(soma * 100) / 100,
+    erro: r2.erro || r1.erro,
   })
 })
