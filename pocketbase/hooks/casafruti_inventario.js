@@ -2143,7 +2143,21 @@ routerAdd(
       try {
         recN1b = $app.findFirstRecordByFilter('sankhya_cache', "chave = '" + chaveN1 + "'")
       } catch (_) {}
-      const alvoN1 = recN1b || new Record(colN1)
+      /**
+       * `colN1` NUNCA EXISTIU — CORRIGIDO 24/12/2026.
+       * ===========================================
+       * MEDIDO nos logs de producao: `[inventario] cache N1 falhou:
+       * ReferenceError: colN1 is not defined` a cada rodada do aquecimento
+       * (7 ocorrencias so' na janela de 23:00-23:20 BRT).
+       *
+       * Efeito: o cache N1 do Inventario NUNCA era gravado. Cada abertura
+       * recalculava tudo (24,6 s medido no log `[tela-aquecer] inventario
+       * 2026/12 -> HTTP 200 em 24632ms (calculado agora)`) e o aquecimento
+       * horario fazia trabalho perdido.
+       *
+       * A colecao e' a MESMA usada no resto do arquivo: `sankhya_cache`.
+       */
+      const alvoN1 = recN1b || new Record($app.findCollectionByNameOrId('sankhya_cache'))
       alvoN1.set('chave', chaveN1)
       alvoN1.set('payload', JSON.stringify(respostaN1))
       alvoN1.set('gerado_em', new Date().toISOString())
