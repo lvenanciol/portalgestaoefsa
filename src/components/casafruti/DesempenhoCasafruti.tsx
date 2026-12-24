@@ -1400,18 +1400,44 @@ export function DesempenhoCasafruti({
             }
           }
           colunas={[
+            /**
+             * LOJA EM DUAS COLUNAS — TAREFA CFAT e, 24/12/2026.
+             * ================================================
+             * O DONO: "verificar e corrigir a exibição da coluna LOJA na grade de
+             * lojas para exibir em colunas separadas 'cód.loja' e 'descrição loja'
+             * ao invés de concatenadas como está atualmente".
+             *
+             * Antes era UMA coluna imprimindo `{l.codemp} · {l.loja}` — o "10 ·
+             * ARARUAMA" que aparece no print. Concatenado, não dá para ordenar por
+             * código, nem alinhar, nem exportar separado.
+             *
+             * Agora: `codemp` (Cód.) fixa, larga o suficiente para 2 dígitos, e
+             * `loja` (Loja) com o nome. As duas entram na config de colunas do
+             * usuário, então cada um pode esconder/reordenar/redimensionar
+             * independentemente (item a0/d).
+             */
+            {
+              key: 'codemp',
+              titulo: 'Cód.',
+              largura: 62,
+              min: 50,
+              fixa: true,
+              alinhamento: 'center',
+              render: (l) => <span className="tabular-nums text-gray-500">{l.codemp}</span>,
+              valorOrdenacao: (l) => Number(l.codemp) || 0,
+            },
             {
               key: 'loja',
               titulo: 'Loja',
-              largura: 180,
-              min: 110,
+              largura: 230,
+              min: 140,
               fixa: true,
               render: (l) => (
                 <span className="text-gray-900 font-medium truncate block" title={l.loja}>
-                  {l.codemp} · {l.loja}
+                  {l.loja}
                 </span>
               ),
-              valorOrdenacao: (l) => l.loja,
+              valorOrdenacao: (l) => String(l.loja || ''),
             },
             {
               key: 'faturamento',

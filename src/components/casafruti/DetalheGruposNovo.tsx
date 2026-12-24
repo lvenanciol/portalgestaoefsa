@@ -3949,13 +3949,32 @@ export function DetalheGruposNovo({
                  * colunas exibe) esconderia as novas. Aqui cada conjunto tem
                  * a sua própria configuração.
                  */
-                id={
-                  'novo-prod-' +
-                  tipo +
-                  '-' +
-                  (filho?.codgrupo || '') +
-                  (nivel === 3 && fSemCusto ? '-entradas' : '')
-                }
+                /**
+                 * ID ESTÁVEL TAMBÉM NO NÍVEL 3 — TAREFA CFAT a0/d, 24/12/2026.
+                 * ==========================================================
+                 * O DONO: "redimensionar, reorganizar ou renomear colunas deve
+                 * persistir por usuário; ao reentrar nas telas o sistema deve
+                 * reexibir as alterações".
+                 *
+                 * MEDIDO NO CÓDIGO: o id do N3 era
+                 *     'novo-prod-' + tipo + '-' + (filho?.codgrupo || '')
+                 * ou seja, **carregava o subgrupo aberto**. Cada subgrupo que
+                 * o usuário abria criava uma CHAVE NOVA no localStorage —
+                 * HORTIFRUTI/FRUTAS, HORTIFRUTI/LEGUMES, AÇOUGUE/BOVINO…
+                 * eram dezenas de configurações independentes. Renomear uma
+                 * coluna em FRUTAS não valia em LEGUMES, e ao reabrir o mesmo
+                 * subgrupo em outro dia a sensação era "não persistiu".
+                 *
+                 * É o MESMO defeito já corrigido no nível 1/2 (`novo-grupo-`),
+                 * que tinha exatamente esta nota: "AGORA o id depende só de
+                 * (tipo, nível) — a personalização vale para a TELA, não para
+                 * o recorte". O N3 ficou para trás.
+                 *
+                 * O sufixo `-entradas` FICA: ali as colunas realmente mudam
+                 * (o filtro "sem custo" troca o conjunto de colunas), então
+                 * precisa de configuração própria — mesma razão de antes.
+                 */
+                id={'novo-prod-' + tipo + '-n3' + (nivel === 3 && fSemCusto ? '-entradas' : '')}
                 colunas={colunasDaGrade}
                 /**
                  * A GRADE USA A LISTA FILTRADA — item c (09/12/2026)
