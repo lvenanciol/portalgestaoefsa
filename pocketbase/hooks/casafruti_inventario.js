@@ -1557,7 +1557,7 @@ routerAdd(
      * versao, todo consumidor que ja tem o cache v2f responderia sem o campo
      * novo — foi o defeito que me fez ler "EST. DEPOIS = 0" quatro vezes.
      */
-    const chaveConsolidado = 'casafruti_inv_cons_v2g_' + hCons.toString(36)
+    const chaveConsolidado = 'casafruti_inv_cons_v2h_' + hCons.toString(36)
 
     let consolidado = null
     let cacheCons = null
