@@ -346,11 +346,9 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
   })
 })
 
-/** SONDA TEMPORARIA — 24/12/2026 09:20. Cruza em memoria. REMOVER. */
-routerAdd('GET', '/backend/v1/casafruti/_sonda_cruza2', (e) => {
+/** SONDA TEMPORARIA — 24/12/2026 09:26. Transferencia entrada x saida POR LOJA. REMOVER. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_transf', (e) => {
   if (!e.auth) return e.unauthorizedError('auth')
-  const q = e.requestInfo().query || {}
-  const emp = String(q.empresa || '')
   const sec = $secrets.get('PGE_PROXY_SECRET') || ''
   const edge = $secrets.get('PGE_EDGE_URL') || ''
   let cred = {}
@@ -398,39 +396,27 @@ routerAdd('GET', '/backend/v1/casafruti/_sonda_cruza2', (e) => {
   }
   const ini = "TO_DATE('01/11/2026','DD/MM/YYYY')"
   const fim = "TO_DATE('01/12/2026','DD/MM/YYYY')"
-  const flt = emp ? ' AND CAB.CODEMP = ' + emp + ' ' : ' AND CAB.CODEMP BETWEEN 1 AND 15 '
-  /* 1) movimento */
-  const mv = rodar(
-    'SELECT CAB.TIPMOV, CAB.CODTIPOPER, COUNT(DISTINCT CAB.NUNOTA) NFS, ' +
-      'ROUND(SUM(NVL(ITE.VLRTOT,0)),2) VLR ' +
-      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
-      'WHERE CAB.DTNEG>=' +
-      ini +
-      ' AND CAB.DTNEG<' +
-      fim +
-      flt +
-      ' AND ITE.QTDNEG>0 ' +
-      'GROUP BY CAB.TIPMOV, CAB.CODTIPOPER',
-  )
-  /* 2) descricoes (distintas) */
-  const ds = rodar('SELECT DISTINCT CODTIPOPER, DESCROPER, TIPMOV FROM TGFTOP')
-  const mapa = {}
-  for (const r of ds.rows || []) {
-    const k = String(r[0])
-    if (!mapa[k] || (r[1] && String(r[1]).length > String(mapa[k]).length)) mapa[k] = r[1]
-  }
-  const out = []
-  for (const r of mv.rows || []) {
-    out.push({
-      mov: r[0],
-      codtop: r[1],
-      desc: mapa[String(r[1])] || '(sem cadastro)',
-      nfs: r[2],
-      vlr: Number(r[3]) || 0,
-    })
-  }
-  out.sort(function (a, b) {
-    return b.vlr - a.vlr
-  })
-  return e.json(200, { erro: mv.erro, total: out.length, itens: out })
+  /* por loja: total C (tudo), C de transferencia (1450), V de transferencia (1150) */
+  const q =
+    'SELECT CAB.CODEMP, ' +
+    'ROUND(SUM(CASE WHEN CAB.TIPMOV=' +
+    "'C'" +
+    ' THEN NVL(ITE.VLRTOT,0) ELSE 0 END),2) TOT_C, ' +
+    'ROUND(SUM(CASE WHEN CAB.TIPMOV=' +
+    "'C'" +
+    ' AND CAB.CODTIPOPER=1450 THEN NVL(ITE.VLRTOT,0) ELSE 0 END),2) C_TRANSF, ' +
+    'ROUND(SUM(CASE WHEN CAB.TIPMOV=' +
+    "'V'" +
+    ' AND CAB.CODTIPOPER=1150 THEN NVL(ITE.VLRTOT,0) ELSE 0 END),2) V_TRANSF, ' +
+    'ROUND(SUM(CASE WHEN CAB.TIPMOV=' +
+    "'C'" +
+    ' AND CAB.CODTIPOPER IN (1401,2003,1434,1459) THEN NVL(ITE.VLRTOT,0) ELSE 0 END),2) C_COMPRA_PROD ' +
+    'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+    'WHERE CAB.DTNEG>=' +
+    ini +
+    ' AND CAB.DTNEG<' +
+    fim +
+    ' AND CAB.CODEMP BETWEEN 1 AND 15 AND ITE.QTDNEG>0 ' +
+    'GROUP BY CAB.CODEMP ORDER BY 1'
+  return e.json(200, rodar(q))
 })
