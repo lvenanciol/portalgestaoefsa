@@ -346,10 +346,40 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
   })
 })
 
-/** SONDA TEMPORARIA — 24/12/2026 10:26. Limpa TODA chave arv_g do periodo. REMOVER. */
-routerAdd('GET', '/backend/v1/casafruti/_sonda_limpa2', (e) => {
+/** SONDA TEMPORARIA — 24/12/2026 10:30. O codigo novo esta no pod? REMOVER. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_hook', (e) => {
   if (!e.auth) return e.unauthorizedError('auth')
-  const out = { apagadas: [], erros: [], antes: [] }
+  const dir = '/data/portal-de-gestao-executivo-b4d94/pb_hooks'
+  const out = { arq: [], chaves: [], hook: {} }
+  try {
+    const arqs = $os.readDir(dir).filter(function (x) {
+      return x.name().indexOf('grupos_arvore') >= 0
+    })
+    for (const a of arqs) out.arq.push(a.name() + ':' + a.size())
+  } catch (ec) {
+    out.arq = ['erro: ' + String(ec)]
+  }
+  /* o hook instalado tem a constante nova? */
+  try {
+    const raw = $os.readFile(dir + '/casafruti_grupos_arvore.pb.src.js')
+    const txt =
+      typeof raw === 'string'
+        ? raw
+        : raw
+            .map(function (b) {
+              return String.fromCharCode(b)
+            })
+            .join('')
+    out.hook.len = txt.length
+    out.hook.temTopExcluir = txt.indexOf('CMC_TOP_EXCLUIR') >= 0
+    out.hook.temV7 = txt.indexOf('casafruti_cmc_v7_') >= 0
+    out.hook.temArvV3 = txt.indexOf('casafruti_arv_g_v3_') >= 0
+    const i1 = txt.indexOf("WHERE CAB.TIPMOV='C'")
+    out.hook.trecho = i1 >= 0 ? txt.slice(i1 - 90, i1 + 300) : 'nao achou'
+  } catch (ec) {
+    out.hook.erro = String(ec).slice(0, 120)
+  }
+  /* todas as chaves arv_g */
   try {
     let pg = 0
     while (pg < 20) {
@@ -358,22 +388,19 @@ routerAdd('GET', '/backend/v1/casafruti/_sonda_limpa2', (e) => {
       let mexeu = 0
       for (const rg of lote) {
         const k = rg.getString('chave')
-        out.antes.push(k)
-        if (k.indexOf('2026_12') >= 0 || k.indexOf('202612') >= 0 || k.indexOf('_2026_11') >= 0) {
+        out.chaves.push(k)
+        if (k.indexOf('faturamento_pai_2026_12') >= 0) {
           try {
             $app.delete(rg)
-            out.apagadas.push(k)
             mexeu++
-          } catch (ec) {
-            out.erros.push(k + ': ' + String(ec).slice(0, 60))
-          }
+          } catch (_) {}
         }
       }
       if (!mexeu) break
       pg++
     }
   } catch (ec) {
-    out.erros.push('list: ' + String(ec).slice(0, 100))
+    out.chaves = ['erro: ' + String(ec).slice(0, 80)]
   }
   return e.json(200, out)
 })
