@@ -346,55 +346,44 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
   })
 })
 
-/** SONDA TEMPORARIA — 24/12/2026 10:58. Limpeza ampla de cache do CMC/arvore. REMOVER. */
-routerAdd('GET', '/backend/v1/casafruti/_sonda_flush2', (e) => {
+/** SONDA TEMPORARIA — 24/12/2026 11:08. Acha cache pelo CONTEUDO e apaga. REMOVER. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_cv', (e) => {
   if (!e.auth) return e.unauthorizedError('auth')
-  const out = { colecoes: [], apagadas: 0, por_colecao: {}, amostra: [] }
-  let nomes = []
-  try {
-    const todas = $app.findAllCollections()
-    for (const cc of todas) {
-      const nm = cc.name
-      if (nm) out.colecoes.push(nm)
-    }
-  } catch (ec) {
-    return e.json(500, { erro: 'cols: ' + String(ec).slice(0, 100) })
-  }
-  /* coleções que guardam cache: as com campo `chave` */
-  const candidatas = out.colecoes.filter(function (n) {
-    return n === 'sankhya_cache' || n.indexOf('cache') >= 0
-  })
-  for (const nome of candidatas) {
-    let n = 0
+  const q = e.requestInfo().query || {}
+  const ALVO = String(q.alvo || '14034286')
+  const apagar = String(q.apagar || '') === '1'
+  const out = { lidos: 0, achados: [], apagados: 0, erro: null }
+  let pg = 0
+  let ultimo = ''
+  while (pg < 120) {
+    let lote = []
     try {
-      for (let volta = 0; volta < 60; volta++) {
-        const lote = $app.findRecordsByFilter(nome, "chave != '___nada___'", 'chave', 300, 0)
-        if (!lote || !lote.length) break
-        let mexeu = 0
-        for (const rg of lote) {
-          const k = String(rg.getString('chave') || '')
-          const alvo =
-            (k.indexOf('arv_g') >= 0 ||
-              k.indexOf('casafruti_cmc') >= 0 ||
-              k.indexOf('cmcp') >= 0) &&
-            (k.indexOf('2026_12') >= 0 || k.indexOf('202612') >= 0)
-          if (alvo) {
-            try {
-              $app.delete(rg)
-              n++
-              if (out.amostra.length < 6) out.amostra.push(k)
-            } catch (_) {}
-            mexeu++
-          }
-        }
-        if (!mexeu) break
-      }
+      const filtro = ultimo ? "chave > '" + ultimo + "'" : "chave != ''"
+      lote = $app.findRecordsByFilter('sankhya_cache', filtro, 'chave', 250, 0)
     } catch (ec) {
-      out.por_colecao[nome] = 'erro: ' + String(ec).slice(0, 60)
-      continue
+      out.erro = String(ec).slice(0, 120)
+      break
     }
-    out.por_colecao[nome] = n
-    out.apagadas += n
+    if (!lote || !lote.length) break
+    for (const rg of lote) {
+      out.lidos++
+      const k = String(rg.getString('chave') || '')
+      ultimo = k
+      let p = ''
+      try {
+        p = String(rg.getString('payload') || '')
+      } catch (_) {}
+      if (p.indexOf(ALVO) >= 0) {
+        out.achados.push(k + ' @ ' + String(rg.getString('gerado_em') || '') + ' len=' + p.length)
+        if (apagar) {
+          try {
+            $app.delete(rg)
+            out.apagados++
+          } catch (_) {}
+        }
+      }
+    }
+    pg++
   }
   return e.json(200, out)
 })
