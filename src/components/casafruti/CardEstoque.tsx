@@ -278,6 +278,16 @@ function DetalheEstoque({
    * grade só aparece quando o dado chega, e aí a barra sai de cena.
    */
   const [progressoPct, setProgressoPct] = useState(0)
+  /**
+   * CAIXA DE AVISO DE MES ABERTO — decisao do dono 24/12/2026.
+   * ========================================================
+   * `avisoMesAberto` vem da rota (`mes_aberto`): true quando a competencia
+   * pedida nao tem NENHUM fechamento mensal com data dentro dela. Nesse caso
+   * o valor exibido e' o estoque atual do Sankhya e a tela diz isso antes de
+   * mostrar o N1. `cienteMesAberto` fecha a caixa e libera a grade.
+   */
+  const [avisoMesAberto, setAvisoMesAberto] = useState(false)
+  const [cienteMesAberto, setCienteMesAberto] = useState(false)
   const [erroItens, setErroItens] = useState('')
   const [filtroStatus, setFiltroStatus] = useState('')
   const [busca, setBusca] = useState('')
@@ -314,6 +324,11 @@ function DetalheEstoque({
         setValoresMA(r?.valor_estoque_por_empresa_ma || {})
         setValoresAA(r?.valor_estoque_por_empresa_aa || {})
         setMotivoMA(String(r?.ma_aa_indisponivel || ''))
+        /* MES ABERTO — 24/12/2026: a competencia nao tem fechamento dentro
+           dela, entao o valor e' o estoque atual. Zera o "Ciente" a cada
+           troca de competencia: o aviso vale para o periodo exibido. */
+        setAvisoMesAberto(r?.mes_aberto === true)
+        setCienteMesAberto(false)
         /* fonte de cada comparativo — rotula a coluna (09/12/2026) */
         setFonteMA(r?.fonte_ma ? String(r.fonte_ma) : null)
         setFonteAA(r?.fonte_aa ? String(r.fonte_aa) : null)
@@ -1397,6 +1412,47 @@ function DetalheEstoque({
 
         <div className="flex-1 overflow-auto">
           {/**
+           * CAIXA DE AVISO DE MES ABERTO — decisao do dono 24/12/2026.
+           * ========================================================
+           * O DONO: "em mes aberto (dez/2026) o mensal nao existe — so ha
+           * contagem. Entao o card/e suas telas devem considerar o estoque
+           * atual e antes de exibir o N1, exibir uma caixa de mensagem
+           * informando: 'Quando o mes ainda esta em aberto o valor exibido
+           * refere-se ao estoque atual no Sankhya'. A caixa deve ser fechada
+           * apos clicar no botao 'ciente' e exibir o N1."
+           *
+           * A grade do N1 so aparece depois do "Ciente".
+           * MEDIDO (24/12/2026): dez/2026 nao tem `mensal` em nenhuma das 12
+           * lojas — so `contagem`. Nov/2026 tem `mensal` de 30/11 em 12 de 12.
+           */}
+          {avisoMesAberto && !cienteMesAberto && (
+            <div className="m-3">
+              <div
+                className="rounded-lg p-3 flex items-start gap-2.5"
+                style={{ background: '#fffbeb', border: '1px solid #fcd34d' }}
+              >
+                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" style={{ color: '#b45309' }} />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[11.5px] font-semibold text-amber-900 leading-snug">
+                    Mês em aberto
+                  </div>
+                  <div className="text-[11px] text-amber-800 leading-snug mt-0.5">
+                    Quando o mês ainda está em aberto o valor exibido refere-se ao estoque atual no
+                    Sankhya.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCienteMesAberto(true)}
+                  className="shrink-0 h-[26px] px-2.5 rounded text-[11px] font-semibold text-white"
+                  style={{ background: '#b45309' }}
+                >
+                  Ciente
+                </button>
+              </div>
+            </div>
+          )}
+          {/**
            * NÍVEL 1 EM GridConfiguravel — item l.e (08/12/2026)
            * Colunas ordenáveis por clique, arrastáveis, redimensionáveis e
            * persistidas por usuário.
@@ -1662,7 +1718,7 @@ function DetalheEstoque({
             </div>
           )}
 
-          {!sel && !carregando && !todosLoja && (
+          {(!avisoMesAberto || cienteMesAberto) && !sel && !carregando && !todosLoja && (
             <GridConfiguravel
               generico={null as unknown as any}
               id="casafruti-estoque-lojas"
@@ -1738,7 +1794,7 @@ function DetalheEstoque({
             />
           )}
 
-          {sel && (
+          {(!avisoMesAberto || cienteMesAberto) && sel && (
             <>
               <div className="flex items-center gap-2 flex-wrap text-[11px] mb-2 px-4 pt-2">
                 <button
