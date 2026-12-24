@@ -451,7 +451,7 @@ routerAdd(
        * produtos (teto de linhas do DbExplorerSP). Sem subir a versão a tela
        * continuaria lendo o mapa incompleto por até 30 dias.
        */
-      const chaveC = 'casafruti_cmcp_v4_' + periodo + '_' + sufixo
+      const chaveC = 'casafruti_cmcp_v5_' + periodo + '_' + sufixo
       if (String(q.forcar || '') !== '1') {
         try {
           const rc = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveC })
@@ -517,7 +517,8 @@ routerAdd(
            * Com o grupo no mapa, o N3 consegue completar a lista com quem so'
            * teve entrada, igual ao que ja' foi feito no N2.
            */
-          'PRO.CODGRUPOPROD CODGRUPO, NVL(GRU.CODGRUPAI, PRO.CODGRUPOPROD) CODGRUPAI ' +
+          'PRO.CODGRUPOPROD CODGRUPO, NVL(GRU.CODGRUPAI, PRO.CODGRUPOPROD) CODGRUPAI, ' +
+          'MAX(PRO.DESCRPROD) DESCRPROD ' +
           'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
           'JOIN TGFPRO PRO ON PRO.CODPROD=ITE.CODPROD ' +
           'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD=PRO.CODGRUPOPROD ' +
@@ -549,6 +550,8 @@ routerAdd(
             /* grupo/subgrupo do produto — usados para completar o N3 */
             codgrupo: Number(row[4]) || 0,
             codgrupai: Number(row[5]) || 0,
+            /* descricao do produto — a linha que so' teve entrada precisa dela */
+            descrprod: row[6] ? String(row[6]) : '',
           }
         }
       }
@@ -2181,7 +2184,7 @@ routerAdd(
            */
           mapa[cpC] = {
             codprod: Number(cpC),
-            produto: '(sem descricao no cadastro)',
+            produto: mC.descrprod || '(sem descricao)',
             codgrupo: Number(mC.codgrupo) || 0,
             codgrupai: Number(mC.codgrupai) || 0,
             fat_mes: 0,
