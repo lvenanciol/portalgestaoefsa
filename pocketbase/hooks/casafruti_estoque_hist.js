@@ -441,3 +441,46 @@ routerAdd('GET', '/backend/v1/casafruti/_sonda_cmc2', (e) => {
   )
   return e.json(200, out)
 })
+
+/** SONDA TEMPORARIA — 24/12/2026 08:12. Prova do teto do JSON no cache. REMOVER. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_teto', (e) => {
+  if (!e.auth) return e.unauthorizedError('auth')
+  const out = {}
+  for (let i = 1; i <= 12000; i++) out[String(i)] = { cmc: i * 1.5, qtd: 1, nfs: 1 }
+  const txt = JSON.stringify(out)
+  const col = $app.findCollectionByNameOrId('sankhya_cache')
+  let rec = null
+  try {
+    rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: 'ZZ_teste_teto' })
+  } catch (_) {}
+  if (!rec) {
+    rec = new Record(col)
+    rec.set('chave', 'ZZ_teste_teto')
+  }
+  rec.set('payload', txt)
+  rec.set('gerado_em', new Date().toISOString())
+  $app.save(rec)
+  /* relê do banco */
+  let lido = null
+  try {
+    const r2 = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: 'ZZ_teste_teto' })
+    if (r2) lido = r2.getString('payload')
+  } catch (_) {}
+  let nc = 0
+  try {
+    nc = Object.keys(JSON.parse(String(lido))).length
+  } catch (er) {
+    nc = -1
+  }
+  /* apaga o teste */
+  try {
+    $app.delete(rec)
+  } catch (_) {}
+  return e.json(200, {
+    gravado_chaves: Object.keys(out).length,
+    texto_chars: txt.length,
+    lido_chars: lido ? String(lido).length : 0,
+    lido_chaves: nc,
+    perdeu: Object.keys(out).length - nc,
+  })
+})
