@@ -346,8 +346,8 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
   })
 })
 
-/** SONDA TEMPORARIA — 24/12/2026 09:38. Toda a familia de AJUSTE. REMOVER. */
-routerAdd('GET', '/backend/v1/casafruti/_sonda_aj2', (e) => {
+/** SONDA TEMPORARIA — 24/12/2026 09:44. Impacto do 1500 no CMC mes a mes. REMOVER. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_impacto', (e) => {
   if (!e.auth) return e.unauthorizedError('auth')
   const sec = $secrets.get('PGE_PROXY_SECRET') || ''
   const edge = $secrets.get('PGE_EDGE_URL') || ''
@@ -394,33 +394,38 @@ routerAdd('GET', '/backend/v1/casafruti/_sonda_aj2', (e) => {
       return { rows: [], erro: String(ec).slice(0, 160) }
     }
   }
-  const ini = "TO_DATE('01/11/2026','DD/MM/YYYY')"
-  const fim = "TO_DATE('01/12/2026','DD/MM/YYYY')"
   const out = {}
-  /* A) TODA entrada C por TOP, SEM JOIN */
-  out.todasC = rodar(
-    'SELECT CAB.CODTIPOPER, COUNT(DISTINCT CAB.NUNOTA) NFS, ' +
-      'ROUND(SUM(NVL(ITE.VLRTOT,0)),2) VLR, ROUND(SUM(ITE.QTDNEG),2) QTD ' +
+  /* 1) mes a mes: total C, 1500, e sem 1500 */
+  out.mes = rodar(
+    "SELECT TO_CHAR(CAB.DTNEG,'YYYYMM') PER, " +
+      'ROUND(SUM(NVL(ITE.VLRTOT,0)),2) TOTAL_C, ' +
+      'ROUND(SUM(CASE WHEN CAB.CODTIPOPER=1500 THEN NVL(ITE.VLRTOT,0) ELSE 0 END),2) T1500, ' +
+      'ROUND(SUM(CASE WHEN NVL(CAB.CODTIPOPER,0)<>1500 THEN NVL(ITE.VLRTOT,0) ELSE 0 END),2) SEM1500, ' +
+      'COUNT(DISTINCT CASE WHEN CAB.CODTIPOPER=1500 THEN CAB.NUNOTA END) NFS1500 ' +
       'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
-      "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 AND CAB.DTNEG>=" +
-      ini +
-      ' AND CAB.DTNEG<' +
-      fim +
+      "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 " +
+      ' AND CAB.DTNEG >= ADD_MONTHS(TRUNC(SYSDATE),-13) ' +
       ' AND CAB.CODEMP BETWEEN 1 AND 15 ' +
-      'GROUP BY CAB.CODTIPOPER ORDER BY 3 DESC',
+      "GROUP BY TO_CHAR(CAB.DTNEG,'YYYYMM') ORDER BY 1",
   )
-  /* B) descricoes: o MENOR por COD (evita duplicata por empresa) */
-  out.desc = rodar('SELECT CODTIPOPER, MIN(DESCROPER) FROM TGFTOP GROUP BY CODTIPOPER')
-  /* C) o que muda no CMC se excluir 1500 */
-  out.cmc = rodar(
-    'SELECT ROUND(SUM(NVL(ITE.VLRTOT,0)),2) TUDO, ' +
-      'ROUND(SUM(CASE WHEN NVL(CAB.CODTIPOPER,0) <> 1500 THEN NVL(ITE.VLRTOT,0) ELSE 0 END),2) SEM1500 ' +
+  /* 2) o VLRTOT das 1500 e preco real? amostra dos itens */
+  out.itens1500 = rodar(
+    'SELECT CAB.NUNOTA, ITE.CODPROD, ITE.QTDNEG, ITE.VLRTOT, ' +
+      'ROUND(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0),4) UNIT ' +
       'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
-      "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 AND CAB.DTNEG>=" +
-      ini +
-      ' AND CAB.DTNEG<' +
-      fim +
-      ' AND CAB.CODEMP BETWEEN 1 AND 15',
+      "WHERE CAB.TIPMOV='C' AND CAB.CODTIPOPER=1500 AND ITE.QTDNEG>0 " +
+      " AND CAB.DTNEG >= TO_DATE('01/11/2026','DD/MM/YYYY') " +
+      " AND CAB.DTNEG < TO_DATE('01/12/2026','DD/MM/YYYY') " +
+      ' AND CAB.CODEMP BETWEEN 1 AND 15 AND ROWNUM <= 25 ORDER BY ITE.VLRTOT DESC',
+  )
+  /* 3) quantas NFs 1500 tem VLRTOT zero */
+  out.zero = rodar(
+    'SELECT COUNT(*) ITENS, ' +
+      'SUM(CASE WHEN NVL(ITE.VLRTOT,0)=0 THEN 1 ELSE 0 END) VLR_ZERO, ' +
+      'SUM(CASE WHEN NVL(ITE.VLRTOT,0)>0 THEN 1 ELSE 0 END) VLR_POSITIVO ' +
+      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+      "WHERE CAB.TIPMOV='C' AND CAB.CODTIPOPER=1500 AND ITE.QTDNEG>0 " +
+      ' AND CAB.DTNEG >= ADD_MONTHS(TRUNC(SYSDATE),-13) AND CAB.CODEMP BETWEEN 1 AND 15',
   )
   return e.json(200, out)
 })
