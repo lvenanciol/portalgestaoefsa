@@ -716,7 +716,10 @@ export function GridConfiguravel<T>({
               return igual ? prev : novas
             })
         }
-      } catch (_) {}
+      } catch (eMed) {
+        /* medicao e' melhoria: se falhar, o rodape cai no `larguras` salvo */
+        console.log('[grid] medicao das colunas falhou: ' + String(eMed))
+      }
     }
     medir()
     const obs = new ResizeObserver(medir)
