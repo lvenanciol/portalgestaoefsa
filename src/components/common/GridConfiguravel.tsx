@@ -653,15 +653,37 @@ export function GridConfiguravel<T>({
 
   useEffect(() => {
     const medir = () => {
-      const el = refGrade.current
-      if (!el) return
-      const r = el.getBoundingClientRect()
-      setLarguraRodape(Math.round(r.width))
+      /**
+       * O RODAPE MEDE O CONTAINER QUE ROLA — item c do dono, 24/12/2026.
+       * ==============================================================
+       * O DONO: "O rodape totalizador do N1 esta desalinhado das colunas".
+       *
+       * CAUSA MEDIDA: o corpo da grade rola com `overflow: auto`. Quando a
+       * lista passa da altura maxima, aparece a BARRA DE ROLAGEM VERTICAL,
+       * que ocupa ~15 px DENTRO do container. O `<table w-full>` do corpo
+       * encolhe para `clientWidth` (largura menos a barra), mas o rodape e'
+       * um `<div fixed>` fora do container e media `refGrade` — a largura
+       * EXTERNA, SEM descontar a barra. Resultado: o rodape ficava ~15 px
+       * mais largo e o erro se acumulava coluna a coluna.
+       *
+       * CORRECAO: medir `refScroll` (o div que rola) e usar
+       * `clientWidth`/`getBoundingClientRect` DELE. `clientWidth` ja'
+       * desconta a barra vertical, entao o rodape passa a ter exatamente a
+       * mesma largura util do corpo, com ou sem barra.
+       */
+      const alvoMed = refScroll.current || refGrade.current
+      if (!alvoMed) return
+      const r = alvoMed.getBoundingClientRect()
+      /* clientWidth desconta a barra de rolagem vertical; rect.width nao */
+      const util = alvoMed.clientWidth || r.width
+      setLarguraRodape(Math.round(util))
       setPosicaoRodape(Math.round(r.left))
     }
     medir()
     const obs = new ResizeObserver(medir)
     if (refGrade.current) obs.observe(refGrade.current)
+    /** a barra vertical aparece/some quando o corpo cresce: observa o corpo */
+    if (refScroll.current) obs.observe(refScroll.current)
     window.addEventListener('resize', medir)
     window.addEventListener('scroll', medir, { passive: true })
     return () => {

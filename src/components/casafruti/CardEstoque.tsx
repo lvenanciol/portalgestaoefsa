@@ -368,7 +368,16 @@ function DetalheEstoque({
          * mexe mais no estado do "Ciente".
          */
         {
-          const chaveComp = String(ano) + '-' + String(mes)
+          /**
+           * O "CIENTE" E' POR (COMPETENCIA + BASE) — 24/12/2026.
+           * ===================================================
+           * Se a chave fosse so' ano-mes, marcar/desmarcar a flag
+           * "Buscar saldo atual Sankhya" mudaria a base (fechamento <->
+           * saldo atual) sem o dono ver o aviso de novo. Incluir a base na
+           * chave faz o aviso reaparecer quando a BASE muda, e nao a cada
+           * carga — que era o defeito do item b.
+           */
+          const chaveComp = String(ano) + '-' + String(mes) + '-' + String(tipoEstoque)
           if (compCienteRef.current !== chaveComp) {
             compCienteRef.current = chaveComp
             setCienteMesAberto(false)
@@ -1114,7 +1123,18 @@ function DetalheEstoque({
          *   mes aberto   -> "Estoque atual"     (mostra o saldo do Sankhya)
          */
         key: 'ult_data',
-        titulo: mesAberto ? 'Estoque atual' : 'Último inventário',
+        /**
+         * ITEM a DO DONO, 24/12/2026 — agora sao DUAS portas:
+         *   "Somente quando a flag 'Buscar saldo atual Sankhya' estiver marcada
+         *    ou quando o periodo selecionado for o mes atual/em aberto,
+         *    exibir estoque atual (tgfest) e alterar nome da coluna
+         *    'ultimo inventario' para 'Estoque atual'".
+         *
+         * Antes eu trocava SO' por mes aberto (leitura literal do pedido
+         * anterior). Agora a flag tambem troca — e' o que o dono pediu nesta
+         * rodada. Mes fechado sem a flag mantem "Último inventário".
+         */
+        titulo: mesAberto || tipoEstoque === 'atual' ? 'Estoque atual' : 'Último inventário',
         largura: 130,
         min: 100,
         alinhamento: 'center',
@@ -2669,9 +2689,34 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
           { method: 'GET' },
         )) as any
         if (!vivo) return
-        const aberto = tipoEstoque === 'inventario' && medida?.mes_aberto === true
+        /**
+         * MES ABERTO NAO DEPENDE DO TIPO PEDIDO — item b do dono, 24/12/2026.
+         * =================================================================
+         * DEFEITO MEDIDO: `aberto` exigia `tipoEstoque === 'inventario'`. Com
+         * a flag "Buscar saldo atual Sankhya" marcada, a rota ja' vem com
+         * `tipo=atual`, a condicao dava false e o card voltava ao fechamento
+         * de 30/11 (print de 13:27) — a caixa nem aparecia.
+         *
+         * O mes esta aberto por um fato da COMPETENCIA (`mes_aberto` da rota),
+         * nao pela escolha do usuario. Aqui so' leio o fato.
+         */
+        const aberto = medida?.mes_aberto === true
         setMesAberto(aberto)
-        const r = aberto
+        /**
+         * FLAG OU MES ABERTO -> SALDO ATUAL — item a do dono, 24/12/2026.
+         * ==============================================================
+         * O DONO: "Somente quando a flag 'Buscar saldo atual Sankhya' estiver
+         * marcada ou quando o periodo selecionado for o mes atual/em aberto,
+         * exibir estoque atual (tgfest) e alterar nome da coluna 'ultimo
+         * inventario' para 'Estoque atual'".
+         *
+         * Duas portas para a mesma base, e SO' elas:
+         *   flag marcada (tipoEstoque === 'atual')  -> TGFEST
+         *   mes aberto (mes_aberto)                  -> TGFEST
+         * Fora disso, a copia do fechamento mensal.
+         */
+        const usarAtual = tipoEstoque === 'atual' || aberto
+        const r = usarAtual
           ? ((await pb.send(
               `/backend/v1/casafruti/estoques?ano=${ano}&mes=${mes}&tipo_estoque=atual`,
               { method: 'GET' },
@@ -2686,7 +2731,7 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
         setNLojas((r?.empresas || []).length)
         try {
           /* com mes aberto o proprio `r` ja' e' o saldo atual: nao repetir */
-          const r2 = aberto
+          const r2 = usarAtual
             ? r
             : ((await pb.send(
                 `/backend/v1/casafruti/estoques?ano=${ano}&mes=${mes}&tipo_estoque=atual`,

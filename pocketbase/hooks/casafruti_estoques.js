@@ -1500,6 +1500,61 @@ routerAdd(
           sem_itens: ((vMes.sem_por_emp || {})[k] || {}).itens || 0,
         })
       }
+      /**
+       * MES ABERTO — fato da COMPETENCIA, nao do tipo pedido.
+       * =====================================================
+       * O DONO: "Quando o periodo selecionado for mes aberto (ex: dez/2026) o
+       * card/e suas telas devem considerar o estoque atual e, somente antes de
+       * exibir o N1, exibir a caixa de mensagem."
+       *
+       * A regra: existe algum FECHAMENTO MENSAL (`tipo_estoque = 'mensal'`,
+       * que e' `SEQUENCIA = 1`) com `data_ref` DENTRO da competencia pedida?
+       *   nao existe -> mes aberto -> a tela usa o saldo atual do Sankhya
+       *   existe     -> mes fechado -> a tela usa a copia do fechamento
+       *
+       * MEDIDO (24/12/2026):
+       *   dez/2026 -> 0 fechamentos em dezembro (as 6 lojas sem contagem
+       *               trazem 30/11, que e' do MES ANTERIOR) -> aberto
+       *   nov/2026 -> 12 de 12 com 30/11 dentro de novembro -> fechado
+       *   out/2026 -> 12 de 12 com 31/10 dentro de outubro -> fechado
+       *
+       * IMPORTANTE: este bloco ficou FORA do `if (tipo === 'inventario')` de
+       * proposito. Com a flag "Buscar saldo atual Sankhya" marcada a rota e'
+       * chamada com `tipo=atual`; se o calculo dependesse do tipo, o aviso
+       * desaparecia justamente quando o dono pedia o saldo atual.
+       */
+      const perAberto = String(ano) + String(mes).padStart(2, '0')
+      const iniMesAberto = perAberto.slice(0, 4) + '-' + perAberto.slice(4, 6) + '-01'
+      const fimMesAberto = new Date(Date.UTC(ano, mes, 0)).toISOString().slice(0, 10)
+      let nFechNoMes = 0
+      try {
+        const fechAberto = $app.findRecordsByFilter(
+          'casafruti_estoque_hist',
+          "periodo = '" +
+            perAberto +
+            "' && tipo_estoque = 'mensal' && data_ref >= '" +
+            iniMesAberto +
+            "' && data_ref <= '" +
+            fimMesAberto +
+            "'",
+          '-data_ref',
+          200,
+          0,
+        )
+        nFechNoMes = fechAberto ? fechAberto.length : 0
+      } catch (_) {
+        /* sem conseguir medir, assume FECHADO: nunca inventa aviso */
+        nFechNoMes = 1
+      }
+      const mesAberto = nFechNoMes === 0
+      let nContNoMes = 0
+      for (const eF of empresas) {
+        const dF = String(eF.ult_data || '')
+        if (!dF) continue
+        if (dF.slice(0, 7) !== String(ano) + '-' + String(mes).padStart(2, '0')) continue
+        if (String(eF.origem_data || '') === 'fechamento') continue
+        nContNoMes++
+      }
       return e.json(200, {
         ok: true,
         empresa: 'Casafruti',
@@ -1507,6 +1562,10 @@ routerAdd(
         mes: mes,
         tipo_estoque: tipo,
         empresas: empresas,
+        /* MES ABERTO — a tela mostra a caixa antes do N1 e usa o saldo atual */
+        mes_aberto: mesAberto,
+        lojas_fechamento_mes: nFechNoMes,
+        lojas_contagem_mes: nContNoMes,
         valor_estoque: vMes.total,
         valor_estoque_ma: vMA.total,
         valor_estoque_aa: vAA.total,
