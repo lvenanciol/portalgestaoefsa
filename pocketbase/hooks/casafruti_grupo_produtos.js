@@ -451,7 +451,7 @@ routerAdd(
        * produtos (teto de linhas do DbExplorerSP). Sem subir a versão a tela
        * continuaria lendo o mapa incompleto por até 30 dias.
        */
-      const chaveC = 'casafruti_cmcp_v2_' + periodo + '_' + sufixo
+      const chaveC = 'casafruti_cmcp_v3_' + periodo + '_' + sufixo
       if (String(q.forcar || '') !== '1') {
         try {
           const rc = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveC })
@@ -508,6 +508,8 @@ routerAdd(
           'ROUND(SUM(ITE.QTDNEG),2) QTD, COUNT(DISTINCT CAB.NUNOTA) NFS ' +
           'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
           "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 " +
+          /* TOPs fora do CMC — decisao do dono, 24/12/2026 */
+          ' AND NVL(CAB.CODTIPOPER,0) NOT IN (1950,1301,1350,1645,1500,1200) ' +
           fltEmp +
           'AND CAB.DTNEG>=' +
           iniC +
@@ -537,6 +539,8 @@ routerAdd(
       const rMax = rodar(
         'SELECT MAX(ITE.CODPROD) FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
           "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 " +
+          /* TOPs fora do CMC — decisao do dono, 24/12/2026 */
+          ' AND NVL(CAB.CODTIPOPER,0) NOT IN (1950,1301,1350,1645,1500,1200) ' +
           fltEmp +
           'AND CAB.DTNEG>=' +
           iniC +
