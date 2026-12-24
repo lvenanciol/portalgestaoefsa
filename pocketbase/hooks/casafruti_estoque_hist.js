@@ -346,39 +346,29 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
   })
 })
 
-/** SONDA TEMPORARIA — 24/12/2026 12:20. Mensal x contagem por loja. REMOVER. */
-routerAdd('GET', '/backend/v1/casafruti/_sonda_mensal', (e) => {
+/** SONDA TEMPORARIA — 24/12/2026 12:26. Mensal de NOVEMBRO (mes fechado). REMOVER. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_nov', (e) => {
   if (!e.auth) return e.unauthorizedError('auth')
-  const out = { linhas: [] }
-  const EMPS = [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]
-  for (const emp of EMPS) {
-    try {
-      const m = $app.findRecordsByFilter(
-        'casafruti_estoque_hist',
-        "periodo = '202612' && codemp = " + emp + " && tipo_estoque = 'mensal'",
-        '-data_ref',
-        1,
-        0,
-      )
-      const c2 = $app.findRecordsByFilter(
-        'casafruti_estoque_hist',
-        "periodo = '202612' && codemp = " + emp + " && tipo_estoque = 'contagem'",
-        '-data_ref',
-        1,
-        0,
-      )
-      out.linhas.push({
-        emp: emp,
-        mensal_data: m && m.length ? m[0].getString('data_ref') : null,
-        mensal_valor: m && m.length ? m[0].getFloat('valor') : null,
-        mensal_itens: m && m.length ? m[0].getInt('itens') : null,
-        cont_data: c2 && c2.length ? c2[0].getString('data_ref') : null,
-        cont_valor: c2 && c2.length ? c2[0].getFloat('valor') : null,
-        cont_itens: c2 && c2.length ? c2[0].getInt('itens') : null,
-      })
-    } catch (ec) {
-      out.linhas.push({ emp: emp, erro: String(ec).slice(0, 60) })
+  const q = e.requestInfo().query || {}
+  const per = String(q.per || '202611')
+  const out = { per: per, linhas: [] }
+  for (const emp of [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]) {
+    const r = { emp: emp }
+    for (const t of ['mensal', 'contagem']) {
+      try {
+        const l = $app.findRecordsByFilter(
+          'casafruti_estoque_hist',
+          "periodo = '" + per + "' && codemp = " + emp + " && tipo_estoque = '" + t + "'",
+          '-data_ref',
+          1,
+          0,
+        )
+        r[t + '_data'] = l && l.length ? l[0].getString('data_ref') : null
+        r[t + '_valor'] = l && l.length ? l[0].getFloat('valor') : null
+        r[t + '_itens'] = l && l.length ? l[0].getInt('itens') : null
+      } catch (_) {}
     }
+    out.linhas.push(r)
   }
   return e.json(200, out)
 })
