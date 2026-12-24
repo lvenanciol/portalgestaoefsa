@@ -346,9 +346,11 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
   })
 })
 
-/** SONDA TEMPORARIA — 24/12/2026 09:16. Cruza movimento x descricao do tipo. REMOVER. */
-routerAdd('GET', '/backend/v1/casafruti/_sonda_cruza', (e) => {
+/** SONDA TEMPORARIA — 24/12/2026 09:20. Cruza em memoria. REMOVER. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_cruza2', (e) => {
   if (!e.auth) return e.unauthorizedError('auth')
+  const q = e.requestInfo().query || {}
+  const emp = String(q.empresa || '')
   const sec = $secrets.get('PGE_PROXY_SECRET') || ''
   const edge = $secrets.get('PGE_EDGE_URL') || ''
   let cred = {}
@@ -396,21 +398,39 @@ routerAdd('GET', '/backend/v1/casafruti/_sonda_cruza', (e) => {
   }
   const ini = "TO_DATE('01/11/2026','DD/MM/YYYY')"
   const fim = "TO_DATE('01/12/2026','DD/MM/YYYY')"
-  /* cruza: movimento do periodo x descricao (max para deduplicar TGFTOP) */
-  return e.json(
-    200,
-    rodar(
-      'SELECT CAB.TIPMOV, CAB.CODTIPOPER, MAX(T.DESCROPER) DESC, ' +
-        'COUNT(DISTINCT CAB.NUNOTA) NFS, ROUND(SUM(NVL(ITE.VLRTOT,0)),2) VLR ' +
-        'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
-        'LEFT JOIN TGFTOP T ON T.CODTIPOPER=CAB.CODTIPOPER ' +
-        'WHERE CAB.DTNEG>=' +
-        ini +
-        ' AND CAB.DTNEG<' +
-        fim +
-        ' AND CAB.CODEMP BETWEEN 1 AND 15 AND ITE.QTDNEG>0 ' +
-        'GROUP BY CAB.TIPMOV, CAB.CODTIPOPER ' +
-        'ORDER BY ROUND(SUM(NVL(ITE.VLRTOT,0)),2) DESC',
-    ),
+  const flt = emp ? ' AND CAB.CODEMP = ' + emp + ' ' : ' AND CAB.CODEMP BETWEEN 1 AND 15 '
+  /* 1) movimento */
+  const mv = rodar(
+    'SELECT CAB.TIPMOV, CAB.CODTIPOPER, COUNT(DISTINCT CAB.NUNOTA) NFS, ' +
+      'ROUND(SUM(NVL(ITE.VLRTOT,0)),2) VLR ' +
+      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+      'WHERE CAB.DTNEG>=' +
+      ini +
+      ' AND CAB.DTNEG<' +
+      fim +
+      flt +
+      ' AND ITE.QTDNEG>0 ' +
+      'GROUP BY CAB.TIPMOV, CAB.CODTIPOPER',
   )
+  /* 2) descricoes (distintas) */
+  const ds = rodar('SELECT DISTINCT CODTIPOPER, DESCROPER, TIPMOV FROM TGFTOP')
+  const mapa = {}
+  for (const r of ds.rows || []) {
+    const k = String(r[0])
+    if (!mapa[k] || (r[1] && String(r[1]).length > String(mapa[k]).length)) mapa[k] = r[1]
+  }
+  const out = []
+  for (const r of mv.rows || []) {
+    out.push({
+      mov: r[0],
+      codtop: r[1],
+      desc: mapa[String(r[1])] || '(sem cadastro)',
+      nfs: r[2],
+      vlr: Number(r[3]) || 0,
+    })
+  }
+  out.sort(function (a, b) {
+    return b.vlr - a.vlr
+  })
+  return e.json(200, { erro: mv.erro, total: out.length, itens: out })
 })
