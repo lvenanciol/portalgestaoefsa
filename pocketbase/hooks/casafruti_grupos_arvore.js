@@ -9085,9 +9085,48 @@ routerAdd(
                */
               const faltantesCmc = []
               if (mc) {
+                /**
+                 * NO N2, SO' OS FILHOS DO GRUPO ABERTO — defeito medido.
+                 * =====================================================
+                 * Eu havia liberado este bloco para os dois niveis sem
+                 * restringir o pai, e o N2 de OUTROS passou a listar os 82
+                 * subgrupos de TODOS os grupos (soma R$ 16.324.282,48 em vez
+                 * de R$ 1.758.646,98).
+                 *
+                 * A lista do N2 tem de ser os filhos de `paiRaw`. O mapa
+                 * `_filho` e' global (traz todos os subgrupos do periodo),
+                 * entao o recorte por pai e' obrigatorio aqui.
+                 */
+                /**
+                 * NO N2, SO' OS FILHOS DO GRUPO ABERTO.
+                 * =====================================
+                 * O mapa `_filho` traz TODOS os subgrupos do periodo (92 em
+                 * nov/2026). Sem recorte, o N2 de OUTROS listou os 82
+                 * subgrupos de todos os grupos (soma R$ 16.324.282,48 em vez
+                 * de R$ 1.758.646,98).
+                 *
+                 * O recorte usa a MESMA regua do resto do N2: o registro de
+                 * `casafruti_grupo_metricas` daquele subgrupo tem de apontar
+                 * `codgrupai` para o grupo aberto. Consulta por chave, uma vez
+                 * por candidato — sao poucos.
+                 */
+                const paiNum = parseInt(paiRaw, 10)
                 for (const kf2 in mc) {
                   if (usados[kf2]) continue
                   if (!ehRevenda(kf2)) continue
+                  if (nivel === 'filho' && !isNaN(paiNum)) {
+                    let pOk = false
+                    try {
+                      const rgF = $app.findFirstRecordByFilter(
+                        'casafruti_grupo_metricas',
+                        "periodo = '" + perC + "' && nivel = 'filho' && codgrupo = " + Number(kf2),
+                      )
+                      pOk = Number(rgF.getInt('codgrupai')) === paiNum
+                    } catch (_p) {
+                      pOk = false
+                    }
+                    if (!pOk) continue
+                  }
                   faltantesCmc.push(kf2)
                 }
               }
