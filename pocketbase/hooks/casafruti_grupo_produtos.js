@@ -326,7 +326,25 @@ routerAdd(
      * antigo (BOVINO 65,73%) e continuaria servindo por até 12 h, fazendo a
      * correção "não pegar" na tela.
      */
-    const VERSAO_GP = 'v5'
+    /**
+     * v6 — 24/12/2026: COMPOSICAO N3 -> N2 -> N1 FECHADA.
+     * ==================================================
+     * Dois defeitos corrigidos nesta entrega:
+     *
+     * 1) O N3 listava SO' quem vendeu (`TIPMOV='V'` 1101/1154/1156). Produto
+     *    com entrada e nenhuma venda nao aparecia e o R$ CMC dele sumia da
+     *    lista — MEDIDO em OUTROS: 7 venderam, 368 tiveram entrada, 364 so'
+     *    entrada. Agora o N3 completa a lista com quem tem CMC e nao vendeu.
+     *
+     * 2) O mapa de CMC por produto perdia **950 produtos** porque eu havia
+     *    posto `JOIN TGFPRO` (INNER) para trazer grupo/descricao: produto que
+     *    existe em TGFITE e nao em TGFPRO caia fora. Agora e' `LEFT JOIN`.
+     *    Sintoma: HORTIFRUTI com 274 produtos vendidos e R$ CMC vazio.
+     *
+     * SUBIR A VERSAO E' OBRIGATORIO: sem isso a tela continua lendo o
+     * payload v5 em cache (12 h) e as duas correcoes "nao pegam".
+     */
+    const VERSAO_GP = 'v6'
     const chaveProd =
       'casafruti_gp_' +
       VERSAO_GP +
