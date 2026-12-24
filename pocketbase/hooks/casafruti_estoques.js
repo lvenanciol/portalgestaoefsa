@@ -886,42 +886,39 @@ routerAdd(
                 } catch (_) {}
                 if (!recAg) {
                   /**
-                   * RESERVA: A DATA MAIS RECENTE DO HISTORICO — 22/12/2026.
-                   * ====================================================
-                   * Quando a competencia pedida nao tem fechamento (tipico do
-                   * MES CORRENTE), a linha do card passa a ser a ultima
-                   * contagem DISPONIVEL no historico, com `origem=contagem` —
-                   * e o dono ve' que nao e' fechamento. Antes caia no agregado
-                   * antigo, que trazia uma data de outro mes sem aviso.
+                   * SEM FECHAMENTO -> ZERA, NAO CAI EM CONTAGEM.
+                   * =========================================
+                   * DECISAO DO DONO 24/12/2026 (opcao A, ao pe da letra):
+                   * "Loja sem fechamento exibe valor ZERADO na soma do card e
+                   * no N1 naquele mes. O numero passa a ser so o que tem
+                   * fechamento real, mas NAO exclui a loja — ate para
+                   * identificar lojas que precisam de tratamento de fechamento
+                   * mensal."
+                   *
+                   * ANTES (e era o defeito): quando a competencia nao tinha
+                   * `mensal`, esta reserva pegava a ULTIMA data do historico
+                   * — que e' uma CONTAGEM — e o card somava contagem como se
+                   * fosse fechamento. MEDIDO em 24/12/2026, varrendo 2025 e
+                   * 2026: 20 casos, R$ 19,3 Mi. Os piores: mai/2025 com 8 de
+                   * 11 lojas (97,3% do total) e jun/2025 com 9 de 11 (90,4%).
+                   *
+                   * AGORA: a loja ENTRA no consolidado com valor 0, itens 0 e
+                   * `origem='sem_fechamento'`, para o dono ver na tela QUAIS
+                   * lojas estao sem fechamento naquele mes. Nao some da lista,
+                   * nao entra na soma com valor de contagem.
                    */
-                  try {
-                    const qualquer = $app.findRecordsByFilter(
-                      'casafruti_estoque_hist',
-                      'codemp = ' + empAg + " && data_ref <= '" + fimDoMesHist + "'",
-                      '-data_ref',
-                      1,
-                      0,
-                    )
-                    if (qualquer && qualquer.length) {
-                      const hq = qualquer[0]
-                      const _vq = hq.getFloat('valor')
-                      const _iq = hq.getInt('itens')
-                      const _dq = hq.getString('data_ref')
-                      const _eq = hq.getInt('codemp')
-                      recAg = {
-                        origem: hq.getString('tipo_estoque') || 'contagem',
-                        getInt: function (k) {
-                          return k === 'codemp' ? _eq : k === 'itens' ? _iq : 0
-                        },
-                        getFloat: function (k) {
-                          return k === 'valor' ? _vq : 0
-                        },
-                        getString: function (k) {
-                          return k === 'data_ref' ? _dq : ''
-                        },
-                      }
-                    }
-                  } catch (_) {}
+                  recAg = {
+                    origem: 'sem_fechamento',
+                    getInt: function (k) {
+                      return k === 'codemp' ? empAg : 0
+                    },
+                    getFloat: function () {
+                      return 0
+                    },
+                    getString: function (k) {
+                      return k === 'data_ref' ? '' : ''
+                    },
+                  }
                 }
                 if (!recAg) {
                   try {
@@ -1062,15 +1059,24 @@ routerAdd(
             } catch (_) {}
           }
           /**
-           * LOJA SEM MOVIMENTO NAO ENTRA NO CONSOLIDADO — 18/12/2026.
-           * O agregado da loja 14 (CONDE DE BONFIM) existe com itens=0: ela
-           * nao tem contagem nessa competencia. Incluir o registro vazio fez o
-           * rodape anunciar "12 lojas" numa competencia com 11. Registro sem
-           * item e sem valor nao e loja do consolidado.
+           * LOJA SEM FECHAMENTO FICA NA LISTA — DECISAO DO DONO 24/12/2026.
+           * =================================================================
+           * O dono (opcao A): "nao exclui a loja — ate para identificar lojas
+           * que precisam de tratamento de fechamento mensal".
+           *
+           * ANTES (18/12/2026): este bloco apagava do consolidado qualquer
+           * loja com itens=0 E valor=0, para o rodape nao anunciar "12 lojas"
+           * numa competencia com 11. Com a nova regra, a loja sem fechamento
+           * TEM valor 0 de proposito, e apaga-la esconderia exatamente o que o
+           * dono quer enxergar.
+           *
+           * AGORA: so' sai a loja que nao tem NADA — nem valor, nem itens, nem
+           * a marca de sem_fechamento. A que esta sem fechamento permanece.
            */
           for (const kZero of Object.keys(porEmp)) {
             const dZero = porEmp[kZero] || {}
-            if (!(Number(dZero.itens) > 0) && !(Number(dZero.valor) > 0)) {
+            const ehSemFech = String(dZero.origem || '') === 'sem_fechamento'
+            if (!ehSemFech && !(Number(dZero.itens) > 0) && !(Number(dZero.valor) > 0)) {
               delete porEmp[kZero]
               delete mapa[kZero]
               somaAg -= Number(dZero.valor) || 0
@@ -1129,7 +1135,19 @@ routerAdd(
               console.log('[estoque] sem custo per=' + per + ' ' + amostra.join(' '))
             } catch (_) {}
           }
-          if (nAg > 0 && itensAg > 0) {
+          /**
+           * BASTA TER LOJA — NAO EXIGE ITENS — decisao do dono 24/12/2026.
+           * =================================================================
+           * A guarda era `nAg > 0 && itensAg > 0`. Com a regra "loja sem
+           * fechamento entra zerada", uma competencia em que NENHUMA loja
+           * fechou teria `itensAg = 0` — e o agregado inteiro seria
+           * descartado, caindo no resumo antigo (que soma contagem, que e'
+           * justamente o que o dono nao quer).
+           *
+           * AGORA basta haver loja no agregado: se todas estao sem fechamento,
+           * o total e' R$ 0,00 e a lista mostra as lojas para tratamento.
+           */
+          if (nAg > 0) {
             try {
               console.log(
                 '[estoque] N1 pelo agregado per=' +
@@ -1487,8 +1505,20 @@ routerAdd(
            * fechou), entao a linha e' a ultima contagem. A tela mostra o
            * rotulo para o dono nao ler contagem como fechamento.
            */
-          origem_data:
-            String(d.origem || '') === 'mensal' ? 'fechamento' : String(d.origem || 'contagem'),
+          /**
+           * TRES ORIGENS POSSIVEIS — 24/12/2026 (decisao do dono, opcao A).
+           *   'fechamento'     -> a linha e' o fechamento mensal (SEQUENCIA=1)
+           *   'sem_fechamento' -> a loja NAO tem fechamento nesta competencia:
+           *                       valor 0 e a tela marca para tratamento
+           *   'contagem'       -> so' no tipo 'atual'/mes aberto (saldo do dia)
+           */
+          origem_data: (function (o) {
+            const so = String(o || '')
+            if (so === 'mensal') return 'fechamento'
+            if (so === 'sem_fechamento') return 'sem_fechamento'
+            if (so === 'atual') return 'atual'
+            return so || 'contagem'
+          })(d.origem),
           itens: Number(d.itens) || 0,
           valor: vMes.mapa[k],
           valor_ma: vMA.mapa[k] !== undefined ? vMA.mapa[k] : null,
@@ -1548,7 +1578,12 @@ routerAdd(
       }
       const mesAberto = nFechNoMes === 0
       let nContNoMes = 0
+      let nSemFechNoMes = 0
       for (const eF of empresas) {
+        if (String(eF.origem_data || '') === 'sem_fechamento') {
+          nSemFechNoMes++
+          continue
+        }
         const dF = String(eF.ult_data || '')
         if (!dF) continue
         if (dF.slice(0, 7) !== String(ano) + '-' + String(mes).padStart(2, '0')) continue
@@ -1566,6 +1601,8 @@ routerAdd(
         mes_aberto: mesAberto,
         lojas_fechamento_mes: nFechNoMes,
         lojas_contagem_mes: nContNoMes,
+        /* lojas que aparecem com valor 0 por nao terem fechamento no mes */
+        lojas_sem_fechamento: nSemFechNoMes,
         valor_estoque: vMes.total,
         valor_estoque_ma: vMA.total,
         valor_estoque_aa: vAA.total,

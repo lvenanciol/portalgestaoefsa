@@ -1138,12 +1138,36 @@ function DetalheEstoque({
         largura: 130,
         min: 100,
         alinhamento: 'center',
-        render: (l: any) => (
-          <span className="inline-flex items-center gap-1 text-gray-600 tabular-nums">
-            <CalendarDays className="h-3 w-3 text-gray-400" />
-            {dtBr(l.ult_data ?? l.data)}
-          </span>
-        ),
+        render: (l: any) => {
+          /**
+           * LOJA SEM FECHAMENTO E' MARCADA NA TELA — decisao do dono 24/12/2026.
+           * ==================================================================
+           * O DONO: "nao exclui a loja — ate para identificar lojas que
+           * precisam de tratamento de fechamento mensal".
+           *
+           * A linha continua na grade com valor R$ 0,00 e aqui aparece
+           * "sem fechamento" em ambar, para o dono ver de imediato qual loja
+           * precisa de tratamento. Nao e' erro nem vazio: e' ausencia de
+           * fechamento mensal naquela competencia.
+           */
+          if (String(l.origem_data || '') === 'sem_fechamento')
+            return (
+              <span
+                className="inline-flex items-center gap-1 tabular-nums font-semibold"
+                style={{ color: '#b45309' }}
+                title="Esta loja não tem fechamento mensal nesta competência. O valor entra como R$ 0,00 — a loja aparece para tratamento de fechamento."
+              >
+                <AlertTriangle className="h-3 w-3" />
+                sem fechamento
+              </span>
+            )
+          return (
+            <span className="inline-flex items-center gap-1 text-gray-600 tabular-nums">
+              <CalendarDays className="h-3 w-3 text-gray-400" />
+              {dtBr(l.ult_data ?? l.data)}
+            </span>
+          )
+        },
         valorOrdenacao: (l: any) => String(l.ult_data ?? l.data ?? ''),
       },
       {
