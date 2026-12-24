@@ -451,7 +451,7 @@ routerAdd(
        * produtos (teto de linhas do DbExplorerSP). Sem subir a versão a tela
        * continuaria lendo o mapa incompleto por até 30 dias.
        */
-      const chaveC = 'casafruti_cmcp_v5_' + periodo + '_' + sufixo
+      const chaveC = 'casafruti_cmcp_v6_' + periodo + '_' + sufixo
       if (String(q.forcar || '') !== '1') {
         try {
           const rc = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveC })
@@ -517,10 +517,26 @@ routerAdd(
            * Com o grupo no mapa, o N3 consegue completar a lista com quem so'
            * teve entrada, igual ao que ja' foi feito no N2.
            */
+          /**
+           * LEFT JOIN EM TGFPRO — CORRIGIDO 24/12/2026.
+           * =========================================
+           * Eu havia posto `JOIN TGFPRO` (INNER) para trazer o grupo e a
+           * descricao do produto. Efeito MEDIDO: o mapa caiu de **6.580**
+           * produtos (chave v2, sem o join) para **5.630** (v4) — 950
+           * produtos que existem em TGFITE mas NAO tem registro em TGFPRO
+           * foram descartados em silencio.
+           *
+           * Sintoma na tela: HORTIFRUTI com 274 produtos vendidos e R$ CMC
+           * vazio (produtos 884, 885, 894 — abacate, manga, mamao).
+           *
+           * `LEFT JOIN` preserva o produto. Quando nao ha cadastro, o grupo
+           * vem nulo e a linha so' nao e' usada no recorte por grupo; o CMC
+           * do produto continua no mapa.
+           */
           'PRO.CODGRUPOPROD CODGRUPO, NVL(GRU.CODGRUPAI, PRO.CODGRUPOPROD) CODGRUPAI, ' +
           'MAX(PRO.DESCRPROD) DESCRPROD ' +
           'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
-          'JOIN TGFPRO PRO ON PRO.CODPROD=ITE.CODPROD ' +
+          'LEFT JOIN TGFPRO PRO ON PRO.CODPROD=ITE.CODPROD ' +
           'LEFT JOIN TGFGRU GRU ON GRU.CODGRUPOPROD=PRO.CODGRUPOPROD ' +
           "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 " +
           /* TOPs fora do CMC — decisao do dono, 24/12/2026 (inclui a 1502) */
