@@ -1082,13 +1082,14 @@ function DetalheEstoque({
          * estoque atual devido ao mes estar em aberto, alterar o nome da
          * coluna 'ultimo inventario' para 'Estoque atual'."
          *
-         * Ou seja: mes fechado mantem "Último inventário"; mes aberto (N1
-         * exibindo saldo atual) passa a dizer "Estoque atual" — o rotulo
-         * descreve o que a coluna esta mostrando. Com o checkbox TGFEST
-         * ligado tambem e' saldo atual, entao vale a mesma troca.
+         * LITERAL AO PEDIDO: a troca vale SOMENTE quando a base e' o estoque
+         * atual POR CAUSA DO MES ABERTO — nao pelo checkbox TGFEST, que e'
+         * escolha do usuario e tem rotulo proprio ("saldo atual").
+         *   mes fechado  -> "Último inventário" (mostra o fechamento)
+         *   mes aberto   -> "Estoque atual"     (mostra o saldo do Sankhya)
          */
         key: 'ult_data',
-        titulo: tipoEstoque === 'atual' || mesAberto ? 'Estoque atual' : 'Último inventário',
+        titulo: mesAberto ? 'Estoque atual' : 'Último inventário',
         largura: 130,
         min: 100,
         alinhamento: 'center',
