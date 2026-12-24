@@ -345,3 +345,77 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
     amostra: gravados.slice(0, 4),
   })
 })
+
+/** SONDA TEMPORARIA — 24/12/2026 10:10. Fecha o numero da tela de dez/2026. REMOVER. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_dez', (e) => {
+  if (!e.auth) return e.unauthorizedError('auth')
+  const sec = $secrets.get('PGE_PROXY_SECRET') || ''
+  const edge = $secrets.get('PGE_EDGE_URL') || ''
+  let cred = {}
+  try {
+    const cfg = $app.findFirstRecordByFilter(
+      'integracoes_config',
+      "integracao = 'sankhya_casafruti'",
+    )
+    if (cfg) {
+      const s = cfg.getString('config')
+      if (s) cred = JSON.parse(s)
+    }
+  } catch (_) {}
+  const limpo = function (v) {
+    const s = String(v || '').trim()
+    return s && s.indexOf('\u2022') === -1 ? s : ''
+  }
+  const rodar = function (sql) {
+    try {
+      const res = $http.send({
+        url: edge,
+        method: 'POST',
+        timeout: 175,
+        headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': sec },
+        body: JSON.stringify({
+          op: 'dbExplorer',
+          empresa: 'casafruti',
+          credenciais: {
+            base_url: limpo(cred.base_url) || 'https://api.sankhya.com.br',
+            x_token: limpo(cred.x_token) || limpo(cred.token),
+            user: String(cred.user || '').trim(),
+            password: limpo(cred.password),
+          },
+          payload: {
+            requestBody: { serviceName: 'DbExplorerSP.executeQuery', requestBody: { sql: sql } },
+          },
+        }),
+      })
+      const dd = res.json || {}
+      const rb = (dd.data && dd.data.responseBody) || {}
+      return { rows: rb.rows || [], erro: rb.error || null }
+    } catch (ec) {
+      return { rows: [], erro: String(ec).slice(0, 120) }
+    }
+  }
+  const ini = "TO_DATE('01/12/2026','DD/MM/YYYY')"
+  const fim = "TO_DATE('01/01/2027','DD/MM/YYYY')"
+  const GRP =
+    'CASE WHEN G.CODGRUPAI IS NULL OR G.CODGRUPAI <= 0 OR G.CODGRUPAI = -999999999 THEN G.CODGRUPOPROD ELSE G.CODGRUPAI END'
+  return e.json(
+    200,
+    rodar(
+      'SELECT ' +
+        GRP +
+        ' COD, ROUND(SUM(NVL(ITE.VLRTOT,0)),2) CMC ' +
+        'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+        'JOIN TGFPRO P ON P.CODPROD=ITE.CODPROD ' +
+        'LEFT JOIN TGFGRU G ON G.CODGRUPOPROD=P.CODGRUPOPROD ' +
+        "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 AND CAB.CODEMP BETWEEN 1 AND 15 " +
+        ' AND NVL(CAB.CODTIPOPER,0) NOT IN (1950,1301,1350,1645,1500,1200) ' +
+        ' AND CAB.DTNEG>=' +
+        ini +
+        ' AND CAB.DTNEG<' +
+        fim +
+        ' GROUP BY ' +
+        GRP +
+        ' ORDER BY 2 DESC',
+    ),
+  )
+})
