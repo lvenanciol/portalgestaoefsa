@@ -1063,7 +1063,17 @@ function DetalheInventario({
      * topbar (data/hora, busca, filtro de período) e a logo da sidebar.
      * Agora o painel começa ABAIXO da topbar (`top-16` = 64 px) e À DIREITA
      * da sidebar quando ela está expandida (`lg:left-[260px]`).
-     * `z-[70]` permanece: ele segue acima do conteúdo, só não cobre o topo.
+     *
+     * Z-INDEX CORRIGIDO — item 3 do dono, 24/12/2026.
+     * ==============================================
+     * O DONO: "o dropdown 'periodo' da tela principal nao e' exibido
+     * corretamente/fica coberto quando abre-se a tela inventario ou tela
+     * estoque".
+     *
+     * CAUSA MEDIDA: o dropdown do periodo e' filho do `<header>` da topbar
+     * (`z-30`). O painel em `z-[70]` desenhava por cima dele — o menu abria
+     * atras do painel branco. `z-20` mantem o painel acima do conteudo e
+     * abaixo da topbar, que e' onde o periodo vive.
      */
     <div
       /**
@@ -1074,7 +1084,7 @@ function DetalheInventario({
        * sempre — é a mesma regra do `MainArea` em Layout.tsx.
        */
       className={
-        'fixed left-0 right-0 bottom-0 top-16 z-[70] flex flex-col bg-white' +
+        'fixed left-0 right-0 bottom-0 top-16 z-20 flex flex-col bg-white' +
         (sidebarCollapsed ? '' : ' lg:left-[260px]')
       }
       role="dialog"

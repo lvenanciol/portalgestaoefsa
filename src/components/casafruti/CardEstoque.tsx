@@ -1075,8 +1075,20 @@ function DetalheEstoque({
         valorOrdenacao: (l: any) => String(l.empresa || ''),
       },
       {
+        /**
+         * TITULO DA COLUNA SEGUE A BASE — item 2 do dono, 24/12/2026.
+         * =========================================================
+         * O DONO: "Somente quando o resultado da tela 'estoque' N1 for
+         * estoque atual devido ao mes estar em aberto, alterar o nome da
+         * coluna 'ultimo inventario' para 'Estoque atual'."
+         *
+         * Ou seja: mes fechado mantem "Último inventário"; mes aberto (N1
+         * exibindo saldo atual) passa a dizer "Estoque atual" — o rotulo
+         * descreve o que a coluna esta mostrando. Com o checkbox TGFEST
+         * ligado tambem e' saldo atual, entao vale a mesma troca.
+         */
         key: 'ult_data',
-        titulo: 'Último inventário',
+        titulo: tipoEstoque === 'atual' || mesAberto ? 'Estoque atual' : 'Último inventário',
         largura: 130,
         min: 100,
         alinhamento: 'center',
@@ -1213,7 +1225,7 @@ function DetalheEstoque({
      * dependência, o `useMemo` devolveria a lista de colunas antiga e o
      * rótulo ficaria congelado no que estava ao abrir a tela.
      */
-    [detalhePorEmp, valoresMA, valoresAA, tipoEstoque, fonteMA, fonteAA, soSemCusto],
+    [detalhePorEmp, valoresMA, valoresAA, tipoEstoque, fonteMA, fonteAA, soSemCusto, mesAberto],
   )
 
   return (
@@ -1229,7 +1241,23 @@ function DetalheEstoque({
        * oculta -> left: 0 (painel cheio) · aberta -> lg:left-[260px].
        */
       className={
-        'fixed left-0 right-0 bottom-0 top-16 z-[70] flex flex-col bg-white' +
+        /**
+         * DROPDOWN DO PERIODO COBERTO — item 3 do dono, 24/12/2026.
+         * ======================================================
+         * O DONO: "O dropdown 'periodo' da tela principal nao e' exibido
+         * corretamente/fica coberto quando abre-se a tela inventario ou tela
+         * estoque (print anexo)."
+         *
+         * CAUSA MEDIDA: o dropdown do periodo e' filho do `<header>` da
+         * topbar, que tem `z-30`. O painel estava em `z-[70]`, entao ele
+         * desenhava POR CIMA do menu do periodo — o menu abria e ficava
+         * escondido atras do painel branco.
+         *
+         * REGRA: o painel precisa ficar ACIMA do conteudo mas ABAIXO da
+         * topbar (z-30), que hospeda o periodo, a busca e os avisos. `z-20`
+         * mantem o painel sobre a pagina e libera o dropdown da topbar.
+         */
+        'fixed left-0 right-0 bottom-0 top-16 z-20 flex flex-col bg-white' +
         (sidebarCollapsed ? '' : ' lg:left-[260px]')
       }
       role="dialog"
@@ -1244,8 +1272,26 @@ function DetalheEstoque({
                 Estoques — Casafruti
               </h3>
               <p className="text-[11px] text-gray-500 mt-0.5">
-                {lojas.length} lojas ·{' '}
-                {tipoEstoque === 'atual' ? 'saldo atual' : 'inventário mais recente de cada uma'}
+                {lojas.length} lojas · {/**
+                 * SUBTITULO FIEL A FONTE — decisao do dono 24/12/2026.
+                 * ================================================
+                 * O DONO: "O subtitulo do card ainda diz 'inventario mais
+                 * recente de cada uma'. Com esta decisao ele ficou mais errado,
+                 * nao menos: em mes fechado mostra o fechamento, em mes aberto
+                 * mostra o saldo atual — nunca o inventario. Trocar para:
+                 * 'Copia de estoque do fechamento mensal' ou 'Saldo de estoque
+                 * atual no Sankhya' se o mes estiver aberto."
+                 *
+                 * Tres estados reais:
+                 *   mes fechado            -> "copia de estoque do fechamento mensal"
+                 *   mes aberto             -> "saldo de estoque atual no Sankhya"
+                 *   checkbox TGFEST ligado -> "saldo atual" (o dono pediu esse)
+                 */}
+                {tipoEstoque === 'atual'
+                  ? 'saldo atual'
+                  : mesAberto
+                    ? 'saldo de estoque atual no Sankhya'
+                    : 'cópia de estoque do fechamento mensal'}
                 {/**
                  * AVISO DA HORA DA LEITURA — pedido do dono 09/12/2026
                  * ==================================================
@@ -2657,7 +2703,16 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
           <div className="flex-1 flex items-end justify-between gap-1 mt-1">
             <div className="min-w-0">
               <div className="text-[6.5px] text-gray-400 uppercase tracking-wide font-semibold leading-none">
-                inventário
+                {/**
+                 * ROTULO FIEL A BASE — item 1 do dono, 24/12/2026.
+                 * Em mes fechado o card mostra a copia do fechamento mensal;
+                 * em mes aberto, o saldo atual do Sankhya — nunca "inventario".
+                 */}
+                {tipoEstoque === 'atual'
+                  ? 'saldo atual'
+                  : mesAberto
+                    ? 'estoque atual'
+                    : 'fechamento'}
               </div>
               <div
                 className="text-[12px] font-bold tabular-nums leading-tight truncate"
@@ -2666,18 +2721,26 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
                 {brlMil(valor)}
               </div>
             </div>
-            <div className="w-px self-stretch" style={{ background: '#E5E7EB' }} />
-            <div className="min-w-0 text-right">
-              <div className="text-[6.5px] text-gray-400 uppercase tracking-wide font-semibold leading-none">
-                saldo atual
-              </div>
-              <div
-                className="text-[12px] font-bold tabular-nums leading-tight truncate"
-                style={{ color: '#B45309' }}
-              >
-                {brlMil(saldoAtual)}
-              </div>
-            </div>
+            {/**
+             * EM MES ABERTO `valor` JA E' O SALDO ATUAL: repetir a segunda
+             * coluna mostraria o mesmo numero duas vezes.
+             */}
+            {!mesAberto && (
+              <>
+                <div className="w-px self-stretch" style={{ background: '#E5E7EB' }} />
+                <div className="min-w-0 text-right">
+                  <div className="text-[6.5px] text-gray-400 uppercase tracking-wide font-semibold leading-none">
+                    saldo atual
+                  </div>
+                  <div
+                    className="text-[12px] font-bold tabular-nums leading-tight truncate"
+                    style={{ color: '#B45309' }}
+                  >
+                    {brlMil(saldoAtual)}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         )}
 
