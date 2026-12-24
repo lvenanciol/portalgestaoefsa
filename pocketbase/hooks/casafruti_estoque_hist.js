@@ -346,8 +346,8 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
   })
 })
 
-/** SONDA TEMPORARIA — 24/12/2026 09:12. Descricao real dos CODTIPOPER. REMOVER. */
-routerAdd('GET', '/backend/v1/casafruti/_sonda_desc', (e) => {
+/** SONDA TEMPORARIA — 24/12/2026 09:16. Cruza movimento x descricao do tipo. REMOVER. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_cruza', (e) => {
   if (!e.auth) return e.unauthorizedError('auth')
   const sec = $secrets.get('PGE_PROXY_SECRET') || ''
   const edge = $secrets.get('PGE_EDGE_URL') || ''
@@ -394,15 +394,23 @@ routerAdd('GET', '/backend/v1/casafruti/_sonda_desc', (e) => {
       return { rows: [], erro: String(ec).slice(0, 160) }
     }
   }
-  const out = {}
-  out.desc = rodar(
-    'SELECT CODTIPOPER, DESCROPER, TIPMOV, ATIVO, ATUALEST, PODETRANSFENT, GERARTRANSF ' +
-      'FROM TGFTOP WHERE ATIVO = ' +
-      "'S'" +
-      ' AND TIPMOV IN (' +
-      "'C','P','O','F','E','D'" +
-      ') ' +
-      'ORDER BY TIPMOV, CODTIPOPER',
+  const ini = "TO_DATE('01/11/2026','DD/MM/YYYY')"
+  const fim = "TO_DATE('01/12/2026','DD/MM/YYYY')"
+  /* cruza: movimento do periodo x descricao (max para deduplicar TGFTOP) */
+  return e.json(
+    200,
+    rodar(
+      'SELECT CAB.TIPMOV, CAB.CODTIPOPER, MAX(T.DESCROPER) DESC, ' +
+        'COUNT(DISTINCT CAB.NUNOTA) NFS, ROUND(SUM(NVL(ITE.VLRTOT,0)),2) VLR ' +
+        'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+        'LEFT JOIN TGFTOP T ON T.CODTIPOPER=CAB.CODTIPOPER ' +
+        'WHERE CAB.DTNEG>=' +
+        ini +
+        ' AND CAB.DTNEG<' +
+        fim +
+        ' AND CAB.CODEMP BETWEEN 1 AND 15 AND ITE.QTDNEG>0 ' +
+        'GROUP BY CAB.TIPMOV, CAB.CODTIPOPER ' +
+        'ORDER BY ROUND(SUM(NVL(ITE.VLRTOT,0)),2) DESC',
+    ),
   )
-  return e.json(200, out)
 })
