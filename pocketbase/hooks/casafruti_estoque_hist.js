@@ -345,3 +345,34 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
     amostra: gravados.slice(0, 4),
   })
 })
+
+/** SONDA TEMPORARIA — 24/12/2026 13:45. Historico cru de 2 lojas. REMOVER. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_hist', (e) => {
+  if (!e.auth) return e.unauthorizedError('auth')
+  const q = e.requestInfo().query || {}
+  const emp = String(q.emp || '6')
+  const out = { emp: emp, linhas: [] }
+  for (const per of ['202607', '202608', '202609']) {
+    try {
+      const l = $app.findRecordsByFilter(
+        'casafruti_estoque_hist',
+        'codemp = ' + emp + " && periodo = '" + per + "'",
+        'data_ref',
+        50,
+        0,
+      )
+      for (const r of l || []) {
+        out.linhas.push({
+          periodo: per,
+          data_ref: r.getString('data_ref'),
+          tipo: r.getString('tipo_estoque'),
+          valor: r.getFloat('valor'),
+          itens: r.getInt('itens'),
+        })
+      }
+    } catch (er) {
+      out.linhas.push({ periodo: per, erro: String(er).slice(0, 70) })
+    }
+  }
+  return e.json(200, out)
+})
