@@ -2434,6 +2434,14 @@ export function GridConfiguravel<T>({
             zIndex: 40,
             background: '#f9fafb',
             boxShadow: '0 -4px 10px -6px rgba(15,23,42,.18)',
+            /**
+             * LARGURA = A LARGURA UTIL DO CORPO, SEM BARRA DE ROLAGEM.
+             * ==========================================================
+             * `larguraRodape` ja' vem de `clientWidth` do container que rola
+             * (desconta a barra vertical). Antes de existir a medicao o valor
+             * era 0 e o `undefined` deixava o rodape com a largura do
+             * viewport — dai o desalinhamento na primeira renderizacao.
+             */
             width: larguraRodape ? larguraRodape + 'px' : undefined,
             left: posicaoRodape ? posicaoRodape + 'px' : 0,
           }}
@@ -2458,11 +2466,38 @@ export function GridConfiguravel<T>({
                   transform: 'translateX(' + -scrollX + 'px)',
                 }}
               >
+                {/**
+                 * MESMA CAIXA E MESMO ALINHAMENTO DO CORPO — item c, 24/12/2026.
+                 * ============================================================
+                 * O DONO: "O rodape totalizador do N1 continua desalinhado das
+                 * respectivas colunas".
+                 *
+                 * TRES DEFEITOS MEDIDOS comparando o `<td>` do corpo com o do
+                 * rodape:
+                 *  1) PADDING DIFERENTE: corpo `px-2` (8px), rodape `px-1.5`
+                 *     (6px). O conteudo do rodape comeca 2px antes e, nas
+                 *     colunas a direita, 2px depois — o erro se acumula e
+                 *     aparece no print como numero fora da coluna.
+                 *  2) ALINHAMENTO `center` IGNORADO: corpo usa `alinh(c)` com
+                 *     left/right/CENTER; o rodape tratava so' right e jogava
+                 *     `center` para a esquerda. As colunas Cod e a de icone
+                 *     (centro) desalinhavam sempre.
+                 *  3) FONTE/PESO: rodape `text-[10.5px]`, corpo `text-[11px]`
+                 *     — larguras de texto diferentes dentro da mesma coluna.
+                 *
+                 * AGORA: mesma classe de padding do corpo (`px-2`), mesma
+                 * funcao `alinh()` (left/right/center) e mesmo tamanho de
+                 * fonte. A `tableLayout: fixed` + `colgroup` iguais ja'
+                 * estavam corretos.
+                 */}
                 {colunasVisiveis.map((c) => (
                   <td
                     key={c.key}
-                    className="px-1.5 py-2 text-[10.5px] tabular-nums font-bold text-gray-900"
-                    style={{ textAlign: c.alinhamento === 'right' ? 'right' : 'left' }}
+                    className={cn(
+                      'px-2 py-2 text-[11px] tabular-nums font-bold text-gray-900 overflow-hidden',
+                      alinh(c),
+                      c.className,
+                    )}
                   >
                     {rodapePorColuna[c.key] ?? null}
                   </td>

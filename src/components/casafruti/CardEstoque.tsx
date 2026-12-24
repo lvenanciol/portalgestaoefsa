@@ -148,6 +148,27 @@ interface ResumoEst {
 }
 
 /* ===================== DETALHE (tela cheia) ===================== */
+/**
+ * "CIENTE" PERSISTE ENTRE MONTAGENS — item b do dono, 24/12/2026.
+ * ==============================================================
+ * O DONO: "ao clicar no botao 'ciente' a caixa fecha corretamente, inicia-se
+ * a barra de progressao e apos a conclusao do carregamento da barra a caixa e'
+ * exibida novamente indevidamente".
+ *
+ * CAUSA MEDIDA (e nao era o reset do efeito): o `useRef` que guardava a
+ * competencia em que o Ciente foi dado vive DENTRO do componente. Quando o
+ * painel fecha e reabre — ou quando o React remonta o `DetalheEstoque` — o ref
+ * volta a `''`, a chave nao bate e o efeito zera o Ciente na PRIMEIRA carga.
+ * Resultado: a caixa volta depois da barra de progressao.
+ *
+ * CORRECAO: o estado do Ciente mora em modulo (fora do React), por chave
+ * `ano-mes-base`. Sobrevive a remontagem, a fechar/abrir o painel e a recarga
+ * de dados; e continua zerando quando muda a competencia ou a base.
+ */
+const CIENTE_STORE: Record<string, boolean> = {}
+const chaveCiente = (ano: number, mes: number, base: string) =>
+  String(ano) + '-' + String(mes).padStart(2, '0') + '-' + String(base || '')
+
 function DetalheEstoque({
   ano,
   mes,
@@ -301,13 +322,18 @@ function DetalheEstoque({
    * divergir do numero que o card mostrou.
    */
   const avisoMesAberto = !!mesAberto
-  const [cienteMesAberto, setCienteMesAberto] = useState(false)
   /**
-   * COMPETENCIA EM QUE O "CIENTE" FOI DADO — item b do dono, 24/12/2026.
-   * `useRef` porque precisa sobreviver as reexecucoes do efeito sem
-   * re-render: guarda "2026-12" e so' muda quando ano/mes mudam de verdade.
+   * O CIENTE LÊ O STORE DE MODULO — assim reabrir o painel nao traz a caixa
+   * de volta. `setCiente` grava nos dois lugares (estado + store).
    */
-  const compCienteRef = useRef<string>('')
+  const chaveCienteAtual = chaveCiente(ano, mes, mesAberto ? 'aberto' : tipoEstoqueInicial)
+  const [cienteMesAberto, setCienteMesAberto] = useState<boolean>(
+    () => CIENTE_STORE[chaveCienteAtual] === true,
+  )
+  const marcarCiente = (v: boolean) => {
+    CIENTE_STORE[chaveCienteAtual] = v
+    setCienteMesAberto(v)
+  }
   const [erroItens, setErroItens] = useState('')
   const [filtroStatus, setFiltroStatus] = useState('')
   const [busca, setBusca] = useState('')
@@ -359,30 +385,22 @@ function DetalheEstoque({
          * de progressao finaliza a carga".
          *
          * CAUSA MEDIDA: este efeito dispara em TODA carga (inclusive quando a
-         * barra de progresso termina e o `lojas` chega), e o `setCienteMesAberto
-         * (false)` aqui zerava o "Ciente". Resultado: o dono clicava, a carga
-         * seguinte trazia a caixa de volta.
-         *
          * AGORA o reset e' POR COMPETENCIA: so' zera quando `ano`/`mes` mudam,
          * que e' quando o aviso realmente deixa de valer. A carga em si nao
          * mexe mais no estado do "Ciente".
          */
-        {
-          /**
-           * O "CIENTE" E' POR (COMPETENCIA + BASE) — 24/12/2026.
-           * ===================================================
-           * Se a chave fosse so' ano-mes, marcar/desmarcar a flag
-           * "Buscar saldo atual Sankhya" mudaria a base (fechamento <->
-           * saldo atual) sem o dono ver o aviso de novo. Incluir a base na
-           * chave faz o aviso reaparecer quando a BASE muda, e nao a cada
-           * carga — que era o defeito do item b.
-           */
-          const chaveComp = String(ano) + '-' + String(mes) + '-' + String(tipoEstoque)
-          if (compCienteRef.current !== chaveComp) {
-            compCienteRef.current = chaveComp
-            setCienteMesAberto(false)
-          }
-        }
+        /**
+         * O EFEITO NAO MEXE MAIS NO "CIENTE" — item b, 24/12/2026.
+         * ======================================================
+         * Antes havia aqui um `setCienteMesAberto(false)` condicionado a uma
+         * chave guardada em `useRef`. Duas consequencias ruins:
+         *   1) o ref nascia vazio e a PRIMEIRA carga de cada montagem zerava
+         *      o Ciente — a caixa voltava depois da barra de progressao;
+         *   2) qualquer re-render que remontasse o painel repetia isso.
+         *
+         * Agora o Ciente vive no `CIENTE_STORE` (fora do React), chaveado por
+         * competencia+base. Este efeito so' carrega dados — nao toca no aviso.
+         */
         /* fonte de cada comparativo — rotula a coluna (09/12/2026) */
         setFonteMA(r?.fonte_ma ? String(r.fonte_ma) : null)
         setFonteAA(r?.fonte_aa ? String(r.fonte_aa) : null)
@@ -1593,7 +1611,7 @@ function DetalheEstoque({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setCienteMesAberto(true)}
+                  onClick={() => marcarCiente(true)}
                   className="shrink-0 h-[26px] px-2.5 rounded text-[11px] font-semibold text-white"
                   style={{ background: '#b45309' }}
                 >
