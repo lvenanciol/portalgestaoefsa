@@ -345,3 +345,91 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
     amostra: gravados.slice(0, 4),
   })
 })
+
+/** SONDA TEMPORARIA — 24/12/2026 09:00. Mede TIPMOV de entrada. REMOVER. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_tipmov', (e) => {
+  if (!e.auth) return e.unauthorizedError('auth')
+  const sec = $secrets.get('PGE_PROXY_SECRET') || ''
+  const edge = $secrets.get('PGE_EDGE_URL') || ''
+  let cred = {}
+  try {
+    const cfg = $app.findFirstRecordByFilter(
+      'integracoes_config',
+      "integracao = 'sankhya_casafruti'",
+    )
+    if (cfg) {
+      const s = cfg.getString('config')
+      if (s) cred = JSON.parse(s)
+    }
+  } catch (_) {}
+  const limpo = function (v) {
+    const s = String(v || '').trim()
+    return s && s.indexOf('\u2022') === -1 ? s : ''
+  }
+  const rodar = function (sql) {
+    try {
+      const res = $http.send({
+        url: edge,
+        method: 'POST',
+        timeout: 175,
+        headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': sec },
+        body: JSON.stringify({
+          op: 'dbExplorer',
+          empresa: 'casafruti',
+          credenciais: {
+            base_url: limpo(cred.base_url) || 'https://api.sankhya.com.br',
+            x_token: limpo(cred.x_token) || limpo(cred.token),
+            user: String(cred.user || '').trim(),
+            password: limpo(cred.password),
+          },
+          payload: {
+            requestBody: { serviceName: 'DbExplorerSP.executeQuery', requestBody: { sql: sql } },
+          },
+        }),
+      })
+      const dd = res.json || {}
+      const rb = (dd.data && dd.data.responseBody) || {}
+      return { rows: rb.rows || [], erro: rb.error || null }
+    } catch (ec) {
+      return { rows: [], erro: String(ec).slice(0, 160) }
+    }
+  }
+  const ini = "TO_DATE('01/11/2026','DD/MM/YYYY')"
+  const fim = "TO_DATE('01/12/2026','DD/MM/YYYY')"
+  const out = {}
+  /* 1) TODO tipo de movimento no periodo, com entrada de item */
+  out.por_tipmov = rodar(
+    'SELECT CAB.TIPMOV, COUNT(DISTINCT CAB.NUNOTA) NFS, COUNT(*) LINHAS, ' +
+      'ROUND(SUM(NVL(ITE.VLRTOT,0)),2) VLR, ROUND(SUM(ITE.QTDNEG),2) QTD ' +
+      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+      'WHERE CAB.DTNEG>=' +
+      ini +
+      ' AND CAB.DTNEG<' +
+      fim +
+      ' AND CAB.CODEMP BETWEEN 1 AND 15 AND ITE.QTDNEG>0 ' +
+      'GROUP BY CAB.TIPMOV ORDER BY 4 DESC',
+  )
+  /* 2) tipos distintos por CODEMP (a 11 e o CD) */
+  out.cd11 = rodar(
+    'SELECT CAB.TIPMOV, COUNT(DISTINCT CAB.NUNOTA) NFS, ROUND(SUM(NVL(ITE.VLRTOT,0)),2) VLR ' +
+      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+      'WHERE CAB.DTNEG>=' +
+      ini +
+      ' AND CAB.DTNEG<' +
+      fim +
+      ' AND CAB.CODEMP = 11 AND ITE.QTDNEG>0 ' +
+      'GROUP BY CAB.TIPMOV ORDER BY 3 DESC',
+  )
+  /* 3) codtipoper de transferencia (o que o Sankhya usa) */
+  out.tipoper = rodar(
+    'SELECT CAB.TIPMOV, CAB.CODTIPOPER, COUNT(*) N, ROUND(SUM(NVL(ITE.VLRTOT,0)),2) VLR ' +
+      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+      'WHERE CAB.DTNEG>=' +
+      ini +
+      ' AND CAB.DTNEG<' +
+      fim +
+      ' AND CAB.CODEMP BETWEEN 1 AND 15 AND ITE.QTDNEG>0 ' +
+      'GROUP BY CAB.TIPMOV, CAB.CODTIPOPER ORDER BY CAB.TIPMOV, 4 DESC',
+  )
+  return e.json(200, out)
+})
