@@ -346,8 +346,8 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
   })
 })
 
-/** SONDA TEMPORARIA — 24/12/2026 10:05. Tempo da consulta do CMC por produto. REMOVER. */
-routerAdd('GET', '/backend/v1/casafruti/_sonda_tempo', (e) => {
+/** SONDA TEMPORARIA — 24/12/2026 10:12. Contagem e mediana de CODPROD. REMOVER. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_pag', (e) => {
   if (!e.auth) return e.unauthorizedError('auth')
   const sec = $secrets.get('PGE_PROXY_SECRET') || ''
   const edge = $secrets.get('PGE_EDGE_URL') || ''
@@ -355,21 +355,11 @@ routerAdd('GET', '/backend/v1/casafruti/_sonda_tempo', (e) => {
   try {
     const cfg = $app.findFirstRecordByFilter(
       'integracoes_config',
-      "integracao = 'casafruti_casafruti'",
+      "integracao = 'sankhya_casafruti'",
     )
     if (cfg) {
       const s = cfg.getString('config')
       if (s) cred = JSON.parse(s)
-    }
-  } catch (_) {}
-  try {
-    const cfg2 = $app.findFirstRecordByFilter(
-      'integracoes_config',
-      "integracao = 'sankhya_casafruti'",
-    )
-    if (cfg2) {
-      const s2 = cfg2.getString('config')
-      if (s2) cred = JSON.parse(s2)
     }
   } catch (_) {}
   const limpo = function (v) {
@@ -407,43 +397,31 @@ routerAdd('GET', '/backend/v1/casafruti/_sonda_tempo', (e) => {
   }
   const ini = "TO_DATE('01/11/2026','DD/MM/YYYY')"
   const fim = "TO_DATE('01/12/2026','DD/MM/YYYY')"
-  const base =
-    'SELECT ITE.CODPROD, ROUND(SUM(NVL(ITE.VLRTOT,0)),2) CMC, ' +
-    'ROUND(SUM(ITE.QTDNEG),2) QTD, COUNT(DISTINCT CAB.NUNOTA) NFS ' +
-    'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+  const cond =
     "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 AND CAB.CODEMP BETWEEN 1 AND 15 " +
     'AND CAB.DTNEG>=' +
     ini +
     ' AND CAB.DTNEG<' +
-    fim
+    fim +
+    ' AND NVL(CAB.CODTIPOPER,0) NOT IN (1950,1301,1350,1645,1500,1200)'
+  const from = 'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA '
   const out = {}
-  out.semFiltro = rodar(base + ' GROUP BY ITE.CODPROD')
-  out.comFiltro = rodar(
-    base + ' AND NVL(CAB.CODTIPOPER,0) NOT IN (1950,1301,1350,1645,1500,1200) GROUP BY ITE.CODPROD',
+  out.qtd = rodar('SELECT COUNT(DISTINCT ITE.CODPROD) FROM ' + from + cond)
+  /* mediana por ROWNUM: o codprod que divide a lista pela metade */
+  out.mediana = rodar(
+    'SELECT MAX(CODPROD) FROM (SELECT DISTINCT ITE.CODPROD CODPROD FROM ' +
+      from +
+      cond +
+      ' ORDER BY ITE.CODPROD) WHERE ROWNUM <= 3000',
   )
-  out.maxSem = rodar(
-    'SELECT MAX(ITE.CODPROD) FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
-      "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 AND CAB.CODEMP BETWEEN 1 AND 15 " +
-      'AND CAB.DTNEG>=' +
-      ini +
-      ' AND CAB.DTNEG<' +
-      fim,
-  )
+  out.maxv = rodar('SELECT MAX(ITE.CODPROD), MIN(ITE.CODPROD) FROM ' + from + cond)
   return e.json(200, {
-    semFiltro: {
-      ms: out.semFiltro.ms,
-      linhas: (out.semFiltro.rows || []).length,
-      erro: out.semFiltro.erro,
+    qtd: { valor: ((out.qtd.rows || [[]])[0] || [null])[0], ms: out.qtd.ms, erro: out.qtd.erro },
+    mediana: {
+      valor: ((out.mediana.rows || [[]])[0] || [null])[0],
+      ms: out.mediana.ms,
+      erro: out.mediana.erro,
     },
-    comFiltro: {
-      ms: out.comFiltro.ms,
-      linhas: (out.comFiltro.rows || []).length,
-      erro: out.comFiltro.erro,
-    },
-    maxSem: {
-      ms: out.maxSem.ms,
-      valor: ((out.maxSem.rows || [[]])[0] || [null])[0],
-      erro: out.maxSem.erro,
-    },
+    minmax: { valor: (out.maxv.rows || [[]])[0], ms: out.maxv.ms, erro: out.maxv.erro },
   })
 })
