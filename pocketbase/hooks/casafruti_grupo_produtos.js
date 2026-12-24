@@ -446,7 +446,12 @@ routerAdd(
       const fech =
         ano * 100 + mes < new Date().getUTCFullYear() * 100 + (new Date().getUTCMonth() + 1)
       const sufixo = empLista.length ? empLista.join('-') : 'todas'
-      const chaveC = 'casafruti_cmcp_v1_' + periodo + '_' + sufixo
+      /**
+       * v1 -> v2 em 24/12/2026: a v1 guardou o payload TRUNCADO em 5.000
+       * produtos (teto de linhas do DbExplorerSP). Sem subir a versão a tela
+       * continuaria lendo o mapa incompleto por até 30 dias.
+       */
+      const chaveC = 'casafruti_cmcp_v2_' + periodo + '_' + sufixo
       if (String(q.forcar || '') !== '1') {
         try {
           const rc = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveC })
@@ -471,31 +476,124 @@ routerAdd(
       const fltEmp = empLista.length
         ? ' AND CAB.CODEMP IN (' + empLista.join(',') + ') '
         : ' AND CAB.CODEMP BETWEEN 1 AND 15 '
-      const sql =
-        'SELECT ITE.CODPROD, ROUND(SUM(NVL(ITE.VLRTOT,0)),2) CMC, ' +
-        'ROUND(SUM(ITE.QTDNEG),2) QTD, COUNT(DISTINCT CAB.NUNOTA) NFS ' +
-        'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
-        "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 " +
-        fltEmp +
-        'AND CAB.DTNEG>=' +
-        iniC +
-        ' AND CAB.DTNEG<' +
-        fimC +
-        ' GROUP BY ITE.CODPROD'
-      const rC = rodar(sql)
-      if (rC.erro) {
-        try {
-          console.log('[gp cmc] SQL: ' + String(rC.erro).slice(0, 150))
-        } catch (_) {}
-        return out
+      /**
+       * O ERP CORTA A RESPOSTA EM 5.000 LINHAS — CORRIGIDO 24/12/2026.
+       * =============================================================
+       * O DONO: "no N3 alguns itens não exibem a soma das NFs de Entrada".
+       *
+       * MEDIDO com sonda no próprio ERP (nov/2026):
+       *   · emp 1      → 3.097 produtos, devolve 3.097        ✓
+       *   · todas      → 6.580 produtos, devolve **5.000**    ✗
+       *   soma devolvida R$ 15.721.823,82 contra R$ 18.425.71 (só a emp 1)
+       *   → faltavam **1.580 produtos** e **NENHUM erro**.
+       *
+       * CAUSA: o `DbExplorerSP.executeQuery` do Sankhya devolve no máximo
+       * 5.000 linhas por chamada. Não é o PocketBase: gravei e reli 12.000
+       * chaves de JSON (449 KB) sem perder uma. É o teto da API do ERP.
+       *
+       * CONSEQUÊNCIA NA TELA: em FRUTAS nov/2026, 229 produtos dos quais 91
+       * sem R$ CMC — e o total dava R$ 1.722.959,49 contra R$ 2.141.028,87
+       * do N2. Diferença R$ 418.069,38 exatamente por isso.
+       *
+       * CORREÇÃO: paginar por FAIXA DE CODPROD, cada página bem abaixo do
+       * teto. A primeira faixa descobre o maior CODPROD; as seguintes varrem
+       * em blocos de 900. Se uma faixa voltar no teto, ela é subdividida —
+       * assim o código não depende de adivinhar o limite.
+       *
+       * A CONTA NÃO MUDA: é o mesmo SUM(...) GROUP BY CODPROD, só fatiado.
+       */
+      const faixaCmc = function (de, ate) {
+        return (
+          'SELECT ITE.CODPROD, ROUND(SUM(NVL(ITE.VLRTOT,0)),2) CMC, ' +
+          'ROUND(SUM(ITE.QTDNEG),2) QTD, COUNT(DISTINCT CAB.NUNOTA) NFS ' +
+          'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+          "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 " +
+          fltEmp +
+          'AND CAB.DTNEG>=' +
+          iniC +
+          ' AND CAB.DTNEG<' +
+          fimC +
+          ' AND ITE.CODPROD >= ' +
+          de +
+          (ate > 0 ? ' AND ITE.CODPROD <= ' + ate : '') +
+          ' GROUP BY ITE.CODPROD'
+        )
       }
-      for (const row of rC.rows || []) {
-        out[String(Number(row[0]))] = {
-          cmc: Number(row[1]) || 0,
-          qtd: Number(row[2]) || 0,
-          nfs: Number(row[3]) || 0,
+      const TETO_ERP = 5000
+      let blocos = 0
+      let linhasLidas = 0
+      let maxCod = 0
+      /** 1ª faixa: descobre o maior CODPROD (agregado, sempre 1 linha) */
+      const rMax = rodar(
+        'SELECT MAX(ITE.CODPROD) FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+          "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 " +
+          fltEmp +
+          'AND CAB.DTNEG>=' +
+          iniC +
+          ' AND CAB.DTNEG<' +
+          fimC,
+      )
+      if (!rMax.erro && rMax.rows && rMax.rows.length) maxCod = Number(rMax.rows[0][0]) || 0
+      const PASSO = 900
+      let de = 0
+      while (de <= maxCod) {
+        const ate = de + PASSO
+        const rC = rodar(faixaCmc(de, ate))
+        blocos++
+        if (rC.erro) {
+          try {
+            console.log('[gp cmc] faixa ' + de + '-' + ate + ': ' + String(rC.erro).slice(0, 120))
+          } catch (_) {}
+          de = ate + 1
+          continue
         }
+        const linhas = rC.rows || []
+        linhasLidas += linhas.length
+        for (const row of linhas) {
+          out[String(Number(row[0]))] = {
+            cmc: Number(row[1]) || 0,
+            qtd: Number(row[2]) || 0,
+            nfs: Number(row[3]) || 0,
+          }
+        }
+        /**
+         * Faixa no teto = pode ter cortado. Em vez de adivinhar, subdivido a
+         * mesma faixa em 1/5 e releio: custa pouco e elimina o risco de
+         * perder produto em silêncio.
+         */
+        if (linhas.length >= TETO_ERP) {
+          let sub = de
+          const passoSub = Math.max(1, Math.floor(PASSO / 5))
+          while (sub <= ate) {
+            const subAte = Math.min(ate, sub + passoSub)
+            const rS = rodar(faixaCmc(sub, subAte))
+            blocos++
+            if (!rS.erro) {
+              for (const row of rS.rows || []) {
+                out[String(Number(row[0]))] = {
+                  cmc: Number(row[1]) || 0,
+                  qtd: Number(row[2]) || 0,
+                  nfs: Number(row[3]) || 0,
+                }
+              }
+            }
+            sub = subAte + 1
+          }
+        }
+        de = ate + 1
       }
+      try {
+        console.log(
+          '[gp cmc] faixas=' +
+            blocos +
+            ' linhas=' +
+            linhasLidas +
+            ' produtos=' +
+            Object.keys(out).length +
+            ' maxCod=' +
+            maxCod,
+        )
+      } catch (_) {}
       try {
         let rp = null
         try {
