@@ -345,3 +345,108 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
     amostra: gravados.slice(0, 4),
   })
 })
+
+/** SONDA TEMPORARIA — 24/12/2026 09:55. Prova antes/depois da exclusao das TOPs. REMOVER. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_prova', (e) => {
+  if (!e.auth) return e.unauthorizedError('auth')
+  const q = e.requestInfo().query || {}
+  const ano = Number(q.ano || 2026)
+  const mes = Number(q.mes || 11)
+  const sec = $secrets.get('PGE_PROXY_SECRET') || ''
+  const edge = $secrets.get('PGE_EDGE_URL') || ''
+  let cred = {}
+  try {
+    const cfg = $app.findFirstRecordByFilter(
+      'integracoes_config',
+      "integracao = 'sankhya_casafruti'",
+    )
+    if (cfg) {
+      const s = cfg.getString('config')
+      if (s) cred = JSON.parse(s)
+    }
+  } catch (_) {}
+  const limpo = function (v) {
+    const s = String(v || '').trim()
+    return s && s.indexOf('\u2022') === -1 ? s : ''
+  }
+  const rodar = function (sql) {
+    try {
+      const res = $http.send({
+        url: edge,
+        method: 'POST',
+        timeout: 175,
+        headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': sec },
+        body: JSON.stringify({
+          op: 'dbExplorer',
+          empresa: 'casafruti',
+          credenciais: {
+            base_url: limpo(cred.base_url) || 'https://api.sankhya.com.br',
+            x_token: limpo(cred.x_token) || limpo(cred.token),
+            user: String(cred.user || '').trim(),
+            password: limpo(cred.password),
+          },
+          payload: {
+            requestBody: { serviceName: 'DbExplorerSP.executeQuery', requestBody: { sql: sql } },
+          },
+        }),
+      })
+      const dd = res.json || {}
+      const rb = (dd.data && dd.data.responseBody) || {}
+      return { rows: rb.rows || [], erro: rb.error || null }
+    } catch (ec) {
+      return { rows: [], erro: String(ec).slice(0, 160) }
+    }
+  }
+  const ini = "TO_DATE('01/" + String(mes).padStart(2, '0') + '/' + ano + "','DD/MM/YYYY')"
+  const prox = mes === 12 ? 1 : mes + 1
+  const anoF = mes === 12 ? ano + 1 : ano
+  const fim = "TO_DATE('01/" + String(prox).padStart(2, '0') + '/' + anoF + "','DD/MM/YYYY')"
+  const GRP =
+    'CASE WHEN G.CODGRUPAI IS NULL OR G.CODGRUPAI <= 0 OR G.CODGRUPAI = -999999999 THEN G.CODGRUPOPROD ELSE G.CODGRUPAI END'
+  const out = {}
+  /* 1) por grupo: ANTES (sem filtro) e DEPOIS (com filtro), todas as lojas */
+  out.porGrupo = rodar(
+    'SELECT ' +
+      GRP +
+      ' COD, ROUND(SUM(NVL(ITE.VLRTOT,0)),2) ANTES, ' +
+      'ROUND(SUM(CASE WHEN NVL(CAB.CODTIPOPER,0) NOT IN (1950,1301,1350,1645,1500,1200) THEN NVL(ITE.VLRTOT,0) ELSE 0 END),2) DEPOIS ' +
+      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+      'JOIN TGFPRO P ON P.CODPROD=ITE.CODPROD ' +
+      'LEFT JOIN TGFGRU G ON G.CODGRUPOPROD=P.CODGRUPOPROD ' +
+      "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 AND CAB.CODEMP BETWEEN 1 AND 15 " +
+      ' AND CAB.DTNEG>=' +
+      ini +
+      ' AND CAB.DTNEG<' +
+      fim +
+      ' GROUP BY ' +
+      GRP +
+      ' ORDER BY 3 DESC',
+  )
+  /* 2) totais por recorte */
+  out.totais = rodar(
+    'SELECT ROUND(SUM(NVL(ITE.VLRTOT,0)),2) ANTES, ' +
+      'ROUND(SUM(CASE WHEN NVL(CAB.CODTIPOPER,0) NOT IN (1950,1301,1350,1645,1500,1200) THEN NVL(ITE.VLRTOT,0) ELSE 0 END),2) DEPOIS, ' +
+      'ROUND(SUM(CASE WHEN NVL(CAB.CODTIPOPER,0) IN (1950,1301,1350,1645,1500,1200) THEN NVL(ITE.VLRTOT,0) ELSE 0 END),2) EXCLUIDO ' +
+      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+      "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 AND CAB.CODEMP BETWEEN 1 AND 15 " +
+      ' AND CAB.DTNEG>=' +
+      ini +
+      ' AND CAB.DTNEG<' +
+      fim,
+  )
+  /* 3) N2 (subgrupo) de um grupo: antes/depois */
+  out.n2 = rodar(
+    'SELECT G.CODGRUPOPROD COD, ROUND(SUM(NVL(ITE.VLRTOT,0)),2) ANTES, ' +
+      'ROUND(SUM(CASE WHEN NVL(CAB.CODTIPOPER,0) NOT IN (1950,1301,1350,1645,1500,1200) THEN NVL(ITE.VLRTOT,0) ELSE 0 END),2) DEPOIS ' +
+      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+      'JOIN TGFPRO P ON P.CODPROD=ITE.CODPROD ' +
+      'JOIN TGFGRU G ON G.CODGRUPOPROD=P.CODGRUPOPROD ' +
+      "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 AND CAB.CODEMP BETWEEN 1 AND 15 " +
+      ' AND CAB.DTNEG>=' +
+      ini +
+      ' AND CAB.DTNEG<' +
+      fim +
+      ' AND G.CODGRUPAI = 10000 GROUP BY G.CODGRUPOPROD ORDER BY 3 DESC',
+  )
+  return e.json(200, out)
+})
