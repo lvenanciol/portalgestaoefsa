@@ -155,6 +155,7 @@ function DetalheEstoque({
   onTipoEstoque,
   soSemCustoInicial = false,
   onSoSemCusto,
+  mesAberto = false,
   onFechar,
 }: {
   ano: number
@@ -177,6 +178,14 @@ function DetalheEstoque({
    */
   soSemCustoInicial?: boolean
   onSoSemCusto?: (v: boolean) => void
+  /**
+   * MES ABERTO — decisao do dono 24/12/2026.
+   * ========================================
+   * true quando a competencia nao tem fechamento mensal: a tela considera o
+   * ESTOQUE ATUAL do Sankhya, mostra a caixa de aviso antes do N1 e so
+   * libera a grade depois do "Ciente".
+   */
+  mesAberto?: boolean
   onFechar: () => void
 }) {
   /**
@@ -286,7 +295,12 @@ function DetalheEstoque({
    * o valor exibido e' o estoque atual do Sankhya e a tela diz isso antes de
    * mostrar o N1. `cienteMesAberto` fecha a caixa e libera a grade.
    */
-  const [avisoMesAberto, setAvisoMesAberto] = useState(false)
+  /**
+   * A PROP MANDA; o estado local e' so' o "Ciente".
+   * `avisoMesAberto` vem do card (mesma leitura de base), para N1 nao
+   * divergir do numero que o card mostrou.
+   */
+  const avisoMesAberto = !!mesAberto
   const [cienteMesAberto, setCienteMesAberto] = useState(false)
   const [erroItens, setErroItens] = useState('')
   const [filtroStatus, setFiltroStatus] = useState('')
@@ -315,7 +329,14 @@ function DetalheEstoque({
            * `ttl` NA URL — o backend decide se a cópia do cache ainda serve.
            * 2 min = dado mais fresco; 30 min = menos idas ao ERP.
            */
-          `/backend/v1/casafruti/estoques?ano=${ano}&mes=${mes}&tipo_estoque=${tipoEstoque}&ttl=${ttlMin}`,
+          /**
+           * MES ABERTO USA O ESTOQUE ATUAL — decisao do dono 24/12/2026.
+           * Com a competencia sem fechamento, o N1 mostra o saldo atual do
+           * Sankhya (o mesmo numero do card) em vez da contagem.
+           */
+          `/backend/v1/casafruti/estoques?ano=${ano}&mes=${mes}&tipo_estoque=${
+            mesAberto ? 'atual' : tipoEstoque
+          }&ttl=${ttlMin}`,
           { method: 'GET' },
         )) as any
         if (!vivo) return
@@ -327,7 +348,6 @@ function DetalheEstoque({
         /* MES ABERTO — 24/12/2026: a competencia nao tem fechamento dentro
            dela, entao o valor e' o estoque atual. Zera o "Ciente" a cada
            troca de competencia: o aviso vale para o periodo exibido. */
-        setAvisoMesAberto(r?.mes_aberto === true)
         setCienteMesAberto(false)
         /* fonte de cada comparativo — rotula a coluna (09/12/2026) */
         setFonteMA(r?.fonte_ma ? String(r.fonte_ma) : null)
@@ -2534,17 +2554,43 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
   const [saldoAtual, setSaldoAtual] = useState<number | null>(null)
   const [valorNegativo, setValorNegativo] = useState<number | null>(null)
   const [qtdNegativa, setQtdNegativa] = useState(0)
-
+  /**
+   * MES ABERTO NO CARD — decisao do dono 24/12/2026.
+   * ===============================================
+   * Quando a competencia nao tem fechamento mensal, o card considera o
+   * ESTOQUE ATUAL do Sankhya (TGFEST) e a tela avisa. O detalhe recebe o
+   * mesmo estado por prop, entao N1/N2/N3/N4 falam da mesma base.
+   */
+  const [mesAberto, setMesAberto] = useState(false)
   useEffect(() => {
     let vivo = true
     ;(async () => {
       setCarregando(true)
       setErro('')
       try {
-        const r = (await pb.send(
+        /**
+         * MES ABERTO USA O ESTOQUE ATUAL — decisao do dono 24/12/2026.
+         * ==========================================================
+         * "em mes aberto (dez/2026) o mensal nao existe — so ha contagem.
+         * Entao o card/e suas telas devem considerar o estoque atual."
+         *
+         * Primeiro pergunto o tipo `inventario` so' para saber se a
+         * competencia tem fechamento (`mes_aberto`). Se nao tiver, o card
+         * relê com `tipo_estoque=atual` e e' ESSE valor que aparece.
+         */
+        const medida = (await pb.send(
           `/backend/v1/casafruti/estoques?ano=${ano}&mes=${mes}&tipo_estoque=${tipoEstoque}`,
           { method: 'GET' },
         )) as any
+        if (!vivo) return
+        const aberto = tipoEstoque === 'inventario' && medida?.mes_aberto === true
+        setMesAberto(aberto)
+        const r = aberto
+          ? ((await pb.send(
+              `/backend/v1/casafruti/estoques?ano=${ano}&mes=${mes}&tipo_estoque=atual`,
+              { method: 'GET' },
+            )) as any)
+          : medida
         if (!vivo) return
         setValor(typeof r?.valor_estoque === 'number' ? r.valor_estoque : null)
         setValorMA(typeof r?.valor_estoque_ma === 'number' ? r.valor_estoque_ma : null)
@@ -2553,10 +2599,13 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
         setVarAA(typeof r?.var_estoque_aa === 'number' ? r.var_estoque_aa : null)
         setNLojas((r?.empresas || []).length)
         try {
-          const r2 = (await pb.send(
-            `/backend/v1/casafruti/estoques?ano=${ano}&mes=${mes}&tipo_estoque=atual`,
-            { method: 'GET' },
-          )) as any
+          /* com mes aberto o proprio `r` ja' e' o saldo atual: nao repetir */
+          const r2 = aberto
+            ? r
+            : ((await pb.send(
+                `/backend/v1/casafruti/estoques?ano=${ano}&mes=${mes}&tipo_estoque=atual`,
+                { method: 'GET' },
+              )) as any)
           if (vivo) {
             setSaldoAtual(typeof r2?.valor_estoque === 'number' ? r2.valor_estoque : null)
             setValorNegativo(typeof r2?.valor_negativo === 'number' ? r2.valor_negativo : null)
@@ -2681,6 +2730,7 @@ export function CardEstoqueCasafruti({ ano, mes }: { ano: number; mes: number })
           onTipoEstoque={(t) => setTipoEstoque(t)}
           soSemCustoInicial={soSemCusto}
           onSoSemCusto={(v) => setSoSemCusto(v)}
+          mesAberto={mesAberto}
           onFechar={() => setAberto(false)}
         />
       )}
