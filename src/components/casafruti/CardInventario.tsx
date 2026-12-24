@@ -155,6 +155,44 @@ export function CardInventarioCasafruti({ ano, mes }: { ano: number; mes: number
     }
   }, [ano, mes])
 
+  /**
+   * EST. ANTES E EST. DEPOIS DO RODAPE DE N1 — TAREFA INVTR a, 24/12/2026.
+   * ====================================================================
+   * O DONO: "exibir centralizado no card como valor principal do card, acima
+   * dos valores sobras, faltas, liquido, o valor das colunas EST. ANTES a
+   * esquerda e EST. DEPOIS a direita existente no rodape totalizador de N1,
+   * excluindo lojas desativadas".
+   *
+   * A BASE E' A MESMA DO RODAPE: `lojas` sem a loja 7 (RECREIO, encerrada em
+   * 31/03/2026 — decisao do dono 22/12/2026). O card fechado nao tem a flag
+   * "mostrar desativadas" (ela vive no detalhe), entao aqui a exclusao e'
+   * SEMPRE aplicada — e' o que o dono pediu.
+   *
+   *   EST. ANTES  = soma de `valor_estoque`
+   *   EST. DEPOIS = soma de `depois` (antes + faltas + sobras, do mesmo instante)
+   */
+  const LOJAS_DESATIVADAS_CARD = [7]
+  const espAntes = useMemo(() => {
+    let t = 0
+    for (const l of lojas) {
+      if (LOJAS_DESATIVADAS_CARD.indexOf(Number(l.codemp)) >= 0) continue
+      t += Number(l.valor_estoque) || 0
+    }
+    return Math.round(t * 100) / 100
+  }, [lojas])
+  const espDepois = useMemo(() => {
+    let t = 0
+    for (const l of lojas) {
+      if (LOJAS_DESATIVADAS_CARD.indexOf(Number(l.codemp)) >= 0) continue
+      const d =
+        typeof l.depois === 'number'
+          ? l.depois
+          : (Number(l.valor_estoque) || 0) + (Number(l.faltas) || 0) + (Number(l.sobras) || 0)
+      t += d
+    }
+    return Math.round(t * 100) / 100
+  }, [lojas])
+
   if (carregando)
     return (
       <div className="bg-white rounded-xl border p-3" style={{ borderColor: '#e5e7eb' }}>
@@ -222,25 +260,45 @@ export function CardInventarioCasafruti({ ano, mes }: { ano: number; mes: number
         </div>
 
         {/*
-          EST. DEPOIS COMO VALOR PRINCIPAL DO CARD — TAREFA INVTR a, 23/12/2026.
-          ====================================================================
-          O DONO: "exibir como valor principal do card o valor da coluna EST.
-          DEPOIS no rodapé totalizador de N1 acima dos valores sobras, faltas,
-          líquido".
+          EST. ANTES E EST. DEPOIS COMO VALOR PRINCIPAL DO CARD — TAREFA INVTR a,
+          24/12/2026.
+          ============================================================
+          O DONO: "exibir centralizado no card como valor principal do card,
+          acima dos valores sobras, faltas, liquido, o valor das colunas EST.
+          ANTES a esquerda e EST. DEPOIS a direita existente no rodape
+          totalizador de N1, excluindo lojas desativadas".
 
-          Antes o card fechado mostrava só os três blocos (Faltas · Sobras ·
-          Líquido) — todos DELTAS. O valor do estoque em si não aparecia: para
-          saber quanto a rede tem depois do inventário era preciso abrir.
+          SAO OS MESMOS NUMEROS DO RODAPE DE N1: a base e' `lojasRodape`, a
+          lista que a grade exibe — que ja' exclui a loja 7 (RECREIO, encerrada)
+          enquanto a flag "mostrar desativadas" estiver desmarcada.
+            EST. ANTES  = soma de `valor_estoque`
+            EST. DEPOIS = soma de `depois` (antes + faltas + sobras)
 
-          ADITIVO: os três blocos não mudaram de lugar, cor nem valor.
+          Sem a loja 7 (dez/2026):
+            EST. ANTES  = R$ 11.962.311,57
+            EST. DEPOIS = R$  9.993.834,61
+          Com a loja 7: 13.195.667,58 e 11.582.573,73.
+
+          ADITIVO: os tres blocos (Faltas - Sobras - Liquido) nao mudaram de
+          lugar, cor nem valor.
         */}
-        {cons && cons.depois !== null && cons.depois !== undefined && (
-          <div className="mt-2 shrink-0">
-            <div className="text-[7.5px] font-semibold uppercase tracking-wide text-gray-500 leading-none whitespace-nowrap">
-              Estoque depois
+        {cons && (
+          <div className="mt-2 shrink-0 flex items-end justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-[7.5px] font-semibold uppercase tracking-wide text-gray-500 leading-none whitespace-nowrap">
+                Est. antes
+              </div>
+              <div className="text-[13px] font-bold text-gray-700 tabular-nums leading-tight mt-0.5 break-all">
+                {brlMil(espAntes)}
+              </div>
             </div>
-            <div className="text-[15px] font-bold text-gray-900 tabular-nums leading-tight mt-0.5 break-all">
-              {brlMil(cons.depois)}
+            <div className="min-w-0 text-right">
+              <div className="text-[7.5px] font-semibold uppercase tracking-wide text-gray-500 leading-none whitespace-nowrap">
+                Est. depois
+              </div>
+              <div className="text-[15px] font-bold text-gray-900 tabular-nums leading-tight mt-0.5 break-all">
+                {brlMil(espDepois)}
+              </div>
             </div>
           </div>
         )}

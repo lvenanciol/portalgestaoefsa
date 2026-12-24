@@ -345,30 +345,3 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
     amostra: gravados.slice(0, 4),
   })
 })
-
-/** SONDA TEMPORARIA — 24/12/2026 12:26. Mensal de NOVEMBRO (mes fechado). REMOVER. */
-routerAdd('GET', '/backend/v1/casafruti/_sonda_nov', (e) => {
-  if (!e.auth) return e.unauthorizedError('auth')
-  const q = e.requestInfo().query || {}
-  const per = String(q.per || '202611')
-  const out = { per: per, linhas: [] }
-  for (const emp of [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]) {
-    const r = { emp: emp }
-    for (const t of ['mensal', 'contagem']) {
-      try {
-        const l = $app.findRecordsByFilter(
-          'casafruti_estoque_hist',
-          "periodo = '" + per + "' && codemp = " + emp + " && tipo_estoque = '" + t + "'",
-          '-data_ref',
-          1,
-          0,
-        )
-        r[t + '_data'] = l && l.length ? l[0].getString('data_ref') : null
-        r[t + '_valor'] = l && l.length ? l[0].getFloat('valor') : null
-        r[t + '_itens'] = l && l.length ? l[0].getInt('itens') : null
-      } catch (_) {}
-    }
-    out.linhas.push(r)
-  }
-  return e.json(200, out)
-})
