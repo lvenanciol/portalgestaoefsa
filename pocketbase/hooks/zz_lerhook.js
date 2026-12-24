@@ -1,5 +1,5 @@
-/** SONDA TEMPORARIA — 24/12/2026. TOPs das vendas de 130200/130300. REMOVER. */
-routerAdd('GET', '/backend/v1/casafruti/_sonda_tops', (e) => {
+/** SONDA TEMPORARIA — 24/12/2026. As TOPs de venda real incluem 1101/1154/1156? REMOVER. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_vendas', (e) => {
   if (!e.auth) return e.unauthorizedError('auth')
   const edgeE = String($secrets.get('PGE_EDGE_URL') || '')
   const secE = String($secrets.get('PGE_PROXY_SECRET') || '')
@@ -26,15 +26,14 @@ routerAdd('GET', '/backend/v1/casafruti/_sonda_tops', (e) => {
       }
     }
   } catch (_) {}
+  // TODAS as TOPs de venda real (1101/1154/1156) que existem em nov/2026, e quanto somam por subgrupo de OUTROS
   const sql =
-    "SELECT G.CODGRUPOPROD SUB, C.CODTIPOPER TOP, NVL(T.DESCROPER,'?') NOME_TOP, " +
-    'COUNT(DISTINCT C.NUNOTA) NFS, ROUND(SUM(NVL(I.VLRTOT,0)),2) FAT ' +
-    'FROM TGFCAB C JOIN TGFITE I ON I.NUNOTA=C.NUNOTA ' +
-    'JOIN TGFPRO P ON P.CODPROD=I.CODPROD JOIN TGFGRU G ON G.CODGRUPOPROD=P.CODGRUPOPROD ' +
-    'LEFT JOIN TGFTOP T ON T.CODTIPOPER=C.CODTIPOPER ' +
-    "WHERE G.CODGRUPAI = 130000 AND C.TIPMOV='V' " +
+    'SELECT C.CODTIPOPER TOP, G.CODGRUPOPROD SUB, COUNT(DISTINCT C.NUNOTA) NFS, ROUND(SUM(NVL(I.VLRTOT,0)),2) FAT ' +
+    'FROM TGFCAB C JOIN TGFITE I ON I.NUNOTA=C.NUNOTA JOIN TGFPRO P ON P.CODPROD=I.CODPROD ' +
+    'JOIN TGFGRU G ON G.CODGRUPOPROD=P.CODGRUPOPROD ' +
+    "WHERE C.TIPMOV='V' AND C.CODTIPOPER IN (1101,1154,1156) " +
     "AND C.DTNEG>=TO_DATE('01/11/2026','DD/MM/YYYY') AND C.DTNEG<TO_DATE('01/12/2026','DD/MM/YYYY') " +
-    "GROUP BY G.CODGRUPOPROD, C.CODTIPOPER, NVL(T.DESCROPER,'?') ORDER BY 1,5 DESC"
+    'GROUP BY C.CODTIPOPER, G.CODGRUPOPROD ORDER BY 4 DESC'
   try {
     const res = $http.send({
       url: edgeE,
@@ -52,9 +51,20 @@ routerAdd('GET', '/backend/v1/casafruti/_sonda_tops', (e) => {
     })
     const dd = res.json || {}
     const rb = (dd.data && dd.data.responseBody) || {}
+    const rows = rb.rows || []
+    // totais por subgrupo
+    const porSub = {}
+    let total = 0
+    for (const r of rows) {
+      const s = String(r[1])
+      porSub[s] = (porSub[s] || 0) + Number(r[3] || 0)
+      total += Number(r[3] || 0)
+    }
     return e.json(200, {
       status: res.statusCode,
-      linhas: rb.rows || [],
+      total: Math.round(total * 100) / 100,
+      porSubgrupo: porSub,
+      linhas: rows.slice(0, 60),
       erro: rb.errorMessage || null,
     })
   } catch (err) {
