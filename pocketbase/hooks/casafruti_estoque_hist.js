@@ -346,45 +346,34 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
   })
 })
 
-/** SONDA TEMPORARIA — 24/12/2026 10:20. Limpa caches de CMC vencidos. REMOVER. */
-routerAdd('GET', '/backend/v1/casafruti/_sonda_limpa', (e) => {
+/** SONDA TEMPORARIA — 24/12/2026 10:26. Limpa TODA chave arv_g do periodo. REMOVER. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_limpa2', (e) => {
   if (!e.auth) return e.unauthorizedError('auth')
-  const out = { apagadas: [], erros: [] }
-  const alvos = [
-    'casafruti_arv_g_v2_faturamento_pai_2026_12',
-    'casafruti_arv_g_v3_faturamento_pai_2026_12',
-    'casafruti_cmc_v5_202612_todas',
-    'casafruti_cmc_v7_202612_todas',
-  ]
-  for (const k of alvos) {
-    try {
-      const r = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: k })
-      if (r) {
-        $app.delete(r)
-        out.apagadas.push(k)
-      }
-    } catch (ec) {
-      out.erros.push(k + ': ' + String(ec).slice(0, 80))
-    }
-  }
-  /* lista o que existe de verdade com esses prefixos */
-  out.existentes = []
+  const out = { apagadas: [], erros: [], antes: [] }
   try {
     let pg = 0
-    while (pg < 10) {
-      const lote = $app.findRecordsByFilter(
-        'sankhya_cache',
-        "chave ~ '202612'",
-        'chave',
-        200,
-        pg * 200,
-      )
+    while (pg < 20) {
+      const lote = $app.findRecordsByFilter('sankhya_cache', "chave ~ 'arv_g'", 'chave', 200, 0)
       if (!lote.length) break
-      for (const rg of lote) out.existentes.push(rg.getString('chave'))
+      let mexeu = 0
+      for (const rg of lote) {
+        const k = rg.getString('chave')
+        out.antes.push(k)
+        if (k.indexOf('2026_12') >= 0 || k.indexOf('202612') >= 0 || k.indexOf('_2026_11') >= 0) {
+          try {
+            $app.delete(rg)
+            out.apagadas.push(k)
+            mexeu++
+          } catch (ec) {
+            out.erros.push(k + ': ' + String(ec).slice(0, 60))
+          }
+        }
+      }
+      if (!mexeu) break
       pg++
     }
   } catch (ec) {
-    out.erros.push('list: ' + String(ec).slice(0, 80))
+    out.erros.push('list: ' + String(ec).slice(0, 100))
   }
   return e.json(200, out)
 })
