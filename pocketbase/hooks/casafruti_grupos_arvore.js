@@ -8917,7 +8917,15 @@ routerAdd(
                   nomeCmc +
                   ' NOME, ' +
                   'ROUND(SUM(NVL(ITE.VLRTOT,0)),2) CMC, ROUND(SUM(ITE.QTDNEG),2) QTD, ' +
-                  'COUNT(DISTINCT CAB.NUNOTA) NFS FROM TGFCAB CAB ' +
+                  'COUNT(DISTINCT CAB.NUNOTA) NFS, ' +
+                  /**
+                   * O PAI DO SUBGRUPO VEM DO PROPRIO SQL — 24/12/2026.
+                   * Sem isso o N2 nao sabe a que grupo pertence um subgrupo
+                   * que nao faturou (`casafruti_grupo_metricas` nao tem linha
+                   * dele, entao nao havia de onde tirar o codgrupai).
+                   */
+                  'MAX(NVL(G.CODGRUPAI,-1)) PAI ' +
+                  'FROM TGFCAB CAB ' +
                   'JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
                   'JOIN TGFPRO P ON P.CODPROD=ITE.CODPROD ' +
                   'JOIN TGFGRU G ON G.CODGRUPOPROD=P.CODGRUPOPROD ' +
@@ -8944,6 +8952,8 @@ routerAdd(
                       cmc: Number(rw[2]) || 0,
                       qtd: Number(rw[3]) || 0,
                       nfs: Number(rw[4]) || 0,
+                      /* pai do subgrupo, para o N2 recortar pelo grupo aberto */
+                      pai: Number(rw[5]) || 0,
                     }
                   }
                   try {
@@ -9115,17 +9125,7 @@ routerAdd(
                   if (usados[kf2]) continue
                   if (!ehRevenda(kf2)) continue
                   if (nivel === 'filho' && !isNaN(paiNum)) {
-                    let pOk = false
-                    try {
-                      const rgF = $app.findFirstRecordByFilter(
-                        'casafruti_grupo_metricas',
-                        "periodo = '" + perC + "' && nivel = 'filho' && codgrupo = " + Number(kf2),
-                      )
-                      pOk = Number(rgF.getInt('codgrupai')) === paiNum
-                    } catch (_p) {
-                      pOk = false
-                    }
-                    if (!pOk) continue
+                    if (Number(mc[kf2].pai) !== paiNum) continue
                   }
                   faltantesCmc.push(kf2)
                 }
