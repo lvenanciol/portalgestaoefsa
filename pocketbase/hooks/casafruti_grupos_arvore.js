@@ -6426,7 +6426,7 @@ routerAdd(
        * resposta: sem isso, o cache antigo serve a resposta velha por até 12 h
        * e a correção "não pega" — foi o que aconteceu aqui.
        */
-      'casafruti_arv_v11_' +
+      'casafruti_arv_v12_' +
       nivel +
       '_' +
       ano +
