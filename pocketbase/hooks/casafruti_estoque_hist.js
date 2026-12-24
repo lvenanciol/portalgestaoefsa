@@ -346,39 +346,48 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
   })
 })
 
-/** SONDA TEMPORARIA — 24/12/2026 10:42. Limpa cache de faturamento e mede. REMOVER. */
-routerAdd('GET', '/backend/v1/casafruti/_sonda_flush', (e) => {
+/** SONDA TEMPORARIA — 24/12/2026 10:50. Onde esta o cache de faturamento? REMOVER. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_onde', (e) => {
   if (!e.auth) return e.unauthorizedError('auth')
   const q = e.requestInfo().query || {}
-  const out = { apagadas: [], erro: null }
-  if (String(q.apagar || '') === '1') {
+  const apagar = String(q.apagar || '') === '1'
+  const cols = [
+    'sankhya_cache',
+    'casafruti_cache',
+    'cache',
+    'cache_api',
+    'casafruti_cache_v2',
+    'pge_cache',
+    'preferencias_grade',
+  ]
+  const out = { achados: {}, colecoes: [], erros: [] }
+  try {
+    const todas = $app.findAllCollections ? $app.findAllCollections() : []
+    for (const cc of todas) {
+      const nm = cc.name || cc.name()
+      if (out.colecoes.indexOf(nm) < 0) out.colecoes.push(nm)
+    }
+  } catch (ec) {
+    out.erros.push('cols: ' + String(ec).slice(0, 60))
+  }
+  for (const nome of cols) {
+    if (out.colecoes.length && out.colecoes.indexOf(nome) < 0) continue
     try {
-      let pg = 0
-      while (pg < 40) {
-        const lote = $app.findRecordsByFilter(
-          'sankhya_cache',
-          "chave ~ 'arv_g_v' || chave ~ 'cmc_v'",
-          'chave',
-          300,
-          0,
-        )
-        if (!lote.length) break
-        let n = 0
+      const lote = $app.findRecordsByFilter(nome, "chave ~ 'faturamento'", 'chave', 50, 0)
+      if (lote && lote.length) {
+        out.achados[nome] = []
         for (const rg of lote) {
           const k = rg.getString('chave')
-          if (k.indexOf('faturamento') >= 0 || k.indexOf('cmc_') >= 0) {
+          out.achados[nome].push(k)
+          if (apagar) {
             try {
               $app.delete(rg)
-              out.apagadas.push(k)
-              n++
             } catch (_) {}
           }
         }
-        if (!n) break
-        pg++
       }
     } catch (ec) {
-      out.erro = String(ec).slice(0, 140)
+      out.erros.push(nome + ': ' + String(ec).slice(0, 50))
     }
   }
   return e.json(200, out)
