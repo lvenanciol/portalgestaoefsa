@@ -523,7 +523,17 @@ routerAdd(
       let blocos = 0
       let linhasLidas = 0
       let maxCod = 0
-      /** 1ª faixa: descobre o maior CODPROD (agregado, sempre 1 linha) */
+      const acumular = function (linhas) {
+        linhasLidas += linhas.length
+        for (const row of linhas) {
+          out[String(Number(row[0]))] = {
+            cmc: Number(row[1]) || 0,
+            qtd: Number(row[2]) || 0,
+            nfs: Number(row[3]) || 0,
+          }
+        }
+      }
+      /** 1) o maior CODPROD do período — agregado, devolve 1 linha sempre */
       const rMax = rodar(
         'SELECT MAX(ITE.CODPROD) FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
           "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 " +
@@ -534,53 +544,55 @@ routerAdd(
           fimC,
       )
       if (!rMax.erro && rMax.rows && rMax.rows.length) maxCod = Number(rMax.rows[0][0]) || 0
-      const PASSO = 900
-      let de = 0
-      while (de <= maxCod) {
-        const ate = de + PASSO
+
+      /**
+       * 2) BUSCA BINÁRIA DE FAIXAS — 24/12/2026.
+       * ======================================
+       * A primeira versão fatiou em blocos fixos de 900 e, com 6.580 produtos,
+       * fez ~34 consultas ao ERP: a rota estourou em **496 s** e devolveu
+       * vazio. Bloco fixo não serve — o custo cresce com o catálogo.
+       *
+       * Aqui: se a faixa [de, ate] cabe no teto, leio de uma vez; se não,
+       * divido ao meio e desço. São **2 a 3 consultas** no caso real (6.580
+       * produtos → 2 metades), contra 34. E continua sem depender de adivinhar
+       * o limite: quem decide é o tamanho da resposta.
+       */
+      const lerFaixa = function (de, ate, prof) {
+        if (de > ate) return
+        if (prof > 12) {
+          try {
+            console.log('[gp cmc] profundidade maxima em ' + de + '-' + ate)
+          } catch (_) {}
+          return
+        }
         const rC = rodar(faixaCmc(de, ate))
         blocos++
         if (rC.erro) {
           try {
             console.log('[gp cmc] faixa ' + de + '-' + ate + ': ' + String(rC.erro).slice(0, 120))
           } catch (_) {}
-          de = ate + 1
-          continue
+          return
         }
         const linhas = rC.rows || []
-        linhasLidas += linhas.length
-        for (const row of linhas) {
-          out[String(Number(row[0]))] = {
-            cmc: Number(row[1]) || 0,
-            qtd: Number(row[2]) || 0,
-            nfs: Number(row[3]) || 0,
-          }
-        }
         /**
-         * Faixa no teto = pode ter cortado. Em vez de adivinhar, subdivido a
-         * mesma faixa em 1/5 e releio: custa pouco e elimina o risco de
-         * perder produto em silêncio.
+         * Resposta ABAIXO do teto = a faixa está completa (o GROUP BY devolve
+         * uma linha por produto; se veio menos que o teto, não cortou).
          */
-        if (linhas.length >= TETO_ERP) {
-          let sub = de
-          const passoSub = Math.max(1, Math.floor(PASSO / 5))
-          while (sub <= ate) {
-            const subAte = Math.min(ate, sub + passoSub)
-            const rS = rodar(faixaCmc(sub, subAte))
-            blocos++
-            if (!rS.erro) {
-              for (const row of rS.rows || []) {
-                out[String(Number(row[0]))] = {
-                  cmc: Number(row[1]) || 0,
-                  qtd: Number(row[2]) || 0,
-                  nfs: Number(row[3]) || 0,
-                }
-              }
-            }
-            sub = subAte + 1
-          }
+        if (linhas.length < TETO_ERP || de === ate) {
+          acumular(linhas)
+          return
         }
-        de = ate + 1
+        /** No teto = cortou. Divide ao meio e repete. */
+        const meio = Math.floor((de + ate) / 2)
+        lerFaixa(de, meio, prof + 1)
+        lerFaixa(meio + 1, ate, prof + 1)
+      }
+      if (maxCod > 0) lerFaixa(0, maxCod + 1, 0)
+      else {
+        /** sem MAX (erro): cai na leitura única, como era antes */
+        const rC = rodar(faixaCmc(0, 0))
+        blocos++
+        if (!rC.erro) acumular(rC.rows || [])
       }
       try {
         console.log(
