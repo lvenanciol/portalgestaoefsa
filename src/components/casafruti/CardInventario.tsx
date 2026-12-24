@@ -55,6 +55,8 @@ interface LojaInv {
   ajuste_liquido?: number | null
   com_divergencia?: number | null
   valor_estoque?: number | null
+  /** EST. DEPOIS da loja (antes + faltas + sobras) — INVTR a, 23/12/2026 */
+  depois?: number | null
   /** itens sem custo (custo <= 0,01 e est. depois > 0) — bloco 7(f) */
   sem_custo?: number | null
   /**
