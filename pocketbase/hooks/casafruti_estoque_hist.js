@@ -346,46 +346,39 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
   })
 })
 
-/** SONDA TEMPORARIA — 24/12/2026 10:36. Qual arquivo responde /grupos-arvore? REMOVER. */
-routerAdd('GET', '/backend/v1/casafruti/_sonda_quem', (e) => {
+/** SONDA TEMPORARIA — 24/12/2026 10:42. Limpa cache de faturamento e mede. REMOVER. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_flush', (e) => {
   if (!e.auth) return e.unauthorizedError('auth')
-  const dir = '/data/portal-de-gestao-executivo-b4d94/pb_hooks'
-  const out = { arquivos: [], marcas: {} }
-  let nomes = []
-  try {
-    nomes = $os.readDir(dir).map(function (x) {
-      return x.name()
-    })
-  } catch (ec) {
-    return e.json(500, { erro: 'dir: ' + String(ec) })
-  }
-  out.arquivos = nomes.filter(function (n) {
-    return n.indexOf('grupos_arvore') >= 0 || n.indexOf('arvore') >= 0
-  })
-  const ler = function (n) {
+  const q = e.requestInfo().query || {}
+  const out = { apagadas: [], erro: null }
+  if (String(q.apagar || '') === '1') {
     try {
-      const raw = $os.readFile(dir + '/' + n)
-      return typeof raw === 'string'
-        ? raw
-        : raw
-            .map(function (b) {
-              return String.fromCharCode(b)
-            })
-            .join('')
+      let pg = 0
+      while (pg < 40) {
+        const lote = $app.findRecordsByFilter(
+          'sankhya_cache',
+          "chave ~ 'arv_g_v' || chave ~ 'cmc_v'",
+          'chave',
+          300,
+          0,
+        )
+        if (!lote.length) break
+        let n = 0
+        for (const rg of lote) {
+          const k = rg.getString('chave')
+          if (k.indexOf('faturamento') >= 0 || k.indexOf('cmc_') >= 0) {
+            try {
+              $app.delete(rg)
+              out.apagadas.push(k)
+              n++
+            } catch (_) {}
+          }
+        }
+        if (!n) break
+        pg++
+      }
     } catch (ec) {
-      return ''
-    }
-  }
-  for (const n of out.arquivos) {
-    const t = ler(n)
-    out.marcas[n] = {
-      len: t.length,
-      topExcluir: t.indexOf('CMC_TOP_EXCLIR') >= 0 || t.indexOf('CMC_TOP_EXCLUIR') >= 0,
-      v7: t.indexOf('casafruti_cmc_v7_') >= 0,
-      v5: t.indexOf('casafruti_cmc_v5_') >= 0,
-      arvV3: t.indexOf('casafruti_arv_g_v3_') >= 0,
-      arvV2: t.indexOf('casafruti_arv_g_v2_') >= 0,
-      rota: (t.match(/\/backend\/v1\/casafruti\/[a-z0-9-]+/g) || []).slice(0, 4),
+      out.erro = String(ec).slice(0, 140)
     }
   }
   return e.json(200, out)
