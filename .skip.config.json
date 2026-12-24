@@ -32,9 +32,9 @@
     "README.md"
   ],
   "deployment": {
-    "lastDevBuildRef": "fea8739",
-    "lastProdBuildRef": "fea8739",
-    "publishedAt": "2026-12-24T00:52:59.926Z",
-    "lastPublishedRef": "fea8739"
+    "lastDevBuildRef": "dabbcab",
+    "lastProdBuildRef": "dabbcab",
+    "publishedAt": "2026-12-24T00:54:15.757Z",
+    "lastPublishedRef": "dabbcab"
   }
 }
