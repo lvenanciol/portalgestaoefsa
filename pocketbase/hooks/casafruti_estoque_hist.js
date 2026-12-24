@@ -345,3 +345,40 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
     amostra: gravados.slice(0, 4),
   })
 })
+
+/** SONDA TEMPORARIA — 24/12/2026 12:20. Mensal x contagem por loja. REMOVER. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_mensal', (e) => {
+  if (!e.auth) return e.unauthorizedError('auth')
+  const out = { linhas: [] }
+  const EMPS = [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+  for (const emp of EMPS) {
+    try {
+      const m = $app.findRecordsByFilter(
+        'casafruti_estoque_hist',
+        "periodo = '202612' && codemp = " + emp + " && tipo_estoque = 'mensal'",
+        '-data_ref',
+        1,
+        0,
+      )
+      const c2 = $app.findRecordsByFilter(
+        'casafruti_estoque_hist',
+        "periodo = '202612' && codemp = " + emp + " && tipo_estoque = 'contagem'",
+        '-data_ref',
+        1,
+        0,
+      )
+      out.linhas.push({
+        emp: emp,
+        mensal_data: m && m.length ? m[0].getString('data_ref') : null,
+        mensal_valor: m && m.length ? m[0].getFloat('valor') : null,
+        mensal_itens: m && m.length ? m[0].getInt('itens') : null,
+        cont_data: c2 && c2.length ? c2[0].getString('data_ref') : null,
+        cont_valor: c2 && c2.length ? c2[0].getFloat('valor') : null,
+        cont_itens: c2 && c2.length ? c2[0].getInt('itens') : null,
+      })
+    } catch (ec) {
+      out.linhas.push({ emp: emp, erro: String(ec).slice(0, 60) })
+    }
+  }
+  return e.json(200, out)
+})
