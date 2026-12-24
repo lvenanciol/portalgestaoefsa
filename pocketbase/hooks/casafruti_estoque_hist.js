@@ -346,8 +346,8 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
   })
 })
 
-/** SONDA TEMPORARIA — 24/12/2026 09:26. Transferencia entrada x saida POR LOJA. REMOVER. */
-routerAdd('GET', '/backend/v1/casafruti/_sonda_transf', (e) => {
+/** SONDA TEMPORARIA — 24/12/2026 09:34. V1150 e C1450 por NUNOTA. REMOVER. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_par2', (e) => {
   if (!e.auth) return e.unauthorizedError('auth')
   const sec = $secrets.get('PGE_PROXY_SECRET') || ''
   const edge = $secrets.get('PGE_EDGE_URL') || ''
@@ -396,27 +396,28 @@ routerAdd('GET', '/backend/v1/casafruti/_sonda_transf', (e) => {
   }
   const ini = "TO_DATE('01/11/2026','DD/MM/YYYY')"
   const fim = "TO_DATE('01/12/2026','DD/MM/YYYY')"
-  /* por loja: total C (tudo), C de transferencia (1450), V de transferencia (1150) */
-  const q =
-    'SELECT CAB.CODEMP, ' +
-    'ROUND(SUM(CASE WHEN CAB.TIPMOV=' +
-    "'C'" +
-    ' THEN NVL(ITE.VLRTOT,0) ELSE 0 END),2) TOT_C, ' +
-    'ROUND(SUM(CASE WHEN CAB.TIPMOV=' +
-    "'C'" +
-    ' AND CAB.CODTIPOPER=1450 THEN NVL(ITE.VLRTOT,0) ELSE 0 END),2) C_TRANSF, ' +
-    'ROUND(SUM(CASE WHEN CAB.TIPMOV=' +
-    "'V'" +
-    ' AND CAB.CODTIPOPER=1150 THEN NVL(ITE.VLRTOT,0) ELSE 0 END),2) V_TRANSF, ' +
-    'ROUND(SUM(CASE WHEN CAB.TIPMOV=' +
-    "'C'" +
-    ' AND CAB.CODTIPOPER IN (1401,2003,1434,1459) THEN NVL(ITE.VLRTOT,0) ELSE 0 END),2) C_COMPRA_PROD ' +
-    'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
-    'WHERE CAB.DTNEG>=' +
-    ini +
-    ' AND CAB.DTNEG<' +
-    fim +
-    ' AND CAB.CODEMP BETWEEN 1 AND 15 AND ITE.QTDNEG>0 ' +
-    'GROUP BY CAB.CODEMP ORDER BY 1'
-  return e.json(200, rodar(q))
+  const out = {}
+  out.por_loja = rodar(
+    'SELECT CAB.CODEMP, CAB.TIPMOV, CAB.CODTIPOPER, COUNT(DISTINCT CAB.NUNOTA) NFS, ' +
+      'ROUND(SUM(NVL(ITE.VLRTOT,0)),2) VLR ' +
+      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+      'WHERE CAB.DTNEG>=' +
+      ini +
+      ' AND CAB.DTNEG<' +
+      fim +
+      ' AND CAB.CODTIPOPER IN (1150,1450) AND ITE.QTDNEG>0 ' +
+      'GROUP BY CAB.CODEMP, CAB.TIPMOV, CAB.CODTIPOPER ORDER BY 1, 2',
+  )
+  /* mesma NUNOTA aparece com 1150 numa empresa e 1450 na outra? */
+  out.mesma_nota = rodar(
+    'SELECT COUNT(*) N FROM ( ' +
+      'SELECT CAB.NUNOTA FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
+      'WHERE CAB.DTNEG>=' +
+      ini +
+      ' AND CAB.DTNEG<' +
+      fim +
+      ' AND CAB.CODTIPOPER IN (1150,1450) ' +
+      ' AND ITE.QTDNEG>0 GROUP BY CAB.NUNOTA HAVING COUNT(DISTINCT CAB.TIPMOV) > 1 )',
+  )
+  return e.json(200, out)
 })
