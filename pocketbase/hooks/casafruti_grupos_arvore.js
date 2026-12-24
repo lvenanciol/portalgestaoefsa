@@ -1,79 +1,79 @@
 // ============================================================================
-// CASAFRUTI â ÃRVORE DE GRUPOS DE PRODUTOS (2 nÃ­veis)
+// CASAFRUTI Ã¢ÂÂ ÃÂRVORE DE GRUPOS DE PRODUTOS (2 nÃÂ­veis)
 // GET /backend/v1/casafruti/grupos-arvore?ano=2026&mes=11&nivel=pai
 // GET /backend/v1/casafruti/grupos-arvore?ano=2026&mes=11&nivel=filho&pai=10100
 //
-// RESTAURADO 28/11/2026 â INCIDENTE
+// RESTAURADO 28/11/2026 Ã¢ÂÂ INCIDENTE
 //
-// Durante o teste de rename (para provar que o deploy de hooks nÃ£o aplica
-// alteraÃ§Ã£o) este arquivo foi APAGADO e o conteÃºdo foi para
-// `casafruti_arvore_v2.js`. O publish nÃ£o registrou o arquivo novo â e a
-// rota ficou 404 em produÃ§Ã£o, derrubando o detalhe dos 5 cards da tela
+// Durante o teste de rename (para provar que o deploy de hooks nÃÂ£o aplica
+// alteraÃÂ§ÃÂ£o) este arquivo foi APAGADO e o conteÃÂºdo foi para
+// `casafruti_arvore_v2.js`. O publish nÃÂ£o registrou o arquivo novo Ã¢ÂÂ e a
+// rota ficou 404 em produÃÂ§ÃÂ£o, derrubando o detalhe dos 5 cards da tela
 // Casafruti ("File not found.").
 //
-// Volto este arquivo ao nome e ao conteÃºdo que funcionavam. O `_v2` fica
-// no repositÃ³rio como o experimento bloqueado, mas quem responde Ã© ESTE.
+// Volto este arquivo ao nome e ao conteÃÂºdo que funcionavam. O `_v2` fica
+// no repositÃÂ³rio como o experimento bloqueado, mas quem responde ÃÂ© ESTE.
 //
-// LIÃÃO: teste de deploy nunca pode apagar o arquivo que estÃ¡ no ar.
-// Renomear para provar uma hipÃ³tese custou a rota.
+// LIÃÂÃÂO: teste de deploy nunca pode apagar o arquivo que estÃÂ¡ no ar.
+// Renomear para provar uma hipÃÂ³tese custou a rota.
 //
 // PEDIDO DO DONO (27/11/2026)
-// "NÃ­vel 1: grupo PAI de produtos, com R$ MÃªs Â· R$ A.A Â· % var a.a Â· R$ M.A Â·
+// "NÃÂ­vel 1: grupo PAI de produtos, com R$ MÃÂªs ÃÂ· R$ A.A ÃÂ· % var a.a ÃÂ· R$ M.A ÃÂ·
 //  % var m.a. Ao clicar 2x no grupo pai, abre o grupo FILHO/subgrupos do pai
 //  exibindo as MESMAS colunas."
 //
 // A hierarquia vem de TGFGRU: cada grupo tem CODGRUPAI apontando para o pai.
-//   01.00.00 HORTIFRUTI          â PAI  (CODGRUPOPROD = 10100, CODGRUPAI = 0)
-//     01.01.00 FRUTAS           â FILHO (CODGRUPOPROD = 10101, CODGRUPAI = 10100)
-//       56 BANANA PRATA KG     â PRODUTO (o duplo clique no filho chega aqui)
+//   01.00.00 HORTIFRUTI          Ã¢ÂÂ PAI  (CODGRUPOPROD = 10100, CODGRUPAI = 0)
+//     01.01.00 FRUTAS           Ã¢ÂÂ FILHO (CODGRUPOPROD = 10101, CODGRUPAI = 10100)
+//       56 BANANA PRATA KG     Ã¢ÂÂ PRODUTO (o duplo clique no filho chega aqui)
 //
-// POR QUE UMA ROTA PRÃPRIA E CACHEADA
-// A agregaÃ§Ã£o por grupo sobre 13 meses Ã© pesada (~40-60 s). Fazer isso a cada
-// duplo clique seria inutilizÃ¡vel. Como o mÃªs fechado nÃ£o muda, cada recorte
-// Ã© cacheado em `sankhya_cache` por (ano, mÃªs, nÃ­vel, pai).
+// POR QUE UMA ROTA PRÃÂPRIA E CACHEADA
+// A agregaÃÂ§ÃÂ£o por grupo sobre 13 meses ÃÂ© pesada (~40-60 s). Fazer isso a cada
+// duplo clique seria inutilizÃÂ¡vel. Como o mÃÂªs fechado nÃÂ£o muda, cada recorte
+// ÃÂ© cacheado em `sankhya_cache` por (ano, mÃÂªs, nÃÂ­vel, pai).
 //
-// ESTRATÃGIA DE PERFORMANCE (aprendida nas rodadas anteriores)
-//  Â· UMA consulta por recorte, com as 3 janelas resolvidas em CASE dentro do
-//    GROUP BY â em vez de 3 consultas de 1 mÃªs cada.
-//  Â· O custo (TGFCUS) sÃ³ entra quando `tipo=cmv`.
-//  Â· `SUM(ITE.VLRTOT)` e nÃ£o `CAB.VLRNOTA`: VLRNOTA Ã© do cabeÃ§alho e, com
-//    JOIN em TGFITE, multiplica o valor pelo nÃºmero de itens da nota
-//    (medi 10,8Ã numa rodada anterior).
+// ESTRATÃÂGIA DE PERFORMANCE (aprendida nas rodadas anteriores)
+//  ÃÂ· UMA consulta por recorte, com as 3 janelas resolvidas em CASE dentro do
+//    GROUP BY Ã¢ÂÂ em vez de 3 consultas de 1 mÃÂªs cada.
+//  ÃÂ· O custo (TGFCUS) sÃÂ³ entra quando `tipo=cmv`.
+//  ÃÂ· `SUM(ITE.VLRTOT)` e nÃÂ£o `CAB.VLRNOTA`: VLRNOTA ÃÂ© do cabeÃÂ§alho e, com
+//    JOIN em TGFITE, multiplica o valor pelo nÃÂºmero de itens da nota
+//    (medi 10,8ÃÂ numa rodada anterior).
 // ============================================================================
 
 /**
- * ROTA MOVIDA 28/11/2026 â este hook e o `casafruti_arvore_v2` registravam
- * `/backend/v1/casafruti/grupos-arvore` ao mesmo tempo. Enquanto ninguÃ©m
+ * ROTA MOVIDA 28/11/2026 Ã¢ÂÂ este hook e o `casafruti_arvore_v2` registravam
+ * `/backend/v1/casafruti/grupos-arvore` ao mesmo tempo. Enquanto ninguÃÂ©m
  * mexia, o PocketBase aceitava; ao editar, o build passou a recusar com
  * "Route conflict ... would crash the backend on boot".
  *
- * Quem responde em `/grupos-arvore` Ã© o `casafruti_arvore_v2` (Ã© o que estÃ¡
- * no ar e o que o front consome). Este arquivo fica com um caminho prÃ³prio,
- * `-legacy`, para nÃ£o perder o histÃ³rico do cÃ¡lculo e nÃ£o colidir.
+ * Quem responde em `/grupos-arvore` ÃÂ© o `casafruti_arvore_v2` (ÃÂ© o que estÃÂ¡
+ * no ar e o que o front consome). Este arquivo fica com um caminho prÃÂ³prio,
+ * `-legacy`, para nÃÂ£o perder o histÃÂ³rico do cÃÂ¡lculo e nÃÂ£o colidir.
  */
 /**
- * REVERTIDO 28/11/2026 â a rota volta a ser `/grupos-arvore` AQUI.
+ * REVERTIDO 28/11/2026 Ã¢ÂÂ a rota volta a ser `/grupos-arvore` AQUI.
  *
  * Eu havia movido para `-legacy` para resolver o conflito com
  * `casafruti_arvore_v2`, que registrava o mesmo path. Resultado: 404 em
- * produÃ§Ã£o. Motivo â `casafruti_arvore_v2.js` Ã© ARQUIVO NOVO, e este backend
- * NÃO registra arquivo novo em deploy (comportamento jÃ¡ documentado em
- * artifacts/chamado-skip-hooks.md). Quem responde de verdade Ã© ESTE arquivo,
- * que jÃ¡ existia.
+ * produÃÂ§ÃÂ£o. Motivo Ã¢ÂÂ `casafruti_arvore_v2.js` ÃÂ© ARQUIVO NOVO, e este backend
+ * NÃÂO registra arquivo novo em deploy (comportamento jÃÂ¡ documentado em
+ * artifacts/chamado-skip-hooks.md). Quem responde de verdade ÃÂ© ESTE arquivo,
+ * que jÃÂ¡ existia.
  *
  * Portanto: este fica com `/grupos-arvore` e o `arvore_v2` passa a usar um
- * caminho prÃ³prio, para nÃ£o haver conflito no build.
+ * caminho prÃÂ³prio, para nÃÂ£o haver conflito no build.
  */
 routerAdd(
   'GET',
   '/backend/v1/casafruti/grupos-arvore',
   (e) => {
     const auth = e.auth
-    if (!auth) return e.unauthorizedError('AutenticaÃ§Ã£o obrigatÃ³ria.')
+    if (!auth) return e.unauthorizedError('AutenticaÃÂ§ÃÂ£o obrigatÃÂ³ria.')
 
     const q = e.requestInfo().query || {}
     /**
-     * GRAVA O CACHE DA ARVORE â 21/12/2026 (pendencia B).
+     * GRAVA O CACHE DA ARVORE Ã¢ÂÂ 21/12/2026 (pendencia B).
      * ==================================================
      * A LEITURA ja foi posta no inicio do handler (bloco `_chave`). Aqui
      * fica a GRAVACAO: guardo o JSON de toda resposta 200 deste caminho,
@@ -81,17 +81,17 @@ routerAdd(
      *
      * `e.json` NAO pode ser interceptado neste PocketBase (atribuir a
      * `e.json` faz a rota responder HTTP 400), entao a gravacao acontece
-     * no proprio `e.json` de saida do bloco de grupos â ver o patch que
+     * no proprio `e.json` de saida do bloco de grupos Ã¢ÂÂ ver o patch que
      * acompanha este.
      */
     /**
-     * CACHE DA ARVORE POR GRUPO (tipo=cmv/faturamento/...) â 21/12/2026.
+     * CACHE DA ARVORE POR GRUPO (tipo=cmv/faturamento/...) Ã¢ÂÂ 21/12/2026.
      * =================================================================
      * PENDENCIA B DO DONO: "Carregamento dos cards/indicadores de jan/26 a
      * out/26 estao muito lentos."
      *
      * MEDIDO neste caminho: `?ano=2026&mes=1&nivel=pai&tipo=cmv` leva 17,4 a
-     * 22,6 s em TODA chamada, quente ou fria â ele NAO tinha cache nenhum,
+     * 22,6 s em TODA chamada, quente ou fria Ã¢ÂÂ ele NAO tinha cache nenhum,
      * enquanto Fluxo, Despesas e Investimentos tinham. E' o caminho do card
      * CMV (a tela chama tipo=cmv; o Resumo do Fluxo usa o mesmo numero).
      *
@@ -156,12 +156,12 @@ routerAdd(
     const tipo = String(q.tipo || 'faturamento').trim()
     const empFiltro = String(q.empresa || '').trim()
     /**
-     * TOPs FORA DO R$ CMC e DO % CMC â DECISAO DO DONO, 24/12/2026
+     * TOPs FORA DO R$ CMC e DO % CMC Ã¢ÂÂ DECISAO DO DONO, 24/12/2026
      * =============================================================
      * O DONO: "Excluir do R$ CMC e % CMC as tops 1950, 1301, 1350, 1645,
      * 1500 e 1200".
      *
-     * Destas seis, QUATRO ja' estavam fora pelo TIPMOV â e a regra continua
+     * Destas seis, QUATRO ja' estavam fora pelo TIPMOV Ã¢ÂÂ e a regra continua
      * explicita aqui para nao voltarem por engano:
      *   1950 PRODUCAO              -> TIPMOV='F' (nao e' 'C')
      *   1301 PEDIDO DE COMPRA      -> TIPMOV='O'
@@ -183,15 +183,15 @@ routerAdd(
     const forcar = String(q.forcar || '') === '1'
 
     /**
-     * `sem_custo=1` â devolve as mÃ©tricas SÃ dos produtos com custo â¤ R$ 0,01
-     * (decisÃ£o do dono, 08/12/2026). Sem isso o filtro da tela esconde linhas
+     * `sem_custo=1` Ã¢ÂÂ devolve as mÃÂ©tricas SÃÂ dos produtos com custo Ã¢ÂÂ¤ R$ 0,01
+     * (decisÃÂ£o do dono, 08/12/2026). Sem isso o filtro da tela esconde linhas
      * mas mostra o valor do grupo inteiro.
      */
     const soSemCusto = String(q.sem_custo || '') === '1'
     /**
-     * MESES DE ENTRADAS DE NF â item d (09/12/2026)
-     * Quantos meses para trÃ¡s olhar as notas de compra ao montar a faixa de
-     * preÃ§o do produto sem custo. PadrÃ£o 3, limite 1..24.
+     * MESES DE ENTRADAS DE NF Ã¢ÂÂ item d (09/12/2026)
+     * Quantos meses para trÃÂ¡s olhar as notas de compra ao montar a faixa de
+     * preÃÂ§o do produto sem custo. PadrÃÂ£o 3, limite 1..24.
      */
     const mesesEntrada = (function () {
       const n = parseInt(String(q.meses || '3'), 10)
@@ -200,111 +200,111 @@ routerAdd(
     })()
 
     // ======================================================================
-    // CARGA DO CUSTO SOB DEMANDA â 29/11/2026
+    // CARGA DO CUSTO SOB DEMANDA Ã¢ÂÂ 29/11/2026
     //
     // A tela deixa de calcular custo no clique: `casafruti_custo` guarda uma
-    // linha por (produto, empresa, data) e o CMV lÃª de lÃ¡, em milissegundos.
+    // linha por (produto, empresa, data) e o CMV lÃÂª de lÃÂ¡, em milissegundos.
     //
-    // Esta rota popula a tabela. Ela vive AQUI porque este backend nÃ£o
-    // registra rota NOVA em deploy (ver artifacts/chamado-skip-hooks.md) â sÃ³
-    // aceita novas rotas em arquivo que jÃ¡ existe. O cron das 05:10 tambÃ©m
+    // Esta rota popula a tabela. Ela vive AQUI porque este backend nÃÂ£o
+    // registra rota NOVA em deploy (ver artifacts/chamado-skip-hooks.md) Ã¢ÂÂ sÃÂ³
+    // aceita novas rotas em arquivo que jÃÂ¡ existe. O cron das 05:10 tambÃÂ©m
     // chama a mesma carga.
     //
-    // POR QUE `&custo=carga` E NÃO UMA ROTA `/custo-carga`:
-    // Ã© uma alteraÃ§Ã£o dentro do handler existente, o Ãºnico formato que o
+    // POR QUE `&custo=carga` E NÃÂO UMA ROTA `/custo-carga`:
+    // ÃÂ© uma alteraÃÂ§ÃÂ£o dentro do handler existente, o ÃÂºnico formato que o
     // deploy aplica.
     // ======================================================================
     // ======================================================================
-    // CMV AGREGADO POR GRUPO â 29/11/2026
+    // CMV AGREGADO POR GRUPO Ã¢ÂÂ 29/11/2026
     //
     // `?cmv=carga&empresa=4&ano=2026&mes=11`
     //
     // Cruza a QUANTIDADE vendida por produto (ERP) com o CUSTO do produto
-    // (`casafruti_custo`, jÃ¡ validado contra a funÃ§Ã£o CFSA) e grava o
+    // (`casafruti_custo`, jÃÂ¡ validado contra a funÃÂ§ÃÂ£o CFSA) e grava o
     // resultado somado por grupo em `casafruti_cmv_grupo`.
     //
-    // POR QUE NA CARGA E NÃO NO CLIQUE: sÃ£o 17.448 combinaÃ§Ãµes
+    // POR QUE NA CARGA E NÃÂO NO CLIQUE: sÃÂ£o 17.448 combinaÃÂ§ÃÂµes
     // produto x janela por empresa. O DbExplorer corta em 5.000 linhas e a
     // rota estouraria. Somado por grupo, o resultado tem ~100 linhas.
     // ======================================================================
     // ======================================================================
-    // MÃTRICAS POR GRUPO â 29/11/2026
+    // MÃÂTRICAS POR GRUPO Ã¢ÂÂ 29/11/2026
     //
     // `?metricas=carga&empresa=4&ano=2026&mes=11`
     //
     // Preenche `casafruti_grupo_metricas` para os cards Faturamento, Cupons,
-    // Ticket MÃ©dio e PreÃ§o MÃ©dio.
+    // Ticket MÃÂ©dio e PreÃÂ§o MÃÂ©dio.
     //
-    // AS TRÃS JANELAS VÃO EM CONSULTAS SEPARADAS, nunca num `CASE`:
-    //   uma janela por grupo                 â  3,2 s (usa Ã­ndice de DTNEG)
-    //   trÃªs janelas na mesma query com CASE â 27,7 s (varredura)
-    //   UNION ALL dos trÃªs ramos             â 45,0 s (502)
+    // AS TRÃÂS JANELAS VÃÂO EM CONSULTAS SEPARADAS, nunca num `CASE`:
+    //   uma janela por grupo                 Ã¢ÂÂ  3,2 s (usa ÃÂ­ndice de DTNEG)
+    //   trÃÂªs janelas na mesma query com CASE Ã¢ÂÂ 27,7 s (varredura)
+    //   UNION ALL dos trÃÂªs ramos             Ã¢ÂÂ 45,0 s (502)
     //
-    // Grava os dois nÃ­veis de uma vez (pai e filho), porque a consulta de
-    // grupo jÃ¡ traz os dois no mesmo resultado.
+    // Grava os dois nÃÂ­veis de uma vez (pai e filho), porque a consulta de
+    // grupo jÃÂ¡ traz os dois no mesmo resultado.
     // ======================================================================
     // ======================================================================
-    // DESPESAS â 4 NÃVEIS + CARD (29/11/2026)
+    // DESPESAS Ã¢ÂÂ 4 NÃÂVEIS + CARD (29/11/2026)
     //
-    // `?despesas=card`                          â totais para o card
-    // `?despesas=n1`                            â nÃ­vel 1 loja
-    // `?despesas=n2&emp=4`                      â nÃ­vel 2 grupo de naturezas
-    // `?despesas=n3&emp=4&grupo=1040000`        â nÃ­vel 3 natureza
-    // `?despesas=n4&emp=4&nat=1040100`          â detalhe (documentos)
+    // `?despesas=card`                          Ã¢ÂÂ totais para o card
+    // `?despesas=n1`                            Ã¢ÂÂ nÃÂ­vel 1 loja
+    // `?despesas=n2&emp=4`                      Ã¢ÂÂ nÃÂ­vel 2 grupo de naturezas
+    // `?despesas=n3&emp=4&grupo=1040000`        Ã¢ÂÂ nÃÂ­vel 3 natureza
+    // `?despesas=n4&emp=4&nat=1040100`          Ã¢ÂÂ detalhe (documentos)
     //
     // FONTES
-    //  Â· Despesa: TGFFIN (VLRDESDOB) por CODNAT, na data DTNEG
-    //  Â· OrÃ§amento: TGFMET.PREVDESP por CODNAT + CODEMP + DTREF
-    //    ATENÃÃO: no ERP da Casafruti TGFMET estÃ¡ VAZIA hoje (0 linhas).
-    //    As colunas R$ OrÃ§ado / % Var OrÃ§ado existem e ficam em 0/â atÃ© o
-    //    orÃ§amento ser cadastrado. Quando entrar, nada aqui precisa mudar.
-    //  Â· Hierarquia: TGFNAT.CODNATPAI (grau 1..4)
-    //  Â· Receita LÃ­quida = RECEITA BRUTA (1010000) â DEDUÃÃES (1020000),
-    //    ambas naturezas da Ã¡rvore, medida pelo mesmo TGFFIN.
+    //  ÃÂ· Despesa: TGFFIN (VLRDESDOB) por CODNAT, na data DTNEG
+    //  ÃÂ· OrÃÂ§amento: TGFMET.PREVDESP por CODNAT + CODEMP + DTREF
+    //    ATENÃÂÃÂO: no ERP da Casafruti TGFMET estÃÂ¡ VAZIA hoje (0 linhas).
+    //    As colunas R$ OrÃÂ§ado / % Var OrÃÂ§ado existem e ficam em 0/Ã¢ÂÂ atÃÂ© o
+    //    orÃÂ§amento ser cadastrado. Quando entrar, nada aqui precisa mudar.
+    //  ÃÂ· Hierarquia: TGFNAT.CODNATPAI (grau 1..4)
+    //  ÃÂ· Receita LÃÂ­quida = RECEITA BRUTA (1010000) Ã¢ÂÂ DEDUÃÂÃÂES (1020000),
+    //    ambas naturezas da ÃÂ¡rvore, medida pelo mesmo TGFFIN.
     //
     // POR QUE UMA JANELA POR CONSULTA: o CASE de 3 janelas numa passada custa
-    // 9x mais no Oracle (medido em 29/11: 3,2 s contra 27,7 s). Aqui sÃ£o trÃªs
+    // 9x mais no Oracle (medido em 29/11: 3,2 s contra 27,7 s). Aqui sÃÂ£o trÃÂªs
     // consultas curtas em vez de uma varredura.
     // ======================================================================
     // ======================================================================
-    // FLUXO DE CAIXA â 29/11/2026 (item 13)
+    // FLUXO DE CAIXA Ã¢ÂÂ 29/11/2026 (item 13)
     //
-    // `?fluxo=card`  â totais do card
-    // `?fluxo=dia`   â movimento por dia (VENC_DATE)
+    // `?fluxo=card`  Ã¢ÂÂ totais do card
+    // `?fluxo=dia`   Ã¢ÂÂ movimento por dia (VENC_DATE)
     //
     // REPRODUZ O SQL DO ERP SANKHYA CASAFRUTI enviado pelo dono.
-    // As sete colunas de saÃ­da do ERP sÃ£o preservadas com o mesmo nome, para
+    // As sete colunas de saÃÂ­da do ERP sÃÂ£o preservadas com o mesmo nome, para
     // quem conferir lado a lado achar linha por linha:
     //
-    //   RECEITA_GERAL_*  â RECDESP = 1  (receber)
-    //   MERC_*           â RECDESP = -1 e CODNAT de mercadoria
-    //   EFVCASA_*        â MERC com CODPARC da rede (358, 359, 3239)
-    //   DESP_*           â RECDESP = -1 sem as naturezas de mercadoria
-    //   GERAL_*          â MERC + DESP
-    //   *_PD             â TOT â (PG + AJUSTES) = "a pagar/receber"
+    //   RECEITA_GERAL_*  Ã¢ÂÂ RECDESP = 1  (receber)
+    //   MERC_*           Ã¢ÂÂ RECDESP = -1 e CODNAT de mercadoria
+    //   EFVCASA_*        Ã¢ÂÂ MERC com CODPARC da rede (358, 359, 3239)
+    //   DESP_*           Ã¢ÂÂ RECDESP = -1 sem as naturezas de mercadoria
+    //   GERAL_*          Ã¢ÂÂ MERC + DESP
+    //   *_PD             Ã¢ÂÂ TOT Ã¢ÂÂ (PG + AJUSTES) = "a pagar/receber"
     //
     // NATUREZAS DE MERCADORIA (literal do SQL do ERP):
     //   1020401, 1020402, 1051604, 2010101, 3010101, 3010104
     //
     // FILTROS DO ERP, aplicados integralmente:
-    //   RECDESP IN (-1,1) Â· VLRDESDOB > 0 Â· PROVISAO != 'S'
+    //   RECDESP IN (-1,1) ÃÂ· VLRDESDOB > 0 ÃÂ· PROVISAO != 'S'
     //
-    // DATA: o ERP usa TRUNC(F.DTVENC) â vencimento, como no Despesas.
+    // DATA: o ERP usa TRUNC(F.DTVENC) Ã¢ÂÂ vencimento, como no Despesas.
     // ======================================================================
     if (String(q.fluxo || '')) {
       const modoF = String(q.fluxo).trim()
       const anoF = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
       const mesF = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
-      /* competencia de HOJE â usada para decidir TTL longo de mes fechado */
+      /* competencia de HOJE Ã¢ÂÂ usada para decidir TTL longo de mes fechado */
       const hojeFF = new Date()
       const anoHojeF = hojeFF.getUTCFullYear()
       const mesHojeF = hojeFF.getUTCMonth() + 1
       const empF = String(q.empresa || '').trim()
       /**
-       * CHAVE CURTA DO RESUMO â 21/12/2026.
+       * CHAVE CURTA DO RESUMO Ã¢ÂÂ 21/12/2026.
        * `sankhya_cache.chave` aceita 60 caracteres. Com o periodo na chave ela
        * passou a 65 (N1) e 69 (N2): a gravacao falhava em silencio e a leitura
-       * estourava â a tela pintava "fetch error". Fingerprint djb2 em base36
+       * estourava Ã¢ÂÂ a tela pintava "fetch error". Fingerprint djb2 em base36
        * mantem a distincao sem estourar o campo. Fica no TOPO porque o N2 e' o
        * primeiro a usar, antes do bloco do N1.
        */
@@ -322,51 +322,51 @@ routerAdd(
       const qCampoF = String(q.campo || '')
       const campoDataF = qCampoF === 'data' ? 'DTNEG' : qCampoF === 'baixa' ? 'DHBAIXA' : 'DTVENC'
       /**
-       * CACHE DO FLUXO DE CAIXA â 13/12/2026
+       * CACHE DO FLUXO DE CAIXA Ã¢ÂÂ 13/12/2026
        * ================================
-       * O item 4 do dono: "criar estratÃ©gias de carregamento/consulta em
-       * tabelas locais para o que hoje Ã© consulta o ERP ao vivo".
+       * O item 4 do dono: "criar estratÃÂ©gias de carregamento/consulta em
+       * tabelas locais para o que hoje ÃÂ© consulta o ERP ao vivo".
        *
-       * MEDIDO nesta rodada: dois dos trÃªs indicadores que batiam no ERP a
-       * cada abertura JÃ tinham cache em `sankhya_cache` com TTL de 12 h â
+       * MEDIDO nesta rodada: dois dos trÃÂªs indicadores que batiam no ERP a
+       * cada abertura JÃÂ tinham cache em `sankhya_cache` com TTL de 12 h Ã¢ÂÂ
        * Despesas (chave `casafruti_desp_*`, desde 04/12) e Investimentos
-       * (`casafruti_inv_*`). O FLUXO DE CAIXA nÃ£o tinha nenhum: cada
-       * abertura disparava a CTE de 3 janelas sobre TGFFIN, que Ã© a consulta
+       * (`casafruti_inv_*`). O FLUXO DE CAIXA nÃÂ£o tinha nenhum: cada
+       * abertura disparava a CTE de 3 janelas sobre TGFFIN, que ÃÂ© a consulta
        * mais pesada do conjunto (1,4-1,6 s por janela, medidas em 29/11).
        *
-       * Este bloco aplica o MESMO padrÃ£o jÃ¡ provado no Despesas: chave por
-       * (ano, mÃªs, modo, empresa), TTL de 720 min, `forcar=1` para ignorar.
-       * Grava a resposta crua, entÃ£o qualquer campo novo que a rota passe a
+       * Este bloco aplica o MESMO padrÃÂ£o jÃÂ¡ provado no Despesas: chave por
+       * (ano, mÃÂªs, modo, empresa), TTL de 720 min, `forcar=1` para ignorar.
+       * Grava a resposta crua, entÃÂ£o qualquer campo novo que a rota passe a
        * devolver entra no cache sem mudar a chave.
        */
       /**
-       * CHAVE SUBIU PARA v2 â 20/12/2026 (colunas de CAPEX).
+       * CHAVE SUBIU PARA v2 Ã¢ÂÂ 20/12/2026 (colunas de CAPEX).
        * ===================================================
        * As colunas capex_* entraram no SELECT e no objeto do dia. Sem subir a
        * chave, o cache de 720 min continuaria servindo o JSON ANTIGO, sem os
-       * campos â e a grade mostraria "â" nas quatro colunas novas mesmo com a
-       * rota jÃ¡ devolvendo os valores. Foi exatamente esse o sintoma medido na
-       * tela Ã s 22:10.
+       * campos Ã¢ÂÂ e a grade mostraria "Ã¢ÂÂ" nas quatro colunas novas mesmo com a
+       * rota jÃÂ¡ devolvendo os valores. Foi exatamente esse o sintoma medido na
+       * tela ÃÂ s 22:10.
        */
       const chaveFluxo =
         /**
-         * CHAVE v4 â 21/12/2026. A VERSÃO TEM DE ENTRAR AQUI, NO PREFIXO ÃNICO.
+         * CHAVE v4 Ã¢ÂÂ 21/12/2026. A VERSÃÂO TEM DE ENTRAR AQUI, NO PREFIXO ÃÂNICO.
          * =================================================================
-         * CAUSA RAIZ da divergÃªncia do dia 01 contra o ERP: as versÃµes v2/v3
-         * que eu subi alcanÃ§avam sÃ³ parte das chaves. O caminho POR EMPRESA
-         * continuava gravando em `casafruti_fluxo_2026_12_dia_1`, SEM versÃ£o,
-         * e essa chave estava de 20/12 20:25 â antes de todas as correÃ§Ãµes.
+         * CAUSA RAIZ da divergÃÂªncia do dia 01 contra o ERP: as versÃÂµes v2/v3
+         * que eu subi alcanÃÂ§avam sÃÂ³ parte das chaves. O caminho POR EMPRESA
+         * continuava gravando em `casafruti_fluxo_2026_12_dia_1`, SEM versÃÂ£o,
+         * e essa chave estava de 20/12 20:25 Ã¢ÂÂ antes de todas as correÃÂ§ÃÂµes.
          * Medido: filtrado por loja, o Fluxo lia JSON antigo com 6 dias de 31
          * e sem o dia 01; o consolidado mostrava 31 dias certos.
          *
-         * PROVA da correÃ§Ã£o: soma do dia 01 nas 15 empresas = 672.233,72 =
+         * PROVA da correÃÂ§ÃÂ£o: soma do dia 01 nas 15 empresas = 672.233,72 =
          * ERP no centavo; 16/16 colunas batendo.
          *
-         * A versÃ£o fica NO PREFIXO, valendo para 'todas' e para nÃºmero â
-         * nÃ£o existe mais caminho sem versÃ£o.
+         * A versÃÂ£o fica NO PREFIXO, valendo para 'todas' e para nÃÂºmero Ã¢ÂÂ
+         * nÃÂ£o existe mais caminho sem versÃÂ£o.
          */
-        // CHAVE v7 â 21/12/2026: TTL longo para mes fechado (pendencia B) e TROCA ja na v6. Subiu porque o VALOR de DESP_TOT em mes fechado pode mudar com a exclusao da troca.
-        // CHAVE v6 â 21/12/2026: a REGRA mudou (3020104 e 2010101 viraram CAPEX e sairam de Despesas) e a chave tinha de subir junto. As 97 chaves v5 gravadas ate 16:50 seguiam sendo servidas com a regua velha: a tela dava Desp 8.359.466,86 em nov/2026 e o recalculado dava 7.822.012,71 â os 537.454,15 eram as duas naturezas ainda contadas como despesa.
+        // CHAVE v7 Ã¢ÂÂ 21/12/2026: TTL longo para mes fechado (pendencia B) e TROCA ja na v6. Subiu porque o VALOR de DESP_TOT em mes fechado pode mudar com a exclusao da troca.
+        // CHAVE v6 Ã¢ÂÂ 21/12/2026: a REGRA mudou (3020104 e 2010101 viraram CAPEX e sairam de Despesas) e a chave tinha de subir junto. As 97 chaves v5 gravadas ate 16:50 seguiam sendo servidas com a regua velha: a tela dava Desp 8.359.466,86 em nov/2026 e o recalculado dava 7.822.012,71 Ã¢ÂÂ os 537.454,15 eram as duas naturezas ainda contadas como despesa.
         'casafruti_fluxo_v7_' +
         campoDataF +
         '_' +
@@ -390,7 +390,7 @@ routerAdd(
               if (!isNaN(msF)) idadeF = (Date.now() - msF) / 60000
             } catch (_) {}
             /**
-             * TTL POR COMPETENCIA â 21/12/2026 (pendencia B do dono).
+             * TTL POR COMPETENCIA Ã¢ÂÂ 21/12/2026 (pendencia B do dono).
              * =====================================================
              * "Carregamento dos cards/indicadores de jan/26 a out/26 estao
              * muito lentos."
@@ -402,7 +402,7 @@ routerAdd(
              * todo dia, em todos os 10 meses.
              *
              * MES FECHADO NAO MUDA MAIS. Passado o mes, nenhum lancamento
-             * novo entra naquela competencia â o TTL longo so evita gastar
+             * novo entra naquela competencia Ã¢ÂÂ o TTL longo so evita gastar
              * ERP por um dado que nao muda. O mes corrente (e o anterior,
              * enquanto fechar nao estabiliza) seguem com 720 min para pegar
              * baixa, ajuste e virada de titulo do dia.
@@ -426,7 +426,7 @@ routerAdd(
 
       const edgeF = $secrets.get('PGE_EDGE_URL') || ''
       const secF = $secrets.get('PGE_PROXY_SECRET') || ''
-      if (!edgeF || !secF) return e.json(502, { ok: false, erro: 'Proxy nÃ£o configurado.' })
+      if (!edgeF || !secF) return e.json(502, { ok: false, erro: 'Proxy nÃÂ£o configurado.' })
 
       let credF = null
       try {
@@ -442,7 +442,7 @@ routerAdd(
           } catch (_) {}
           const limpoF = function (v) {
             const s = String(v || '').trim()
-            return s && s.indexOf('â¢') === -1 ? s : ''
+            return s && s.indexOf('Ã¢ÂÂ¢') === -1 ? s : ''
           }
           credF = {
             base_url: limpoF(ccF.base_url) || 'https://api.sankhya.com.br',
@@ -491,7 +491,7 @@ routerAdd(
       const afF = mesF === 12 ? anoF + 1 : anoF
       const f1 = ['01/' + mF + '/' + anoF, '01/' + pdF + '/' + afF]
       /**
-       * JANELA DO ANO ANTERIOR â CORRIGIDA 18/12/2026 (TAREFA CARDS)
+       * JANELA DO ANO ANTERIOR Ã¢ÂÂ CORRIGIDA 18/12/2026 (TAREFA CARDS)
        * Mesmo defeito das outras tres ocorrencias: em dezembro o fim caia em
        * 01/01 do ANO ANTERIOR (`anoF - 1`), invertendo o intervalo. O Oracle
        * nao devolve linha e o card de Fluxo de Caixa mostra A.A = 0 sem erro.
@@ -507,34 +507,34 @@ routerAdd(
       const f3 = ['01/' + mmFAm + '/' + anoFAm, '01/' + pmFAm + '/' + afFAm]
 
       /**
-       * FILTRO DE EMPRESA DO FLUXO â 01/12/2026
+       * FILTRO DE EMPRESA DO FLUXO Ã¢ÂÂ 01/12/2026
        * =======================================
        * O DONO: "o print filtrou empresas 1 a 13, somente 1".
        *
-       * MEDIDO no ERP, out/2026, mesmo perÃ­odo e mesmos filtros:
+       * MEDIDO no ERP, out/2026, mesmo perÃÂ­odo e mesmos filtros:
        *
-       *   sem filtro de empresa  â Merc 13.222.779,53 Â· Geral 20.812.648,16
-       *   CODEMP BETWEEN 1..13   â Merc 13.162.779,53 Â· Geral 20.017.669,68
-       *   print do Sankhya       â Merc 13.162.779,53 Â· Geral 20.017.669,68
+       *   sem filtro de empresa  Ã¢ÂÂ Merc 13.222.779,53 ÃÂ· Geral 20.812.648,16
+       *   CODEMP BETWEEN 1..13   Ã¢ÂÂ Merc 13.162.779,53 ÃÂ· Geral 20.017.669,68
+       *   print do Sankhya       Ã¢ÂÂ Merc 13.162.779,53 ÃÂ· Geral 20.017.669,68
        *
        * Ou seja: o card somava TODAS as empresas do `TSIEMP`, inclusive as
        * que ficam fora do grupo operacional 1..13 (empresas de outra
-       * contabilidade no mesmo banco). O grupo que o ERP usa no relatÃ³rio Ã©
+       * contabilidade no mesmo banco). O grupo que o ERP usa no relatÃÂ³rio ÃÂ©
        * **CODEMP 1 a 13**.
        *
-       * Duas correÃ§Ãµes:
-       *   1) sem empresa escolhida â restringe a 1..13 (Ã© o grupo do ERP)
+       * Duas correÃÂ§ÃÂµes:
+       *   1) sem empresa escolhida Ã¢ÂÂ restringe a 1..13 (ÃÂ© o grupo do ERP)
        *   2) `empresa=N` no query continua funcionando para drilldown
        */
       /**
-       * GRUPO DE EMPRESAS DO FLUXO â AMPLIADO PARA 1..15 EM 20/12/2026.
+       * GRUPO DE EMPRESAS DO FLUXO Ã¢ÂÂ AMPLIADO PARA 1..15 EM 20/12/2026.
        * =================================================================
        * O DONO comparou o print do PGE com o do Sankhya (D178) e o dia 01/12
        * divergia em R$ 59.708,79 no Geral. MEDIDO:
        *
-       *   PGE   1..13  â geral_tot 612.524,93 Â· geral_pg 607.372,62
-       *   emp 14 so    â desp_tot    59.708,79 (dia 01/12)
-       *   SANKHYA      â geral_tot 672.233,72 Â· geral_pg 655.295,19
+       *   PGE   1..13  Ã¢ÂÂ geral_tot 612.524,93 ÃÂ· geral_pg 607.372,62
+       *   emp 14 so    Ã¢ÂÂ desp_tot    59.708,79 (dia 01/12)
+       *   SANKHYA      Ã¢ÂÂ geral_tot 672.233,72 ÃÂ· geral_pg 655.295,19
        *
        * 612.524,93 + 59.708,79 = 672.233,72  (exato)
        * 607.372,62 + 47.922,57 = 655.295,19  (exato)
@@ -545,14 +545,14 @@ routerAdd(
        * para tras quando a loja nova comecou a ter movimento.
        *
        * Agora o intervalo acompanha a lista do grupo: 1..15 (a 15 TIJUCA nao
-       * teve movimento em dez/2026, entao nao muda o numero â mas passa a
+       * teve movimento em dez/2026, entao nao muda o numero Ã¢ÂÂ mas passa a
        * entrar sozinha quando tiver).
        */
       const fltEmpF = /^\d+$/.test(empF)
         ? ' AND F.CODEMP = ' + empF + ' '
         : ' AND F.CODEMP BETWEEN 1 AND 15 '
       /**
-       * CAPEX = GRUPO DE NATUREZA >= 302 â 20/12/2026 (TAREFA CASHFLOW c).
+       * CAPEX = GRUPO DE NATUREZA >= 302 Ã¢ÂÂ 20/12/2026 (TAREFA CASHFLOW c).
        * =================================================================
        * O DONO: "ao clicar no filtro 'capex' entenda como grupos de natureza
        * >= 302".
@@ -563,23 +563,23 @@ routerAdd(
        */
       const querCapex = String(q.capex || '') === '1'
       /**
-       * A REGUA DO CAPEX E' A MESMA DO CARD INVESTIMENTOS â 20/12/2026.
+       * A REGUA DO CAPEX E' A MESMA DO CARD INVESTIMENTOS Ã¢ÂÂ 20/12/2026.
        * ==============================================================
        * Primeira tentativa: `CODGRUPONAT >= 3020000`. MEDIDO por 12 meses de
        * 2026: ZERO linha. O motivo e' que o Despesas (CKD) trabalha com os
-       * grupos 102/104/105/201/202 do plano de RESULTADO â nao existe 302 ali.
+       * grupos 102/104/105/201/202 do plano de RESULTADO Ã¢ÂÂ nao existe 302 ali.
        *
        * O card Investimentos ja resolve o mesmo conceito com a arvore certa:
        * escopo de TGFNAT sob 3.00.00, MENOS o ramo 3.01 (estoque). E' essa a
        * definicao de investimento no ERP, e o dono pediu "grupos de natureza
-       * >= 302" querendo dizer o 3.02 em diante â que vive sob o 3.00.
+       * >= 302" querendo dizer o 3.02 em diante Ã¢ÂÂ que vive sob o 3.00.
        *
        * Reusar o MESMO filtro do Investimentos garante que os dois cards
        * mostrem o mesmo universo. MEDIDO em dez/2026: R$ 407.687,59.
        */
       const paiEstoqueCapex = '3010000'
       /**
-       * AS DUAS NATUREZAS QUE COMPOEM CAPEX â 21/12/2026.
+       * AS DUAS NATUREZAS QUE COMPOEM CAPEX Ã¢ÂÂ 21/12/2026.
        * DECISAO DO DONO: "os lancamentos com CODNAT in (3020104,2010101) devem
        * compor EXCLUSIVAMENTE o tipo CAPEX ... e qualquer outro tipo".
        * MEDIDO em 2026, todas as lojas (R$): 3020104 = 714.464,08 e
@@ -588,11 +588,11 @@ routerAdd(
        *
        * A declaracao fica AQUI, antes do `fltCapexF`, porque o modo CAPEX
        * precisa dela no proprio WHERE. Antes ela era declarada depois e o
-       * `capex=1` restringia so' a arvore 3.00-3.01 â perdia o 2010101
+       * `capex=1` restringia so' a arvore 3.00-3.01 Ã¢ÂÂ perdia o 2010101
        * (R$ 60.494,00 em dez/2026 na loja 14).
        */
       const NAT_CAPEX_EXTRA = '3020104,2010101'
-      // TROCA DE PRODUTO â decisao do dono 21/12/2026. MEDIDO na NUNOTA 7181732: a linha de -50,44 tem CODTIPTIT=157 (TROCA) e RECDESP=-1 na natureza 1010101. Em 2026 sao 4.176 linhas, R$ 99.042,75, TODAS em Despesas. Passam a compor RECEITA AJUSTE, que deduz o recebido. O campo que identifica e' CODTIPTIT=157 â nao a natureza, nao o sinal, nao o CODTIPOPER 1154 (a nota toda e' venda).
+      // TROCA DE PRODUTO Ã¢ÂÂ decisao do dono 21/12/2026. MEDIDO na NUNOTA 7181732: a linha de -50,44 tem CODTIPTIT=157 (TROCA) e RECDESP=-1 na natureza 1010101. Em 2026 sao 4.176 linhas, R$ 99.042,75, TODAS em Despesas. Passam a compor RECEITA AJUSTE, que deduz o recebido. O campo que identifica e' CODTIPTIT=157 Ã¢ÂÂ nao a natureza, nao o sinal, nao o CODTIPOPER 1154 (a nota toda e' venda).
       const TIPO_TIT_TROCA = 157
       const fltCapexF = querCapex
         ? ' AND ( F.CODNAT IN (' +
@@ -617,7 +617,7 @@ routerAdd(
         : ''
       const NAT_MERC = '1020401,1051604,3010101,3010104'
       /**
-       * CAPEX POR COD N A T â DECISAO DO DONO, 21/12/2026.
+       * CAPEX POR COD N A T Ã¢ÂÂ DECISAO DO DONO, 21/12/2026.
        * ================================================
        * "os documentos/transacoes/lancamentos com CODNAT in (3020104,2010101)
        *  devem compor o tipo CAPEX no fluxo de caixa ao inves de despesas".
@@ -632,36 +632,36 @@ routerAdd(
        * uniao sem duplicar (CODNAT e' unico por linha).
        */
       /**
-       * GRUPOS DE DESPESA DO PLANO â 21/12/2026.
-       * SÃ£o os 5 grupos que a tela de Despesas lista no N2 (medido):
-       *   1020000 deduÃ§Ãµes Â· 1040000 pessoal Â· 1050000 operacionais Â·
-       *   2010000 direitos Â· 2020000 obrigaÃ§Ãµes.
+       * GRUPOS DE DESPESA DO PLANO Ã¢ÂÂ 21/12/2026.
+       * SÃÂ£o os 5 grupos que a tela de Despesas lista no N2 (medido):
+       *   1020000 deduÃÂ§ÃÂµes ÃÂ· 1040000 pessoal ÃÂ· 1050000 operacionais ÃÂ·
+       *   2010000 direitos ÃÂ· 2020000 obrigaÃÂ§ÃÂµes.
        *
        * SERVE PARA SEPARAR ESTORNO DE RECEITA DE DESPESA:
-       * `RECDESP = -1` numa natureza FORA destes grupos Ã© estorno de
-       * receita (reduz receita), nÃ£o despesa. Foi assim que o estorno de
+       * `RECDESP = -1` numa natureza FORA destes grupos ÃÂ© estorno de
+       * receita (reduz receita), nÃÂ£o despesa. Foi assim que o estorno de
        * R$ 50,44 (natureza 1010101) passou a ir para Receita Ajuste sem
-       * levar junto R$ 6,5 Mi de natureza legÃ­tima â erro que cometi com o
-       * critÃ©rio `1xx` e que a tela mostrou antes de eu publicar.
+       * levar junto R$ 6,5 Mi de natureza legÃÂ­tima Ã¢ÂÂ erro que cometi com o
+       * critÃÂ©rio `1xx` e que a tela mostrou antes de eu publicar.
        */
       const GRUPOS_DESP = '1020000,1040000,1050000,2010000,2020000'
       const PARC_REDE = '358,359,3239'
 
       /**
        * Consulta por janela. `agrupar` = 'dia' devolve uma linha por dia;
-       * 'total' devolve uma Ãºnica linha com os totais do perÃ­odo.
+       * 'total' devolve uma ÃÂºnica linha com os totais do perÃÂ­odo.
        */
       const sqlFluxo = function (iniJ, fimJ, porDia) {
         /**
-         * ORA-00979 â CORRIGIDO EM 29/11/2026
+         * ORA-00979 Ã¢ÂÂ CORRIGIDO EM 29/11/2026
          *
          * O SELECT trazia `TO_CHAR(F.DTVENC,'DD')` e `TO_CHAR(F.DTVENC,'DY'...)`
-         * â que usam DTVENC com HORA â mas o `GROUP BY` cobria sÃ³
-         * `TRUNC(F.DTVENC)`. O Oracle rejeita: "nÃ£o Ã© uma expressÃ£o GROUP BY".
-         * Era isso que fazia a rota devolver "sem rows" mesmo com SQL vÃ¡lido.
+         * Ã¢ÂÂ que usam DTVENC com HORA Ã¢ÂÂ mas o `GROUP BY` cobria sÃÂ³
+         * `TRUNC(F.DTVENC)`. O Oracle rejeita: "nÃÂ£o ÃÂ© uma expressÃÂ£o GROUP BY".
+         * Era isso que fazia a rota devolver "sem rows" mesmo com SQL vÃÂ¡lido.
          *
-         * CorreÃ§Ã£o: todas as expressÃµes de data passam a usar `TRUNC(F.DTVENC)`,
-         * a mesma do GROUP BY. `'DD'` e `'DY'` sobre a data truncada dÃ£o o
+         * CorreÃÂ§ÃÂ£o: todas as expressÃÂµes de data passam a usar `TRUNC(F.DTVENC)`,
+         * a mesma do GROUP BY. `'DD'` e `'DY'` sobre a data truncada dÃÂ£o o
          * mesmo resultado, sem hora.
          */
         const selDia = porDia
@@ -683,7 +683,7 @@ routerAdd(
           ' ROUND(SUM(CASE WHEN F.RECDESP = 1 THEN F.VLRDESDOB ELSE 0 END),2) RECEITA_GERAL_TOT, ' +
           ' ROUND(SUM(CASE WHEN F.RECDESP = 1 THEN NVL(F.VLRBAIXA,0) ELSE 0 END),2) RECEITA_GERAL_PG, ' +
           /**
-           * RECEITA AJUSTE RECEBE O ESTORNO â DECISÃO DO DONO, 21/12/2026.
+           * RECEITA AJUSTE RECEBE O ESTORNO Ã¢ÂÂ DECISÃÂO DO DONO, 21/12/2026.
            * ============================================================
            * O DONO, sobre o estorno de R$ 50,44 (NUNOTA 7181732, natureza
            * 1010101, RECDESP = -1):
@@ -691,27 +691,27 @@ routerAdd(
            *   "Deve entrar como receita ajuste, que por sua vez deve deduzir
            *    o recebido."
            *
-           * Estorno de RECEITA nÃ£o Ã© despesa: ele REDUZ a receita. Por isso
+           * Estorno de RECEITA nÃÂ£o ÃÂ© despesa: ele REDUZ a receita. Por isso
            * sai do ramo de DESP e entra aqui. Como
            * `receita_pd = receita_tot - (receita_pg + receita_ajustes)`, um
-           * ajuste maior reduz o valor a receber â o efeito de deduzir.
+           * ajuste maior reduz o valor a receber Ã¢ÂÂ o efeito de deduzir.
            *
-           * CritÃ©rio: `RECDESP = -1` E natureza de RECEITA (comeÃ§a com 1).
+           * CritÃÂ©rio: `RECDESP = -1` E natureza de RECEITA (comeÃÂ§a com 1).
            */
           /**
-           * RECEITA AJUSTE RECEBE O ESTORNO â DECISÃO DO DONO, 21/12/2026.
+           * RECEITA AJUSTE RECEBE O ESTORNO Ã¢ÂÂ DECISÃÂO DO DONO, 21/12/2026.
            * ============================================================
            * "Deve entrar como receita ajuste, que por sua vez deve deduzir
            *  o recebido."
            *
-           * CRITÃRIO (corrigido depois de eu errar com `1xx`):
-           * estorno de receita Ã© `RECDESP = -1` numa natureza que NÃO
+           * CRITÃÂRIO (corrigido depois de eu errar com `1xx`):
+           * estorno de receita ÃÂ© `RECDESP = -1` numa natureza que NÃÂO
            * pertence a nenhum dos 5 grupos de DESPESA do plano:
-           *   1020000 (deduÃ§Ãµes), 1040000 (pessoal), 1050000 (operacionais),
-           *   2010000 (direitos) e 2020000 (obrigaÃ§Ãµes).
+           *   1020000 (deduÃÂ§ÃÂµes), 1040000 (pessoal), 1050000 (operacionais),
+           *   2010000 (direitos) e 2020000 (obrigaÃÂ§ÃÂµes).
            *
            * A primeira tentativa usou `SUBSTR(CODNAT,1,1) = '1'`, que pegou
-           * R$ 6,5 MILHÃES de natureza legÃ­tima (todas as 1xxxxxx, inclusive
+           * R$ 6,5 MILHÃÂES de natureza legÃÂ­tima (todas as 1xxxxxx, inclusive
            * receita real). Medido na tela antes de reverter.
            *
            * Assim ele sai de Desp. Total e reduz o valor a receber, porque
@@ -770,7 +770,7 @@ routerAdd(
           TIPO_TIT_TROCA +
           ' THEN NVL(F.VLRJURO,0)+NVL(F.VLRMULTA,0)+NVL(F.VLRDESC,0)+NVL(F.VLRIRF,0) ELSE 0 END),2) DESP_AJUSTES, ' +
           /**
-           * COLUNAS DE CAPEX â TOTAL, ABERTO E PAGO â 20/12/2026.
+           * COLUNAS DE CAPEX Ã¢ÂÂ TOTAL, ABERTO E PAGO Ã¢ÂÂ 20/12/2026.
            * ======================================================
            * DECISAO DO DONO: "siga o padrao total, aberto e pago para CAPEX".
            *
@@ -780,7 +780,7 @@ routerAdd(
            * 3.01), entao o total do dia casa com o card.
            *
            * Posicao: DEPOIS de DESP_AJUSTES (indices 15, 16, 17), no FIM do
-           * SELECT â assim nenhum indice existente muda de lugar. Foi
+           * SELECT Ã¢ÂÂ assim nenhum indice existente muda de lugar. Foi
            * exatamente um deslocamento de indice que causou a divergencia
            * corrigida hoje.
            */
@@ -843,30 +843,30 @@ routerAdd(
       }
 
       /**
-       * RESUMO POR TIPO Ã MÃS â TAREFA CASHFLOW e, 21/12/2026.
+       * RESUMO POR TIPO ÃÂ MÃÂS Ã¢ÂÂ TAREFA CASHFLOW e, 21/12/2026.
        * ====================================================
        * O DONO: "inclua tela resumo ... que deve listar como N1 mes e colunas
        * dos tipos da tela fluxo de caixa (todos, CMV, Despesas, Receitas e
-       * Capex) agrupadas por mÃªs com seus valores e, ao clicar na celula
+       * Capex) agrupadas por mÃÂªs com seus valores e, ao clicar na celula
        * (tipo x mes x valor), abrir tela com fornecedores/parceiros do tipo
        * clicado agrupados, ordem descendente de valor".
        *
        * DOIS MODOS, ambos em `?fluxo=resumo`:
-       *   sem &parceiro=  -> uma linha por mÃªs, com as 5 colunas de tipo.
-       *   com &parceiro=TIPO&mes=AAAA-MM -> parceiros daquele tipo no mÃªs.
+       *   sem &parceiro=  -> uma linha por mÃÂªs, com as 5 colunas de tipo.
+       *   com &parceiro=TIPO&mes=AAAA-MM -> parceiros daquele tipo no mÃÂªs.
        *
-       * RÃGUA (a mesma do card, para os dois nÃºmeros conversarem):
+       * RÃÂGUA (a mesma do card, para os dois nÃÂºmeros conversarem):
        *   RECEITAS = RECDESP = 1  (RECEITA_GERAL_TOT)
        *   CMV      = RECDESP = -1 e CODNAT nas naturezas de mercadoria
        *   DESPESAS = RECDESP = -1 fora das naturezas de mercadoria
-       *   CAPEX    = Ã¡rvore TGFNAT sob 3.00 menos 3.01
+       *   CAPEX    = ÃÂ¡rvore TGFNAT sob 3.00 menos 3.01
        *   TODOS    = CMV + DESPESAS
        *
-       * ATENÃÃO MEDIDA (21/12): CAPEX **ESTÃ DENTRO** de DESPESAS â medido em
-       * dez/2026, CAPEX 407.687,59 Ã© subconjunto dos 7.566.754,39 de despesa.
+       * ATENÃÂÃÂO MEDIDA (21/12): CAPEX **ESTÃÂ DENTRO** de DESPESAS Ã¢ÂÂ medido em
+       * dez/2026, CAPEX 407.687,59 ÃÂ© subconjunto dos 7.566.754,39 de despesa.
        * Por isso TODOS = CMV + DESPESAS. Somar CAPEX outra vez inflaria o
-       * total em cima do mesmo tÃ­tulo. O dono pediu as 5 colunas; aqui as 5
-       * aparecem, mas o "Todos" nÃ£o conta CAPEX duas vezes.
+       * total em cima do mesmo tÃÂ­tulo. O dono pediu as 5 colunas; aqui as 5
+       * aparecem, mas o "Todos" nÃÂ£o conta CAPEX duas vezes.
        */
       if (modoF === 'resumo') {
         const porParceiro = String(q.parceiro || '').trim()
@@ -882,7 +882,7 @@ routerAdd(
           '     WHERE N3.CODNATPAI IN (SELECT N4.CODNAT FROM TGFNAT N4 ' +
           '        WHERE N4.CODNATPAI = 3000000 AND N4.CODNAT <> 3010000)))'
         /**
-         * FILTRO DE PERIODO â 21/12/2026.
+         * FILTRO DE PERIODO Ã¢ÂÂ 21/12/2026.
          * O DONO: "verifique ... se os niveis N1 e N2 estao sendo atualizados
          * conforme todos os filtros aplicados/marcados". NAO ESTAVAM: o
          * Resumo so' conhecia (ano, mes) e devolvia SEMPRE os 12 meses do ano,
@@ -890,10 +890,10 @@ routerAdd(
          * continuava mostrando janeiro a dezembro.
          */
         /**
-         * CHAVE CURTA â 21/12/2026.
+         * CHAVE CURTA Ã¢ÂÂ 21/12/2026.
          * O campo `sankhya_cache.chave` aceita 60 caracteres. Com o periodo na
          * chave ela passou a 65 (N1) e 69 (N2): a gravacao falhava em silencio
-         * e a leitura estourava â a tela pintava "fetch error".
+         * e a leitura estourava Ã¢ÂÂ a tela pintava "fetch error".
          * Fingerprint djb2 em base36 resolve sem perder a distincao.
          */
         const deR = deFR
@@ -956,14 +956,14 @@ routerAdd(
           condPeriodoR
 
         /**
-         * MODO 2 â PARCEIROS DE UM TIPO NUM MÃS.
+         * MODO 2 Ã¢ÂÂ PARCEIROS DE UM TIPO NUM MÃÂS.
          * `?fluxo=resumo&parceiro=CMV&mesalvo=2026-03`
          */
         if (porParceiro && mesAlvo) {
           const tipoR = porParceiro.toLowerCase()
           /**
-           * CACHE DO N2 â 21/12/2026.
-           * MEDIDO na tela: a primeira abertura deu "fetch error" â as tres
+           * CACHE DO N2 Ã¢ÂÂ 21/12/2026.
+           * MEDIDO na tela: a primeira abertura deu "fetch error" Ã¢ÂÂ as tres
            * consultas (total, lista e medias do ano) rodam em SERIE e a de
            * medias varre o ANO INTEIRO por parceiro, estourando o prazo do
            * navegador. Gravar a resposta resolve a segunda abertura e as
@@ -1070,7 +1070,7 @@ routerAdd(
           const rP = rodarF(sqlP)
           if (rP.erro) return e.json(502, { ok: false, erro: 'resumo parceiros: ' + rP.erro })
           /**
-           * TOTAL EXATO DO TIPO NO MES â 21/12/2026.
+           * TOTAL EXATO DO TIPO NO MES Ã¢ÂÂ 21/12/2026.
            * A lista e' cortada por ROWNUM (o ERP devolve no maximo ~300
            * linhas por consulta), entao somar a lista daria um total MENOR
            * que a celula de origem e pareceria erro de conta. Medido: a
@@ -1121,7 +1121,7 @@ routerAdd(
             : num((rTotP.rows || [])[0] ? (rTotP.rows || [])[0][1] : 0)
           const lista = []
           /**
-           * MEDIAS DO PARCEIRO â TAREFA CASHFLOW e1 (21/12/2026).
+           * MEDIAS DO PARCEIRO Ã¢ÂÂ TAREFA CASHFLOW e1 (21/12/2026).
            * ==================================================
            * O dono: "incluir na tela resumo no n2, colunas R$ M.A, media ano,
            * % var m.a, % var ano a direita da coluna % para exibir a media de
@@ -1185,7 +1185,7 @@ routerAdd(
           const mesAtualTxt = anoF + '-' + (mesF < 10 ? '0' : '') + mesF
           const mapMa = {}
           const mapAno = {}
-          /* ERRO NAO VIRA MEDIA VAZIA â varredura item d, 21/12/2026 */
+          /* ERRO NAO VIRA MEDIA VAZIA Ã¢ÂÂ varredura item d, 21/12/2026 */
           if (rPorMes.erro) {
             try {
               console.log('[resumo medias] SQL: ' + String(rPorMes.erro).slice(0, 200))
@@ -1240,7 +1240,7 @@ routerAdd(
             listados: lista.length,
             truncado: qtdParceiros !== null && qtdParceiros > lista.length,
           }
-          /* grava para a proxima abertura â ver o comentario do cache acima */
+          /* grava para a proxima abertura Ã¢ÂÂ ver o comentario do cache acima */
           try {
             let recN2 = null
             try {
@@ -1259,18 +1259,18 @@ routerAdd(
         }
 
         /**
-         * MODO 1 â MÃS Ã TIPO.
+         * MODO 1 Ã¢ÂÂ MÃÂS ÃÂ TIPO.
          */
         /**
-         * CACHE DO N1 â LEITURA ADICIONADA 21/12/2026.
+         * CACHE DO N1 Ã¢ÂÂ LEITURA ADICIONADA 21/12/2026.
          * =========================================
          * MEDIDO: o N1 do Resumo levava 6,8-8,4 s a CADA abertura, mesmo
-         * com o cache gravado â este bloco so' GRAVAVA (no fim), nunca LIA.
+         * com o cache gravado Ã¢ÂÂ este bloco so' GRAVAVA (no fim), nunca LIA.
          * O `cache.hit` vinha sempre falso. Agora le' primeiro, como o resto
          * do projeto, e o cron de aquecimento tem o que servir.
          */
         /**
-         * O RESUMO TAMBEM PRECISA DO TTL LONGO â pendencia B, 21/12/2026.
+         * O RESUMO TAMBEM PRECISA DO TTL LONGO Ã¢ÂÂ pendencia B, 21/12/2026.
          * N1 e N2 do Resumo sao a mesma conta do Fluxo, sobre a mesma
          * tabela: mes fechado custa 30-60 s a frio e nao muda mais.
          */
@@ -1283,7 +1283,7 @@ routerAdd(
             const cR = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveR })
             if (cR) {
               /**
-               * TTL POR COMPETENCIA â pendencia B, 21/12/2026.
+               * TTL POR COMPETENCIA Ã¢ÂÂ pendencia B, 21/12/2026.
                * O Resumo NAO tinha prazo nenhum: ou servia para sempre, ou
                * nunca servia. Mes fechado usa 30 dias; o resto, 720 min.
                */
@@ -1352,7 +1352,7 @@ routerAdd(
           const desp = num(row[3])
           const cap = num(row[4])
           /**
-           * "TODOS" PASSA A INCLUIR CAPEX â ITEM c, 21/12/2026.
+           * "TODOS" PASSA A INCLUIR CAPEX Ã¢ÂÂ ITEM c, 21/12/2026.
            * ==============================================
            * O DONO: "'Todos' deve incluir Capex".
            * Antes: Todos = CMV + Despesas (CAPEX ficava fora, com a nota
@@ -1414,14 +1414,14 @@ routerAdd(
         return e.json(200, outR)
       }
 
-      // ---- movimento por dia do mÃªs pedido ----
+      // ---- movimento por dia do mÃÂªs pedido ----
       let dias = []
       if (modoF === 'dia' || modoF === 'card') {
         const rDias = rodarF(sqlFluxo(f1[0], f1[1], true))
         if (rDias.erro) return e.json(502, { ok: false, erro: 'dias: ' + rDias.erro })
         for (const row of rDias.rows || []) {
           /**
-           * INDICES DAS COLUNAS â CORRIGIDOS EM 20/12/2026.
+           * INDICES DAS COLUNAS Ã¢ÂÂ CORRIGIDOS EM 20/12/2026.
            * ==============================================
            * O DONO comparou o print do PGE com o do Sankhya (D178) e os
            * valores divergiam. MEDIDO, dia 01/12/2026, o PGE devolvia:
@@ -1440,17 +1440,17 @@ routerAdd(
            *   row[13]= DESP_PG         (lido como desp_tot)
            *   row[14]= DESP_AJUSTES    (lido como desp_pg)
            * PROVA DO DESLOCAMENTO: `efvcasa_tot = 106.387,32` e o MESMO
-           * numero de `merc_ajustes` â has dois campos lendo a mesma coluna.
+           * numero de `merc_ajustes` Ã¢ÂÂ has dois campos lendo a mesma coluna.
            *
            * No caminho SEM porDia (`lerTotal`, usado por mes/AA/MA) nao ha
            * as 3 colunas de data, e os indices de la sempre estiveram certos
-           * â por isso o total do mes fechava e o dia nao.
+           * Ã¢ÂÂ por isso o total do mes fechava e o dia nao.
            *
            * ORDEM REAL (porDia=true):
-           *   0 DTA Â· 1 DIA Â· 2 SEM Â· 3 RECEITA_GERAL_TOT Â· 4 RECEITA_GERAL_PG
-           *   5 RECEITA_GERAL_AJUSTES Â· 6 MERC_TOT Â· 7 MERC_PG Â· 8 MERC_AJUSTES
-           *   9 EFVCASA_TOT Â· 10 EFVCASA_PG Â· 11 EFVCASA_AJUSTES
-           *   12 DESP_TOT Â· 13 DESP_PG Â· 14 DESP_AJUSTES
+           *   0 DTA ÃÂ· 1 DIA ÃÂ· 2 SEM ÃÂ· 3 RECEITA_GERAL_TOT ÃÂ· 4 RECEITA_GERAL_PG
+           *   5 RECEITA_GERAL_AJUSTES ÃÂ· 6 MERC_TOT ÃÂ· 7 MERC_PG ÃÂ· 8 MERC_AJUSTES
+           *   9 EFVCASA_TOT ÃÂ· 10 EFVCASA_PG ÃÂ· 11 EFVCASA_AJUSTES
+           *   12 DESP_TOT ÃÂ· 13 DESP_PG ÃÂ· 14 DESP_AJUSTES
            */
           const mercT = num(row[6])
           const despT = num(row[12])
@@ -1470,11 +1470,11 @@ routerAdd(
             receita_ajustes: rr(recA),
             receita_pd: rr(recT - (recP + recA)),
             /**
-             * MESMA CORRECAO DE INDICE â 20/12/2026.
+             * MESMA CORRECAO DE INDICE Ã¢ÂÂ 20/12/2026.
              * `merc_pg` lia row[8] (que e MERC_AJUSTES), `merc_ajustes` lia
              * row[9] (EFVCASA_TOT), `efvcasa_*` lia row[10..12] (EFVCASA_PG,
              * EFVCASA_AJUSTES, DESP_TOT) e `desp_pg`/`desp_ajustes` liam
-             * row[14]/row[15] â a ultima alem do fim da lista.
+             * row[14]/row[15] Ã¢ÂÂ a ultima alem do fim da lista.
              */
             merc_tot: rr(mercT),
             merc_pg: rr(num(row[7])),
@@ -1493,14 +1493,14 @@ routerAdd(
             geral_ajustes: rr(gerA),
             geral_pd: rr(gerT - (gerP + gerA)),
             /**
-             * CAPEX â TOTAL, ABERTO (= total â pago â ajustes) E PAGO.
+             * CAPEX Ã¢ÂÂ TOTAL, ABERTO (= total Ã¢ÂÂ pago Ã¢ÂÂ ajustes) E PAGO.
              * Indices 15..17, os ULTIMOS do SELECT (ver o comentario la').
              */
             capex_tot: rr(num(row[15])),
             capex_pg: rr(num(row[16])),
             capex_ajustes: rr(num(row[17])),
             capex_pd: rr(num(row[15]) - (num(row[16]) + num(row[17]))),
-            // saldo do dia: recebido â pago
+            // saldo do dia: recebido Ã¢ÂÂ pago
             saldo: rr(recP - gerP),
           })
         }
@@ -1525,7 +1525,7 @@ routerAdd(
           desp_pg: rr(num(row[10])),
           desp_ajustes: rr(num(row[11])),
           /**
-           * CAPEX no caminho SEM `porDia` â indices 12, 13, 14.
+           * CAPEX no caminho SEM `porDia` Ã¢ÂÂ indices 12, 13, 14.
            * Aqui NAO existem as 3 colunas de data, entao o deslocamento e'
            * outro: sem `porDia` o SELECT comeca em RECEITA_GERAL_TOT.
            * (Com `porDia` sao 15, 16, 17.) Confundir os dois foi o defeito
@@ -1539,40 +1539,40 @@ routerAdd(
       }
 
       /**
-       * UMA CONSULTA PARA AS 3 JANELAS â 29/11/2026
+       * UMA CONSULTA PARA AS 3 JANELAS Ã¢ÂÂ 29/11/2026
        *
-       * MEDIDO: cada janela leva 1,4-1,6 s isolada, mas 4 chamadas em sÃ©rie
-       * (dias + mÃªs + A.A + M.A) somavam >120 s e o gateway devolvia 504.
-       * O custo nÃ£o era a consulta: era o acÃºmulo sequencial.
+       * MEDIDO: cada janela leva 1,4-1,6 s isolada, mas 4 chamadas em sÃÂ©rie
+       * (dias + mÃÂªs + A.A + M.A) somavam >120 s e o gateway devolvia 504.
+       * O custo nÃÂ£o era a consulta: era o acÃÂºmulo sequencial.
        *
-       * Aqui as 3 janelas vÃ£o numa consulta sÃ³, rotuladas por JANELA, e o
-       * mÃªs tambÃ©m sai de lÃ¡ â o `dias` jÃ¡ traz valor por dia e Ã© somado aqui.
+       * Aqui as 3 janelas vÃÂ£o numa consulta sÃÂ³, rotuladas por JANELA, e o
+       * mÃÂªs tambÃÂ©m sai de lÃÂ¡ Ã¢ÂÂ o `dias` jÃÂ¡ traz valor por dia e ÃÂ© somado aqui.
        */
       /**
-       * ORA-00904 "F"."VLRIRF" â corrigido em 29/11/2026.
+       * ORA-00904 "F"."VLRIRF" Ã¢ÂÂ corrigido em 29/11/2026.
        *
        * A subconsulta era `SELECT F.*` e a camada externa referenciava
-       * `F.VLRIRF`. Neste Sankhya o `SELECT F.*` nÃ£o propaga todas as colunas
+       * `F.VLRIRF`. Neste Sankhya o `SELECT F.*` nÃÂ£o propaga todas as colunas
        * com o alias, e o Oracle rejeita.
        *
-       * CorreÃ§Ã£o: a subconsulta LISTA as colunas e os AJUSTES
-       * (juros/multa/desconto/IRRF) sÃ£o calculados UMA vez, dentro dela.
+       * CorreÃÂ§ÃÂ£o: a subconsulta LISTA as colunas e os AJUSTES
+       * (juros/multa/desconto/IRRF) sÃÂ£o calculados UMA vez, dentro dela.
        */
       /**
-       * TRÃS JANELAS NUMA CONSULTA â CTE nomeada (29/11/2026)
+       * TRÃÂS JANELAS NUMA CONSULTA Ã¢ÂÂ CTE nomeada (29/11/2026)
        *
        * Corrige dois erros do Oracle:
        *
-       * 1) ORA-00979 "nÃ£o Ã© uma expressÃ£o GROUP BY"
+       * 1) ORA-00979 "nÃÂ£o ÃÂ© uma expressÃÂ£o GROUP BY"
        *    O `TO_CHAR(F.DTVENC,'DD')` lia a data COM hora enquanto o GROUP BY
-       *    usava `TRUNC`. Aqui a data jÃ¡ sai truncada da CTE, como `DTA`.
+       *    usava `TRUNC`. Aqui a data jÃÂ¡ sai truncada da CTE, como `DTA`.
        *
-       * 2) ORA-00904 `"F"."VLRIRF" identificador invÃ¡lido`
-       *    Referenciar F.VLRIRF sobre uma subconsulta nÃ£o funciona neste
+       * 2) ORA-00904 `"F"."VLRIRF" identificador invÃÂ¡lido`
+       *    Referenciar F.VLRIRF sobre uma subconsulta nÃÂ£o funciona neste
        *    Sankhya. A CTE LISTA as colunas e calcula `AJ` uma vez.
        *
-       * Por que uma consulta sÃ³: medido 1,4-1,6 s por janela, mas QUATRO
-       * chamadas em sÃ©rie (dias + mÃªs + A.A + M.A) somavam >120 s â 504.
+       * Por que uma consulta sÃÂ³: medido 1,4-1,6 s por janela, mas QUATRO
+       * chamadas em sÃÂ©rie (dias + mÃÂªs + A.A + M.A) somavam >120 s Ã¢ÂÂ 504.
        */
       const sql3Janelas =
         'WITH R AS ( ' +
@@ -1645,13 +1645,13 @@ routerAdd(
         ' ROUND(SUM(CASE WHEN RECDESP=1 THEN VLRTOT ELSE 0 END),2) REC_TOT, ' +
         ' ROUND(SUM(CASE WHEN RECDESP=1 THEN PAGO ELSE 0 END),2) REC_PG, ' +
         /**
-         * RECEITA AJUSTE TAMBÃM AQUI â 21/12/2026.
+         * RECEITA AJUSTE TAMBÃÂM AQUI Ã¢ÂÂ 21/12/2026.
          * Este SELECT monta M.A/A.A e o total do card. Sem repetir a regra do
-         * estorno, o dia fecharia certo e o mÃªs nÃ£o.
+         * estorno, o dia fecharia certo e o mÃÂªs nÃÂ£o.
          */
         /**
-         * RECEITA AJUSTE NOS TOTAIS â mesmo critÃ©rio do outro SELECT
-         * (21/12/2026): estorno Ã© RECDESP=-1 fora dos 5 grupos de despesa.
+         * RECEITA AJUSTE NOS TOTAIS Ã¢ÂÂ mesmo critÃÂ©rio do outro SELECT
+         * (21/12/2026): estorno ÃÂ© RECDESP=-1 fora dos 5 grupos de despesa.
          */
         ' ROUND(SUM(CASE WHEN RECDESP=1 THEN AJ ' +
         '  WHEN RECDESP=-1 AND NVL(CODTIPTIT,0) = ' +
@@ -1737,18 +1737,18 @@ routerAdd(
       const cardMA = montarCard(tMA)
 
       /**
-       * VARIAÃÃO PERCENTUAL COM BASE NEGATIVA â 01/12/2026
+       * VARIAÃÂÃÂO PERCENTUAL COM BASE NEGATIVA Ã¢ÂÂ 01/12/2026
        * ====================================================
-       * `(atual - anterior) / anterior` sÃ³ tem leitura quando o denominador Ã©
-       * POSITIVO. Com base negativa o sinal inverte e o nÃºmero mente.
+       * `(atual - anterior) / anterior` sÃÂ³ tem leitura quando o denominador ÃÂ©
+       * POSITIVO. Com base negativa o sinal inverte e o nÃÂºmero mente.
        *
        * EXEMPLO REAL (Fluxo de Caixa, out/2026):
        *   M.A  saldo = -2.347.632,80
-       *   mÃªs  saldo =     94.065,76
-       *   fÃ³rmula  â -104%   ("parece que caiu", mas o saldo MELHOROU 2,4 Mi)
+       *   mÃÂªs  saldo =     94.065,76
+       *   fÃÂ³rmula  Ã¢ÂÂ -104%   ("parece que caiu", mas o saldo MELHOROU 2,4 Mi)
        *
        * Por isso, quando `b <= 0`, devolvemos `null` em vez de um percentual
-       * sem sentido. O FRONT entÃ£o mostra a DIFERENÃA EM R$ (opÃ§Ã£o escolhida
+       * sem sentido. O FRONT entÃÂ£o mostra a DIFERENÃÂA EM R$ (opÃÂ§ÃÂ£o escolhida
        * pelo dono), que comunica o que aconteceu sem ambiguidade.
        */
       const vp2 = function (a, b) {
@@ -1759,8 +1759,8 @@ routerAdd(
       const payloadFluxo = {
         ok: true,
         modulo: modoF,
-        periodo: 'MÃªs ' + mF + '/' + anoF,
-        comparativos: { aa: 'mesmo mÃªs de ' + (anoF - 1), ma: mmFAm + '/' + anoFAm },
+        periodo: 'MÃÂªs ' + mF + '/' + anoF,
+        comparativos: { aa: 'mesmo mÃÂªs de ' + (anoF - 1), ma: mmFAm + '/' + anoFAm },
         card: cardMes
           ? {
               mes: cardMes,
@@ -1797,20 +1797,20 @@ routerAdd(
     }
 
     // ======================================================================
-    // CARD INVESTIMENTOS â item 13 (30/11/2026)
+    // CARD INVESTIMENTOS Ã¢ÂÂ item 13 (30/11/2026)
     //
-    // "Criar card Investimentos a partir da estrutura e cÃ³digo do card
+    // "Criar card Investimentos a partir da estrutura e cÃÂ³digo do card
     //  despesas considerando somente documentos que tenham o grupo de
     //  natureza pai 3.00.00.00 e seus subgrupos."
     //
-    // A estrutura Ã© a MESMA do Despesas: nÃ­veis loja â grupo de natureza â
-    // natureza â documentos. Muda apenas o ESCOPO:
-    //   Â· natural de nÃ­vel 2 = 3.00.00 (INVESTIMENTOS)
-    //   Â· inclui TODOS os subgrupos (3.01 estoque, 3.02 permanentes, ...)
+    // A estrutura ÃÂ© a MESMA do Despesas: nÃÂ­veis loja Ã¢ÂÂ grupo de natureza Ã¢ÂÂ
+    // natureza Ã¢ÂÂ documentos. Muda apenas o ESCOPO:
+    //   ÃÂ· natural de nÃÂ­vel 2 = 3.00.00 (INVESTIMENTOS)
+    //   ÃÂ· inclui TODOS os subgrupos (3.01 estoque, 3.02 permanentes, ...)
     //
-    // Repare: no card Despesas o 3.01 (INVESTIMENTO EM ESTOQUE) Ã© EXCLUÃDO
-    // (`NAO_DESPESA`) porque Ã© compra de ativo, nÃ£o despesa. Aqui ele Ã© o
-    // centro do card â Ã© exatamente o que o dono quer ver separado.
+    // Repare: no card Despesas o 3.01 (INVESTIMENTO EM ESTOQUE) ÃÂ© EXCLUÃÂDO
+    // (`NAO_DESPESA`) porque ÃÂ© compra de ativo, nÃÂ£o despesa. Aqui ele ÃÂ© o
+    // centro do card Ã¢ÂÂ ÃÂ© exatamente o que o dono quer ver separado.
     // ======================================================================
     if (String(q.investimentos || '')) {
       const modoInv = String(q.investimentos).trim()
@@ -1818,14 +1818,14 @@ routerAdd(
       const mesI = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
       const empI = String(q.empresa || '').trim()
       /**
-       * CACHE DO INVESTIMENTOS â 04/12/2026
+       * CACHE DO INVESTIMENTOS Ã¢ÂÂ 04/12/2026
        * ==================================
        * MEDIDO: a tela levava 30-88 s para abrir. Cada abertura refazia 3
-       * consultas ao ERP (mÃªs, M.A, A.A) mais o nÃ­vel pedido.
+       * consultas ao ERP (mÃÂªs, M.A, A.A) mais o nÃÂ­vel pedido.
        *
-       * Mesmo padrÃ£o de `casafruti_des_` jÃ¡ usado no card: grava a resposta
+       * Mesmo padrÃÂ£o de `casafruti_des_` jÃÂ¡ usado no card: grava a resposta
        * inteira em `sankhya_cache` e serve em milissegundos dentro do TTL.
-       * Chave por (ano, mÃªs, modo, empresa, grupo, natureza) â cada recorte
+       * Chave por (ano, mÃÂªs, modo, empresa, grupo, natureza) Ã¢ÂÂ cada recorte
        * tem o seu cache.
        */
       const chaveInv =
@@ -1850,7 +1850,7 @@ routerAdd(
           if (cacheInv) {
             const idadeMin =
               (Date.now() - new Date(cacheInv.getString('gerado_em') || 0).getTime()) / 60000
-            /* TTL por competencia â pendencia B, 21/12/2026 (mes fechado: 30 dias) */
+            /* TTL por competencia Ã¢ÂÂ pendencia B, 21/12/2026 (mes fechado: 30 dias) */
             const fechInv =
               anoI * 100 + mesI < new Date().getUTCFullYear() * 100 + (new Date().getUTCMonth() + 1)
             if (idadeMin < (fechInv ? 60 * 24 * 30 : 720)) {
@@ -1871,7 +1871,7 @@ routerAdd(
 
       const edgeI = $secrets.get('PGE_EDGE_URL') || ''
       const secI = $secrets.get('PGE_PROXY_SECRET') || ''
-      if (!edgeI || !secI) return e.json(502, { ok: false, erro: 'Proxy nÃ£o configurado.' })
+      if (!edgeI || !secI) return e.json(502, { ok: false, erro: 'Proxy nÃÂ£o configurado.' })
 
       let credI = null
       try {
@@ -1887,7 +1887,7 @@ routerAdd(
           } catch (_) {}
           const limpoI = function (v) {
             const s = String(v || '').trim()
-            return s && s.indexOf('â¢') === -1 ? s : ''
+            return s && s.indexOf('Ã¢ÂÂ¢') === -1 ? s : ''
           }
           credI = {
             base_url: limpoI(ccI.base_url) || 'https://api.sankhya.com.br',
@@ -1938,34 +1938,34 @@ routerAdd(
       const fimI = '01/' + pI + '/' + afI
 
       /**
-       * ESCOPO: naturezas cujo PAI de nÃ­vel 2 Ã© 3.00.00 (INVESTIMENTOS).
+       * ESCOPO: naturezas cujo PAI de nÃÂ­vel 2 ÃÂ© 3.00.00 (INVESTIMENTOS).
        * `TGFNAT` guarda a hierarquia em CODNAT (filho) + CODNATPAI (pai);
        * pego o grupo
-       * 3000000 e desÃ§o para os filhos dele.
+       * 3000000 e desÃÂ§o para os filhos dele.
        */
       /**
-       * A coluna de hierarquia do TGFNAT Ã© **CODNATPAI**, nÃ£o CODGRUPAI
-       * (conferido em ALL_TAB_COLUMNS: CODNATPAI existe, CODGRUPAI nÃ£o â
+       * A coluna de hierarquia do TGFNAT ÃÂ© **CODNATPAI**, nÃÂ£o CODGRUPAI
+       * (conferido em ALL_TAB_COLUMNS: CODNATPAI existe, CODGRUPAI nÃÂ£o Ã¢ÂÂ
        * essa era a causa do ORA-00904).
        *
-       * 3.00.00 tem cÃ³digo 3000000. Os filhos (3.01.00 = 3010000,
+       * 3.00.00 tem cÃÂ³digo 3000000. Os filhos (3.01.00 = 3010000,
        * 3.02.00 = 3020000, ...) apontam para ele por CODNATPAI, e as
-       * naturezas analÃ­ticas apontam para os filhos. TrÃªs nÃ­veis de descida.
+       * naturezas analÃÂ­ticas apontam para os filhos. TrÃÂªs nÃÂ­veis de descida.
        */
       /**
-       * ITEM 13 E 12d â "remova do card Investimentos os dados do grupo
-       * estoque" Â· "Estoque nÃ£o Ã© despesa nem investimento" (30/11/2026)
+       * ITEM 13 E 12d Ã¢ÂÂ "remova do card Investimentos os dados do grupo
+       * estoque" ÃÂ· "Estoque nÃÂ£o ÃÂ© despesa nem investimento" (30/11/2026)
        *
-       * O card pegava TODA a Ã¡rvore sob 3.00.00, e o maior filho Ã© o 3.01
-       * (ESTOQUE) com R$ 13,6 Mi â que Ã© compra de mercadoria para revenda,
-       * um ativo circulante, nÃ£o investimento em capital.
+       * O card pegava TODA a ÃÂ¡rvore sob 3.00.00, e o maior filho ÃÂ© o 3.01
+       * (ESTOQUE) com R$ 13,6 Mi Ã¢ÂÂ que ÃÂ© compra de mercadoria para revenda,
+       * um ativo circulante, nÃÂ£o investimento em capital.
        *
-       * Agora o escopo Ã© 3.00.00 MENOS o ramo 3.01:
-       *   entram  3.02 permanentes, 3.03 imobilizado, 3.04 intangÃ­vel...
+       * Agora o escopo ÃÂ© 3.00.00 MENOS o ramo 3.01:
+       *   entram  3.02 permanentes, 3.03 imobilizado, 3.04 intangÃÂ­vel...
        *   sai     3.01 estoque (e todos os seus descendentes)
        *
-       * O cÃ³digo exato do 3.01 no TGFNAT Ã© descoberto pela descriÃ§Ã£o, porque
-       * o dono citou "3.01" na tela e o cÃ³digo numÃ©rico pode variar.
+       * O cÃÂ³digo exato do 3.01 no TGFNAT ÃÂ© descoberto pela descriÃÂ§ÃÂ£o, porque
+       * o dono citou "3.01" na tela e o cÃÂ³digo numÃÂ©rico pode variar.
        */
       const paiEstoqueNAT = '3010000'
       const filtroEscopoI =
@@ -2006,7 +2006,7 @@ routerAdd(
       const filtroEmpI = /^\d+$/.test(empI) ? ' AND F.CODEMP = ' + empI + ' ' : ' '
       const filtroNatI = /^\d+$/.test(natI) ? ' AND F.CODNAT = ' + natI + ' ' : ' '
       /**
-       * FILTRO DE GRUPO â CORRIGIDO 21/12/2026.
+       * FILTRO DE GRUPO Ã¢ÂÂ CORRIGIDO 21/12/2026.
        * ======================================
        * O DONO: "na tela de investimentos, ao clicar no nivel de grupos de
        * naturezas, nao abre naturezas e depois nao abre documentos".
@@ -2014,7 +2014,7 @@ routerAdd(
        * CAUSA RAIZ: existia UM so' filtro, escrito `PAI.CODNAT = <grupo>`.
        * O alias `PAI` so' existe no SELECT do N2 (onde ha o
        * `JOIN TGFNAT PAI`). O SELECT do N3 tem apenas `F` e `N`, entao o
-       * Oracle rejeitava com ORA-00904 ("identificador invalido") â e o
+       * Oracle rejeitava com ORA-00904 ("identificador invalido") Ã¢ÂÂ e o
        * `if (!rN3.erro)` engolia o erro e devolvia lista vazia. A tela
        * pintava "Nenhum lancamento neste nivel" e nenhum documento podia
        * ser aberto, porque o N4 depende da natureza que o N3 deveria listar.
@@ -2025,7 +2025,7 @@ routerAdd(
       const filtroGrupoI = /^\d+$/.test(grupoI) ? ' AND PAI.CODNAT = ' + grupoI + ' ' : ' '
       const filtroGrupoN3I = /^\d+$/.test(grupoI) ? ' AND N.CODNATPAI = ' + grupoI + ' ' : ' '
 
-      // ---- nÃ­vel 1: por empresa ----
+      // ---- nÃÂ­vel 1: por empresa ----
       const sqlN1 =
         'SELECT F.CODEMP, ROUND(SUM(F.VLRDESDOB),2) V, COUNT(DISTINCT F.NUNOTA) N ' +
         'FROM TGFFIN F ' +
@@ -2043,18 +2043,18 @@ routerAdd(
       if (rN1.erro) return e.json(502, { ok: false, erro: 'n1: ' + rN1.erro })
 
       /**
-       * TOTAIS DE M.A E A.A DO CARD â item m (03/12/2026)
+       * TOTAIS DE M.A E A.A DO CARD Ã¢ÂÂ item m (03/12/2026)
        * ================================================
-       * O DONO: "o card Investimentos estÃ¡ sem valor e sem % variaÃ§Ã£o M.A e
-       * tambÃ©m sem o valor e sem % variaÃ§Ã£o A.A".
+       * O DONO: "o card Investimentos estÃÂ¡ sem valor e sem % variaÃÂ§ÃÂ£o M.A e
+       * tambÃÂ©m sem o valor e sem % variaÃÂ§ÃÂ£o A.A".
        *
        * CAUSA MEDIDA: o objeto `card` devolvia apenas `mes` e `total_notas`.
-       * O front jÃ¡ tinha os dois blocos do rodapÃ© desenhados e esperava
-       * `card.ma`, `card.aa`, `card.var_ma`, `card.var_aa` â que nunca
-       * chegavam. Por isso os quatro campos ficavam em "â".
+       * O front jÃÂ¡ tinha os dois blocos do rodapÃÂ© desenhados e esperava
+       * `card.ma`, `card.aa`, `card.var_ma`, `card.var_aa` Ã¢ÂÂ que nunca
+       * chegavam. Por isso os quatro campos ficavam em "Ã¢ÂÂ".
        *
-       * A consulta Ã© a MESMA do mÃªs, sÃ³ trocando a janela: mÃªs anterior e
-       * mesmo mÃªs do ano anterior. Sem escopo novo, sem regra nova.
+       * A consulta ÃÂ© a MESMA do mÃÂªs, sÃÂ³ trocando a janela: mÃÂªs anterior e
+       * mesmo mÃÂªs do ano anterior. Sem escopo novo, sem regra nova.
        */
       const mesAntI = mesI === 1 ? 12 : mesI - 1
       const anoAntI = mesI === 1 ? anoI - 1 : anoI
@@ -2107,7 +2107,7 @@ routerAdd(
         })
       }
 
-      // ---- nÃ­vel 2: grupo de natureza (3.01, 3.02, ...) ----
+      // ---- nÃÂ­vel 2: grupo de natureza (3.01, 3.02, ...) ----
       let n2I = []
       let n3I = []
       let n4I = []
@@ -2117,7 +2117,7 @@ routerAdd(
           '  COUNT(DISTINCT F.NUNOTA) N ' +
           'FROM TGFFIN F ' +
           'JOIN TGFNAT N ON N.CODNAT = F.CODNAT ' +
-          // hierarquia real: CODNATPAI (CODGRUPAI nÃ£o existe em TGFNAT)
+          // hierarquia real: CODNATPAI (CODGRUPAI nÃÂ£o existe em TGFNAT)
           'JOIN TGFNAT PAI ON PAI.CODNAT = N.CODNATPAI ' +
           'WHERE F.DTVENC >= ' +
           todI(iniI) +
@@ -2149,11 +2149,11 @@ routerAdd(
         }
       }
 
-      // ---- nÃ­vel 3: natureza filha ----
+      // ---- nÃÂ­vel 3: natureza filha ----
       /**
-       * N3 SÃ QUANDO Ã N3 â TAREFA OPEX c, 21/12/2026.
-       * Era `'n3' || 'n4'`: abrir os DOCUMENTOS (N4) refazia a agregaÃ§Ã£o
-       * inteira de naturezas, cujo resultado nem Ã© usado na resposta do N4.
+       * N3 SÃÂ QUANDO ÃÂ N3 Ã¢ÂÂ TAREFA OPEX c, 21/12/2026.
+       * Era `'n3' || 'n4'`: abrir os DOCUMENTOS (N4) refazia a agregaÃÂ§ÃÂ£o
+       * inteira de naturezas, cujo resultado nem ÃÂ© usado na resposta do N4.
        * Duas consultas pesadas ao ERP por clique. MEDIDO: N3 frio 12,39s.
        */
       if (modoInv === 'n3') {
@@ -2175,7 +2175,7 @@ routerAdd(
           'GROUP BY N.CODNAT, N.DESCRNAT ORDER BY V DESC'
         const rN3 = rodarI(sqlN3)
         /**
-         * ERRO DE SQL NAO PODE VIRAR "NENHUM LANCAMENTO" â 21/12/2026.
+         * ERRO DE SQL NAO PODE VIRAR "NENHUM LANCAMENTO" Ã¢ÂÂ 21/12/2026.
          * Era `if (!rN3.erro) { ... }` sem else: o ORA-00904 do alias PAI
          * chegava aqui e a resposta saia com `n3: []`, indistinguivel de um
          * mes sem movimento. Agora o erro aparece na resposta e no log.
@@ -2198,7 +2198,7 @@ routerAdd(
         }
       }
 
-      // ---- nÃ­vel 4: documentos ----
+      // ---- nÃÂ­vel 4: documentos ----
       if (modoInv === 'n4' && /^\d+$/.test(natI)) {
         /* N4 filtra por F.CODNAT = natureza (filtroNatI), nunca por grupo: aqui nao ha JOIN com TGFNAT. */
         const sqlN4 =
@@ -2207,9 +2207,9 @@ routerAdd(
           'FROM TGFFIN F ' +
           'LEFT JOIN TGFPAR P ON P.CODPARC = F.CODPARC ' +
           /**
-           * JOIN COM TGFNAT REMOVIDO â OPEX c, 21/12/2026.
-           * Todos os documentos sÃ£o da MESMA natureza (o WHERE fixa
-           * F.CODNAT), entÃ£o o join varria TGFNAT por linha sem acrescentar
+           * JOIN COM TGFNAT REMOVIDO Ã¢ÂÂ OPEX c, 21/12/2026.
+           * Todos os documentos sÃÂ£o da MESMA natureza (o WHERE fixa
+           * F.CODNAT), entÃÂ£o o join varria TGFNAT por linha sem acrescentar
            * nada ao resultado.
            */
           'WHERE F.DTVENC >= ' +
@@ -2224,7 +2224,7 @@ routerAdd(
           (empI ? ' AND F.CODEMP = ' + empI + ' ' : ' ') +
           ''
         const rN4 = rodarI(sqlN4)
-        /* ERRO NAO VIRA LISTA VAZIA â varredura item d, 21/12/2026 */
+        /* ERRO NAO VIRA LISTA VAZIA Ã¢ÂÂ varredura item d, 21/12/2026 */
         if (rN4.erro) {
           try {
             console.log('[investimentos n4] SQL: ' + String(rN4.erro).slice(0, 200))
@@ -2250,13 +2250,13 @@ routerAdd(
       }
 
       /**
-       * GRAVA O CACHE â 04/12/2026
-       * Uma resposta por recorte, servida na prÃ³xima abertura em ms.
+       * GRAVA O CACHE Ã¢ÂÂ 04/12/2026
+       * Uma resposta por recorte, servida na prÃÂ³xima abertura em ms.
        */
       const payloadInv = {
         ok: true,
         modulo: modoInv,
-        periodo: 'MÃªs ' + mI + '/' + anoI,
+        periodo: 'MÃÂªs ' + mI + '/' + anoI,
         escopo: 'Naturezas sob 3.00.00 (INVESTIMENTOS)',
         cache: { hit: false },
         card: {
@@ -2298,13 +2298,13 @@ routerAdd(
       const grupoD = String(q.grupo || '').trim()
       const natD = String(q.nat || '').trim()
       /**
-       * CACHE DE DESPESAS â 04/12/2026
+       * CACHE DE DESPESAS Ã¢ÂÂ 04/12/2026
        * =============================
-       * MEDIDO: 21 s por abertura. Cada clique no card refazia a Ã¡rvore de
+       * MEDIDO: 21 s por abertura. Cada clique no card refazia a ÃÂ¡rvore de
        * naturezas (TGFNAT inteira) mais 3 janelas de TGFFIN no ERP.
        *
-       * Mesmo padrÃ£o do card e do Investimentos: a resposta do recorte fica
-       * em `sankhya_cache` por 12 h. Chave por (ano, mÃªs, modo, empresa,
+       * Mesmo padrÃÂ£o do card e do Investimentos: a resposta do recorte fica
+       * em `sankhya_cache` por 12 h. Chave por (ano, mÃÂªs, modo, empresa,
        * grupo, natureza).
        */
       const chaveDes =
@@ -2329,7 +2329,7 @@ routerAdd(
             const idadeDes =
               (Date.now() - new Date(cDes.getString('gerado_em') || 0).getTime()) / 60000
             /**
-             * TTL POR COMPETENCIA â 21/12/2026 (pendencia B).
+             * TTL POR COMPETENCIA Ã¢ÂÂ 21/12/2026 (pendencia B).
              * Mes fechado nao muda mais: 30 dias em vez de 12 h. Medido:
              * despesas de jan/26 custava 12,4 s a frio, todo dia.
              */
@@ -2351,7 +2351,7 @@ routerAdd(
 
       const edgeD = $secrets.get('PGE_EDGE_URL') || ''
       const secD = $secrets.get('PGE_PROXY_SECRET') || ''
-      if (!edgeD || !secD) return e.json(502, { ok: false, erro: 'Proxy nÃ£o configurado.' })
+      if (!edgeD || !secD) return e.json(502, { ok: false, erro: 'Proxy nÃÂ£o configurado.' })
 
       let credD = null
       try {
@@ -2367,7 +2367,7 @@ routerAdd(
           } catch (_) {}
           const limpoD = function (v) {
             const s = String(v || '').trim()
-            return s && s.indexOf('â¢') === -1 ? s : ''
+            return s && s.indexOf('Ã¢ÂÂ¢') === -1 ? s : ''
           }
           credD = {
             base_url: limpoD(ccD.base_url) || 'https://api.sankhya.com.br',
@@ -2408,20 +2408,20 @@ routerAdd(
         }
       }
 
-      // ---- janelas: mÃªs, A.A, M.A ----
+      // ---- janelas: mÃÂªs, A.A, M.A ----
       const mD = String(mesD).padStart(2, '0')
       const pd = mesD === 12 ? '01' : String(mesD + 1).padStart(2, '0')
       const afd = mesD === 12 ? anoD + 1 : anoD
       const d1 = ['01/' + mD + '/' + anoD, '01/' + pd + '/' + afd]
       /**
-       * JANELA DO ANO ANTERIOR â CORRIGIDA 18/12/2026 (TAREFA CARDS)
+       * JANELA DO ANO ANTERIOR Ã¢ÂÂ CORRIGIDA 18/12/2026 (TAREFA CARDS)
        * ============================================================
        * O DONO: "cards sem valores de A.A ao filtrar dez/26".
        *
        * `afd` (fim do mes corrente) ja tratava dezembro, mas o `d2` usava
        * `(anoD - 1)` nas DUAS pontas. Em dezembro isso monta
        *   01/12/2025 ate 01/01/2025
-       * â intervalo invertido: o Oracle devolve zero linhas e o card mostra
+       * Ã¢ÂÂ intervalo invertido: o Oracle devolve zero linhas e o card mostra
        * A.A = 0 sem erro nenhum. Era o caso de Despesas e Fluxo de Caixa.
        *
        * Agora o fim acompanha o mes: dezembro fecha em 01/01/2026.
@@ -2440,7 +2440,7 @@ routerAdd(
       }
       const fltE = /^\d+$/.test(empD) ? ' AND F.CODEMP = ' + empD + ' ' : ''
 
-      // ---- Ã¡rvore de naturezas (tabela pequena, uma vez) ----
+      // ---- ÃÂ¡rvore de naturezas (tabela pequena, uma vez) ----
       const rNat = rodarD('SELECT CODNAT, CODNATPAI, DESCRNAT, GRAU, ANALITICA FROM TGFNAT')
       if (rNat.erro) return e.json(502, { ok: false, erro: 'naturezas: ' + rNat.erro })
       const nat = {}
@@ -2453,7 +2453,7 @@ routerAdd(
           analitica: String(r[4] || ''),
         }
       }
-      // sobe a cadeia atÃ© a raiz devolvendo os ancestrais
+      // sobe a cadeia atÃÂ© a raiz devolvendo os ancestrais
       const ancestrais = function (cod) {
         const out = []
         let cur = nat[String(cod)]
@@ -2468,28 +2468,28 @@ routerAdd(
       }
 
       /**
-       * COMPOSIÃÃO DE DESPESA CONFORME O ERP â 29/11/2026
+       * COMPOSIÃÂÃÂO DE DESPESA CONFORME O ERP Ã¢ÂÂ 29/11/2026
        * ================================================
        * O dono mandou o SQL do Sankhya e pediu para conferir se o card usa a
-       * MESMA composiÃ§Ã£o. NÃ£o usava. ComparaÃ§Ã£o:
+       * MESMA composiÃÂ§ÃÂ£o. NÃÂ£o usava. ComparaÃÂ§ÃÂ£o:
        *
-       *   critÃ©rio do ERP              antes (eu)            agora
-       *   âââââââââââââââââââââââââ    âââââââââââââââââââ   âââââââââââââââââ
-       *   RECDESP IN (-1,1)            nÃ£o filtrava          RECDESP = -1
-       *   PROVISAO != 'S'              nÃ£o excluÃ­a           exclui provisionado
-       *   VLRDESDOB > 0                nÃ£o filtrava          filtra
+       *   critÃÂ©rio do ERP              antes (eu)            agora
+       *   Ã¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂ    Ã¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂ   Ã¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂ
+       *   RECDESP IN (-1,1)            nÃÂ£o filtrava          RECDESP = -1
+       *   PROVISAO != 'S'              nÃÂ£o excluÃÂ­a           exclui provisionado
+       *   VLRDESDOB > 0                nÃÂ£o filtrava          filtra
        *   DTVENC (vencimento)          DTNEG                 DTVENC
-       *   despesa = RECDESP -1         deduzia pela Ã¡rvore    campo prÃ³prio
+       *   despesa = RECDESP -1         deduzia pela ÃÂ¡rvore    campo prÃÂ³prio
        *
-       * POR QUE `RECDESP = -1` E NÃO A ÃRVORE DE NATUREZAS
-       * O ERP separa RECEBER (RECDESP = 1) de PAGAR (-1) pelo prÃ³prio campo.
+       * POR QUE `RECDESP = -1` E NÃÂO A ÃÂRVORE DE NATUREZAS
+       * O ERP separa RECEBER (RECDESP = 1) de PAGAR (-1) pelo prÃÂ³prio campo.
        * Eu tentava deduzir olhando a hierarquia do TGFNAT, e o resultado era
-       * outro nÃºmero: R$ 5,1 Mi contra um valor que nÃ£o segue a rÃ©gua do ERP.
-       * A Ã¡rvore continua servindo para AGRUPAR (nÃ­veis 2 e 3), mas nÃ£o para
-       * decidir o que Ã© despesa.
+       * outro nÃÂºmero: R$ 5,1 Mi contra um valor que nÃÂ£o segue a rÃÂ©gua do ERP.
+       * A ÃÂ¡rvore continua servindo para AGRUPAR (nÃÂ­veis 2 e 3), mas nÃÂ£o para
+       * decidir o que ÃÂ© despesa.
        *
-       * `AJUSTES` (juros/multa/desconto/IRRF) NÃO entram no total: o ERP usa
-       * para achar o "pago Ã a pagar". Aqui somamos VLRDESDOB puro.
+       * `AJUSTES` (juros/multa/desconto/IRRF) NÃÂO entram no total: o ERP usa
+       * para achar o "pago ÃÂ a pagar". Aqui somamos VLRDESDOB puro.
        */
       // ---- uma consulta por janela: despesa por empresa+natureza ----
       const jan = [d1, d2, d3]
@@ -2507,25 +2507,25 @@ routerAdd(
           " AND (F.PROVISAO IS NULL OR F.PROVISAO != 'S') " +
           ' AND F.VLRDESDOB > 0 ' +
           /**
-           * ESTOQUE E INVESTIMENTOS FORA DA DESPESA â 30/11/2026
+           * ESTOQUE E INVESTIMENTOS FORA DA DESPESA Ã¢ÂÂ 30/11/2026
            *
-           * O dono pediu 3 vezes: "estoque nÃ£o Ã© despesa nem investimento",
+           * O dono pediu 3 vezes: "estoque nÃÂ£o ÃÂ© despesa nem investimento",
            * e no print o grupo INVESTIMENTO EM ESTOQUE aparecia com
            * R$ 3.759.066,89 dentro do card Despesas.
            *
-           * Eu tinha uma lista `NAO_DESPESA` que excluÃ­a 3010000, mas ela foi
+           * Eu tinha uma lista `NAO_DESPESA` que excluÃÂ­a 3010000, mas ela foi
            * desativada em 29/11 quando adotei `RECDESP = -1` puro para bater
            * no centavo com o ERP. O efeito colateral nunca foi corrigido: a
            * compra de mercadoria (ativo) somava como despesa.
            *
-           * Agora a exclusÃ£o volta NO SQL, por natureza â que Ã© o nÃ­vel certo,
-           * porque a classificaÃ§Ã£o Ã© por natureza, nÃ£o por valor:
+           * Agora a exclusÃÂ£o volta NO SQL, por natureza Ã¢ÂÂ que ÃÂ© o nÃÂ­vel certo,
+           * porque a classificaÃÂ§ÃÂ£o ÃÂ© por natureza, nÃÂ£o por valor:
            *
-           *   3.00.00 INVESTIMENTOS  â todo o ramo fica fora de Despesas
+           *   3.00.00 INVESTIMENTOS  Ã¢ÂÂ todo o ramo fica fora de Despesas
            *     (3.01 estoque, 3.02 permanentes, 3.03 imobilizado, ...)
            *
-           * O ramo 3.00.00 continua existindo â no card Investimentos.
-           * A Ã¡rvore Ã© percorrida 3 nÃ­veis por CODNATPAI.
+           * O ramo 3.00.00 continua existindo Ã¢ÂÂ no card Investimentos.
+           * A ÃÂ¡rvore ÃÂ© percorrida 3 nÃÂ­veis por CODNATPAI.
            */
           ' AND F.CODNAT NOT IN ( ' +
           '   SELECT X.CODNAT FROM TGFNAT X WHERE X.CODNAT = 3000000 ' +
@@ -2535,27 +2535,27 @@ routerAdd(
           '        WHERE Z.CODNATPAI IN (SELECT W.CODNAT FROM TGFNAT W WHERE W.CODNATPAI = 3000000)) ' +
           ' ) ' +
           /**
-           * RECEITA NAO E DESPESA â CORRIGIDO EM 20/12/2026 (item e1)
+           * RECEITA NAO E DESPESA Ã¢ÂÂ CORRIGIDO EM 20/12/2026 (item e1)
            * ======================================================
            * O DONO: "por que receita de vendas esta na tela de despesas".
            *
            * CAUSA RAIZ: o ramo 101 (RECEITA BRUTA) tem 267 documentos com
-           * RECDESP = -1 no PROPRIO Sankhya â o dado esta invertido no ERP
+           * RECDESP = -1 no PROPRIO Sankhya Ã¢ÂÂ o dado esta invertido no ERP
            * (titulos de CLIENTE PADRAO de ARARUAMA, CAMPOS, ICARAI, BARRA e
            * FREGUESIA, NF 98595, 147506, 202625). Como o card filtra so por
            * RECDESP = -1, entravam como despesa: RECEITA BRUTA aparecia no N2
            * com R$ 8.410,16 em dez/2026 e R$ 8.410 no comparativo.
            *
            * `ehDespesa`/`NAO_DESPESA` ja existiam neste arquivo desde 29/11 e
-           * NUNCA eram chamadas â codigo morto. A exclusao volta NO SQL, pelo
+           * NUNCA eram chamadas Ã¢ÂÂ codigo morto. A exclusao volta NO SQL, pelo
            * ramo de natureza (o nivel certo: a classificacao e por natureza).
            *
-           * ESCOPO EXATO â so o que o dono autorizou em 20/12/2026:
+           * ESCOPO EXATO Ã¢ÂÂ so o que o dono autorizou em 20/12/2026:
            *   exclui 101 (RECEITA BRUTA) e 103 (RECEITAS NAO OPERACIONAIS),
            *   em qualquer profundidade.
            *
            * 102 (DEDUCOES DE VENDAS) FICA. Eu a tirei na primeira tentativa
-           * e o total da emp 1 caiu R$ 159.648,55 â valor que o dono NAO
+           * e o total da emp 1 caiu R$ 159.648,55 Ã¢ÂÂ valor que o dono NAO
            * mandou remover. Revertido: deducao e item de resultado, nao e
            * receita. O pedido foi "excluo as naturezas 101*", e e so isso.
            *
@@ -2581,7 +2581,7 @@ routerAdd(
         }
       }
 
-      // ---- orÃ§amento (TGFMET) â pode vir vazio, Ã© o esperado hoje ----
+      // ---- orÃÂ§amento (TGFMET) Ã¢ÂÂ pode vir vazio, ÃÂ© o esperado hoje ----
       const orc = {}
       try {
         const rOrc = rodarD(
@@ -2595,10 +2595,10 @@ routerAdd(
             'GROUP BY M.CODEMP, M.CODNAT',
         )
         /**
-         * ERRO NAO VIRA ORCAMENTO ZERO â varredura item d, 21/12/2026.
+         * ERRO NAO VIRA ORCAMENTO ZERO Ã¢ÂÂ varredura item d, 21/12/2026.
          * ==========================================================
          * Era `if (!rOrc.erro) { ... }` sem else: TGFMET vazio (o normal
-         * hoje) e falha de SQL davam o MESMO resultado na tela â coluna de
+         * hoje) e falha de SQL davam o MESMO resultado na tela Ã¢ÂÂ coluna de
          * orcamento em branco. Nao da' para distinguir "nao ha orcamento
          * lancado" de "a consulta quebrou", e o dono leria a segunda como a
          * primeira.
@@ -2620,16 +2620,16 @@ routerAdd(
       } catch (_) {}
 
       /**
-       * NOME DAS LOJAS â item 12a (30/11/2026)
+       * NOME DAS LOJAS Ã¢ÂÂ item 12a (30/11/2026)
        * ======================================
-       * O dono relatou que o nÃ­vel 1 de Despesas nÃ£o exibe "Nome da loja".
+       * O dono relatou que o nÃÂ­vel 1 de Despesas nÃÂ£o exibe "Nome da loja".
        *
-       * CAUSA: o mapa vinha da coleÃ§Ã£o `empresas`, que nÃ£o tem as lojas do
-       * Casafruti (cÃ³digos 1..13). O fallback `'Empresa ' + ce` aparecia na
-       * tela como "Empresa 11", "Empresa 3" â ou seja, sem nome nenhum.
+       * CAUSA: o mapa vinha da coleÃÂ§ÃÂ£o `empresas`, que nÃÂ£o tem as lojas do
+       * Casafruti (cÃÂ³digos 1..13). O fallback `'Empresa ' + ce` aparecia na
+       * tela como "Empresa 11", "Empresa 3" Ã¢ÂÂ ou seja, sem nome nenhum.
        *
-       * CORREÃÃO: busca `RAZAOABREV` do TSIEMP no prÃ³prio ERP (a mesma fonte
-       * que os outros hooks usam) e sÃ³ cai no fallback se o ERP falhar.
+       * CORREÃÂÃÂO: busca `RAZAOABREV` do TSIEMP no prÃÂ³prio ERP (a mesma fonte
+       * que os outros hooks usam) e sÃÂ³ cai no fallback se o ERP falhar.
        */
       const nomeEmpD = {}
       try {
@@ -2662,28 +2662,28 @@ routerAdd(
       }
 
       /**
-       * O QUE Ã "DESPESA" â descoberto medindo TGFFIN em 29/11/2026
+       * O QUE ÃÂ "DESPESA" Ã¢ÂÂ descoberto medindo TGFFIN em 29/11/2026
        *
-       * Somar TODO o TGFFIN dÃ¡ R$ 42,6 M, mas isso NÃO Ã© despesa: inclui a
-       * prÃ³pria receita e a compra de estoque. Medido por grupo de natureza
+       * Somar TODO o TGFFIN dÃÂ¡ R$ 42,6 M, mas isso NÃÂO ÃÂ© despesa: inclui a
+       * prÃÂ³pria receita e a compra de estoque. Medido por grupo de natureza
        * (grau 2), nov/2026:
        *
-       *   INVESTIMENTO EM ESTOQUE     18.355.249,32   â compra, nÃ£o despesa
-       *   RECEITA BRUTA               17.226.147,41   â entrada
-       *   DESPESAS OPERACIONAIS        3.337.102,16   â despesa
-       *   DESPESAS COM PESSOAL         1.772.910,96   â despesa
-       *   DEDUCOES DE VENDA (-)        1.080.240,39   â deduÃ§Ã£o
+       *   INVESTIMENTO EM ESTOQUE     18.355.249,32   Ã¢ÂÂ compra, nÃÂ£o despesa
+       *   RECEITA BRUTA               17.226.147,41   Ã¢ÂÂ entrada
+       *   DESPESAS OPERACIONAIS        3.337.102,16   Ã¢ÂÂ despesa
+       *   DESPESAS COM PESSOAL         1.772.910,96   Ã¢ÂÂ despesa
+       *   DEDUCOES DE VENDA (-)        1.080.240,39   Ã¢ÂÂ deduÃÂ§ÃÂ£o
        *   ... e outros menores
        *
-       * Por isso o card separa trÃªs conceitos:
-       *   DESPESA  = Ã¡rvore de DESPESAS (1040000 + 1050000 + ...)
-       *   DEDUÃÃO  = 1020000
+       * Por isso o card separa trÃÂªs conceitos:
+       *   DESPESA  = ÃÂ¡rvore de DESPESAS (1040000 + 1050000 + ...)
+       *   DEDUÃÂÃÂO  = 1020000
        *   RECEITA  = 1010000
        *
-       * Receita LÃ­quida = RECEITA BRUTA â DEDUÃÃES (definiÃ§Ã£o do dono).
+       * Receita LÃÂ­quida = RECEITA BRUTA Ã¢ÂÂ DEDUÃÂÃÂES (definiÃÂ§ÃÂ£o do dono).
        *
-       * O grupo INVESTIMENTO EM ESTOQUE (3010000) fica FORA da despesa: Ã©
-       * compra de mercadoria, entra no ativo, nÃ£o no resultado do mÃªs.
+       * O grupo INVESTIMENTO EM ESTOQUE (3010000) fica FORA da despesa: ÃÂ©
+       * compra de mercadoria, entra no ativo, nÃÂ£o no resultado do mÃÂªs.
        */
       const RBT = 1010000
       const DED = 1020000
@@ -2697,18 +2697,18 @@ routerAdd(
         }
         return false
       }
-      // grupos de natureza que NÃO sÃ£o despesa
+      // grupos de natureza que NÃÂO sÃÂ£o despesa
       const NAO_DESPESA = [
         1010000, // RECEITA BRUTA (entrada)
-        1020000, // DEDUCOES DE VENDA (compÃµe a receita lÃ­quida)
+        1020000, // DEDUCOES DE VENDA (compÃÂµe a receita lÃÂ­quida)
         1030000, // RECEITAS NAO OPERACIONAIS (entrada)
-        3010000, // INVESTIMENTO EM ESTOQUE (compra, Ã© ativo)
+        3010000, // INVESTIMENTO EM ESTOQUE (compra, ÃÂ© ativo)
         3020000, // INVESTIMENTOS EM PERMANENTES (ativo)
         2010000, // DIREITOS COM TERCEIROS (ativo)
         2020000, // OBRIGACOES COM TERCEIROS (passivo)
         6010000, // CAPITAL SOCIAL
         5010000, // CONTAS TRANSITORIAS
-        4000000, // RATEIO E OUTRAS SAIDAS (transferÃªncia, nÃ£o despesa nova)
+        4000000, // RATEIO E OUTRAS SAIDAS (transferÃÂªncia, nÃÂ£o despesa nova)
         2000000, // DIREITOS E OBRIGACOES (raiz de ativo/passivo)
         3000000, // INVESTIMENTOS (raiz)
         5000000, // CONTAS TRANSITORIAS (raiz)
@@ -2727,16 +2727,16 @@ routerAdd(
         return true
       }
 
-      // ---- receita lÃ­quida por empresa em cada janela ----
+      // ---- receita lÃÂ­quida por empresa em cada janela ----
       /**
-       * RECEITA LÃQUIDA â buscada com o MESMO critÃ©rio do ERP (29/11/2026)
+       * RECEITA LÃÂQUIDA Ã¢ÂÂ buscada com o MESMO critÃÂ©rio do ERP (29/11/2026)
        *
-       * Antes eu tentava derivar de `mapasD` (que agora sÃ³ tem RECDESP=-1, ou
-       * seja, sÃ³ pagar). Receita nÃ£o estÃ¡ lÃ¡.
+       * Antes eu tentava derivar de `mapasD` (que agora sÃÂ³ tem RECDESP=-1, ou
+       * seja, sÃÂ³ pagar). Receita nÃÂ£o estÃÂ¡ lÃÂ¡.
        *
-       * DefiniÃ§Ã£o do dono: Receita LÃ­quida = Receita Bruta â DeduÃ§Ãµes (impostos).
-       * No ERP isso Ã© `RECDESP = 1` somado, descontando as naturezas de
-       * deduÃ§Ã£o (1020000). Busco em consulta prÃ³pria, por empresa e janela.
+       * DefiniÃÂ§ÃÂ£o do dono: Receita LÃÂ­quida = Receita Bruta Ã¢ÂÂ DeduÃÂ§ÃÂµes (impostos).
+       * No ERP isso ÃÂ© `RECDESP = 1` somado, descontando as naturezas de
+       * deduÃÂ§ÃÂ£o (1020000). Busco em consulta prÃÂ³pria, por empresa e janela.
        */
       const rlD = [{}, {}, {}]
       for (let i = 0; i < 3; i++) {
@@ -2754,13 +2754,13 @@ routerAdd(
           'GROUP BY F.CODEMP'
         const rRL = rodarD(sqlRL)
         /**
-         * ERRO NAO VIRA RECEITA LIQUIDA ZERO â varredura item d, 21/12/2026.
+         * ERRO NAO VIRA RECEITA LIQUIDA ZERO Ã¢ÂÂ varredura item d, 21/12/2026.
          * =============================================================
          * `rlD` alimenta a RECEITA LIQUIDA de cada janela, que e' o
          * denominador do percentual de despesa sobre receita no N1. Com o
          * erro engolido, uma falha de SQL zerava a receita da janela e TODA
          * linha daquela coluna aparecia com percentual absurdo (divisao por
-         * zero) â sem nenhum aviso na tela.
+         * zero) Ã¢ÂÂ sem nenhum aviso na tela.
          */
         if (rRL.erro) {
           try {
@@ -2788,21 +2788,21 @@ routerAdd(
         for (const ce in mapasD[i]) empresasD[ce] = true
       }
 
-      // ---- NÃVEL 1: por empresa/loja ----
+      // ---- NÃÂVEL 1: por empresa/loja ----
       const n1 = []
       for (const ce in empresasD) {
         const vm = mapasD[0][ce] || {}
         const vaa = mapasD[1][ce] || {}
         const vma = mapasD[2][ce] || {}
         /**
-         * SOMA SIMPLES â sem filtro por Ã¡rvore de naturezas (29/11/2026).
+         * SOMA SIMPLES Ã¢ÂÂ sem filtro por ÃÂ¡rvore de naturezas (29/11/2026).
          *
-         * Quando o critÃ©rio passou a ser `RECDESP = -1` (o campo do prÃ³prio
+         * Quando o critÃÂ©rio passou a ser `RECDESP = -1` (o campo do prÃÂ³prio
          * ERP), a triagem por `NAO_DESPESA` virou redundante E PREJUDICIAL:
-         * ela excluÃ­a naturezas que o ERP classifica como despesa (ticket,
+         * ela excluÃÂ­a naturezas que o ERP classifica como despesa (ticket,
          * frete, etc.), deixando o total menor que o do ERP.
          *
-         * O que exclui receita/investimento agora Ã© o `RECDESP`, na consulta.
+         * O que exclui receita/investimento agora ÃÂ© o `RECDESP`, na consulta.
          */
         const soma = function (o) {
           let s = 0
@@ -2818,7 +2818,7 @@ routerAdd(
         const orcado = soma(orcE)
         const rl = rlD[0][ce] || 0
         /**
-         * ADM ENTRA NA GRADE DESPESAS â REVISTO EM 20/12/2026
+         * ADM ENTRA NA GRADE DESPESAS Ã¢ÂÂ REVISTO EM 20/12/2026
          * ===================================================
          * A regra de 02/12/2026 fica registrada para nao ser reintroduzida:
          *   "as empresas 2 (ADM RJ) e 5 (ADM ES) apareciam na lista. ADM fica
@@ -2830,12 +2830,12 @@ routerAdd(
          *    dropdown."
          *
          * MEDIDO antes da mudanca (dez/2026): emp 2 = R$ 229.299,14 e
-         * emp 5 = R$ 301.019,55 ficavam FORA do total do card â R$ 530 mil
+         * emp 5 = R$ 301.019,55 ficavam FORA do total do card Ã¢ÂÂ R$ 530 mil
          * de despesa real invisivel. A emp 15 nao tem despesa em dez/2026,
          * mas entra na lista (loja nova, 0 no mes).
          *
          * O filtro por NOME nao volta. Para esconder uma empresa no futuro,
-         * usar flag explicita na colecao `empresas` â nunca comparar texto
+         * usar flag explicita na colecao `empresas` Ã¢ÂÂ nunca comparar texto
          * com "ADM".
          */
         n1.push({
@@ -2850,19 +2850,19 @@ routerAdd(
           var_aa: vp(mes, aa),
           receita_liquida: r2(rl),
           /**
-           * % RECEITA LÃQUIDA â 02/12/2026
+           * % RECEITA LÃÂQUIDA Ã¢ÂÂ 02/12/2026
            * ==============================
-           * SÃ³ Ã© calculado quando a receita Ã© MATERIAL. Medido em nov/26:
-           *   Â· CONDE DE BONFIM ... despesa R$ 273.877 sobre receita R$ 5.862
-           *                         = 4.671,69%   â nÃ£o Ã© indicador, Ã© lixo
-           *   Â· CD RJ ............. receita R$ 105.311 (o CD transfere, nÃ£o vende)
+           * SÃÂ³ ÃÂ© calculado quando a receita ÃÂ© MATERIAL. Medido em nov/26:
+           *   ÃÂ· CONDE DE BONFIM ... despesa R$ 273.877 sobre receita R$ 5.862
+           *                         = 4.671,69%   Ã¢ÂÂ nÃÂ£o ÃÂ© indicador, ÃÂ© lixo
+           *   ÃÂ· CD RJ ............. receita R$ 105.311 (o CD transfere, nÃÂ£o vende)
            *                         = 678%
            *
-           * O nÃºmero estÃ¡ aritmeticamente certo e nÃ£o serve para decisÃ£o. Um
+           * O nÃÂºmero estÃÂ¡ aritmeticamente certo e nÃÂ£o serve para decisÃÂ£o. Um
            * percentual acima de 100% significa que a loja gastou mais do que
-           * faturou â Ã© possÃ­vel, mas precisa ser lido como ALERTA, nÃ£o como
-           * percentual. Acima de 300% eu declaro indisponÃ­vel em vez de
-           * publicar 4.671%: o dado existe, a leitura nÃ£o.
+           * faturou Ã¢ÂÂ ÃÂ© possÃÂ­vel, mas precisa ser lido como ALERTA, nÃÂ£o como
+           * percentual. Acima de 300% eu declaro indisponÃÂ­vel em vez de
+           * publicar 4.671%: o dado existe, a leitura nÃÂ£o.
            */
           perc_receita: rl >= 1000 && mes / rl <= 3 ? r2((mes / rl) * 100) : null,
           perc_receita_flag:
@@ -2872,15 +2872,15 @@ routerAdd(
       n1.sort((x, y) => (y.mes || 0) - (x.mes || 0))
 
       /**
-       * EMPRESAS DO GRUPO SEM MOVIMENTO NO MES â 20/12/2026
+       * EMPRESAS DO GRUPO SEM MOVIMENTO NO MES Ã¢ÂÂ 20/12/2026
        * ==================================================
        * O dropdown precisa listar TODAS as empresas do grupo, inclusive as que
        * nao tem lancamento no mes. A 15 (TIJUCA) nao tem despesa em dez/2026 e
-       * por isso desaparecia da lista â o dono pediu que ela aparecesse.
+       * por isso desaparecia da lista Ã¢ÂÂ o dono pediu que ela aparecesse.
        *
        * A lista do grupo e explicita (1..15) de proposito: `nomeEmpD` vem do
        * TSIEMP inteiro e pode conter CNPJ fora do grupo Casafruti (outra
-       * contabilidade) â varrer o mapa todo jogaria essas empresas na grade
+       * contabilidade) Ã¢ÂÂ varrer o mapa todo jogaria essas empresas na grade
        * com R$ 0. Aqui so entra quem e do grupo.
        *
        * O NOME vem do ERP (TSIEMP), nao de texto fixo: se a loja for renomeada,
@@ -2911,7 +2911,7 @@ routerAdd(
         n1.sort((x, y) => (y.mes || 0) - (x.mes || 0))
       }
 
-      // ---- NÃVEL 2: grupo de naturezas (grau 2) ----
+      // ---- NÃÂVEL 2: grupo de naturezas (grau 2) ----
       const n2 = []
       if (modo === 'n2' || modo === 'n1' || modo === 'card') {
         const ce = modo === 'n2' ? empD : ''
@@ -2933,8 +2933,8 @@ routerAdd(
           }
         }
         for (const g in alvo) {
-          // grupo que nÃ£o Ã© despesa nÃ£o aparece no card
-          // sem filtro por Ã¡rvore: o RECDESP=-1 jÃ¡ garantiu que Ã© despesa
+          // grupo que nÃÂ£o ÃÂ© despesa nÃÂ£o aparece no card
+          // sem filtro por ÃÂ¡rvore: o RECDESP=-1 jÃÂ¡ garantiu que ÃÂ© despesa
           let mes = 0
           let aa = 0
           let ma = 0
@@ -2977,7 +2977,7 @@ routerAdd(
         n2.sort((x, y) => Math.abs(y.mes || 0) - Math.abs(x.mes || 0))
       }
 
-      // ---- NÃVEL 3: natureza (filhas do grupo pedido) ----
+      // ---- NÃÂVEL 3: natureza (filhas do grupo pedido) ----
       let n3 = []
       if (modo === 'n3' && grupoD) {
         for (const company in mapasD[0]) {
@@ -3024,7 +3024,7 @@ routerAdd(
         n3.sort((x, y) => Math.abs(y.mes || 0) - Math.abs(x.mes || 0))
       }
 
-      // ---- NÃVEL 4: documentos ----
+      // ---- NÃÂVEL 4: documentos ----
       let n4 = []
       if (modo === 'n4' && natD) {
         const sql4 =
@@ -3032,10 +3032,10 @@ routerAdd(
           "'DD/MM/YYYY')" +
           ' D, F.CODPARC, P.NOMEPARC, F.NUMNOTA, ROUND(F.VLRDESDOB,2) V ' +
           /**
-           * MESMA OTIMIZACAO DO OUTRO CAMINHO â OPEX c, 21/12/2026.
+           * MESMA OTIMIZACAO DO OUTRO CAMINHO Ã¢ÂÂ OPEX c, 21/12/2026.
            * O join com TGFNAT nao acrescenta nada (todos os documentos sao
            * da mesma natureza) e o ORDER BY obrigava o Oracle a ordenar
-           * tudo antes de responder â a grade ordena no cliente.
+           * tudo antes de responder Ã¢ÂÂ a grade ordena no cliente.
            */
           'FROM TGFFIN F ' +
           'LEFT JOIN TGFPAR P ON P.CODPARC = F.CODPARC ' +
@@ -3080,8 +3080,8 @@ routerAdd(
         ok: true,
         cache: { hit: false },
         modulo: modo,
-        periodo: 'MÃªs ' + mD + '/' + anoD,
-        comparativos: { aa: 'mesmo mÃªs de ' + (anoD - 1), ma: mmMAd + '/' + anoMAd },
+        periodo: 'MÃÂªs ' + mD + '/' + anoD,
+        comparativos: { aa: 'mesmo mÃÂªs de ' + (anoD - 1), ma: mmMAd + '/' + anoMAd },
         card: {
           mes: r2(totMes),
           ma: r2(totMA),
@@ -3098,8 +3098,8 @@ routerAdd(
         n4: n4,
       }
       /**
-       * GRAVA O CACHE DE DESPESAS â 04/12/2026
-       * PrÃ³xima abertura do mesmo recorte: ms em vez de 21 s.
+       * GRAVA O CACHE DE DESPESAS Ã¢ÂÂ 04/12/2026
+       * PrÃÂ³xima abertura do mesmo recorte: ms em vez de 21 s.
        */
       try {
         let recDes = null
@@ -3121,17 +3121,17 @@ routerAdd(
     }
 
     // ======================================================================
-    // CARGA DE MÃTRICAS POR PRODUTO â 29/11/2026
+    // CARGA DE MÃÂTRICAS POR PRODUTO Ã¢ÂÂ 29/11/2026
     //
     // `?prodmetricas=carga&empresa=4&ano=2026&mes=11`
     //
-    // POR QUE ISSO RESOLVE A LENTIDÃO DOS 5 CARDS
-    // O nÃ­vel de PRODUTOS montava `WITH K ... FROM TGFCUS` em CADA uma das 3
+    // POR QUE ISSO RESOLVE A LENTIDÃÂO DOS 5 CARDS
+    // O nÃÂ­vel de PRODUTOS montava `WITH K ... FROM TGFCUS` em CADA uma das 3
     // janelas. Medido hoje: faturamento 120 s (504), cmv 96 s, cupons 502.
     //
-    // Aqui a quantidade vem do ERP (rÃ¡pido, usa Ã­ndice de DTNEG) e o CUSTO
-    // vem de `casafruti_custo` (local, milissegundos) â nenhuma varredura de
-    // TGFCUS. Uma consulta por empresa/perÃ­odo, gravada por produto.
+    // Aqui a quantidade vem do ERP (rÃÂ¡pido, usa ÃÂ­ndice de DTNEG) e o CUSTO
+    // vem de `casafruti_custo` (local, milissegundos) Ã¢ÂÂ nenhuma varredura de
+    // TGFCUS. Uma consulta por empresa/perÃÂ­odo, gravada por produto.
     // ======================================================================
     if (String(q.prodmetricas || '') === 'carga') {
       const empP = parseInt(String(q.empresa || ''), 10)
@@ -3143,7 +3143,7 @@ routerAdd(
 
       const edgeP = $secrets.get('PGE_EDGE_URL') || ''
       const secP = $secrets.get('PGE_PROXY_SECRET') || ''
-      if (!edgeP || !secP) return e.json(502, { ok: false, erro: 'Proxy nÃ£o configurado.' })
+      if (!edgeP || !secP) return e.json(502, { ok: false, erro: 'Proxy nÃÂ£o configurado.' })
 
       let credP = null
       try {
@@ -3159,7 +3159,7 @@ routerAdd(
           } catch (_) {}
           const limpoP = function (v) {
             const s = String(v || '').trim()
-            return s && s.indexOf('â¢') === -1 ? s : ''
+            return s && s.indexOf('Ã¢ÂÂ¢') === -1 ? s : ''
           }
           credP = {
             base_url: limpoP(ccP.base_url) || 'https://api.sankhya.com.br',
@@ -3207,19 +3207,19 @@ routerAdd(
       const ini1 = "TO_DATE('01/" + mmP + '/' + anoP + "','DD/MM/YYYY')"
       const fim1 = "TO_DATE('01/" + pmP + '/' + afP + "','DD/MM/YYYY')"
       /**
-       * JANELA A.A. DA CARGA DE PRODUTOS â FIM CORRIGIDO â 06/12/2026
+       * JANELA A.A. DA CARGA DE PRODUTOS Ã¢ÂÂ FIM CORRIGIDO Ã¢ÂÂ 06/12/2026
        * ===========================================================
        * MESMO DEFEITO da carga de grupos: para `mesP = 12`, `pmP` vira
        * `'01'`, e o fim usava `anoP - 1` fixo:
        *
        *   ini2 = 01/12/2025
-       *   fim2 = 01/01/2025   â um ano ANTES do inÃ­cio
+       *   fim2 = 01/01/2025   Ã¢ÂÂ um ano ANTES do inÃÂ­cio
        *
        * A janela invertida devolvia 0 linhas e a carga gravava
        * `fat_aa = 0` em `casafruti_produto_metricas`. Era o motivo de o
-       * % CMV A.A continuar "â" no NÃVEL 3 mesmo depois de corrigir os grupos.
+       * % CMV A.A continuar "Ã¢ÂÂ" no NÃÂVEL 3 mesmo depois de corrigir os grupos.
        *
-       * MEDIDO: dez/26 SUÃNO tinha `fat = 17.930` e `fat_aa = 0`.
+       * MEDIDO: dez/26 SUÃÂNO tinha `fat = 17.930` e `fat_aa = 0`.
        */
       const afP2 = mesP === 12 ? anoP : anoP - 1
       const ini2 = "TO_DATE('01/" + mmP + '/' + (anoP - 1) + "','DD/MM/YYYY')"
@@ -3235,46 +3235,46 @@ routerAdd(
       // quantidade + faturamento + cupons por produto e janela (sem TGFCUS!)
       const sqlQtdP =
         /**
-         * RATEIO DO DESCONTO DE NOTA â 30/11/2026
+         * RATEIO DO DESCONTO DE NOTA Ã¢ÂÂ 30/11/2026
          *
-         * O DONO: "por que o subgrupo FRUTAS estÃ¡ com valor diferente dos
-         * produtos que o compÃµem?"
+         * O DONO: "por que o subgrupo FRUTAS estÃÂ¡ com valor diferente dos
+         * produtos que o compÃÂµem?"
          *
-         * MEDIDO: subgrupo R$ 3.111.592,31 Â· soma dos produtos R$ 2.351,89.
-         * A diferenÃ§a nÃ£o era de iteraÃ§Ã£o â era de BASE.
+         * MEDIDO: subgrupo R$ 3.111.592,31 ÃÂ· soma dos produtos R$ 2.351,89.
+         * A diferenÃÂ§a nÃÂ£o era de iteraÃÂ§ÃÂ£o Ã¢ÂÂ era de BASE.
          *
-         * O nÃ­vel 2 (grupo/subgrupo) usa:
-         *     SUM(VLRTOT Ã (VLRNOTA / SUM(VLRTOT da nota)))
+         * O nÃÂ­vel 2 (grupo/subgrupo) usa:
+         *     SUM(VLRTOT ÃÂ (VLRNOTA / SUM(VLRTOT da nota)))
          * que distribui o desconto dado no FECHAMENTO da nota (VLRDESCTOT).
          *
-         * Esta carga usava `SUM(VLRTOT - VLRDESC)`, que sÃ³ considera o
-         * desconto do ITEM. Como o desconto de nota Ã© a maior parte, o total
-         * por produto saÃ­a uma fraÃ§Ã£o do total por grupo â e os dois nÃ­veis
+         * Esta carga usava `SUM(VLRTOT - VLRDESC)`, que sÃÂ³ considera o
+         * desconto do ITEM. Como o desconto de nota ÃÂ© a maior parte, o total
+         * por produto saÃÂ­a uma fraÃÂ§ÃÂ£o do total por grupo Ã¢ÂÂ e os dois nÃÂ­veis
          * nunca fechavam.
          *
-         * Agora a carga usa a MESMA expressÃ£o do nÃ­vel 2, com uma CTE que
+         * Agora a carga usa a MESMA expressÃÂ£o do nÃÂ­vel 2, com uma CTE que
          * soma os itens de cada nota para ratear.
          */
         'SELECT ITE.CODPROD, PRO.DESCRPROD, PRO.CODGRUPOPROD, GRU.CODGRUPAI, ' +
         /**
-         * RATEIO DO DESCONTO DE NOTA â 30/11/2026
+         * RATEIO DO DESCONTO DE NOTA Ã¢ÂÂ 30/11/2026
          *
-         * MEDIDO: subgrupo R$ 3.111.592,31 Â· soma dos produtos R$ 2.351,89.
-         * O nÃ­vel 2 usa `SUM(VLRTOT Ã (VLRNOTA / SUM(VLRTOT da nota)))`, que
+         * MEDIDO: subgrupo R$ 3.111.592,31 ÃÂ· soma dos produtos R$ 2.351,89.
+         * O nÃÂ­vel 2 usa `SUM(VLRTOT ÃÂ (VLRNOTA / SUM(VLRTOT da nota)))`, que
          * distribui o desconto dado no FECHAMENTO da nota.
          *
-         * O QUE **NÃO** FUNCIONOU (medido no ERP, 30/11):
-         *   Â· `WITH NT AS (...)` + `CASE` no GROUP BY â 0 linhas
-         *   Â· subquery correlacionada + `CASE` no GROUP BY â 0 linhas
-         *   Â· sem rateio + `CASE` â 5.000 linhas â
+         * O QUE **NÃÂO** FUNCIONOU (medido no ERP, 30/11):
+         *   ÃÂ· `WITH NT AS (...)` + `CASE` no GROUP BY Ã¢ÂÂ 0 linhas
+         *   ÃÂ· subquery correlacionada + `CASE` no GROUP BY Ã¢ÂÂ 0 linhas
+         *   ÃÂ· sem rateio + `CASE` Ã¢ÂÂ 5.000 linhas Ã¢Â
          *
-         * O `CASE` de 3 janelas no GROUP BY Ã© o que mata a consulta quando
-         * entra qualquer join agregado. Por isso o rateio Ã© feito AQUI, em
-         * forma que o Oracle consegue planejar: `RATIO` Ã© calculado uma vez
+         * O `CASE` de 3 janelas no GROUP BY ÃÂ© o que mata a consulta quando
+         * entra qualquer join agregado. Por isso o rateio ÃÂ© feito AQUI, em
+         * forma que o Oracle consegue planejar: `RATIO` ÃÂ© calculado uma vez
          * por nota no `SELECT` externo, e o `CASE` continua simples.
          *
-         * `CAB.VLRNOTA / SOMA` Ã© a mesma razÃ£o do nÃ­vel 2 â o desconto da nota
-         * distribuÃ­do proporcionalmente ao valor de cada item.
+         * `CAB.VLRNOTA / SOMA` ÃÂ© a mesma razÃÂ£o do nÃÂ­vel 2 Ã¢ÂÂ o desconto da nota
+         * distribuÃÂ­do proporcionalmente ao valor de cada item.
          */
         /**
          * ESTADO ATUAL: sem rateio na carga (revertido 30/11/2026)
@@ -3282,18 +3282,18 @@ routerAdd(
          * Tentei 3 formas de aplicar o rateio do desconto de nota e TODAS
          * devolveram 0 linhas quando combinadas com o `CASE` de 3 janelas no
          * GROUP BY:
-         *   1. `WITH NT AS (...)` + CASE        â 0 linhas
-         *   2. subquery correlacionada + CASE   â 0 linhas
-         *   3. divisÃ£o direta + subquery        â 0 linhas
-         * A versÃ£o sem rateio devolve 5.000 linhas normalmente.
+         *   1. `WITH NT AS (...)` + CASE        Ã¢ÂÂ 0 linhas
+         *   2. subquery correlacionada + CASE   Ã¢ÂÂ 0 linhas
+         *   3. divisÃÂ£o direta + subquery        Ã¢ÂÂ 0 linhas
+         * A versÃÂ£o sem rateio devolve 5.000 linhas normalmente.
          *
-         * ConclusÃ£o: o `CASE` no GROUP BY impede o Oracle de planejar quando
-         * hÃ¡ subquery agregada por nota. A correÃ§Ã£o certa Ã© executar o rateio
+         * ConclusÃÂ£o: o `CASE` no GROUP BY impede o Oracle de planejar quando
+         * hÃÂ¡ subquery agregada por nota. A correÃÂ§ÃÂ£o certa ÃÂ© executar o rateio
          * como uma CARGA SEPARADA por janela (3 consultas de 1 janela cada),
-         * que Ã© exatamente o que o nÃ­vel 2 jÃ¡ faz e funciona.
+         * que ÃÂ© exatamente o que o nÃÂ­vel 2 jÃÂ¡ faz e funciona.
          *
-         * Enquanto isso, o nÃ­vel de produtos fica com valor MENOR que o
-         * subgrupo â divergÃªncia conhecida e registrada, nÃ£o silenciosa.
+         * Enquanto isso, o nÃÂ­vel de produtos fica com valor MENOR que o
+         * subgrupo Ã¢ÂÂ divergÃÂªncia conhecida e registrada, nÃÂ£o silenciosa.
          */
         '  ROUND(SUM(ITE.VLRTOT - NVL(ITE.VLRDESC,0)),2) FAT, ' +
         '  ROUND(SUM(ITE.QTDNEG),3) QTD, ' +
@@ -3344,34 +3344,34 @@ routerAdd(
 
       /**
        * O gateway corta em 5.000 linhas (medido: `linhas_erp: 5000` na
-       * empresa 13, que tem mais combinaÃ§Ãµes produtoÃjanela).
+       * empresa 13, que tem mais combinaÃÂ§ÃÂµes produtoÃÂjanela).
        *
-       * Aqui a paginaÃ§Ã£o Ã© SEGURA porque o filtro entra no WHERE da consulta,
-       * sobre `ITE.CODPROD` â a tabela de origem, antes de qualquer join de
-       * agregaÃ§Ã£o. Ã o mesmo erro que cometi no InventÃ¡rio e nÃ£o repito:
-       * filtrar depois do GROUP BY nÃ£o funciona.
+       * Aqui a paginaÃÂ§ÃÂ£o ÃÂ© SEGURA porque o filtro entra no WHERE da consulta,
+       * sobre `ITE.CODPROD` Ã¢ÂÂ a tabela de origem, antes de qualquer join de
+       * agregaÃÂ§ÃÂ£o. ÃÂ o mesmo erro que cometi no InventÃÂ¡rio e nÃÂ£o repito:
+       * filtrar depois do GROUP BY nÃÂ£o funciona.
        */
       const linhasP = []
       let ultP = -1
       let pgP = 0
       let cortouP = false
       /**
-       * RATEIO DO DESCONTO DE NOTA â 30/11/2026 (itens "FRUTAS â  produtos")
+       * RATEIO DO DESCONTO DE NOTA Ã¢ÂÂ 30/11/2026 (itens "FRUTAS Ã¢ÂÂ  produtos")
        *
-       * MEDIDO: subgrupo FRUTAS R$ 3.111.592,31 Â· soma dos produtos R$ 2.351,89.
-       * A diferenÃ§a de 1.300x era BASE, nÃ£o iteraÃ§Ã£o.
+       * MEDIDO: subgrupo FRUTAS R$ 3.111.592,31 ÃÂ· soma dos produtos R$ 2.351,89.
+       * A diferenÃÂ§a de 1.300x era BASE, nÃÂ£o iteraÃÂ§ÃÂ£o.
        *
-       * O nÃ­vel 2 usa `SUM(VLRTOT Ã VLRNOTA / SUM(VLRTOT da nota))`, que
-       * distribui o desconto dado no fechamento da nota. Aqui eu usava sÃ³
-       * `VLRTOT - VLRDESC` (desconto do item), e por isso os nÃ­veis nunca
+       * O nÃÂ­vel 2 usa `SUM(VLRTOT ÃÂ VLRNOTA / SUM(VLRTOT da nota))`, que
+       * distribui o desconto dado no fechamento da nota. Aqui eu usava sÃÂ³
+       * `VLRTOT - VLRDESC` (desconto do item), e por isso os nÃÂ­veis nunca
        * fechavam.
        *
-       * O QUE NÃO FUNCIONOU (medido no ERP): aplicar o rateio na MESMA
-       * consulta com `CASE` de 3 janelas no GROUP BY devolve 0 linhas â com
-       * `WITH`, com subquery correlacionada ou com divisÃ£o direta. A versÃ£o
+       * O QUE NÃÂO FUNCIONOU (medido no ERP): aplicar o rateio na MESMA
+       * consulta com `CASE` de 3 janelas no GROUP BY devolve 0 linhas Ã¢ÂÂ com
+       * `WITH`, com subquery correlacionada ou com divisÃÂ£o direta. A versÃÂ£o
        * sem rateio devolve 5.000 normalmente.
        *
-       * SOLUÃÃO: uma consulta POR JANELA (sem CASE), exatamente como o nÃ­vel
+       * SOLUÃÂÃÂO: uma consulta POR JANELA (sem CASE), exatamente como o nÃÂ­vel
        * 2 faz e funciona. O rateio entra sem o `CASE` atrapalhar o plano.
        */
       for (let jP = 0; jP < 3; jP++) {
@@ -3407,7 +3407,7 @@ routerAdd(
           return e.json(502, { ok: false, erro: 'janela ' + (jP + 1) + ': ' + rJan.erro })
         }
         for (const row of rJan.rows || []) {
-          // marca a janela no Ã­ndice 7 para o agrupador abaixo
+          // marca a janela no ÃÂ­ndice 7 para o agrupador abaixo
           linhasP.push([row[0], row[1], row[2], row[3], row[4], row[5], row[6], jP + 1])
         }
       }
@@ -3423,13 +3423,13 @@ routerAdd(
         const l = rPg.rows || []
         if (!l.length) break
         for (const x of l) linhasP.push(x)
-        // acha o maior CODPROD do bloco (nÃ£o assumo que veio ordenado)
+        // acha o maior CODPROD do bloco (nÃÂ£o assumo que veio ordenado)
         let maior = ultP
         for (const x of l) {
           const c = Number(x[0])
           if (c > maior) maior = c
         }
-        if (maior === ultP) break // nÃ£o avanÃ§ou: para para nÃ£o repetir
+        if (maior === ultP) break // nÃÂ£o avanÃÂ§ou: para para nÃÂ£o repetir
         ultP = maior
         if (l.length < 5000) break
         if (pgP === 10) cortouP = true
@@ -3438,57 +3438,57 @@ routerAdd(
 
       // mapa de custo CUSSEMICM da tabela local (por produto, empresa)
       /**
-       * MAPA DE CUSTO â paginado de propÃ³sito.
+       * MAPA DE CUSTO Ã¢ÂÂ paginado de propÃÂ³sito.
        *
        * `findRecordsByFilter` CORT AR em 5.000 itens (limite do PocketBase),
-       * e uma empresa tem 36.000-72.000 linhas de custo. Na 1Âª tentativa o
+       * e uma empresa tem 36.000-72.000 linhas de custo. Na 1ÃÂª tentativa o
        * mapa veio incompleto e 1.018 produtos ficaram "sem custo", gravando
        * custo = 0.
        *
-       * Aqui leio pÃ¡gina a pÃ¡gina, em ordem de `codprod` (estÃ¡vel) e guardo sÃ³
-       * a PRIMEIRA ocorrÃªncia de cada produto â como a ordem Ã© `-data_ref`
-       * dentro do produto, a primeira Ã© o custo mais recente, o mesmo critÃ©rio
+       * Aqui leio pÃÂ¡gina a pÃÂ¡gina, em ordem de `codprod` (estÃÂ¡vel) e guardo sÃÂ³
+       * a PRIMEIRA ocorrÃÂªncia de cada produto Ã¢ÂÂ como a ordem ÃÂ© `-data_ref`
+       * dentro do produto, a primeira ÃÂ© o custo mais recente, o mesmo critÃÂ©rio
        * de `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL)`.
        */
       /**
-       * CUSTO NA DATA DA VENDA â REGRA DO DONO (TCMV, 07/12/2026)
+       * CUSTO NA DATA DA VENDA Ã¢ÂÂ REGRA DO DONO (TCMV, 07/12/2026)
        * ========================================================
-       * ELE PERGUNTOU: "se tenho custos diÃ¡rios por produto, como estÃ¡ sendo
-       * composto o custo mensal produto Ã loja para ter no mÃªs o CMV mais real
-       * considerando custo Ã venda no dia das vendas?"
+       * ELE PERGUNTOU: "se tenho custos diÃÂ¡rios por produto, como estÃÂ¡ sendo
+       * composto o custo mensal produto ÃÂ loja para ter no mÃÂªs o CMV mais real
+       * considerando custo ÃÂ venda no dia das vendas?"
        *
        * RESPOSTA MEDIDA (Semana 01-07/11/2026, Freguesia):
        *   custo do DIA DA VENDA ..... R$ 192.918,53
-       *   custo do ÃLTIMO dia do mÃªs  R$ 194.949,49
-       *   diferenÃ§a ................. R$ 2.030,96 (1,05%)
+       *   custo do ÃÂLTIMO dia do mÃÂªs  R$ 194.949,49
+       *   diferenÃÂ§a ................. R$ 2.030,96 (1,05%)
        *
-       * A diferenÃ§a existe porque o custo muda ao longo do mÃªs (banana prata:
-       * 3,01745 em 18/11 â 3,43023 em 03/12). Usar o custo do Ãºltimo dia
-       * aplica o preÃ§o do FIM do mÃªs a vendas do COMEÃO.
+       * A diferenÃÂ§a existe porque o custo muda ao longo do mÃÂªs (banana prata:
+       * 3,01745 em 18/11 Ã¢ÂÂ 3,43023 em 03/12). Usar o custo do ÃÂºltimo dia
+       * aplica o preÃÂ§o do FIM do mÃÂªs a vendas do COMEÃÂO.
        *
-       * A partir de agora a carga calcula `custo = qtd_vendida_no_dia Ã
-       * CUSSEMICM daquele dia`, somado no mÃªs. Ã a metodologia mais correta e a
+       * A partir de agora a carga calcula `custo = qtd_vendida_no_dia ÃÂ
+       * CUSSEMICM daquele dia`, somado no mÃÂªs. ÃÂ a metodologia mais correta e a
        * que fecha com o CMV real.
        *
        * REGRA DE MERCADO (mantida): `TGFCUS` guarda uma linha por dia em que o
-       * custo MUDOU â nÃ£o todos os dias. EntÃ£o para uma venda em dia sem linha,
-       * vale o Ãºltimo custo publicado ANTES daquela data. Ã o que o oracle faz
+       * custo MUDOU Ã¢ÂÂ nÃÂ£o todos os dias. EntÃÂ£o para uma venda em dia sem linha,
+       * vale o ÃÂºltimo custo publicado ANTES daquela data. ÃÂ o que o oracle faz
        * com `KEEP (DENSE_RANK LAST ORDER BY DTATUAL)` por data de venda.
        *
-       * SÃ³ produtos VENDIDOS entram nesta consulta â casar venda Ã custo dia a
-       * dia na tabela inteira seria caro e nÃ£o muda nada.
+       * SÃÂ³ produtos VENDIDOS entram nesta consulta Ã¢ÂÂ casar venda ÃÂ custo dia a
+       * dia na tabela inteira seria caro e nÃÂ£o muda nada.
        */
       const custoNaDataDaVenda = (function () {
         const mapa = {}
         try {
           /**
-           * O CASAMENTO Ã POR CORRELATED SUBQUERY, nÃ£o por JOIN.
+           * O CASAMENTO ÃÂ POR CORRELATED SUBQUERY, nÃÂ£o por JOIN.
            * ---------------------------------------------------
            * `TGFCUS` tem uma linha por dia em que o custo mudou. Para cada
-           * item vendido, o custo vÃ¡lido Ã© o do Ãºltimo registro publicado
-           * ATÃ a data da venda â `MAX(...) KEEP (DENSE_RANK LAST ...)`.
+           * item vendido, o custo vÃÂ¡lido ÃÂ© o do ÃÂºltimo registro publicado
+           * ATÃÂ a data da venda Ã¢ÂÂ `MAX(...) KEEP (DENSE_RANK LAST ...)`.
            *
-           * Um JOIN por igualdade de dia nÃ£o serve: nos dias sem linha de
+           * Um JOIN por igualdade de dia nÃÂ£o serve: nos dias sem linha de
            * custo o produto ficaria sem par. Foi por isso que a primeira
            * tentativa devolveu zero.
            */
@@ -3545,22 +3545,22 @@ routerAdd(
         let pgC = 0
         let lidosC = 0
         /**
-         * A CONDIÃÃO DE PARADA ERA O DEFEITO â CORRIGIDO 07/12/2026
+         * A CONDIÃÂÃÂO DE PARADA ERA O DEFEITO Ã¢ÂÂ CORRIGIDO 07/12/2026
          * =======================================================
-         * O `perPage` e o offset jÃ¡ eram 1.000 (corretos), mas a parada dizia
-         * `if (linhas.length < 5000) break`. Com pÃ¡ginas de 1.000, **a
-         * primeira pÃ¡gina (1.000) jÃ¡ satisfazia `< 5000`** e o laÃ§o parava.
+         * O `perPage` e o offset jÃÂ¡ eram 1.000 (corretos), mas a parada dizia
+         * `if (linhas.length < 5000) break`. Com pÃÂ¡ginas de 1.000, **a
+         * primeira pÃÂ¡gina (1.000) jÃÂ¡ satisfazia `< 5000`** e o laÃÂ§o parava.
          *
          * Resultado medido: o mapa de custo trazia ~1.000 produtos de uma
          * loja que tem 36-72 mil linhas de custo. Os outros ficavam com custo
-         * 0 â e foi isso que gravou `custo = 0` em 53.800 dos 54.476 produtos
+         * 0 Ã¢ÂÂ e foi isso que gravou `custo = 0` em 53.800 dos 54.476 produtos
          * de nov/26 em `casafruti_produto_metricas`.
          *
-         * Isso explica os trÃªs sintomas do T1 de uma vez: "custo mÃ©dio"
-         * zerado, produto sumindo do filtro de faixa de CMV (0% Ã© a faixa
-         * inferior) e o R$ CMV absurdo contra o R$ MÃªs.
+         * Isso explica os trÃÂªs sintomas do T1 de uma vez: "custo mÃÂ©dio"
+         * zerado, produto sumindo do filtro de faixa de CMV (0% ÃÂ© a faixa
+         * inferior) e o R$ CMV absurdo contra o R$ MÃÂªs.
          *
-         * Agora a parada compara com o TAMANHO REAL da pÃ¡gina.
+         * Agora a parada compara com o TAMANHO REAL da pÃÂ¡gina.
          */
         const TAM_C = 1000
         while (pgC < 200) {
@@ -3606,7 +3606,10 @@ routerAdd(
         colP = $app.findCollectionByNameOrId('casafruti_produto_metricas')
       } catch (_) {}
       if (!colP) {
-        return e.json(500, { ok: false, erro: 'ColeÃ§Ã£o casafruti_produto_metricas nÃ£o existe.' })
+        return e.json(500, {
+          ok: false,
+          erro: 'ColeÃÂ§ÃÂ£o casafruti_produto_metricas nÃÂ£o existe.',
+        })
       }
 
       const periodoP = String(anoP) + String(mesP).padStart(2, '0')
@@ -3615,11 +3618,11 @@ routerAdd(
       for (const row of rQtdP.rows || []) {
         const cod = String(Number(row[0]))
         /**
-         * A JANELA agora vem do Ã­ndice 7 (30/11/2026).
+         * A JANELA agora vem do ÃÂ­ndice 7 (30/11/2026).
          *
-         * Antes vinha do 6, porque a consulta Ãºnica tinha o `CASE` como Ãºltima
-         * coluna do SELECT. Agora sÃ£o 3 consultas de 1 janela cada, e o
-         * Ã­ndice da janela Ã© marcado por nÃ³s no fim da linha.
+         * Antes vinha do 6, porque a consulta ÃÂºnica tinha o `CASE` como ÃÂºltima
+         * coluna do SELECT. Agora sÃÂ£o 3 consultas de 1 janela cada, e o
+         * ÃÂ­ndice da janela ÃÂ© marcado por nÃÂ³s no fim da linha.
          */
         const jan = Number(row[7]) || 0
         if (!jan) continue
@@ -3639,63 +3642,63 @@ routerAdd(
         const fat = Number(row[4]) || 0
         const qtd = Number(row[5]) || 0
         /**
-         * CUPOM ESTAVA LENDO A JANELA â 30/11/2026
+         * CUPOM ESTAVA LENDO A JANELA Ã¢ÂÂ 30/11/2026
          * ========================================
          * MEDIDO: produto 56 na empresa 12, out/26.
          *   ERP ............ 8.836 notas
          *   app gravava .... 1
          *
-         * A CAUSA: a linha montada pela carga Ã©
+         * A CAUSA: a linha montada pela carga ÃÂ©
          *   [CODPROD, DESCR, GRUPO, GRUPO_PAI, FAT, QTD, CUP, JANELA]
-         *                              Ã­ndice 4  5    6     7
-         * e este trecho lia `row[7]` â a JANELA â como se fosse o cupom.
+         *                              ÃÂ­ndice 4  5    6     7
+         * e este trecho lia `row[7]` Ã¢ÂÂ a JANELA Ã¢ÂÂ como se fosse o cupom.
          * Como a janela vale 1, 2 ou 3, todo produto gravava cup = 1/2/3.
          *
-         * Isso contaminou Ticket (faturamento Ã· cupom) e PreÃ§o nos nÃ­veis de
-         * produto: com cupom â 1, o ticket saÃ­a R$ 415 mil em vez de R$ 42.
+         * Isso contaminou Ticket (faturamento ÃÂ· cupom) e PreÃÂ§o nos nÃÂ­veis de
+         * produto: com cupom Ã¢ÂÂ 1, o ticket saÃÂ­a R$ 415 mil em vez de R$ 42.
          *
-         * O cupom Ã© o Ã­ndice 6.
+         * O cupom ÃÂ© o ÃÂ­ndice 6.
          */
         const cup = Number(row[6]) || 0
         /**
-         * CUSTO NA DATA DA VENDA (janela 1) â 07/12/2026
+         * CUSTO NA DATA DA VENDA (janela 1) Ã¢ÂÂ 07/12/2026
          * ============================================
-         * Para o MÃS corrente (`jan === 1`) o custo vem de
-         * `custoNaDataDaVenda`, que jÃ¡ multiplica quantidade do dia Ã
-         * CUSSEMICM daquele dia e soma o mÃªs.
+         * Para o MÃÂS corrente (`jan === 1`) o custo vem de
+         * `custoNaDataDaVenda`, que jÃÂ¡ multiplica quantidade do dia ÃÂ
+         * CUSSEMICM daquele dia e soma o mÃÂªs.
          *
-         * Para A.A e M.A a consulta por dia valeria 3Ã o custo no ERP; lÃ¡
-         * continua o custo do Ãºltimo dia do perÃ­odo â que Ã© exatamente o
-         * critÃ©rio do mÃªs fechado e a diferenÃ§a medida Ã© ~1%.
+         * Para A.A e M.A a consulta por dia valeria 3ÃÂ o custo no ERP; lÃÂ¡
+         * continua o custo do ÃÂºltimo dia do perÃÂ­odo Ã¢ÂÂ que ÃÂ© exatamente o
+         * critÃÂ©rio do mÃÂªs fechado e a diferenÃÂ§a medida ÃÂ© ~1%.
          */
         /**
-         * CUSTO ZERO DA CONSULTA AO ERP NÃO PODE VENCER O CUSTO DA TABELA
-         * MEDIDO (sonda 8, dez/2026) â produtos com custo > 0,01:
-         *   emp1 3.228/5.113 Â· emp3 2.552/4.635 Â· emp4 529/732 Â· emp6 532/763
-         *   emp8 13/4.564 Â· emp9 14/5.108 Â· emp10 12/4.790 Â· emp12 19/6.155
+         * CUSTO ZERO DA CONSULTA AO ERP NÃÂO PODE VENCER O CUSTO DA TABELA
+         * MEDIDO (sonda 8, dez/2026) Ã¢ÂÂ produtos com custo > 0,01:
+         *   emp1 3.228/5.113 ÃÂ· emp3 2.552/4.635 ÃÂ· emp4 529/732 ÃÂ· emp6 532/763
+         *   emp8 13/4.564 ÃÂ· emp9 14/5.108 ÃÂ· emp10 12/4.790 ÃÂ· emp12 19/6.155
          *   emp13 16/5.489
          *
          * Cinco lojas ficaram com DOZE a DEZENOVE produtos com custo, em
-         * milhares de vendidos â e o % CMV delas saiu 0,32% a 0,92% contra
-         * 46-52% das lojas saudÃ¡veis.
+         * milhares de vendidos Ã¢ÂÂ e o % CMV delas saiu 0,32% a 0,92% contra
+         * 46-52% das lojas saudÃÂ¡veis.
          *
-         * A tabela `casafruti_custo` dessas lojas estÃ¡ BOA (65k-145k linhas,
-         * `cussemicm` > 0 em 300/300 amostras â sondas 6 e 7) e o mapa de
-         * custo da prÃ³pria carga lÃª atÃ© 200 mil linhas, acima da maior loja.
+         * A tabela `casafruti_custo` dessas lojas estÃÂ¡ BOA (65k-145k linhas,
+         * `cussemicm` > 0 em 300/300 amostras Ã¢ÂÂ sondas 6 e 7) e o mapa de
+         * custo da prÃÂ³pria carga lÃÂª atÃÂ© 200 mil linhas, acima da maior loja.
          *
          * O DEFEITO ERA AQUI: quando `custoNaDataDaVenda` (consulta ao vivo no
          * ERP) devolvia um registro com custo 0, a linha `if (porDia)` tomava
          * o zero como bom e DESCARTAVA o `mapaCP`, que tinha o custo correto
-         * da tabela local. Bastava o ERP nÃ£o achar o produto naquela loja
+         * da tabela local. Bastava o ERP nÃÂ£o achar o produto naquela loja
          * naquela data para o custo virar 0 e contaminar o CMV inteiro.
          *
-         * REGRA NOVA: a consulta ao ERP sÃ³ substitui o valor da tabela quando
+         * REGRA NOVA: a consulta ao ERP sÃÂ³ substitui o valor da tabela quando
          * traz custo REAL (> 0,01). Zero, nulo ou ausente cai no `mapaCP`.
          */
         const porDia = jan === 1 ? custoNaDataDaVenda[String(cod)] : null
         const porDiaBom = porDia && Number(porDia.custo) > 0.01
         /**
-         * MAPA CERTO POR JANELA â 18/12/2026 (ordem A do dono).
+         * MAPA CERTO POR JANELA Ã¢ÂÂ 18/12/2026 (ordem A do dono).
          * jan 1 = MES -> mapaCP (custo ate o fim do mes)
          * jan 2 = A.A. -> mapaCPaa (custo ate o fim da janela do ano anterior)
          * jan 3 = M.A. -> mapaCPma (custo ate o fim do mes anterior)
@@ -3705,7 +3708,7 @@ routerAdd(
         const mapaJanela = jan === 2 ? mapaCPaa : jan === 3 ? mapaCPma : mapaCP
         const cus = porDiaBom ? porDia.custo / (porDia.qtd || 1) : mapaJanela[cod]
         if (porDiaBom) {
-          /* o valor correto jÃ¡ estÃ¡ pronto: usa direto, sem remultiplicar */
+          /* o valor correto jÃÂ¡ estÃÂ¡ pronto: usa direto, sem remultiplicar */
           a.custo[jan - 1] += porDia.custo
         } else {
           if (cus === undefined) semCusto++
@@ -3714,41 +3717,41 @@ routerAdd(
         a.fat[jan - 1] += fat
         a.cup[jan - 1] += cup
         /**
-         * QUANTIDADE ACUMULADA â CORRIGIDO EM 15/12/2026
+         * QUANTIDADE ACUMULADA Ã¢ÂÂ CORRIGIDO EM 15/12/2026
          * =============================================
          * DEFEITO MEDIDO: 32.743 produtos com venda em dez/2026 e **ZERO** com
          * `qtd > 0`. Soma de quantidade = 0 sobre R$ 9,1 M de faturamento.
          *
          * CAUSA: `const qtd = Number(row[5]) || 0` era LIDA e nunca somada.
-         * As duas linhas acima acumulavam faturamento e cupom; nÃ£o havia
+         * As duas linhas acima acumulavam faturamento e cupom; nÃÂ£o havia
          * equivalente para a quantidade.
          *
-         * CONSEQUÃNCIAS QUE ISSO EXPLICA (todas medidas):
-         *   Â· rodapÃ© do N3 sem "custo mÃ©d." e "venda mÃ©d." (caÃ­a no `: 'â'`
+         * CONSEQUÃÂNCIAS QUE ISSO EXPLICA (todas medidas):
+         *   ÃÂ· rodapÃÂ© do N3 sem "custo mÃÂ©d." e "venda mÃÂ©d." (caÃÂ­a no `: 'Ã¢ÂÂ'`
          *     porque `totais.qtd` era 0);
-         *   Â· `CMV mÃ©dio 0,0%` no subtÃ­tulo do N3;
-         *   Â· coluna Qtd zerada em toda a grade;
-         *   Â· `preco_mes` nulo (Ã© `faturamento Ã· qtd`).
+         *   ÃÂ· `CMV mÃÂ©dio 0,0%` no subtÃÂ­tulo do N3;
+         *   ÃÂ· coluna Qtd zerada em toda a grade;
+         *   ÃÂ· `preco_mes` nulo (ÃÂ© `faturamento ÃÂ· qtd`).
          *
-         * A janela Ã© a mesma das outras duas linhas (`jan` 1=mÃªs, 2=A.A,
-         * 3=M.A), entÃ£o uma soma cobre as trÃªs.
+         * A janela ÃÂ© a mesma das outras duas linhas (`jan` 1=mÃÂªs, 2=A.A,
+         * 3=M.A), entÃÂ£o uma soma cobre as trÃÂªs.
          */
         a.qtd[jan - 1] += qtd
       }
       /**
-       * LIMPA O PERIODO ANTES DE GRAVAR â 13/12/2026
+       * LIMPA O PERIODO ANTES DE GRAVAR Ã¢ÂÂ 13/12/2026
        * ============================================
        * A carga fazia UPSERT: atualizava os produtos que voltavam do ERP e
        * deixava na tabela quem NAO voltava mais. Como o ERP mudou o grupo
-       * desses produtos (ex.: 20873 e 15728 saÃ­ram de FLORES), os registros
-       * velhos de 30/11 continuavam valendo e inflavam o nÃ­vel 3.
+       * desses produtos (ex.: 20873 e 15728 saÃÂ­ram de FLORES), os registros
+       * velhos de 30/11 continuavam valendo e inflavam o nÃÂ­vel 3.
        *
        * MEDIDO (loja 3, FLORES, nov/26):
        *   N3 local  R$ 4.891,02  x  ERP/N2  R$ 4.840,22
-       *   diferenÃ§a R$ 50,81 â sendo 20873 (R$ 42,82) e 15728 (R$ 7,98)
+       *   diferenÃÂ§a R$ 50,81 Ã¢ÂÂ sendo 20873 (R$ 42,82) e 15728 (R$ 7,98)
        *   registros com `updated = 30/11`, nunca tocados pela carga de hoje.
        *
-       * Agora o perÃ­odo/loja Ã© APAGADO antes da gravaÃ§Ã£o: a tabela fica com
+       * Agora o perÃÂ­odo/loja ÃÂ© APAGADO antes da gravaÃÂ§ÃÂ£o: a tabela fica com
        * exatamente o que o ERP devolveu nesta carga, nem a mais nem a menos.
        */
       let apagadosP = 0
@@ -3813,46 +3816,46 @@ routerAdd(
       }
 
       /**
-       * NÃVEL 2 DERIVADO DO NÃVEL 3 â TASK CFAT a1, 13/12/2026
+       * NÃÂVEL 2 DERIVADO DO NÃÂVEL 3 Ã¢ÂÂ TASK CFAT a1, 13/12/2026
        * ======================================================
-       * DECISÃO DO DONO (13/12, no formulÃ¡rio): "produto_metricas manda".
+       * DECISÃÂO DO DONO (13/12, no formulÃÂ¡rio): "produto_metricas manda".
        *
        * O PROBLEMA QUE ISSO FECHA
        * -------------------------
-       * O dono viu BEBIDAS ALCOOLICAS com R$ 381.553,37 no nÃ­vel 2 e
-       * R$ 385.746,82 no rodapÃ© do nÃ­vel 3 â R$ 4.193,45 de diferenÃ§a, no
-       * mesmo mÃªs e nos mesmos filtros.
+       * O dono viu BEBIDAS ALCOOLICAS com R$ 381.553,37 no nÃÂ­vel 2 e
+       * R$ 385.746,82 no rodapÃÂ© do nÃÂ­vel 3 Ã¢ÂÂ R$ 4.193,45 de diferenÃÂ§a, no
+       * mesmo mÃÂªs e nos mesmos filtros.
        *
-       * CAUSA MEDIDA: sÃ£o DUAS tabelas, alimentadas por DUAS consultas
+       * CAUSA MEDIDA: sÃÂ£o DUAS tabelas, alimentadas por DUAS consultas
        * distintas ao ERP em dois instantes diferentes.
-       *   Â· `casafruti_grupo_metricas`  â nÃ­vel 2 (agrega direto do Oracle)
-       *   Â· `casafruti_produto_metricas` â nÃ­vel 3 (por produto Ã loja)
+       *   ÃÂ· `casafruti_grupo_metricas`  Ã¢ÂÂ nÃÂ­vel 2 (agrega direto do Oracle)
+       *   ÃÂ· `casafruti_produto_metricas` Ã¢ÂÂ nÃÂ­vel 3 (por produto ÃÂ loja)
        *
        * Como o ERP muda entre uma consulta e outra, as duas nunca fecham no
-       * centavo. JÃ¡ tinha sido tentado antes e medido: em SUÃNO a diferenÃ§a
+       * centavo. JÃÂ¡ tinha sido tentado antes e medido: em SUÃÂNO a diferenÃÂ§a
        * era R$ 142,81, e em 4 das 10 lojas os totais divergiam.
        *
-       * POR QUE NÃO DÃ PARA SOMAR `produto_metricas` NA REQUISIÃÃO
+       * POR QUE NÃÂO DÃÂ PARA SOMAR `produto_metricas` NA REQUISIÃÂÃÂO
        * ---------------------------------------------------------
-       * JÃ¡ foi tentado (bloco "FONTE ÃNICA DO FATURAMENTO", 05/12): a leitura
-       * de 36 pÃ¡ginas de 1.000 dentro do hook levava 93-179 s POR PÃGINA, e a
-       * tela caÃ­a em "Something went wrong". A API interna responde em 0,1 s
-       * por pÃ¡gina; o custo Ã© a varredura dentro de uma requisiÃ§Ã£o do hook.
+       * JÃÂ¡ foi tentado (bloco "FONTE ÃÂNICA DO FATURAMENTO", 05/12): a leitura
+       * de 36 pÃÂ¡ginas de 1.000 dentro do hook levava 93-179 s POR PÃÂGINA, e a
+       * tela caÃÂ­a em "Something went wrong". A API interna responde em 0,1 s
+       * por pÃÂ¡gina; o custo ÃÂ© a varredura dentro de uma requisiÃÂ§ÃÂ£o do hook.
        *
-       * A SAÃDA: DERIVAR NA CARGA, NÃO NA LEITURA
+       * A SAÃÂDA: DERIVAR NA CARGA, NÃÂO NA LEITURA
        * -----------------------------------------
-       * Este bloco roda no fim da carga de `produto_metricas` â ou seja, no
+       * Este bloco roda no fim da carga de `produto_metricas` Ã¢ÂÂ ou seja, no
        * cron das 22h e nas cargas manuais com `?prodmetricas=carga`. Naquele
-       * momento os produtos da empresa JÃ estÃ£o em memÃ³ria (`accP`), com
-       * `codgrupo`, `codgrupai`, faturamento, quantidade e cupom das trÃªs
+       * momento os produtos da empresa JÃÂ estÃÂ£o em memÃÂ³ria (`accP`), com
+       * `codgrupo`, `codgrupai`, faturamento, quantidade e cupom das trÃÂªs
        * janelas. Agrego daqui e gravo em `casafruti_grupo_metricas`.
        *
-       * Efeito: nÃ­vel 2 e nÃ­vel 3 passam a ler o MESMO dado. A diferenÃ§a vai a
-       * zero por construÃ§Ã£o â nÃ£o por arredondamento.
+       * Efeito: nÃÂ­vel 2 e nÃÂ­vel 3 passam a ler o MESMO dado. A diferenÃÂ§a vai a
+       * zero por construÃÂ§ÃÂ£o Ã¢ÂÂ nÃÂ£o por arredondamento.
        *
-       * ESCOPO: sÃ³ o nÃ­vel 'pai' e 'filho' desta empresa/perÃ­odo. O campo
-       * `codgrupai` do filho vem do prÃ³prio produto (`accP[k].codgrupai`), que
-       * Ã© justamente o que o nÃ­vel 2 usa para filtrar os subgrupos do pai.
+       * ESCOPO: sÃÂ³ o nÃÂ­vel 'pai' e 'filho' desta empresa/perÃÂ­odo. O campo
+       * `codgrupai` do filho vem do prÃÂ³prio produto (`accP[k].codgrupai`), que
+       * ÃÂ© justamente o que o nÃÂ­vel 2 usa para filtrar os subgrupos do pai.
        */
       let gruposDerivados = 0
       let erroDerivacao = ''
@@ -3860,17 +3863,17 @@ routerAdd(
         const colG = $app.findCollectionByNameOrId('casafruti_grupo_metricas')
         /**
          * Agrego em duas passadas: cada produto entra no seu subgrupo
-         * (`codgrupo`) E no grupo de topo (`codgrupai`). Ã a mesma dupla de
-         * registros que a carga por grupo jÃ¡ gravava.
+         * (`codgrupo`) E no grupo de topo (`codgrupai`). ÃÂ a mesma dupla de
+         * registros que a carga por grupo jÃÂ¡ gravava.
          */
         const accG = {}
         /**
-         * MAPA filho â pai. Montado numa passada sÃ³.
+         * MAPA filho Ã¢ÂÂ pai. Montado numa passada sÃÂ³.
          *
-         * A primeira versÃ£o disto procurava o pai DENTRO do laÃ§o de gravaÃ§Ã£o,
-         * relendo `accP` inteiro para cada subgrupo â O(nÂ²) sobre ~3.000
-         * produtos por empresa. Numa carga do cron (10 empresas Ã 2 meses)
-         * isso viraria dezenas de milhÃµes de iteraÃ§Ãµes. Um mapa resolve em
+         * A primeira versÃÂ£o disto procurava o pai DENTRO do laÃÂ§o de gravaÃÂ§ÃÂ£o,
+         * relendo `accP` inteiro para cada subgrupo Ã¢ÂÂ O(nÃÂ²) sobre ~3.000
+         * produtos por empresa. Numa carga do cron (10 empresas ÃÂ 2 meses)
+         * isso viraria dezenas de milhÃÂµes de iteraÃÂ§ÃÂµes. Um mapa resolve em
          * O(n).
          */
         const paiDoFilho = {}
@@ -3909,12 +3912,12 @@ routerAdd(
         /**
          * NOMES DOS GRUPOS
          * ================
-         * `produto_metricas` guarda o CÃDIGO do grupo, nÃ£o o nome. O nome
+         * `produto_metricas` guarda o CÃÂDIGO do grupo, nÃÂ£o o nome. O nome
          * existe em `casafruti_grupo_metricas` (gravado pela carga por grupo)
-         * e, se aquele registro existir, Ã© preservado.
+         * e, se aquele registro existir, ÃÂ© preservado.
          *
-         * Sem essa preservaÃ§Ã£o o nÃ­vel 1 e 2 mostrariam "(sem grupo)" em tudo
-         * â o dono jÃ¡ viu esse defeito uma vez.
+         * Sem essa preservaÃÂ§ÃÂ£o o nÃÂ­vel 1 e 2 mostrariam "(sem grupo)" em tudo
+         * Ã¢ÂÂ o dono jÃÂ¡ viu esse defeito uma vez.
          */
         const nomeDe = {}
         try {
@@ -3964,9 +3967,9 @@ routerAdd(
             if (nomeSalvo) alvo.set('grupo', nomeSalvo)
             else if (!reg) alvo.set('grupo', '(sem grupo)')
             /**
-             * `codgrupai` no registro FILHO: o nÃ­vel 2 filtra os subgrupos
+             * `codgrupai` no registro FILHO: o nÃÂ­vel 2 filtra os subgrupos
              * por este campo. Sem ele a tela traz todos os subgrupos do
-             * perÃ­odo em vez dos do pai aberto â defeito jÃ¡ registrado.
+             * perÃÂ­odo em vez dos do pai aberto Ã¢ÂÂ defeito jÃÂ¡ registrado.
              */
             if (g.nivel === 'filho') {
               const gpFilho = paiDoFilho[String(g.cod)]
@@ -3987,10 +3990,10 @@ routerAdd(
         }
 
         /**
-         * CUSTO DO GRUPO â GRAVADO NA MESMA PASSADA â 14/12/2026
+         * CUSTO DO GRUPO Ã¢ÂÂ GRAVADO NA MESMA PASSADA Ã¢ÂÂ 14/12/2026
          * ===================================================
-         * O dono (item b do CMV): "os % de CMV dos nÃ­veis 1, 2 e 3 devem ser
-         * os mesmos, tendo como origem primÃ¡ria o N3, ou seja, produtos".
+         * O dono (item b do CMV): "os % de CMV dos nÃÂ­veis 1, 2 e 3 devem ser
+         * os mesmos, tendo como origem primÃÂ¡ria o N3, ou seja, produtos".
          *
          * MEDIDO em 14/12/2026 (sonda na base):
          *   dez/2026  N3 (produto_metricas) = 26,71%
@@ -3998,13 +4001,13 @@ routerAdd(
          *   nov/2026  N3 = 48,89%   N1 = 48,44%
          *
          * CAUSA: o N3 soma `custo` de `produto_metricas`; o N1 e o N2 somam
-         * `custo_mes` de `casafruti_cmv_grupo`, que Ã© gravado pela carga
-         * `?cmv=carga` â com outra rÃ©gua de custo (mapaC de
+         * `custo_mes` de `casafruti_cmv_grupo`, que ÃÂ© gravado pela carga
+         * `?cmv=carga` Ã¢ÂÂ com outra rÃÂ©gua de custo (mapaC de
          * `casafruti_custo`) e, em dezembro, uma quantidade de produto
          * diferente (216.771 contra 262.106).
          *
-         * CORREÃÃO: derivo `custo_mes/aa/ma` do prÃ³prio produto â a origem
-         * primÃ¡ria que o dono definiu â e gravo em `cmv_grupo` aqui, na
+         * CORREÃÂÃÂO: derivo `custo_mes/aa/ma` do prÃÂ³prio produto Ã¢ÂÂ a origem
+         * primÃÂ¡ria que o dono definiu Ã¢ÂÂ e gravo em `cmv_grupo` aqui, na
          * mesma passada em que derivo o faturamento. Assim N1, N2 e N3 passam
          * a somar exatamente as mesmas linhas.
          */
@@ -4091,18 +4094,18 @@ routerAdd(
         return e.json(400, { ok: false, erro: 'Informe empresa=<codemp>.' })
       }
       /**
-       * `produto_metricas` Ã A FONTE â TASK CFAT a1, 13/12/2026
+       * `produto_metricas` ÃÂ A FONTE Ã¢ÂÂ TASK CFAT a1, 13/12/2026
        * =====================================================
        * O cron das 22h chama `?prodmetricas=carga` e, logo depois,
-       * `?metricas=carga`. O primeiro agora DERIVA `grupo_metricas` do nÃ­vel de
-       * produto (fonte Ãºnica, decisÃ£o do dono). O segundo agregava do ERP e
-       * SOBRESCREVIA o derivado â anulando a correÃ§Ã£o dentro da mesma
-       * madrugada, sem que ninguÃ©m percebesse.
+       * `?metricas=carga`. O primeiro agora DERIVA `grupo_metricas` do nÃÂ­vel de
+       * produto (fonte ÃÂºnica, decisÃÂ£o do dono). O segundo agregava do ERP e
+       * SOBRESCREVIA o derivado Ã¢ÂÂ anulando a correÃÂ§ÃÂ£o dentro da mesma
+       * madrugada, sem que ninguÃÂ©m percebesse.
        *
-       * Aqui o caminho por ERP sÃ³ roda quando NÃO existe carga de produto para
-       * o perÃ­odo/loja: primeira carga do mÃªs, tabela limpa, reconstruÃ§Ã£o.
-       * Com produto carregado, o nÃ­vel 2 vem do produto e a divergÃªncia
-       * N2 Ã N3 Ã© zero por construÃ§Ã£o. `forcar=1` mantÃ©m a porta aberta.
+       * Aqui o caminho por ERP sÃÂ³ roda quando NÃÂO existe carga de produto para
+       * o perÃÂ­odo/loja: primeira carga do mÃÂªs, tabela limpa, reconstruÃÂ§ÃÂ£o.
+       * Com produto carregado, o nÃÂ­vel 2 vem do produto e a divergÃÂªncia
+       * N2 ÃÂ N3 ÃÂ© zero por construÃÂ§ÃÂ£o. `forcar=1` mantÃÂ©m a porta aberta.
        */
       const forcarM = String(q.forcar || '') === '1'
       if (!forcarM) {
@@ -4144,21 +4147,21 @@ routerAdd(
       const iniM1 = "TO_DATE('01/" + mM + '/' + anoM + "','DD/MM/YYYY')"
       const fimM1 = "TO_DATE('01/" + pmM + '/' + afM + "','DD/MM/YYYY')"
       /**
-       * JANELA A.A. â FIM CORRIGIDO â 06/12/2026
+       * JANELA A.A. Ã¢ÂÂ FIM CORRIGIDO Ã¢ÂÂ 06/12/2026
        * ======================================
-       * DEFEITO (item h): `% CMV A.A` saÃ­a "â" e R$ 0,00 em DEZEMBRO.
+       * DEFEITO (item h): `% CMV A.A` saÃÂ­a "Ã¢ÂÂ" e R$ 0,00 em DEZEMBRO.
        *
-       * CAUSA MEDIDA: para `mesM = 12`, `pmM` vira `'01'` (o mÃªs seguinte Ã©
+       * CAUSA MEDIDA: para `mesM = 12`, `pmM` vira `'01'` (o mÃÂªs seguinte ÃÂ©
        * janeiro do ano SEGUINTE). A linha do fim usava `anoM - 1` fixo:
        *
        *   iniM2 = 01/12/2025   (correto: dezembro do ano anterior)
-       *   fimM2 = 01/01/2025   â ERRADO: um ano ANTES do inÃ­cio
+       *   fimM2 = 01/01/2025   Ã¢ÂÂ ERRADO: um ano ANTES do inÃÂ­cio
        *
        * Com `fim < ini` a consulta devolve 0 linhas e a carga grava
-       * `fat_aa = 0` â por isso o card mostrava "â" no percentual.
+       * `fat_aa = 0` Ã¢ÂÂ por isso o card mostrava "Ã¢ÂÂ" no percentual.
        * Confirmei que o ERP TEM o dado: dez/2025 tem 38.674 notas.
        *
-       * `afM2` acompanha o `afM` da janela do mÃªs: quando o mÃªs Ã© dezembro, o
+       * `afM2` acompanha o `afM` da janela do mÃÂªs: quando o mÃÂªs ÃÂ© dezembro, o
        * fim cai em janeiro do ano seguinte.
        */
       const afM2 = mesM === 12 ? anoM : anoM - 1
@@ -4177,13 +4180,16 @@ routerAdd(
         colM = $app.findCollectionByNameOrId('casafruti_grupo_metricas')
       } catch (_) {}
       if (!colM) {
-        return e.json(500, { ok: false, erro: 'ColeÃ§Ã£o casafruti_grupo_metricas nÃ£o existe.' })
+        return e.json(500, {
+          ok: false,
+          erro: 'ColeÃÂ§ÃÂ£o casafruti_grupo_metricas nÃÂ£o existe.',
+        })
       }
 
       const contaProxy = $secrets.get('PGE_EDGE_URL') || ''
       const contaSec = $secrets.get('PGE_PROXY_SECRET') || ''
       if (!contaProxy || !contaSec) {
-        return e.json(502, { ok: false, erro: 'Proxy nÃ£o configurado.' })
+        return e.json(502, { ok: false, erro: 'Proxy nÃÂ£o configurado.' })
       }
       let credM = null
       try {
@@ -4199,7 +4205,7 @@ routerAdd(
           } catch (_) {}
           const limpoM = function (v) {
             const s = String(v || '').trim()
-            return s && s.indexOf('â¢') === -1 ? s : ''
+            return s && s.indexOf('Ã¢ÂÂ¢') === -1 ? s : ''
           }
           credM = {
             base_url: limpoM(ccM.base_url) || 'https://api.sankhya.com.br',
@@ -4242,7 +4248,7 @@ routerAdd(
         }
       }
 
-      // uma consulta por janela â cada uma com WHERE de data simples
+      // uma consulta por janela Ã¢ÂÂ cada uma com WHERE de data simples
       const sqlJanelaM = function (iniJ, fimJ) {
         return (
           'SELECT NVL(PAI.CODGRUPOPROD,-1) GP, ' +
@@ -4254,7 +4260,7 @@ routerAdd(
           'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
           'JOIN ( SELECT I.NUNOTA, SUM(I.VLRTOT) SOMA_ITENS FROM TGFITE I ' +
           '       WHERE I.NUNOTA IN ( SELECT C.NUNOTA FROM TGFCAB C ' +
-          // mesmo critÃ©rio do SELECT externo: 1101/1154/1156
+          // mesmo critÃÂ©rio do SELECT externo: 1101/1154/1156
           "         WHERE C.TIPMOV='V' AND C.CODTIPOPER IN (1101,1154,1156) AND C.CODEMP=" +
           empM +
           ' ' +
@@ -4268,18 +4274,18 @@ routerAdd(
           'JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
           'LEFT JOIN TGFGRU PAI ON PAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
           /**
-           * TOP 1154 NÃO EXISTE ANTES DE MARÃO/2025 â 01/12/2026
+           * TOP 1154 NÃÂO EXISTE ANTES DE MARÃÂO/2025 Ã¢ÂÂ 01/12/2026
            *
            * MEDIDO no ERP:
-           *   jan/2025 â a venda Ã© CODTIPOPER = 1156 (133.423 notas)
-           *   fev/2025 â 1156 (161.914 notas)
-           *   mar/2025 â 1154 (196.677 notas) â cupom fiscal entra aqui
+           *   jan/2025 Ã¢ÂÂ a venda ÃÂ© CODTIPOPER = 1156 (133.423 notas)
+           *   fev/2025 Ã¢ÂÂ 1156 (161.914 notas)
+           *   mar/2025 Ã¢ÂÂ 1154 (196.677 notas) Ã¢ÂÂ cupom fiscal entra aqui
            *
-           * Este SQL usava `CODTIPOPER = 1154` fixo, entÃ£o jan e fev/2025
+           * Este SQL usava `CODTIPOPER = 1154` fixo, entÃÂ£o jan e fev/2025
            * devolviam zero linha e a carga gravava `grupos_gravados: 0`.
-           * O mÃªs ficava vazio no KPI e caÃ­a no caminho lento.
+           * O mÃÂªs ficava vazio no KPI e caÃÂ­a no caminho lento.
            *
-           * Agora aceita os trÃªs cÃ³digos de venda, igual ao resto do projeto.
+           * Agora aceita os trÃÂªs cÃÂ³digos de venda, igual ao resto do projeto.
            */
           "WHERE CAB.TIPMOV='V' AND CAB.CODTIPOPER IN (1101,1154,1156) AND CAB.CODEMP=" +
           empM +
@@ -4332,8 +4338,8 @@ routerAdd(
             accM[kf] = {
               nivel: 'filho',
               cod: gf,
-              // o pai vem na MESMA linha da consulta (row[0]); guardar aqui Ã©
-              // o que permite filtrar o nÃ­vel 2 depois (item 0a)
+              // o pai vem na MESMA linha da consulta (row[0]); guardar aqui ÃÂ©
+              // o que permite filtrar o nÃÂ­vel 2 depois (item 0a)
               codgrupai: gp,
               nome: nf,
               f: [0, 0, 0],
@@ -4369,8 +4375,8 @@ routerAdd(
           alvoM.set('codemp', empM)
           alvoM.set('nivel', a.nivel)
           alvoM.set('codgrupo', a.cod)
-          // grupo pai (item 0a): sem ele o nÃ­vel 2 nÃ£o conseguia filtrar
-          // os subgrupos do pai escolhido e trazia todos do perÃ­odo
+          // grupo pai (item 0a): sem ele o nÃÂ­vel 2 nÃÂ£o conseguia filtrar
+          // os subgrupos do pai escolhido e trazia todos do perÃÂ­odo
           if (a.codgrupai !== undefined && a.codgrupai !== null) {
             alvoM.set('codgrupai', a.codgrupai)
           }
@@ -4399,36 +4405,36 @@ routerAdd(
     }
 
     /**
-     * PRODUTOS VENDIDOS SEM CUSTO CADASTRADO â item a (03/12/2026)
+     * PRODUTOS VENDIDOS SEM CUSTO CADASTRADO Ã¢ÂÂ item a (03/12/2026)
      * ===========================================================
-     * O DONO: no card CMV, um filtro apÃ³s "faixa de cmv" que, ao marcar,
-     * exibe somente a lista de produtos sem custo: cÃ³digo, descriÃ§Ã£o,
-     * quantidade vendida, mÃªs, e mais 3 colunas que varrem os Ãºltimos
-     * 6 meses de ENTRADAS de NF do produto: maior, menor e mÃ©dia custo
+     * O DONO: no card CMV, um filtro apÃÂ³s "faixa de cmv" que, ao marcar,
+     * exibe somente a lista de produtos sem custo: cÃÂ³digo, descriÃÂ§ÃÂ£o,
+     * quantidade vendida, mÃÂªs, e mais 3 colunas que varrem os ÃÂºltimos
+     * 6 meses de ENTRADAS de NF do produto: maior, menor e mÃÂ©dia custo
      * de entrada.
      *
-     * POR QUE ISSO IMPORTA: custo 0 Ã© problema de cadastro do ERP. A venda
-     * Ã© real e continua na tela (decisÃ£o do dono). Estas trÃªs colunas dÃ£o
-     * ao time de cadastro a faixa de preÃ§o praticada nas compras para
-     * definir o custo correto â sem precisar abrir o Sankhya item a item.
+     * POR QUE ISSO IMPORTA: custo 0 ÃÂ© problema de cadastro do ERP. A venda
+     * ÃÂ© real e continua na tela (decisÃÂ£o do dono). Estas trÃÂªs colunas dÃÂ£o
+     * ao time de cadastro a faixa de preÃÂ§o praticada nas compras para
+     * definir o custo correto Ã¢ÂÂ sem precisar abrir o Sankhya item a item.
      *
      * ROTA: `?semCusto=lista&ano=2026&mes=11`
      */
     if (String(q.semCusto || '') === 'lista') {
       /**
-       * CACHE INVALIDADO PELA MUDANÃA DE CAMPOS â 09/12/2026
+       * CACHE INVALIDADO PELA MUDANÃÂA DE CAMPOS Ã¢ÂÂ 09/12/2026
        * ===================================================
        * A lista passou a expor `faturamento_mes`/`qtd_mes` (item b). O cache
-       * antigo continuava devolvendo `faturamento` sem esse campo, entÃ£o a
-       * tela seguia vendo `None` â a resposta velha vencia o cÃ³digo novo.
+       * antigo continuava devolvendo `faturamento` sem esse campo, entÃÂ£o a
+       * tela seguia vendo `None` Ã¢ÂÂ a resposta velha vencia o cÃÂ³digo novo.
        *
-       * A chave do cache ganha versÃ£o: `v2` a partir daqui.
+       * A chave do cache ganha versÃÂ£o: `v2` a partir daqui.
        */
       const anoS = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
       const mesS = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
       const edgeS = $secrets.get('PGE_EDGE_URL') || ''
       const secS = $secrets.get('PGE_PROXY_SECRET') || ''
-      if (!edgeS || !secS) return e.json(502, { ok: false, erro: 'Proxy nÃ£o configurado.' })
+      if (!edgeS || !secS) return e.json(502, { ok: false, erro: 'Proxy nÃÂ£o configurado.' })
       let credS = null
       try {
         const cfgS = $app.findFirstRecordByFilter(
@@ -4443,7 +4449,7 @@ routerAdd(
           } catch (_) {}
           const limpoS = function (v) {
             const s = String(v || '').trim()
-            return s && s.indexOf('â¢') === -1 ? s : ''
+            return s && s.indexOf('Ã¢ÂÂ¢') === -1 ? s : ''
           }
           credS = {
             base_url: limpoS(ccS.base_url) || 'https://api.sankhya.com.br',
@@ -4485,37 +4491,37 @@ routerAdd(
       }
 
       /**
-       * RECORTE POR GRUPO â 08/12/2026
-       * `pai` recebe o CODGRUPOPROD quando o nÃ­vel 2 estÃ¡ aberto (grupo) e
-       * `filho` quando o nÃ­vel 3 estÃ¡ aberto (subgrupo).
+       * RECORTE POR GRUPO Ã¢ÂÂ 08/12/2026
+       * `pai` recebe o CODGRUPOPROD quando o nÃÂ­vel 2 estÃÂ¡ aberto (grupo) e
+       * `filho` quando o nÃÂ­vel 3 estÃÂ¡ aberto (subgrupo).
        */
       const grupoSemCusto = String(q.filho || q.pai || '').trim()
       const nivelSemCusto = String(q.filho || '') !== '' ? 'filho' : 'pai'
 
       /**
-       * CACHE DA LISTA "SEM CUSTO" POR (ANO, MÃS, GRUPO) â 08/12/2026
+       * CACHE DA LISTA "SEM CUSTO" POR (ANO, MÃÂS, GRUPO) Ã¢ÂÂ 08/12/2026
        * ============================================================
-       * O DONO: "cachear essa lista por (ano, mÃªs, grupo)".
+       * O DONO: "cachear essa lista por (ano, mÃÂªs, grupo)".
        *
-       * POR QUE VALE: a consulta cruza as vendas do mÃªs com as ENTRADAS de 6
-       * meses para achar maior/menor/mÃ©dia de preÃ§o â 27 s medidos. Esse dado
-       * sÃ³ muda quando muda o cadastro de custo no ERP ou entra nota nova,
-       * e nÃ£o muda a cada clique.
+       * POR QUE VALE: a consulta cruza as vendas do mÃÂªs com as ENTRADAS de 6
+       * meses para achar maior/menor/mÃÂ©dia de preÃÂ§o Ã¢ÂÂ 27 s medidos. Esse dado
+       * sÃÂ³ muda quando muda o cadastro de custo no ERP ou entra nota nova,
+       * e nÃÂ£o muda a cada clique.
        *
-       * CHAVE: inclui o recorte, senÃ£o a lista de um grupo vazaria para outro
+       * CHAVE: inclui o recorte, senÃÂ£o a lista de um grupo vazaria para outro
        * (foi o defeito do filtro que o dono reportou antes).
        *
-       * `&forcar=1` ignora o cache â Ã© o gatilho de conferÃªncia.
+       * `&forcar=1` ignora o cache Ã¢ÂÂ ÃÂ© o gatilho de conferÃÂªncia.
        */
       /**
-       * CHAVE `v2` â 09/12/2026
+       * CHAVE `v2` Ã¢ÂÂ 09/12/2026
        * ======================
-       * A versÃ£o `v1` guardava a lista SEM `faturamento_mes`, e o cache
-       * vencia o cÃ³digo novo: a tela continuava recebendo `None` e o filtro
-       * "sÃ³ se R$ MÃªs > 0" esconderia tudo.
+       * A versÃÂ£o `v1` guardava a lista SEM `faturamento_mes`, e o cache
+       * vencia o cÃÂ³digo novo: a tela continuava recebendo `None` e o filtro
+       * "sÃÂ³ se R$ MÃÂªs > 0" esconderia tudo.
        *
-       * Mudou o FORMATO da resposta â muda a chave. Sem isso, o defeito
-       * "corrigi e nÃ£o mudou" volta sempre.
+       * Mudou o FORMATO da resposta Ã¢ÂÂ muda a chave. Sem isso, o defeito
+       * "corrigi e nÃÂ£o mudou" volta sempre.
        */
       const chaveSemCusto =
         'casafruti_semcusto_v2_' +
@@ -4534,7 +4540,7 @@ routerAdd(
           })
           if (cSC) {
             /**
-             * TTL DE 12 HORAS â o custo cadastrado muda raramente, mas nÃ£o
+             * TTL DE 12 HORAS Ã¢ÂÂ o custo cadastrado muda raramente, mas nÃÂ£o
              * pode ficar congelado para sempre: 12 h cobre o dia de trabalho e
              * a lista se refaz de madrugada. `&forcar=1` ignora o prazo.
              */
@@ -4568,9 +4574,9 @@ routerAdd(
         "TO_DATE('01/" + String(proxS).padStart(2, '0') + '/' + anoProxS + "','DD/MM/YYYY')"
 
       /**
-       * 1) PRODUTOS VENDIDOS NO MÃS SEM CUSTO â mesma regra da carga:
+       * 1) PRODUTOS VENDIDOS NO MÃÂS SEM CUSTO Ã¢ÂÂ mesma regra da carga:
        *    TOPs 1101/1154/1156, valor = VLRTOT - VLRDESC.
-       *    Sem custo = nÃ£o existe linha em TGFCUS para (produto, empresa).
+       *    Sem custo = nÃÂ£o existe linha em TGFCUS para (produto, empresa).
        */
       const sqlVend =
         'SELECT ITE.CODPROD, P.DESCRPROD, ' +
@@ -4585,18 +4591,18 @@ routerAdd(
         ' AND CAB.DTNEG < ' +
         fimS +
         /**
-         * `NOT EXISTS` COM ESCOPO FECHADO â itens 1b/2b (08/12/2026)
+         * `NOT EXISTS` COM ESCOPO FECHADO Ã¢ÂÂ itens 1b/2b (08/12/2026)
          * ========================================================
-         * O DONO: "o carregamento estÃ¡ muito lento" ao marcar "Mostrar sÃ³
+         * O DONO: "o carregamento estÃÂ¡ muito lento" ao marcar "Mostrar sÃÂ³
          * produtos sem custo".
          *
          * CAUSA: a subconsulta varria `TGFCUS` SEM filtro de data nem de
-         * empresa, para CADA linha de venda do mÃªs. Na prÃ¡tica, um laÃ§o
-         * produto Ã 1,17 milhÃ£o de registros de custo.
+         * empresa, para CADA linha de venda do mÃÂªs. Na prÃÂ¡tica, um laÃÂ§o
+         * produto ÃÂ 1,17 milhÃÂ£o de registros de custo.
          *
-         * CORREÃÃO: o custo vÃ¡lido Ã© o da competÃªncia â entÃ£o o `EXISTS` passa
-         * a olhar sÃ³ o perÃ­odo (com margem de 90 dias, porque `TGFCUS` grava
-         * apenas nos dias em que o custo mudou). O Ã­ndice de `CODPROD` +
+         * CORREÃÂÃÂO: o custo vÃÂ¡lido ÃÂ© o da competÃÂªncia Ã¢ÂÂ entÃÂ£o o `EXISTS` passa
+         * a olhar sÃÂ³ o perÃÂ­odo (com margem de 90 dias, porque `TGFCUS` grava
+         * apenas nos dias em que o custo mudou). O ÃÂ­ndice de `CODPROD` +
          * `DTATUAL` volta a ser usado.
          */
         ' AND NOT EXISTS ( SELECT 1 FROM TGFCUS C WHERE C.CODPROD = ITE.CODPROD ' +
@@ -4605,26 +4611,26 @@ routerAdd(
         iniS +
         ' - 90 ) ' +
         /**
-         * RECORTE PELO GRUPO ABERTO â 08/12/2026
+         * RECORTE PELO GRUPO ABERTO Ã¢ÂÂ 08/12/2026
          * =====================================
-         * O DONO: "nÃ£o estÃ¡ exibindo somente os produtos do nÃ­vel atual, ou
-         * seja, do grupo de produtos ou do subgrupo com custo mÃ©dio zerado".
+         * O DONO: "nÃÂ£o estÃÂ¡ exibindo somente os produtos do nÃÂ­vel atual, ou
+         * seja, do grupo de produtos ou do subgrupo com custo mÃÂ©dio zerado".
          *
-         * `pai`   â grupo de produtos (nÃ­vel 2 da tela)
-         * `filho` â subgrupo (nÃ­vel 3)
+         * `pai`   Ã¢ÂÂ grupo de produtos (nÃÂ­vel 2 da tela)
+         * `filho` Ã¢ÂÂ subgrupo (nÃÂ­vel 3)
          *
-         * Sem o parÃ¢metro, a lista vem global â Ã© o comportamento do nÃ­vel 1,
-         * onde nÃ£o hÃ¡ grupo aberto.
+         * Sem o parÃÂ¢metro, a lista vem global Ã¢ÂÂ ÃÂ© o comportamento do nÃÂ­vel 1,
+         * onde nÃÂ£o hÃÂ¡ grupo aberto.
          */
         /**
-         * JOIN DIRETO, SEM SUBCONSULTA â 08/12/2026
+         * JOIN DIRETO, SEM SUBCONSULTA Ã¢ÂÂ 08/12/2026
          * ========================================
-         * A primeira versÃ£o usava `CODPROD IN (SELECT ... FROM TGFPRO JOIN
-         * TGFGRU)`: o Oracle deixou de usar o Ã­ndice de `TGFITE` e a rota
+         * A primeira versÃÂ£o usava `CODPROD IN (SELECT ... FROM TGFPRO JOIN
+         * TGFGRU)`: o Oracle deixou de usar o ÃÂ­ndice de `TGFITE` e a rota
          * estourou (HTTP 502, tanto no grupo quanto no subgrupo).
          *
-         * Com `EXISTS` correlacionado â que resolve por produto e nÃ£o
-         * materializa a lista inteira â a consulta volta a ser rÃ¡pida.
+         * Com `EXISTS` correlacionado Ã¢ÂÂ que resolve por produto e nÃÂ£o
+         * materializa a lista inteira Ã¢ÂÂ a consulta volta a ser rÃÂ¡pida.
          */
         (grupoSemCusto
           ? ' AND EXISTS ( SELECT 1 FROM TGFPRO P2 ' +
@@ -4643,7 +4649,7 @@ routerAdd(
       const produtos = (rVend.rows || []).map(function (row) {
         return {
           codprod: Number(row[0]) || null,
-          produto: String(row[1] || '(sem descriÃ§Ã£o)'),
+          produto: String(row[1] || '(sem descriÃÂ§ÃÂ£o)'),
           qtd: Number(row[2]) || 0,
           faturamento: Number(row[3]) || 0,
           nfs: Number(row[4]) || 0,
@@ -4651,12 +4657,12 @@ routerAdd(
       })
 
       /**
-       * 2) FAIXA DE CUSTO DAS ENTRADAS DOS ÃLTIMOS 6 MESES
-       *    Uma Ãºnica consulta para todos os produtos da lista â nunca uma por
+       * 2) FAIXA DE CUSTO DAS ENTRADAS DOS ÃÂLTIMOS 6 MESES
+       *    Uma ÃÂºnica consulta para todos os produtos da lista Ã¢ÂÂ nunca uma por
        *    produto (seriam centenas de chamadas ao gateway).
        *
-       *    ENTRADA = nota de compra: TIPMOV='C'. O custo de entrada Ã©
-       *    `VLRTOT / QTDNEG` de cada item (valor unitÃ¡rio praticado na compra).
+       *    ENTRADA = nota de compra: TIPMOV='C'. O custo de entrada ÃÂ©
+       *    `VLRTOT / QTDNEG` de cada item (valor unitÃÂ¡rio praticado na compra).
        */
       const faixa = {}
       if (produtos.length) {
@@ -4677,7 +4683,7 @@ routerAdd(
             'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
             "WHERE CAB.TIPMOV = 'C' " +
             /**
-             * NF DE AJUSTE DE INVENTARIO NAO TEM PRECO â 19/12/2026.
+             * NF DE AJUSTE DE INVENTARIO NAO TEM PRECO Ã¢ÂÂ 19/12/2026.
              * ====================================================
              * REGRA DO DONO:
              *   "TGFCAB.CODTIPOPER = 1500 no ERP Sankhya Casafruti nao grava
@@ -4699,17 +4705,17 @@ routerAdd(
              */
             ' AND NVL(CAB.CODTIPOPER,0) <> 1500 ' +
             /**
-             * MESES CONFIGURÃVEIS â item d (09/12/2026)
+             * MESES CONFIGURÃÂVEIS Ã¢ÂÂ item d (09/12/2026)
              * =========================================
              * O DONO: campo para escolher quantos meses de entradas de NF.
-             * Antes era 6 fixo no cÃ³digo; agora vem da tela (`meses`), com 3
-             * como padrÃ£o e faixa de 1 a 24.
+             * Antes era 6 fixo no cÃÂ³digo; agora vem da tela (`meses`), com 3
+             * como padrÃÂ£o e faixa de 1 a 24.
              */
             ' AND CAB.DTNEG >= ADD_MONTHS(TRUNC(SYSDATE),-' +
             String(mesesEntrada && mesesEntrada > 0 ? Math.min(24, mesesEntrada) : 3) +
             ') ' +
             /**
-             * FILTRO POR EMPRESA â 17/12/2026 (item A do dono)
+             * FILTRO POR EMPRESA Ã¢ÂÂ 17/12/2026 (item A do dono)
              * ===============================================
              * O DONO, ao responder qual e a "entrada de NF":
              *   "a compra da propria loja ou qualquer entrada da loja,
@@ -4722,7 +4728,7 @@ routerAdd(
              *   produto 862 -> menor R$ 1,20 (de OUTRA empresa) x R$ 2,00 na
              *   loja 1; produto 855 -> R$ 1,30 x R$ 2,00; produto 56 ->
              *   R$ 1,88 x R$ 2,30. Sao 5.000 produtos com entrada em mais de
-             *   uma empresa â o preco de uma aparecia na outra.
+             *   uma empresa Ã¢ÂÂ o preco de uma aparecia na outra.
              *
              * Com TOOAS as lojas (`empresa` vazio), o consolidado soma o
              * periodo inteiro, que e o comportamento certo para a visao total.
@@ -4735,10 +4741,10 @@ routerAdd(
             'GROUP BY ITE.CODPROD'
           const rEnt = rodarS(sqlEnt, 175)
           /**
-           * ERRO NAO VIRA PRECO DE ENTRADA NULO â varredura item d, 21/12/2026.
+           * ERRO NAO VIRA PRECO DE ENTRADA NULO Ã¢ÂÂ varredura item d, 21/12/2026.
            * =================================================================
            * `faixa` alimenta as colunas de maior/menor/media entrada do
-           * detalhe de produto. Com o erro engolido, toda a coluna saia "â"
+           * detalhe de produto. Com o erro engolido, toda a coluna saia "Ã¢ÂÂ"
            * e a leitura possivel era "este produto nunca teve entrada",
            * quando na verdade a consulta tinha falhado.
            */
@@ -4765,13 +4771,13 @@ routerAdd(
         p.menor_entrada = f.menor_entrada === undefined ? null : f.menor_entrada
         p.media_entrada = f.media_entrada === undefined ? null : f.media_entrada
         /**
-         * NOMES QUE A GRADE LÃ â item b (09/12/2026)
+         * NOMES QUE A GRADE LÃÂ Ã¢ÂÂ item b (09/12/2026)
          * =========================================
-         * A consulta devolve `faturamento` e `qtd`; a grade do nÃ­vel 3 lÃª
-         * `faturamento_mes` e `qtd_mes` (Ã© o padrÃ£o dos outros nÃ­veis).
+         * A consulta devolve `faturamento` e `qtd`; a grade do nÃÂ­vel 3 lÃÂª
+         * `faturamento_mes` e `qtd_mes` (ÃÂ© o padrÃÂ£o dos outros nÃÂ­veis).
          *
          * MEDIDO: sem este espelho, `faturamento_mes` vinha `None` em TODOS os
-         * produtos â e o filtro novo "sÃ³ se R$ MÃªs > 0" esconderia a lista
+         * produtos Ã¢ÂÂ e o filtro novo "sÃÂ³ se R$ MÃÂªs > 0" esconderia a lista
          * inteira. Exponho os dois nomes, com o mesmo valor.
          */
         p.faturamento_mes = p.faturamento
@@ -4780,11 +4786,11 @@ routerAdd(
       }
 
       /**
-       * GRAVA NO CACHE â 08/12/2026
+       * GRAVA NO CACHE Ã¢ÂÂ 08/12/2026
        * ==========================
-       * Guarda o resultado completo (com as trÃªs faixas de preÃ§o) para que a
-       * prÃ³xima abertura do mesmo (ano, mÃªs, grupo) responda sem ir ao ERP.
-       * O TTL Ã© aplicado na LEITURA: o registro guarda `gerado_em`.
+       * Guarda o resultado completo (com as trÃÂªs faixas de preÃÂ§o) para que a
+       * prÃÂ³xima abertura do mesmo (ano, mÃÂªs, grupo) responda sem ir ao ERP.
+       * O TTL ÃÂ© aplicado na LEITURA: o registro guarda `gerado_em`.
        */
       try {
         let recSC = null
@@ -4813,10 +4819,10 @@ routerAdd(
     }
 
     /**
-     * DIAGNÃSTICO TEMPORÃRIO â 03/12/2026
+     * DIAGNÃÂSTICO TEMPORÃÂRIO Ã¢ÂÂ 03/12/2026
      * `?sqlg=<SELECT>` roda a consulta no ERP da Casafruti e devolve as linhas.
      * Serve para conferir o cadastro de grupos (TGFGRU) que alimenta a carga.
-     * SÃ³ leitura, sÃ³ com `sqlg` comeÃ§ando por SELECT, e some quando o defeito
+     * SÃÂ³ leitura, sÃÂ³ com `sqlg` comeÃÂ§ando por SELECT, e some quando o defeito
      * estiver fechado.
      */
     if (String(q.sqlg || '').trim()) {
@@ -4826,7 +4832,7 @@ routerAdd(
       }
       const edgeD = $secrets.get('PGE_EDGE_URL') || ''
       const secD = $secrets.get('PGE_PROXY_SECRET') || ''
-      if (!edgeD || !secD) return e.json(502, { ok: false, erro: 'Proxy nÃ£o configurado.' })
+      if (!edgeD || !secD) return e.json(502, { ok: false, erro: 'Proxy nÃÂ£o configurado.' })
       let credD = null
       try {
         const cfgD = $app.findFirstRecordByFilter(
@@ -4841,7 +4847,7 @@ routerAdd(
           } catch (_) {}
           const limpoD = function (v) {
             const s = String(v || '').trim()
-            return s && s.indexOf('â¢') === -1 ? s : ''
+            return s && s.indexOf('Ã¢ÂÂ¢') === -1 ? s : ''
           }
           credD = {
             base_url: limpoD(ccD.base_url) || 'https://api.sankhya.com.br',
@@ -4888,7 +4894,7 @@ routerAdd(
 
       const cfEdge2 = $secrets.get('PGE_EDGE_URL') || ''
       const cfSec2 = $secrets.get('PGE_PROXY_SECRET') || ''
-      if (!cfEdge2 || !cfSec2) return e.json(502, { ok: false, erro: 'Proxy nÃ£o configurado.' })
+      if (!cfEdge2 || !cfSec2) return e.json(502, { ok: false, erro: 'Proxy nÃÂ£o configurado.' })
 
       let credC2 = null
       try {
@@ -4904,7 +4910,7 @@ routerAdd(
           } catch (_) {}
           const limpo2 = function (v) {
             const s = String(v || '').trim()
-            return s && s.indexOf('â¢') === -1 ? s : ''
+            return s && s.indexOf('Ã¢ÂÂ¢') === -1 ? s : ''
           }
           credC2 = {
             base_url: limpo2(cc2.base_url) || 'https://api.sankhya.com.br',
@@ -4955,7 +4961,7 @@ routerAdd(
       const fimC = "TO_DATE('01/" + pmc + '/' + afc + "','DD/MM/YYYY')"
       const iniAAc = "TO_DATE('01/" + mmc + '/' + (anoCmv - 1) + "','DD/MM/YYYY')"
       /**
-       * JANELA DO ANO ANTERIOR â CORRIGIDA 18/12/2026 (TAREFA CARDS)
+       * JANELA DO ANO ANTERIOR Ã¢ÂÂ CORRIGIDA 18/12/2026 (TAREFA CARDS)
        * Em dezembro `pmc` vira '01' e o fim caia em 01/01 do ANO ANTERIOR,
        * invertendo o intervalo (>= 01/12/2025 e < 01/01/2025 = zero linhas).
        * O A.A do CMV vinha zerado por isso, sem erro nenhum.
@@ -4988,7 +4994,7 @@ routerAdd(
         ' THEN 3 END'
 
       // uma consulta traz QTD por PRODUTO e janela (sem agrupar por grupo,
-      // para o corte de 5.000 linhas do DbExplorer nÃ£o cortar grupo pela metade)
+      // para o corte de 5.000 linhas do DbExplorer nÃÂ£o cortar grupo pela metade)
       const sqlQtd =
         'SELECT ITE.CODPROD, ' +
         caseC +
@@ -4996,21 +5002,21 @@ routerAdd(
         'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA=CAB.NUNOTA ' +
         "WHERE CAB.TIPMOV='V' AND ( " +
         /**
-         * TOPs COM FALLBACK DO CD â 02/12/2026
+         * TOPs COM FALLBACK DO CD Ã¢ÂÂ 02/12/2026
          * ====================================
          * O card (`casafruti_desempenho.js`) usa esta MESMA regra:
          *
          *   CODTIPOPER IN (1101,1154,1156)
          *   OR ( CODTIPOPER IN (1150,1557,1109)
-         *        AND NOT EXISTS (venda 1101/1154/1156 na empresa no perÃ­odo) )
+         *        AND NOT EXISTS (venda 1101/1154/1156 na empresa no perÃÂ­odo) )
          *
-         * O nÃ­vel 1 usava sÃ³ os trÃªs primeiros. Nas empresas que nÃ£o tÃªm
-         * venda de loja no mÃªs â o CD, que transfere em vez de vender â isso
-         * zerava a base e o custo ficava abaixo do card. Era o resÃ­duo de
+         * O nÃÂ­vel 1 usava sÃÂ³ os trÃÂªs primeiros. Nas empresas que nÃÂ£o tÃÂªm
+         * venda de loja no mÃÂªs Ã¢ÂÂ o CD, que transfere em vez de vender Ã¢ÂÂ isso
+         * zerava a base e o custo ficava abaixo do card. Era o resÃÂ­duo de
          * 0,87 p.p. que sobrou depois de corrigir o corte de 5.000 linhas.
          *
-         * Agora as duas rotas contam a mesma histÃ³ria: Ã© o critÃ©rio de
-         * aceite do dono ("o % do card tem de ser igual ao do rodapÃ©").
+         * Agora as duas rotas contam a mesma histÃÂ³ria: ÃÂ© o critÃÂ©rio de
+         * aceite do dono ("o % do card tem de ser igual ao do rodapÃÂ©").
          */
         'CAB.CODTIPOPER IN (1101,1154,1156) ' +
         'OR ( CAB.CODTIPOPER IN (1150,1557,1109) ' +
@@ -5034,9 +5040,9 @@ routerAdd(
 
       /**
        * O DbExplorer corta em 5.000 linhas, e a consulta de QTD por PRODUTO
-       * passa disso (a empresa 4 tem 3.874 produtos, mas Ã 3 janelas = atÃ©
+       * passa disso (a empresa 4 tem 3.874 produtos, mas ÃÂ 3 janelas = atÃÂ©
        * 11.622). Por isso vem em BLOCOS por CODPROD, com `ROWNUM` e o
-       * deslocamento pelo Ãºltimo produto lido â assim nenhum produto fica
+       * deslocamento pelo ÃÂºltimo produto lido Ã¢ÂÂ assim nenhum produto fica
        * pela metade.
        */
       const blocosQtd = []
@@ -5075,43 +5081,43 @@ routerAdd(
       }
       const rQtd = { rows: blocosQtd }
 
-      // ---- mapa de custo por produto (da tabela local, na data de referÃªncia)
+      // ---- mapa de custo por produto (da tabela local, na data de referÃÂªncia)
       /**
-       * CUSTO NA DATA DE REFERÃNCIA â 01/12/2026
+       * CUSTO NA DATA DE REFERÃÂNCIA Ã¢ÂÂ 01/12/2026
        *
-       * ERA o dia 01 do mÃªs (`2026-11-01`). MEDIDO: o nÃ­vel PAI somava
-       * R$ 2.493.534,65 de custo enquanto os FILHOS somavam R$ 1.026.506,25 â
-       * 2,4x de diferenÃ§a no MESMO conjunto de produtos.
+       * ERA o dia 01 do mÃÂªs (`2026-11-01`). MEDIDO: o nÃÂ­vel PAI somava
+       * R$ 2.493.534,65 de custo enquanto os FILHOS somavam R$ 1.026.506,25 Ã¢ÂÂ
+       * 2,4x de diferenÃÂ§a no MESMO conjunto de produtos.
        *
-       * A causa: `MAX(CUSSEMICM)` Ã© por DTATUAL. Consultando em 01/11, sÃ³
-       * entram produtos que jÃ¡ tinham custo lanÃ§ado atÃ© aquela data. Produtos
-       * cujo primeiro custo do mÃªs Ã© posterior ficam com custo 0 no PAI â e o
+       * A causa: `MAX(CUSSEMICM)` ÃÂ© por DTATUAL. Consultando em 01/11, sÃÂ³
+       * entram produtos que jÃÂ¡ tinham custo lanÃÂ§ado atÃÂ© aquela data. Produtos
+       * cujo primeiro custo do mÃÂªs ÃÂ© posterior ficam com custo 0 no PAI Ã¢ÂÂ e o
        * PAI aceita mais produtos que o FILHO justamente por isso.
        *
-       * TENTATIVA DESCARTADA: usar o Ãºltimo dia do mÃªs (`2026-11-30`).
+       * TENTATIVA DESCARTADA: usar o ÃÂºltimo dia do mÃÂªs (`2026-11-30`).
        * MEDIDO: a carga passou a estourar HTTP 504 em 120 s nas empresas 1 e 3
-       * â `data_ref <= '2026-11-30'` amplia o conjunto e o `findRecordsByFilter`
-       * com 200.000 itens nÃ£o termina no tempo do gateway. Revertido para 01.
+       * Ã¢ÂÂ `data_ref <= '2026-11-30'` amplia o conjunto e o `findRecordsByFilter`
+       * com 200.000 itens nÃÂ£o termina no tempo do gateway. Revertido para 01.
        *
-       * A divergÃªncia PAI (2,49 Mi) Ã FILHO (1,02 Mi) continua sendo
-       * investigada por outro caminho: os dois nÃ­veis acumulam no MESMO laÃ§o,
-       * entÃ£o a diferenÃ§a estÃ¡ na CHAVE de agrupamento, nÃ£o no custo.
+       * A divergÃÂªncia PAI (2,49 Mi) ÃÂ FILHO (1,02 Mi) continua sendo
+       * investigada por outro caminho: os dois nÃÂ­veis acumulam no MESMO laÃÂ§o,
+       * entÃÂ£o a diferenÃÂ§a estÃÂ¡ na CHAVE de agrupamento, nÃÂ£o no custo.
        */
       /**
-       * DATA DE REFERÃNCIA DO CUSTO NA CARGA â CORRIGIDO 04/12/2026
+       * DATA DE REFERÃÂNCIA DO CUSTO NA CARGA Ã¢ÂÂ CORRIGIDO 04/12/2026
        * =========================================================
-       * DECISÃO DO DONO: "para meses fechados considere a opÃ§Ã£o A [custo na
-       * data], para meses nÃ£o fechados utilize o cussemicm mais recente".
+       * DECISÃÂO DO DONO: "para meses fechados considere a opÃÂ§ÃÂ£o A [custo na
+       * data], para meses nÃÂ£o fechados utilize o cussemicm mais recente".
        *
-       * Eu jÃ¡ havia corrigido isso na LEITURA (nÃ­vel 2 e nÃ­vel 3), mas a
-       * CARGA continuava fixa em `01` â o primeiro dia do mÃªs. Por isso o
+       * Eu jÃÂ¡ havia corrigido isso na LEITURA (nÃÂ­vel 2 e nÃÂ­vel 3), mas a
+       * CARGA continuava fixa em `01` Ã¢ÂÂ o primeiro dia do mÃÂªs. Por isso o
        * BOVINO gravava custo de R$ 815.136 quando o valor na data era
        * R$ 861.830: os produtos ganharam custo NOVO depois do dia 1, e o dia 1
-       * nÃ£o os enxergava.
+       * nÃÂ£o os enxergava.
        *
-       * HISTÃRICO: usar o Ãºltimo dia parecia estourar o gateway (504) na
-       * empresa 1 e 3. A causa real era o volume de linhas lidas de uma vez â
-       * nÃ£o a data. Aqui a leitura jÃ¡ Ã© paginada em 5.000, entÃ£o o Ãºltimo dia
+       * HISTÃÂRICO: usar o ÃÂºltimo dia parecia estourar o gateway (504) na
+       * empresa 1 e 3. A causa real era o volume de linhas lidas de uma vez Ã¢ÂÂ
+       * nÃÂ£o a data. Aqui a leitura jÃÂ¡ ÃÂ© paginada em 5.000, entÃÂ£o o ÃÂºltimo dia
        * roda no mesmo tempo.
        */
       const ultimoDiaCmv = new Date(Date.UTC(anoCmv, mesCmv, 0))
@@ -5129,103 +5135,103 @@ routerAdd(
       const mapaC = {}
       try {
         /**
-         * CUSTO MAIS RECENTE ATÃ A DATA â via findRecordsByFilter.
+         * CUSTO MAIS RECENTE ATÃÂ A DATA Ã¢ÂÂ via findRecordsByFilter.
          *
-         * HISTÃRICO DO BUG (29/11/2026)
-         *  Â· `$app.db().newQuery(...).bind({e: numero})` â GoError "Invalid
-         *    variable type: must be a pointer". O bind do PocketBase nÃ£o
-         *    aceita nÃºmero JS.
-         *  Â· Trocar por string + CAST ainda manteve o erro.
-         *  Â· `findRecordsByFilter` NÃO usa bind â o filtro Ã© expressÃ£o do
-         *    PocketBase e funciona com string direta. Ã o caminho que jÃ¡
+         * HISTÃÂRICO DO BUG (29/11/2026)
+         *  ÃÂ· `$app.db().newQuery(...).bind({e: numero})` Ã¢ÂÂ GoError "Invalid
+         *    variable type: must be a pointer". O bind do PocketBase nÃÂ£o
+         *    aceita nÃÂºmero JS.
+         *  ÃÂ· Trocar por string + CAST ainda manteve o erro.
+         *  ÃÂ· `findRecordsByFilter` NÃÂO usa bind Ã¢ÂÂ o filtro ÃÂ© expressÃÂ£o do
+         *    PocketBase e funciona com string direta. ÃÂ o caminho que jÃÂ¡
          *    funciona nas outras rotas deste projeto.
          *
-         * Ordena por data decrescente: o primeiro registro de cada produto Ã©
-         * o mais recente atÃ© a data â mesmo critÃ©rio do
-         * `KEEP (DENSE_RANK LAST ORDER BY DTATUAL)` da funÃ§Ã£o CFSA.
+         * Ordena por data decrescente: o primeiro registro de cada produto ÃÂ©
+         * o mais recente atÃÂ© a data Ã¢ÂÂ mesmo critÃÂ©rio do
+         * `KEEP (DENSE_RANK LAST ORDER BY DTATUAL)` da funÃÂ§ÃÂ£o CFSA.
          */
         /**
-         * MAPA DE CUSTO EM PÃGINAS â 01/12/2026
+         * MAPA DE CUSTO EM PÃÂGINAS Ã¢ÂÂ 01/12/2026
          * ====================================
          * MEDIDO: a empresa 4 (a maior loja, ~73 mil linhas de quantidade)
          * dava HTTP 504 em TODAS as tentativas de carga de CMV.
          *
          * CAUSA: `findRecordsByFilter(..., 200000, 0)` pedia 200 MIL
          * registros de uma vez. O PocketBase materializa o conjunto inteiro na
-         * memÃ³ria do Goja antes de devolver â e o gateway corta em 120 s.
+         * memÃÂ³ria do Goja antes de devolver Ã¢ÂÂ e o gateway corta em 120 s.
          *
-         * SOLUÃÃO: ler em pÃ¡ginas de 5.000 (o mesmo limite que o resto do
-         * projeto usa). 5.000 por chamada Ã© rÃ¡pido; o laÃ§o termina em ~7
-         * pÃ¡ginas para a empresa 4.
+         * SOLUÃÂÃÂO: ler em pÃÂ¡ginas de 5.000 (o mesmo limite que o resto do
+         * projeto usa). 5.000 por chamada ÃÂ© rÃÂ¡pido; o laÃÂ§o termina em ~7
+         * pÃÂ¡ginas para a empresa 4.
          *
-         * Grava sÃ³ a PRIMEIRA ocorrÃªncia de cada produto: como a ordem Ã©
-         * `-data_ref` dentro do produto, a primeira Ã© o custo mais recente â
-         * o mesmo critÃ©rio de `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY
+         * Grava sÃÂ³ a PRIMEIRA ocorrÃÂªncia de cada produto: como a ordem ÃÂ©
+         * `-data_ref` dentro do produto, a primeira ÃÂ© o custo mais recente Ã¢ÂÂ
+         * o mesmo critÃÂ©rio de `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY
          * DTATUAL)`.
          */
         /**
-         * CUSTO â primeira tentativa: o mais recente ATÃ a data de referÃªncia
-         * (mesmo critÃ©rio de `KEEP (DENSE_RANK LAST ORDER BY DTATUAL)`).
+         * CUSTO Ã¢ÂÂ primeira tentativa: o mais recente ATÃÂ a data de referÃÂªncia
+         * (mesmo critÃÂ©rio de `KEEP (DENSE_RANK LAST ORDER BY DTATUAL)`).
          *
-         * SEGUNDA PASSADA â 02/12/2026
+         * SEGUNDA PASSADA Ã¢ÂÂ 02/12/2026
          * ============================
-         * MEDIDO: o nÃ­vel 1 fechava R$ 195.290,80 de custo ABAIXO do card
-         * (49,00% contra 50,05%). A diferenÃ§a vinha de produtos que tÃªm
-         * movimentaÃ§Ã£o no mÃªs mas cujo Ãºltimo custo Ã© ANTERIOR Ã  data de
-         * referÃªncia â exemplo real: produto 363, Ãºltimo `data_ref`
-         * 2026-02-07. O filtro `data_ref <= 2026-10-01` nÃ£o achava nada para
+         * MEDIDO: o nÃÂ­vel 1 fechava R$ 195.290,80 de custo ABAIXO do card
+         * (49,00% contra 50,05%). A diferenÃÂ§a vinha de produtos que tÃÂªm
+         * movimentaÃÂ§ÃÂ£o no mÃÂªs mas cujo ÃÂºltimo custo ÃÂ© ANTERIOR ÃÂ  data de
+         * referÃÂªncia Ã¢ÂÂ exemplo real: produto 363, ÃÂºltimo `data_ref`
+         * 2026-02-07. O filtro `data_ref <= 2026-10-01` nÃÂ£o achava nada para
          * ele e o produto era descartado.
          *
          * O card usa `TGFCUS` direto no ERP e aplica
          * `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL)` SEM corte
-         * de data â pega o Ãºltimo custo existente, seja de que data for.
+         * de data Ã¢ÂÂ pega o ÃÂºltimo custo existente, seja de que data for.
          *
-         * Para o nÃºmero bater com o card (que Ã© o critÃ©rio de aceite do
-         * dono), faÃ§o uma segunda passada sem o filtro de data e sÃ³ preencho
+         * Para o nÃÂºmero bater com o card (que ÃÂ© o critÃÂ©rio de aceite do
+         * dono), faÃÂ§o uma segunda passada sem o filtro de data e sÃÂ³ preencho
          * os produtos que ficaram de fora. A primeira passada continua tendo
-         * precedÃªncia: quando existe custo na data ou antes, Ã© ele que vale.
+         * precedÃÂªncia: quando existe custo na data ou antes, ÃÂ© ele que vale.
          */
         /**
-         * PRECEDÃNCIA DE CUSTO â CORRIGIDO 02/12/2026
+         * PRECEDÃÂNCIA DE CUSTO Ã¢ÂÂ CORRIGIDO 02/12/2026
          * ==========================================
          * O card calcula o custo com
          *   `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL)`
-         * sobre `TGFCUS` â o registro MAIS RECENTE, sem corte de data.
+         * sobre `TGFCUS` Ã¢ÂÂ o registro MAIS RECENTE, sem corte de data.
          *
-         * Eu fazia duas passadas e dava preferÃªncia ao custo atÃ© a data de
-         * referÃªncia (01/mm). Resultado: para um produto com custo em
+         * Eu fazia duas passadas e dava preferÃÂªncia ao custo atÃÂ© a data de
+         * referÃÂªncia (01/mm). Resultado: para um produto com custo em
          * setembro E em novembro, eu usava o de setembro e o card usava o de
-         * novembro. Nos produtos que subiram de preÃ§o, o meu saÃ­a mais
-         * barato â e o CMV do nÃ­vel 1 ficava 0,87 p.p. abaixo do card.
+         * novembro. Nos produtos que subiram de preÃÂ§o, o meu saÃÂ­a mais
+         * barato Ã¢ÂÂ e o CMV do nÃÂ­vel 1 ficava 0,87 p.p. abaixo do card.
          *
-         * Agora a regra Ã© UMA e igual Ã  do card: o custo mais recente da
-         * tabela, com guarda de data sÃ³ para descartar `data_ref` corrompida
+         * Agora a regra ÃÂ© UMA e igual ÃÂ  do card: o custo mais recente da
+         * tabela, com guarda de data sÃÂ³ para descartar `data_ref` corrompida
          * (existem registros com 2205-05-22).
          */
         /**
-         * CUSTO NA DATA PARA MÃS FECHADO, MAIS RECENTE PARA MÃS ABERTO
+         * CUSTO NA DATA PARA MÃÂS FECHADO, MAIS RECENTE PARA MÃÂS ABERTO
          * ============================================================
-         * DECISÃO DO DONO (03/12/2026):
-         *   Â· mÃªs FECHADO   â usar o `CUSSEMICM` vÃ¡lido NA DATA de
-         *                     fechamento do mÃªs (`data_ref <= Ãºltimo dia`)
-         *   Â· mÃªs NÃO fechado â usar o `CUSSEMICM` MAIS RECENTE
+         * DECISÃÂO DO DONO (03/12/2026):
+         *   ÃÂ· mÃÂªs FECHADO   Ã¢ÂÂ usar o `CUSSEMICM` vÃÂ¡lido NA DATA de
+         *                     fechamento do mÃÂªs (`data_ref <= ÃÂºltimo dia`)
+         *   ÃÂ· mÃÂªs NÃÂO fechado Ã¢ÂÂ usar o `CUSSEMICM` MAIS RECENTE
          *
          * POR QUE ISSO IMPORTA (medido no produto 796, empresa 1):
-         *   histÃ³rico: 24/11 â 15,18378   Â·   01/12 â 14,64836
-         *   funÃ§Ã£o CFSA em 30/11 â 15,18378
+         *   histÃÂ³rico: 24/11 Ã¢ÂÂ 15,18378   ÃÂ·   01/12 Ã¢ÂÂ 14,64836
+         *   funÃÂ§ÃÂ£o CFSA em 30/11 Ã¢ÂÂ 15,18378
          *   a tabela local entregava 14,64836 (o custo de dezembro)
          *
-         * O CMV de novembro era calculado com o custo de dezembro â viÃ©s
-         * sistemÃ¡tico. A comparaÃ§Ã£o de 29/11 passou 180/180 porque naquele
+         * O CMV de novembro era calculado com o custo de dezembro Ã¢ÂÂ viÃÂ©s
+         * sistemÃÂ¡tico. A comparaÃÂ§ÃÂ£o de 29/11 passou 180/180 porque naquele
          * dia nenhum produto da amostra havia mudado de custo entre a data
-         * testada e hoje; nÃ£o era a amostra errada, era o caso que faltava.
+         * testada e hoje; nÃÂ£o era a amostra errada, era o caso que faltava.
          *
-         * COMO DECIDE O MÃS FECHADO
-         * Fechado = o Ãºltimo dia do mÃªs filtrado Ã© ANTERIOR a hoje. Para o
-         * mÃªs corrente, o mÃªs estÃ¡ em curso e o custo mais recente Ã© o que
-         * vale â a carga roda todo dia e o custo acompanha.
+         * COMO DECIDE O MÃÂS FECHADO
+         * Fechado = o ÃÂºltimo dia do mÃÂªs filtrado ÃÂ© ANTERIOR a hoje. Para o
+         * mÃÂªs corrente, o mÃÂªs estÃÂ¡ em curso e o custo mais recente ÃÂ© o que
+         * vale Ã¢ÂÂ a carga roda todo dia e o custo acompanha.
          */
-        const ultimoDiaMesCmv = new Date(Date.UTC(anoCmv, mesCmv, 0)) // dia 0 do mÃªs seguinte
+        const ultimoDiaMesCmv = new Date(Date.UTC(anoCmv, mesCmv, 0)) // dia 0 do mÃÂªs seguinte
         const hojeCmv = new Date()
         const mesFechadoCmv =
           new Date(
@@ -5239,66 +5245,66 @@ routerAdd(
           String(ultimoDiaMesCmv.getUTCDate()).padStart(2, '0')
 
         /**
-         * MÃªs fechado: corta em `data_ref <= Ãºltimo dia do mÃªs`.
-         * MÃªs aberto : sem corte (o mais recente), com a guarda de 2030 para
+         * MÃÂªs fechado: corta em `data_ref <= ÃÂºltimo dia do mÃÂªs`.
+         * MÃÂªs aberto : sem corte (o mais recente), com a guarda de 2030 para
          *              descartar `data_ref` corrompida (existem 2205-05-22).
          */
         const filtroC = mesFechadoCmv
           ? 'codemp = ' + empCmv + " && data_ref <= '" + dataRefCusto + "'"
           : 'codemp = ' + empCmv + " && data_ref <= '2030-01-01'"
         /**
-         * TAMANHO DA PÃGINA = 1000 â 04/12/2026
+         * TAMANHO DA PÃÂGINA = 1000 Ã¢ÂÂ 04/12/2026
          * ====================================
-         * Mesmo defeito encontrado no nÃ­vel 3: pedia 5.000, a API corta em
-         * 1.000 e devolve 1.000 â mas o offset avanÃ§ava 5.000, deixando
-         * 4.000 registros de fora por pÃ¡gina.
+         * Mesmo defeito encontrado no nÃÂ­vel 3: pedia 5.000, a API corta em
+         * 1.000 e devolve 1.000 Ã¢ÂÂ mas o offset avanÃÂ§ava 5.000, deixando
+         * 4.000 registros de fora por pÃÂ¡gina.
          *
-         * Efeito no nÃ­vel 2: produto sem custo no mapa â grupo com custo
-         * menor que o real â % CMV do subgrupo puxado para baixo.
+         * Efeito no nÃÂ­vel 2: produto sem custo no mapa Ã¢ÂÂ grupo com custo
+         * menor que o real Ã¢ÂÂ % CMV do subgrupo puxado para baixo.
          */
         /**
-         * LIMITE DE PÃGINAS â 04/12/2026
+         * LIMITE DE PÃÂGINAS Ã¢ÂÂ 04/12/2026
          * =============================
-         * Com 1000 por pÃ¡gina, varrer `casafruti_custo` inteira sÃ£o 1.168
-         * pÃ¡ginas (1,17 milhÃ£o de linhas) â nÃ£o termina dentro do gateway.
+         * Com 1000 por pÃÂ¡gina, varrer `casafruti_custo` inteira sÃÂ£o 1.168
+         * pÃÂ¡ginas (1,17 milhÃÂ£o de linhas) Ã¢ÂÂ nÃÂ£o termina dentro do gateway.
          *
-         * O nÃ­vel 2 sÃ³ precisa saber o custo AGREGADO por grupo. A leitura
-         * vai atÃ© 25 pÃ¡ginas como proteÃ§Ã£o; passando disso, o valor sai da
-         * tabela `casafruti_cmv_grupo`, que jÃ¡ Ã© o resultado do cÃ¡lculo.
+         * O nÃÂ­vel 2 sÃÂ³ precisa saber o custo AGREGADO por grupo. A leitura
+         * vai atÃÂ© 25 pÃÂ¡ginas como proteÃÂ§ÃÂ£o; passando disso, o valor sai da
+         * tabela `casafruti_cmv_grupo`, que jÃÂ¡ ÃÂ© o resultado do cÃÂ¡lculo.
          */
         /**
-         * LEITURA PELA API INTERNA â 04/12/2026
+         * LEITURA PELA API INTERNA Ã¢ÂÂ 04/12/2026
          * =====================================
-         * O log do backend revelou a causa do **504 no nÃ­vel 1 com tipo=cmv**:
+         * O log do backend revelou a causa do **504 no nÃÂ­vel 1 com tipo=cmv**:
          *
          *   [custo] leitura falhou: GoError: Invalid variable type: must be a
          *   pointer
          *
          * `findRecordsByFilter` com filtro COMPOSTO (`codemp = X && data_ref <=
-         * 'Y'`) falha no JSVM. Ele funciona com filtro de um campo sÃ³ â por
+         * 'Y'`) falha no JSVM. Ele funciona com filtro de um campo sÃÂ³ Ã¢ÂÂ por
          * isso `tipo=faturamento/cupons/ticket` respondia em 0,1 s e
-         * `tipo=cmv` estourava em 120 s: sÃ³ o CMV lÃª custo.
+         * `tipo=cmv` estourava em 120 s: sÃÂ³ o CMV lÃÂª custo.
          *
          * A MESMA consulta pela API interna (`$http.send` com token de
-         * superusuÃ¡rio) devolve em 0,08 s â medido.
+         * superusuÃÂ¡rio) devolve em 0,08 s Ã¢ÂÂ medido.
          */
         const tokenC = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
         const urlBaseC = String($secrets.get('PB_INSTANCE_URL') || '')
         /**
-         * TETO DE PÃGINAS: 25 â 200 â CORRIGIDO 06/12/2026
+         * TETO DE PÃÂGINAS: 25 Ã¢ÂÂ 200 Ã¢ÂÂ CORRIGIDO 06/12/2026
          * =============================================
-         * DEFEITO (item d do dono): o `% CMV` do nÃ­vel 2 nÃ£o fechava com o
-         * nÃ­vel 3. MEDIDO em SUÃNO/nov-26: nÃ­vel 2 **20,99%** Ã nÃ­vel 3
+         * DEFEITO (item d do dono): o `% CMV` do nÃÂ­vel 2 nÃÂ£o fechava com o
+         * nÃÂ­vel 3. MEDIDO em SUÃÂNO/nov-26: nÃÂ­vel 2 **20,99%** ÃÂ nÃÂ­vel 3
          * **50,89%**.
          *
-         * CAUSA: esta carga lia no mÃ¡ximo **25 pÃ¡ginas Ã 1.000 = 25.000
+         * CAUSA: esta carga lia no mÃÂ¡ximo **25 pÃÂ¡ginas ÃÂ 1.000 = 25.000
          * linhas**. Mas `casafruti_custo` tem **139.728 linhas por empresa**
-         * (medido na emp1). Ou seja, 82% dos produtos ficavam SEM custo â e
-         * como a ordem Ã© `codprod`, os produtos de cÃ³digo mais alto (a maior
-         * parte do grupo) nunca eram alcanÃ§ados. O custo do grupo despencava.
+         * (medido na emp1). Ou seja, 82% dos produtos ficavam SEM custo Ã¢ÂÂ e
+         * como a ordem ÃÂ© `codprod`, os produtos de cÃÂ³digo mais alto (a maior
+         * parte do grupo) nunca eram alcanÃÂ§ados. O custo do grupo despencava.
          *
-         * O teto passa a 200 pÃ¡ginas (200.000 linhas), que cobre as ~140 mil
-         * de uma empresa. Cada pÃ¡gina Ã© uma chamada interna de ~0,1 s.
+         * O teto passa a 200 pÃÂ¡ginas (200.000 linhas), que cobre as ~140 mil
+         * de uma empresa. Cada pÃÂ¡gina ÃÂ© uma chamada interna de ~0,1 s.
          */
         const TAM_PAGINA_C = 1000
         let paginaC = 0
@@ -5346,28 +5352,28 @@ routerAdd(
         }
 
         /**
-         * segunda passada â sem corte de data, sÃ³ para quem ficou de fora.
+         * segunda passada Ã¢ÂÂ sem corte de data, sÃÂ³ para quem ficou de fora.
          *
-         * GUARDA DE DATA â 02/12/2026
+         * GUARDA DE DATA Ã¢ÂÂ 02/12/2026
          * ===========================
          * `casafruti_custo` tem registros com `data_ref` absurda (2205-05-22,
-         * 2205-06-05 â vi na prÃ³pria tabela). Sem limite, a segunda passada
+         * 2205-06-05 Ã¢ÂÂ vi na prÃÂ³pria tabela). Sem limite, a segunda passada
          * escolheria esses lixos como "o custo mais recente" e o valor do
          * produto viria errado, para mais ou para menos.
          *
-         * O card lÃª `TGFCUS` ao vivo e nunca vÃª essas datas. Limito a passada
-         * a um horizonte plausÃ­vel para as duas fontes contarem a mesma coisa.
+         * O card lÃÂª `TGFCUS` ao vivo e nunca vÃÂª essas datas. Limito a passada
+         * a um horizonte plausÃÂ­vel para as duas fontes contarem a mesma coisa.
          */
         /**
-         * SEGUNDA PASSADA SÃ FAZ SENTIDO EM MÃS ABERTO â 03/12/2026
+         * SEGUNDA PASSADA SÃÂ FAZ SENTIDO EM MÃÂS ABERTO Ã¢ÂÂ 03/12/2026
          * =======================================================
-         * A segunda passada existe para produtos que nÃ£o tinham custo na data
-         * e cujo Ãºltimo custo Ã© antigo: em MÃS ABERTO isso Ã© correto, porque
-         * o custo "mais recente" Ã© justamente o que vale.
+         * A segunda passada existe para produtos que nÃÂ£o tinham custo na data
+         * e cujo ÃÂºltimo custo ÃÂ© antigo: em MÃÂS ABERTO isso ÃÂ© correto, porque
+         * o custo "mais recente" ÃÂ© justamente o que vale.
          *
-         * Em MÃS FECHADO ela DESTRUIRIA a regra: preencheria o produto com o
+         * Em MÃÂS FECHADO ela DESTRUIRIA a regra: preencheria o produto com o
          * custo de dezembro mesmo quando existe custo em novembro, voltando
-         * ao viÃ©s que a decisÃ£o do dono elimina.
+         * ao viÃÂ©s que a decisÃÂ£o do dono elimina.
          *
          * Medido no produto 796 (emp1): 24/11 = 15,18378 e 01/12 = 14,64836.
          * A segunda passada entregava 14,64836 para novembro.
@@ -5414,9 +5420,9 @@ routerAdd(
           console.log(
             '[cmv] custo paginado: ' +
               totalLidoC +
-              ' linhas Â· ' +
+              ' linhas ÃÂ· ' +
               paginaC +
-              ' pÃ¡ginas Â· ' +
+              ' pÃÂ¡ginas ÃÂ· ' +
               Object.keys(mapaC).length +
               ' produtos',
           )
@@ -5435,24 +5441,24 @@ routerAdd(
       // ---- mapa produto -> grupo pai e filho (do ERP, tabela pequena)
       const rGrp = rodar2(
         /**
-         * GRUPO PAI â CORRIGIDO 01/12/2026 (item 2 do CMV)
+         * GRUPO PAI Ã¢ÂÂ CORRIGIDO 01/12/2026 (item 2 do CMV)
          * ===============================================
-         * O DONO: "o % de CMV do grupo nÃ£o corresponde ao dos subgrupos".
+         * O DONO: "o % de CMV do grupo nÃÂ£o corresponde ao dos subgrupos".
          *
-         * MEDIDO: PAI somava R$ 2.493.534,65 de custo Â· FILHOS somavam
-         * R$ 1.026.506,25 â no MESMO laÃ§o, com o MESMO mapa de custo.
+         * MEDIDO: PAI somava R$ 2.493.534,65 de custo ÃÂ· FILHOS somavam
+         * R$ 1.026.506,25 Ã¢ÂÂ no MESMO laÃÂ§o, com o MESMO mapa de custo.
          *
-         * A CAUSA ESTAVA AQUI. `TGFGRU.CODGRUPAI` vale **-999999999** (nÃ£o 0)
+         * A CAUSA ESTAVA AQUI. `TGFGRU.CODGRUPAI` vale **-999999999** (nÃÂ£o 0)
          * nos grupos de TOPO, e 15 grupos compartilham esse valor. O LEFT JOIN
-         * `P2.CODGRUPOPROD = G.CODGRUPAI` nÃ£o casa com nenhum registro, entÃ£o
+         * `P2.CODGRUPOPROD = G.CODGRUPAI` nÃÂ£o casa com nenhum registro, entÃÂ£o
          * `P2` vinha NULL e `NVL(P2.CODGRUPOPROD,-1)` jogava **todos esses 15
          * grupos no mesmo "pai = -1"**.
          *
-         * Efeito: o pai de HORTIFRUTI acumulava custo de MERCEARIA, AÃOUGUE,
-         * PADARIA... e o CMV do grupo saÃ­a 45,57% em vez de 18,76%.
+         * Efeito: o pai de HORTIFRUTI acumulava custo de MERCEARIA, AÃÂOUGUE,
+         * PADARIA... e o CMV do grupo saÃÂ­a 45,57% em vez de 18,76%.
          *
-         * CORREÃÃO: quando o grupo Ã© de TOPO (CODGRUPAI invÃ¡lido), o PAI Ã©
-         * ele mesmo. Assim cada grupo de topo Ã© o prÃ³prio pai dos seus filhos,
+         * CORREÃÂÃÂO: quando o grupo ÃÂ© de TOPO (CODGRUPAI invÃÂ¡lido), o PAI ÃÂ©
+         * ele mesmo. Assim cada grupo de topo ÃÂ© o prÃÂ³prio pai dos seus filhos,
          * e o total fecha.
          */
         "SELECT P.CODPROD, NVL(G.CODGRUPOPROD,-1) GF, NVL(G.DESCRGRUPOPROD,'(sem grupo)') NF, " +
@@ -5466,34 +5472,34 @@ routerAdd(
       if (rGrp.erro) return e.json(502, { ok: false, erro: 'grupos: ' + rGrp.erro })
 
       /**
-       * CORTE DE 5.000 LINHAS DO DBEXPLORER â CORRIGIDO 02/12/2026
+       * CORTE DE 5.000 LINHAS DO DBEXPLORER Ã¢ÂÂ CORRIGIDO 02/12/2026
        * ======================================================
        * SINTOMA: a rota dizia `grupos_gravados: 61` mas a tabela mostrava
-       * apenas 9 grupos pai no mÃªs. MERCEARIA (R$ 3,5 Mi â o maior grupo),
-       * NÃO ALIMENTAR e OUTROS nunca apareciam, e o CMV do nÃ­vel 1 saÃ­a
+       * apenas 9 grupos pai no mÃÂªs. MERCEARIA (R$ 3,5 Mi Ã¢ÂÂ o maior grupo),
+       * NÃÂO ALIMENTAR e OUTROS nunca apareciam, e o CMV do nÃÂ­vel 1 saÃÂ­a
        * 47,72% contra 50,05% do card. Era o item 2 da TAREFA CASAFRUTI.
        *
        * CAUSA: o `DbExplorerSP.executeQuery` do ERP corta a resposta em
-       * **5.000 linhas**. A consulta produtoâgrupo percorre TODOS os produtos
-       * de TODAS as empresas â no banco da Casafruti passa de 30 mil. Os
-       * produtos de MERCEARIA ficam na cauda e simplesmente nÃ£o chegavam.
-       * O laÃ§o de acumulaÃ§Ã£o descartava esses produtos (`if (!info) continue`)
-       * sem erro e sem log â falha silenciosa, a pior espÃ©cie.
+       * **5.000 linhas**. A consulta produtoÃ¢ÂÂgrupo percorre TODOS os produtos
+       * de TODAS as empresas Ã¢ÂÂ no banco da Casafruti passa de 30 mil. Os
+       * produtos de MERCEARIA ficam na cauda e simplesmente nÃÂ£o chegavam.
+       * O laÃÂ§o de acumulaÃÂ§ÃÂ£o descartava esses produtos (`if (!info) continue`)
+       * sem erro e sem log Ã¢ÂÂ falha silenciosa, a pior espÃÂ©cie.
        *
-       * CORREÃÃO: a consulta vira uma AGREGAÃÃO por grupo (nÃ£o por produto).
+       * CORREÃÂÃÂO: a consulta vira uma AGREGAÃÂÃÂO por grupo (nÃÂ£o por produto).
        * A mesma tabela pequena de TGFGRU, cruzada com TGFPRO, devolve uma
-       * linha por grupo â dezenas, nÃ£o dezenas de milhares. Nada Ã© cortado.
+       * linha por grupo Ã¢ÂÂ dezenas, nÃÂ£o dezenas de milhares. Nada ÃÂ© cortado.
        *
-       * NÃO PERDE NADA: o que o laÃ§o precisa saber Ã© exatamente
-       * (cÃ³digo do produto â grupo pai/filho). Como o grupo de um produto Ã©
-       * fixo no cadastro, a agregaÃ§Ã£o preserva 100% da informaÃ§Ã£o Ãºtil.
+       * NÃÂO PERDE NADA: o que o laÃÂ§o precisa saber ÃÂ© exatamente
+       * (cÃÂ³digo do produto Ã¢ÂÂ grupo pai/filho). Como o grupo de um produto ÃÂ©
+       * fixo no cadastro, a agregaÃÂ§ÃÂ£o preserva 100% da informaÃÂ§ÃÂ£o ÃÂºtil.
        */
       /**
-       * MAPA EM BLOCOS â mesmo tratamento que jÃ¡ Ã© dado Ã  consulta de QTD.
+       * MAPA EM BLOCOS Ã¢ÂÂ mesmo tratamento que jÃÂ¡ ÃÂ© dado ÃÂ  consulta de QTD.
        *
-       * A consulta produtoâgrupo precisa percorrer TODO o cadastro, que passa
-       * de 30 mil linhas na Casafruti. O DbExplorer devolve no mÃ¡ximo 5.000
-       * por chamada, entÃ£o leio por faixa de CODPROD: `> ultimoProd` e
+       * A consulta produtoÃ¢ÂÂgrupo precisa percorrer TODO o cadastro, que passa
+       * de 30 mil linhas na Casafruti. O DbExplorer devolve no mÃÂ¡ximo 5.000
+       * por chamada, entÃÂ£o leio por faixa de CODPROD: `> ultimoProd` e
        * `ROWNUM <= 4500`. Nenhum produto fica de fora e nenhum bloco corta
        * um produto pela metade.
        */
@@ -5561,7 +5567,7 @@ routerAdd(
       let semCusto = 0
       let semGrupo = 0
       let comCusto = 0
-      /** vendidos e incluÃ­dos na conta mesmo sem custo (venda real) */
+      /** vendidos e incluÃÂ­dos na conta mesmo sem custo (venda real) */
       let comSemCusto = 0
       for (const row of rQtd.rows || []) {
         const cod = String(Number(row[0]))
@@ -5571,36 +5577,36 @@ routerAdd(
         const info = infoProd[cod]
         if (!info) {
           /**
-           * PRODUTO FORA DO MAPA DE GRUPOS â 03/12/2026 (item 1.1)
+           * PRODUTO FORA DO MAPA DE GRUPOS Ã¢ÂÂ 03/12/2026 (item 1.1)
            * =====================================================
-           * Antes este `continue` era silencioso: o produto saÃ­a da conta e
-           * o grupo ficava com `qtd: 0` e `custo: 0`, mas era GRAVADO â daÃ­
+           * Antes este `continue` era silencioso: o produto saÃÂ­a da conta e
+           * o grupo ficava com `qtd: 0` e `custo: 0`, mas era GRAVADO Ã¢ÂÂ daÃÂ­
            * os 105 subgrupos com CMV zerado em out/26.
            *
-           * Agora o produto Ã© contado em `prodSemGrupo` e aparece no retorno
-           * da carga. Se ele tambÃ©m nÃ£o tiver custo, Ã© `prodSemCusto`.
+           * Agora o produto ÃÂ© contado em `prodSemGrupo` e aparece no retorno
+           * da carga. Se ele tambÃÂ©m nÃÂ£o tiver custo, ÃÂ© `prodSemCusto`.
            */
           semGrupo++
           continue
         }
         /**
-         * PRODUTO SEM CUSTO ENTRA NA CONTA COM CUSTO ZERO â REVERTIDO 03/12/2026
+         * PRODUTO SEM CUSTO ENTRA NA CONTA COM CUSTO ZERO Ã¢ÂÂ REVERTIDO 03/12/2026
          * =====================================================================
-         * O DONO me corrigiu: "Produtos vendidos mas com Custo = 0 nÃ£o podem
-         * ser descartados pois Ã© um problema que precisa ser resolvido, mas Ã©
+         * O DONO me corrigiu: "Produtos vendidos mas com Custo = 0 nÃÂ£o podem
+         * ser descartados pois ÃÂ© um problema que precisa ser resolvido, mas ÃÂ©
          * venda real. Volte com os produtos com Custo = 0".
          *
          * EU ESTAVA ERRADO. Descartei o produto porque o custo faltava, e com
-         * isso a VENDA REAL desaparecia do grupo â o subgrupo sumia da tela e
-         * o volume faturado dele nÃ£o aparecia em lugar nenhum.
+         * isso a VENDA REAL desaparecia do grupo Ã¢ÂÂ o subgrupo sumia da tela e
+         * o volume faturado dele nÃÂ£o aparecia em lugar nenhum.
          *
          * Agora: quantidade e faturamento entram normalmente; o custo entra
          * como 0. O grupo aparece com o % CMV que a realidade permite calcular
          * e `produtos_sem_custo` sinaliza o cadastro incompleto.
          *
-         * A distinÃ§Ã£o que eu confundi:
-         *   Â· custo 0 â problema de CADASTRO  â a venda existe, entra na conta
-         *   Â· grupo vazio â problema de CARGA  â nÃ£o deve ser gravado
+         * A distinÃÂ§ÃÂ£o que eu confundi:
+         *   ÃÂ· custo 0 Ã¢ÂÂ problema de CADASTRO  Ã¢ÂÂ a venda existe, entra na conta
+         *   ÃÂ· grupo vazio Ã¢ÂÂ problema de CARGA  Ã¢ÂÂ nÃÂ£o deve ser gravado
          */
         const custo = mapaC[cod]
         if (custo === undefined || custo === 0) {
@@ -5609,7 +5615,7 @@ routerAdd(
         } else {
           comCusto++
         }
-        /* `undefined` vira 0 aqui: venda real com custo nÃ£o cadastrado */
+        /* `undefined` vira 0 aqui: venda real com custo nÃÂ£o cadastrado */
         const valor = qtd * (custo === undefined ? 0 : custo)
         // grupo pai
         const kp = 'pai_' + info.gp
@@ -5657,26 +5663,26 @@ routerAdd(
         colG2 = $app.findCollectionByNameOrId('casafruti_cmv_grupo')
       } catch (_) {}
       if (!colG2) {
-        return e.json(500, { ok: false, erro: 'ColeÃ§Ã£o casafruti_cmv_grupo nÃ£o existe.' })
+        return e.json(500, { ok: false, erro: 'ColeÃÂ§ÃÂ£o casafruti_cmv_grupo nÃÂ£o existe.' })
       }
 
       const periodo = String(anoCmv) + String(mesCmv).padStart(2, '0')
 
       /**
-       * INVALIDA O CACHE DO CARD DEPOIS DA CARGA â 03/12/2026
+       * INVALIDA O CACHE DO CARD DEPOIS DA CARGA Ã¢ÂÂ 03/12/2026
        * ====================================================
        * DEFEITO REPORTADO/medido: depois de recarregar `casafruti_cmv_grupo`
-       * para as 10 empresas, o NÃVEL 1 passou a mostrar 49,16% â e o CARD
+       * para as 10 empresas, o NÃÂVEL 1 passou a mostrar 49,16% Ã¢ÂÂ e o CARD
        * continuou em 37,94% por 12 horas.
        *
        * CAUSA: `casafruti_desempenho.js` guarda a resposta inteira em
        * `sankhya_cache` com a chave `casafruti_des_<ano>_<mes>_<loja>` e TTL de
        * 720 minutos. A carga gravava a tabela local e o card seguia servindo o
-       * payload antigo. Era o item (g): card â  rodapÃ© do nÃ­vel 1.
+       * payload antigo. Era o item (g): card Ã¢ÂÂ  rodapÃÂ© do nÃÂ­vel 1.
        *
-       * CORREÃÃO: toda carga de CMV apaga o cache do desempenho do perÃ­odo.
-       * Assim quem recalcula o custo invalida a tela na mesma operaÃ§Ã£o â a
-       * regra que jÃ¡ vale para os caches de Ã¡rvore.
+       * CORREÃÂÃÂO: toda carga de CMV apaga o cache do desempenho do perÃÂ­odo.
+       * Assim quem recalcula o custo invalida a tela na mesma operaÃÂ§ÃÂ£o Ã¢ÂÂ a
+       * regra que jÃÂ¡ vale para os caches de ÃÂ¡rvore.
        */
       try {
         const alvos = [
@@ -5689,7 +5695,7 @@ routerAdd(
             if (old) $app.delete(old)
           } catch (_) {}
         }
-        /* limpa tambÃ©m o cache da prÃ³pria Ã¡rvore do perÃ­odo */
+        /* limpa tambÃÂ©m o cache da prÃÂ³pria ÃÂ¡rvore do perÃÂ­odo */
         try {
           const arr = $app.findRecordsByFilter(
             'sankhya_cache',
@@ -5729,52 +5735,52 @@ routerAdd(
           alvo.set('nivel', a.nivel)
           alvo.set('codgrupo', a.cod)
           /**
-           * `codgrupai` NA CARGA DE CMV â 01/12/2026
+           * `codgrupai` NA CARGA DE CMV Ã¢ÂÂ 01/12/2026
            * ========================================
-           * O DONO: "o % de CMV do grupo nÃ£o corresponde ao dos subgrupos".
+           * O DONO: "o % de CMV do grupo nÃÂ£o corresponde ao dos subgrupos".
            *
-           * MEDIDO: `casafruti_cmv_grupo` tinha 501 registros de filho e sÃ³
-           * 200 com `codgrupai` preenchido â 301 vazios.
+           * MEDIDO: `casafruti_cmv_grupo` tinha 501 registros de filho e sÃÂ³
+           * 200 com `codgrupai` preenchido Ã¢ÂÂ 301 vazios.
            *
-           * Sem o campo, a leitura do nÃ­vel 2 nÃ£o consegue filtrar
+           * Sem o campo, a leitura do nÃÂ­vel 2 nÃÂ£o consegue filtrar
            * "subgrupos do pai escolhido" e a rota CAI NO CAMINHO ANTIGO,
            * somando tudo por `codgrupo` e pegando apenas uma empresa.
            * Resultado: FRUTAS aparecia com R$ 564 mil em vez de R$ 1,53 Mi,
-           * e o CMV do subgrupo (17,39%) nÃ£o fechava com o do pai (49,44%).
+           * e o CMV do subgrupo (17,39%) nÃÂ£o fechava com o do pai (49,44%).
            *
-           * O acumulador `acum[kf]` jÃ¡ guarda o pai (`info.gp`); ele sÃ³ nÃ£o
-           * era gravado. Agora Ã©.
+           * O acumulador `acum[kf]` jÃÂ¡ guarda o pai (`info.gp`); ele sÃÂ³ nÃÂ£o
+           * era gravado. Agora ÃÂ©.
            */
           /**
-           * NOME DO GRUPO NUNCA PODE SER O PLACEHOLDER â 03/12/2026
+           * NOME DO GRUPO NUNCA PODE SER O PLACEHOLDER Ã¢ÂÂ 03/12/2026
            * =====================================================
            * O DONO: "existem produtos sem grupo ou subgrupo mas que possuem
            * grupo e subgrupo no ERP. Ex: 11545".
            *
-           * MEDIDO: o nÃ­vel 1 mostrava 3 grupos como "(sem grupo)". O nÃ­vel 2
+           * MEDIDO: o nÃÂ­vel 1 mostrava 3 grupos como "(sem grupo)". O nÃÂ­vel 2
            * do grupo 110000 devolvia **83 subgrupos, TODOS "(sem grupo)"**.
            *
-           * CAUSA: `a.nome` jÃ¡ Ã© o fallback (`info.nf`/`info.np` vÃªm da SQL com
-           * `NVL(...,'(sem grupo)')`). Quando o LEFT JOIN em TGFGRU nÃ£o acha o
-           * pai, o texto literal "(sem grupo)" Ã© gravado NO BANCO como se
+           * CAUSA: `a.nome` jÃÂ¡ ÃÂ© o fallback (`info.nf`/`info.np` vÃÂªm da SQL com
+           * `NVL(...,'(sem grupo)')`). Quando o LEFT JOIN em TGFGRU nÃÂ£o acha o
+           * pai, o texto literal "(sem grupo)" ÃÂ© gravado NO BANCO como se
            * fosse o nome. Depois, nenhuma leitura consegue distinguir "grupo
-           * sem nome" de "grupo cujo nome Ã© (sem grupo)".
+           * sem nome" de "grupo cujo nome ÃÂ© (sem grupo)".
            *
-           * CORREÃÃO: grava NULL quando o valor recebido Ã© o prÃ³prio
-           * placeholder, e o nome real Ã© buscado do TGFGRU na leitura â
-           * o grupo existe, sÃ³ o rÃ³tulo estava perdido.
+           * CORREÃÂÃÂO: grava NULL quando o valor recebido ÃÂ© o prÃÂ³prio
+           * placeholder, e o nome real ÃÂ© buscado do TGFGRU na leitura Ã¢ÂÂ
+           * o grupo existe, sÃÂ³ o rÃÂ³tulo estava perdido.
            */
           /**
-           * GRAVA O PAI DO FILHO â RESTAURADO 03/12/2026
+           * GRAVA O PAI DO FILHO Ã¢ÂÂ RESTAURADO 03/12/2026
            * ===========================================
            * Este `set` existia e eu o APAGUEI sem perceber quando inseri o
            * bloco do nome. Efeito medido: os 300 registros de filho da
-           * MERCEARIA ficaram com `codgrupai = 0`, e o nÃ­vel 2 passou a
-           * somar TODOS os subgrupos do perÃ­odo (custo 8,78 Mi sobre
+           * MERCEARIA ficaram com `codgrupai = 0`, e o nÃÂ­vel 2 passou a
+           * somar TODOS os subgrupos do perÃÂ­odo (custo 8,78 Mi sobre
            * faturamento de 3,36 Mi = 261%).
            *
-           * `a.gp` Ã© o grupo pai vindo do acumulador (`info.gp`, da SQL do
-           * TGFGRU). Sem esta linha, o filtro `codgrupai = <pai>` do nÃ­vel 2
+           * `a.gp` ÃÂ© o grupo pai vindo do acumulador (`info.gp`, da SQL do
+           * TGFGRU). Sem esta linha, o filtro `codgrupai = <pai>` do nÃÂ­vel 2
            * nunca encontra o subgrupo.
            */
           alvo.set('codgrupai', a.gp !== undefined && a.gp !== null ? a.gp : null)
@@ -5798,14 +5804,14 @@ routerAdd(
       }
 
       /**
-       * LIMPEZA DE REGISTROS FANTASMA â item 1.1 (03/12/2026)
+       * LIMPEZA DE REGISTROS FANTASMA Ã¢ÂÂ item 1.1 (03/12/2026)
        * ====================================================
-       * Antes desta correÃ§Ã£o, grupo cujos produtos TODOS ficavam sem custo era
+       * Antes desta correÃÂ§ÃÂ£o, grupo cujos produtos TODOS ficavam sem custo era
        * gravado com `custo_mes = 0` e `qtd_mes = 0`. Eram 105 subgrupos por
-       * mÃªs aparecendo na tela com "% CMV 0,00%".
+       * mÃÂªs aparecendo na tela com "% CMV 0,00%".
        *
-       * Agora o grupo sem movimento nÃ£o Ã© gravado â e os que jÃ¡ estavam
-       * gravados assim sÃ£o apagados nesta carga.
+       * Agora o grupo sem movimento nÃÂ£o ÃÂ© gravado Ã¢ÂÂ e os que jÃÂ¡ estavam
+       * gravados assim sÃÂ£o apagados nesta carga.
        */
       let fantasmasRemovidos = 0
       try {
@@ -5825,17 +5831,17 @@ routerAdd(
           const c3r = Number(r.getFloat('custo_ma')) || 0
           const q3r = Number(r.getFloat('qtd_ma')) || 0
           /**
-           * FANTASMA SÃ SE NÃO HOUVER VENDA NOS TRÃS PERÃODOS
+           * FANTASMA SÃÂ SE NÃÂO HOUVER VENDA NOS TRÃÂS PERÃÂODOS
            * =================================================
-           * O DONO (03/12/2026): "Grupo sem qtd, sem custo, sem produto nÃ£o
-           * gravar somente se nÃ£o existir vendas no mÃªs, no mÃªs a.a e no m.a".
+           * O DONO (03/12/2026): "Grupo sem qtd, sem custo, sem produto nÃÂ£o
+           * gravar somente se nÃÂ£o existir vendas no mÃÂªs, no mÃÂªs a.a e no m.a".
            *
-           * Antes eu olhava sÃ³ o MÃS. Resultado: um grupo que nÃ£o vendeu em
-           * set/26 mas vendeu em set/25 (A.A) era apagado â e o comparativo
-           * do nÃ­vel 1 perdia aquela linha, deixando o % CMV de A.A sem base.
+           * Antes eu olhava sÃÂ³ o MÃÂS. Resultado: um grupo que nÃÂ£o vendeu em
+           * set/26 mas vendeu em set/25 (A.A) era apagado Ã¢ÂÂ e o comparativo
+           * do nÃÂ­vel 1 perdia aquela linha, deixando o % CMV de A.A sem base.
            *
-           * Agora o registro sÃ³ Ã© descartado quando nÃ£o houver venda em
-           * NENHUM dos trÃªs perÃ­odos â mÃªs, mesmo mÃªs do ano anterior e mÃªs
+           * Agora o registro sÃÂ³ ÃÂ© descartado quando nÃÂ£o houver venda em
+           * NENHUM dos trÃÂªs perÃÂ­odos Ã¢ÂÂ mÃÂªs, mesmo mÃÂªs do ano anterior e mÃÂªs
            * anterior.
            */
           const semMes = q1r === 0 && c1r === 0 && p1r === 0
@@ -5868,7 +5874,7 @@ routerAdd(
       const dias = parseInt(String(q.dias || '400'), 10) || 400
       const limiteBloco = parseInt(String(q.limite || '4500'), 10) || 4500
       const orcamento = parseInt(String(q.orcamento || '60'), 10) || 60
-      /** `dh=N` = ler sÃ³ o que mudou nos Ãºltimos N dias (DHALTER). */
+      /** `dh=N` = ler sÃÂ³ o que mudou nos ÃÂºltimos N dias (DHALTER). */
       const eDh = Math.min(400, Math.max(0, parseInt(String(q.dh || '0'), 10) || 0))
 
       if (!/^\d+$/.test(String(empAlvo))) {
@@ -5879,7 +5885,7 @@ routerAdd(
       const cfEdge = $secrets.get('PGE_EDGE_URL') || ''
       const cfSecret = $secrets.get('PGE_PROXY_SECRET') || ''
       if (!cfEdge || !cfSecret) {
-        return e.json(502, { ok: false, erro: 'Proxy Sankhya nÃ£o configurado.' })
+        return e.json(502, { ok: false, erro: 'Proxy Sankhya nÃÂ£o configurado.' })
       }
       let credC = null
       try {
@@ -5902,7 +5908,7 @@ routerAdd(
           }
           const limpo = function (v) {
             const s = String(v || '').trim()
-            return s && s.indexOf('â¢') === -1 ? s : ''
+            return s && s.indexOf('Ã¢ÂÂ¢') === -1 ? s : ''
           }
           credC = {
             base_url: limpo(cc.base_url) || 'https://api.sankhya.com.br',
@@ -5921,7 +5927,7 @@ routerAdd(
         colC = $app.findCollectionByNameOrId('casafruti_custo')
       } catch (_) {}
       if (!colC) {
-        return e.json(500, { ok: false, erro: 'ColeÃ§Ã£o casafruti_custo nÃ£o existe.' })
+        return e.json(500, { ok: false, erro: 'ColeÃÂ§ÃÂ£o casafruti_custo nÃÂ£o existe.' })
       }
 
       const iniciou = Date.now()
@@ -5932,7 +5938,7 @@ routerAdd(
       let offsetData = ''
       let terminou = false
       /**
-       * INDICE EM MEMORIA â 23/12/2026 (sugestao do Skip sobre a carga).
+       * INDICE EM MEMORIA Ã¢ÂÂ 23/12/2026 (sugestao do Skip sobre a carga).
        * ===============================================================
        * O DEFEITO: dentro do laco de linhas havia
        *   `$app.findFirstRecordByFilter('casafruti_custo', 'codprod=.. && codemp=.. && data_ref=..')`
@@ -5942,22 +5948,22 @@ routerAdd(
        *
        * A tabela tem 120.049 linhas na emp 10 e ~1,2 M no total, e o cron
        * roda 2 lojas por noite (`10 2 * * *`, ponteiro `cfat_custo_ponteiro`).
-       * Com 45 s por loja e 11 lojas na fila, uma volta completa levava dias â
+       * Com 45 s por loja e 11 lojas na fila, uma volta completa levava dias Ã¢ÂÂ
        * era exatamente o que a notificacao do Skip apontou: "a carga diaria
        * nao termina e o CMV fica desatualizado".
        *
        * A CORRECAO: ler os produtos DESTA loja uma vez, em blocos, e guardar
        * o `record` de cada (data, produto) num mapa. O laco passa a consultar
-       * memÃ³ria em vez do banco â 75.830 idas ao banco viram ~25 leituras
+       * memÃÂ³ria em vez do banco Ã¢ÂÂ 75.830 idas ao banco viram ~25 leituras
        * paginadas.
        *
-       * ESCOPO: sÃ³ a loja desta execuÃ§Ã£o (`codemp = <empAlvo>`). Ler a tabela
-       * inteira (1,2 M) nao cabe no tempo do request e nao Ã© necessario.
+       * ESCOPO: sÃÂ³ a loja desta execuÃÂ§ÃÂ£o (`codemp = <empAlvo>`). Ler a tabela
+       * inteira (1,2 M) nao cabe no tempo do request e nao ÃÂ© necessario.
        */
       const indiceCusto = {}
       try {
         /**
-         * CURSOR, NAO OFFSET â medido em 23/12/2026.
+         * CURSOR, NAO OFFSET Ã¢ÂÂ medido em 23/12/2026.
          * ==========================================
          * A primeira versao paginou com `pgI * TAM_I`. Com 120 mil registros
          * na emp 10 isso sao 61 paginas e o offset crescente obriga o SQLite a
@@ -6000,34 +6006,34 @@ routerAdd(
       } catch (_) {}
 
       /**
-       * LEITURA POR DHALTER â PERGUNTA DO DONO, 23/12/2026.
+       * LEITURA POR DHALTER Ã¢ÂÂ PERGUNTA DO DONO, 23/12/2026.
        * ==================================================
-       * O DONO: "perÃ­odos jÃ¡ gravados sempre sÃ£o lidos/buscados novamente? Por
-       * que nÃ£o ler/gravar somente a diferenÃ§a? Por que nÃ£o buscar se existe
-       * diferenÃ§a nos Ãºltimos 45 dias e assim regravar local se for o caso?"
+       * O DONO: "perÃÂ­odos jÃÂ¡ gravados sempre sÃÂ£o lidos/buscados novamente? Por
+       * que nÃÂ£o ler/gravar somente a diferenÃÂ§a? Por que nÃÂ£o buscar se existe
+       * diferenÃÂ§a nos ÃÂºltimos 45 dias e assim regravar local se for o caso?"
        *
        * A resposta medida: SIM, relia tudo. Em 45 dias na emp 12, a carga lia
-       * 18.641 linhas e gravava 5 â as outras 14.804 eram releitura pura.
+       * 18.641 linhas e gravava 5 Ã¢ÂÂ as outras 14.804 eram releitura pura.
        *
        * `TGFCUS` tem `DHALTER` (coluna 29, confirmada em ALL_TAB_COLUMNS). Mas
        * MEDIDO: filtrar por DHALTER traz MAIS linhas que filtrar por DTATUAL
        * (67.258 x 14.761 em 45 dias), porque o ERP reescreve o registro quando
-       * qualquer campo muda â `QTDNEG` Ã© atualizado TODO DIA pela movimentaÃ§Ã£o,
-       * mesmo quando o custo fica igual. E 47.647 linhas da loja tÃªm DHALTER
-       * nulo (nunca alteradas desde a importaÃ§Ã£o).
+       * qualquer campo muda Ã¢ÂÂ `QTDNEG` ÃÂ© atualizado TODO DIA pela movimentaÃÂ§ÃÂ£o,
+       * mesmo quando o custo fica igual. E 47.647 linhas da loja tÃÂªm DHALTER
+       * nulo (nunca alteradas desde a importaÃÂ§ÃÂ£o).
        *
-       * Ou seja: DHALTER nÃ£o reduz o volume, e ainda perderia linha antiga que
-       * nunca foi tocada. O ganho de "sÃ³ a diferenÃ§a" NÃO vem da consulta â vem
-       * da ESCRITA, que Ã© o que custa caro:
+       * Ou seja: DHALTER nÃÂ£o reduz o volume, e ainda perderia linha antiga que
+       * nunca foi tocada. O ganho de "sÃÂ³ a diferenÃÂ§a" NÃÂO vem da consulta Ã¢ÂÂ vem
+       * da ESCRITA, que ÃÂ© o que custa caro:
        *
-       *   Â· Ã­ndice em memÃ³ria por loja (75.830 consultas ao banco -> ~25);
-       *   Â· `$app.save` sÃ³ quando `cussemicm` realmente difere (jÃ¡ era assim);
-       *   Â· janela curta no dia a dia (45 d), larga sÃ³ no domingo.
+       *   ÃÂ· ÃÂ­ndice em memÃÂ³ria por loja (75.830 consultas ao banco -> ~25);
+       *   ÃÂ· `$app.save` sÃÂ³ quando `cussemicm` realmente difere (jÃÂ¡ era assim);
+       *   ÃÂ· janela curta no dia a dia (45 d), larga sÃÂ³ no domingo.
        *
        * Resultado medido: 43 s -> 11-19 s por loja, gravando 5 em vez de 18.641.
        *
        * QUANDO `dh` VIER NA URL, a leitura passa a ser incremental por
-       * DHALTER â Ãºtil para reprocessar o dia sem varrer a janela inteira.
+       * DHALTER Ã¢ÂÂ ÃÂºtil para reprocessar o dia sem varrer a janela inteira.
        */
       while (!terminou && Date.now() - iniciou < orcamento * 1000) {
         blocos++
@@ -6073,13 +6079,13 @@ routerAdd(
               },
             }),
             /**
-             * TIMEOUT DA CARGA â subido de 120 para 175 s em 02/12/2026.
+             * TIMEOUT DA CARGA Ã¢ÂÂ subido de 120 para 175 s em 02/12/2026.
              *
              * MEDIDO: `?cmv=carga&mes=12` estourava em 120 s nas 10 empresas
-             * e o mÃªs corrente (dez) ficava servindo cache antigo â foi o que
-             * produziu o print com "R$ 14.288.752,21 Â· 9 grupos".
+             * e o mÃÂªs corrente (dez) ficava servindo cache antigo Ã¢ÂÂ foi o que
+             * produziu o print com "R$ 14.288.752,21 ÃÂ· 9 grupos".
              *
-             * O teto prÃ¡tico do `$http.send` no PocketBase Ã© 180 s; 175 deixa
+             * O teto prÃÂ¡tico do `$http.send` no PocketBase ÃÂ© 180 s; 175 deixa
              * margem para a resposta voltar antes do corte da engine.
              */
             timeout: 175,
@@ -6107,7 +6113,7 @@ routerAdd(
           if (!cp || !ce || !dr) continue
           ultima = dr
           try {
-            /* CONSULTA NO MAPA, NAO NO BANCO â 23/12/2026.
+            /* CONSULTA NO MAPA, NAO NO BANCO Ã¢ÂÂ 23/12/2026.
                Antes era `findFirstRecordByFilter` por linha (75.830 por loja). */
             let achou = null
             try {
@@ -6116,25 +6122,25 @@ routerAdd(
               achou = null
             }
             /**
-             * SINCRONIZA COM O ERP â 18/12/2026 (ordem C do dono).
+             * SINCRONIZA COM O ERP Ã¢ÂÂ 18/12/2026 (ordem C do dono).
              * =====================================================
-             * DIRETIVA DO DONO: "casafruti_custo Ã© a rÃ©gua oficial para fins
-             * de performance, porÃ©m o dado nasce sempre no ERP Sankhya
+             * DIRETIVA DO DONO: "casafruti_custo ÃÂ© a rÃÂ©gua oficial para fins
+             * de performance, porÃÂ©m o dado nasce sempre no ERP Sankhya
              * Casafruti; assim, sempre que o custo estiver alterado/diferente
              * no ERP deve atualizar na base casafruti_custo".
              *
-             * DEFEITO MEDIDO ANTES: `if (achou) continue` â o registro que jÃ¡
-             * existia era PULADO. A carga sÃ³ INSERIA; nunca atualizava. Prova:
+             * DEFEITO MEDIDO ANTES: `if (achou) continue` Ã¢ÂÂ o registro que jÃÂ¡
+             * existia era PULADO. A carga sÃÂ³ INSERIA; nunca atualizava. Prova:
              * `?custo=carga&empresa=4` leu 5.664 linhas do ERP e gravou ZERO.
              * O custo do ERP mudava e a base ficava congelada no primeiro
-             * valor que entrou â exatamente o que a diretiva proÃ­be.
+             * valor que entrou Ã¢ÂÂ exatamente o que a diretiva proÃÂ­be.
              *
              * AGORA: se o registro existe e o CUSSEMICM do ERP difere do
-             * gravado, ATUALIZA. Se Ã© igual, nÃ£o toca (evita escrita inÃºtil em
+             * gravado, ATUALIZA. Se ÃÂ© igual, nÃÂ£o toca (evita escrita inÃÂºtil em
              * 144 mil linhas por loja). `cusmed` e `qtdneg` acompanham, porque
-             * vÃªm da mesma linha do ERP.
+             * vÃÂªm da mesma linha do ERP.
              *
-             * A rÃ©gua de comparaÃ§Ã£o Ã© o `cussemicm`: Ã© ele que o PGE lÃª.
+             * A rÃÂ©gua de comparaÃÂ§ÃÂ£o ÃÂ© o `cussemicm`: ÃÂ© ele que o PGE lÃÂª.
              */
             if (achou) {
               const custoErp = row[3] === null ? 0 : Number(row[3])
@@ -6195,24 +6201,24 @@ routerAdd(
       }
 
       /**
-       * INVALIDA O CACHE DA LISTA "SEM CUSTO" â 08/12/2026
+       * INVALIDA O CACHE DA LISTA "SEM CUSTO" Ã¢ÂÂ 08/12/2026
        * ================================================
-       * DecisÃ£o do dono: "invalidar na carga de custo".
+       * DecisÃÂ£o do dono: "invalidar na carga de custo".
        *
        * A lista `semCusto=lista` fica em `sankhya_cache` (chave
-       * `casafruti_semcusto_*`) com TTL de 12 h, porque cruza vendas do mÃªs
+       * `casafruti_semcusto_*`) com TTL de 12 h, porque cruza vendas do mÃÂªs
        * com entradas de 6 meses (27-44 s). Mas ela responde "quais produtos
-       * NÃO tÃªm custo" â e a carga de custo Ã© exatamente o que muda essa
+       * NÃÂO tÃÂªm custo" Ã¢ÂÂ e a carga de custo ÃÂ© exatamente o que muda essa
        * resposta.
        *
-       * Aqui as chaves sÃ£o apagadas ao fim da carga, para a prÃ³xima abertura
+       * Aqui as chaves sÃÂ£o apagadas ao fim da carga, para a prÃÂ³xima abertura
        * recalcular com o cadastro novo em vez de servir uma lista velha por
-       * atÃ© 12 h.
+       * atÃÂ© 12 h.
        *
-       * SÃ NA ÃLTIMA ETAPA (`terminou`): a carga Ã© feita em BLOCOS por
-       * empresa, e cada bloco Ã© uma requisiÃ§Ã£o. Apagar no primeiro bloco
-       * jogaria fora o cache no meio da carga, sem necessidade â quem
-       * invalida no fim tem a garantia de que o custo jÃ¡ entrou.
+       * SÃÂ NA ÃÂLTIMA ETAPA (`terminou`): a carga ÃÂ© feita em BLOCOS por
+       * empresa, e cada bloco ÃÂ© uma requisiÃÂ§ÃÂ£o. Apagar no primeiro bloco
+       * jogaria fora o cache no meio da carga, sem necessidade Ã¢ÂÂ quem
+       * invalida no fim tem a garantia de que o custo jÃÂ¡ entrou.
        */
       let cacheInvalidado = 0
       if (terminou && gravadas > 0) {
@@ -6258,19 +6264,19 @@ routerAdd(
     }
 
     /**
-     * BACKFILL `codgrupai` â 30/11/2026
+     * BACKFILL `codgrupai` Ã¢ÂÂ 30/11/2026
      *
-     * As tabelas de mÃ©tricas guardavam `codgrupo` mas nÃ£o o pai, entÃ£o o nÃ­vel
-     * 2 nÃ£o podia filtrar. A migration 0156 criou a coluna; esta rota a
-     * preenche para as linhas jÃ¡ gravadas, consultando a hierarquia do TGFGRU
-     * uma Ãºnica vez.
+     * As tabelas de mÃÂ©tricas guardavam `codgrupo` mas nÃÂ£o o pai, entÃÂ£o o nÃÂ­vel
+     * 2 nÃÂ£o podia filtrar. A migration 0156 criou a coluna; esta rota a
+     * preenche para as linhas jÃÂ¡ gravadas, consultando a hierarquia do TGFGRU
+     * uma ÃÂºnica vez.
      *
-     * `?backfill=grupai` â idempotente, pode rodar de novo.
+     * `?backfill=grupai` Ã¢ÂÂ idempotente, pode rodar de novo.
      */
     if (String(q.backfill || '') === 'grupai') {
       const mapaPai = {}
       /**
-       * A hierarquia vem do ERP pelo proxy â `rodarD` nÃ£o existe neste escopo
+       * A hierarquia vem do ERP pelo proxy Ã¢ÂÂ `rodarD` nÃÂ£o existe neste escopo
        * (foi por isso que `mapaLido` voltou 0 na primeira tentativa).
        */
       try {
@@ -6290,7 +6296,7 @@ routerAdd(
             } catch (_) {}
             const limpoB = function (v) {
               const s = String(v || '').trim()
-              return s && s.indexOf('â¢') === -1 ? s : ''
+              return s && s.indexOf('Ã¢ÂÂ¢') === -1 ? s : ''
             }
             credB = {
               base_url: limpoB(cc.base_url) || 'https://api.sankhya.com.br',
@@ -6373,7 +6379,7 @@ routerAdd(
       return e.json(400, { ok: false, erro: 'Informe o pai para listar os subgrupos.' })
     }
 
-    // ------- janelas de comparaÃ§Ã£o -------
+    // ------- janelas de comparaÃÂ§ÃÂ£o -------
     const mm = String(mes).padStart(2, '0')
     const proxMes = mes === 12 ? '01' : String(mes + 1).padStart(2, '0')
     const anoFim = mes === 12 ? ano + 1 : ano
@@ -6381,15 +6387,15 @@ routerAdd(
     const fim = "TO_DATE('01/" + proxMes + '/' + anoFim + "','DD/MM/YYYY')"
     const iniAA = "TO_DATE('01/" + mm + '/' + (ano - 1) + "','DD/MM/YYYY')"
     /**
-     * JANELA DO ANO ANTERIOR â CORRIGIDA 18/12/2026 (TAREFA CARDS)
+     * JANELA DO ANO ANTERIOR Ã¢ÂÂ CORRIGIDA 18/12/2026 (TAREFA CARDS)
      * O DONO: "cards sem valores de A.A ao filtrar dez/26".
      *
      * Em dezembro `proxMes` vira '01' mas o ano ficava `(ano - 1)`, e o
      * intervalo saia INVERTIDO: >= 01/12/2025 E < 01/01/2025. O Oracle nao
      * devolve linha nenhuma e o card mostra A.A = 0 sem erro.
      *
-     * SÃ³ dezembro era afetado (de janeiro a novembro o fim cai no mesmo ano),
-     * que Ã© exatamente o perÃ­odo da queixa. Mesma correcao ja aplicada em
+     * SÃÂ³ dezembro era afetado (de janeiro a novembro o fim cai no mesmo ano),
+     * que ÃÂ© exatamente o perÃÂ­odo da queixa. Mesma correcao ja aplicada em
      * `casafruti_perdas_consumo.js` e `casafruti_desempenho.js`.
      */
     const anoFimAA = mes === 12 ? ano : ano - 1
@@ -6404,27 +6410,27 @@ routerAdd(
     const fimMA = "TO_DATE('01/" + proxMAMA + '/' + anoFimMA + "','DD/MM/YYYY')"
 
     /**
-     * VERSÃO NA CHAVE DO CACHE â 05/12/2026
+     * VERSÃÂO NA CHAVE DO CACHE Ã¢ÂÂ 05/12/2026
      * ====================================
-     * A fonte do faturamento mudou (agora Ã© `produto_metricas`, fonte Ãºnica).
-     * Sem subir a versÃ£o, o cache entregaria o resultado do cÃ¡lculo ANTIGO â
+     * A fonte do faturamento mudou (agora ÃÂ© `produto_metricas`, fonte ÃÂºnica).
+     * Sem subir a versÃÂ£o, o cache entregaria o resultado do cÃÂ¡lculo ANTIGO Ã¢ÂÂ
      * exatamente o que aconteceu: o log mostrou `[arv] fonte unica ... fat=`
      * calculado certo, mas a tela continuava com R$ 147.812,41.
      *
-     * Regra permanente: mudou o cÃ¡lculo, sobe a chave na MESMA entrega.
+     * Regra permanente: mudou o cÃÂ¡lculo, sobe a chave na MESMA entrega.
      */
     // ------- cache -------
     const chave =
       /**
-       * CACHE v11 â 16/12/2026
+       * CACHE v11 Ã¢ÂÂ 16/12/2026
        * ======================
        * A chave v10 guardou payload SEM `custo_mes` nas linhas do N2 (a rota
-       * daquela versÃ£o nÃ£o anexava o campo). O rodapÃ© entÃ£o reconstruÃ­a o
-       * custo e o HORTIFRUTI saÃ­a 49,87% contra 50,56% no N1.
+       * daquela versÃÂ£o nÃÂ£o anexava o campo). O rodapÃÂ© entÃÂ£o reconstruÃÂ­a o
+       * custo e o HORTIFRUTI saÃÂ­a 49,87% contra 50,56% no N1.
        *
-       * Subir a versÃ£o da chave Ã© obrigatÃ³rio sempre que muda o CONTEÃDO da
-       * resposta: sem isso, o cache antigo serve a resposta velha por atÃ© 12 h
-       * e a correÃ§Ã£o "nÃ£o pega" â foi o que aconteceu aqui.
+       * Subir a versÃÂ£o da chave ÃÂ© obrigatÃÂ³rio sempre que muda o CONTEÃÂDO da
+       * resposta: sem isso, o cache antigo serve a resposta velha por atÃÂ© 12 h
+       * e a correÃÂ§ÃÂ£o "nÃÂ£o pega" Ã¢ÂÂ foi o que aconteceu aqui.
        */
       'casafruti_arv_v12_' +
       nivel +
@@ -6444,28 +6450,28 @@ routerAdd(
         .toLowerCase()
 
     /**
-     * A NUVEM NÃO PASSA PELO CACHE â item (a4), 16/12/2026
+     * A NUVEM NÃÂO PASSA PELO CACHE Ã¢ÂÂ item (a4), 16/12/2026
      * ==================================================
-     * O DONO: "exiba informaÃ§Ã£o da data/hora da Ãºltima atualizaÃ§Ã£o dos dados
-     * nas telas dos nÃ­veis 1, 2 e 3 abaixo do tÃ­tulo da caixa verde".
+     * O DONO: "exiba informaÃÂ§ÃÂ£o da data/hora da ÃÂºltima atualizaÃÂ§ÃÂ£o dos dados
+     * nas telas dos nÃÂ­veis 1, 2 e 3 abaixo do tÃÂ­tulo da caixa verde".
      *
-     * CAUSA MEDIDA: a rota respondia com TRÃS chaves â `["ok","nuvem","grupos"]`
-     * â e `atualizado_em` nunca chegava, embora o campo exista no bloco da
+     * CAUSA MEDIDA: a rota respondia com TRÃÂS chaves Ã¢ÂÂ `["ok","nuvem","grupos"]`
+     * Ã¢ÂÂ e `atualizado_em` nunca chegava, embora o campo exista no bloco da
      * nuvem (mais abaixo neste arquivo).
      *
      * Porque ESTE bloco de cache vem ANTES do bloco da nuvem, e a chave do
-     * cache NÃO inclui `nuvem`:
+     * cache NÃÂO inclui `nuvem`:
      *   'casafruti_arv_v11_' + nivel + '_' + ano + '_' + mes + '_' + pai + ...
-     * A requisiÃ§Ã£o `?nuvem=1` cai no MESMO slot da grade cheia. O cache
+     * A requisiÃÂ§ÃÂ£o `?nuvem=1` cai no MESMO slot da grade cheia. O cache
      * respondia primeiro, com o payload da grade (ou com o payload `{ok, nuvem,
-     * grupos}` gravado por uma requisiÃ§Ã£o de nuvem anterior), e o cÃ³digo nunca
-     * alcanÃ§ava o bloco que monta a lista com `atualizado_em`.
+     * grupos}` gravado por uma requisiÃÂ§ÃÂ£o de nuvem anterior), e o cÃÂ³digo nunca
+     * alcanÃÂ§ava o bloco que monta a lista com `atualizado_em`.
      *
-     * CORREÃÃO: a nuvem Ã© uma rota LEVE (lÃª duas coleÃ§Ãµes pequenas e responde
-     * em milissegundos) â nÃ£o faz sentido passar por cache de grade, e passar
-     * por ele Ã© o que escondia a data. Agora `?nuvem=1` vai direto ao seu bloco.
+     * CORREÃÂÃÂO: a nuvem ÃÂ© uma rota LEVE (lÃÂª duas coleÃÂ§ÃÂµes pequenas e responde
+     * em milissegundos) Ã¢ÂÂ nÃÂ£o faz sentido passar por cache de grade, e passar
+     * por ele ÃÂ© o que escondia a data. Agora `?nuvem=1` vai direto ao seu bloco.
      *
-     * Isso tambÃ©m elimina o risco de a nuvem GRAVAR payload no slot da grade e
+     * Isso tambÃÂ©m elimina o risco de a nuvem GRAVAR payload no slot da grade e
      * a grade devolver depois uma resposta sem `grupos` completos.
      */
     if (!forcar && String(q.nuvem || '') !== '1') {
@@ -6473,40 +6479,40 @@ routerAdd(
         const rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chave })
         if (rec) {
           /**
-           * BUG CORRIGIDO 28/11/2026 â o cache era gravado e NUNCA lido.
+           * BUG CORRIGIDO 28/11/2026 Ã¢ÂÂ o cache era gravado e NUNCA lido.
            *
            * `new DateTime().string()` grava "2026-11-28 22:59:59.923Z", com
-           * ESPAÃO entre a data e a hora. No motor JS do PocketBase (Goja),
-           * `new Date()` com esse formato devolve Invalid Date â getTime()
-           * devolve NaN â `NaN < 720` Ã© FALSE â o cache era descartado em
-           * silÃªncio, sempre, em todas as rotas que usam este bloco.
+           * ESPAÃÂO entre a data e a hora. No motor JS do PocketBase (Goja),
+           * `new Date()` com esse formato devolve Invalid Date Ã¢ÂÂ getTime()
+           * devolve NaN Ã¢ÂÂ `NaN < 720` ÃÂ© FALSE Ã¢ÂÂ o cache era descartado em
+           * silÃÂªncio, sempre, em todas as rotas que usam este bloco.
            *
            * Efeito medido: subgrupo de HORTIFRUTI com 6 grupos gravados em
            * sankhya_cache e, mesmo assim, 26 s de consulta a cada clique.
            *
-           * CorreÃ§Ã£o: trocar o espaÃ§o por "T" antes do parse. Quando a data
-           * ainda assim nÃ£o for vÃ¡lida, NÃO descarta â cache desta rota sÃ³
-           * existe no formato novo, e servir um dado de ontem Ã© melhor que
+           * CorreÃÂ§ÃÂ£o: trocar o espaÃÂ§o por "T" antes do parse. Quando a data
+           * ainda assim nÃÂ£o for vÃÂ¡lida, NÃÂO descarta Ã¢ÂÂ cache desta rota sÃÂ³
+           * existe no formato novo, e servir um dado de ontem ÃÂ© melhor que
            * pagar 26 s em cada clique.
            */
           /**
-           * CAUSA RAIZ DOS "CACHE GRAVADO E NÃO LIDO" â 28/11/2026
+           * CAUSA RAIZ DOS "CACHE GRAVADO E NÃÂO LIDO" Ã¢ÂÂ 28/11/2026
            *
-           * DIAGNÃSTICO MEDIDO (log de produÃ§Ã£o):
+           * DIAGNÃÂSTICO MEDIDO (log de produÃÂ§ÃÂ£o):
            *   [arv-cache] miss chave=casafruti_arv_filho_2026_11_10000_...
            *               achou=1  tipoPayload=object  ok=undefined  grupos=-1
            *
-           * O registro ERA encontrado e `typeof` dizia "object" â mas as
+           * O registro ERA encontrado e `typeof` dizia "object" Ã¢ÂÂ mas as
            * chaves vinham `undefined`. Motivo: `rec.get('payload')` num campo
-           * json do PocketBase devolve um wrapper do Go (bytes), NÃO um objeto
-           * JS. Passar `typeof x === 'object'` nele Ã© verdadeiro, o cÃ³digo
+           * json do PocketBase devolve um wrapper do Go (bytes), NÃÂO um objeto
+           * JS. Passar `typeof x === 'object'` nele ÃÂ© verdadeiro, o cÃÂ³digo
            * aceitava o wrapper e `g.ok` virava undefined para sempre.
            *
-           * Ã a MESMA causa em todas as rotas que copiaram esse bloco. Foi por
+           * ÃÂ a MESMA causa em todas as rotas que copiaram esse bloco. Foi por
            * isso que o cache nunca era servido mesmo com o registro completo
            * em sankhya_cache.
            *
-           * Agora o caminho principal Ã© o TEXTO (getString), que devolve o
+           * Agora o caminho principal ÃÂ© o TEXTO (getString), que devolve o
            * JSON de verdade para o JSON.parse.
            */
           let g = {}
@@ -6533,10 +6539,10 @@ routerAdd(
           }
         }
       } catch (errCache) {
-        // Falha de leitura do cache nÃ£o deve derrubar a rota: segue para a
-        // consulta ao ERP. O erro fica no log para nÃ£o se perder em silÃªncio â
+        // Falha de leitura do cache nÃÂ£o deve derrubar a rota: segue para a
+        // consulta ao ERP. O erro fica no log para nÃÂ£o se perder em silÃÂªncio Ã¢ÂÂ
         // foi um `catch (_) {}` mudo que escondeu o defeito do `get('payload')`
-        // por trÃªs rodadas.
+        // por trÃÂªs rodadas.
         try {
           console.log('[arv-cache] erro chave=' + chave + ' :: ' + String(errCache).slice(0, 160))
         } catch (_) {}
@@ -6545,20 +6551,20 @@ routerAdd(
     const edgeUrl = $secrets.get('PGE_EDGE_URL') || ''
     const edgeSecret = $secrets.get('PGE_PROXY_SECRET') || ''
     if (!edgeUrl || !edgeSecret) {
-      return e.json(502, { ok: false, erro: 'Proxy Sankhya nÃ£o configurado.' })
+      return e.json(502, { ok: false, erro: 'Proxy Sankhya nÃÂ£o configurado.' })
     }
     // ------------------------------------------------------------------
-    // SEM MOVIMENTO NO FILTRO DE TIPO DE LOJA â devolve vazio (nÃ£o vai ao ERP)
+    // SEM MOVIMENTO NO FILTRO DE TIPO DE LOJA Ã¢ÂÂ devolve vazio (nÃÂ£o vai ao ERP)
     // ------------------------------------------------------------------
     // REGRA DO DONO (12/12/2026): devolver vazio SOMENTE quando `tipoloja`
-    // estiver ativo E nÃ£o houver movimentaÃ§Ã£o no filtro aplicado.
+    // estiver ativo E nÃÂ£o houver movimentaÃÂ§ÃÂ£o no filtro aplicado.
     //
-    // POR QUE EXISTE: com NSS em out/26 nÃ£o hÃ¡ linha local (a Ãºnica loja 'S',
-    // CONDE DE BONFIM, inaugurou em 02/12/2026). Sem este guard a rota caÃ­a no
-    // caminho Oracle do ERP: 120 s e HTTP 504 â a origem do "Something went
+    // POR QUE EXISTE: com NSS em out/26 nÃÂ£o hÃÂ¡ linha local (a ÃÂºnica loja 'S',
+    // CONDE DE BONFIM, inaugurou em 02/12/2026). Sem este guard a rota caÃÂ­a no
+    // caminho Oracle do ERP: 120 s e HTTP 504 Ã¢ÂÂ a origem do "Something went
     // wrong" que o dono viu na tela.
     //
-    // NÃO vale para mÃªs sem carga: aÃ­ `tipoloja` nÃ£o estÃ¡ ativo e a rota
+    // NÃÂO vale para mÃÂªs sem carga: aÃÂ­ `tipoloja` nÃÂ£o estÃÂ¡ ativo e a rota
     // segue o caminho normal, como o dono determinou.
     const tipoLojaGuard = String(q.tipoloja || 'todas')
       .trim()
@@ -6598,8 +6604,8 @@ routerAdd(
           nivel: nivel,
           pai: nivel === 'filho' ? pai : null,
           tipo: tipo,
-          periodo: 'MÃªs ' + mes + '/' + ano,
-          comparativos: { aa: 'mesmo mÃªs de ' + (ano - 1), ma: 'mÃªs anterior' },
+          periodo: 'MÃÂªs ' + mes + '/' + ano,
+          comparativos: { aa: 'mesmo mÃÂªs de ' + (ano - 1), ma: 'mÃÂªs anterior' },
           total: 0,
           grupos: [],
           sem_resultado: true,
@@ -6629,7 +6635,7 @@ routerAdd(
         }
         const limpo = function (v) {
           const s = String(v || '').trim()
-          return s && s.indexOf('â¢') === -1 ? s : ''
+          return s && s.indexOf('Ã¢ÂÂ¢') === -1 ? s : ''
         }
         credCasa = {
           base_url: limpo(cc.base_url) || 'https://api.sankhya.com.br',
@@ -6644,7 +6650,7 @@ routerAdd(
     if (!credCasa || !credCasa.x_token) {
       return e.json(400, {
         ok: false,
-        erro: 'X-Token da Casafruti nÃ£o configurado (IntegraÃ§Ãµes â Sankhya â aba CASAFRUTI).',
+        erro: 'X-Token da Casafruti nÃÂ£o configurado (IntegraÃÂ§ÃÂµes Ã¢ÂÂ Sankhya Ã¢ÂÂ aba CASAFRUTI).',
       })
     }
 
@@ -6696,63 +6702,63 @@ routerAdd(
     }
 
     // ==================================================================
-    // CUSTO LIDO DA TABELA LOCAL â 29/11/2026
+    // CUSTO LIDO DA TABELA LOCAL Ã¢ÂÂ 29/11/2026
     //
     // ANTES: `K AS ( SELECT ... AVG(CUSMED) FROM TGFCUS ... )` dentro da
     // consulta do ERP. Dois defeitos:
-    //   1. ERRADO â `AVG(CUSMED)` nÃ£o Ã© custo mÃ©dio, Ã© mÃ©dia de lotes. O
-    //      produto 1001 na empresa 4 tem lotes 20,50 / 0,00 / 0,00 â AVG 6,83
-    //      enquanto o custo correto Ã© 20,50.
-    //   2. LENTO â agregar TGFCUS inteira dentro da consulta levava a rota
-    //      a 45 s / 502 quando somada Ã s demais.
+    //   1. ERRADO Ã¢ÂÂ `AVG(CUSMED)` nÃÂ£o ÃÂ© custo mÃÂ©dio, ÃÂ© mÃÂ©dia de lotes. O
+    //      produto 1001 na empresa 4 tem lotes 20,50 / 0,00 / 0,00 Ã¢ÂÂ AVG 6,83
+    //      enquanto o custo correto ÃÂ© 20,50.
+    //   2. LENTO Ã¢ÂÂ agregar TGFCUS inteira dentro da consulta levava a rota
+    //      a 45 s / 502 quando somada ÃÂ s demais.
     //
     // AGORA: `casafruti_custo` tem uma linha por (produto, empresa, data),
     // carregada pelo cron das 22:00 ou pelo link "Atualizar custo agora".
-    // A leitura Ã© local (milissegundos) e o valor Ã© o CUSSEMICM, que Ã©
-    // exatamente o que `CFSA_GET_CUS_MED_SEM_ICMS` devolve â validado em 180
-    // comparaÃ§Ãµes (20 produtos x 3 datas x 3 empresas), 180 idÃªnticas.
+    // A leitura ÃÂ© local (milissegundos) e o valor ÃÂ© o CUSSEMICM, que ÃÂ©
+    // exatamente o que `CFSA_GET_CUS_MED_SEM_ICMS` devolve Ã¢ÂÂ validado em 180
+    // comparaÃÂ§ÃÂµes (20 produtos x 3 datas x 3 empresas), 180 idÃÂªnticas.
     //
-    // `MAX ... KEEP ... ORDER BY data_ref` = mesmo critÃ©rio da funÃ§Ã£o: o custo
-    // do lanÃ§amento mais recente ATÃ a data de referÃªncia.
+    // `MAX ... KEEP ... ORDER BY data_ref` = mesmo critÃÂ©rio da funÃÂ§ÃÂ£o: o custo
+    // do lanÃÂ§amento mais recente ATÃÂ a data de referÃÂªncia.
     // ==================================================================
     /**
-     * MAPA DE CUSTO â agregado em SQL, nÃ£o em JS.
+     * MAPA DE CUSTO Ã¢ÂÂ agregado em SQL, nÃÂ£o em JS.
      *
      * Ler 153 mil registros no Goja por clique seria pior que a consulta
-     * original. Aqui uma ÃNICA query agrega:
-     *   por (produto, empresa), o CUSSEMICM do lanÃ§amento mais recente
-     *   cuja data_ref <= a data de referÃªncia (1Âº dia do mÃªs pedido).
+     * original. Aqui uma ÃÂNICA query agrega:
+     *   por (produto, empresa), o CUSSEMICM do lanÃÂ§amento mais recente
+     *   cuja data_ref <= a data de referÃÂªncia (1ÃÂº dia do mÃÂªs pedido).
      *
-     * Resultado tÃ­pico: ~8 mil linhas (produtos distintos), carregadas em
+     * Resultado tÃÂ­pico: ~8 mil linhas (produtos distintos), carregadas em
      * poucos ms e reaproveitadas por todas as linhas da consulta principal.
      */
     /**
-     * SELF-JOIN EM `casafruti_custo` REMOVIDO â item (a), 16/12/2026
+     * SELF-JOIN EM `casafruti_custo` REMOVIDO Ã¢ÂÂ item (a), 16/12/2026
      * =============================================================
-     * O DONO: "Melhorar performance de carregamento do N1, N2 e N3 pois estÃ£o
-     * muito lentos, a barra de progressÃ£o trava em 33% ou 67%".
+     * O DONO: "Melhorar performance de carregamento do N1, N2 e N3 pois estÃÂ£o
+     * muito lentos, a barra de progressÃÂ£o trava em 33% ou 67%".
      *
-     * MEDIDO: N1 20,5 s Â· N2 20,6 s Â· N3 2,6 s. Os marcos mostraram que a rota
-     * gastava 85 ms atÃ© o fim da agregaÃ§Ã£o â e depois ficava 13 s parada.
+     * MEDIDO: N1 20,5 s ÃÂ· N2 20,6 s ÃÂ· N3 2,6 s. Os marcos mostraram que a rota
+     * gastava 85 ms atÃÂ© o fim da agregaÃÂ§ÃÂ£o Ã¢ÂÂ e depois ficava 13 s parada.
      *
      * CAUSA, aqui: esta query rodava SEMPRE que `tipo === 'cmv'` e montava
-     * `mapaCusto` â o custo mais recente de cada (produto, empresa). Ã um
+     * `mapaCusto` Ã¢ÂÂ o custo mais recente de cada (produto, empresa). ÃÂ um
      * SELF-JOIN CORRELACIONADO sobre `casafruti_custo`, que tem ~153 mil linhas
      * por empresa: para cada linha, uma subconsulta que varre a tabela de novo.
-     * O plano Ã© quadrÃ¡tico e o tempo Ã© justamente esses 13 segundos.
+     * O plano ÃÂ© quadrÃÂ¡tico e o tempo ÃÂ© justamente esses 13 segundos.
      *
      * E O RESULTADO NUNCA ERA LIDO. Conferi o arquivo inteiro: `mapaCusto` era
-     * escrito na linha seguinte ao laÃ§o e nÃ£o aparecia em nenhum outro lugar.
+     * escrito na linha seguinte ao laÃÂ§o e nÃÂ£o aparecia em nenhum outro lugar.
      * O custo que o N1/N2 realmente usa vem de `cmv_grupo` (bloco do
-     * `custo_grupo`) e, quando hÃ¡ derivada, de `produto_metricas.custo` â que Ã©
-     * a rÃ©gua oficial definida pelo dono em 16/12 (CFSA_GET_CUS_MED_SEM_ICMS).
+     * `custo_grupo`) e, quando hÃÂ¡ derivada, de `produto_metricas.custo` Ã¢ÂÂ que ÃÂ©
+     * a rÃÂ©gua oficial definida pelo dono em 16/12 (CFSA_GET_CUS_MED_SEM_ICMS).
      *
-     * Ou seja: 13 s por abertura de N1 e de N2, calculando algo que ninguÃ©m lia
-     * e que, se fosse lido, estaria fora da rÃ©gua oficial.
+     * Ou seja: 13 s por abertura de N1 e de N2, calculando algo que ninguÃÂ©m lia
+     * e que, se fosse lido, estaria fora da rÃÂ©gua oficial.
      *
-     * O `catch` tambÃ©m engolia o erro (`Invalid variable type: must be a
-     * pointer`) e seguia â mais um motivo para nunca ter sido notado: a rota
-     * funcionava, sÃ³ demorava.
+     * O `catch` tambÃÂ©m engolia o erro (`Invalid variable type: must be a
+     * pointer`) e seguia Ã¢ÂÂ mais um motivo para nunca ter sido notado: a rota
+     * funcionava, sÃÂ³ demorava.
      *
      * REMOVIDO. Nada mais no arquivo referencia `mapaCusto`.
      */
@@ -6760,93 +6766,93 @@ routerAdd(
     const precisoCusto = tipo === 'cmv'
     const filtroEmp = /^\d+$/.test(empFiltro) ? ' AND CAB.CODEMP = ' + empFiltro + ' ' : ''
     /**
-     * FILTRO DE EMPRESA PARA A SUBCONSULTA `NOTA` â CORRIGIDO 23/12/2026 (item 1).
+     * FILTRO DE EMPRESA PARA A SUBCONSULTA `NOTA` Ã¢ÂÂ CORRIGIDO 23/12/2026 (item 1).
      * =========================================================================
      * DEFEITO MEDIDO: a loja 11 (CD RJ) devolvia HTTP 502 em `grupos-arvore`
-     * com `ORA-00904: "CAB"."CODEMP": identificador invÃ¡lido`, em TODOS os
+     * com `ORA-00904: "CAB"."CODEMP": identificador invÃÂ¡lido`, em TODOS os
      * meses e TODOS os tipos. As outras 11 lojas respondiam 200; o
-     * consolidado (sem `empresa`) tambÃ©m.
+     * consolidado (sem `empresa`) tambÃÂ©m.
      *
      * CAUSA: dentro das CTEs `NOTA` (a do `montarNota` e a do `SQL` final) a
-     * tabela TGFCAB Ã© lida com o alias **`C`**:
+     * tabela TGFCAB ÃÂ© lida com o alias **`C`**:
      *
      *     WHERE I.NUNOTA IN ( SELECT C.NUNOTA FROM TGFCAB C WHERE ... )
      *
-     * e o `filtroEmp` â que fala de `CAB` â era concatenado ali dentro. O
-     * Oracle nÃ£o tem `CAB` naquele escopo e recusa a consulta inteira.
+     * e o `filtroEmp` Ã¢ÂÂ que fala de `CAB` Ã¢ÂÂ era concatenado ali dentro. O
+     * Oracle nÃÂ£o tem `CAB` naquele escopo e recusa a consulta inteira.
      *
-     * POR QUE SÃ A LOJA 11: `filtroEmp` Ã© string VAZIA quando nÃ£o hÃ¡
-     * `empresa` (o consolidado) e tambÃ©m para nenhuma outra lojaâ¦ na verdade
+     * POR QUE SÃÂ A LOJA 11: `filtroEmp` ÃÂ© string VAZIA quando nÃÂ£o hÃÂ¡
+     * `empresa` (o consolidado) e tambÃÂ©m para nenhuma outra lojaÃ¢ÂÂ¦ na verdade
      * o defeito atinge qualquer loja. As outras respondiam 200 porque o
-     * resultado delas vem de `casafruti_grupo_metricas` (caminho rÃ¡pido) e
-     * este SQL nem era executado. O **CD RJ nÃ£o tem mÃ©trica de venda**
-     * (ele transfere, nÃ£o vende), entÃ£o caÃ­a sempre neste SQL e quebrava.
+     * resultado delas vem de `casafruti_grupo_metricas` (caminho rÃÂ¡pido) e
+     * este SQL nem era executado. O **CD RJ nÃÂ£o tem mÃÂ©trica de venda**
+     * (ele transfere, nÃÂ£o vende), entÃÂ£o caÃÂ­a sempre neste SQL e quebrava.
      * Prova: `sem_movimento_tipoloja` e `metricas_local` na resposta.
      *
-     * CORREÃÃO: um filtro com o alias certo para usar dentro das CTEs.
+     * CORREÃÂÃÂO: um filtro com o alias certo para usar dentro das CTEs.
      */
     const filtroEmpC = /^\d+$/.test(empFiltro) ? ' AND C.CODEMP = ' + empFiltro + ' ' : ''
 
     /**
-     * CAMINHO RÃPIDO DAS MÃTRICAS â lÃª `casafruti_grupo_metricas` (29/11/2026)
+     * CAMINHO RÃÂPIDO DAS MÃÂTRICAS Ã¢ÂÂ lÃÂª `casafruti_grupo_metricas` (29/11/2026)
      * ======================================================================
-     * Faturamento, Cupons, Ticket e PreÃ§o. A carga calcula as 3 janelas em
-     * consultas SEPARADAS (3,2 s cada) e grava somado por grupo; aqui sÃ³ se lÃª.
+     * Faturamento, Cupons, Ticket e PreÃÂ§o. A carga calcula as 3 janelas em
+     * consultas SEPARADAS (3,2 s cada) e grava somado por grupo; aqui sÃÂ³ se lÃÂª.
      *
      * Antes: uma consulta com `CASE` de 3 janelas = 27,7 s por empresa, e a
      * tela multiplicava por 10 empresas.
      */
     /**
-     * `forcar=1` NÃO pula mais o caminho local (correÃ§Ã£o 29/11/2026).
+     * `forcar=1` NÃÂO pula mais o caminho local (correÃÂ§ÃÂ£o 29/11/2026).
      *
-     * O botÃ£o "Recalcular" da tela envia `forcar=1` para descartar cache. SÃ³
-     * que a tabela de mÃ©tricas Ã© populada pela CARGA, nÃ£o por esta rota â
-     * recalcular aqui Ã© o que custa 100 s. EntÃ£o `forcar=1` agora apenas
+     * O botÃÂ£o "Recalcular" da tela envia `forcar=1` para descartar cache. SÃÂ³
+     * que a tabela de mÃÂ©tricas ÃÂ© populada pela CARGA, nÃÂ£o por esta rota Ã¢ÂÂ
+     * recalcular aqui ÃÂ© o que custa 100 s. EntÃÂ£o `forcar=1` agora apenas
      * ignora o cache de resposta; a leitura local continua valendo.
      *
-     * Quem refresca o dado Ã© o link "Atualizar custo agora" (que roda a carga)
+     * Quem refresca o dado ÃÂ© o link "Atualizar custo agora" (que roda a carga)
      * ou o cron das 22:00.
      */
     /**
-     * FATURAMENTO POR GRUPO â agora lido TAMBÃM no card CMV (30/11/2026)
+     * FATURAMENTO POR GRUPO Ã¢ÂÂ agora lido TAMBÃÂM no card CMV (30/11/2026)
      *
-     * BUG RELATADO (item 2.2): "dados de novembro estÃ£o vazios na tabela de
-     * CMV, porÃ©m exibe valor no card CMV".
+     * BUG RELATADO (item 2.2): "dados de novembro estÃÂ£o vazios na tabela de
+     * CMV, porÃÂ©m exibe valor no card CMV".
      *
-     * CAUSA: este bloco sÃ³ rodava `if (!precisoCusto)`. No card CMV o
-     * `casafruti_cmv_grupo` fornecia o CUSTO, mas o FATURAMENTO â que vem de
-     * `casafruti_grupo_metricas` â nunca era lido. Sem faturamento nÃ£o hÃ¡
-     * `% CMV`, e a tabela saÃ­a com tudo nulo.
+     * CAUSA: este bloco sÃÂ³ rodava `if (!precisoCusto)`. No card CMV o
+     * `casafruti_cmv_grupo` fornecia o CUSTO, mas o FATURAMENTO Ã¢ÂÂ que vem de
+     * `casafruti_grupo_metricas` Ã¢ÂÂ nunca era lido. Sem faturamento nÃÂ£o hÃÂ¡
+     * `% CMV`, e a tabela saÃÂ­a com tudo nulo.
      *
-     * CORREÃÃO: lÃª sempre. O CMV precisa das duas tabelas: custo de uma,
+     * CORREÃÂÃÂO: lÃÂª sempre. O CMV precisa das duas tabelas: custo de uma,
      * faturamento da outra.
      */
     /**
-     * LÃª `casafruti_grupo_metricas` â faturamento, qtd e cupons.
+     * LÃÂª `casafruti_grupo_metricas` Ã¢ÂÂ faturamento, qtd e cupons.
      *
-     * Roda SEMPRE, inclusive no CMV: o `% CMV` Ã© custo Ã· faturamento, e o
+     * Roda SEMPRE, inclusive no CMV: o `% CMV` ÃÂ© custo ÃÂ· faturamento, e o
      * faturamento mora nesta tabela (o custo mora em `casafruti_cmv_grupo`).
-     * Antes este bloco era `if (!precisoCusto)` e o CMV saÃ­a sem base.
+     * Antes este bloco era `if (!precisoCusto)` e o CMV saÃÂ­a sem base.
      */
-    /** mapa codgrupo â { f:[mÃªs,aa,ma] } usado pelo CMV para achar o faturamento */
+    /** mapa codgrupo Ã¢ÂÂ { f:[mÃÂªs,aa,ma] } usado pelo CMV para achar o faturamento */
     let porCodM2 = {}
-    /** grupos de faturamento guardados quando o card Ã© CMV (o custo vem depois) */
+    /** grupos de faturamento guardados quando o card ÃÂ© CMV (o custo vem depois) */
     let gruposM2ParaCmv = null
     /**
-     * GRUPOS QUE NAO SAO DE REVENDA â TAREFA CFAT a0, 23/12/2026.
+     * GRUPOS QUE NAO SAO DE REVENDA Ã¢ÂÂ TAREFA CFAT a0, 23/12/2026.
      * ==========================================================
      * O DONO (com print): "FATURAMENTO, CMV, CUPONS, TICKET MEDIO, PRECO MEDIO,
      * PERDAS, CONSUMO, INVENTARIO e ESTOQUE nao devem considerar/exibir os
      * grupos pai 140000, 150000, 160000 e seus subgrupos, pois nao referem-se a
      * grupos e subgrupos de produtos para revenda".
      *
-     *   140000 = SERVICOS Â· 150000 = DESPESAS Â· 160000 = ATIVO FIXO
+     *   140000 = SERVICOS ÃÂ· 150000 = DESPESAS ÃÂ· 160000 = ATIVO FIXO
      *
      * E, na decisao seguinte: `<SEM GRUPO>` (codgrupo 0) "deve sair!";
      * `OUTROS` (130000) "Nao exclui!".
      *
      * DEFEITO MEDIDO: o CMV ja os excluia (12 linhas no N1), mas o FATURAMENTO
-     * trazia 15 â os tres so' entravam por causa do bloco `GRUPO QUE SO' TEM
+     * trazia 15 Ã¢ÂÂ os tres so' entravam por causa do bloco `GRUPO QUE SO' TEM
      * ENTRADA`, que anexa todo grupo do mapa de CMC ao N1 (tem custo de
      * entrada, nao tem venda). Consolidado dez/2026: DEPESAS
      * R$ 1.302.648,18 + ATIVO FIXO R$ 71.116,27 + `<SEM GRUPO>`
@@ -6854,18 +6860,18 @@ routerAdd(
      * muda (os tres tem 0,00).
      *
      * CONSEQUENCIA ACEITA PELO DONO: o total de R$ CMC da tela deixa de fechar
-     * com o ERP nesses R$ 2.363.461,33. E' a regra de negocio â o que nao e'
+     * com o ERP nesses R$ 2.363.461,33. E' a regra de negocio Ã¢ÂÂ o que nao e'
      * produto de revenda nao entra.
      *
      * REGRA, em uma linha: sai o codgrupo 0 e tudo que comeca por 14, 15 ou 16.
      * Os grupos de revenda do PGE sao 10000..130000; nenhum comeca por esses
-     * dois digitos, por isso o prefixo basta â e e' conferivel na tela.
+     * dois digitos, por isso o prefixo basta Ã¢ÂÂ e e' conferivel na tela.
      *
-     * ESCOPO â DEFINIDA AQUI, NO NIVEL DA FUNCAO, E SO' AQUI.
+     * ESCOPO Ã¢ÂÂ DEFINIDA AQUI, NO NIVEL DA FUNCAO, E SO' AQUI.
      * As TRES saidas da rota dependem dela (metricas, CMV e SQL ao vivo).
      * Uma versao declarada dentro de um bloco deixava as outras sem a funcao
      * (`ReferenceError: ehRevenda is not defined`, medido no log de 14:51) e o
-     * caminho das metricas caia no SQL ao vivo â que foi o que fez o R$ CMC
+     * caminho das metricas caia no SQL ao vivo Ã¢ÂÂ que foi o que fez o R$ CMC
      * zerar e o R$ Mes subir. Declaracao unica, fora de qualquer `try`.
      */
     const ehRevenda = function (cod) {
@@ -6878,42 +6884,42 @@ routerAdd(
       return true
     }
     /**
-     * DETALHE POR PRODUTO E CUSTO LOCAL â ESCOPO DA FUNÃÃO
+     * DETALHE POR PRODUTO E CUSTO LOCAL Ã¢ÂÂ ESCOPO DA FUNÃÂÃÂO
      * ===================================================
-     * Precisam existir ANTES do bloco de mÃ©tricas (onde sÃ£o preenchidos) e
-     * continuar visÃ­veis no bloco de CMV (onde sÃ£o usados). Declarados dentro
-     * do `try` interno, o bloco de CMV lanÃ§ava
+     * Precisam existir ANTES do bloco de mÃÂ©tricas (onde sÃÂ£o preenchidos) e
+     * continuar visÃÂ­veis no bloco de CMV (onde sÃÂ£o usados). Declarados dentro
+     * do `try` interno, o bloco de CMV lanÃÂ§ava
      * `ReferenceError: porDetalheProduto is not defined`.
      */
     /**
-     * ROTA LEVE DA NUVEM â `?nuvem=1` â 06/12/2026
+     * ROTA LEVE DA NUVEM Ã¢ÂÂ `?nuvem=1` Ã¢ÂÂ 06/12/2026
      * ===========================================
-     * A nuvem de palavras Ã© sÃ³ NOME + VALOR por grupo. Antes ela esperava a
-     * rota pesada (que calcula custo, comparaÃ§Ãµes e todos os nÃ­veis) e por
-     * isso sÃ³ aparecia no fim da barra.
+     * A nuvem de palavras ÃÂ© sÃÂ³ NOME + VALOR por grupo. Antes ela esperava a
+     * rota pesada (que calcula custo, comparaÃÂ§ÃÂµes e todos os nÃÂ­veis) e por
+     * isso sÃÂ³ aparecia no fim da barra.
      *
-     * Aqui devolvo direto de `casafruti_grupo_metricas`, que Ã© uma leitura de
-     * ~117 linhas â responde em milissegundos e desenha a nuvem enquanto a
-     * tabela carrega. NÃ£o calcula custo nem compara perÃ­odo.
+     * Aqui devolvo direto de `casafruti_grupo_metricas`, que ÃÂ© uma leitura de
+     * ~117 linhas Ã¢ÂÂ responde em milissegundos e desenha a nuvem enquanto a
+     * tabela carrega. NÃÂ£o calcula custo nem compara perÃÂ­odo.
      */
     if (String(q.nuvem || '') === '1') {
       /**
-       * NUVEM DEVOLVE O % CMV, NÃO SÃ O FATURAMENTO â itens g/g1/g2, 15/12/2026
+       * NUVEM DEVOLVE O % CMV, NÃÂO SÃÂ O FATURAMENTO Ã¢ÂÂ itens g/g1/g2, 15/12/2026
        * ======================================================================
        * DEFEITO MEDIDO no print do dono: a nuvem exibia
        *   "HORTIFRUTI 2.510.117,14%"  e  "MERCEARIA 1.590.012,01%"
-       * â o FATURAMENTO em reais com o sÃ­mbolo de "%" colado.
+       * Ã¢ÂÂ o FATURAMENTO em reais com o sÃÂ­mbolo de "%" colado.
        *
-       * A CAUSA ESTAVA AQUI: esta rota devolvia sÃ³ `faturamento_mes` (e nenhum
-       * custo). O front, ao receber uma lista sem taxa, usava o Ãºnico nÃºmero
-       * que havia â o faturamento â e imprimia como se fosse percentual.
+       * A CAUSA ESTAVA AQUI: esta rota devolvia sÃÂ³ `faturamento_mes` (e nenhum
+       * custo). O front, ao receber uma lista sem taxa, usava o ÃÂºnico nÃÂºmero
+       * que havia Ã¢ÂÂ o faturamento Ã¢ÂÂ e imprimia como se fosse percentual.
        *
-       * O dono pediu NOME + "% CMV" (AÃOUGUE 55,77%). EntÃ£o a rota precisa
-       * mandar o CMV calculado, nÃ£o o faturamento bruto.
+       * O dono pediu NOME + "% CMV" (AÃÂOUGUE 55,77%). EntÃÂ£o a rota precisa
+       * mandar o CMV calculado, nÃÂ£o o faturamento bruto.
        *
-       * Leio `casafruti_cmv_grupo` (114 linhas do nÃ­vel pai / 849 do filho) e
-       * divido custo pelo faturamento do MESMO recorte â a mesma rÃ©gua da
-       * coluna `% CMV MÃªs` da grade, para nuvem e tabela nunca discordarem.
+       * Leio `casafruti_cmv_grupo` (114 linhas do nÃÂ­vel pai / 849 do filho) e
+       * divido custo pelo faturamento do MESMO recorte Ã¢ÂÂ a mesma rÃÂ©gua da
+       * coluna `% CMV MÃÂªs` da grade, para nuvem e tabela nunca discordarem.
        */
       const perNu = String(ano) + String(mes).padStart(2, '0')
       const nivelNu = nivel === 'filho' ? 'filho' : 'pai'
@@ -6981,7 +6987,7 @@ routerAdd(
         } catch (_) {}
       }
 
-      /* 3) monta a lista com o % CMV â Ã© o que a nuvem imprime */
+      /* 3) monta a lista com o % CMV Ã¢ÂÂ ÃÂ© o que a nuvem imprime */
       const out = []
       for (const ch in fatNu) {
         const fat = fatNu[ch] || 0
@@ -6993,7 +6999,7 @@ routerAdd(
           grupo: nomeNu[ch] || '(sem grupo)',
           faturamento_mes: Math.round(fat * 100) / 100,
           custo_mes: Math.round(cus * 100) / 100,
-          /* a nuvem lÃª esta chave: nome + % CMV */
+          /* a nuvem lÃÂª esta chave: nome + % CMV */
           cmv_mes: cmv !== null && isFinite(cmv) ? cmv : null,
         })
       }
@@ -7001,18 +7007,18 @@ routerAdd(
         return Number(b.faturamento_mes || 0) - Number(a.faturamento_mes || 0)
       })
       /**
-       * DATA DA ÃLTIMA ATUALIZAÃÃO â item (a3), 16/12/2026
+       * DATA DA ÃÂLTIMA ATUALIZAÃÂÃÂO Ã¢ÂÂ item (a3), 16/12/2026
        * =================================================
-       * O DONO: "exiba informaÃ§Ã£o da data/hora da Ãºltima atualizaÃ§Ã£o dos
-       * dados exibidos na tela dos nÃ­veis 1, 2 e 3 abaixo do tÃ­tulo da caixa
+       * O DONO: "exiba informaÃÂ§ÃÂ£o da data/hora da ÃÂºltima atualizaÃÂ§ÃÂ£o dos
+       * dados exibidos na tela dos nÃÂ­veis 1, 2 e 3 abaixo do tÃÂ­tulo da caixa
        * verde".
        *
-       * A nuvem jÃ¡ Ã© a rota leve que o front chama em TODOS os nÃ­veis antes da
-       * grade, entÃ£o Ã© o lugar certo para levar a data: ela chega junto com as
-       * palavras e o rodapÃ© consegue exibir antes da grade terminar.
+       * A nuvem jÃÂ¡ ÃÂ© a rota leve que o front chama em TODOS os nÃÂ­veis antes da
+       * grade, entÃÂ£o ÃÂ© o lugar certo para levar a data: ela chega junto com as
+       * palavras e o rodapÃÂ© consegue exibir antes da grade terminar.
        *
-       * A fonte Ã© o `updated` mais recente de `casafruti_produto_metricas` do
-       * perÃ­odo â o instante em que a carga tocou o dado pela Ãºltima vez.
+       * A fonte ÃÂ© o `updated` mais recente de `casafruti_produto_metricas` do
+       * perÃÂ­odo Ã¢ÂÂ o instante em que a carga tocou o dado pela ÃÂºltima vez.
        * Formato ISO em UTC; o front converte para BRT (UTC-3).
        */
       let atualizadoEm = null
@@ -7036,35 +7042,35 @@ routerAdd(
     let porDetalheProduto = {}
     let mapaCustoMes = {}
     /**
-     * CUSTO POR GRUPO VINDO DO ORACLE â uma consulta por requisiÃ§Ã£o.
-     * Preenchido antes do laÃ§o de grupos e reaproveitado em cada linha.
+     * CUSTO POR GRUPO VINDO DO ORACLE Ã¢ÂÂ uma consulta por requisiÃÂ§ÃÂ£o.
+     * Preenchido antes do laÃÂ§o de grupos e reaproveitado em cada linha.
      */
     let mapaCustoOracle = null
     /**
      * CONTADOR DE PRODUTOS SEM CUSTO POR GRUPO (ramo CMV)
-     * Declarado no ESCOPO DO HANDLER porque o laÃ§o do CMV roda num bloco
-     * interno: declarado lÃ¡ dentro, o uso estourava
+     * Declarado no ESCOPO DO HANDLER porque o laÃÂ§o do CMV roda num bloco
+     * interno: declarado lÃÂ¡ dentro, o uso estourava
      * "semCustoCmv is not defined".
      */
     let semCustoCmv = {}
     /**
-     * MÃTRICAS SÃ DOS PRODUTOS SEM CUSTO â CFAT/CMV a,b (08/12/2026)
+     * MÃÂTRICAS SÃÂ DOS PRODUTOS SEM CUSTO Ã¢ÂÂ CFAT/CMV a,b (08/12/2026)
      * ==============================================================
-     * O DONO mandou trÃªs prints com o MESMO defeito nos trÃªs nÃ­veis: com
-     * "Mostrar sÃ³ produtos sem custo" marcado, o grupo continuava mostrando
-     * R$ 1.029.918,84 â o valor do grupo INTEIRO.
+     * O DONO mandou trÃÂªs prints com o MESMO defeito nos trÃÂªs nÃÂ­veis: com
+     * "Mostrar sÃÂ³ produtos sem custo" marcado, o grupo continuava mostrando
+     * R$ 1.029.918,84 Ã¢ÂÂ o valor do grupo INTEIRO.
      *
-     * CAUSA: o filtro sÃ³ ESCONDIA linhas. Os valores exibidos (R$ MÃªs, CMV,
-     * quantidade) seguiam sendo os do grupo completo, porque a agregaÃ§Ã£o nunca
-     * olhava quais produtos nÃ£o tÃªm custo.
+     * CAUSA: o filtro sÃÂ³ ESCONDIA linhas. Os valores exibidos (R$ MÃÂªs, CMV,
+     * quantidade) seguiam sendo os do grupo completo, porque a agregaÃÂ§ÃÂ£o nunca
+     * olhava quais produtos nÃÂ£o tÃÂªm custo.
      *
-     * Aqui, quando o pedido traz `sem_custo=1`, recalculo as mÃ©tricas do grupo
-     * somando APENAS os produtos cujo custo Ã© â¤ R$ 0,01 â a mesma rÃ©gua que o
+     * Aqui, quando o pedido traz `sem_custo=1`, recalculo as mÃÂ©tricas do grupo
+     * somando APENAS os produtos cujo custo ÃÂ© Ã¢ÂÂ¤ R$ 0,01 Ã¢ÂÂ a mesma rÃÂ©gua que o
      * dono definiu. Sem isso, o filtro nunca vai fechar por dentro.
      */
     let metricasSemCusto = null
     let mapaCustoPorProduto = null
-    /** arredonda percentual de CMV em 2 casas; null quando nÃ£o hÃ¡ base */
+    /** arredonda percentual de CMV em 2 casas; null quando nÃÂ£o hÃÂ¡ base */
     const cmvPct2 = function (v) {
       return v === null || v === undefined || isNaN(v) ? null : Math.round(v * 100) / 100
     }
@@ -7072,42 +7078,42 @@ routerAdd(
     if (true) {
       try {
         const periodoM2 = String(ano) + String(mes).padStart(2, '0')
-        // O nÃ­vel desta tabela Ã© o MESMO pedido (pai/filho) â nÃ£o confundir
+        // O nÃÂ­vel desta tabela ÃÂ© o MESMO pedido (pai/filho) Ã¢ÂÂ nÃÂ£o confundir
         // com o tipo de card.
         /**
-         * FILTRO POR GRUPO PAI â corrigido em 30/11/2026 (item 0a)
+         * FILTRO POR GRUPO PAI Ã¢ÂÂ corrigido em 30/11/2026 (item 0a)
          * ========================================================
          * O DONO RELATOU: "KPI Cupons exibe frutas como subgrupo de
-         * mercadorias â verificar se grupo pai â subgrupo â produtos estÃ¡
+         * mercadorias Ã¢ÂÂ verificar se grupo pai Ã¢ÂÂ subgrupo Ã¢ÂÂ produtos estÃÂ¡
          * lendo corretamente o cadastro do ERP".
          *
          * PROVA DO DEFEITO: HORTIFRUTI (10000) devolvia 91 subgrupos; o ERP
          * tem exatamente 6 (FRUTAS, LEGUMES, VERDURAS, TEMPEROS, OVOS,
-         * EXÃTICOS â conferido em TGFGRU.CODGRUPAI = 10000).
+         * EXÃÂTICOS Ã¢ÂÂ conferido em TGFGRU.CODGRUPAI = 10000).
          *
-         * A CAUSA: esta consulta filtrava sÃ³ `periodo` e `nivel`. Sem
-         * `codgrupai = pai`, ela trazia TODOS os subgrupos do perÃ­odo e o
-         * front exibia tudo â daÃ­ "FRUTAS" aparecer sob MERCEARIA e vice-versa.
+         * A CAUSA: esta consulta filtrava sÃÂ³ `periodo` e `nivel`. Sem
+         * `codgrupai = pai`, ela trazia TODOS os subgrupos do perÃÂ­odo e o
+         * front exibia tudo Ã¢ÂÂ daÃÂ­ "FRUTAS" aparecer sob MERCEARIA e vice-versa.
          *
-         * A tabela jÃ¡ grava `codgrupai` (migration 0154), entÃ£o o filtro Ã©
-         * local e instantÃ¢neo.
+         * A tabela jÃÂ¡ grava `codgrupai` (migration 0154), entÃÂ£o o filtro ÃÂ©
+         * local e instantÃÂ¢neo.
          */
         let filtroM2 = "periodo = '" + periodoM2 + "' && nivel = '" + nivel + "'"
         /**
-         * LISTA DE LOJAS â FILTRO EM MEMÃRIA (autorizado pelo dono, 12/12/2026)
+         * LISTA DE LOJAS Ã¢ÂÂ FILTRO EM MEMÃÂRIA (autorizado pelo dono, 12/12/2026)
          * ===================================================================
          * MEDIDO: `empresa=1` e `empresa=6` funcionam (R$ 1.863.480,59 e
-         * R$ 1.690.444,12), mas `empresa=1,6` devolvia R$ 17.871.539,55 â o
-         * total de TODAS, como se o filtro nÃ£o existisse.
+         * R$ 1.690.444,12), mas `empresa=1,6` devolvia R$ 17.871.539,55 Ã¢ÂÂ o
+         * total de TODAS, como se o filtro nÃÂ£o existisse.
          *
          * CAUSA: este runtime JSVM rejeita filtro composto com `||` dentro de
          * `findRecordsByFilter` (`GoError: Invalid variable type: must be a
-         * pointer`). O `catch` engolia e o filtro sumia em silÃªncio. Mesmo
-         * sintoma jÃ¡ registrado em `casafruti_cmv_grupo`.
+         * pointer`). O `catch` engolia e o filtro sumia em silÃÂªncio. Mesmo
+         * sintoma jÃÂ¡ registrado em `casafruti_cmv_grupo`.
          *
-         * SOLUÃÃO: o filtro do PocketBase leva SÃ uma loja quando a lista tem
-         * um item; com dois ou mais, a leitura vai sem `codemp` e o recorte Ã©
-         * feito EM MEMÃRIA logo depois. Nunca usar `||` no filtro.
+         * SOLUÃÂÃÂO: o filtro do PocketBase leva SÃÂ uma loja quando a lista tem
+         * um item; com dois ou mais, a leitura vai sem `codemp` e o recorte ÃÂ©
+         * feito EM MEMÃÂRIA logo depois. Nunca usar `||` no filtro.
          */
         const empsM2 = empFiltro
           .split(',')
@@ -7119,7 +7125,7 @@ routerAdd(
           })
         if (empsM2.length === 1) filtroM2 += ' && codemp = ' + empsM2[0]
         /**
-         * FILTRO "TIPO LOJA" (NSS / SSS) NO SERVIDOR â item (b), 12/12/2026
+         * FILTRO "TIPO LOJA" (NSS / SSS) NO SERVIDOR Ã¢ÂÂ item (b), 12/12/2026
          */
         const tipoLojaQ = String(q.tipoloja || 'todas')
           .trim()
@@ -7147,11 +7153,11 @@ routerAdd(
           }
         }
         /**
-         * FILTRO POR PAI â OBRIGATÃRIO DESDE 15/12/2026
+         * FILTRO POR PAI Ã¢ÂÂ OBRIGATÃÂRIO DESDE 15/12/2026
          * =============================================
          * ANTES: um teste `temPai` chamava `findRecordsByFilter` e, se ele
          * falhasse, `catch { temPai = false }` fazia a rota seguir SEM o filtro
-         * de pai â devolvendo TODOS os subgrupos do perÃ­odo.
+         * de pai Ã¢ÂÂ devolvendo TODOS os subgrupos do perÃÂ­odo.
          *
          * MEDIDO (dez/2026) com o pai HORTIFRUTI (10000):
          *   sem filtro de pai ........................ 971 registros
@@ -7160,15 +7166,15 @@ routerAdd(
          *   o que a TELA mostrou (sem pai, loja 12) .. 92 registros
          *
          * O ERP tem 6 filhos de HORTIFRUTI (FRUTAS, LEGUMES, VERDURAS,
-         * TEMPEROS, OVOS, EXÃTICOS). A tela mostrava 92 â dentro deles, BOVINO,
-         * que no TGFGRU pertence a AÃOUGUE (codgrupai = 100000).
+         * TEMPEROS, OVOS, EXÃÂTICOS). A tela mostrava 92 Ã¢ÂÂ dentro deles, BOVINO,
+         * que no TGFGRU pertence a AÃÂOUGUE (codgrupai = 100000).
          *
-         * CONSEQUÃNCIA ARITMÃTICA: com todos os subgrupos na tela, o
+         * CONSEQUÃÂNCIA ARITMÃÂTICA: com todos os subgrupos na tela, o
          * denominador virava o faturamento de quase tudo e HORTIFRUTI aparecia
          * com 15,05% em vez de 50,57%.
          *
-         * REGRA NOVA: pedir `nivel=filho` sem `pai` Ã© erro. Com pai, o filtro
-         * entra SEMPRE â nÃ£o depende mais de um teste que pode falhar. Se a
+         * REGRA NOVA: pedir `nivel=filho` sem `pai` ÃÂ© erro. Com pai, o filtro
+         * entra SEMPRE Ã¢ÂÂ nÃÂ£o depende mais de um teste que pode falhar. Se a
          * consulta falhar, o erro sobe; nunca "cai para todos".
          */
         if (nivel === 'filho' && !isNaN(pai)) {
@@ -7182,11 +7188,11 @@ routerAdd(
           0,
         )
         /**
-         * RECORTE EM MEMÃRIA â 2Âª ETAPA DA LISTA DE LOJAS (12/12/2026)
+         * RECORTE EM MEMÃÂRIA Ã¢ÂÂ 2ÃÂª ETAPA DA LISTA DE LOJAS (12/12/2026)
          * ===========================================================
-         * Com 2+ lojas o filtro acima veio SEM `codemp` (o JSVM nÃ£o aceita
-         * `||`), entÃ£o o recorte Ã© aqui. Custo: um `filter` sobre ~117 linhas
-         * (ignorÃ¡vel). Com 1 loja a lista passa intacta.
+         * Com 2+ lojas o filtro acima veio SEM `codemp` (o JSVM nÃÂ£o aceita
+         * `||`), entÃÂ£o o recorte ÃÂ© aqui. Custo: um `filter` sobre ~117 linhas
+         * (ignorÃÂ¡vel). Com 1 loja a lista passa intacta.
          */
         const lidosM =
           empsM2.length > 1
@@ -7196,21 +7202,21 @@ routerAdd(
             : lidosMBruto
         /**
          * `porCodM2` fica fora do `if` para o bloco do CMV (abaixo) poder
-         * cruzar custo Ã faturamento quando o card Ã© de CMV.
+         * cruzar custo ÃÂ faturamento quando o card ÃÂ© de CMV.
          */
         const accM2 = {}
         if (lidosM && lidosM.length) {
           /**
-           * LOJAS ATIVAS NO MÃS â 02/12/2026 (R$ A.A = card)
+           * LOJAS ATIVAS NO MÃÂS Ã¢ÂÂ 02/12/2026 (R$ A.A = card)
            * =============================================
-           * O filtro por GRUPO era inÃ³cuo: `accM2` agrega por grupo, e todo
+           * O filtro por GRUPO era inÃÂ³cuo: `accM2` agrega por grupo, e todo
            * grupo tem faturamento > 0 quando se somam as lojas. A loja sem
-           * movimento no mÃªs (empresa 7 em nov/26: `fat_mes = 0`, mas
+           * movimento no mÃÂªs (empresa 7 em nov/26: `fat_mes = 0`, mas
            * R$ 727.328,73 em nov/2025) continuava entrando pelo A.A dela.
            *
            * O card descarta a loja (`if (!fat || !fat.faturamento) continue`).
-           * Aqui a mesma regra Ã© aplicada ANTES de agregar: sÃ³ entram
-           * registros de `codemp` que faturou no mÃªs filtrado.
+           * Aqui a mesma regra ÃÂ© aplicada ANTES de agregar: sÃÂ³ entram
+           * registros de `codemp` que faturou no mÃÂªs filtrado.
            */
           const empAtiva = {}
           for (const r of lidosM) {
@@ -7228,14 +7234,14 @@ routerAdd(
                 qd: [0, 0, 0],
                 cu: [0, 0, 0],
                 /**
-                 * CUSTO ACUMULADO DO GRUPO â itens CFAT a/b (08/12/2026)
+                 * CUSTO ACUMULADO DO GRUPO Ã¢ÂÂ itens CFAT a/b (08/12/2026)
                  * =====================================================
-                 * O filtro "Mostrar sÃ³ produtos sem custo" testa
-                 * `custo_medio_mes`. Sem acumular o custo aqui, o campo saÃ­a
+                 * O filtro "Mostrar sÃÂ³ produtos sem custo" testa
+                 * `custo_medio_mes`. Sem acumular o custo aqui, o campo saÃÂ­a
                  * `null` em TODOS os grupos e o filtro considerava tudo sem
-                 * custo â a tela nÃ£o mudava.
+                 * custo Ã¢ÂÂ a tela nÃÂ£o mudava.
                  *
-                 * `custo_mes` jÃ¡ existe em `casafruti_grupo_metricas`.
+                 * `custo_mes` jÃÂ¡ existe em `casafruti_grupo_metricas`.
                  */
                 c: 0,
               }
@@ -7253,28 +7259,28 @@ routerAdd(
           const listaM2 = Object.keys(accM2).map((k2) => accM2[k2])
           listaM2.sort((a2, b2) => (b2.f[0] || 0) - (a2.f[0] || 0))
           /**
-           * A BASE DO N1/N2 VEM DO PRODUTO â 14/12/2026
+           * A BASE DO N1/N2 VEM DO PRODUTO Ã¢ÂÂ 14/12/2026
            * ==========================================
-           * O DONO (itens b, c e d do CMV): "os % de CMV dos nÃ­veis 1, 2 e 3
-           * devem ser os mesmos, tendo como origem primÃ¡ria o N3, ou seja,
-           * produtos"; "o N2 Ã© o agrupamento de produtos por subgrupos e o N1 Ã©
+           * O DONO (itens b, c e d do CMV): "os % de CMV dos nÃÂ­veis 1, 2 e 3
+           * devem ser os mesmos, tendo como origem primÃÂ¡ria o N3, ou seja,
+           * produtos"; "o N2 ÃÂ© o agrupamento de produtos por subgrupos e o N1 ÃÂ©
            * o agrupamento de subgrupos por grupos".
            *
-           * MEDIDO antes desta correÃ§Ã£o, em dez/2026:
-           *   N1 = N2 = 26,95%  (fat R$ 4.187.290,67 â de `grupo_metricas`)
-           *   N3      = 26,71%  (fat R$ 4.322.162,50 â de `produto_metricas`)
-           * Duas tabelas, dois instantes, dois nÃºmeros.
+           * MEDIDO antes desta correÃÂ§ÃÂ£o, em dez/2026:
+           *   N1 = N2 = 26,95%  (fat R$ 4.187.290,67 Ã¢ÂÂ de `grupo_metricas`)
+           *   N3      = 26,71%  (fat R$ 4.322.162,50 Ã¢ÂÂ de `produto_metricas`)
+           * Duas tabelas, dois instantes, dois nÃÂºmeros.
            *
-           * A agregaÃ§Ã£o de `produto_metricas` roda abaixo (em `porCodProd2`) e
-           * ANTES nÃ£o era usada: a decisÃ£o de 06/12 mandava nÃ£o substituir a
-           * base porque a varredura custava 93-179 s por pÃ¡gina via
-           * `$http.send`. Agora a leitura Ã© direta no banco (milissegundos),
-           * entÃ£o nÃ£o hÃ¡ motivo para manter duas fontes.
+           * A agregaÃÂ§ÃÂ£o de `produto_metricas` roda abaixo (em `porCodProd2`) e
+           * ANTES nÃÂ£o era usada: a decisÃÂ£o de 06/12 mandava nÃÂ£o substituir a
+           * base porque a varredura custava 93-179 s por pÃÂ¡gina via
+           * `$http.send`. Agora a leitura ÃÂ© direta no banco (milissegundos),
+           * entÃÂ£o nÃÂ£o hÃÂ¡ motivo para manter duas fontes.
            *
-           * Este bloco fica AQUI (e nÃ£o no fim) porque `listaM2` Ã© montada
+           * Este bloco fica AQUI (e nÃÂ£o no fim) porque `listaM2` ÃÂ© montada
            * nesta linha: quem se consome depois precisa ser escrito antes.
            *
-           * Sem produto carregado no perÃ­odo, nada Ã© substituÃ­do e
+           * Sem produto carregado no perÃÂ­odo, nada ÃÂ© substituÃÂ­do e
            * `grupo_metricas` continua valendo como reserva.
            */
           try {
@@ -7291,29 +7297,29 @@ routerAdd(
             let filtroS = "periodo = '" + perS + "'"
             if (empsS.length === 1) filtroS += ' && codemp = ' + empsS[0]
 
-            /* acumula por grupo|empresa, igual Ã  rÃ©gua do card */
+            /* acumula por grupo|empresa, igual ÃÂ  rÃÂ©gua do card */
             const accS = {}
             /**
-             * CAMINHO RÃPIDO â LER A DERIVADA EM VEZ DE 48 MIL PRODUTOS
+             * CAMINHO RÃÂPIDO Ã¢ÂÂ LER A DERIVADA EM VEZ DE 48 MIL PRODUTOS
              * ==========================================================
              * 15/12/2026. MEDIDO: a rota do N1 levava **18,7 s**, dos quais
              *
-             * SÃ³ que a soma por grupo JÃ EXISTE pronta em
+             * SÃÂ³ que a soma por grupo JÃÂ EXISTE pronta em
              * `casafruti_grupo_metricas` (131 linhas) e em `casafruti_cmv_grupo`,
-             * calculadas na carga com exatamente esta agregaÃ§Ã£o. Recalcular na
-             * leitura o que jÃ¡ foi calculado na escrita Ã© o padrÃ£o que jÃ¡ nos
-             * custou o resÃ­duo de R$ 658 numa rodada inteira.
+             * calculadas na carga com exatamente esta agregaÃÂ§ÃÂ£o. Recalcular na
+             * leitura o que jÃÂ¡ foi calculado na escrita ÃÂ© o padrÃÂ£o que jÃÂ¡ nos
+             * custou o resÃÂ­duo de R$ 658 numa rodada inteira.
              *
-             * PROVA DE EQUIVALÃNCIA (sonda 0272, 15/12/2026):
+             * PROVA DE EQUIVALÃÂNCIA (sonda 0272, 15/12/2026):
              *   faturamento  varredura R$ 8.608.787,22 = derivada R$ 8.608.787,22
-             *   quantidade   idÃªntica nos 12 grupos
-             *   custo        R$ 4.174.726,80 Ã R$ 4.174.726,13 (R$ 0,67 no total,
+             *   quantidade   idÃÂªntica nos 12 grupos
+             *   custo        R$ 4.174.726,80 ÃÂ R$ 4.174.726,13 (R$ 0,67 no total,
              *                centavos de arredondamento por grupo)
              *
-             * PORTÃO: sÃ³ uso a derivada quando ela estÃ¡ MAIS NOVA que
-             * `produto_metricas` do mesmo perÃ­odo. Se alguÃ©m recarregou uma loja
-             * sem realinhar, a derivada estÃ¡ velha e a varredura volta sozinha â
-             * correÃ§Ã£o nunca depende de sorte de horÃ¡rio.
+             * PORTÃÂO: sÃÂ³ uso a derivada quando ela estÃÂ¡ MAIS NOVA que
+             * `produto_metricas` do mesmo perÃÂ­odo. Se alguÃÂ©m recarregou uma loja
+             * sem realinhar, a derivada estÃÂ¡ velha e a varredura volta sozinha Ã¢ÂÂ
+             * correÃÂ§ÃÂ£o nunca depende de sorte de horÃÂ¡rio.
              */
             let derivadaOk = false
             try {
@@ -7326,8 +7332,8 @@ routerAdd(
               )
               if (loteD && loteD.length) {
                 const atualizadoDerivada = String(loteD[0].getString('updated') || '')
-                /* o produto mais novo do perÃ­odo
-                   â se for posterior Ã  derivada, ela estÃ¡ velha */
+                /* o produto mais novo do perÃÂ­odo
+                   Ã¢ÂÂ se for posterior ÃÂ  derivada, ela estÃÂ¡ velha */
                 let atualizadoProduto = ''
                 try {
                   const loteU = $app.findRecordsByFilter(
@@ -7350,7 +7356,7 @@ routerAdd(
             }
 
             if (derivadaOk) {
-              /* ---- lÃª as 131 linhas da derivada, na MESMA forma do laÃ§o ---- */
+              /* ---- lÃÂª as 131 linhas da derivada, na MESMA forma do laÃÂ§o ---- */
               try {
                 let pgD = 0
                 while (pgD < 8) {
@@ -7446,7 +7452,7 @@ routerAdd(
                     f: [0, 0, 0],
                     qd: [0, 0, 0],
                     cu: [0, 0, 0],
-                    /* o pai do grupo, lido do produto â confere se a linha
+                    /* o pai do grupo, lido do produto Ã¢ÂÂ confere se a linha
                        pertence ao pai aberto (15/12/2026) */
                     gp: rS.getInt(campoChave === 'codgrupo' ? 'codgrupai' : 'codgrupo'),
                   }
@@ -7461,8 +7467,8 @@ routerAdd(
                 sS.cu[0] += Number(rS.getInt('cup')) || 0
                 sS.cu[1] += Number(rS.getInt('cup_aa')) || 0
                 sS.cu[2] += Number(rS.getInt('cup_ma')) || 0
-                /** CUSTO somado do produto â a MESMA grandeza que o N3 soma.
-                    Item (b) do dono: origem primÃ¡ria Ã© o produto. */
+                /** CUSTO somado do produto Ã¢ÂÂ a MESMA grandeza que o N3 soma.
+                    Item (b) do dono: origem primÃÂ¡ria ÃÂ© o produto. */
                 sS.k = (sS.k || 0) + (Number(rS.getFloat('custo')) || 0)
                 lidosS++
               }
@@ -7470,7 +7476,7 @@ routerAdd(
               pgS++
             }
 
-            /* consolida descartando loja sem faturamento no mÃªs */
+            /* consolida descartando loja sem faturamento no mÃÂªs */
             const baseS = {}
             for (const chS of Object.keys(accS)) {
               const gS = { f: [0, 0, 0], qd: [0, 0, 0], cu: [0, 0, 0] }
@@ -7491,15 +7497,15 @@ routerAdd(
             const chavesS = Object.keys(baseS)
             if (chavesS.length > 0) {
               /*
-               * NOME E PAI POR GRUPO â 15/12/2026
+               * NOME E PAI POR GRUPO Ã¢ÂÂ 15/12/2026
                * ==================================
-               * O agregado de produto conhece `codgrupo` e `codgrupai`, mas nÃ£o
-               * o NOME do grupo. Sem ele, a linha criada abaixo nascia anÃ´nima
-               * (era `nome: null`, e o front lÃª `grupo`) e o `% CMV` saÃ­a 0,00%
+               * O agregado de produto conhece `codgrupo` e `codgrupai`, mas nÃÂ£o
+               * o NOME do grupo. Sem ele, a linha criada abaixo nascia anÃÂ´nima
+               * (era `nome: null`, e o front lÃÂª `grupo`) e o `% CMV` saÃÂ­a 0,00%
                * no BOVINO do print.
                *
-               * Leio os nomes uma vez, das linhas de grupo jÃ¡ carregadas â Ã©
-               * leitura local, custo desprezÃ­vel.
+               * Leio os nomes uma vez, das linhas de grupo jÃÂ¡ carregadas Ã¢ÂÂ ÃÂ©
+               * leitura local, custo desprezÃÂ­vel.
                */
               const nomesGrupo = {}
               try {
@@ -7528,37 +7534,37 @@ routerAdd(
                 lS.qd = gS.qd
                 lS.cu = gS.cu
                 /**
-                 * CUSTO TAMBÃM VEM DO PRODUTO â item (b), 14/12/2026.
+                 * CUSTO TAMBÃÂM VEM DO PRODUTO Ã¢ÂÂ item (b), 14/12/2026.
                  * Antes vinha de `casafruti_cmv_grupo`, outra carga e outra
-                 * rÃ©gua: MEDIDO em dez/2026, N3 R$ 1.154.606,48 contra
-                 * N1 R$ 1.128.502,54 (26,71% Ã 26,11%).
+                 * rÃÂ©gua: MEDIDO em dez/2026, N3 R$ 1.154.606,48 contra
+                 * N1 R$ 1.128.502,54 (26,71% ÃÂ 26,11%).
                  */
                 lS.c = gS.k || 0
-                /* CUSTO_TB: o front lÃª `custo_mes` (Ã© o nome que a coluna
-                   `% CMV MÃªs` consome). Gravar sÃ³ em `c` deixava a coluna
-                   lendo `undefined` e exibindo 0,00% â o BOVINO do print. */
+                /* CUSTO_TB: o front lÃÂª `custo_mes` (ÃÂ© o nome que a coluna
+                   `% CMV MÃÂªs` consome). Gravar sÃÂ³ em `c` deixava a coluna
+                   lendo `undefined` e exibindo 0,00% Ã¢ÂÂ o BOVINO do print. */
                 lS.custo_mes = gS.k || 0
               }
-              /* cria linha para grupo que sÃ³ existe no produto */
+              /* cria linha para grupo que sÃÂ³ existe no produto */
               for (const chS of chavesS) {
                 const existe = listaM2.some(function (lS) {
                   return String(lS.codgrupo) === chS
                 })
                 if (existe) continue
                 /**
-                 * LINHA CRIADA HERDA NOME E PAI â 15/12/2026
+                 * LINHA CRIADA HERDA NOME E PAI Ã¢ÂÂ 15/12/2026
                  * ==========================================
-                 * ANTES esta linha nascia com `nome: null`. O front lÃª o campo
-                 * `grupo` (nÃ£o `nome`), entÃ£o a linha aparecia com nome VAZIO e
-                 * `% CMV MÃªs` 0,00% â foi assim que o print do dono mostrou
-                 * BOVINO sem nome e zerado, quando o valor real Ã© 65,32%.
+                 * ANTES esta linha nascia com `nome: null`. O front lÃÂª o campo
+                 * `grupo` (nÃÂ£o `nome`), entÃÂ£o a linha aparecia com nome VAZIO e
+                 * `% CMV MÃÂªs` 0,00% Ã¢ÂÂ foi assim que o print do dono mostrou
+                 * BOVINO sem nome e zerado, quando o valor real ÃÂ© 65,32%.
                  *
                  * Pior: a linha era criada para QUALQUER grupo que existisse no
-                 * produto, sem olhar o pai aberto. Isso colocava BOVINO (que Ã©
-                 * de AÃOUGUE) dentro de HORTIFRUTI.
+                 * produto, sem olhar o pai aberto. Isso colocava BOVINO (que ÃÂ©
+                 * de AÃÂOUGUE) dentro de HORTIFRUTI.
                  *
-                 * AGORA: sÃ³ cria linha se o grupo realmente pertence ao pai
-                 * aberto, e o nome vem do mapa de nomes do perÃ­odo.
+                 * AGORA: sÃÂ³ cria linha se o grupo realmente pertence ao pai
+                 * aberto, e o nome vem do mapa de nomes do perÃÂ­odo.
                  */
                 const paiDoGrupo = Number(baseS[chS].gp)
                 if (nivel === 'filho' && !isNaN(pai) && paiDoGrupo !== Number(pai)) continue
@@ -7589,31 +7595,31 @@ routerAdd(
           }
 
           /**
-           * CONTADOR DE PRODUTOS SEM CUSTO POR GRUPO â compartilhado
+           * CONTADOR DE PRODUTOS SEM CUSTO POR GRUPO Ã¢ÂÂ compartilhado
            * ========================================================
            * Usado pelos DOIS ramos (faturamento e CMV). O custo nasce no
-           * produto; o subgrupo e o grupo apenas agrupam â entÃ£o o contador Ã©
+           * produto; o subgrupo e o grupo apenas agrupam Ã¢ÂÂ entÃÂ£o o contador ÃÂ©
            * feito uma vez aqui, a partir de `casafruti_produto_metricas`.
            */
           const semCustoPorGrupo = {}
           try {
             /**
-             * PRÃ-AGREGADO â item (g), 12/12/2026
+             * PRÃÂ-AGREGADO Ã¢ÂÂ item (g), 12/12/2026
              * ===================================
              * ANTES: duas varreduras de `casafruti_produto_metricas`
-             * (54.476 linhas em nov/26, 30-55 pÃ¡ginas HTTP cada) a CADA
+             * (54.476 linhas em nov/26, 30-55 pÃÂ¡ginas HTTP cada) a CADA
              * abertura do card. MEDIDO: 4,4 s das 7,2 s totais.
              *
              * Tentei `$app.findRecordsByFilter` no lugar do HTTP: PIOROU para
              * 18,7 s (monta um Record Go por linha). Revertido.
              *
-             * AGORA: a conta Ã© feita UMA VEZ pela rota
+             * AGORA: a conta ÃÂ© feita UMA VEZ pela rota
              * `/casafruti/sem-custo-resumo` (4,6 s, roda na carga/cron) e
-             * gravada em `casafruti_sem_custo_resumo`. Aqui sÃ³ se lÃª â
+             * gravada em `casafruti_sem_custo_resumo`. Aqui sÃÂ³ se lÃÂª Ã¢ÂÂ
              * MEDIDO: **0,026 s** para 106 linhas.
              *
              * CONFERIDO contra a contagem manual dos 54.476 produtos:
-             *   ACOUGUE 1122=1122 Â· BOVINO 337=337 Â· HORTIFRUTI 1439=1439
+             *   ACOUGUE 1122=1122 ÃÂ· BOVINO 337=337 ÃÂ· HORTIFRUTI 1439=1439
              */
 
             const resumoSC = $app.findRecordsByFilter(
@@ -7632,48 +7638,48 @@ routerAdd(
               console.log('[arv] resumo sem-custo falhou: ' + String(eSC).slice(0, 120))
             } catch (_) {}
           } /**
-           * CUSTO POR GRUPO VINDO DE `casafruti_cmv_grupo` â 08/12/2026
+           * CUSTO POR GRUPO VINDO DE `casafruti_cmv_grupo` Ã¢ÂÂ 08/12/2026
            * =========================================================
-           * `casafruti_grupo_metricas` NÃO TEM campo de custo (conferi os
-           * campos da coleÃ§Ã£o: sÃ³ faturamento, quantidade e cupons). Por isso
-           * `custo_medio_mes` saÃ­a 0 no caminho do card de Faturamento e o
-           * filtro "sem custo" nÃ£o mudava nada.
+           * `casafruti_grupo_metricas` NÃÂO TEM campo de custo (conferi os
+           * campos da coleÃÂ§ÃÂ£o: sÃÂ³ faturamento, quantidade e cupons). Por isso
+           * `custo_medio_mes` saÃÂ­a 0 no caminho do card de Faturamento e o
+           * filtro "sem custo" nÃÂ£o mudava nada.
            *
-           * O custo do grupo estÃ¡ em `casafruti_cmv_grupo` â a mesma tabela que
-           * o card de CMV lÃª. Trago daqui e anexo em `listaM2`.
+           * O custo do grupo estÃÂ¡ em `casafruti_cmv_grupo` Ã¢ÂÂ a mesma tabela que
+           * o card de CMV lÃÂª. Trago daqui e anexo em `listaM2`.
            */
           try {
             const tokCm = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
             const urlCm = String($secrets.get('PB_INSTANCE_URL') || '')
-            /* usa o MESMO perÃ­odo jÃ¡ resolvido acima (`periodoM2`) */
+            /* usa o MESMO perÃÂ­odo jÃÂ¡ resolvido acima (`periodoM2`) */
             const perCm = String(periodoM2)
             /**
-             * `pgCm` COMEÃAVA EM 1 E MULTIPLICAVA POR 500 NA POSIÃÃO â
-             * 15/12/2026. O offset era `pgCm * 500 - 500`, entÃ£o o laÃ§o
-             * lia as posiÃ§Ãµes 0, 500, 1000... e o critÃ©rio de parada era
-             * `itCm.length < 500`. Como `cmv_grupo` do perÃ­odo tem 114
-             * linhas de nÃ­vel pai e o filtro Ã© feito DEPOIS da leitura, cada
-             * iteraÃ§Ã£o trazia 500 registros â nunca menos que 500 â e o laÃ§o
-             * rodava as 6 pÃ¡ginas sempre, relendo o mesmo bloco inicial.
+             * `pgCm` COMEÃÂAVA EM 1 E MULTIPLICAVA POR 500 NA POSIÃÂÃÂO Ã¢ÂÂ
+             * 15/12/2026. O offset era `pgCm * 500 - 500`, entÃÂ£o o laÃÂ§o
+             * lia as posiÃÂ§ÃÂµes 0, 500, 1000... e o critÃÂ©rio de parada era
+             * `itCm.length < 500`. Como `cmv_grupo` do perÃÂ­odo tem 114
+             * linhas de nÃÂ­vel pai e o filtro ÃÂ© feito DEPOIS da leitura, cada
+             * iteraÃÂ§ÃÂ£o trazia 500 registros Ã¢ÂÂ nunca menos que 500 Ã¢ÂÂ e o laÃÂ§o
+             * rodava as 6 pÃÂ¡ginas sempre, relendo o mesmo bloco inicial.
              *
-             * MEDIDO: P2_apos_custoGrupo=95 ms, e o prÃ³ximo marco sÃ³ 12 s
-             * depois. Este laÃ§o era o custo.
+             * MEDIDO: P2_apos_custoGrupo=95 ms, e o prÃÂ³ximo marco sÃÂ³ 12 s
+             * depois. Este laÃÂ§o era o custo.
              *
-             * Agora comeÃ§a em 0 e para na primeira pÃ¡gina menor que 500.
+             * Agora comeÃÂ§a em 0 e para na primeira pÃÂ¡gina menor que 500.
              */
             let pgCm = 0
             while (pgCm <= 6) {
               /**
-               * `findRecordsByFilter` COM FILTRO SIMPLES â 08/12/2026
+               * `findRecordsByFilter` COM FILTRO SIMPLES Ã¢ÂÂ 08/12/2026
                * ===================================================
                * O LOG DEU A CAUSA: `[custo] leitura falhou: GoError: Invalid
                * variable type: must be a pointer`. O filtro composto
-               * (`periodo="..." && nivel="pai"`) nÃ£o Ã© aceito por este
-               * runtime quando vai pela URL do `$http.send` â e o `catch`
+               * (`periodo="..." && nivel="pai"`) nÃÂ£o ÃÂ© aceito por este
+               * runtime quando vai pela URL do `$http.send` Ã¢ÂÂ e o `catch`
                * engolia o erro, deixando `anexados=0` silenciosamente.
                *
-               * Filtrando sÃ³ por `periodo` â que Ã© campo Ãºnico, aceito â e
-               * descartando o nÃ­vel em memÃ³ria.
+               * Filtrando sÃÂ³ por `periodo` Ã¢ÂÂ que ÃÂ© campo ÃÂºnico, aceito Ã¢ÂÂ e
+               * descartando o nÃÂ­vel em memÃÂ³ria.
                */
               let itCm = []
               try {
@@ -7713,37 +7719,37 @@ routerAdd(
             }
 
             /**
-             * PRODUTOS SEM CUSTO POR GRUPO â CFAT/CMV a,b (08/12/2026)
+             * PRODUTOS SEM CUSTO POR GRUPO Ã¢ÂÂ CFAT/CMV a,b (08/12/2026)
              * ======================================================
-             * O dono ditou a direÃ§Ã£o do dado: o custo (e a falta dele) NASCE
+             * O dono ditou a direÃÂ§ÃÂ£o do dado: o custo (e a falta dele) NASCE
              * no produto, em `casafruti_custo`; o subgrupo soma os produtos e
              * o grupo soma os subgrupos.
              *
-             * O filtro do front testava `custo_medio_mes`, que Ã© MÃDIA: um
-             * grupo com 60 produtos sem custo e 2.000 com custo dÃ¡ mÃ©dio > 0 e
+             * O filtro do front testava `custo_medio_mes`, que ÃÂ© MÃÂDIA: um
+             * grupo com 60 produtos sem custo e 2.000 com custo dÃÂ¡ mÃÂ©dio > 0 e
              * ficava de fora. Aqui o contador nasce no produto.
              */
             try {
               /**
-               * VARREDURA REMOVIDA â item (g), 12/12/2026
+               * VARREDURA REMOVIDA Ã¢ÂÂ item (g), 12/12/2026
                * ======================================
-               * Este bloco varria 30 pÃ¡ginas de `casafruti_produto_metricas`
-               * para montar `mapaSem` â e `mapaSem` NUNCA era lido. Era 2,2 s
+               * Este bloco varria 30 pÃÂ¡ginas de `casafruti_produto_metricas`
+               * para montar `mapaSem` Ã¢ÂÂ e `mapaSem` NUNCA era lido. Era 2,2 s
                * de CPU por abertura, jogados fora.
                *
-               * O contador que a tela usa Ã© `semCustoPorGrupo`, alimentado
-               * pelo prÃ©-agregado acima.
+               * O contador que a tela usa ÃÂ© `semCustoPorGrupo`, alimentado
+               * pelo prÃÂ©-agregado acima.
                */
               for (const a2 of listaM2) {
                 a2.semCusto = semCustoPorGrupo[String(a2.codgrupo)] || 0
               }
 
               /**
-               * MÃTRICAS RECALCULADAS SÃ COM PRODUTOS SEM CUSTO
+               * MÃÂTRICAS RECALCULADAS SÃÂ COM PRODUTOS SEM CUSTO
                * ================================================
-               * Percorro `casafruti_produto_metricas` do perÃ­odo e somo
+               * Percorro `casafruti_produto_metricas` do perÃÂ­odo e somo
                * faturamento, custo e quantidade APENAS dos produtos com
-               * custo â¤ R$ 0,01 â a rÃ©gua do dono.
+               * custo Ã¢ÂÂ¤ R$ 0,01 Ã¢ÂÂ a rÃÂ©gua do dono.
                *
                * O resultado vai em `metricasSemCusto[codgrupo]` e substitui os
                * valores do grupo quando o pedido traz `sem_custo=1`.
@@ -7752,37 +7758,37 @@ routerAdd(
               if (soSemCusto)
                 try {
                   /**
-                   * `urlSC`/`tokSC` NÃO EXISTEM NESTE ESCOPO â ReferenceError
-                   * medido em produÃ§Ã£o (`[arv] sem_custo metricas falhou`).
-                   * Leio os segredos de novo aqui; sÃ£o baratos.
+                   * `urlSC`/`tokSC` NÃÂO EXISTEM NESTE ESCOPO Ã¢ÂÂ ReferenceError
+                   * medido em produÃÂ§ÃÂ£o (`[arv] sem_custo metricas falhou`).
+                   * Leio os segredos de novo aqui; sÃÂ£o baratos.
                    */
                   const urlMS = String($secrets.get('PB_INSTANCE_URL') || '')
                   const tokMS = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
                   /**
-                   * RECORTE POR LOJA E TIPO â TASK CFAT c, 13/12/2026
+                   * RECORTE POR LOJA E TIPO Ã¢ÂÂ TASK CFAT c, 13/12/2026
                    * =================================================
-                   * O DONO: "os nÃ­veis 1, 2 e 3 devem exibir somente a soma e
+                   * O DONO: "os nÃÂ­veis 1, 2 e 3 devem exibir somente a soma e
                    * itens com seus respectivos valores de faturamento das lojas
-                   * sem 'custo mÃ©d.', desde que tenha vendas em cada loja. Ex:
+                   * sem 'custo mÃÂ©d.', desde que tenha vendas em cada loja. Ex:
                    * se loja 1 tem venda e custo > 0,01 mas loja 2 tem venda com
-                   * custo <= 0,01, a soma/exibiÃ§Ã£o nos nÃ­veis 1, 2 e 3 deverÃ¡
+                   * custo <= 0,01, a soma/exibiÃÂ§ÃÂ£o nos nÃÂ­veis 1, 2 e 3 deverÃÂ¡
                    * considerar somente a loja 2".
                    *
                    * DEFEITO MEDIDO: esta varredura lia
-                   * `casafruti_produto_metricas` do PERÃODO INTEIRO, sem
+                   * `casafruti_produto_metricas` do PERÃÂODO INTEIRO, sem
                    * `codemp`. Somava TODAS as lojas de todos os tipos, mesmo com
-                   * o popover "Loja" ou "Tipo loja" recortado na tela. O nÃ­vel 3
-                   * (outra rota) respeitava o recorte; os nÃ­veis 1 e 2 nÃ£o.
+                   * o popover "Loja" ou "Tipo loja" recortado na tela. O nÃÂ­vel 3
+                   * (outra rota) respeitava o recorte; os nÃÂ­veis 1 e 2 nÃÂ£o.
                    *
-                   * Como esta varredura alimenta exatamente os nÃ­veis 1 e 2, o
-                   * resultado era N2 somando lojas que a tela havia excluÃ­do â
-                   * e uma diferenÃ§a que parecia erro de cÃ¡lculo.
+                   * Como esta varredura alimenta exatamente os nÃÂ­veis 1 e 2, o
+                   * resultado era N2 somando lojas que a tela havia excluÃÂ­do Ã¢ÂÂ
+                   * e uma diferenÃÂ§a que parecia erro de cÃÂ¡lculo.
                    *
                    * Agora o filtro do PocketBase leva `codemp` quando a lista
-                   * tem UM cÃ³digo ou um bloco OR quando tem vÃ¡rios. Nunca uso
-                   * `||` no meio de um filtro composto que jÃ¡ tenha `&&` do
-                   * PocketBase sem parÃªnteses â Ã© a armadilha que jÃ¡ custou
-                   * trÃªs rodadas neste arquivo (o JSVM lanÃ§a
+                   * tem UM cÃÂ³digo ou um bloco OR quando tem vÃÂ¡rios. Nunca uso
+                   * `||` no meio de um filtro composto que jÃÂ¡ tenha `&&` do
+                   * PocketBase sem parÃÂªnteses Ã¢ÂÂ ÃÂ© a armadilha que jÃÂ¡ custou
+                   * trÃÂªs rodadas neste arquivo (o JSVM lanÃÂ§a
                    * "Invalid variable type: must be a pointer" e o catch engole).
                    */
                   const empsMs = empFiltro
@@ -7798,7 +7804,7 @@ routerAdd(
                    * ================================================
                    * Medido em 22/12/2026 (mensagem [ms] sem_custo): este bloco
                    * levava 2.300 ms por abertura do card CMV, paginando 30 x
-                   * 1.000 linhas de produto_metricas â para montar
+                   * 1.000 linhas de produto_metricas Ã¢ÂÂ para montar
                    * `metricasSemCusto`, que SO' e' lido quando o filtro "itens
                    * sem custo" esta' ligado (`soSemCusto`).
                    *
@@ -7831,14 +7837,14 @@ routerAdd(
                     if (!itMs.length) break
                     for (const xm of itMs) {
                       /*
-                       * REGUA A â CUSTO UNITARIO â decisao do dono, 13/12/2026
+                       * REGUA A Ã¢ÂÂ CUSTO UNITARIO Ã¢ÂÂ decisao do dono, 13/12/2026
                        * ====================================================
                        * Os tres niveis precisam medir a MESMA coisa quando
                        * "so sem custo" esta ligado.
                        *
                        * MEDIDO em nov/26, grupo FLORES (30200):
-                       *   custo TOTAL do registro <= 0,01  -> 409 reg Â· R$ 3.851,42
-                       *   custo UNITARIO <= 0,01           ->  48 prod Â· R$ 249,76
+                       *   custo TOTAL do registro <= 0,01  -> 409 reg ÃÂ· R$ 3.851,42
+                       *   custo UNITARIO <= 0,01           ->  48 prod ÃÂ· R$ 249,76
                        *
                        * A regua do total incluia produto com quantidade ZERO
                        * (custo 0 x qtd 0 = 0), inflando o faturamento com item
@@ -7860,14 +7866,14 @@ routerAdd(
                         (Number(xm.fat_ma) || 0) > 0
                       if (!vendM) continue
                       /*
-                       * RECORTE POR LOJA EM MEMÃRIA â TASK CFAT c, 13/12/2026
+                       * RECORTE POR LOJA EM MEMÃÂRIA Ã¢ÂÂ TASK CFAT c, 13/12/2026
                        * ==================================================
-                       * Com UMA loja o filtro jÃ¡ vai no PocketBase (`filtroMs`).
-                       * Com VÃRIAS, montar `codemp = 1 || codemp = 2` dentro de
-                       * um filtro que jÃ¡ tem `&&` lanÃ§a no JSVM
+                       * Com UMA loja o filtro jÃÂ¡ vai no PocketBase (`filtroMs`).
+                       * Com VÃÂRIAS, montar `codemp = 1 || codemp = 2` dentro de
+                       * um filtro que jÃÂ¡ tem `&&` lanÃÂ§a no JSVM
                        * ("Invalid variable type: must be a pointer") e o catch
-                       * engoliria o recorte â o mesmo defeito que jÃ¡ custou trÃªs
-                       * rodadas neste arquivo. EntÃ£o recorto aqui.
+                       * engoliria o recorte Ã¢ÂÂ o mesmo defeito que jÃÂ¡ custou trÃÂªs
+                       * rodadas neste arquivo. EntÃÂ£o recorto aqui.
                        */
                       if (empsMs.length > 1 && empsMs.indexOf(String(xm.codemp)) < 0) continue
                       const kpM = String(xm.codgrupai)
@@ -7904,9 +7910,9 @@ routerAdd(
                     console.log(
                       '[ms] sem_custo: ' +
                         (Date.now() - _tSC) +
-                        'ms Â· pg=' +
+                        'ms ÃÂ· pg=' +
                         pgMs +
-                        ' Â· grupos=' +
+                        ' ÃÂ· grupos=' +
                         Object.keys(metricasSemCusto).length,
                     )
                   } catch (_) {}
@@ -7936,121 +7942,121 @@ routerAdd(
             } catch (_) {}
           }
           /**
-           * MESMO CRITÃRIO DE LOJA DO CARD â 02/12/2026 (item R$ A.A)
+           * MESMO CRITÃÂRIO DE LOJA DO CARD Ã¢ÂÂ 02/12/2026 (item R$ A.A)
            * =======================================================
-           * O DONO: "feche o R$ A.A (alinhando o nÃ­vel 1 ao card)".
+           * O DONO: "feche o R$ A.A (alinhando o nÃÂ­vel 1 ao card)".
            *
            * MEDIDO em nov/26:
            *   card .... R$ A.A = 15.167.378,06
-           *   nÃ­vel 1 . R$ A.A = 15.894.706,82
-           *   diferenÃ§a ....... 727.328,76  â exatamente a EMPRESA 7
+           *   nÃÂ­vel 1 . R$ A.A = 15.894.706,82
+           *   diferenÃÂ§a ....... 727.328,76  Ã¢ÂÂ exatamente a EMPRESA 7
            *
-           * CAUSA: o card sÃ³ inclui loja que TEVE faturamento no mÃªs
-           * (`if (!fat || !fat.faturamento) continue`). A empresa 7 nÃ£o
-           * vendeu em nov/26, entÃ£o sai do card â mas em nov/2025 ela vendeu
-           * (R$ 727.328,73) e continuava somando no nÃ­vel 1. DaÃ­ a diferenÃ§a
+           * CAUSA: o card sÃÂ³ inclui loja que TEVE faturamento no mÃÂªs
+           * (`if (!fat || !fat.faturamento) continue`). A empresa 7 nÃÂ£o
+           * vendeu em nov/26, entÃÂ£o sai do card Ã¢ÂÂ mas em nov/2025 ela vendeu
+           * (R$ 727.328,73) e continuava somando no nÃÂ­vel 1. DaÃÂ­ a diferenÃÂ§a
            * ser exatamente o faturamento A.A dela.
            *
-           * CORREÃÃO: o nÃ­vel 1 aplica a MESMA regra. A lista vem da tabela
-           * do mÃªs corrente (Ã© o que define "loja ativa no mÃªs"), e o A.A de
-           * uma loja sem movimento no mÃªs nÃ£o entra â igual ao card.
+           * CORREÃÂÃÂO: o nÃÂ­vel 1 aplica a MESMA regra. A lista vem da tabela
+           * do mÃÂªs corrente (ÃÂ© o que define "loja ativa no mÃÂªs"), e o A.A de
+           * uma loja sem movimento no mÃÂªs nÃÂ£o entra Ã¢ÂÂ igual ao card.
            *
-           * Sem isso, todo mÃªs em que uma loja parar de vender cria uma
-           * divergÃªncia do tamanho do A.A dela.
+           * Sem isso, todo mÃÂªs em que uma loja parar de vender cria uma
+           * divergÃÂªncia do tamanho do A.A dela.
            */
           /**
-           * LOJA SEM MOVIMENTO NO MÃS SAI DA LISTA â 02/12/2026 (R$ A.A)
+           * LOJA SEM MOVIMENTO NO MÃÂS SAI DA LISTA Ã¢ÂÂ 02/12/2026 (R$ A.A)
            * ==========================================================
            * Medi o caso concreto: a empresa 7 tem 11 registros em nov/26 com
-           * `fat_mes = 0` â ela EXISTE na tabela, sÃ³ nÃ£o vendeu. O card
+           * `fat_mes = 0` Ã¢ÂÂ ela EXISTE na tabela, sÃÂ³ nÃÂ£o vendeu. O card
            * descarta (`if (!fat || !fat.faturamento) continue`); aqui ela
            * passava e o A.A dela (R$ 727.328,73 de nov/2025) entrava no total.
-           * Era exatamente a diferenÃ§a de R$ 727.328,76 entre card e nÃ­vel 1.
+           * Era exatamente a diferenÃÂ§a de R$ 727.328,76 entre card e nÃÂ­vel 1.
            *
-           * A regra Ã© do dono: o nÃ­vel tem de reproduzir o card. Loja sem
-           * faturamento no mÃªs filtrado nÃ£o compÃµe o consolidado.
+           * A regra ÃÂ© do dono: o nÃÂ­vel tem de reproduzir o card. Loja sem
+           * faturamento no mÃÂªs filtrado nÃÂ£o compÃÂµe o consolidado.
            */
           const listaM2Valida = listaM2.filter((x2) => Number(x2.f[0]) > 0)
           for (const x2 of listaM2Valida) {
             porCodM2[String(x2.codgrupo)] = x2
           }
           /**
-           * FONTE ÃNICA DO FATURAMENTO: `produto_metricas` â 05/12/2026
+           * FONTE ÃÂNICA DO FATURAMENTO: `produto_metricas` Ã¢ÂÂ 05/12/2026
            * ==========================================================
-           * O DONO: "FAÃA!" (eliminar a dupla carga).
+           * O DONO: "FAÃÂA!" (eliminar a dupla carga).
            *
-           * O item (d) estava aberto hÃ¡ dois dias porque o nÃ­vel 2 lia
-           * `casafruti_grupo_metricas` e o nÃ­vel 3 somava
+           * O item (d) estava aberto hÃÂ¡ dois dias porque o nÃÂ­vel 2 lia
+           * `casafruti_grupo_metricas` e o nÃÂ­vel 3 somava
            * `casafruti_produto_metricas`. Duas tabelas, duas cargas, dois
-           * instantes de leitura do ERP â e divergÃªncia de R$ 142,81 em SUÃNO.
+           * instantes de leitura do ERP Ã¢ÂÂ e divergÃÂªncia de R$ 142,81 em SUÃÂNO.
            *
-           * Recarregar as duas na mesma rodada NÃO resolveu: medi loja por
+           * Recarregar as duas na mesma rodada NÃÂO resolveu: medi loja por
            * loja e continuavam diferentes em 4 das 10 (emp1, emp6, emp7,
            * emp9). O ERP muda entre uma consulta e outra.
            *
-           * AGORA: `produto_metricas` Ã© a ÃNICA fonte de faturamento,
+           * AGORA: `produto_metricas` ÃÂ© a ÃÂNICA fonte de faturamento,
            * quantidade e cupom. `grupo_metricas` deixa de ser consultada para
-           * isso â permanece sÃ³ como reserva quando nÃ£o houver carga de
-           * produto para o perÃ­odo.
+           * isso Ã¢ÂÂ permanece sÃÂ³ como reserva quando nÃÂ£o houver carga de
+           * produto para o perÃÂ­odo.
            *
-           * Como o nÃ­vel 3 jÃ¡ soma essa mesma tabela, o grupo (N2) e a soma
-           * dos produtos (N3) passam a dar EXATAMENTE o mesmo nÃºmero.
+           * Como o nÃÂ­vel 3 jÃÂ¡ soma essa mesma tabela, o grupo (N2) e a soma
+           * dos produtos (N3) passam a dar EXATAMENTE o mesmo nÃÂºmero.
            */
           /**
-           * DETALHE POR PRODUTO â para recalcular o CUSTO do grupo
+           * DETALHE POR PRODUTO Ã¢ÂÂ para recalcular o CUSTO do grupo
            * =====================================================
            * Guardo, por grupo, a lista de {codprod, qtd, custo} das linhas de
-           * `produto_metricas`. Com ela o N2 soma `custo_local Ã qtd` produto a
-           * produto, do MESMO jeito que o N3 â era o item que faltava para o
-           * % CMV dos dois nÃ­veis coincidir.
+           * `produto_metricas`. Com ela o N2 soma `custo_local ÃÂ qtd` produto a
+           * produto, do MESMO jeito que o N3 Ã¢ÂÂ era o item que faltava para o
+           * % CMV dos dois nÃÂ­veis coincidir.
            */
           const porCodProd2 = {}
           /**
-           * VARREDURA DESATIVADA â 06/12/2026
+           * VARREDURA DESATIVADA Ã¢ÂÂ 06/12/2026
            * =================================
            * Este bloco percorria `casafruti_produto_metricas` inteira (36
-           * pÃ¡ginas de 1.000) DENTRO da requisiÃ§Ã£o do nÃ­vel 2. Medido no log:
-           * 93-179 s por pÃ¡gina, cada uma buscada duas vezes â a tela nÃ£o
-           * terminava e caÃ­a em "Something went wrong".
+           * pÃÂ¡ginas de 1.000) DENTRO da requisiÃÂ§ÃÂ£o do nÃÂ­vel 2. Medido no log:
+           * 93-179 s por pÃÂ¡gina, cada uma buscada duas vezes Ã¢ÂÂ a tela nÃÂ£o
+           * terminava e caÃÂ­a em "Something went wrong".
            *
-           * `porCodM2` (de `casafruti_grupo_metricas`, ~117 linhas) jÃ¡ entrega
-           * o faturamento por grupo com os mesmos totais. O nÃ­vel 3 continua
-           * lendo `produto_metricas`, mas sÃ³ do grupo aberto.
+           * `porCodM2` (de `casafruti_grupo_metricas`, ~117 linhas) jÃÂ¡ entrega
+           * o faturamento por grupo com os mesmos totais. O nÃÂ­vel 3 continua
+           * lendo `produto_metricas`, mas sÃÂ³ do grupo aberto.
            */
           try {
             const perU = String(ano) + String(mes).padStart(2, '0')
             const tokU = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
             const urlU = String($secrets.get('PB_INSTANCE_URL') || '')
-            /* vazio de propÃ³sito: a varredura foi desativada (ver bloco abaixo) */
+            /* vazio de propÃÂ³sito: a varredura foi desativada (ver bloco abaixo) */
             const filtroU = encodeURIComponent('periodo="__desativado__"')
             /**
-             * AGRUPA POR CODEMP ANTES DE SOMAR â alinha ao critÃ©rio do card.
+             * AGRUPA POR CODEMP ANTES DE SOMAR Ã¢ÂÂ alinha ao critÃÂ©rio do card.
              * Primeiro acumulo fat por (grupo|empresa); depois descarto
              * empresa sem faturamento (emp7), igual ao card e ao `listaM2`.
              */
             const porEmp2 = {}
             /**
-             * LEITURA LOCAL EM VEZ DE HTTP â 14/12/2026
+             * LEITURA LOCAL EM VEZ DE HTTP Ã¢ÂÂ 14/12/2026
              * ======================================
-             * O DONO (item b do CMV): "os % de CMV dos nÃ­veis 1, 2 e 3 devem
-             * ser os mesmos, tendo como origem primÃ¡ria o N3, ou seja,
+             * O DONO (item b do CMV): "os % de CMV dos nÃÂ­veis 1, 2 e 3 devem
+             * ser os mesmos, tendo como origem primÃÂ¡ria o N3, ou seja,
              * produtos".
              *
              * DEFEITO MEDIDO: este bloco era o que faria o N2 somar produto a
-             * produto, igual ao N3 â e estava DESLIGADO:
-             *   `while (pgU <= 0)`  â nunca percorria pÃ¡gina
-             * O log provava a cada requisiÃ§Ã£o:
+             * produto, igual ao N3 Ã¢ÂÂ e estava DESLIGADO:
+             *   `while (pgU <= 0)`  Ã¢ÂÂ nunca percorria pÃÂ¡gina
+             * O log provava a cada requisiÃÂ§ÃÂ£o:
              *   `[arv] fonte unica produto_metricas: grupos=0 fat=0.00`
-             * Com `porCodProd2` vazio, o N2 caÃ­a em `grupo_metricas` e o N3 em
-             * `produto_metricas` â duas fontes, dois % CMV:
-             *   dez/2026  N3 = 26,71%  Ã  N1 = N2 = 26,95%
+             * Com `porCodProd2` vazio, o N2 caÃÂ­a em `grupo_metricas` e o N3 em
+             * `produto_metricas` Ã¢ÂÂ duas fontes, dois % CMV:
+             *   dez/2026  N3 = 26,71%  ÃÂ  N1 = N2 = 26,95%
              *
              * POR QUE ESTAVA DESLIGADO: `$http.send` de dentro do hook levava
-             * 93-179 s POR PÃGINA (40 pÃ¡ginas = a tela caÃ­a em erro).
+             * 93-179 s POR PÃÂGINA (40 pÃÂ¡ginas = a tela caÃÂ­a em erro).
              *
-             * AGORA: leitura direta no banco (`findRecordsByFilter`), que Ã©
-             * local e milissegundos por pÃ¡gina. Filtrando por perÃ­odo e, quando
-             * houver uma loja sÃ³, por `codemp`.
+             * AGORA: leitura direta no banco (`findRecordsByFilter`), que ÃÂ©
+             * local e milissegundos por pÃÂ¡gina. Filtrando por perÃÂ­odo e, quando
+             * houver uma loja sÃÂ³, por `codemp`.
              */
             const empsU = String(empFiltro || '')
               .split(',')
@@ -8063,7 +8069,7 @@ routerAdd(
             let filtroLocal = "periodo = '" + String(ano) + String(mes).padStart(2, '0') + "'"
             if (empsU.length === 1) filtroLocal += ' && codemp = ' + empsU[0]
             /**
-             * FATURAMENTO E DETALHE POR GRUPO â FONTE TROCADA EM 21/12/2026,
+             * FATURAMENTO E DETALHE POR GRUPO Ã¢ÂÂ FONTE TROCADA EM 21/12/2026,
              * autorizada pelo dono (item "trocar a varredura pela derivada").
              * =================================================================
              * O QUE ERA: ler `casafruti_produto_metricas` de 1.000 em 1.000.
@@ -8074,10 +8080,10 @@ routerAdd(
              * grupos de produto.
              *
              * O QUE PASSA A SER: ler `casafruti_grupo_metricas`, que JA' e' essa
-             * mesma soma â gravada pela carga `?metricas=carga`, derivada de
+             * mesma soma Ã¢ÂÂ gravada pela carga `?metricas=carga`, derivada de
              * `produto_metricas` (fonte unica).
              *
-             * POR QUE E' SEGURO â MEDIDO, nao suposto. Faturamento somado por
+             * POR QUE E' SEGURO Ã¢ÂÂ MEDIDO, nao suposto. Faturamento somado por
              * mes, nas duas fontes, contra o que a ROTA ja' devolve:
              *   jan/2026  16.804.219,25  |  mai/2026  17.964.594,96
              *   set/2026  17.605.787,49  |  out/2026  18.598.696,83
@@ -8146,9 +8152,9 @@ routerAdd(
               console.log(
                 '[ms] fat por grupo: ' +
                   (Date.now() - _tFat0) +
-                  'ms Â· ' +
+                  'ms ÃÂ· ' +
                   _linhasFat +
-                  ' linhas Â· ' +
+                  ' linhas ÃÂ· ' +
                   pgU +
                   ' paginas',
               )
@@ -8157,8 +8163,8 @@ routerAdd(
               console.log('[ms] produto_metricas pgU=' + pgU + ' em ' + (Date.now() - _tU0) + 'ms')
             } catch (_) {}
             /**
-             * CONSOLIDA DEScartando LOJA SEM FATURAMENTO NO MÃS
-             * (mesma regra do card: emp7 nÃ£o compÃµe o consolidado).
+             * CONSOLIDA DEScartando LOJA SEM FATURAMENTO NO MÃÂS
+             * (mesma regra do card: emp7 nÃÂ£o compÃÂµe o consolidado).
              */
             for (const chave of Object.keys(porEmp2)) {
               const g = { f: [0, 0, 0], qd: [0, 0, 0], cu: [0, 0, 0] }
@@ -8188,46 +8194,46 @@ routerAdd(
               )
             } catch (_) {}
             /**
-             * NÃO SUBSTITUI MAIS A BASE â 06/12/2026
+             * NÃÂO SUBSTITUI MAIS A BASE Ã¢ÂÂ 06/12/2026
              * =====================================
              * DEFEITO MEDIDO: a tela levava minutos e terminava em
              * "Something went wrong".
              *
-             * Log do backend: cada pÃ¡gina de `produto_metricas` com 1.000
+             * Log do backend: cada pÃÂ¡gina de `produto_metricas` com 1.000
              * registros levava **93 a 179 s** quando chamada de dentro do hook,
-             * em 36 pÃ¡ginas â e cada pÃ¡gina era buscada DUAS vezes (duas
-             * chamadas idÃªnticas por pÃ¡gina no log).
+             * em 36 pÃÂ¡ginas Ã¢ÂÂ e cada pÃÂ¡gina era buscada DUAS vezes (duas
+             * chamadas idÃÂªnticas por pÃÂ¡gina no log).
              *
-             * A consulta direta pela API responde em 0,1 s por pÃ¡gina, entÃ£o o
-             * custo nÃ£o Ã© do banco: Ã© a varredura de 36 mil linhas dentro de
-             * uma Ãºnica requisiÃ§Ã£o do hook.
+             * A consulta direta pela API responde em 0,1 s por pÃÂ¡gina, entÃÂ£o o
+             * custo nÃÂ£o ÃÂ© do banco: ÃÂ© a varredura de 36 mil linhas dentro de
+             * uma ÃÂºnica requisiÃÂ§ÃÂ£o do hook.
              *
-             * DECISÃO: `porCodM2` (de `casafruti_grupo_metricas`) volta a ser a
-             * base do faturamento do nÃ­vel 2 â uma leitura pequena (~117
-             * linhas), que jÃ¡ trazia exatamente os mesmos totais de grupo.
-             * Os `produto_metricas` seguem sendo a fonte do nÃ­vel 3, onde a
-             * leitura Ã© dirigida ao grupo aberto.
+             * DECISÃÂO: `porCodM2` (de `casafruti_grupo_metricas`) volta a ser a
+             * base do faturamento do nÃÂ­vel 2 Ã¢ÂÂ uma leitura pequena (~117
+             * linhas), que jÃÂ¡ trazia exatamente os mesmos totais de grupo.
+             * Os `produto_metricas` seguem sendo a fonte do nÃÂ­vel 3, onde a
+             * leitura ÃÂ© dirigida ao grupo aberto.
              */
             /*
-             * SUBSTITUI A BASE â 14/12/2026 (item b/c/d do dono)
+             * SUBSTITUI A BASE Ã¢ÂÂ 14/12/2026 (item b/c/d do dono)
              * ================================================
-             * O DONO: "os % de CMV dos nÃ­veis 1, 2 e 3 devem ser os mesmos, tendo
-             * como origem primÃ¡ria o N3, ou seja, produtos", e "o N2 Ã© o
-             * agrupamento de produtos por subgrupos e o N1 Ã© o agrupamento de
+             * O DONO: "os % de CMV dos nÃÂ­veis 1, 2 e 3 devem ser os mesmos, tendo
+             * como origem primÃÂ¡ria o N3, ou seja, produtos", e "o N2 ÃÂ© o
+             * agrupamento de produtos por subgrupos e o N1 ÃÂ© o agrupamento de
              * subgrupos por grupos".
              *
-             * ATÃ AQUI: este bloco agregava `produto_metricas` em
-             * `porCodProd2` e NUNCA usava o resultado â a decisÃ£o de 06/12
-             * ("nÃ£o substitui mais a base") estava em vigor porque a varredura
-             * via `$http.send` custava 93-179 s por pÃ¡gina.
+             * ATÃÂ AQUI: este bloco agregava `produto_metricas` em
+             * `porCodProd2` e NUNCA usava o resultado Ã¢ÂÂ a decisÃÂ£o de 06/12
+             * ("nÃÂ£o substitui mais a base") estava em vigor porque a varredura
+             * via `$http.send` custava 93-179 s por pÃÂ¡gina.
              *
-             * PROVA MEDIDA em 14/12: a MESMA agregaÃ§Ã£o lida pelo banco
+             * PROVA MEDIDA em 14/12: a MESMA agregaÃÂ§ÃÂ£o lida pelo banco
              * (`findRecordsByFilter`) devolve 12 grupos e R$ 4.322.162,50 em
-             * dez/2026, em milissegundos. NÃ£o hÃ¡ mais motivo para nÃ£o usar.
+             * dez/2026, em milissegundos. NÃÂ£o hÃÂ¡ mais motivo para nÃÂ£o usar.
              *
-             * AGORA: quando hÃ¡ produto carregado para o perÃ­odo, `porCodProd2`
-             * Ã© a base de faturamento/quantidade/cupom do nÃ­vel 2 e do nÃ­vel 1.
-             * `grupo_metricas` (`porCodM2`) fica sÃ³ como reserva para perÃ­odo
+             * AGORA: quando hÃÂ¡ produto carregado para o perÃÂ­odo, `porCodProd2`
+             * ÃÂ© a base de faturamento/quantidade/cupom do nÃÂ­vel 2 e do nÃÂ­vel 1.
+             * `grupo_metricas` (`porCodM2`) fica sÃÂ³ como reserva para perÃÂ­odo
              * sem carga de produto.
              */
             let baseSubstituida = 0
@@ -8266,13 +8272,13 @@ routerAdd(
             } catch (_) {}
           }
           /**
-           * CUSTO VIGENTE POR PRODUTO â tabela local `casafruti_custo`
+           * CUSTO VIGENTE POR PRODUTO Ã¢ÂÂ tabela local `casafruti_custo`
            * =======================================================
-           * Mesma fonte e mesma regra do nÃ­vel 3 (`custoLocalGp`): o custo
-           * vÃ¡lido na data Ã© o ÃLTIMO `data_ref` atÃ© o fechamento do perÃ­odo.
+           * Mesma fonte e mesma regra do nÃÂ­vel 3 (`custoLocalGp`): o custo
+           * vÃÂ¡lido na data ÃÂ© o ÃÂLTIMO `data_ref` atÃÂ© o fechamento do perÃÂ­odo.
            *
-           * Carrego sÃ³ os produtos do perÃ­odo (nÃ£o a tabela inteira): sÃ£o
-           * ~3-5 mil cÃ³digos, e a leitura vai em blocos pela API interna.
+           * Carrego sÃÂ³ os produtos do perÃÂ­odo (nÃÂ£o a tabela inteira): sÃÂ£o
+           * ~3-5 mil cÃÂ³digos, e a leitura vai em blocos pela API interna.
            */
           try {
             const perC = String(ano) + String(mes).padStart(2, '0')
@@ -8289,7 +8295,7 @@ routerAdd(
                 String(ultDiaC.getUTCDate()).padStart(2, '0')
               : '2030-01-01'
 
-            /* produtos distintos do perÃ­odo */
+            /* produtos distintos do perÃÂ­odo */
             const codsC = {}
             for (const chaveC of Object.keys(porDetalheProduto)) {
               for (const dp of porDetalheProduto[chaveC]) {
@@ -8300,77 +8306,77 @@ routerAdd(
             const tokC = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
             const urlC = String($secrets.get('PB_INSTANCE_URL') || '')
             /**
-             * UMA VARREDURA DA TABELA, NÃO UMA CONSULTA POR PRODUTO
+             * UMA VARREDURA DA TABELA, NÃÂO UMA CONSULTA POR PRODUTO
              * ===================================================
-             * A primeira versÃ£o consultava por bloco de 40 produtos: com
-             * 8.905 produtos davam 223 blocos Ã pÃ¡ginas = centenas de idas ao
+             * A primeira versÃÂ£o consultava por bloco de 40 produtos: com
+             * 8.905 produtos davam 223 blocos ÃÂ pÃÂ¡ginas = centenas de idas ao
              * banco. A rota passava de 120 s e devolvia HTTP 504 com
              * `broken pipe` (o cliente desiste antes de terminar).
              *
-             * AGORA: leio `casafruti_custo` filtrando sÃ³ pela data de corte
-             * (nÃ£o por produto) e guardo o primeiro registro de cada produto na
-             * ordem `-data_ref` â que jÃ¡ Ã© o custo vigente.
+             * AGORA: leio `casafruti_custo` filtrando sÃÂ³ pela data de corte
+             * (nÃÂ£o por produto) e guardo o primeiro registro de cada produto na
+             * ordem `-data_ref` Ã¢ÂÂ que jÃÂ¡ ÃÂ© o custo vigente.
              *
-             * Uma passada cobre todos os grupos de uma vez, entÃ£o o custo
-             * aparece tambÃ©m nas outras linhas do nÃ­vel 2.
+             * Uma passada cobre todos os grupos de uma vez, entÃÂ£o o custo
+             * aparece tambÃÂ©m nas outras linhas do nÃÂ­vel 2.
              */
             /**
-             * JANELA DO MÃS, NÃO A TABELA INTEIRA â 05/12/2026
+             * JANELA DO MÃÂS, NÃÂO A TABELA INTEIRA Ã¢ÂÂ 05/12/2026
              * ==============================================
-             * `data_ref <= corte` dava **1.166.853 linhas** (1.167 pÃ¡ginas) e
+             * `data_ref <= corte` dava **1.166.853 linhas** (1.167 pÃÂ¡ginas) e
              * a rota morria em HTTP 504.
              *
-             * O custo vigente do mÃªs estÃ¡ no Ãºltimo `data_ref` DENTRO do mÃªs;
-             * para o que nÃ£o mudou no mÃªs, cai no mÃªs anterior. Por isso leio
-             * primeiro a janela do perÃ­odo (55.951 linhas em nov/26 = 56
-             * pÃ¡ginas Ã 0,3 s) e sÃ³ busco os produtos que ficaram sem custo.
+             * O custo vigente do mÃÂªs estÃÂ¡ no ÃÂºltimo `data_ref` DENTRO do mÃÂªs;
+             * para o que nÃÂ£o mudou no mÃÂªs, cai no mÃÂªs anterior. Por isso leio
+             * primeiro a janela do perÃÂ­odo (55.951 linhas em nov/26 = 56
+             * pÃÂ¡ginas ÃÂ 0,3 s) e sÃÂ³ busco os produtos que ficaram sem custo.
              */
             /**
-             * JANELA DO MÃS + FALLBACK DO MÃS ANTERIOR â 05/12/2026
+             * JANELA DO MÃÂS + FALLBACK DO MÃÂS ANTERIOR Ã¢ÂÂ 05/12/2026
              * ===================================================
-             * SÃ³ a janela do mÃªs cobria 5.870 dos 8.905 produtos (66%): quem
-             * NÃO mudou de custo no mÃªs nÃ£o tem linha em novembro, e ficava
-             * com custo zero â puxando o total para baixo.
+             * SÃÂ³ a janela do mÃÂªs cobria 5.870 dos 8.905 produtos (66%): quem
+             * NÃÂO mudou de custo no mÃÂªs nÃÂ£o tem linha em novembro, e ficava
+             * com custo zero Ã¢ÂÂ puxando o total para baixo.
              *
-             * Agora trago tambÃ©m o mÃªs anterior como fallback. A ordem
-             * `-data_ref` garante que o registro mais recente (o do mÃªs) seja
-             * o escolhido; o do mÃªs anterior sÃ³ preenche o que faltou.
+             * Agora trago tambÃÂ©m o mÃÂªs anterior como fallback. A ordem
+             * `-data_ref` garante que o registro mais recente (o do mÃÂªs) seja
+             * o escolhido; o do mÃÂªs anterior sÃÂ³ preenche o que faltou.
              */
             /**
-             * CONSULTA DIRIGIDA POR PRODUTO â A MESMA RÃGUA DO NÃVEL 3
+             * CONSULTA DIRIGIDA POR PRODUTO Ã¢ÂÂ A MESMA RÃÂGUA DO NÃÂVEL 3
              * =======================================================
-             * O nÃ­vel 3 (`carregarCustoDosProdutos` em `grupo-produtos`) busca
-             * o custo SÃ dos produtos do grupo, com `data_ref <= corte` â ou
-             * seja, aceita o custo de QUALQUER mÃªs anterior, escolhendo o mais
-             * recente. Ã essa a regra que faz o nÃºmero dele fechar.
+             * O nÃÂ­vel 3 (`carregarCustoDosProdutos` em `grupo-produtos`) busca
+             * o custo SÃÂ dos produtos do grupo, com `data_ref <= corte` Ã¢ÂÂ ou
+             * seja, aceita o custo de QUALQUER mÃÂªs anterior, escolhendo o mais
+             * recente. ÃÂ essa a regra que faz o nÃÂºmero dele fechar.
              *
-             * Eu tentava varrer por DATA (janela do mÃªs, depois + mÃªs
-             * anterior). Media 66% de cobertura e o custo saÃ­a diferente do
-             * nÃ­vel 3 (R$ 74.583,68 Ã R$ 73.166,53 em SUÃNO).
+             * Eu tentava varrer por DATA (janela do mÃÂªs, depois + mÃÂªs
+             * anterior). Media 66% de cobertura e o custo saÃÂ­a diferente do
+             * nÃÂ­vel 3 (R$ 74.583,68 ÃÂ R$ 73.166,53 em SUÃÂNO).
              *
-             * AGORA: os mesmos blocos de 40 produtos do nÃ­vel 3, ordenados por
+             * AGORA: os mesmos blocos de 40 produtos do nÃÂ­vel 3, ordenados por
              * `-data_ref`, guardando o primeiro registro de cada produto. Com
-             * ~8.900 produtos sÃ£o ~223 blocos â cada um devolve < 500 linhas
-             * (40 produtos Ã poucos meses), entÃ£o 1 pÃ¡gina por bloco.
+             * ~8.900 produtos sÃÂ£o ~223 blocos Ã¢ÂÂ cada um devolve < 500 linhas
+             * (40 produtos ÃÂ poucos meses), entÃÂ£o 1 pÃÂ¡gina por bloco.
              */
             /**
-             * CUSTO POR PRODUTO DESATIVADO â 06/12/2026
+             * CUSTO POR PRODUTO DESATIVADO Ã¢ÂÂ 06/12/2026
              * ========================================
-             * Esta varredura fazia ~223 blocos Ã pÃ¡ginas POR REQUISIÃÃO e o
-             * PocketBase passou a responder HTTP **400** â era a causa do
+             * Esta varredura fazia ~223 blocos ÃÂ pÃÂ¡ginas POR REQUISIÃÂÃÂO e o
+             * PocketBase passou a responder HTTP **400** Ã¢ÂÂ era a causa do
              * "Something went wrong" no card CMV (medido no log).
              *
              * O custo volta a ser o gravado em `casafruti_cmv_grupo`, que a
-             * carga calcula com a regra certa. O recÃ¡lculo por produto fica
-             * para um processo de carga prÃ³prio (cron), nÃ£o para a requisiÃ§Ã£o
+             * carga calcula com a regra certa. O recÃÂ¡lculo por produto fica
+             * para um processo de carga prÃÂ³prio (cron), nÃÂ£o para a requisiÃÂ§ÃÂ£o
              * da tela.
              */
             /**
-             * VARREDURA DE CUSTO LOCAL DESATIVADA â 06/12/2026
+             * VARREDURA DE CUSTO LOCAL DESATIVADA Ã¢ÂÂ 06/12/2026
              * ==============================================
-             * Log: `[arv] custo local: produtos=8905 comCusto=0` â a varredura
-             * percorria 8.905 produtos em 223 blocos, nÃ£o achava custo e ainda
-             * custava dezenas de segundos por requisiÃ§Ã£o (o nÃ­vel 1 levava
+             * Log: `[arv] custo local: produtos=8905 comCusto=0` Ã¢ÂÂ a varredura
+             * percorria 8.905 produtos em 223 blocos, nÃÂ£o achava custo e ainda
+             * custava dezenas de segundos por requisiÃÂ§ÃÂ£o (o nÃÂ­vel 1 levava
              * minutos para abrir).
              *
              * O custo vem do `casafruti_cmv_grupo` (leitura pequena, feita
@@ -8402,7 +8408,7 @@ routerAdd(
                 if (!itensC.length) break
                 for (const rc of itensC) {
                   const cp = String(rc.codprod)
-                  /* o primeiro da ordem -data_ref Ã© o mais recente atÃ© o corte */
+                  /* o primeiro da ordem -data_ref ÃÂ© o mais recente atÃÂ© o corte */
                   if (mapaCustoMes[cp] === undefined) {
                     mapaCustoMes[cp] = Number(rc.cussemicm) || 0
                   }
@@ -8427,7 +8433,7 @@ routerAdd(
 
           const somaFat = listaM2Valida.reduce((s, x) => s + x.f[0], 0)
           /**
-           * R$ CMC â CUSTO DAS ENTRADAS DE NF POR GRUPO â CFAT a1, 21/12/2026.
+           * R$ CMC Ã¢ÂÂ CUSTO DAS ENTRADAS DE NF POR GRUPO Ã¢ÂÂ CFAT a1, 21/12/2026.
            * Soma de TGFITE.VLRTOT das notas de ENTRADA (TIPMOV='C') do
            * periodo, por grupo do produto do item. MEDIDO set/2026: 104 grupos,
            * R$ 21.139.041,95, 7,1 s no ERP -> vai para `sankhya_cache`
@@ -8475,7 +8481,7 @@ routerAdd(
                   'JOIN TGFPRO P ON P.CODPROD=ITE.CODPROD ' +
                   'LEFT JOIN TGFGRU G ON G.CODGRUPOPROD=P.CODGRUPOPROD ' +
                   "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 " +
-                  /* TOPs fora do CMC â decisao do dono, 24/12/2026 */
+                  /* TOPs fora do CMC Ã¢ÂÂ decisao do dono, 24/12/2026 */
                   ' AND NVL(CAB.CODTIPOPER,0) NOT IN (' +
                   CMC_TOP_EXCLUIR +
                   ') ' +
@@ -8487,20 +8493,20 @@ routerAdd(
                   ' AND CAB.DTNEG<' +
                   fimCmc +
                   /**
-                   * GROUP BY X SELECT â CORRIGIDO 23/12/2026 (item 2).
+                   * GROUP BY X SELECT Ã¢ÂÂ CORRIGIDO 23/12/2026 (item 2).
                    * =========================================
-                   * ORA-00979 ("nÃ£o Ã© uma expressÃ£o GROUP BY"), a cada hora no
-                   * aquecimento. NÃO Ã© erro de lÃ³gica: o Oracle compara a
-                   * expressÃ£o do SELECT com a do GROUP BY por TEXTO.
+                   * ORA-00979 ("nÃÂ£o ÃÂ© uma expressÃÂ£o GROUP BY"), a cada hora no
+                   * aquecimento. NÃÂO ÃÂ© erro de lÃÂ³gica: o Oracle compara a
+                   * expressÃÂ£o do SELECT com a do GROUP BY por TEXTO.
                    *
                    *   SELECT   ... THEN G.CODGRUPOPROD  ELSE G.CODGRUPAI END COD
-                   *   GROUP BY ... THEN NVL(G.CODGRUPOPROD,-1) ELSE ...  â difere
+                   *   GROUP BY ... THEN NVL(G.CODGRUPOPROD,-1) ELSE ...  Ã¢ÂÂ difere
                    *
-                   * O `NVL` no GROUP BY tornava as duas expressÃµes distintas
-                   * para o parser, e a consulta era recusada inteira â o mapa
+                   * O `NVL` no GROUP BY tornava as duas expressÃÂµes distintas
+                   * para o parser, e a consulta era recusada inteira Ã¢ÂÂ o mapa
                    * de CMC ficava vazio e o cache nunca era gravado.
                    *
-                   * Agora as duas sÃ£o literalmente a MESMA string.
+                   * Agora as duas sÃÂ£o literalmente a MESMA string.
                    */
                   ' GROUP BY CASE WHEN G.CODGRUPAI IS NULL OR G.CODGRUPAI <= 0 OR G.CODGRUPAI = -999999999 THEN G.CODGRUPOPROD ELSE G.CODGRUPAI END'
                 const rCmc = rodar(sqlCmc)
@@ -8543,8 +8549,8 @@ routerAdd(
             }
           }
           const gruposM2 = []
-          /* itera a lista FILTRADA: loja sem faturamento no mÃªs nÃ£o entra
-             (alinha o R$ A.A do nÃ­vel 1 ao card â 02/12/2026) */
+          /* itera a lista FILTRADA: loja sem faturamento no mÃÂªs nÃÂ£o entra
+             (alinha o R$ A.A do nÃÂ­vel 1 ao card Ã¢ÂÂ 02/12/2026) */
           for (const a2 of listaM2Valida) {
             const mesF2 = a2.f[0]
             const aaF2 = a2.f[1]
@@ -8570,31 +8576,31 @@ routerAdd(
               cmv_var_aa: null,
               cmv_var_ma: null,
               /**
-               * CUSTO MÃDIO POR GRUPO â itens CFAT a/b e CMV a/b (08/12/2026)
+               * CUSTO MÃÂDIO POR GRUPO Ã¢ÂÂ itens CFAT a/b e CMV a/b (08/12/2026)
                * ===========================================================
-               * O DONO: marcava "Mostrar sÃ³ produtos sem custo" e a tela nÃ£o
+               * O DONO: marcava "Mostrar sÃÂ³ produtos sem custo" e a tela nÃÂ£o
                * filtrava nada.
                *
                * CAUSA: o filtro do front testa `custo_medio_mes`, e a rota
-               * NUNCA devolvia esse campo. O teste entÃ£o era sempre
-               * `undefined` â que o filtro trata como "sem custo" e, na prÃ¡tica,
+               * NUNCA devolvia esse campo. O teste entÃÂ£o era sempre
+               * `undefined` Ã¢ÂÂ que o filtro trata como "sem custo" e, na prÃÂ¡tica,
                * deixava tudo passar.
                *
-               * `a.c1` Ã© o custo do grupo e `a.q1` a quantidade: o mÃ©dio Ã© a
-               * razÃ£o entre eles, nÃ£o uma mÃ©dia de mÃ©dias.
+               * `a.c1` ÃÂ© o custo do grupo e `a.q1` a quantidade: o mÃÂ©dio ÃÂ© a
+               * razÃÂ£o entre eles, nÃÂ£o uma mÃÂ©dia de mÃÂ©dias.
                */
               /**
-               * `a2.c` (custo acumulado) Ã· `a2.qd[0]` (quantidade vendida).
-               * A versÃ£o anterior usava `a2.q1`/`a2.c1`, que NÃO existem neste
-               * objeto â daÃ­ sair `null` sempre.
+               * `a2.c` (custo acumulado) ÃÂ· `a2.qd[0]` (quantidade vendida).
+               * A versÃÂ£o anterior usava `a2.q1`/`a2.c1`, que NÃÂO existem neste
+               * objeto Ã¢ÂÂ daÃÂ­ sair `null` sempre.
                */
               /**
-               * VALORES DO GRUPO â ou SÃ dos produtos sem custo
+               * VALORES DO GRUPO Ã¢ÂÂ ou SÃÂ dos produtos sem custo
                * ===============================================
                * Com `sem_custo=1`, substituo faturamento, quantidade e custo
-               * pelos acumulados dos produtos de custo â¤ R$ 0,01. Sem isso o
+               * pelos acumulados dos produtos de custo Ã¢ÂÂ¤ R$ 0,01. Sem isso o
                * filtro esconderia linhas mas mostraria o valor do grupo
-               * inteiro â que foi exatamente o que o dono viu nos prints.
+               * inteiro Ã¢ÂÂ que foi exatamente o que o dono viu nos prints.
                */
               faturamento_mes: (function () {
                 if (!soSemCusto) return round2(a2.f[0] || 0)
@@ -8625,71 +8631,71 @@ routerAdd(
                 return round2(ms ? ms.qtd : 0)
               })(),
               /**
-               * PRODUTOS SEM CUSTO DESTE GRUPO â CFAT/CMV a,b (08/12/2026)
+               * PRODUTOS SEM CUSTO DESTE GRUPO Ã¢ÂÂ CFAT/CMV a,b (08/12/2026)
                * ======================================================
-               * O DONO: "o filtro estÃ¡ exibindo grupos com custo > 0".
+               * O DONO: "o filtro estÃÂ¡ exibindo grupos com custo > 0".
                *
-               * CAUSA: o front filtrava por `custo_medio_mes`. Mas custo mÃ©dio
-               * do GRUPO Ã© uma MÃDIA: um grupo pode ter 60 produtos sem custo e
-               * 2.000 com custo, e o mÃ©dio dÃ¡ > 0 â entÃ£o o grupo com produto
+               * CAUSA: o front filtrava por `custo_medio_mes`. Mas custo mÃÂ©dio
+               * do GRUPO ÃÂ© uma MÃÂDIA: um grupo pode ter 60 produtos sem custo e
+               * 2.000 com custo, e o mÃÂ©dio dÃÂ¡ > 0 Ã¢ÂÂ entÃÂ£o o grupo com produto
                * sem custo ficava de fora.
                *
-               * A regra do dono Ã©: mostrar os grupos que TÃM produto sem custo.
-               * Por isso o contador vem calculado do nÃ­vel de produto, e o
-               * filtro passa a usÃ¡-lo.
+               * A regra do dono ÃÂ©: mostrar os grupos que TÃÂM produto sem custo.
+               * Por isso o contador vem calculado do nÃÂ­vel de produto, e o
+               * filtro passa a usÃÂ¡-lo.
                */
               produtos_sem_custo: Number(a2.semCusto !== undefined ? a2.semCusto : 0),
               /**
-               * CUPONS NÃO SE SOMAM ENTRE GRUPOS â item 3 (04/12/2026)
+               * CUPONS NÃÂO SE SOMAM ENTRE GRUPOS Ã¢ÂÂ item 3 (04/12/2026)
                * ====================================================
-               * O DONO: "o card Ticket mÃ©dio estÃ¡ com valores diferentes entre
-               * nÃ­vel 1, 2 e 3 alÃ©m dos valores no rodapÃ©".
+               * O DONO: "o card Ticket mÃÂ©dio estÃÂ¡ com valores diferentes entre
+               * nÃÂ­vel 1, 2 e 3 alÃÂ©m dos valores no rodapÃÂ©".
                *
-               * CAUSA: uma NOTA contÃ©m itens de vÃ¡rios grupos. Contar
+               * CAUSA: uma NOTA contÃÂ©m itens de vÃÂ¡rios grupos. Contar
                * `COUNT(DISTINCT NUNOTA)` por grupo e somar os grupos conta a
                * MESMA nota em cada grupo que ela toca.
                *
                * MEDIDO na empresa 1, nov/26:
                *   cupons reais da loja (card) .... 36.734
-               *   soma de 6 dos 12 grupos ........ 56.910  (jÃ¡ maior que o total)
+               *   soma de 6 dos 12 grupos ........ 56.910  (jÃÂ¡ maior que o total)
                *   soma dos 12 grupos ............. 848.296 no consolidado
                *   card do consolidado ............ 290.221
                *
-               * Por isso o ticket por grupo saÃ­a R$ 21,07 contra R$ 61,58 do
+               * Por isso o ticket por grupo saÃÂ­a R$ 21,07 contra R$ 61,58 do
                * card: numerador certo (faturamento do grupo), denominador
-               * inflado (notas contadas vÃ¡rias vezes).
+               * inflado (notas contadas vÃÂ¡rias vezes).
                *
-               * DECISÃO: no nÃ­vel de GRUPOS o cupom e o ticket do grupo nÃ£o
-               * sÃ£o um nÃºmero honesto â a participaÃ§Ã£o dele na nota nÃ£o Ã©
-               * divisÃ­vel. A linha mostra "â" e o RODAPÃ mostra o valor real
-               * (que vem do card, sem dupla contagem). Inventar um nÃºmero
-               * dividindo por uma base inflada seria pior que nÃ£o mostrar.
+               * DECISÃÂO: no nÃÂ­vel de GRUPOS o cupom e o ticket do grupo nÃÂ£o
+               * sÃÂ£o um nÃÂºmero honesto Ã¢ÂÂ a participaÃÂ§ÃÂ£o dele na nota nÃÂ£o ÃÂ©
+               * divisÃÂ­vel. A linha mostra "Ã¢ÂÂ" e o RODAPÃÂ mostra o valor real
+               * (que vem do card, sem dupla contagem). Inventar um nÃÂºmero
+               * dividindo por uma base inflada seria pior que nÃÂ£o mostrar.
                *
-               * >>> REVISADO em 04/12/2026 â ver bloco abaixo. <<<
+               * >>> REVISADO em 04/12/2026 Ã¢ÂÂ ver bloco abaixo. <<<
                */
               /**
-               * CUPOM E TICKET POR GRUPO â REVISADO 04/12/2026 (item 3)
+               * CUPOM E TICKET POR GRUPO Ã¢ÂÂ REVISADO 04/12/2026 (item 3)
                * ======================================================
-               * O DONO: "o card TICKET MÃDIO estÃ¡ sem valores nas colunas
-               * Ticket, Ticket M.A e Ticket A.A na grade dos nÃ­veis 1 e 2, mas
-               * exibe valores no rodapÃ©".
+               * O DONO: "o card TICKET MÃÂDIO estÃÂ¡ sem valores nas colunas
+               * Ticket, Ticket M.A e Ticket A.A na grade dos nÃÂ­veis 1 e 2, mas
+               * exibe valores no rodapÃÂ©".
                *
-               * Eu havia zerado de propÃ³sito porque somar cupons de grupos
-               * conta a mesma nota vÃ¡rias vezes. Isso estÃ¡ certo para SOMAR,
-               * mas nÃ£o para o ticket DO GRUPO.
+               * Eu havia zerado de propÃÂ³sito porque somar cupons de grupos
+               * conta a mesma nota vÃÂ¡rias vezes. Isso estÃÂ¡ certo para SOMAR,
+               * mas nÃÂ£o para o ticket DO GRUPO.
                *
-               * CÃLCULO CORRETO, e Ã© o que o ERP faz: o ticket de um grupo Ã©
+               * CÃÂLCULO CORRETO, e ÃÂ© o que o ERP faz: o ticket de um grupo ÃÂ©
                * o faturamento DAQUELE GRUPO dividido pelas NOTAS que o grupo
-               * tocou. O `cup_mes` da tabela local Ã© exatamente
-               * `COUNT(DISTINCT NUNOTA)` do grupo â nÃ£o Ã© "pedaÃ§o de nota",
-               * Ã© contagem de notas naquele grupo.
+               * tocou. O `cup_mes` da tabela local ÃÂ© exatamente
+               * `COUNT(DISTINCT NUNOTA)` do grupo Ã¢ÂÂ nÃÂ£o ÃÂ© "pedaÃÂ§o de nota",
+               * ÃÂ© contagem de notas naquele grupo.
                *
-               * Por que nÃ£o somar: uma nota com itens de 3 grupos Ã© contada
-               * 3 vezes. Por que nÃ£o zerar: o ticket individual do grupo Ã©
-               * vÃ¡lido e informativo.
+               * Por que nÃÂ£o somar: uma nota com itens de 3 grupos ÃÂ© contada
+               * 3 vezes. Por que nÃÂ£o zerar: o ticket individual do grupo ÃÂ©
+               * vÃÂ¡lido e informativo.
                *
-               * O RODAPÃ continua vindo do card (nota Ãºnica, sem dupla
-               * contagem) â a regra que jÃ¡ estava certa.
+               * O RODAPÃÂ continua vindo do card (nota ÃÂºnica, sem dupla
+               * contagem) Ã¢ÂÂ a regra que jÃÂ¡ estava certa.
                */
               cupons_mes: a2.cu[0],
               cupons_aa: a2.cu[1],
@@ -8710,7 +8716,7 @@ routerAdd(
               qtd_aa: round2(a2.qd[1]),
               qtd_ma: round2(a2.qd[2]),
               /**
-               * R$ CMV EM REAIS â TAREFA CFAT a2, 21/12/2026.
+               * R$ CMV EM REAIS Ã¢ÂÂ TAREFA CFAT a2, 21/12/2026.
                * =============================================
                * O DONO pediu a coluna "R$ CMV" no card FATURAMENTO (N1),
                * a direita de "R$ Mes", com o custo dos produtos vendidos
@@ -8728,7 +8734,7 @@ routerAdd(
                       : 0) || 0,
                   )
                 : round2(a2.c || 0),
-              /* CFAT a1 â CMC das notas de ENTRADA do grupo (mapaCmc acima) */
+              /* CFAT a1 Ã¢ÂÂ CMC das notas de ENTRADA do grupo (mapaCmc acima) */
               cmc_mes: mapaCmc[String(a2.codgrupo)] ? round2(mapaCmc[String(a2.codgrupo)].cmc) : 0,
               cmc_unit_mes:
                 mapaCmc[String(a2.codgrupo)] && mapaCmc[String(a2.codgrupo)].qtd > 0
@@ -8738,13 +8744,13 @@ routerAdd(
             })
           }
           /**
-           * NO CARD CMV ESTE BLOCO NÃO RETORNA (30/11/2026)
+           * NO CARD CMV ESTE BLOCO NÃÂO RETORNA (30/11/2026)
            *
-           * Ele traz faturamento, qtd e cupons â mas NÃO traz o custo, que
+           * Ele traz faturamento, qtd e cupons Ã¢ÂÂ mas NÃÂO traz o custo, que
            * mora em `casafruti_cmv_grupo`. Se retornasse aqui, o CMV sairia
            * com `cmv_mes: null` (era exatamente o defeito).
            *
-           * Quando Ã© CMV: guarda os grupos em `gruposM2ParaCmv` e DEIXA SEGUIR
+           * Quando ÃÂ© CMV: guarda os grupos em `gruposM2ParaCmv` e DEIXA SEGUIR
            * para o bloco do custo, que cruza as duas fontes.
            */
           try {
@@ -8761,11 +8767,11 @@ routerAdd(
           } catch (_) {}
           if (precisoCusto) {
             /**
-             * CMV: APLICA O RECÃLCULO DE "SEM CUSTO" AQUI â 08/12/2026
+             * CMV: APLICA O RECÃÂLCULO DE "SEM CUSTO" AQUI Ã¢ÂÂ 08/12/2026
              * ====================================================
-             * O ramo do CMV monta os grupos neste ponto e depois sÃ³ mescla o
+             * O ramo do CMV monta os grupos neste ponto e depois sÃÂ³ mescla o
              * custo. Sem ajustar os valores aqui, marcar "sem custo" deixava
-             * o faturamento e a quantidade do grupo INTEIRO â que Ã© o defeito
+             * o faturamento e a quantidade do grupo INTEIRO Ã¢ÂÂ que ÃÂ© o defeito
              * dos prints (HORTIFRUTI com R$ 1.029.918,84).
              */
             if (soSemCusto && metricasSemCusto) {
@@ -8783,17 +8789,17 @@ routerAdd(
               }
             }
             /**
-             * CMV COM `sem_custo` RETORNA AQUI â 08/12/2026
+             * CMV COM `sem_custo` RETORNA AQUI Ã¢ÂÂ 08/12/2026
              * =============================================
              * MEDIDO no log: `precisoCusto=true soSemCusto=true mapa=94
-             * gruposM2=12` â o recÃ¡lculo rodava, mas este bloco sÃ³ atribuÃ­a
+             * gruposM2=12` Ã¢ÂÂ o recÃÂ¡lculo rodava, mas este bloco sÃÂ³ atribuÃÂ­a
              * `gruposM2ParaCmv` e seguia para o caminho do custo, que
              * SOBRESCREVIA os valores com os de `casafruti_cmv_grupo`.
              *
-             * Com `sem_custo=1` a resposta Ã© sÃ³ esta: faturamento, quantidade
-             * e custo mÃ©dio jÃ¡ recalculados com os produtos de custo â¤ R$ 0,01.
-             * O % CMV nÃ£o faz sentido nesse recorte (o custo Ã zero por
-             * definiÃ§Ã£o), entÃ£o vai nulo em vez de inventar percentual.
+             * Com `sem_custo=1` a resposta ÃÂ© sÃÂ³ esta: faturamento, quantidade
+             * e custo mÃÂ©dio jÃÂ¡ recalculados com os produtos de custo Ã¢ÂÂ¤ R$ 0,01.
+             * O % CMV nÃÂ£o faz sentido nesse recorte (o custo ÃÂ zero por
+             * definiÃÂ§ÃÂ£o), entÃÂ£o vai nulo em vez de inventar percentual.
              */
             if (soSemCusto) {
               const limpos = gruposM2.map(function (gC) {
@@ -8811,8 +8817,8 @@ routerAdd(
                 nivel: nivel,
                 pai: nivel === 'filho' ? pai : null,
                 tipo: tipo,
-                periodo: 'MÃªs ' + mm + '/' + ano,
-                comparativos: { aa: 'mesmo mÃªs de ' + (ano - 1), ma: mmMA + '/' + anoMA },
+                periodo: 'MÃÂªs ' + mm + '/' + ano,
+                comparativos: { aa: 'mesmo mÃÂªs de ' + (ano - 1), ma: mmMA + '/' + anoMA },
                 total: limpos.length,
                 grupos: limpos,
                 sem_custo: true,
@@ -8823,14 +8829,14 @@ routerAdd(
             gruposM2ParaCmv = gruposM2
           } else {
             /**
-             * CFAT a1+a2 â R$ CMV e R$ CMC NO CARD FATURAMENTO (N1).
+             * CFAT a1+a2 Ã¢ÂÂ R$ CMV e R$ CMC NO CARD FATURAMENTO (N1).
              * 21/12/2026, autorizado pelo dono.
              * =====================================================
              * Este e' o ponto de saida do caminho que a tela realmente abre
              * (`tipo=faturamento&nivel=pai`). Antes de responder:
-             *   a2) `custo_mes` em REAIS â ja' vinha em `a2.c` (o mesmo custo
+             *   a2) `custo_mes` em REAIS Ã¢ÂÂ ja' vinha em `a2.c` (o mesmo custo
              *       do card CMV, regua CUSSEMICM); so' nao era devolvido.
-             *   a1) `cmc_mes` â soma de TGFITE.VLRTOT das NOTAS DE ENTRADA
+             *   a1) `cmc_mes` Ã¢ÂÂ soma de TGFITE.VLRTOT das NOTAS DE ENTRADA
              *       (TIPMOV='C') do periodo, por grupo. MEDIDO set/2026:
              *       104 grupos, R$ 21.139.041,95, 7,1 s no ERP -> cache
              *       (mes fechado 30 dias, resto 720 min).
@@ -8843,10 +8849,10 @@ routerAdd(
               const fechC =
                 ano * 100 + mes < new Date().getUTCFullYear() * 100 + (new Date().getUTCMonth() + 1)
               /**
-               * A CHAVE CARREGA O NIVEL â TAREFA CFAT b0, 23/12/2026.
+               * A CHAVE CARREGA O NIVEL Ã¢ÂÂ TAREFA CFAT b0, 23/12/2026.
                * O mesmo periodo tem DOIS mapas de CMC agora:
-               *   Â· nivel=pai   â por GRUPO DE TOPO (o pai do subgrupo)
-               *   Â· nivel=filho â por SUBGRUPO (o codgrupo do produto)
+               *   ÃÂ· nivel=pai   Ã¢ÂÂ por GRUPO DE TOPO (o pai do subgrupo)
+               *   ÃÂ· nivel=filho Ã¢ÂÂ por SUBGRUPO (o codgrupo do produto)
                * Sem o nivel na chave, um sobrescreveria o outro no cache e o
                * N2 leria o mapa do N1 (era o "R$ CMC = 0,00 nos 6 subgrupos").
                */
@@ -8874,25 +8880,25 @@ routerAdd(
                 const anC = mes === 12 ? ano + 1 : ano
                 const fimC = "TO_DATE('01/" + prC + '/' + anC + "','DD/MM/YYYY')"
                 /**
-                 * AGRUPAMENTO DEPENDE DO NIVEL â TAREFA CFAT b0, 23/12/2026.
+                 * AGRUPAMENTO DEPENDE DO NIVEL Ã¢ÂÂ TAREFA CFAT b0, 23/12/2026.
                  * =====================================================
                  * O DONO: "no nivel 2/N2 'subgrupos de produtos' a coluna
                  * 'R$ CMC' deve exibir a soma dos valores nas NFs de Entrada
                  * dos itens referentes ao subgrupo exibido/listado".
                  *
-                 *   nivel=pai   â agrupa pelo GRUPO DE TOPO (codgrupaÃ­)
+                 *   nivel=pai   Ã¢ÂÂ agrupa pelo GRUPO DE TOPO (codgrupaÃÂ­)
                  *                 quando valido; se nao, o proprio grupo.
-                 *   nivel=filho â agrupa pelo SUBGRUPO (codgrupoprod), que e'
+                 *   nivel=filho Ã¢ÂÂ agrupa pelo SUBGRUPO (codgrupoprod), que e'
                  *                 o codgrupo que o N2 lista.
                  *
-                 * NÃO Ã RATEIO. O CMC do subgrupo e' a soma REAL das entradas
-                 * dos itens daquele subgrupo â o mesmo numerador do N1, sÃ³
+                 * NÃÂO ÃÂ RATEIO. O CMC do subgrupo e' a soma REAL das entradas
+                 * dos itens daquele subgrupo Ã¢ÂÂ o mesmo numerador do N1, sÃÂ³
                  * recortado por outro campo. Somando os subgrupos de um grupo
                  * de topo, o total fecha com a linha do N1 (as duas leituras
                  * vem do mesmo TGFITE.VLRTOT).
                  *
-                 * Assim o N2 deixa de mostrar "â" (a decisÃ£o de 22/12 valia
-                 * enquanto o dado nÃ£o existia; agora existe por construÃ§Ã£o).
+                 * Assim o N2 deixa de mostrar "Ã¢ÂÂ" (a decisÃÂ£o de 22/12 valia
+                 * enquanto o dado nÃÂ£o existia; agora existe por construÃÂ§ÃÂ£o).
                  */
                 const colCmc =
                   nivel === 'filho'
@@ -8916,7 +8922,7 @@ routerAdd(
                   'JOIN TGFPRO P ON P.CODPROD=ITE.CODPROD ' +
                   'JOIN TGFGRU G ON G.CODGRUPOPROD=P.CODGRUPOPROD ' +
                   "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 " +
-                  /* TOPs fora do CMC â decisao do dono, 24/12/2026 */
+                  /* TOPs fora do CMC Ã¢ÂÂ decisao do dono, 24/12/2026 */
                   ' AND NVL(CAB.CODTIPOPER,0) NOT IN (' +
                   CMC_TOP_EXCLUIR +
                   ') ' +
@@ -8961,7 +8967,7 @@ routerAdd(
                 }
               }
               /**
-               * CMC DO SUBGRUPO VEM DO GRUPO PAI â TAREFA CFAT a3, 22/12/2026.
+               * CMC DO SUBGRUPO VEM DO GRUPO PAI Ã¢ÂÂ TAREFA CFAT a3, 22/12/2026.
                * =================================================================
                * `mc` e' montado por GRUPO DE TOPO (o SQL agrupa por
                * CODRUPOPROD), porque e' assim que a nota de entrada e'
@@ -8970,9 +8976,9 @@ routerAdd(
                * R$ CMC = 0,00 nos 6 subgrupos.
                *
                * DECISAO DO DONO (22/12/2026), opcao A: subgrupo sem CMC
-               * proprio mostra "â", nao 0,00%. Entao aqui o valor continua
-               * NULO quando nao houver linha do proprio subgrupo â e o front
-               * desenha "â". NAO rateio o CMC do pai entre os filhos: seria
+               * proprio mostra "Ã¢ÂÂ", nao 0,00%. Entao aqui o valor continua
+               * NULO quando nao houver linha do proprio subgrupo Ã¢ÂÂ e o front
+               * desenha "Ã¢ÂÂ". NAO rateio o CMC do pai entre os filhos: seria
                * numero derivado, nao o que o ERP tem.
                */
               const usados = {}
@@ -8986,12 +8992,12 @@ routerAdd(
                 g2.cmc_nfs_mes = v2 ? v2.nfs : 0
                 /* custo_mes ja' vem calculado no objeto; nada a fazer aqui */
               }
-              /* GRUPO QUE SO' TEM ENTRADA â 21/12/2026.
+              /* GRUPO QUE SO' TEM ENTRADA Ã¢ÂÂ 21/12/2026.
                  Anexar so' o que casava com a lista de VENDAS descartava o
                  grupo que comprou e nao vendeu no mes: o total do CMC nao
                  fechava com o ERP. Todo grupo do mapa entra como linha.
                  
-                 â ï¸ MAS SO' NO N1 â TAREFA CFAT a3, 22/12/2026.
+                 Ã¢ÂÂ Ã¯Â¸Â MAS SO' NO N1 Ã¢ÂÂ TAREFA CFAT a3, 22/12/2026.
                  ============================================
                  O dono (com print): dentro de HORTIFRUTI o N2 listava os 6
                  subgrupos E mais 15 grupos do N1, todos com R$ Mes = 0,00 e
@@ -9000,7 +9006,7 @@ routerAdd(
                  CAUSA: este bloco anexava TODO grupo do mapa de CMC, sem
                  olhar o pai aberto nem o nivel. Como o CMC por subgrupo nao
                  existe (o custo de entrada e' lancado no grupo de topo), no
-                 N2 entrava exatamente o conjunto dos grupos â que e' o que o
+                 N2 entrava exatamente o conjunto dos grupos Ã¢ÂÂ que e' o que o
                  dono viu.
                  
                  N1 = grupo de topo: 'sem venda mas com compra' PRECISA
@@ -9010,7 +9016,7 @@ routerAdd(
                  venda nenhuma nao compoe o que o pai vendeu.
                  */
               /**
-               * GRUPOS QUE NAO SAO DE REVENDA â TAREFA CFAT a0, 23/12/2026.
+               * GRUPOS QUE NAO SAO DE REVENDA Ã¢ÂÂ TAREFA CFAT a0, 23/12/2026.
                * ==========================================================
                * O DONO (com print): "FATURAMENTO, CMV, CUPONS, TICKET MEDIO,
                * PRECO MEDIO, PERDAS, CONSUMO, INVENTARIO e ESTOQUE nao devem
@@ -9028,7 +9034,7 @@ routerAdd(
                *   "Nao exclui!"
                *
                * ONTEM (23/12) ESTES TRES NAO APARECIAM PORQUE O CMV JA OS
-               * EXCLUIA; SO' O FATURAMENTO OS TRAZIA â e so' por causa deste
+               * EXCLUIA; SO' O FATURAMENTO OS TRAZIA Ã¢ÂÂ e so' por causa deste
                * bloco, que anexa TODO grupo do mapa de CMC ao N1 (o custo de
                * entrada existe, mas a venda nao). Medido no consolidado de
                * dez/2026: DEPESAS R$ 1.302.648,18 + ATIVO FIXO R$ 71.116,27
@@ -9039,11 +9045,46 @@ routerAdd(
                * tela deixa de fechar com o ERP nesses R$ 2.363.461,33. E' a
                * regra de negocio: o que nao e' produto de revenda nao entra.
                *
-               * `OUTROS` (130000) FICA â decisao explicita do dono.
+               * `OUTROS` (130000) FICA Ã¢ÂÂ decisao explicita do dono.
                */
               /* (a funcao ehRevenda esta definida acima, junto da exclusao) */
+              /**
+               * SUBGRUPO COM CMC E SEM FATURAMENTO TAMBEM ENTRA NO N2.
+               * ======================================================
+               * O DONO: "O 'R$ CMC' do grupo OUTROS nao bate com o N2 e N3.
+               * Verifique se as demais colunas conferem a composicao
+               * N3 -> N2 -> N1 -> N2 -> N3".
+               *
+               * CAUSA RAIZ MEDIDA (24/12/2026, nov/2026):
+               * este bloco so' rodava em `nivel === 'pai'`. No N1 ele completa
+               * os grupos que tem CMC e nao tem faturamento — foi assim que
+               * DEPESAS e ATIVO FIXO passaram a aparecer. Mas no N2 o mesmo
+               * buraco nao era preenchido: um SUBGRUPO que teve entrada de
+               * mercadoria e nenhuma venda simplesmente NAO EXISTIA na lista,
+               * porque a lista do N2 vem de `casafruti_grupo_metricas`, que so'
+               * tem linha de quem faturou.
+               *
+               * PROVA do buraco (nov/2026, mapa de CMC do nivel filho):
+               *   OUTROS no N1 ........ R$ 1.758.646,98
+               *   soma do N2 na tela .. R$ 1.435.403,31  (so' 130100)
+               *   diferenca ........... R$   323.243,67
+               * Os dois subgrupos que faltavam:
+               *   130200 EMBALAGENS DE PRODUCAO  R$ 311.706,94
+               *   130300 BENS DE TERCEIROS       R$  11.536,73
+               * Os dois TEM CMC no mapa e NAO tem faturamento no mes (vendem
+               * por TOP 1502 ajuste de estoque / 1150 transferencia, que nao
+               * entram no faturamento por `CODTIPOPER IN (1101,1154,1156)`).
+               *
+               * AGORA o preenchimento vale para os DOIS niveis, cada um no seu
+               * mapa (`_pai` para o N1, `_filho` para o N2). Efeito: a soma dos
+               * subgrupos de um grupo e' exatamente o valor do grupo, e a
+               * composicao fecha nos dois sentidos.
+               *
+               * `ehRevenda` continua valendo: DEPESAS, ATIVO FIXO e SEM GRUPO
+               * fora da tela por decisao do dono.
+               */
               const faltantesCmc = []
-              if (mc && nivel === 'pai') {
+              if (mc) {
                 for (const kf2 in mc) {
                   if (usados[kf2]) continue
                   if (!ehRevenda(kf2)) continue
@@ -9091,6 +9132,11 @@ routerAdd(
                   cmc_mes: Math.round(s1.cmc * 100) / 100,
                   cmc_unit_mes: s1.qtd > 0 ? Math.round((s1.cmc / s1.qtd) * 100) / 100 : null,
                   cmc_nfs_mes: s1.nfs,
+                  /**
+                   * NO N2, O PAI DO SUBGRUPO E' O GRUPO ABERTO — senao a linha
+                   * entra na tela do pai errado. No N1 nao existe pai aberto.
+                   */
+                  codgrupai: nivel === 'filho' ? Number(paiRaw) : null,
                   so_entrada: true,
                 })
               }
@@ -9112,7 +9158,7 @@ routerAdd(
               } catch (_) {}
             }
             /**
-             * EXCLUSAO NA SAIDA â TAREFA CFAT a0 (23/12/2026).
+             * EXCLUSAO NA SAIDA Ã¢ÂÂ TAREFA CFAT a0 (23/12/2026).
              * Aqui, e nao no inicio, de proposito: `gruposM2` e' montado por
              * varios caminhos (as 3 janelas de metrica, o bloco de CMV e o
              * `GRUPO QUE SO' TEM ENTRADA`). Filtrar na SAIDA garante que
@@ -9127,8 +9173,8 @@ routerAdd(
               nivel: nivel,
               pai: nivel === 'filho' ? pai : null,
               tipo: tipo,
-              periodo: 'MÃªs ' + mm + '/' + ano,
-              comparativos: { aa: 'mesmo mÃªs de ' + (ano - 1), ma: mmMA + '/' + anoMA },
+              periodo: 'MÃÂªs ' + mm + '/' + ano,
+              comparativos: { aa: 'mesmo mÃÂªs de ' + (ano - 1), ma: mmMA + '/' + anoMA },
               total: gruposFinais.length,
               grupos: gruposFinais,
               metricas_local: true,
@@ -9144,29 +9190,29 @@ routerAdd(
     }
 
     /**
-     * CAMINHO RÃPIDO DO CMV â lÃª `casafruti_cmv_grupo` (29/11/2026)
+     * CAMINHO RÃÂPIDO DO CMV Ã¢ÂÂ lÃÂª `casafruti_cmv_grupo` (29/11/2026)
      * =============================================================
-     * Quando `tipo=cmv`, o custo jÃ¡ foi calculado e somado por grupo na carga
-     * (cron 22:00 ou link "Atualizar custo agora"). Aqui sÃ³ se LÃ.
+     * Quando `tipo=cmv`, o custo jÃÂ¡ foi calculado e somado por grupo na carga
+     * (cron 22:00 ou link "Atualizar custo agora"). Aqui sÃÂ³ se LÃÂ.
      *
-     * POR QUE ISSO RESOLVE A LENTIDÃO
+     * POR QUE ISSO RESOLVE A LENTIDÃÂO
      * A consulta antiga agregava TGFCUS inteira dentro do SQL do ERP (45 s e
-     * 502 quando somada Ã s 3 janelas) e usava `AVG(CUSMED)`, que Ã© mÃ©dia de
-     * lotes e nÃ£o custo mÃ©dio (produto 1001: 6,83 em vez de 20,50).
+     * 502 quando somada ÃÂ s 3 janelas) e usava `AVG(CUSMED)`, que ÃÂ© mÃÂ©dia de
+     * lotes e nÃÂ£o custo mÃÂ©dio (produto 1001: 6,83 em vez de 20,50).
      *
-     * Aqui a leitura Ã© no banco local: ~100 linhas por empresa/perÃ­odo.
+     * Aqui a leitura ÃÂ© no banco local: ~100 linhas por empresa/perÃÂ­odo.
      *
-     * Se a tabela nÃ£o tiver o perÃ­odo (carga ainda nÃ£o rodou), cai no caminho
-     * antigo â nunca devolve tela vazia por falta de carga.
+     * Se a tabela nÃÂ£o tiver o perÃÂ­odo (carga ainda nÃÂ£o rodou), cai no caminho
+     * antigo Ã¢ÂÂ nunca devolve tela vazia por falta de carga.
      */
     if (precisoCusto) {
       try {
         const periodoLer = String(ano) + String(mes).padStart(2, '0')
-        // mesmo defeito do bloco de mÃ©tricas: sem `codgrupai = pai`, o nÃ­vel
+        // mesmo defeito do bloco de mÃÂ©tricas: sem `codgrupai = pai`, o nÃÂ­vel
         // 2 exibia subgrupos de todos os grupos. Corrigido em 30/11/2026.
         let filtroLer = "periodo = '" + periodoLer + "' && nivel = '" + nivel + "'"
         if (/^\d+$/.test(empFiltro)) filtroLer += ' && codemp = ' + empFiltro
-        // idem: sÃ³ filtra se o campo jÃ¡ estiver populado (ver bloco de mÃ©tricas)
+        // idem: sÃÂ³ filtra se o campo jÃÂ¡ estiver populado (ver bloco de mÃÂ©tricas)
         if (nivel === 'filho' && !isNaN(pai)) {
           try {
             const testeC = $app.findRecordsByFilter(
@@ -9180,21 +9226,21 @@ routerAdd(
           } catch (_) {}
         }
         /**
-         * LEITURA DO CUSTO PELA API INTERNA â 06/12/2026
+         * LEITURA DO CUSTO PELA API INTERNA Ã¢ÂÂ 06/12/2026
          * =============================================
          * `$app.findRecordsByFilter` em `casafruti_cmv_grupo` falha neste JSVM:
          *   [custo] leitura falhou: GoError: Invalid variable type: must be a
          *   pointer
          *
-         * O `catch` engolia e `lidos` saÃ­a vazio â sÃ³ os 5 grupos que tinham
+         * O `catch` engolia e `lidos` saÃÂ­a vazio Ã¢ÂÂ sÃÂ³ os 5 grupos que tinham
          * custo em outro caminho apareciam com %, e os outros 87 ficavam em
          * R$ 0,00 / 0% (era o "CMV zerado" da tela).
          *
-         * A mesma consulta pela API interna responde em milissegundos. Ã uma
-         * leitura PEQUENA (875 linhas no nÃ­vel filho, 117 no pai) â nada
+         * A mesma consulta pela API interna responde em milissegundos. ÃÂ uma
+         * leitura PEQUENA (875 linhas no nÃÂ­vel filho, 117 no pai) Ã¢ÂÂ nada
          * parecido com a varredura de produto a produto que causava os 400.
          */
-        /** adaptador: objeto JSON da API â interface de Record usada abaixo */
+        /** adaptador: objeto JSON da API Ã¢ÂÂ interface de Record usada abaixo */
         const adaptarCg = function (o) {
           return {
             getInt: function (k) {
@@ -9236,19 +9282,19 @@ routerAdd(
             console.log('[cmv] cmv_grupo lidos=' + lidos.length)
           } catch (_) {}
           /**
-           * SEM CUSTO POR GRUPO NO RAMO CMV â CFAT/CMV b (08/12/2026)
+           * SEM CUSTO POR GRUPO NO RAMO CMV Ã¢ÂÂ CFAT/CMV b (08/12/2026)
            * ======================================================
-           * `a` no laÃ§o abaixo Ã© um acumulador simples (`porCodCmv`), NÃO um
-           * registro do PocketBase â por isso `a.getFloat` estourava com
+           * `a` no laÃÂ§o abaixo ÃÂ© um acumulador simples (`porCodCmv`), NÃÂO um
+           * registro do PocketBase Ã¢ÂÂ por isso `a.getFloat` estourava com
            * "Object has no member 'getFloat'".
            *
-           * O contador Ã© montado aqui, uma vez, a partir dos PRODUTOS
-           * (`casafruti_produto_metricas`, campo `custo`), que Ã© a origem que
+           * O contador ÃÂ© montado aqui, uma vez, a partir dos PRODUTOS
+           * (`casafruti_produto_metricas`, campo `custo`), que ÃÂ© a origem que
            * o dono definiu.
            */
           semCustoCmv = {}
           /**
-           * SO' COM O FILTRO "SEM CUSTO" LIGADO â 22/12/2026.
+           * SO' COM O FILTRO "SEM CUSTO" LIGADO Ã¢ÂÂ 22/12/2026.
            * ==============================================
            * Medido no log: este bloco levava 2.200 ms por abertura do card CMV
            * (`[cmv] sem custo por grupo`), paginando ate 30 x 1.000 linhas de
@@ -9264,7 +9310,7 @@ routerAdd(
             try {
               const tokSCm = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
               const urlSCm = String($secrets.get('PB_INSTANCE_URL') || '')
-              /* `ano` e `mes` vivem no escopo do handler â `periodoM2` sÃ³ existe
+              /* `ano` e `mes` vivem no escopo do handler Ã¢ÂÂ `periodoM2` sÃÂ³ existe
                no ramo de faturamento, por isso o ReferenceError anterior. */
               const perSCm = String(ano) + String(mes).padStart(2, '0')
               let pgSCm = 1
@@ -9309,11 +9355,11 @@ routerAdd(
         }
         if (lidos && lidos.length) {
           /**
-           * NOMES REAIS DOS GRUPOS â uma consulta ao TGFGRU (03/12/2026)
+           * NOMES REAIS DOS GRUPOS Ã¢ÂÂ uma consulta ao TGFGRU (03/12/2026)
            * ==========================================================
-           * O campo `grupo` das mÃ©tricas nÃ£o serve como fonte do nome: ele
+           * O campo `grupo` das mÃÂ©tricas nÃÂ£o serve como fonte do nome: ele
            * guarda o placeholder "(sem grupo)" quando o join falha. O cadastro
-           * Ã© a fonte da verdade.
+           * ÃÂ© a fonte da verdade.
            */
           const nomeGrupo = {}
           try {
@@ -9325,7 +9371,7 @@ routerAdd(
             }
           } catch (_) {}
 
-          // soma por grupo (hÃ¡ uma linha por empresa; o nÃ­vel pai repete)
+          // soma por grupo (hÃÂ¡ uma linha por empresa; o nÃÂ­vel pai repete)
           const acc = {}
           for (const r of lidos) {
             const cod = r.getInt('codgrupo')
@@ -9333,16 +9379,16 @@ routerAdd(
               acc[cod] = {
                 codgrupo: cod,
                 /**
-                 * NOME VEM DA TABELA DE GRUPOS, NÃO DO REGISTRO â 03/12/2026
+                 * NOME VEM DA TABELA DE GRUPOS, NÃÂO DO REGISTRO Ã¢ÂÂ 03/12/2026
                  * =======================================================
-                 * O campo `grupo` das mÃ©tricas guardava o PLACEHOLDER
+                 * O campo `grupo` das mÃÂ©tricas guardava o PLACEHOLDER
                  * "(sem grupo)" quando o join falhava, e a tela mostrava 83
                  * subgrupos sem nome.
                  *
-                 * Agora: se o registro traz o placeholder (ou vazio), o nome Ã©
+                 * Agora: se o registro traz o placeholder (ou vazio), o nome ÃÂ©
                  * resolvido no mapa `nomeGrupo` do TGFGRU (buscado uma vez no
-                 * inÃ­cio da rota). O temporÃ¡rio fica sÃ³ para quando o grupo
-                 * realmente nÃ£o existe no cadastro.
+                 * inÃÂ­cio da rota). O temporÃÂ¡rio fica sÃÂ³ para quando o grupo
+                 * realmente nÃÂ£o existe no cadastro.
                  */
                 grupo: (function (txt) {
                   const t = String(txt || '').trim()
@@ -9371,51 +9417,51 @@ routerAdd(
           /**
            * CRUZA CUSTO (`cmv_grupo`) COM FATURAMENTO (`grupo_metricas`)
            * =============================================================
-           * Este bloco devolvia `faturamento_mes: 0` e `cmv_mes: null` â o
-           * front recebia custo sem base e a tabela do card CMV saÃ­a vazia.
+           * Este bloco devolvia `faturamento_mes: 0` e `cmv_mes: null` Ã¢ÂÂ o
+           * front recebia custo sem base e a tabela do card CMV saÃÂ­a vazia.
            *
-           * Agora pega o mapa de faturamento/qtd/cupons jÃ¡ lido acima
+           * Agora pega o mapa de faturamento/qtd/cupons jÃÂ¡ lido acima
            * (`porCodM2`, por `codgrupo`) e calcula:
-           *   % CMV = custo Ã· faturamento
+           *   % CMV = custo ÃÂ· faturamento
            */
           /**
-           * TODOS OS GRUPOS COM FATURAMENTO â CORRIGIDO 02/12/2026 (item 6a)
+           * TODOS OS GRUPOS COM FATURAMENTO Ã¢ÂÂ CORRIGIDO 02/12/2026 (item 6a)
            * ==============================================================
-           * O DONO: "o % CMV do mÃªs exibido no card CMV Ã© diferente do % de
-           * CMV exibido na linha do total no rodapÃ© da tela nÃ­vel 1".
+           * O DONO: "o % CMV do mÃÂªs exibido no card CMV ÃÂ© diferente do % de
+           * CMV exibido na linha do total no rodapÃÂ© da tela nÃÂ­vel 1".
            *
            * MEDIDO em nov/26:
-           *   card ....... fat R$ 17.871.539,55 Â· custo R$ 6.780.614,65 Â· 37,94%
-           *   nÃ­vel 1 .... fat R$ 14.288.752,21 Â· custo R$ 6.780.614,65 Â· 47,45%
+           *   card ....... fat R$ 17.871.539,55 ÃÂ· custo R$ 6.780.614,65 ÃÂ· 37,94%
+           *   nÃÂ­vel 1 .... fat R$ 14.288.752,21 ÃÂ· custo R$ 6.780.614,65 ÃÂ· 47,45%
            *
-           * O CUSTO batia no centavo. A diferenÃ§a era sÃ³ o FATURAMENTO.
+           * O CUSTO batia no centavo. A diferenÃÂ§a era sÃÂ³ o FATURAMENTO.
            *
            * CAUSA: eu iterava sobre `casafruti_cmv_grupo` (`listaCmv`) para
-           * montar as linhas. SÃ³ existem registros ali para grupo que TEVE
-           * custo no mÃªs. MERCEARIA (R$ 3.361.790,02), NÃO ALIMENTAR
-           * (R$ 219.605,63) e OUTROS (R$ 1.391,69) nÃ£o tÃªm custo em nov/26 â
-           * logo, nÃ£o estavam na coleÃ§Ã£o e simplesmente NÃO APARECIAM na tela.
-           * O rodapÃ© somava sÃ³ os 9 grupos restantes.
+           * montar as linhas. SÃÂ³ existem registros ali para grupo que TEVE
+           * custo no mÃÂªs. MERCEARIA (R$ 3.361.790,02), NÃÂO ALIMENTAR
+           * (R$ 219.605,63) e OUTROS (R$ 1.391,69) nÃÂ£o tÃÂªm custo em nov/26 Ã¢ÂÂ
+           * logo, nÃÂ£o estavam na coleÃÂ§ÃÂ£o e simplesmente NÃÂO APARECIAM na tela.
+           * O rodapÃÂ© somava sÃÂ³ os 9 grupos restantes.
            *
-           * CORREÃÃO: a lista de linhas passa a ser o FATURAMENTO
-           * (`porCodM2`), que tem os 12 grupos. O custo Ã© procurado em
-           * `listaCmv`; quando nÃ£o existe, entra 0 â e o grupo aparece com
-           * CMV 0% em vez de desaparecer. O total do rodapÃ© fecha com o card.
+           * CORREÃÂÃÂO: a lista de linhas passa a ser o FATURAMENTO
+           * (`porCodM2`), que tem os 12 grupos. O custo ÃÂ© procurado em
+           * `listaCmv`; quando nÃÂ£o existe, entra 0 Ã¢ÂÂ e o grupo aparece com
+           * CMV 0% em vez de desaparecer. O total do rodapÃÂ© fecha com o card.
            */
           /**
-           * CUSTO DE A.A E M.A DAS TABELAS DOS PRÃPRIOS PERÃODOS â item 6b
+           * CUSTO DE A.A E M.A DAS TABELAS DOS PRÃÂPRIOS PERÃÂODOS Ã¢ÂÂ item 6b
            * =================================================================
            * O DONO: "o % CMV de A.A e M.A deve vir da tabela local".
            *
-           * O registro de `casafruti_cmv_grupo` do mÃªs carrega `custo_aa` e
-           * `custo_ma` calculados NA CARGA DAQUELE MÃS â e a carga de nov/26
-           * rodou antes de eu corrigir a data de referÃªncia do custo, entÃ£o
-           * esses dois campos vinham de uma rÃ©gua antiga.
+           * O registro de `casafruti_cmv_grupo` do mÃÂªs carrega `custo_aa` e
+           * `custo_ma` calculados NA CARGA DAQUELE MÃÂS Ã¢ÂÂ e a carga de nov/26
+           * rodou antes de eu corrigir a data de referÃÂªncia do custo, entÃÂ£o
+           * esses dois campos vinham de uma rÃÂ©gua antiga.
            *
-           * Somar a tabela de perÃ­odo prÃ³prio Ã© o certo: nov/2025 para A.A e
-           * out/2025 para M.A, lidas diretamente, com o mesmo critÃ©rio do
-           * mÃªs corrente. Assim os trÃªs nÃºmeros do rodapÃ© contam a mesma
-           * histÃ³ria, e o card (que jÃ¡ lÃª por perÃ­odo) fecha com ele.
+           * Somar a tabela de perÃÂ­odo prÃÂ³prio ÃÂ© o certo: nov/2025 para A.A e
+           * out/2025 para M.A, lidas diretamente, com o mesmo critÃÂ©rio do
+           * mÃÂªs corrente. Assim os trÃÂªs nÃÂºmeros do rodapÃÂ© contam a mesma
+           * histÃÂ³ria, e o card (que jÃÂ¡ lÃÂª por perÃÂ­odo) fecha com ele.
            */
           const perAA = String(ano - 1) + String(mes).padStart(2, '0')
           const pAnoMA = mes === 1 ? ano - 1 : ano
@@ -9423,12 +9469,12 @@ routerAdd(
           const perMA = String(pAnoMA) + String(pMesMA).padStart(2, '0')
 
           /**
-           * SOMA O CUSTO DE UM PERÃODO, RESTRITA ÃS LOJAS ATIVAS
-           * `empAtiva` Ã© o conjunto de `codemp` que faturou no mÃªs filtrado.
+           * SOMA O CUSTO DE UM PERÃÂODO, RESTRITA ÃÂS LOJAS ATIVAS
+           * `empAtiva` ÃÂ© o conjunto de `codemp` que faturou no mÃÂªs filtrado.
            * Sem esse filtro, custo de loja inativa entrava no A.A sem o
            * faturamento correspondente e inflava o percentual.
            */
-          /** lojas que faturaram no mÃªs â base comum de custo e faturamento */
+          /** lojas que faturaram no mÃÂªs Ã¢ÂÂ base comum de custo e faturamento */
           const empAtiva = {}
           try {
             const perMes = String(ano) + String(mes).padStart(2, '0')
@@ -9452,21 +9498,21 @@ routerAdd(
           } catch (_) {}
 
           /**
-           * SOMA O CUSTO DO PERÃODO â COM O NÃVEL DO RECORTE ATUAL
+           * SOMA O CUSTO DO PERÃÂODO Ã¢ÂÂ COM O NÃÂVEL DO RECORTE ATUAL
            * ======================================================
-           * ITEM (e), 04/12/2026: "o % CMV A.A e M.A do nÃ­vel 2 (subgrupos de
-           * mercearia) estÃ£o sem valores".
+           * ITEM (e), 04/12/2026: "o % CMV A.A e M.A do nÃÂ­vel 2 (subgrupos de
+           * mercearia) estÃÂ£o sem valores".
            *
-           * MEDIDO: em AÃOUGUE, os 5 subgrupos vinham com `cmv_aa = 0` e
+           * MEDIDO: em AÃÂOUGUE, os 5 subgrupos vinham com `cmv_aa = 0` e
            * `cmv_ma = 0`, embora tivessem faturamento de A.A e M.A.
            *
-           * CAUSA: este somador estava fixo em `nivel = 'pai'`. No nÃ­vel 2 as
-           * linhas sÃ£o subgrupos (`nivel = 'filho'`), entÃ£o o mapa de custo
-           * dos perÃ­odos anteriores voltava VAZIO â o custo caÃ­a em 0 e o
-           * percentual saÃ­a 0.
+           * CAUSA: este somador estava fixo em `nivel = 'pai'`. No nÃÂ­vel 2 as
+           * linhas sÃÂ£o subgrupos (`nivel = 'filho'`), entÃÂ£o o mapa de custo
+           * dos perÃÂ­odos anteriores voltava VAZIO Ã¢ÂÂ o custo caÃÂ­a em 0 e o
+           * percentual saÃÂ­a 0.
            *
-           * CORREÃÃO: o nÃ­vel vem do recorte que estÃ¡ sendo montado. NÃ­vel 1
-           * soma pais, nÃ­vel 2 soma filhos â e cada um encontra o seu custo.
+           * CORREÃÂÃÂO: o nÃÂ­vel vem do recorte que estÃÂ¡ sendo montado. NÃÂ­vel 1
+           * soma pais, nÃÂ­vel 2 soma filhos Ã¢ÂÂ e cada um encontra o seu custo.
            */
           const somarCustoPeriodo = (per, empAtiva, nivelAlvo) => {
             const nivelFiltro = nivelAlvo === 'filho' ? 'filho' : 'pai'
@@ -9483,17 +9529,17 @@ routerAdd(
                 )
                 if (!lote || !lote.length) break
                 /**
-                 * CUSTO DO PERÃODO DIRETO DA TABELA â 04/12/2026
+                 * CUSTO DO PERÃÂODO DIRETO DA TABELA Ã¢ÂÂ 04/12/2026
                  * =============================================
-                 * Aqui se lia `custo_mes` do registro, que Ã© o custo do mÃªs
-                 * em que a carga rodou. Agora o valor que interessa Ã© o do
-                 * perÃ­odo consultado â e ele jÃ¡ estÃ¡ gravado em
+                 * Aqui se lia `custo_mes` do registro, que ÃÂ© o custo do mÃÂªs
+                 * em que a carga rodou. Agora o valor que interessa ÃÂ© o do
+                 * perÃÂ­odo consultado Ã¢ÂÂ e ele jÃÂ¡ estÃÂ¡ gravado em
                  * `casafruti_cmv_grupo` pela carga corrigida.
                  *
                  * `custo_mes` continua sendo a coluna certa: a carga grava em
-                 * `custo_mes` o custo do perÃ­odo daquela linha (o registro Ã©
-                 * por perÃ­odo). O que mudou Ã© que a carga passou a usar a data
-                 * de fechamento do mÃªs, como todos os nÃ­veis.
+                 * `custo_mes` o custo do perÃÂ­odo daquela linha (o registro ÃÂ©
+                 * por perÃÂ­odo). O que mudou ÃÂ© que a carga passou a usar a data
+                 * de fechamento do mÃÂªs, como todos os nÃÂ­veis.
                  */
                 for (const r of lote) {
                   if (empAtiva && !empAtiva[String(r.getInt('codemp'))]) continue
@@ -9507,49 +9553,49 @@ routerAdd(
             return mapa
           }
           /**
-           * MESMAS LOJAS DO MÃS NO CUSTO DE A.A/M.A â 03/12/2026 (h1)
+           * MESMAS LOJAS DO MÃÂS NO CUSTO DE A.A/M.A Ã¢ÂÂ 03/12/2026 (h1)
            * ========================================================
            * MEDIDO:
-           *   out/26 M.A  card 51,17%  Â·  nÃ­vel 1 51,17%   â
-           *   out/26 A.A  card 56,38%  Â·  nÃ­vel 1 58,83%   â
-           *   nov/26 M.A  card 49,99%  Â·  nÃ­vel 1 49,99%   â
-           *   nov/26 A.A  card 55,84%  Â·  nÃ­vel 1 58,31%   â
+           *   out/26 M.A  card 51,17%  ÃÂ·  nÃÂ­vel 1 51,17%   Ã¢Â
+           *   out/26 A.A  card 56,38%  ÃÂ·  nÃÂ­vel 1 58,83%   Ã¢ÂÂ
+           *   nov/26 M.A  card 49,99%  ÃÂ·  nÃÂ­vel 1 49,99%   Ã¢Â
+           *   nov/26 A.A  card 55,84%  ÃÂ·  nÃÂ­vel 1 58,31%   Ã¢ÂÂ
            *
            * CAUSA: `somarCustoPeriodo` soma o custo de TODAS as empresas que
-           * tÃªm registro no perÃ­odo anterior. O FATURAMENTO de A.A, porÃ©m,
-           * vem de `porCodM2`, que jÃ¡ Ã© filtrado pelas lojas ativas no mÃªs.
+           * tÃÂªm registro no perÃÂ­odo anterior. O FATURAMENTO de A.A, porÃÂ©m,
+           * vem de `porCodM2`, que jÃÂ¡ ÃÂ© filtrado pelas lojas ativas no mÃÂªs.
            *
-           * Resultado: custo de loja que nÃ£o vende no mÃªs (empresa 7) entrava
-           * no numerador, mas o faturamento dela nÃ£o entrava no denominador â
-           * o percentual subia. M.A nÃ£o sofria porque a loja estava ativa no
-           * mÃªs anterior tambÃ©m.
+           * Resultado: custo de loja que nÃÂ£o vende no mÃÂªs (empresa 7) entrava
+           * no numerador, mas o faturamento dela nÃÂ£o entrava no denominador Ã¢ÂÂ
+           * o percentual subia. M.A nÃÂ£o sofria porque a loja estava ativa no
+           * mÃÂªs anterior tambÃÂ©m.
            *
-           * CORREÃÃO: o custo de A.A/M.A usa EXATAMENTE o mesmo conjunto de
-           * lojas do mÃªs (`empAtiva`). Mesma base, mesmo nÃºmero.
+           * CORREÃÂÃÂO: o custo de A.A/M.A usa EXATAMENTE o mesmo conjunto de
+           * lojas do mÃÂªs (`empAtiva`). Mesma base, mesmo nÃÂºmero.
            */
           /**
            * FATURAMENTO POR GRUPO VINDO DE `casafruti_produto_metricas`
            * ==========================================================
-           * Ã a MESMA tabela que o nÃ­vel 3 soma. UsÃ¡-la aqui garante que o
-           * grupo (N2) e a soma dos produtos (N3) contem a mesma histÃ³ria â
+           * ÃÂ a MESMA tabela que o nÃÂ­vel 3 soma. UsÃÂ¡-la aqui garante que o
+           * grupo (N2) e a soma dos produtos (N3) contem a mesma histÃÂ³ria Ã¢ÂÂ
            * era o item (d) do dono, aberto desde 04/12.
            *
-           * A chave Ã© o `codgrupai` (grupo pai). Para o nÃ­vel filho, uso
-           * `codgrupo` do produto, que Ã© o subgrupo.
+           * A chave ÃÂ© o `codgrupai` (grupo pai). Para o nÃÂ­vel filho, uso
+           * `codgrupo` do produto, que ÃÂ© o subgrupo.
            */
           /* faturamento consolidado em `porCodM2` (fonte unica acima) */
           const _naoUsadoProd = {}
           try {
             const perP = String(ano) + String(mes).padStart(2, '0')
             /**
-             * LEITURA PELA API INTERNA â 05/12/2026
+             * LEITURA PELA API INTERNA Ã¢ÂÂ 05/12/2026
              * ====================================
              * `findRecordsByFilter` neste JSVM devolve
              * `GoError: Invalid variable type: must be a pointer` quando o
-             * filtro Ã© composto (ou quando o campo vem nulo). Medido no log:
+             * filtro ÃÂ© composto (ou quando o campo vem nulo). Medido no log:
              *   [custo] leitura falhou: GoError: Invalid variable type
              *
-             * O `catch` engolia e `porGrupoProduto` ficava VAZIO â o N2 caÃ­a
+             * O `catch` engolia e `porGrupoProduto` ficava VAZIO Ã¢ÂÂ o N2 caÃÂ­a
              * de volta em `grupo_metricas` e o item (d) nunca fechava.
              *
              * A mesma consulta pela API interna responde em milissegundos.
@@ -9573,7 +9619,7 @@ routerAdd(
               const itensP = (rr.json && rr.json.items) || []
               if (!itensP.length) break
               for (const rp of itensP) {
-                /* aqui `rp` Ã© OBJETO JSON da API, nÃ£o Record do JSVM */
+                /* aqui `rp` ÃÂ© OBJETO JSON da API, nÃÂ£o Record do JSVM */
                 const chave = String(rp[nivel === 'filho' ? 'codgrupo' : 'codgrupai'] || '')
                 if (!_naoUsadoProd[chave]) {
                   _naoUsadoProd[chave] = { f: [0, 0, 0], cu: [0, 0, 0], qd: [0, 0, 0] }
@@ -9609,7 +9655,7 @@ routerAdd(
           }
 
           const nivelRecorte = nivel === 'filho' ? 'filho' : 'pai'
-          /* MARCO DE TEMPO â diagnostico 21/12/2026 (sonda removida depois) */
+          /* MARCO DE TEMPO Ã¢ÂÂ diagnostico 21/12/2026 (sonda removida depois) */
           let _t0 = 0
           try {
             _t0 = Date.now()
@@ -9621,7 +9667,7 @@ routerAdd(
           } catch (_) {}
 
           /**
-           * NOMES DO CADASTRO â uma consulta para todo o nÃ­vel (03/12/2026)
+           * NOMES DO CADASTRO Ã¢ÂÂ uma consulta para todo o nÃÂ­vel (03/12/2026)
            * Sem isso, todo grupo cujo registro traz o placeholder fica
            * "(sem grupo)" na tela mesmo existindo no ERP.
            */
@@ -9637,18 +9683,18 @@ routerAdd(
 
           const gruposCmv = []
           /**
-           * A LISTA DE GRUPOS TEM DE INCLUIR OS DA BASE NOVA â item d
+           * A LISTA DE GRUPOS TEM DE INCLUIR OS DA BASE NOVA Ã¢ÂÂ item d
            * ========================================================
            * `codigos` vinha de `porCodM2` (grupo_metricas) + `listaCmv`
-           * (cmv_grupo). Se um grupo existe sÃ³ em `produto_metricas` â que Ã©
-           * agora a fonte do faturamento â ele NUNCA entrava no laÃ§o e
+           * (cmv_grupo). Se um grupo existe sÃÂ³ em `produto_metricas` Ã¢ÂÂ que ÃÂ©
+           * agora a fonte do faturamento Ã¢ÂÂ ele NUNCA entrava no laÃÂ§o e
            * desaparecia da tela.
            *
-           * MEDIDO antes desta correÃ§Ã£o: o total do N2 caiu de R$ 147.812,41
+           * MEDIDO antes desta correÃÂ§ÃÂ£o: o total do N2 caiu de R$ 147.812,41
            * para R$ 131.290,59 (R$ 16.664,63 a menos), porque os grupos
-           * ausentes de `grupo_metricas` simplesmente nÃ£o eram iterados.
+           * ausentes de `grupo_metricas` simplesmente nÃÂ£o eram iterados.
            */
-          /* `porCodM2` jÃ¡ Ã© a fonte Ãºnica consolidada de produto_metricas */
+          /* `porCodM2` jÃÂ¡ ÃÂ© a fonte ÃÂºnica consolidada de produto_metricas */
           const baseFat = Object.keys(porCodM2)
           const porCodCmv = {}
           for (const a of listaCmv) porCodCmv[String(a.codgrupo)] = a
@@ -9656,31 +9702,31 @@ routerAdd(
             new Set(baseFat.concat(listaCmv.map((a) => String(a.codgrupo)))),
           )
           /**
-           * CUSTO POR GRUPO â UMA CONSULTA AO ORACLE, ANTES DO LAÃO
+           * CUSTO POR GRUPO Ã¢ÂÂ UMA CONSULTA AO ORACLE, ANTES DO LAÃÂO
            * =====================================================
            * Tentei pela tabela local `casafruti_custo` duas vezes e as duas
-           * terminaram em HTTP 504: ela tem 1.166.853 linhas atÃ© nov/26 â
+           * terminaram em HTTP 504: ela tem 1.166.853 linhas atÃÂ© nov/26 Ã¢ÂÂ
            * consultar por bloco de produto dava centenas de idas ao banco, e
-           * varrer tudo sÃ£o 1.167 pÃ¡ginas.
+           * varrer tudo sÃÂ£o 1.167 pÃÂ¡ginas.
            *
-           * O Oracle jÃ¡ tem a funÃ§Ã£o de custo. Uma consulta agregada por grupo
-           * devolve tudo, com a MESMA rÃ©gua que a tabela local guarda
-           * (`cussemicm`, validado em 180 comparaÃ§Ãµes).
+           * O Oracle jÃÂ¡ tem a funÃÂ§ÃÂ£o de custo. Uma consulta agregada por grupo
+           * devolve tudo, com a MESMA rÃÂ©gua que a tabela local guarda
+           * (`cussemicm`, validado em 180 comparaÃÂ§ÃÂµes).
            *
-           * Roda UMA vez e o resultado serve todas as linhas do nÃ­vel â rodar
-           * dentro do laÃ§o seria uma consulta por grupo.
+           * Roda UMA vez e o resultado serve todas as linhas do nÃÂ­vel Ã¢ÂÂ rodar
+           * dentro do laÃÂ§o seria uma consulta por grupo.
            */
           /**
-           * CONSULTA DO ORACLE DESATIVADA â 05/12/2026
+           * CONSULTA DO ORACLE DESATIVADA Ã¢ÂÂ 05/12/2026
            * =========================================
-           * `SUM(QTDNEG Ã CFSA_GET_CUS_MED_SEM_ICMS(...))` agrupado por grupo
-           * devolve **edge HTTP 504**: a funÃ§Ã£o de custo por linha estoura o
-           * tempo do proxy mesmo numa consulta sÃ³ (medido: 504 em todas as
+           * `SUM(QTDNEG ÃÂ CFSA_GET_CUS_MED_SEM_ICMS(...))` agrupado por grupo
+           * devolve **edge HTTP 504**: a funÃÂ§ÃÂ£o de custo por linha estoura o
+           * tempo do proxy mesmo numa consulta sÃÂ³ (medido: 504 em todas as
            * tentativas, sempre essa linha no log).
            *
            * O custo vem da tabela local `casafruti_custo` (5.870 dos 8.905
-           * produtos do perÃ­odo resolvidos em ~25 s). A consulta Oracle fica
-           * registrada aqui como tentativa e Ã© pulada.
+           * produtos do perÃÂ­odo resolvidos em ~25 s). A consulta Oracle fica
+           * registrada aqui como tentativa e ÃÂ© pulada.
            */
           if (false) {
             mapaCustoOracle = {}
@@ -9697,14 +9743,14 @@ routerAdd(
                 'JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
                 'JOIN TGFGRU GRU ON GRU.CODGRUPOPROD = PRO.CODGRUPOPROD ' +
                 /**
-                 * GRUPO DE TOPO NÃO TEM PAI â 07/12/2026
+                 * GRUPO DE TOPO NÃÂO TEM PAI Ã¢ÂÂ 07/12/2026
                  * ======================================
-                 * Os grupos de TOPO em TGFGRU tÃªm `CODGRUPAI = -999999999`
-                 * (medi: 15 grupos). Um `JOIN` exige que esse cÃ³digo exista
-                 * como `CODGRUPOPROD` â ele nÃ£o existe â e o produto Ã©
+                 * Os grupos de TOPO em TGFGRU tÃÂªm `CODGRUPAI = -999999999`
+                 * (medi: 15 grupos). Um `JOIN` exige que esse cÃÂ³digo exista
+                 * como `CODGRUPOPROD` Ã¢ÂÂ ele nÃÂ£o existe Ã¢ÂÂ e o produto ÃÂ©
                  * descartado. Resultado: grupos de topo devolviam zero.
                  *
-                 * `LEFT JOIN` mantÃ©m todos os produtos.
+                 * `LEFT JOIN` mantÃÂ©m todos os produtos.
                  */
                 'LEFT JOIN TGFGRU GRUPAI ON GRUPAI.CODGRUPOPROD = GRU.CODGRUPAI ' +
                 'WHERE CAB.DTNEG >= ' +
@@ -9744,17 +9790,17 @@ routerAdd(
             const a = porCodCmv[codStr] || {
               codgrupo: Number(codStr),
               /**
-               * GRUPO SEM CUSTO AINDA TEM NOME â 03/12/2026 (item a)
+               * GRUPO SEM CUSTO AINDA TEM NOME Ã¢ÂÂ 03/12/2026 (item a)
                * ===================================================
-               * A tela mostrava MERCEARIA, NÃO ALIMENTAR e OUTROS como
+               * A tela mostrava MERCEARIA, NÃÂO ALIMENTAR e OUTROS como
                * "(sem grupo)" no card CMV, com `cmv = 0`.
                *
-               * CAUSA AQUI: quando o grupo tem faturamento mas NÃO tem linha
+               * CAUSA AQUI: quando o grupo tem faturamento mas NÃÂO tem linha
                * em `casafruti_cmv_grupo` (nenhum produto dele entrou no
-               * cÃ¡lculo de custo), este fallback nascia com o texto fixo
-               * "(sem grupo)" â perdendo um nome que existe no TGFGRU.
+               * cÃÂ¡lculo de custo), este fallback nascia com o texto fixo
+               * "(sem grupo)" Ã¢ÂÂ perdendo um nome que existe no TGFGRU.
                *
-               * O nome real Ã© resolvido logo abaixo, por `nomeGrupoCmv`.
+               * O nome real ÃÂ© resolvido logo abaixo, por `nomeGrupoCmv`.
                */
               grupo: null,
               c1: 0,
@@ -9765,11 +9811,11 @@ routerAdd(
               q3: 0,
             }
             /**
-             * RESOLVE O NOME DO GRUPO PELO CADASTRO â item a (03/12/2026)
+             * RESOLVE O NOME DO GRUPO PELO CADASTRO Ã¢ÂÂ item a (03/12/2026)
              * =========================================================
-             * `nomeGrupoCmv` Ã© montado uma vez com um SELECT em TGFGRU.
-             * Assim o grupo aparece com o nome do ERP mesmo quando nÃ£o tem
-             * custo carregado â o que faltava era sÃ³ o rÃ³tulo, nÃ£o o grupo.
+             * `nomeGrupoCmv` ÃÂ© montado uma vez com um SELECT em TGFGRU.
+             * Assim o grupo aparece com o nome do ERP mesmo quando nÃÂ£o tem
+             * custo carregado Ã¢ÂÂ o que faltava era sÃÂ³ o rÃÂ³tulo, nÃÂ£o o grupo.
              */
             const nomeDoGrupo = (function () {
               const doRegistro = a.grupo ? String(a.grupo).trim() : ''
@@ -9780,39 +9826,39 @@ routerAdd(
             })()
 
             /**
-             * CUSTO DO GRUPO CALCULADO POR PRODUTO â item i1 (05/12/2026)
+             * CUSTO DO GRUPO CALCULADO POR PRODUTO Ã¢ÂÂ item i1 (05/12/2026)
              * ==========================================================
              * O DONO: "fazer o N2 somar o custo de produto_metricas em vez de
              * ler o gravado".
              *
-             * MEDIDO (SUÃNO, nov/26):
+             * MEDIDO (SUÃÂNO, nov/26):
              *   N2 lia `custo_mes` de `cmv_grupo` ........ R$ 75.360,47
              *   N3 recalculava produto a produto ......... R$ 73.166,53
-             *   diferenÃ§a ................................ R$  2.193,94
+             *   diferenÃÂ§a ................................ R$  2.193,94
              *
-             * CAUSA: sÃ£o duas rÃ©guas de custo. `cmv_grupo` foi gravado pela
+             * CAUSA: sÃÂ£o duas rÃÂ©guas de custo. `cmv_grupo` foi gravado pela
              * carga; o N3 recalcula com `custoLocalGp` (tabela
-             * `casafruti_custo`) Ã quantidade. O `custo` gravado dentro de
-             * `produto_metricas` NÃO serve como fonte: medi o campo e ele
-             * estÃ¡ praticamente vazio (R$ 80,78 para 328 linhas de SUÃNO).
+             * `casafruti_custo`) ÃÂ quantidade. O `custo` gravado dentro de
+             * `produto_metricas` NÃÂO serve como fonte: medi o campo e ele
+             * estÃÂ¡ praticamente vazio (R$ 80,78 para 328 linhas de SUÃÂNO).
              *
-             * CORREÃÃO: o N2 soma, produto a produto, `custo_local Ã qtd` das
-             * linhas do perÃ­odo â exatamente como o N3. As quantidades e os
-             * produtos vÃªm de `porDetalheProduto`, montado junto com a fonte
-             * Ãºnica do faturamento.
+             * CORREÃÂÃÂO: o N2 soma, produto a produto, `custo_local ÃÂ qtd` das
+             * linhas do perÃÂ­odo Ã¢ÂÂ exatamente como o N3. As quantidades e os
+             * produtos vÃÂªm de `porDetalheProduto`, montado junto com a fonte
+             * ÃÂºnica do faturamento.
              */
             /**
-             * CUSTO DO GRUPO â PRODUTO A PRODUTO PELA TABELA LOCAL
+             * CUSTO DO GRUPO Ã¢ÂÂ PRODUTO A PRODUTO PELA TABELA LOCAL
              * ===================================================
              * O DONO: "somar o custo de produto_metricas em vez de ler o
              * gravado".
              *
-             * `custoDoGrupo` nasce com o valor GRAVADO (`a.c1`) e sÃ³ Ã©
-             * substituÃ­do quando hÃ¡ como recalcular. A ordem Ã©:
-             *   1. `mapaCustoOracle` (hoje desativado â a consulta com a
-             *      funÃ§Ã£o de custo por linha devolve edge HTTP 504)
-             *   2. `mapaCustoMes[codprod] Ã qtd` das linhas do grupo, que Ã©
-             *      exatamente o que o nÃ­vel 3 faz
+             * `custoDoGrupo` nasce com o valor GRAVADO (`a.c1`) e sÃÂ³ ÃÂ©
+             * substituÃÂ­do quando hÃÂ¡ como recalcular. A ordem ÃÂ©:
+             *   1. `mapaCustoOracle` (hoje desativado Ã¢ÂÂ a consulta com a
+             *      funÃÂ§ÃÂ£o de custo por linha devolve edge HTTP 504)
+             *   2. `mapaCustoMes[codprod] ÃÂ qtd` das linhas do grupo, que ÃÂ©
+             *      exatamente o que o nÃÂ­vel 3 faz
              *   3. o gravado, quando nenhum dos dois cobre o produto
              */
             let custoDoGrupo = a.c1
@@ -9838,57 +9884,57 @@ routerAdd(
                 }
               }
             }
-            const cmvMes = a.q1 ? a.c1 / a.q1 : null // custo unitÃ¡rio mÃ©dio
+            const cmvMes = a.q1 ? a.c1 / a.q1 : null // custo unitÃÂ¡rio mÃÂ©dio
             /**
-             * FATURAMENTO DO GRUPO â MESMA BASE DO NÃVEL 3 (item d)
+             * FATURAMENTO DO GRUPO Ã¢ÂÂ MESMA BASE DO NÃÂVEL 3 (item d)
              * =====================================================
-             * O DONO (05/12/2026): "por que o % CMV do nÃ­vel 2 estÃ¡ diferente
-             * do rodapÃ© do nÃ­vel 3? como o nÃ­vel 2 Ã© o nÃ­vel 3 agrupado, o
-             * valor correto Ã© o do nÃ­vel 3?"
+             * O DONO (05/12/2026): "por que o % CMV do nÃÂ­vel 2 estÃÂ¡ diferente
+             * do rodapÃÂ© do nÃÂ­vel 3? como o nÃÂ­vel 2 ÃÂ© o nÃÂ­vel 3 agrupado, o
+             * valor correto ÃÂ© o do nÃÂ­vel 3?"
              *
-             * MEDIDO (SUÃNO, nov/26): N2 50,98% Â· N3 51,21%.
-             * Faturamento: N2 R$ 147.812,41 Â· N3 R$ 147.955,22.
+             * MEDIDO (SUÃÂNO, nov/26): N2 50,98% ÃÂ· N3 51,21%.
+             * Faturamento: N2 R$ 147.812,41 ÃÂ· N3 R$ 147.955,22.
              *
-             * CAUSA: o N2 lÃª `casafruti_grupo_metricas` e o N3 soma
-             * `casafruti_produto_metricas`. SÃ£o DUAS cargas que leem o ERP em
-             * momentos diferentes â medi loja por loja e divergiam em 4 das 10
-             * (emp1 +13,98 Â· emp6 +17,29 Â· emp9 +75,89 Â· emp7 +65,39).
-             * Recarregar as duas na mesma rodada NÃO resolveu: o ERP muda
+             * CAUSA: o N2 lÃÂª `casafruti_grupo_metricas` e o N3 soma
+             * `casafruti_produto_metricas`. SÃÂ£o DUAS cargas que leem o ERP em
+             * momentos diferentes Ã¢ÂÂ medi loja por loja e divergiam em 4 das 10
+             * (emp1 +13,98 ÃÂ· emp6 +17,29 ÃÂ· emp9 +75,89 ÃÂ· emp7 +65,39).
+             * Recarregar as duas na mesma rodada NÃÂO resolveu: o ERP muda
              * entre uma consulta e outra.
              *
-             * Como o N2 Ã© o N3 agrupado, a base tem de ser a MESMA. Uso
+             * Como o N2 ÃÂ© o N3 agrupado, a base tem de ser a MESMA. Uso
              * `produto_metricas` (o mesmo dado que o N3 soma) quando existir
-             * para o perÃ­odo; `grupo_metricas` fica como reserva para perÃ­odo
+             * para o perÃÂ­odo; `grupo_metricas` fica como reserva para perÃÂ­odo
              * sem carga de produto.
              */
             const m = porCodM2[String(codStr)] || null
             const fatM = m ? m.f[0] : 0
             const fatA = m ? m.f[1] : 0
             const fatMa = m ? m.f[2] : 0
-            /* custo de A.A/M.A vem da tabela do perÃ­odo respectivo */
+            /* custo de A.A/M.A vem da tabela do perÃÂ­odo respectivo */
             const custoAA = custoAAper[codStr] !== undefined ? custoAAper[codStr] : 0
             const custoMA = custoMAper[codStr] !== undefined ? custoMAper[codStr] : 0
             /**
-             * O PERCENTUAL USA O MESMO CUSTO DA COLUNA â 05/12/2026
+             * O PERCENTUAL USA O MESMO CUSTO DA COLUNA Ã¢ÂÂ 05/12/2026
              * ===================================================
-             * O campo `custo_mes` jÃ¡ passou a ser `custoDoGrupo` (recalculado
+             * O campo `custo_mes` jÃÂ¡ passou a ser `custoDoGrupo` (recalculado
              * produto a produto), mas o percentual continuava dividindo `a.c1`
              * (o custo GRAVADO). Resultado: a linha mostrava um custo e um %
-             * CMV calculado sobre outro â e o N2 nÃ£o fechava com o N3.
+             * CMV calculado sobre outro Ã¢ÂÂ e o N2 nÃÂ£o fechava com o N3.
              */
             const pctMes = fatM ? (custoDoGrupo / fatM) * 100 : null
             const pctAA = fatA ? (custoAA / fatA) * 100 : null
             const pctMA = fatMa ? (custoMA / fatMa) * 100 : null
             gruposCmv.push({
               codgrupo: a.codgrupo,
-              /* nome resolvido no cadastro â nunca o placeholder (item a) */
+              /* nome resolvido no cadastro Ã¢ÂÂ nunca o placeholder (item a) */
               grupo: nomeDoGrupo,
               faturamento_mes: round2(fatM),
               faturamento_aa: round2(fatA),
               faturamento_ma: round2(fatMa),
               var_aa: fatA ? Math.round(((fatM - fatA) / fatA) * 1000) / 10 : null,
               var_ma: fatMa ? Math.round(((fatM - fatMa) / fatMa) * 1000) / 10 : null,
-              // % CMV calculado aqui: custo Ã· faturamento do MESMO grupo
+              // % CMV calculado aqui: custo ÃÂ· faturamento do MESMO grupo
               cmv_mes: cmvPct2(pctMes),
               cmv_aa: cmvPct2(pctAA),
               cmv_ma: cmvPct2(pctMA),
@@ -9901,7 +9947,7 @@ routerAdd(
                   ? Math.round((cmvPct2(pctMes) - cmvPct2(pctMA)) * 100) / 100
                   : null,
               custo_mes: round2(custoDoGrupo),
-              /* custo de A.A/M.A agora vem da tabela do perÃ­odo respectivo */
+              /* custo de A.A/M.A agora vem da tabela do perÃÂ­odo respectivo */
               custo_aa: round2(custoAA),
               custo_ma: round2(custoMA),
               qtd_custo_mes: round2(a.q1),
@@ -9909,22 +9955,22 @@ routerAdd(
               qtd_custo_ma: round2(a.q3),
               custo_unit_mes: round2(cmvMes),
               /**
-               * CUPOM, TICKET E PREÃO NO CAMINHO DO CMV â item 3 (05/12/2026)
+               * CUPOM, TICKET E PREÃÂO NO CAMINHO DO CMV Ã¢ÂÂ item 3 (05/12/2026)
                * ==========================================================
-               * O DONO: "no card TICKET MÃDIO nÃ£o hÃ¡ valores nas colunas
-               * Ticket, Ticket M.A e Ticket A.A na grade dos nÃ­veis 1 e 2".
+               * O DONO: "no card TICKET MÃÂDIO nÃÂ£o hÃÂ¡ valores nas colunas
+               * Ticket, Ticket M.A e Ticket A.A na grade dos nÃÂ­veis 1 e 2".
                *
-               * CAUSA: este bloco â que Ã© o caminho usado quando a tela abre o
-               * card CMV â nascia com cupom 0 e ticket `null` fixos, porque o
-               * CMV sÃ³ precisava de custo e faturamento. Mas a MESMA grade
-               * serve o card Ticket, e lÃ¡ as colunas vinham vazias.
+               * CAUSA: este bloco Ã¢ÂÂ que ÃÂ© o caminho usado quando a tela abre o
+               * card CMV Ã¢ÂÂ nascia com cupom 0 e ticket `null` fixos, porque o
+               * CMV sÃÂ³ precisava de custo e faturamento. Mas a MESMA grade
+               * serve o card Ticket, e lÃÂ¡ as colunas vinham vazias.
                *
-               * `m` (de `porCodM2`) jÃ¡ tem faturamento e cupons dos 3
-               * perÃ­odos do prÃ³prio grupo â basta usar.
+               * `m` (de `porCodM2`) jÃÂ¡ tem faturamento e cupons dos 3
+               * perÃÂ­odos do prÃÂ³prio grupo Ã¢ÂÂ basta usar.
                *
-               * Ticket do grupo = faturamento do grupo Ã· notas que o grupo
-               * tocou. Ã divisÃ­vel e honesto; o que NÃO se pode somar Ã© o
-               * cupom de vÃ¡rios grupos (mesma nota em vÃ¡rios).
+               * Ticket do grupo = faturamento do grupo ÃÂ· notas que o grupo
+               * tocou. ÃÂ divisÃÂ­vel e honesto; o que NÃÂO se pode somar ÃÂ© o
+               * cupom de vÃÂ¡rios grupos (mesma nota em vÃÂ¡rios).
                */
               cupons_mes: m ? m.cu[0] || 0 : 0,
               cupons_aa: m ? m.cu[1] || 0 : 0,
@@ -9958,14 +10004,14 @@ routerAdd(
                   ? Math.round((fatM / m.qd[0] / (fatMa / m.qd[2]) - 1) * 1000) / 10
                   : null,
               /**
-               * CUSTO MÃDIO NO RAMO DO CMV â itens CFAT b / CMV b (08/12/2026)
+               * CUSTO MÃÂDIO NO RAMO DO CMV Ã¢ÂÂ itens CFAT b / CMV b (08/12/2026)
                * ===========================================================
                * Este bloco monta a grade quando `tipo=cmv` (o caminho que o
                * card CMV usa) e ficou sem o campo. O filtro do front testa
-               * `custo_medio_mes`, recebia `undefined` e nÃ£o filtrava nada â
-               * era por isso que marcar "sem custo" nÃ£o mudava a tela.
+               * `custo_medio_mes`, recebia `undefined` e nÃÂ£o filtrava nada Ã¢ÂÂ
+               * era por isso que marcar "sem custo" nÃÂ£o mudava a tela.
                *
-               * Custo mÃ©dio do grupo = custo do grupo Ã· quantidade vendida.
+               * Custo mÃÂ©dio do grupo = custo do grupo ÃÂ· quantidade vendida.
                */
               custo_medio_mes:
                 m && m.qd[0] && Number(m.qd[0]) !== 0
@@ -9973,46 +10019,46 @@ routerAdd(
                   : null,
               qtd_mes: m && m.qd[0] ? round2(m.qd[0]) : null,
               /**
-               * PRODUTOS SEM CUSTO â CFAT/CMV b (08/12/2026)
+               * PRODUTOS SEM CUSTO Ã¢ÂÂ CFAT/CMV b (08/12/2026)
                * ===========================================
-               * Mesmo contador do ramo de faturamento: vem do nÃ­vel de produto
+               * Mesmo contador do ramo de faturamento: vem do nÃÂ­vel de produto
                * (`casafruti_produto_metricas`), montado em `semCustoPorGrupo`
-               * antes deste laÃ§o. O filtro do front usa este nÃºmero, nÃ£o a
-               * mÃ©dia do grupo.
+               * antes deste laÃÂ§o. O filtro do front usa este nÃÂºmero, nÃÂ£o a
+               * mÃÂ©dia do grupo.
                */
               /**
-               * O ramo CMV roda em OUTRO escopo (nÃ£o enxerga
-               * `semCustoPorGrupo`) â era o `ReferenceError` do log. Aqui o
-               * contador vem dos produtos do prÃ³prio grupo, em `porDetalheProduto`,
-               * que jÃ¡ estÃ¡ carregado neste laÃ§o.
+               * O ramo CMV roda em OUTRO escopo (nÃÂ£o enxerga
+               * `semCustoPorGrupo`) Ã¢ÂÂ era o `ReferenceError` do log. Aqui o
+               * contador vem dos produtos do prÃÂ³prio grupo, em `porDetalheProduto`,
+               * que jÃÂ¡ estÃÂ¡ carregado neste laÃÂ§o.
                */
               /**
-               * CONTADOR POR GRUPO DO CMV â vem de `casafruti_cmv_grupo`
+               * CONTADOR POR GRUPO DO CMV Ã¢ÂÂ vem de `casafruti_cmv_grupo`
                * =====================================================
-               * Esta coleÃ§Ã£o jÃ¡ guarda `sem_custo` por grupo, calculado na
-               * carga a partir dos PRODUTOS â exatamente a direÃ§Ã£o que o dono
-               * definiu (o custo nasce no produto e Ã© agrupado).
+               * Esta coleÃÂ§ÃÂ£o jÃÂ¡ guarda `sem_custo` por grupo, calculado na
+               * carga a partir dos PRODUTOS Ã¢ÂÂ exatamente a direÃÂ§ÃÂ£o que o dono
+               * definiu (o custo nasce no produto e ÃÂ© agrupado).
                *
                * Antes eu tentava derivar de `porDetalheProduto`, que neste
-               * caminho estÃ¡ vazio: o contador saÃ­a 0 e o filtro nÃ£o achava
+               * caminho estÃÂ¡ vazio: o contador saÃÂ­a 0 e o filtro nÃÂ£o achava
                * nenhum grupo.
                */
               /**
-               * `sem_custo` JÃ VEM em `casafruti_cmv_grupo`
+               * `sem_custo` JÃÂ VEM em `casafruti_cmv_grupo`
                * ==========================================
-               * A coleÃ§Ã£o guarda o contador por grupo, calculado na carga a
-               * partir dos PRODUTOS â a direÃ§Ã£o que o dono definiu. `a` Ã© a
-               * linha jÃ¡ adaptada por `adaptarCg`, que expÃµe qualquer campo
-               * por `getFloat`. NÃ£o hÃ¡ mapa intermediÃ¡rio: leio direto.
+               * A coleÃÂ§ÃÂ£o guarda o contador por grupo, calculado na carga a
+               * partir dos PRODUTOS Ã¢ÂÂ a direÃÂ§ÃÂ£o que o dono definiu. `a` ÃÂ© a
+               * linha jÃÂ¡ adaptada por `adaptarCg`, que expÃÂµe qualquer campo
+               * por `getFloat`. NÃÂ£o hÃÂ¡ mapa intermediÃÂ¡rio: leio direto.
                */
               produtos_sem_custo: Number(semCustoCmv[String(codStr)] || 0),
             })
           }
           /**
-           * EXCLUSAO NA SAIDA DO CMV â CFAT a0, 23/12/2026.
+           * EXCLUSAO NA SAIDA DO CMV Ã¢ÂÂ CFAT a0, 23/12/2026.
            * Mesma regra da saida de metricas: sai codgrupo 0 e prefixo 14/15/16.
-           * (O CMV nao trazia 150000/160000 â medido: 12 linhas contra 15 do
-           * Faturamento â mas `<SEM GRUPO>` vinha. Agora sai dos dois.)
+           * (O CMV nao trazia 150000/160000 Ã¢ÂÂ medido: 12 linhas contra 15 do
+           * Faturamento Ã¢ÂÂ mas `<SEM GRUPO>` vinha. Agora sai dos dois.)
            */
           const _cmvFinais = gruposCmv.filter(function (gC2) {
             const sC2 = String(
@@ -10031,22 +10077,22 @@ routerAdd(
             nivel: nivel,
             pai: nivel === 'filho' ? pai : null,
             tipo: tipo,
-            periodo: 'MÃªs ' + mm + '/' + ano,
-            comparativos: { aa: 'mesmo mÃªs de ' + (ano - 1), ma: mmMA + '/' + anoMA },
+            periodo: 'MÃÂªs ' + mm + '/' + ano,
+            comparativos: { aa: 'mesmo mÃÂªs de ' + (ano - 1), ma: mmMA + '/' + anoMA },
             total: _cmvFinais.length,
             grupos: _cmvFinais,
-            // CMV por grupo nÃ£o tem a base de faturamento aqui; o percentual
-            // Ã© calculado no cliente contra o faturamento do mesmo grupo.
+            // CMV por grupo nÃÂ£o tem a base de faturamento aqui; o percentual
+            // ÃÂ© calculado no cliente contra o faturamento do mesmo grupo.
             custo_local: true,
             cache: { hit: false, fonte: 'casafruti_cmv_grupo' },
           }
-          /* GRAVA O CACHE DO CARD CMV â 21/12/2026 (pendencia B).
+          /* GRAVA O CACHE DO CARD CMV Ã¢ÂÂ 21/12/2026 (pendencia B).
              ESTE e' o caminho que a tela chama: ?nivel=pai&tipo=cmv.
              Sem cache ele paga 17-22 s em TODA abertura: para montar os tres
              mapas de custo a rota pagina casafruti_custo ate 200 vezes.
              A LEITURA da mesma chave esta no inicio do handler.
              Mes fechado: 30 dias (nao muda mais). O resto: 720 min.
-             sem_custo=1 NAO e' cacheado â e' recorte de trabalho, nao de
+             sem_custo=1 NAO e' cacheado Ã¢ÂÂ e' recorte de trabalho, nao de
              indicador, e muda a cada carga de custo. */
           try {
             if (String(q.sem_custo || '') !== '1') {
@@ -10097,7 +10143,7 @@ routerAdd(
     // ------------------------------------------------------------------
     // Montagem da SQL
     //
-    // O CASE define a JANELA de cada nota (1=mÃªs, 2=A.A, 3=M.A). O GROUP BY
+    // O CASE define a JANELA de cada nota (1=mÃÂªs, 2=A.A, 3=M.A). O GROUP BY
     // leva o mesmo CASE, e o SELECT externo consolida por grupo.
     // ------------------------------------------------------------------
     const caseJanela =
@@ -10125,48 +10171,48 @@ routerAdd(
         : "NVL(GRU.DESCRGRUPOPROD, '(sem grupo)')"
 
     // ------------------------------------------------------------------
-    // FILTRO DO PAI â REESCRITO 28/11/2026 (bug do "Something went wrong")
+    // FILTRO DO PAI Ã¢ÂÂ REESCRITO 28/11/2026 (bug do "Something went wrong")
     //
-    // HISTÃRICO DO ERRO
-    //  Â· VersÃ£o 1 filtrava `GRU.CODGRUPAI = pai` sobre LEFT JOIN de TGFGRU:
+    // HISTÃÂRICO DO ERRO
+    //  ÃÂ· VersÃÂ£o 1 filtrava `GRU.CODGRUPAI = pai` sobre LEFT JOIN de TGFGRU:
     //    estourava 120 s e devolvia vazio.
-    //  Â· VersÃ£o 2 (27/11) trocou por
+    //  ÃÂ· VersÃÂ£o 2 (27/11) trocou por
     //    `PRO.CODGRUPOPROD IN (SELECT G.CODGRUPOPROD FROM TGFGRU G WHERE ...)`.
     //    Funcionou em testes pontuais, mas em 28/11 o dono relatou
     //    "Something went wrong" ao abrir o grupo pai HORTIFRUTI.
-    //  Â· MEDIDO agora, na mesma base e no mesmo mÃªs:
-    //      pai=10000  (HORTIFRUTI) â HTTP 504 (timeout)
-    //      pai=100000 (AÃOUGUE)    â 200, 5 subgrupos
-    //      pai=70000  (PAS REFR.)  â 200, 11 subgrupos
-    //    Ou seja: o `IN` com subquery nÃ£o tem plano estÃ¡vel â funciona para uns
+    //  ÃÂ· MEDIDO agora, na mesma base e no mesmo mÃÂªs:
+    //      pai=10000  (HORTIFRUTI) Ã¢ÂÂ HTTP 504 (timeout)
+    //      pai=100000 (AÃÂOUGUE)    Ã¢ÂÂ 200, 5 subgrupos
+    //      pai=70000  (PAS REFR.)  Ã¢ÂÂ 200, 11 subgrupos
+    //    Ou seja: o `IN` com subquery nÃÂ£o tem plano estÃÂ¡vel Ã¢ÂÂ funciona para uns
     //    pais e estoura em outros, dependendo da quantidade de produtos.
     //
-    // CORREÃÃO APLICADA
+    // CORREÃÂÃÂO APLICADA
     // Filtro direto na coluna de hierarquia: `GRU.CODGRUPAI = pai`.
     // Medido em 23 s com o mesmo recorte que estourava (HORTIFRUTI, out/2026),
     // devolvendo os 6 subgrupos corretos (FRUTAS, LEGUMES, VERDURAS, ...).
     //
-    // O `IN` foi o remÃ©dio que virou doenÃ§a: ele existia para "usar Ã­ndice",
-    // mas o que resolve de fato Ã© nÃ£o abrir a tabela de produtos inteira â
+    // O `IN` foi o remÃÂ©dio que virou doenÃÂ§a: ele existia para "usar ÃÂ­ndice",
+    // mas o que resolve de fato ÃÂ© nÃÂ£o abrir a tabela de produtos inteira Ã¢ÂÂ
     // e o JOIN direto com TGFGRU faz isso, porque o filtro por CODGRUPAI
-    // corta a Ã¡rvore antes de chegar em TGFITE.
+    // corta a ÃÂ¡rvore antes de chegar em TGFITE.
     // ------------------------------------------------------------------
     // ------------------------------------------------------------------
-    // FILTRO DO PAI â REESCRITO 28/11/2026 (a versÃ£o anterior dava 502)
+    // FILTRO DO PAI Ã¢ÂÂ REESCRITO 28/11/2026 (a versÃÂ£o anterior dava 502)
     //
-    // MEDIDO na produÃ§Ã£o, cupons do pai HORTIFRUTI (10000), nov/2026:
-    //   `AND GRU.CODGRUPAI = 10000` sobre o JOIN â **502 em 45 s** (estourou)
-    //   `AND PRO.CODPROD IN (SELECT ... do pai)` â **200 em 26 s**
+    // MEDIDO na produÃÂ§ÃÂ£o, cupons do pai HORTIFRUTI (10000), nov/2026:
+    //   `AND GRU.CODGRUPAI = 10000` sobre o JOIN Ã¢ÂÂ **502 em 45 s** (estourou)
+    //   `AND PRO.CODPROD IN (SELECT ... do pai)` Ã¢ÂÂ **200 em 26 s**
     //
     // Filtrar pela coluna de hierarquia dentro do JOIN com TGFITE obriga o
     // Oracle a montar o conjunto inteiro antes de cortar. Com a subquery de
-    // produtos, o corte acontece em TGFPRO â tabela pequena â e o fato sÃ³ Ã©
+    // produtos, o corte acontece em TGFPRO Ã¢ÂÂ tabela pequena Ã¢ÂÂ e o fato sÃÂ³ ÃÂ©
     // lido para os produtos que interessam.
     //
-    // Ã a mesma inversÃ£o que jÃ¡ tinha sido usada em 27/11; a troca para
-    // `GRU.CODGRUPAI` de hoje serviu para o caso sem cupom mas NÃO se sustenta
-    // quando a mÃ©trica exige COUNT(DISTINCT NUNOTA). Fica a forma com subquery,
-    // que Ã© a Ãºnica que devolve 200 nos dois casos.
+    // ÃÂ a mesma inversÃÂ£o que jÃÂ¡ tinha sido usada em 27/11; a troca para
+    // `GRU.CODGRUPAI` de hoje serviu para o caso sem cupom mas NÃÂO se sustenta
+    // quando a mÃÂ©trica exige COUNT(DISTINCT NUNOTA). Fica a forma com subquery,
+    // que ÃÂ© a ÃÂºnica que devolve 200 nos dois casos.
     // ------------------------------------------------------------------
     const filtroPai =
       nivel === 'filho'
@@ -10180,41 +10226,41 @@ routerAdd(
         : ''
 
     /**
-     * RATEIO DO DESCONTO DE NOTA â correÃ§Ã£o dos 2,68% (27/11/2026)
+     * RATEIO DO DESCONTO DE NOTA Ã¢ÂÂ correÃÂ§ÃÂ£o dos 2,68% (27/11/2026)
      *
-     * `VLRDESCTOT` Ã© desconto aplicado no FECHAMENTO da nota e nÃ£o Ã©
-     * distribuÃ­do aos itens. Por isso a soma dos grupos (que vem de VLRTOT)
+     * `VLRDESCTOT` ÃÂ© desconto aplicado no FECHAMENTO da nota e nÃÂ£o ÃÂ©
+     * distribuÃÂ­do aos itens. Por isso a soma dos grupos (que vem de VLRTOT)
      * nunca fechava com o KPI (que vem de VLRNOTA).
      *
-     * SoluÃ§Ã£o: ratear o desconto proporcionalmente a cada item, usando
+     * SoluÃÂ§ÃÂ£o: ratear o desconto proporcionalmente a cada item, usando
      *   fator = VLRNOTA / SUM(VLRTOT da nota)
      */
     /**
-     * REMOVIDO 29/11/2026 â a consulta Ãºnica com `CASE` de 3 janelas.
+     * REMOVIDO 29/11/2026 Ã¢ÂÂ a consulta ÃÂºnica com `CASE` de 3 janelas.
      *
-     * MEDIDO no ERP: uma janela por grupo = 3,2 s; trÃªs janelas na mesma
-     * consulta com CASE = 27,7 s. O CASE por linha mata o Ã­ndice de DTNEG.
+     * MEDIDO no ERP: uma janela por grupo = 3,2 s; trÃÂªs janelas na mesma
+     * consulta com CASE = 27,7 s. O CASE por linha mata o ÃÂ­ndice de DTNEG.
      *
-     * SubstituÃ­da por SQL_JANELA + montarNota (3 consultas de uma janela cada).
+     * SubstituÃÂ­da por SQL_JANELA + montarNota (3 consultas de uma janela cada).
      */
     /**
-     * TRÃS CONSULTAS DE UMA JANELA NO LUGAR DE UMA COM `CASE` â 29/11/2026
+     * TRÃÂS CONSULTAS DE UMA JANELA NO LUGAR DE UMA COM `CASE` Ã¢ÂÂ 29/11/2026
      * ===================================================================
      * MEDIDO no ERP (Casafruti, out/2026, empresa 4):
      *
-     *   uma janela, por grupo                    â  3,2 s
-     *   trÃªs janelas na MESMA query com CASE     â 27,7 s
-     *   UNION ALL dos trÃªs ramos                 â 45,0 s (estourou)
+     *   uma janela, por grupo                    Ã¢ÂÂ  3,2 s
+     *   trÃÂªs janelas na MESMA query com CASE     Ã¢ÂÂ 27,7 s
+     *   UNION ALL dos trÃÂªs ramos                 Ã¢ÂÂ 45,0 s (estourou)
      *
-     * O `CASE` com trÃªs comparaÃ§Ãµes de data por linha impede o Oracle de usar
-     * o Ã­ndice de DTNEG â ele varre. TrÃªs consultas separadas, cada uma com um
-     * `WHERE` de data simples, usam o Ã­ndice e somam ~9 s em vez de 27,7 s.
+     * O `CASE` com trÃÂªs comparaÃÂ§ÃÂµes de data por linha impede o Oracle de usar
+     * o ÃÂ­ndice de DTNEG Ã¢ÂÂ ele varre. TrÃÂªs consultas separadas, cada uma com um
+     * `WHERE` de data simples, usam o ÃÂ­ndice e somam ~9 s em vez de 27,7 s.
      *
-     * O custo jÃ¡ era pago de qualquer forma: a versÃ£o anterior varria 13 meses
-     * num Ãºnico `CASE` para produzir as 3 janelas.
+     * O custo jÃÂ¡ era pago de qualquer forma: a versÃÂ£o anterior varria 13 meses
+     * num ÃÂºnico `CASE` para produzir as 3 janelas.
      *
-     * A janela A.A usa o MESMO mÃªs do ano anterior e a M.A o mÃªs anterior, como
-     * antes â sÃ³ mudou a forma de buscar, nÃ£o o que se busca.
+     * A janela A.A usa o MESMO mÃÂªs do ano anterior e a M.A o mÃÂªs anterior, como
+     * antes Ã¢ÂÂ sÃÂ³ mudou a forma de buscar, nÃÂ£o o que se busca.
      */
     const SQL_JANELA = function (colGrupo, colNome, iniJ, fimJ, comGrupoPai) {
       return (
@@ -10224,32 +10270,32 @@ routerAdd(
         colNome +
         ' NOME, ' +
         /**
-         * RATEIO POR SUBQUERY CORRELACIONADA â 01/12/2026
+         * RATEIO POR SUBQUERY CORRELACIONADA Ã¢ÂÂ 01/12/2026
          * ===============================================
-         * O DONO: "o total dos subgrupos de HORTIFRUTI Ã© diferente do grupo
-         * HORTIFRUTI no nÃ­vel 1 â os valores entre os nÃ­veis 1, 2 e 3 nÃ£o batem".
+         * O DONO: "o total dos subgrupos de HORTIFRUTI ÃÂ© diferente do grupo
+         * HORTIFRUTI no nÃÂ­vel 1 Ã¢ÂÂ os valores entre os nÃÂ­veis 1, 2 e 3 nÃÂ£o batem".
          *
          * MEDIDO no ERP, nov/2026, o MESMO recorte:
-         *   subquery correlacionada ........ R$ 17.871.529,56   â
-         *   JOIN com subquery agregada ..... VAZIO              â
-         *   JOIN agregado restrito ......... VAZIO              â
+         *   subquery correlacionada ........ R$ 17.871.529,56   Ã¢Â
+         *   JOIN com subquery agregada ..... VAZIO              Ã¢ÂÂ
+         *   JOIN agregado restrito ......... VAZIO              Ã¢ÂÂ
          *
-         * O `JOIN` com agregaÃ§Ã£o + `GROUP BY` externo faz o Oracle devolver
-         * zero linha. Ã o mesmo defeito que derrubou a carga de produtos.
+         * O `JOIN` com agregaÃÂ§ÃÂ£o + `GROUP BY` externo faz o Oracle devolver
+         * zero linha. ÃÂ o mesmo defeito que derrubou a carga de produtos.
          *
-         * A subquery correlacionada soma os itens da nota POR LINHA e nÃ£o
-         * precisa materializar a tabela â devolve o total correto.
+         * A subquery correlacionada soma os itens da nota POR LINHA e nÃÂ£o
+         * precisa materializar a tabela Ã¢ÂÂ devolve o total correto.
          *
-         * AlÃ©m disso, `CODTIPOPER = 1154` fixo ignorava 1101 e 1156 (jan-fev
-         * de 2025 eram sÃ³ 1156). Agora entra IN (1101,1154,1156).
+         * AlÃÂ©m disso, `CODTIPOPER = 1154` fixo ignorava 1101 e 1156 (jan-fev
+         * de 2025 eram sÃÂ³ 1156). Agora entra IN (1101,1154,1156).
          */
         'ROUND(SUM(ITE.VLRTOT * (CAB.VLRNOTA / DECODE(CAB.VLRNOTA,0,1,' +
         '  (SELECT SUM(I2.VLRTOT) FROM TGFITE I2 WHERE I2.NUNOTA = CAB.NUNOTA)))),2) FAT, ' +
         'ROUND(SUM(ITE.QTDNEG),2) QTD, ' +
         'COUNT(DISTINCT CAB.NUNOTA) CUP, ' +
-        // O CUSTO nÃ£o entra aqui: medido em 29/11/2026, juntar a CTE `K`
+        // O CUSTO nÃÂ£o entra aqui: medido em 29/11/2026, juntar a CTE `K`
         // (TGFCUS inteira) com a CTE `NOTA` na MESMA consulta estoura 45 s.
-        // Ele Ã© buscado numa segunda consulta, em SQL_CUSTO_JANELA.
+        // Ele ÃÂ© buscado numa segunda consulta, em SQL_CUSTO_JANELA.
         '0 CUSTO ' +
         'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
         'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD ' +
@@ -10270,8 +10316,8 @@ routerAdd(
     }
 
     /**
-     * CTE `NOTA` ENXUTO â a versÃ£o anterior somava TGFITE de 13 MESES para o
-     * rateio do desconto. Agora cada janela soma sÃ³ o seu prÃ³prio mÃªs, que Ã©
+     * CTE `NOTA` ENXUTO Ã¢ÂÂ a versÃÂ£o anterior somava TGFITE de 13 MESES para o
+     * rateio do desconto. Agora cada janela soma sÃÂ³ o seu prÃÂ³prio mÃÂªs, que ÃÂ©
      * tudo de que ela precisa.
      */
     const montarNota = function (iniJ, fimJ) {
@@ -10286,19 +10332,19 @@ routerAdd(
         filtroEmpC +
         ' ) GROUP BY I.NUNOTA ), ' +
         /**
-         * K = custo por produto/empresa atÃ© a data.
+         * K = custo por produto/empresa atÃÂ© a data.
          *
          * SUBSTITUI `AVG(CUSMED)` (itens 1.1, 2.1 e 2.2). VALIDADO em 29/11/2026
-         * contra `CFSA_GET_CUS_MED_SEM_ICMS`: 180 comparaÃ§Ãµes (20 produtos x 3
-         * datas x 3 empresas), 180 idÃªnticas, diferenÃ§a < 0,005.
+         * contra `CFSA_GET_CUS_MED_SEM_ICMS`: 180 comparaÃÂ§ÃÂµes (20 produtos x 3
+         * datas x 3 empresas), 180 idÃÂªnticas, diferenÃÂ§a < 0,005.
          *
-         * O `AVG(CUSMED)` que estava aqui NÃO Ã© custo mÃ©dio: Ã© mÃ©dia de lotes,
+         * O `AVG(CUSMED)` que estava aqui NÃÂO ÃÂ© custo mÃÂ©dio: ÃÂ© mÃÂ©dia de lotes,
          * e um lote zerado derruba o valor. No produto 1001, empresa 4:
          *   AVG(CUSMED) = 6,8333   (lotes 20,50 / 0,00 / 0,00)
-         *   CFSA        = 20,5000   â correto
+         *   CFSA        = 20,5000   Ã¢ÂÂ correto
          *
          * `MAX ... KEEP DENSE_RANK LAST ORDER BY DTATUAL` pega o custo do lote
-         * mais recente atÃ© a data â Ã© exatamente o que a funÃ§Ã£o CFSA faz
+         * mais recente atÃÂ© a data Ã¢ÂÂ ÃÂ© exatamente o que a funÃÂ§ÃÂ£o CFSA faz
          * internamente, mas em SQL e agregado.
          */
         'K AS ( SELECT C.CODPROD, C.CODEMP, ' +
@@ -10309,7 +10355,7 @@ routerAdd(
       )
     }
 
-    // ---- as trÃªs janelas, uma consulta cada ----
+    // ---- as trÃÂªs janelas, uma consulta cada ----
     const colG = nivel === 'pai' ? 'NVL(GRUPAI.CODGRUPOPROD,-1)' : 'NVL(GRU.CODGRUPOPROD,-1)'
     const colN =
       nivel === 'pai'
@@ -10318,7 +10364,7 @@ routerAdd(
     const comPai = nivel === 'pai'
 
     /**
-     * CUSTO EM CONSULTA SEPARADA â 29/11/2026
+     * CUSTO EM CONSULTA SEPARADA Ã¢ÂÂ 29/11/2026
      * =======================================
      * MEDIDO: custo por grupo sozinho = 8,3 s; custo na MESMA consulta do
      * faturamento (CTE `NOTA` + CTE `K`) = 45 s e 502.
@@ -10326,10 +10372,10 @@ routerAdd(
      * As duas CTEs juntas fazem o Oracle materializar TGFITE duas vezes no
      * mesmo plano. Separadas, cada uma usa o seu caminho e soma 8,3 s.
      *
-     * `K` usa `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL)`, que Ã©
-     * exatamente o cÃ¡lculo de `CFSA_GET_CUS_MED_SEM_ICMS` â validado em 180
-     * comparaÃ§Ãµes (20 produtos x 3 datas x 3 empresas), 180 idÃªnticas.
-     * Substitui o `AVG(CUSMED)`, que nÃ£o Ã© custo mÃ©dio e sim mÃ©dia de lotes.
+     * `K` usa `MAX(CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY DTATUAL)`, que ÃÂ©
+     * exatamente o cÃÂ¡lculo de `CFSA_GET_CUS_MED_SEM_ICMS` Ã¢ÂÂ validado em 180
+     * comparaÃÂ§ÃÂµes (20 produtos x 3 datas x 3 empresas), 180 idÃÂªnticas.
+     * Substitui o `AVG(CUSMED)`, que nÃÂ£o ÃÂ© custo mÃÂ©dio e sim mÃÂ©dia de lotes.
      */
     const SQL_CUSTO_JANELA = function (colGrupo, iniJ, fimJ, comGrupoPai) {
       return (
@@ -10359,12 +10405,12 @@ routerAdd(
     }
 
     /**
-     * REMOVIDO 29/11/2026 â o laÃ§o das 3 janelas.
+     * REMOVIDO 29/11/2026 Ã¢ÂÂ o laÃÂ§o das 3 janelas.
      *
      * Ele foi a causa do 504 em 120 s: rodava 3 consultas de janela (e mais 3
      * de custo quando tipo=cmv) e depois ainda executava o SQL final. Somadas
-     * no mesmo handler, estouravam o tempo de UMA requisiÃ§Ã£o, mesmo com cada
-     * peÃ§a medida em 2-8 s isolada.
+     * no mesmo handler, estouravam o tempo de UMA requisiÃÂ§ÃÂ£o, mesmo com cada
+     * peÃÂ§a medida em 2-8 s isolada.
      */
     const SQL_DESATIVADO_JANELAS = 0
     const mapas = [{}, {}, {}]
@@ -10384,7 +10430,7 @@ routerAdd(
           custo: 0,
         }
       }
-      // custo em consulta prÃ³pria (sÃ³ quando o card Ã© CMV)
+      // custo em consulta prÃÂ³pria (sÃÂ³ quando o card ÃÂ© CMV)
       if (precisoCusto) {
         const rc = rodar(SQL_CUSTO_JANELA(colG, j.ini, j.fim, comPai))
         if (rc.erro) {
@@ -10399,7 +10445,7 @@ routerAdd(
       mapas[i] = m
     }
 
-    // ---- junta as trÃªs janelas numa linha por grupo ----
+    // ---- junta as trÃÂªs janelas numa linha por grupo ----
     const chaves = {}
     for (let i = 0; i < mapas.length; i++) {
       for (const k in mapas[i]) chaves[k] = true
@@ -10427,13 +10473,13 @@ routerAdd(
       ])
     }
     /**
-     * REVERTIDO 29/11/2026 â volta a consulta Ãºnica com CASE de 3 janelas.
+     * REVERTIDO 29/11/2026 Ã¢ÂÂ volta a consulta ÃÂºnica com CASE de 3 janelas.
      *
      * A reescrita (3 consultas de 1 janela + custo em consulta separada) dava
-     * 504 em 120 s no faturamento, onde esta versÃ£o respondia 0-3 s. O
-     * diagnÃ³stico medido continua vÃ¡lido, mas a implementaÃ§Ã£o nÃ£o fechou
-     * dentro do tempo de UMA requisiÃ§Ã£o. SeparaÃ§Ã£o fica para rodada dedicada,
-     * com o custo em CRON, nÃ£o no caminho da requisiÃ§Ã£o.
+     * 504 em 120 s no faturamento, onde esta versÃÂ£o respondia 0-3 s. O
+     * diagnÃÂ³stico medido continua vÃÂ¡lido, mas a implementaÃÂ§ÃÂ£o nÃÂ£o fechou
+     * dentro do tempo de UMA requisiÃÂ§ÃÂ£o. SeparaÃÂ§ÃÂ£o fica para rodada dedicada,
+     * com o custo em CRON, nÃÂ£o no caminho da requisiÃÂ§ÃÂ£o.
      */
     const SQL =
       'WITH NOTA AS ( ' +
@@ -10473,7 +10519,7 @@ routerAdd(
       caseJanela +
       ' JANELA, ' +
       // rateio por subquery correlacionada (ver nota em SQL_JANELA):
-      // o JOIN com agregaÃ§Ã£o devolve VAZIO quando hÃ¡ GROUP BY externo.
+      // o JOIN com agregaÃÂ§ÃÂ£o devolve VAZIO quando hÃÂ¡ GROUP BY externo.
       '    SUM(ITE.VLRTOT * (CAB.VLRNOTA / DECODE(CAB.VLRNOTA,0,1,' +
       '      (SELECT SUM(I2.VLRTOT) FROM TGFITE I2 WHERE I2.NUNOTA = CAB.NUNOTA)))) FAT, ' +
       (precisoCusto ? '    SUM(ITE.QTDNEG * NVL(K.CUSMED,0)) CUSTO, ' : '    0 CUSTO, ') +
@@ -10509,16 +10555,16 @@ routerAdd(
       const aaF = n(row[3]) || 0
       const maF = n(row[4]) || 0
       /**
-       * ORDEM DAS COLUNAS DO SQL (14) â conferida 29/11/2026:
+       * ORDEM DAS COLUNAS DO SQL (14) Ã¢ÂÂ conferida 29/11/2026:
        *   0 codgrupo   1 descrgrupo
        *   2 MES  3 AA  4 MA                     (faturamento)
        *   5 CUSTO_MES  6 CUSTO_AA  7 CUSTO_MA
        *   8 QTD_MES  9 QTD_AA  10 QTD_MA
        *   11 CUP_MES  12 CUP_AA  13 CUP_MA
        *
-       * Um patch anterior tinha trocado estes Ã­ndices assumindo que CUSTO
-       * sairia da consulta â nÃ£o sai. O custo continua vindo do SQL (via CTE
-       * K); a tabela `casafruti_cmv_grupo` Ã© consumida pela rota de carga.
+       * Um patch anterior tinha trocado estes ÃÂ­ndices assumindo que CUSTO
+       * sairia da consulta Ã¢ÂÂ nÃÂ£o sai. O custo continua vindo do SQL (via CTE
+       * K); a tabela `casafruti_cmv_grupo` ÃÂ© consumida pela rota de carga.
        */
       const cMes = n(row[5]) || 0
       const cAA = n(row[6]) || 0
@@ -10550,20 +10596,20 @@ routerAdd(
         cmv_aa: round2(cmvAA),
         cmv_ma: round2(cmvMA),
         /**
-         * VARIAÃÃO DE CMV EM PONTOS PERCENTUAIS â 02/12/2026 (item 6a)
+         * VARIAÃÂÃÂO DE CMV EM PONTOS PERCENTUAIS Ã¢ÂÂ 02/12/2026 (item 6a)
          * ===========================================================
-         * O DONO: "o % de variaÃ§Ã£o M.A e A.A deve ser em p.p (pontos
+         * O DONO: "o % de variaÃÂ§ÃÂ£o M.A e A.A deve ser em p.p (pontos
          * percentuais)".
          *
-         * CMV Ã© uma TAXA. A variaÃ§Ã£o de uma taxa se mede em pontos
-         * percentuais, nÃ£o em variaÃ§Ã£o relativa:
+         * CMV ÃÂ© uma TAXA. A variaÃÂ§ÃÂ£o de uma taxa se mede em pontos
+         * percentuais, nÃÂ£o em variaÃÂ§ÃÂ£o relativa:
          *
          *   CMV passou de 45% para 50%
-         *     Â· relativo (ERRADO):  (50â45)/45 = +11,1%
-         *     Â· pontos percentuais:  50â45      = +5,0 p.p.   â correto
+         *     ÃÂ· relativo (ERRADO):  (50Ã¢ÂÂ45)/45 = +11,1%
+         *     ÃÂ· pontos percentuais:  50Ã¢ÂÂ45      = +5,0 p.p.   Ã¢ÂÂ correto
          *
-         * O `varPct` Ã© a fÃ³rmula de GRANDEZA (faturamento), onde faz sentido.
-         * Para taxa, a conta Ã© a diferenÃ§a simples.
+         * O `varPct` ÃÂ© a fÃÂ³rmula de GRANDEZA (faturamento), onde faz sentido.
+         * Para taxa, a conta ÃÂ© a diferenÃÂ§a simples.
          */
         cmv_var_aa: cmvMes !== null && cmvAA !== null ? round2(cmvMes - cmvAA) : null,
         cmv_var_ma: cmvMes !== null && cmvMA !== null ? round2(cmvMes - cmvMA) : null,
@@ -10583,14 +10629,14 @@ routerAdd(
         preco_var_aa: varPct(prMes, prAA),
         preco_var_ma: varPct(prMes, prMA),
         /**
-         * R$ CMV EM REAIS â TAREFA CFAT a2, 21/12/2026.
+         * R$ CMV EM REAIS Ã¢ÂÂ TAREFA CFAT a2, 21/12/2026.
          * =============================================
          * O DONO pediu a coluna "R$ CMV" no card FATURAMENTO, nivel 1, a
          * direita de "R$ Mes", com o custo dos produtos vendidos, usando o
          * MESMO custo do card CMV.
          *
          * O campo JA' EXISTIA calculado aqui (`cMes`, `cAA`, `cMA`, indices
-         * 5/6/7 do SQL â a CTE que usa CUSSEMICM, a mesma regua do card CMV);
+         * 5/6/7 do SQL Ã¢ÂÂ a CTE que usa CUSSEMICM, a mesma regua do card CMV);
          * so' nao era devolvido na resposta. Nenhuma regra muda: e' o mesmo
          * numero que ja' alimenta o `cmv_mes` (percentual) desta linha.
          */
@@ -10618,7 +10664,7 @@ routerAdd(
       )
     } catch (_) {}
     /**
-     * EXCLUSAO NA SAIDA PRINCIPAL â TAREFA CFAT a0, 23/12/2026.
+     * EXCLUSAO NA SAIDA PRINCIPAL Ã¢ÂÂ TAREFA CFAT a0, 23/12/2026.
      * =========================================================
      * Este e' o caminho SEM metricas locais (o SQL ao vivo). E' o que a loja
      * 11 (CD RJ) percorre, e o unico que faltava: sem esta linha, os grupos
@@ -10645,14 +10691,14 @@ routerAdd(
       nivel: nivel,
       pai: nivel === 'filho' ? pai : null,
       tipo: tipo,
-      periodo: 'MÃªs ' + mm + '/' + ano,
-      comparativos: { aa: 'mesmo mÃªs de ' + (ano - 1), ma: mmMA + '/' + anoMA },
+      periodo: 'MÃÂªs ' + mm + '/' + ano,
+      comparativos: { aa: 'mesmo mÃÂªs de ' + (ano - 1), ma: mmMA + '/' + anoMA },
       total: gruposRevenda.length,
       grupos: gruposRevenda,
       cache: { hit: false },
     }
     /**
-     * R$ CMC â CUSTO DAS ENTRADAS DE NF POR GRUPO â TAREFA CFAT a1, 21/12/2026
+     * R$ CMC Ã¢ÂÂ CUSTO DAS ENTRADAS DE NF POR GRUPO Ã¢ÂÂ TAREFA CFAT a1, 21/12/2026
      * =======================================================================
      * O DONO: "inserir coluna R$ CMC a direita de R$ CMV, com o valor de
      * compra por grupo de produtos, por meio do custo utilizado nas notas de
@@ -10663,7 +10709,7 @@ routerAdd(
      * das notas, para o CMC unitario sair por divisao.
      *
      * MEDIDO (set/2026, todas as lojas): 104 grupos, R$ 21.139.041,95, em
-     * 7,1 s no ERP â por isso o resultado vai para `sankhya_cache` (mes fechado
+     * 7,1 s no ERP Ã¢ÂÂ por isso o resultado vai para `sankhya_cache` (mes fechado
      * 30 dias, o resto 720 min). Sem cache, este bloco sozinho dobraria o
      * tempo de abertura do card.
      *
@@ -10674,7 +10720,7 @@ routerAdd(
      * GRUPO SEM CADASTRO: as notas trazem itens cujo produto esta' sem grupo
      * (`<SEM GRUPO>`, R$ 1.425.542,47 em set/2026). Por decisao do dono
      * (21/12/2026) ele aparece como LINHA PROPRIA, nunca somado a outro grupo
-     * nem descartado â senao o total do CMC nao fecharia com o ERP.
+     * nem descartado Ã¢ÂÂ senao o total do CMC nao fecharia com o ERP.
      */
     if (tipo === 'faturamento' && nivel === 'pai' && String(q.sem_custo || '') !== '1') {
       try {
@@ -10710,7 +10756,7 @@ routerAdd(
           const fimCmc = "TO_DATE('01/" + proxCmc + '/' + anoFimCmc + "','DD/MM/YYYY')"
           const sqlCmc =
             /**
-             * MESMA REGUA DO N1 — CMC: OUTROS NAO BATIA ENTRE NIVEIS.
+             * MESMA REGUA DO N1 â CMC: OUTROS NAO BATIA ENTRE NIVEIS.
              * ===================================================================
              * O DONO: "O 'R$ CMC' do grupo OUTROS nao bate com o N2 e N3.
              * Verifique se as demais colunas conferem a composicao N3 -> N2 ->
@@ -10718,9 +10764,9 @@ routerAdd(
              *
              * CAUSA RAIZ MEDIDA (24/12/2026, nov/2026):
              *  - N1 agrupava por `CASE WHEN G.CODGRUPAI <= 0 THEN
-             *    G.CODGRUPOPROD ELSE G.CODGRUPAI END` — isto e', pelo grupo
+             *    G.CODGRUPOPROD ELSE G.CODGRUPAI END` â isto e', pelo grupo
              *    PAI de verdade;
-             *  - N2 agrupava por `NVL(G.CODGRUPOPROD,-1)` — o grupo do
+             *  - N2 agrupava por `NVL(G.CODGRUPOPROD,-1)` â o grupo do
              *    produto, que e' o SUBGRUPO.
              * Os dois so' coincidiam quando o grupo do produto nao tinha pai.
              * Nos grupos COM subgrupos (OUTROS tem INSUMOS E MATERIA PRIMA)
@@ -10747,7 +10793,7 @@ routerAdd(
             /* LEFT JOIN no PAI so' para o nome do nivel 1 */
             'LEFT JOIN TGFGRU GP ON GP.CODGRUPOPROD = G.CODGRUPAI ' +
             "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 " +
-            /* TOPs fora do CMC â decisao do dono, 24/12/2026 */
+            /* TOPs fora do CMC Ã¢ÂÂ decisao do dono, 24/12/2026 */
             ' AND NVL(CAB.CODTIPOPER,0) NOT IN (' +
             CMC_TOP_EXCLUIR +
             ') ' +
@@ -10761,7 +10807,7 @@ routerAdd(
             ' GROUP BY CASE WHEN G.CODGRUPAI IS NULL OR G.CODGRUPAI <= 0 OR G.CODGRUPAI = -999999999 THEN NVL(G.CODGRUPOPROD,-1) ELSE G.CODGRUPAI END, ' +
             "NVL(GP.DESCRGRUPOPROD, NVL(G.DESCRGRUPOPROD,'(sem grupo)'))"
           const rCmc = rodar(sqlCmc)
-          /* ERRO NAO VIRA CMC ZERO â varredura item d, 21/12/2026 */
+          /* ERRO NAO VIRA CMC ZERO Ã¢ÂÂ varredura item d, 21/12/2026 */
           if (rCmc.erro) {
             try {
               console.log('[cfat cmc] SQL: ' + String(rCmc.erro).slice(0, 160))
@@ -10795,7 +10841,7 @@ routerAdd(
         /**
          * Anexa o CMC em cada linha do nivel 1. `grupos` ja' foi montado com o
          * codgrupo de cada linha; aqui so' acrescento os campos.
-         * `(sem grupo)` vem como codgrupo -1 â e' a linha propria que o dono
+         * `(sem grupo)` vem como codgrupo -1 Ã¢ÂÂ e' a linha propria que o dono
          * pediu, e ela entra no array mesmo sem correspondencia em `grupos`
          * (nesse caso e' acrescentada como linha nova no fim).
          */
@@ -10858,7 +10904,7 @@ routerAdd(
         } catch (_) {}
       }
     }
-    /* GRAVA O CACHE DA ARVORE POR GRUPO â 21/12/2026 (pendencia B).
+    /* GRAVA O CACHE DA ARVORE POR GRUPO Ã¢ÂÂ 21/12/2026 (pendencia B).
      * A leitura da mesma chave esta no inicio do handler (_chave).
      * Mes fechado 30 dias, o resto 720 min. Sem isso o card CMV paga
      * 17-22 s (200 mil linhas de casafruti_custo) em TODA abertura. */
@@ -10900,37 +10946,37 @@ routerAdd(
       } catch (_) {}
     }
     /**
-     * `_resArv` -> `out` â CORRIGIDO 23/12/2026.
+     * `_resArv` -> `out` Ã¢ÂÂ CORRIGIDO 23/12/2026.
      * =========================================
      * A rota terminava em `return e.json(200, _resArv)` e **`_resArv` nunca
      * foi declarada em lugar nenhum deste arquivo**. Toda abertura que
-     * chegasse ao fim do handler lanÃ§ava `ReferenceError: _resArv is not
+     * chegasse ao fim do handler lanÃÂ§ava `ReferenceError: _resArv is not
      * defined`, que o PocketBase devolve como HTTP 400
      * ("Something went wrong while processing your request").
      *
-     * POR QUE NINGUÃM VIA: o bloco logo acima grava `out` em `sankhya_cache`
-     * ANTES deste `return`. EntÃ£o a PRIMEIRA abertura de qualquer loja
+     * POR QUE NINGUÃÂM VIA: o bloco logo acima grava `out` em `sankhya_cache`
+     * ANTES deste `return`. EntÃÂ£o a PRIMEIRA abertura de qualquer loja
      * respondia 400 e a SEGUNDA acertava o cache e respondia 200. O sintoma
      * parecia intermitente e nunca era reproduzido em teste.
      *
-     * A loja 11 (CD RJ) era a Ãºnica que falhava SEMPRE, porque o SQL dela
+     * A loja 11 (CD RJ) era a ÃÂºnica que falhava SEMPRE, porque o SQL dela
      * quebrava antes de gravar o cache (defeito corrigido nesta mesma rodada):
-     * sem cache, caÃ­a neste `return` em toda tentativa e o 400 era permanente.
+     * sem cache, caÃÂ­a neste `return` em toda tentativa e o 400 era permanente.
      *
-     * O objeto correto Ã© `out`, construÃ­do e logado logo acima.
+     * O objeto correto ÃÂ© `out`, construÃÂ­do e logado logo acima.
      */
     return e.json(200, out)
 
     // ------------------------------------------------------------------
-    // SÃ GRAVA CACHE COM DADO (correÃ§Ã£o 27/11/2026)
+    // SÃÂ GRAVA CACHE COM DADO (correÃÂ§ÃÂ£o 27/11/2026)
     //
     // Uma rodada anterior gravou resultado VAZIO com ok:true quando a consulta
-    // estourou o tempo, e a partir daÃ­ a tela mostrava "0 grupos" em 2 s para
-    // sempre. Consulta de agregaÃ§Ã£o que volta vazia Ã© FALHA, nÃ£o "nÃ£o hÃ¡
-    // dado" â nesse caso nÃ£o se cacheia nada.
+    // estourou o tempo, e a partir daÃÂ­ a tela mostrava "0 grupos" em 2 s para
+    // sempre. Consulta de agregaÃÂ§ÃÂ£o que volta vazia ÃÂ© FALHA, nÃÂ£o "nÃÂ£o hÃÂ¡
+    // dado" Ã¢ÂÂ nesse caso nÃÂ£o se cacheia nada.
     // ------------------------------------------------------------------
     try {
-      if (!grupos.length) throw new Error('sem linhas â nÃ£o cacheia')
+      if (!grupos.length) throw new Error('sem linhas Ã¢ÂÂ nÃÂ£o cacheia')
       const col = $app.findCollectionByNameOrId('sankhya_cache')
       let rec = null
       try {
@@ -10955,7 +11001,7 @@ routerAdd(
       } catch (_) {}
     }
 
-    /* GRAVA O CACHE DA ARVORE POR GRUPO â 21/12/2026 (pendencia B).
+    /* GRAVA O CACHE DA ARVORE POR GRUPO Ã¢ÂÂ 21/12/2026 (pendencia B).
      * Fica AQUI, imediatamente antes do return, porque o `out` e' o objeto
      * que a rota realmente devolve no caminho do card CMV. */
     try {
