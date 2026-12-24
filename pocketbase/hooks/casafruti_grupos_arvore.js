@@ -109,7 +109,7 @@ routerAdd(
           (parseInt(String(q.mes || ''), 10) || _hoje.getUTCMonth() + 1) <
         _hoje.getUTCFullYear() * 100 + (_hoje.getUTCMonth() + 1)
       const _chave =
-        'casafruti_arv_g_v2_' +
+        'casafruti_arv_g_v3_' +
         String(q.tipo || 'faturamento') +
         '_' +
         String(q.nivel || 'pai') +
@@ -155,6 +155,31 @@ routerAdd(
     const paiRaw = String(q.pai || '').trim()
     const tipo = String(q.tipo || 'faturamento').trim()
     const empFiltro = String(q.empresa || '').trim()
+    /**
+     * TOPs FORA DO R$ CMC e DO % CMC — DECISAO DO DONO, 24/12/2026
+     * =============================================================
+     * O DONO: "Excluir do R$ CMC e % CMC as tops 1950, 1301, 1350, 1645,
+     * 1500 e 1200".
+     *
+     * Destas seis, QUATRO ja' estavam fora pelo TIPMOV — e a regra continua
+     * explicita aqui para nao voltarem por engano:
+     *   1950 PRODUCAO              -> TIPMOV='F' (nao e' 'C')
+     *   1301 PEDIDO DE COMPRA      -> TIPMOV='O'
+     *   1350 PEDIDO TRANSFERENCIA  -> TIPMOV='O'
+     *   1645 PED. VENDA TRANSF.    -> TIPMOV='P'
+     *
+     * As DUAS que estavam DENTRO e saem agora (sao 'C'):
+     *   1500 ENTRADA - AJUSTE DE ESTOQUE - ACERTO KG
+     *   1200 ENTRADA - AJUSTE DE ESTOQUE (CONFERENCIA)
+     * A regra de 19/12 ja' dizia que ajuste de estoque NAO grava custo e
+     * NAO gera TGFCUS. O bloco de faixa de custo deste mesmo hook ja' a
+     * aplicava; o bloco do CMC nao.
+     *
+     * IMPACTO MEDIDO (13 meses): TOP 1500 = R$ 37.697.348,67 de
+     * R$ 265.954.096,26 = 14,2%. Em jan/2026 era 40,2% do CMC.
+     * nov/2026: 20.002.413,81 -> 19.186.483,83.
+     */
+    const CMC_TOP_EXCLUIR = '1950,1301,1350,1645,1500,1200'
     const forcar = String(q.forcar || '') === '1'
 
     /**
@@ -8415,7 +8440,7 @@ routerAdd(
               const perCmc = String(ano) + String(mes).padStart(2, '0')
               const fechCmc =
                 ano * 100 + mes < new Date().getUTCFullYear() * 100 + (new Date().getUTCMonth() + 1)
-              const chaveCmc = 'casafruti_cmc_v5_' + perCmc + '_' + (empFiltro || 'todas')
+              const chaveCmc = 'casafruti_cmc_v7_' + perCmc + '_' + (empFiltro || 'todas')
               if (String(q.forcar || '') !== '1') {
                 try {
                   const cC = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
@@ -8450,6 +8475,10 @@ routerAdd(
                   'JOIN TGFPRO P ON P.CODPROD=ITE.CODPROD ' +
                   'LEFT JOIN TGFGRU G ON G.CODGRUPOPROD=P.CODGRUPOPROD ' +
                   "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 " +
+                  /* TOPs fora do CMC — decisao do dono, 24/12/2026 */
+                  ' AND NVL(CAB.CODTIPOPER,0) NOT IN (' +
+                  CMC_TOP_EXCLUIR +
+                  ') ' +
                   (/^\d+$/.test(empFiltro)
                     ? ' AND CAB.CODEMP = ' + empFiltro + ' '
                     : ' AND CAB.CODEMP BETWEEN 1 AND 15 ') +
@@ -8821,7 +8850,7 @@ routerAdd(
                * Sem o nivel na chave, um sobrescreveria o outro no cache e o
                * N2 leria o mapa do N1 (era o "R$ CMC = 0,00 nos 6 subgrupos").
                */
-              const chC = 'casafruti_cmc_v6_' + perC + '_' + (empFiltro || 'todas') + '_' + nivel
+              const chC = 'casafruti_cmc_v7_' + perC + '_' + (empFiltro || 'todas') + '_' + nivel
               let mc = null
               try {
                 const rc = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chC })
@@ -8887,6 +8916,10 @@ routerAdd(
                   'JOIN TGFPRO P ON P.CODPROD=ITE.CODPROD ' +
                   'JOIN TGFGRU G ON G.CODGRUPOPROD=P.CODGRUPOPROD ' +
                   "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 " +
+                  /* TOPs fora do CMC — decisao do dono, 24/12/2026 */
+                  ' AND NVL(CAB.CODTIPOPER,0) NOT IN (' +
+                  CMC_TOP_EXCLUIR +
+                  ') ' +
                   (/^\d+$/.test(empFiltro)
                     ? ' AND CAB.CODEMP = ' + empFiltro + ' '
                     : ' AND CAB.CODEMP BETWEEN 1 AND 15 ') +
@@ -10648,7 +10681,7 @@ routerAdd(
         const perCmc = String(ano) + String(mes).padStart(2, '0')
         const fechCmc =
           ano * 100 + mes < new Date().getUTCFullYear() * 100 + (new Date().getUTCMonth() + 1)
-        const chaveCmc = 'casafruti_cmc_v1_' + perCmc + '_' + (empFiltro || 'todas')
+        const chaveCmc = 'casafruti_cmc_v2_' + perCmc + '_' + (empFiltro || 'todas')
         let mapaCmc = null
         if (String(q.forcar || '') !== '1') {
           try {
@@ -10685,6 +10718,10 @@ routerAdd(
             'JOIN TGFPRO P ON P.CODPROD=ITE.CODPROD ' +
             'JOIN TGFGRU G ON G.CODGRUPOPROD=P.CODGRUPOPROD ' +
             "WHERE CAB.TIPMOV='C' AND ITE.QTDNEG>0 " +
+            /* TOPs fora do CMC — decisao do dono, 24/12/2026 */
+            ' AND NVL(CAB.CODTIPOPER,0) NOT IN (' +
+            CMC_TOP_EXCLUIR +
+            ') ' +
             (/^\d+$/.test(empFiltro)
               ? ' AND CAB.CODEMP = ' + empFiltro + ' '
               : ' AND CAB.CODEMP BETWEEN 1 AND 15 ') +
