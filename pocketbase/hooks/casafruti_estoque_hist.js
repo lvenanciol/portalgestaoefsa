@@ -346,61 +346,47 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
   })
 })
 
-/** SONDA TEMPORARIA — 24/12/2026 10:30. O codigo novo esta no pod? REMOVER. */
-routerAdd('GET', '/backend/v1/casafruti/_sonda_hook', (e) => {
+/** SONDA TEMPORARIA — 24/12/2026 10:36. Qual arquivo responde /grupos-arvore? REMOVER. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_quem', (e) => {
   if (!e.auth) return e.unauthorizedError('auth')
   const dir = '/data/portal-de-gestao-executivo-b4d94/pb_hooks'
-  const out = { arq: [], chaves: [], hook: {} }
+  const out = { arquivos: [], marcas: {} }
+  let nomes = []
   try {
-    const arqs = $os.readDir(dir).filter(function (x) {
-      return x.name().indexOf('grupos_arvore') >= 0
+    nomes = $os.readDir(dir).map(function (x) {
+      return x.name()
     })
-    for (const a of arqs) out.arq.push(a.name() + ':' + a.size())
   } catch (ec) {
-    out.arq = ['erro: ' + String(ec)]
+    return e.json(500, { erro: 'dir: ' + String(ec) })
   }
-  /* o hook instalado tem a constante nova? */
-  try {
-    const raw = $os.readFile(dir + '/casafruti_grupos_arvore.pb.src.js')
-    const txt =
-      typeof raw === 'string'
+  out.arquivos = nomes.filter(function (n) {
+    return n.indexOf('grupos_arvore') >= 0 || n.indexOf('arvore') >= 0
+  })
+  const ler = function (n) {
+    try {
+      const raw = $os.readFile(dir + '/' + n)
+      return typeof raw === 'string'
         ? raw
         : raw
             .map(function (b) {
               return String.fromCharCode(b)
             })
             .join('')
-    out.hook.len = txt.length
-    out.hook.temTopExcluir = txt.indexOf('CMC_TOP_EXCLUIR') >= 0
-    out.hook.temV7 = txt.indexOf('casafruti_cmc_v7_') >= 0
-    out.hook.temArvV3 = txt.indexOf('casafruti_arv_g_v3_') >= 0
-    const i1 = txt.indexOf("WHERE CAB.TIPMOV='C'")
-    out.hook.trecho = i1 >= 0 ? txt.slice(i1 - 90, i1 + 300) : 'nao achou'
-  } catch (ec) {
-    out.hook.erro = String(ec).slice(0, 120)
-  }
-  /* todas as chaves arv_g */
-  try {
-    let pg = 0
-    while (pg < 20) {
-      const lote = $app.findRecordsByFilter('sankhya_cache', "chave ~ 'arv_g'", 'chave', 200, 0)
-      if (!lote.length) break
-      let mexeu = 0
-      for (const rg of lote) {
-        const k = rg.getString('chave')
-        out.chaves.push(k)
-        if (k.indexOf('faturamento_pai_2026_12') >= 0) {
-          try {
-            $app.delete(rg)
-            mexeu++
-          } catch (_) {}
-        }
-      }
-      if (!mexeu) break
-      pg++
+    } catch (ec) {
+      return ''
     }
-  } catch (ec) {
-    out.chaves = ['erro: ' + String(ec).slice(0, 80)]
+  }
+  for (const n of out.arquivos) {
+    const t = ler(n)
+    out.marcas[n] = {
+      len: t.length,
+      topExcluir: t.indexOf('CMC_TOP_EXCLIR') >= 0 || t.indexOf('CMC_TOP_EXCLUIR') >= 0,
+      v7: t.indexOf('casafruti_cmc_v7_') >= 0,
+      v5: t.indexOf('casafruti_cmc_v5_') >= 0,
+      arvV3: t.indexOf('casafruti_arv_g_v3_') >= 0,
+      arvV2: t.indexOf('casafruti_arv_g_v2_') >= 0,
+      rota: (t.match(/\/backend\/v1\/casafruti\/[a-z0-9-]+/g) || []).slice(0, 4),
+    }
   }
   return e.json(200, out)
 })
