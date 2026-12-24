@@ -345,3 +345,65 @@ routerAdd('GET', '/backend/v1/casafruti/estoque-historico', (e) => {
     amostra: gravados.slice(0, 4),
   })
 })
+
+/** SONDA TEMPORARIA — 24/12/2026 09:45. Le casafruti_grupos_arvore em faixas. REMOVER. */
+routerAdd('GET', '/backend/v1/casafruti/_sonda_faixa', (e) => {
+  if (!e.auth) return e.unauthorizedError('auth')
+  const q = e.requestInfo().query || {}
+  const ini = Number(q.ini || 0)
+  const tam = Number(q.tam || 120000)
+  const alvo = String(q.alvo || '')
+  const dir = '/data/portal-de-gestao-executivo-b4d94/pb_hooks'
+  let arq = alvo || 'casafruti_grupos_arvore.pb.src.js'
+  const caminho = dir + '/' + arq
+  let raw
+  try {
+    raw = $os.readFile(caminho)
+  } catch (ec) {
+    return e.json(200, {
+      erro: 'read: ' + String(ec),
+      dir: (function () {
+        try {
+          return $os
+            .readDir(dir)
+            .map(function (x) {
+              return x.name()
+            })
+            .join(',')
+        } catch (_) {
+          return ''
+        }
+      })(),
+    })
+  }
+  let txt
+  if (typeof raw === 'string') txt = raw
+  else
+    txt = raw
+      .map(function (b) {
+        return String.fromCharCode(b)
+      })
+      .join('')
+  const total = txt.length
+  const fim = Math.min(total, ini + tam)
+  return e.json(200, {
+    total: total,
+    ini: ini,
+    fim: fim,
+    trecho: txt.slice(ini, fim),
+    lista: (function () {
+      try {
+        return $os
+          .readDir(dir)
+          .filter(function (x) {
+            return x.name().indexOf('grupos_arvore') >= 0
+          })
+          .map(function (x) {
+            return x.name() + ':' + x.size()
+          })
+      } catch (_) {
+        return []
+      }
+    })(),
+  })
+})
