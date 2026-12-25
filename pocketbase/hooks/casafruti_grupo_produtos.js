@@ -1743,7 +1743,17 @@ routerAdd(
             if (loteP.length < TAM_P) break
           }
           try {
-            console.log('[grupo-produtos] lidos=' + lidos.length)
+            /* SONDA 25/12: quantas linhas entraram e quantos produtos distintos */
+            const _cpS = {}
+            for (const _rS of lidos) _cpS[String(_rS.getInt('codprod'))] = 1
+            console.log(
+              '[grupo-produtos] lidos=' +
+                lidos.length +
+                ' prodDistintos=' +
+                Object.keys(_cpS).length +
+                ' filtro=' +
+                String(filtroLer).slice(0, 60),
+            )
           } catch (_) {}
         } catch (el) {
           try {
@@ -2426,6 +2436,9 @@ routerAdd(
               console.log('[gp local] completar falhou: ' + String(_fN3).slice(0, 110))
             } catch (_) {}
           }
+          try {
+            console.log('[gp n3] listaN3=' + listaN3.length + ' semCustoN3=' + semCustoN3)
+          } catch (_) {}
           const comCmc = listaN3.map(function (x) {
             const m2 = cmcLocal[String(Number(x.codprod))]
             const fat2 = Number(x.faturamento_mes) || 0
