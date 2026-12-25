@@ -33,6 +33,34 @@ import pb from '@/lib/pocketbase/client'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
 
 /** formata R$ com 2 casas, tolerando nulo */
+/**
+ * RÓTULO DA EMPRESA — usado pelo filtro a3 e pela coluna.
+ * =======================================================
+ * A rota devolve os nomes já formatados e separados por ';'. Para o filtro
+ * funcionar por CÓDIGO (que não muda quando o usuário renomeia a coluna),
+ * preciso da mesma tabela de nomes aqui. É a mesma lista usada em
+ * `casafruti_sem_custo_todos.js`; se uma mudar, a outra tem de acompanhar.
+ */
+const NOMES_EMPRESA: Record<number, string> = {
+  1: 'CASAFRUTI',
+  3: 'LOJA 3',
+  4: 'LOJA 4',
+  6: 'LOJA 6',
+  7: 'RECREIO',
+  8: 'LOJA 8',
+  9: 'LOJA 9',
+  10: 'ARARUAMA',
+  11: 'CD',
+  12: 'LOJA 12',
+  13: 'LOJA 13',
+  14: 'CONDE DE BONFIM',
+}
+
+function rotuloEmpresa(cod: number): string {
+  return NOMES_EMPRESA[Number(cod)] || `EMPRESA ${cod}`
+}
+
+/** formata R$ com 2 casas, tolerando nulo */
 function brl(v: number | null | undefined): string {
   if (v === null || v === undefined || isNaN(Number(v))) return '—'
   return Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -127,6 +155,21 @@ export function PainelTodosSemCusto({
 
   /* N2 */
   const [lojaAberta, setLojaAberta] = useState<Loja | null>(null)
+  /**
+   * FILTRO POR EMPRESA — a3 clicável, pedido do dono (25/12/2026).
+   * ===========================================================
+   * O DONO: "a3 como filtro: hoje é texto: Implementar clicável para filtrar
+   * a grade por empresa".
+   *
+   * Cada nome dentro da coluna "Lojas sem custo" virou botão. Clicar filtra a
+   * grade do N2 só com os produtos que estão sem custo NAQUELA empresa.
+   * Clicar de novo no mesmo nome limpa o filtro (toggle) — sem precisar de um
+   * botão "limpar" separado, e sem esconder o caminho de volta.
+   *
+   * Guarda o CÓDIGO da empresa (não o rótulo): o nome pode ser renomeado na
+   * configuração da coluna e o filtro continua certo.
+   */
+  const [empFiltro, setEmpFiltro] = useState<number | null>(null)
   const [itens, setItens] = useState<Item[]>([])
   /** N1: filtra loja por nome ou código (a busca do cabeçalho). */
   const lojasVisiveis = useMemo(() => {
@@ -143,14 +186,27 @@ export function PainelTodosSemCusto({
   /** N2: filtra produto por descrição ou código. */
   const itensVisiveis = useMemo(() => {
     const t = busca.trim().toLowerCase()
-    if (!t) return itens
-    return itens.filter(
+    let base = itens
+    /**
+     * FILTRO POR EMPRESA (a3 clicável) — aplicado ANTES da busca por texto,
+     * para os dois se combinarem em vez de um sobrescrever o outro.
+     */
+    if (empFiltro !== null) {
+      base = base.filter((i) =>
+        String(i.lojas_sem_custo || '')
+          .split(';')
+          .map((x) => x.trim())
+          .includes(rotuloEmpresa(empFiltro)),
+      )
+    }
+    if (!t) return base
+    return base.filter(
       (i) =>
         String(i.produto || '')
           .toLowerCase()
           .includes(t) || String(i.codprod).includes(t),
     )
-  }, [itens, busca])
+  }, [itens, busca, empFiltro])
   /**
    * TOTAIS DO RODAPÉ DO N2 — TAREFA SEMCUSTO (a), 19/12/2026.
    * Calculados da MESMA lista que a tabela desenha (`itensVisiveis`), para o
@@ -164,6 +220,33 @@ export function PainelTodosSemCusto({
     () => itensVisiveis.reduce((a, i) => a + (Number(i.faturamento) || 0), 0),
     [itensVisiveis],
   )
+  /**
+   * MÉDIA DO RODAPÉ DE a1/a2 — pedido do dono (25/12/2026).
+   * =====================================================
+   * O DONO: "Rodapé de a1/a2: Inserir média no rodapé".
+   *
+   * MÉDIA, não soma: somar o custo médio de produtos diferentes não
+   * significa nada. A média responde "por quanto esse conjunto está sem
+   * custo, em média" — que é a leitura útil para decidir a correção.
+   *
+   * Ignora nulos (produto sem entrada no CD, por exemplo): incluir zero
+   * puxaria a média para baixo e mentiria.
+   */
+  const mediaCd = useMemo(() => {
+    const v = itensVisiveis
+      .map((i) => i.custo_cd)
+      .filter((x): x is number => x !== null && x !== undefined && Number(x) > 0)
+    if (!v.length) return null
+    return v.reduce((a, b) => a + Number(b), 0) / v.length
+  }, [itensVisiveis])
+  const mediaFreq = useMemo(() => {
+    const v = itensVisiveis
+      .map((i) => i.custo_frequente)
+      .filter((x): x is number => x !== null && x !== undefined && Number(x) > 0)
+    if (!v.length) return null
+    return v.reduce((a, b) => a + Number(b), 0) / v.length
+  }, [itensVisiveis])
+
   const totalCustoItens = useMemo(
     () => itensVisiveis.reduce((a, i) => a + (Number(i.custo_atual) || 0), 0),
     [itensVisiveis],
@@ -312,7 +395,53 @@ export function PainelTodosSemCusto({
         'Empresas onde este produto está com custo médio vazio ou <= R$ 0,01, no mesmo critério do agrupamento por loja.',
       valorTexto: (it) => it.lojas_sem_custo || '',
       valorOrdenacao: (it) => it.lojas_sem_custo || '',
-      render: (it) => <span className="text-gray-600">{it.lojas_sem_custo || '—'}</span>,
+      /**
+       * CLICÁVEL POR EMPRESA — a3 como filtro (pedido do dono, 25/12/2026).
+       * Cada empresa é um botão. Clicar filtra a grade por ela; clicar de novo
+       * limpa. A empresa que está filtrando ganha destaque.
+       */
+      render: (it) => {
+        const txt = String(it.lojas_sem_custo || '').trim()
+        if (!txt) return <span className="text-gray-400">—</span>
+        const nomes = txt
+          .split(';')
+          .map((x) => x.trim())
+          .filter(Boolean)
+        return (
+          <span className="inline-flex flex-wrap items-center gap-0.5">
+            {nomes.map((nome, idx) => {
+              const cod = Object.keys(NOMES_EMPRESA).find((k) => NOMES_EMPRESA[Number(k)] === nome)
+              const codNum = cod ? Number(cod) : null
+              const ativo = codNum !== null && empFiltro === codNum
+              return (
+                <span key={nome + idx} className="inline-flex items-center">
+                  <button
+                    type="button"
+                    title={
+                      ativo
+                        ? 'Clique para limpar o filtro desta empresa'
+                        : 'Clique para filtrar a grade só nesta empresa'
+                    }
+                    onClick={(ev) => {
+                      ev.stopPropagation()
+                      if (codNum === null) return
+                      setEmpFiltro(ativo ? null : codNum)
+                    }}
+                    className={
+                      ativo
+                        ? 'rounded px-1 font-semibold text-blue-700 underline decoration-blue-400 bg-blue-50'
+                        : 'rounded px-1 text-gray-600 hover:text-blue-700 hover:bg-blue-50'
+                    }
+                  >
+                    {nome}
+                  </button>
+                  {idx < nomes.length - 1 && <span className="text-gray-400">;</span>}
+                </span>
+              )
+            })}
+          </span>
+        )
+      },
     },
     {
       key: 'qtd',
@@ -433,8 +562,10 @@ export function PainelTodosSemCusto({
     qtd: <span className="tabular-nums">{num(totalQtdItens, 3)}</span>,
     rs_mes: <span className="tabular-nums">{brl(totalFatItens)}</span>,
     custo_atual: <span className="tabular-nums">{brl(totalCustoItens)}</span>,
-    custo_cd: '',
-    custo_frequente: '',
+    custo_cd: <span className="tabular-nums">{mediaCd === null ? '—' : brl(mediaCd)}</span>,
+    custo_frequente: (
+      <span className="tabular-nums">{mediaFreq === null ? '—' : brl(mediaFreq)}</span>
+    ),
     menor: <span className="text-gray-300">—</span>,
     maior: <span className="text-gray-300">—</span>,
     media: <span className="text-gray-300">—</span>,
@@ -809,6 +940,20 @@ export function PainelTodosSemCusto({
                 </BarraProgresso>
               )}
               <div className={carregandoItens ? 'hidden' : ''}>
+                {empFiltro !== null && (
+                  <div className="mx-4 my-1.5 flex items-center gap-2 rounded border border-blue-200 bg-blue-50 px-2 py-1 text-[11px] text-blue-800">
+                    <span>
+                      Filtrando por empresa: <b>{rotuloEmpresa(empFiltro)}</b>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setEmpFiltro(null)}
+                      className="ml-auto rounded px-1.5 py-0.5 font-medium text-blue-700 hover:bg-blue-100"
+                    >
+                      limpar filtro
+                    </button>
+                  </div>
+                )}
                 <GridConfiguravel
                   generico={null as unknown as Item}
                   id="casafruti-semcusto-n2"
