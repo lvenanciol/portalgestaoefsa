@@ -395,6 +395,15 @@ export function PainelTodosSemCusto({
       render: (it) => <span className="text-gray-800">{it.produto}</span>,
     },
     {
+      key: 'qtd',
+      titulo: 'Qtd vendida',
+      largura: 100,
+      alinhamento: 'right',
+      valorNumero: (it) => it.qtd,
+      valorOrdenacao: (it) => it.qtd,
+      render: (it) => <span className="tabular-nums">{num(it.qtd, 3)}</span>,
+    },
+    {
       /**
        * a3 — LOJAS SEM CUSTO, à direita de "Qtd vendida" (pedido literal).
        */
@@ -454,15 +463,6 @@ export function PainelTodosSemCusto({
           </span>
         )
       },
-    },
-    {
-      key: 'qtd',
-      titulo: 'Qtd vendida',
-      largura: 100,
-      alinhamento: 'right',
-      valorNumero: (it) => it.qtd,
-      valorOrdenacao: (it) => it.qtd,
-      render: (it) => <span className="tabular-nums">{num(it.qtd, 3)}</span>,
     },
     {
       key: 'rs_mes',
