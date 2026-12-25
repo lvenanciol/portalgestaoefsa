@@ -316,9 +316,7 @@ export function PainelTodosSemCusto({
       valorTexto: (l) => nomeLoja(l.codemp, NOMES_LOJA),
       valorOrdenacao: (l) => nomeLoja(l.codemp, NOMES_LOJA),
       render: (l) => (
-        <span className="font-medium text-gray-800">
-          {nomeLoja(l.codemp, NOMES_LOJA)}
-        </span>
+        <span className="font-medium text-gray-800">{nomeLoja(l.codemp, NOMES_LOJA)}</span>
       ),
     },
     {
@@ -898,20 +896,12 @@ export function PainelTodosSemCusto({
              * com o faturamento de cada loja, então o tamanho e a cor seguem a
              * mesma régua do resto do app.
              */
-            {/**
-             * % REAL — TAREFA CFAT b, 25/12/2026.
-             * Isto estava FIXO em "etapa 2 de 3" (67%) durante todo o
-             * carregamento: o número nunca se mexia. Com `etapa`/`total`
-             * ausentes a barra passa a usar o tempo decorrido contra a
-             * estimativa da rota e o rodapé declara que é estimativa.
-             * A rota `sem-custo-lojas` é uma chamada só — não há etapa
-             * intermediária para medir.
-             */}
-            <BarraProgresso
-              rotulo="Todos sem custo"
-              estimativaMs={20000}
-              alturaMin={300}
-            >
+            /* % REAL — TAREFA CFAT b, 25/12/2026: isto estava FIXO em
+               "etapa 2 de 3" (67%) e o número nunca se mexia. Sem etapa/total
+               a barra usa o tempo decorrido contra a estimativa da rota e o
+               rodapé declara que é estimativa. A rota `sem-custo-lojas` é uma
+               chamada só — não há etapa intermediária para medir. */
+            <BarraProgresso rotulo="Todos sem custo" estimativaMs={20000} alturaMin={300}>
               <div className="px-4 pt-2">
                 <NuvemCarregando
                   ativo={carregando}
