@@ -30,6 +30,7 @@ import { ArrowLeft, AlertTriangle, Download } from 'lucide-react'
 import { BarraProgresso } from '@/components/casafruti/BarraProgresso'
 import { NuvemCarregando } from '@/components/casafruti/NuvemCarregando'
 import pb from '@/lib/pocketbase/client'
+import { useNomesLojas } from '@/hooks/useNomesLojas'
 
 type Salto = {
   codemp: number
@@ -52,8 +53,13 @@ type Salto = {
   base_media?: number
 }
 
-/** nome da loja — o mesmo mapa que as outras telas do Casafruti usam */
-const NOME_LOJA: Record<number, string> = {
+/**
+ * RESERVA do nome da loja — 25/12/2026.
+ * O nome EXIBIDO vem de `useNomesLojas()` (o abreviado de Cadastro de Lojas).
+ * Este mapa só cobre o instante em que a rota de nomes ainda não respondeu;
+ * depois dele o abreviado do dono manda.
+ */
+const NOME_LOJA_RESERVA: Record<number, string> = {
   1: 'MARIZ E BARROS',
   3: 'BARRA DA TIJUCA',
   4: 'SIQUEIRA CAMPOS',
@@ -95,6 +101,9 @@ export function PainelForaPadrao({
   meses: number
   onFechar: () => void
 }) {
+  /** abreviado do dono — fonte única de nome de loja no PGE */
+  const { nomeLoja } = useNomesLojas()
+
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
   const [saltos, setSaltos] = useState<Salto[]>([])
@@ -248,7 +257,7 @@ export function PainelForaPadrao({
         <span className="text-[11px] text-gray-500">
           {lojaAberta === null
             ? porLoja.length + ' loja(s) · ' + visiveis.length + ' entrada(s)'
-            : NOME_LOJA[lojaAberta] || 'Loja ' + lojaAberta}
+            : nomeLoja(lojaAberta, NOME_LOJA_RESERVA)}
         </span>
         <div className="ml-auto flex items-center gap-2">
           {/**
@@ -369,7 +378,7 @@ export function PainelForaPadrao({
                 >
                   <td className="px-2 py-1.5">
                     <span className="tabular-nums text-gray-500 mr-2">{g.codemp}</span>
-                    {NOME_LOJA[g.codemp] || '—'}
+                    {nomeLoja(g.codemp, NOME_LOJA_RESERVA)}
                   </td>
                   <td className="px-2 py-1.5 text-right tabular-nums">{g.qtd}</td>
                   <td

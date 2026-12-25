@@ -574,20 +574,50 @@ routerAdd(
     const n = (v) => (v === null || v === undefined || v === '' ? 0 : Number(v) || 0)
     const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100
     const empRaw = String(q.empresa || '').trim()
-    const NOMES = {
-      1: 'MARIZ E BARROS',
-      3: 'BARRA DA TIJUCA',
-      4: 'SIQUEIRA CAMPOS',
-      6: 'PRAIA DE ITAPARICA',
-      7: 'RECREIO',
-      8: 'RIO 2',
-      9: 'CAMPOS DOS GOYTACAZES',
-      10: 'ARARUAMA',
-      11: 'CD RJ',
-      12: 'ICARAI',
-      13: 'FREGUESIA',
-      14: 'CONDE DE BONFIM',
-    }
+    /**
+     * NOME DA LOJA — ABREVIADO DO DONO, 25/12/2026.
+     * =============================================
+     * O DONO: "o nome das empresas/lojas CASAFRUTI em todas as grades/telas/
+     * filtros devem exibir o nome abreviado na tela 'cadastro lojas'".
+     *
+     * ESTE MAPA ERA FIXO e trazia nomes LONGOS e inconsistentes com o resto
+     * do app ("PRAIA DE ITAPARICA", "CAMPOS DOS GOYTACAZES", "CONDE DE
+     * BONFIM"). Agora:
+     *   abreviado (loja_abreviado) → nome do ERP (loja_tipo) → 'LOJA N'
+     * Nunca o código solto nem 'EMPRESA N'.
+     */
+    const NOMES = (function () {
+      const m = {}
+      try {
+        const rsA = $app.findRecordsByFilter(
+          'loja_abreviado',
+          "empresa = 'casafruti' && bandeira = 'CASAFRUTI'",
+          'codigo',
+          200,
+          0,
+        )
+        for (const rA of rsA || []) {
+          const ce = rA.getInt('codigo')
+          const ab = String(rA.getString('abreviado') || '').trim()
+          if (ce && ab) m[ce] = ab
+        }
+      } catch (_eA) {
+        try {
+          console.log('[estoques] abreviado falhou: ' + String(_eA).slice(0, 120))
+        } catch (_) {}
+      }
+      try {
+        const rsL = $app.findRecordsByFilter('casafruti_loja_tipo', 'codemp > 0', 'codemp', 200, 0)
+        for (const rL of rsL || []) {
+          const ce = rL.getInt('codemp')
+          if (!m[ce]) {
+            const no = String(rL.getString('loja') || '').trim()
+            if (no) m[ce] = no
+          }
+        }
+      } catch (_) {}
+      return m
+    })()
 
     if (!/^\d+$/.test(empRaw)) {
       // ---------------- CARD ----------------

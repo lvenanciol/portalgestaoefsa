@@ -145,6 +145,12 @@ export function PainelTodosSemCusto({
   meses: number
   onFechar: () => void
 }) {
+  /**
+   * NOME DA LOJA — o ABREVIADO de Cadastro de Lojas (25/12/2026).
+   * Substitui o mapa fixo que este arquivo tinha (e que já divergiu uma vez:
+   * "PRAIA DE ITAPARICA" × "P. ITAPARICA"). Fonte única para as duas abas.
+   */
+  const { nomeLoja } = useNomesLojas()
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
   const [lojas, setLojas] = useState<Loja[]>([])
@@ -306,12 +312,10 @@ export function PainelTodosSemCusto({
       min: 120,
       fixa: true,
       alinhamento: 'left',
-      valorTexto: (l) => NOMES_LOJA[l.codemp] || `LOJA ${l.codemp}`,
-      valorOrdenacao: (l) => NOMES_LOJA[l.codemp] || `LOJA ${l.codemp}`,
+      valorTexto: (l) => nomeLoja(l.codemp, NOMES_LOJA),
+      valorOrdenacao: (l) => nomeLoja(l.codemp, NOMES_LOJA),
       render: (l) => (
-        <span className="font-medium text-gray-800">
-          {NOMES_LOJA[l.codemp] || `LOJA ${l.codemp}`}
-        </span>
+        <span className="font-medium text-gray-800">{nomeLoja(l.codemp, NOMES_LOJA)}</span>
       ),
     },
     {
@@ -771,7 +775,7 @@ export function PainelTodosSemCusto({
                 <span className="mx-1.5 text-gray-300">›</span>
                 {lojaAberta.codemp === 0
                   ? 'Todas as lojas'
-                  : `${lojaAberta.codemp} · ${NOMES_LOJA[lojaAberta.codemp] || ''}`}
+                  : `${lojaAberta.codemp} · ${nomeLoja(lojaAberta.codemp, NOMES_LOJA)}`}
               </>
             ) : (
               <>
@@ -903,7 +907,7 @@ export function PainelTodosSemCusto({
                   alturaMin={220}
                   fonte={{ url: '', campo: 'nome', rotulo: 'lojas' }}
                   palavrasValoradas={lojasVisiveis.map((l) => ({
-                    texto: NOMES_LOJA[l.codemp] || `LOJA ${l.codemp}`,
+                    texto: nomeLoja(l.codemp, NOMES_LOJA),
                     valor: l.faturamento || 0,
                   }))}
                   sufixoValor=""

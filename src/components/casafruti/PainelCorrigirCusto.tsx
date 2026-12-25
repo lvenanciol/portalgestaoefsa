@@ -33,6 +33,7 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, Loader2, Wrench, X } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
+import { useNomesLojas } from '@/hooks/useNomesLojas'
 
 /**
  * NOMES DAS EMPRESAS — exportado porque a grade do N3 precisa traduzir o
@@ -100,6 +101,11 @@ export function PainelCorrigirCusto({
   meses: number
   onFechar: () => void
 }) {
+  /**
+   * NOME DA LOJA — ABREVIADO de Cadastro de Lojas (25/12/2026).
+   * A coluna "EMPRESA SEM CUSTO" mostra o mesmo nome da tela de cadastro.
+   */
+  const { nomeLoja } = useNomesLojas()
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
   const [msg, setMsg] = useState('')
@@ -361,7 +367,9 @@ export function PainelCorrigirCusto({
                   <tr key={k} style={{ borderBottom: '1px solid #F3F4F6' }}>
                     <td className="px-3 py-1.5 tabular-nums text-gray-700">{it.codprod}</td>
                     <td className="px-3 py-1.5 text-gray-800">{it.produto}</td>
-                    <td className="px-3 py-1.5 text-gray-600">{it.empresa_nome}</td>
+                    <td className="px-3 py-1.5 text-gray-600">
+                      {nomeLoja(it.empresa, NOMES_EMPRESA)}
+                    </td>
                     <td className="px-3 py-1.5 tabular-nums text-gray-600">
                       {it.data_ultima_venda
                         ? it.data_ultima_venda.split('-').reverse().join('/')
