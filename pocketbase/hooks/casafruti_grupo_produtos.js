@@ -751,27 +751,34 @@ routerAdd(
       }
       return mapa
     })()
-    /** reserva — os MESMOS nomes da coleção */
+    /**
+     * NOME CURTO NA COLUNA — 25/12/2026.
+     * ==================================
+     * O DONO: "quero nomes mais curtos na coluna (por exemplo 'ITAPARICA' em
+     * vez de 'P. ITAPARICA')". Este mapa tem PRIORIDADE sobre a coleção: é
+     * ele que define o rótulo exibido. Loja fora do mapa cai no nome da
+     * coleção — nunca no código.
+     */
     const mapaNomesN3 = {
       1: 'MARIZ E BARROS',
       2: 'ADM RJ',
       3: 'BARRA DA TIJUCA',
       4: 'SIQUEIRA CAMPOS',
       5: 'ADM ES',
-      6: 'P. ITAPARICA',
+      6: 'ITAPARICA',
       7: 'RECREIO',
       8: 'RIO 2',
-      9: 'CAMPOS DOS GOYT',
+      9: 'CAMPOS',
       10: 'ARARUAMA',
       11: 'CD RJ',
       12: 'ICARAI',
       13: 'FREGUESIA',
-      14: 'CONDE DE BONFIM',
+      14: 'BONFIM',
       15: 'TIJUCA',
     }
     const rotuloEmpN3 = function (cod) {
       const k = String(Number(cod))
-      return nomesEmpN3[k] || mapaNomesN3[Number(cod)] || 'EMPRESA ' + k
+      return mapaNomesN3[Number(cod)] || nomesEmpN3[k] || 'EMPRESA ' + k
     }
     /** menor/maior/média das entradas de NF, nas lojas do filtro */
     const sqlEntradasN3 = function (lista, mm, lojas) {

@@ -46,15 +46,15 @@ export const NOMES_EMPRESA: Record<number, string> = {
   3: 'BARRA DA TIJUCA',
   4: 'SIQUEIRA CAMPOS',
   5: 'ADM ES',
-  6: 'P. ITAPARICA',
+  6: 'ITAPARICA',
   7: 'RECREIO',
   8: 'RIO 2',
-  9: 'CAMPOS DOS GOYT',
+  9: 'CAMPOS',
   10: 'ARARUAMA',
   11: 'CD RJ',
   12: 'ICARAI',
   13: 'FREGUESIA',
-  14: 'CONDE DE BONFIM',
+  14: 'BONFIM',
   15: 'TIJUCA',
 }
 

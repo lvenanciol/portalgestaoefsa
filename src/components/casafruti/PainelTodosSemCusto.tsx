@@ -61,15 +61,15 @@ const NOMES_EMPRESA: Record<number, string> = {
   3: 'BARRA DA TIJUCA',
   4: 'SIQUEIRA CAMPOS',
   5: 'ADM ES',
-  6: 'P. ITAPARICA',
+  6: 'ITAPARICA',
   7: 'RECREIO',
   8: 'RIO 2',
-  9: 'CAMPOS DOS GOYT',
+  9: 'CAMPOS',
   10: 'ARARUAMA',
   11: 'CD RJ',
   12: 'ICARAI',
   13: 'FREGUESIA',
-  14: 'CONDE DE BONFIM',
+  14: 'BONFIM',
   15: 'TIJUCA',
 }
 
@@ -120,20 +120,18 @@ interface Item {
   lojas_sem_custo?: string
 }
 
-const NOMES_LOJA: Record<number, string> = {
-  1: 'MARIZ E BARROS',
-  3: 'BARRA DA TIJUCA',
-  4: 'SIQUEIRA CAMPOS',
-  6: 'PRAIA DE ITAPARICA',
-  7: 'RECREIO',
-  8: 'RIO 2',
-  9: 'CAMPOS DOS GOYTACAZES',
-  10: 'ARARUAMA',
-  11: 'CD RJ',
-  12: 'ICARAI',
-  13: 'FREGUESIA',
-  14: 'LOJA 14',
-}
+/**
+ * NOMES_LOJA — MESMA FONTE DE NOMES_EMPRESA (25/12/2026).
+ * =====================================================
+ * Havia DOIS mapas neste arquivo com nomes DIFERENTES para a mesma loja:
+ *   NOMES_EMPRESA: 6 'P. ITAPARICA'  · 9 'CAMPOS DOS GOYT' · 14 'CONDE DE BONFIM'
+ *   NOMES_LOJA   : 6 'PRAIA DE ITAPARICA' · 9 'CAMPOS DOS GOYTACAZES' · 14 'LOJA 14'
+ *
+ * Efeito: a coluna "Lojas sem custo" mostrava um nome e o cabeçalho da loja
+ * aberta mostrava outro. Agora há UM mapa só — `NOMES_EMPRESA` — e este
+ * apelido aponta para ele, para não haver como divergirem de novo.
+ */
+const NOMES_LOJA: Record<number, string> = NOMES_EMPRESA
 
 export function PainelTodosSemCusto({
   ano,
