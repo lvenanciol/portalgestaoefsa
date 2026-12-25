@@ -41,9 +41,6 @@ routerAdd(
   '/backend/v1/zz-sonda-qtd',
   (e) => {
     if (!e.auth) return e.unauthorizedError('Autenticacao obrigatoria.')
-    try {
-      console.log('[zz-sonda] versao entradas v2')
-    } catch (_) {}
     const q = e.requestInfo().query || {}
     const per = String(q.periodo || '202612')
     const ano = parseInt(per.slice(0, 4), 10)
@@ -202,45 +199,60 @@ routerAdd(
     const r4 = { erro: errosFaixa.length ? errosFaixa.join(' | ') : null, rows: [] }
 
     /**
-     * GRAVAR OS NOMES na colecao `casafruti_produto_nome` — upsert por codprod.
-     * `&gravar=1` porque isso custa ~15 mil escritas e nao deve rodar a cada
-     * leitura da sonda.
+     * GRAVAR AS ENTRADAS em `casafruti_entrada_nf` — upsert pela chave
+     * (periodo, codemp, codprod, data_ref).
      */
     let gravados = 0
     let gravadosErro = 0
     if (String(q.gravar || '') === '1') {
-      let colN = null
+      let colE = null
       try {
-        colN = $app.findCollectionByNameOrId('casafruti_produto_nome')
+        colE = $app.findCollectionByNameOrId('casafruti_entrada_nf')
       } catch (_) {}
-      if (!colN)
-        return e.json(500, { ok: false, erro: 'Colecao casafruti_produto_nome nao existe.' })
-      /* indice em memoria do que ja existe, para nao consultar por linha */
+      if (!colE) return e.json(500, { ok: false, erro: 'Colecao casafruti_entrada_nf nao existe.' })
+      const per6 = per
       const jaTem = {}
       try {
-        let pN = 0
-        while (pN < 40) {
-          const lotesN = $app.findRecordsByFilter(
-            'casafruti_produto_nome',
-            '',
-            'codprod',
+        let pE = 0
+        while (pE < 60) {
+          const lotesE = $app.findRecordsByFilter(
+            'casafruti_entrada_nf',
+            "periodo = '" + per6 + "'",
+            'codemp,codprod,data_ref',
             1000,
-            pN * 1000,
+            pE * 1000,
           )
-          if (!lotesN || !lotesN.length) break
-          for (const rN of lotesN) jaTem[String(rN.getInt('codprod'))] = rN
-          if (lotesN.length < 1000) break
-          pN++
+          if (!lotesE || !lotesE.length) break
+          for (const rE of lotesE) {
+            const kE =
+              rE.getInt('codemp') +
+              '|' +
+              rE.getInt('codprod') +
+              '|' +
+              String(rE.getString('data_ref') || '').slice(0, 10)
+            jaTem[kE] = rE
+          }
+          if (lotesE.length < 1000) break
+          pE++
         }
       } catch (_) {}
-      for (const k in nomes) {
-        const nm = String(nomes[k] || '').trim()
-        if (!nm) continue
+      for (const k in entradas) {
+        const partes = k.split('|')
+        const ce = Number(partes[0])
+        const cp = Number(partes[1])
+        const dt = String(partes[2] || '').slice(0, 10)
+        if (!ce || !cp || !dt) continue
+        const k2 = ce + '|' + cp + '|' + dt
         try {
-          const reg = jaTem[k] || new Record(colN)
-          if (!jaTem[k]) reg.set('codprod', Number(k))
-          reg.set('descrprod', nm)
-          reg.set('origem', 'TGFPRO')
+          const reg = jaTem[k2] || new Record(colE)
+          if (!jaTem[k2]) {
+            reg.set('periodo', per6)
+            reg.set('codemp', ce)
+            reg.set('codprod', cp)
+            reg.set('data_ref', dt)
+          }
+          reg.set('qtd', Number(entradas[k].qtd) || 0)
+          reg.set('codtipoper', Number(entradas[k].top) || 0)
           $app.save(reg)
           gravados++
         } catch (_) {
