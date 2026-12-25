@@ -4064,322 +4064,332 @@ export function DetalheGruposNovo({
                 onFechar={() => setCorrigirAberto(false)}
               />
             )}
-            <div
-              className="rounded-xl overflow-hidden bg-white"
-              style={{ border: '1px solid #E5E7EB' }}
-            >
-              {nivel === 3 ? (
-                <GridConfiguravel
-                  generico={null as unknown as any}
-                  /**
-                   * ID DIFERENTE PARA AS COLUNAS DE ENTRADA — 09/12/2026
-                   * ====================================================
-                   * As colunas mudam quando "só sem custo" está ligado no nível
-                   * 3. Com o MESMO id, a configuração salva do usuário (quais
-                   * colunas exibe) esconderia as novas. Aqui cada conjunto tem
-                   * a sua própria configuração.
-                   */
-                  /**
-                   * ID ESTÁVEL TAMBÉM NO NÍVEL 3 — TAREFA CFAT a0/d, 24/12/2026.
-                   * ==========================================================
-                   * O DONO: "redimensionar, reorganizar ou renomear colunas deve
-                   * persistir por usuário; ao reentrar nas telas o sistema deve
-                   * reexibir as alterações".
-                   *
-                   * MEDIDO NO CÓDIGO: o id do N3 era
-                   *     'novo-prod-' + tipo + '-' + (filho?.codgrupo || '')
-                   * ou seja, **carregava o subgrupo aberto**. Cada subgrupo que
-                   * o usuário abria criava uma CHAVE NOVA no localStorage —
-                   * HORTIFRUTI/FRUTAS, HORTIFRUTI/LEGUMES, AÇOUGUE/BOVINO…
-                   * eram dezenas de configurações independentes. Renomear uma
-                   * coluna em FRUTAS não valia em LEGUMES, e ao reabrir o mesmo
-                   * subgrupo em outro dia a sensação era "não persistiu".
-                   *
-                   * É o MESMO defeito já corrigido no nível 1/2 (`novo-grupo-`),
-                   * que tinha exatamente esta nota: "AGORA o id depende só de
-                   * (tipo, nível) — a personalização vale para a TELA, não para
-                   * o recorte". O N3 ficou para trás.
-                   *
-                   * O sufixo `-entradas` FICA: ali as colunas realmente mudam
-                   * (o filtro "sem custo" troca o conjunto de colunas), então
-                   * precisa de configuração própria — mesma razão de antes.
-                   */
-                  id={'novo-prod-' + tipo + '-n3' + (nivel === 3 && fSemCusto ? '-entradas' : '')}
-                  colunas={colunasDaGrade}
-                  /**
-                   * A GRADE USA A LISTA FILTRADA — item c (09/12/2026)
-                   * ================================================
-                   * Antes passava `produtos` (a resposta crua da rota), então o
-                   * filtro "sem custo" do nível 3 não tinha efeito na grade: ele
-                   * filtrava `lista`, que não era o que a tabela recebia.
-                   *
-                   * Agora é `listaBruta` — que, com o filtro ligado, é a lista de
-                   * produtos sem custo com a faixa de preço das entradas.
-                   */
-                  linhas={lista || []}
-                  chaveLinha={(p: any) => String(p.codprod)}
-                  vazio="Nenhum produto no período."
-                  onRowClick={undefined}
-                  /**
-                   * BOTÃO "COLUNAS" NO NÍVEL 3 — CORRIGIDO 07/12/2026
-                   * ===============================================
-                   * O DONO (CFAT b e CMV b): "botão 'colunas' para gerenciar
-                   * colunas não está habilitado no nível 3".
-                   *
-                   * CAUSA: o nível 3 monta o `GridConfiguravel` sem
-                   * `menuColunas`/`onFecharColunas`. O botão no cabeçalho abria
-                   * `colunasAberto = true`, mas a grade do nível 3 não tinha o
-                   * que renderizar — o clique não fazia nada. Os níveis 1 e 2 já
-                   * passavam as duas props.
-                   */
-                  menuColunas={colunasAberto}
-                  /**
-                   * EXPORTAR A GRADE — itens a/a1 (09/12/2026)
-                   * ==========================================
-                   * Liga o botão "Exportar" acima da grade com os quatro
-                   * formatos. O cabeçalho que vai no arquivo é o filtro da tela:
-                   * período, tipo (faturamento/CMV/ticket…), lojas e nível.
-                   */
-                  exportar
-                  tituloExport={
-                    (tipo === 'cmv' ? 'CMV' : 'Faturamento') +
-                    ' · Produtos · ' +
-                    String(fMes).padStart(2, '0') +
-                    '/' +
-                    fAno
-                  }
-                  cabecalhoExport={[
-                    { rotulo: 'Visão', valor: tipo === 'cmv' ? 'CMV' : 'Faturamento' },
-                    { rotulo: 'Nível', valor: 'Produtos' },
-                    { rotulo: 'Período', valor: String(fMes).padStart(2, '0') + '/' + fAno },
-                    {
-                      rotulo: 'Lojas',
-                      valor: fLoja.length === 0 ? 'Todas' : fLoja.join(', '),
-                    },
-                    { rotulo: 'Só sem custo', valor: fSemCusto ? 'Sim' : 'Não' },
-                  ]}
-                  onFecharColunas={() => setColunasAberto(false)}
-                  /**
-                   * RODAPÉ DO NÍVEL 3 COMPLETO — item c e d (04/12/2026)
-                   * ====================================================
-                   * O DONO: "por que o nível 3 de algumas telas não possuem total
-                   * no rodapé? ex: Produtos de VINAGRE E ACETO" e "o % CMV do
-                   * nível 2 está diferente do agrupamento dos itens do nível 3
-                   * por subgrupo — SUÍNO 50,98% no nível 2 e 50,85% no rodapé do
-                   * nível 3".
-                   *
-                   * CAUSA AQUI: `aa`, `vaa`, `ma` e `vma` eram STRING VAZIA fixa.
-                   * O rodapé do nível 3 nunca mostrava o total das colunas de
-                   * A.A e M.A — e sem esses totais não havia como comparar o
-                   * nível 3 com o nível 2.
-                   *
-                   * Agora os quatro campos saem do agregado de `produtos`, com a
-                   * mesma régua do nível 2: % CMV = soma(custo) ÷ soma(faturamento).
-                   */
-                  rodapePorColuna={{
-                    codprod: `TOTAL (${lista.length})`,
-                    produto: '',
-                    qtd: num(totais.qtd, 2),
+            {/**
+             * a1 — O PAINEL SUBSTITUI A GRADE (25/12/2026).
+             * O DONO: "deve ser exibida no mesmo nível substituindo a tela
+             * atual ao invés de deslocar a tela 'itens sem custo' para baixo".
+             *
+             * Com o painel aberto, o bloco da grade não é renderizado — os
+             * dois ocupam o mesmo lugar, nunca um acima do outro.
+             */}
+            {!corrigirAberto && (
+              <div
+                className="rounded-xl overflow-hidden bg-white"
+                style={{ border: '1px solid #E5E7EB' }}
+              >
+                {nivel === 3 ? (
+                  <GridConfiguravel
+                    generico={null as unknown as any}
                     /**
-                     * ITEM (f) DO DONO — 14/12/2026
-                     * ==========================
-                     * "Os totais no rodapé do N3 não estão exibindo custo méd. e
-                     * venda méd. Verificar e garantir que os totais no rodapé de
-                     * N1, N2 e N3 possuam valores".
-                     *
-                     * CAUSA (medida no código): as duas colunas liam `totaisAA`
-                     * — a janela do ANO ANTERIOR. Quando A.A. não tem quantidade
-                     * para o recorte, a divisão caía no `: '—'` e o rodapé saía
-                     * vazio, mesmo com o mês cheio na tela.
-                     *
-                     * AGORA: usam `totais` (a janela do MÊS, a mesma do rodapé de
-                     * N1 e N2): custo méd. = R$ CMV ÷ qtd, venda méd. = R$ Mês ÷ qtd.
+                     * ID DIFERENTE PARA AS COLUNAS DE ENTRADA — 09/12/2026
+                     * ====================================================
+                     * As colunas mudam quando "só sem custo" está ligado no nível
+                     * 3. Com o MESMO id, a configuração salva do usuário (quais
+                     * colunas exibe) esconderia as novas. Aqui cada conjunto tem
+                     * a sua própria configuração.
                      */
-                    custo_medio: totais.qtd ? brl(totais.cmv / totais.qtd) : '—',
-                    venda_media: totais.qtd ? brl(totais.mes / totais.qtd) : '—',
-                    partic: '100,00%',
-                    cmv_reais: brl(totais.cmv),
                     /**
-                     * R$ CMC E % CMC NO RODAPE DO N3 — TAREFA CFAT e, 23/12/2026.
-                     * =====================================================
-                     * Mesma regra do N1/N2: R$ CMC é grandeza aditiva (soma);
-                     * % CMC é soma(cmc) ÷ soma(faturamento), nunca média de
-                     * percentuais. `null` (nenhum produto com entrada) → "—".
-                     */
-                    cmc_reais: totais.cmc === null ? '—' : brl(totais.cmc),
-                    cmc_pct: pctRazao(totais.cmcPct),
-                    /**
-                     * TICKET DO SUBGRUPO NO RODAPÉ — item 3 (04/12/2026)
-                     * ==================================================
-                     * `totais.cupons` soma os cupons distintos dos produtos do
-                     * subgrupo — que é o número certo para o SUBGRUPO (a nota
-                     * pode repetir produto, não grupo).
-                     * Ticket = faturamento do subgrupo ÷ cupons do subgrupo.
-                     */
-                    mes: ehTicket
-                      ? brl(totais.cupons ? totais.mes / totais.cupons : null)
-                      : brl(totais.mes),
-                    cmv_pct: ehTicket ? '—' : pct(totais.cmvPct, 2),
-                    /**
-                     * CUPOM E TICKET NO NÍVEL 3 — item 3 (04/12/2026)
-                     * ==============================================
-                     * O DONO: "o card Ticket médio está com valores diferentes
-                     * entre nível 1, 2 e 3 além dos valores no rodapé".
+                     * ID ESTÁVEL TAMBÉM NO NÍVEL 3 — TAREFA CFAT a0/d, 24/12/2026.
+                     * ==========================================================
+                     * O DONO: "redimensionar, reorganizar ou renomear colunas deve
+                     * persistir por usuário; ao reentrar nas telas o sistema deve
+                     * reexibir as alterações".
                      *
-                     * MEDIDO no BOVINO (emp4, nov/26):
-                     *   soma dos `ticket_mes` das linhas ... R$ 3.494,87
-                     *   ticket real do subgrupo ............ R$    38,66
+                     * MEDIDO NO CÓDIGO: o id do N3 era
+                     *     'novo-prod-' + tipo + '-' + (filho?.codgrupo || '')
+                     * ou seja, **carregava o subgrupo aberto**. Cada subgrupo que
+                     * o usuário abria criava uma CHAVE NOVA no localStorage —
+                     * HORTIFRUTI/FRUTAS, HORTIFRUTI/LEGUMES, AÇOUGUE/BOVINO…
+                     * eram dezenas de configurações independentes. Renomear uma
+                     * coluna em FRUTAS não valia em LEGUMES, e ao reabrir o mesmo
+                     * subgrupo em outro dia a sensação era "não persistiu".
                      *
-                     * Somar ticket de produto é somar MÉDIAS — o resultado não
-                     * significa nada. O ticket do subgrupo é
-                     * `faturamento ÷ cupons distintos`, e esses dois números
-                     * vêm das colunas de total (que já estão no rodapé).
+                     * É o MESMO defeito já corrigido no nível 1/2 (`novo-grupo-`),
+                     * que tinha exatamente esta nota: "AGORA o id depende só de
+                     * (tipo, nível) — a personalização vale para a TELA, não para
+                     * o recorte". O N3 ficou para trás.
+                     *
+                     * O sufixo `-entradas` FICA: ali as colunas realmente mudam
+                     * (o filtro "sem custo" troca o conjunto de colunas), então
+                     * precisa de configuração própria — mesma razão de antes.
                      */
-                    aa: ehTicket ? '' : brl(totaisAA.mes),
-                    vaa: ehTicket ? '' : pct(totaisAA.cmvPctBase),
-                    ma: ehTicket ? '' : brl(totaisMA.mes),
-                    vma: ehTicket ? '' : pct(totaisMA.cmvPctBase),
-                  }}
-                />
-              ) : (
-                <GridConfiguravel
-                  generico={null as unknown as LinhaGrupo}
-                  /**
-                   * ID ESTÁVEL DA GRADE — 02/12/2026 (item 1c)
-                   * ==========================================
-                   * O DONO: "ao sair e voltar da tela que exibe vendas por grupo
-                   * e subgrupo o nome da coluna grupo e subgrupo respectivamente
-                   * estão desaparecendo".
-                   *
-                   * CAUSA: o id carregava o código do grupo aberto
-                   * (`...-n2-110000`). Cada subgrupo aberto criava uma CHAVE DE
-                   * CONFIGURAÇÃO NOVA no localStorage. Ao sair e voltar, a tela
-                   * abria no nível 1 com outro id, e os rótulos renomeados
-                   * ficavam órfãos sob a chave do grupo que tinha sido aberto.
-                   *
-                   * AGORA o id depende só de (tipo, nível) — a personalização
-                   * vale para a TELA, não para o recorte. Renomeou "Subgrupo"
-                   * no nível 2, continua renomeado em qualquer grupo que abrir.
-                   */
-                  id={'novo-grupo-' + tipo + '-n' + nivel}
-                  /**
-                   * `key` FORÇA REMONTAGEM AO MUDAR DE NÍVEL — 02/12/2026
-                   * ====================================================
-                   * O DONO: "ao clicar num subgrupo, abrir nível 3 produtos e
-                   * voltar ao nível 2, a coluna subgrupo some; ao voltar ao
-                   * nível 1 a coluna grupo também some."
-                   *
-                   * CAUSA: os dois `GridConfiguravel` (grupos e produtos) ficam
-                   * na MESMA posição da árvore React. Ao trocar de nível, o
-                   * React REAPROVEITA a instância e muda só a prop `id`. Mas os
-                   * `useState` que guardam `ocultas`/`ordem`/`rotulos` só rodam
-                   * na MONTAGEM — então o estado do nível 3 (chaves `codprod`,
-                   * `produto`…) continuava vivo ao voltar para o nível 2, e o
-                   * efeito de salvar gravava esse estado sob a chave do nível 2.
-                   * Resultado: a coluna `grupo`, que não existe nas chaves do
-                   * nível 3, entrava em `ocultas` e sumia.
-                   *
-                   * CORREÇÃO: `key` amarrada ao nível. Mudar de nível remonta o
-                   * componente, os `useState` rodam de novo e cada nível carrega
-                   * a SUA configuração — nunca herda a do vizinho.
-                   */
-                  key={'grupo-n' + nivel + '-' + tipo}
-                  colunas={colunasGrupo}
-                  linhas={lista as LinhaGrupo[]}
-                  menuColunas={colunasAberto}
-                  onFecharColunas={() => setColunasAberto(false)}
-                  /** EXPORTAR A GRADE DOS NÍVEIS 1 E 2 — itens a/a1 (09/12/2026) */
-                  exportar
-                  tituloExport={
-                    (tipo === 'cmv' ? 'CMV' : 'Faturamento') +
-                    ' · ' +
-                    (nivel === 1 ? 'Grupos' : 'Subgrupos') +
-                    ' · ' +
-                    String(fMes).padStart(2, '0') +
-                    '/' +
-                    fAno
-                  }
-                  cabecalhoExport={[
-                    { rotulo: 'Visão', valor: tipo === 'cmv' ? 'CMV' : 'Faturamento' },
-                    { rotulo: 'Nível', valor: nivel === 1 ? 'Grupos de produtos' : 'Subgrupos' },
-                    { rotulo: 'Período', valor: String(fMes).padStart(2, '0') + '/' + fAno },
-                    { rotulo: 'Lojas', valor: fLoja.length === 0 ? 'Todas' : fLoja.join(', ') },
-                    { rotulo: 'Só sem custo', valor: fSemCusto ? 'Sim' : 'Não' },
-                  ]}
-                  chaveLinha={(g) => String(g.codgrupo)}
-                  vazio="Nenhum grupo com movimento no período."
-                  onRowClick={(g) => {
-                    if (nivel === 1) void abrirPai(g)
-                    else void abrirFilho(g)
-                  }}
-                  rodapePorColuna={{
-                    grupo: `TOTAL (${lista.length} ${nivel === 1 ? 'grupos' : 'subgrupos'})`,
-                    partic: '100,00%',
+                    id={'novo-prod-' + tipo + '-n3' + (nivel === 3 && fSemCusto ? '-entradas' : '')}
+                    colunas={colunasDaGrade}
                     /**
-                     * RODAPÉ IGUAL AO CARD — item 1.0 (02/12/2026)
+                     * A GRADE USA A LISTA FILTRADA — item c (09/12/2026)
+                     * ================================================
+                     * Antes passava `produtos` (a resposta crua da rota), então o
+                     * filtro "sem custo" do nível 3 não tinha efeito na grade: ele
+                     * filtrava `lista`, que não era o que a tabela recebia.
+                     *
+                     * Agora é `listaBruta` — que, com o filtro ligado, é a lista de
+                     * produtos sem custo com a faixa de preço das entradas.
+                     */
+                    linhas={lista || []}
+                    chaveLinha={(p: any) => String(p.codprod)}
+                    vazio="Nenhum produto no período."
+                    onRowClick={undefined}
+                    /**
+                     * BOTÃO "COLUNAS" NO NÍVEL 3 — CORRIGIDO 07/12/2026
+                     * ===============================================
+                     * O DONO (CFAT b e CMV b): "botão 'colunas' para gerenciar
+                     * colunas não está habilitado no nível 3".
+                     *
+                     * CAUSA: o nível 3 monta o `GridConfiguravel` sem
+                     * `menuColunas`/`onFecharColunas`. O botão no cabeçalho abria
+                     * `colunasAberto = true`, mas a grade do nível 3 não tinha o
+                     * que renderizar — o clique não fazia nada. Os níveis 1 e 2 já
+                     * passavam as duas props.
+                     */
+                    menuColunas={colunasAberto}
+                    /**
+                     * EXPORTAR A GRADE — itens a/a1 (09/12/2026)
                      * ==========================================
-                     * Regra por TIPO de métrica:
-                     *
-                     *  FATURAMENTO e CMV → soma das linhas (é grandeza aditiva,
-                     *    e o total fecha com o card, medido em nov/26).
-                     *
-                     *  CUPONS, TICKET, PREÇO → o número do CARD. Não são
-                     *    somáveis: a mesma nota tem itens de vários grupos,
-                     *    então somar conta a nota várias vezes (medido:
-                     *    848.296 contra 290.221).
+                     * Liga o botão "Exportar" acima da grade com os quatro
+                     * formatos. O cabeçalho que vai no arquivo é o filtro da tela:
+                     * período, tipo (faturamento/CMV/ticket…), lojas e nível.
                      */
-                    mes: ehCmv
-                      ? pct(totais.cmvPct)
-                      : somavel
-                        ? brl(totais.mes)
-                        : ehCupons
-                          ? num(Number(kpis?.cupons ?? 0), 0)
-                          : ehTicket
-                            ? brl(kpis?.ticket_medio)
-                            : brl(kpis?.preco_medio),
-                    aa: ehCmv
-                      ? pct(totais.cmvAAPct)
-                      : somavel
-                        ? brl(totais.aa)
-                        : ehCupons
-                          ? num(Number(kpis?.cupons_aa ?? 0), 0)
-                          : ehTicket
-                            ? brl(kpis?.ticket_aa)
-                            : brl(kpis?.preco_aa),
-                    /* no CMV a variação é diferença de taxa → p.p.; nos
-                     demais cards é variação relativa → % */
-                    vaa: ehCmv ? pp(totais.varAA) : pct(totais.varAA),
-                    ma: ehCmv
-                      ? pct(totais.cmvMAPct)
-                      : somavel
-                        ? brl(totais.ma)
-                        : ehCupons
-                          ? num(Number(kpis?.cupons_ma ?? 0), 0)
-                          : ehTicket
-                            ? brl(kpis?.ticket_ma)
-                            : brl(kpis?.preco_ma),
-                    vma: ehCmv ? pp(totais.varMA) : pct(totais.varMA),
+                    exportar
+                    tituloExport={
+                      (tipo === 'cmv' ? 'CMV' : 'Faturamento') +
+                      ' · Produtos · ' +
+                      String(fMes).padStart(2, '0') +
+                      '/' +
+                      fAno
+                    }
+                    cabecalhoExport={[
+                      { rotulo: 'Visão', valor: tipo === 'cmv' ? 'CMV' : 'Faturamento' },
+                      { rotulo: 'Nível', valor: 'Produtos' },
+                      { rotulo: 'Período', valor: String(fMes).padStart(2, '0') + '/' + fAno },
+                      {
+                        rotulo: 'Lojas',
+                        valor: fLoja.length === 0 ? 'Todas' : fLoja.join(', '),
+                      },
+                      { rotulo: 'Só sem custo', valor: fSemCusto ? 'Sim' : 'Não' },
+                    ]}
+                    onFecharColunas={() => setColunasAberto(false)}
                     /**
-                     * R$ CMV, R$ CMC E AS DUAS % — TAREFA CFAT e, 23/12/2026.
-                     * =====================================================
-                     * MEDIDO ANTES: estas colunas nao tinham total nenhum no
-                     * rodape do N1/N2. `custo_reais` passou a existir em 21/12
-                     * (CFAT a2) e `cmc_reais`/`cmc_pct` na CFAT a1 — nenhuma
-                     * entrou no rodape, que continuava com as 4 chaves antigas.
+                     * RODAPÉ DO NÍVEL 3 COMPLETO — item c e d (04/12/2026)
+                     * ====================================================
+                     * O DONO: "por que o nível 3 de algumas telas não possuem total
+                     * no rodapé? ex: Produtos de VINAGRE E ACETO" e "o % CMV do
+                     * nível 2 está diferente do agrupamento dos itens do nível 3
+                     * por subgrupo — SUÍNO 50,98% no nível 2 e 50,85% no rodapé do
+                     * nível 3".
                      *
-                     * `cmv_pct` e `cmc_pct` sao TAXA: o total e
-                     * soma(valor)/soma(faturamento), nunca media de percentuais.
-                     * `cmc` fica "—" quando nao existe CMC no nivel (N2).
+                     * CAUSA AQUI: `aa`, `vaa`, `ma` e `vma` eram STRING VAZIA fixa.
+                     * O rodapé do nível 3 nunca mostrava o total das colunas de
+                     * A.A e M.A — e sem esses totais não havia como comparar o
+                     * nível 3 com o nível 2.
+                     *
+                     * Agora os quatro campos saem do agregado de `produtos`, com a
+                     * mesma régua do nível 2: % CMV = soma(custo) ÷ soma(faturamento).
                      */
-                    custo_reais: ehFat || ehCmv ? brl(totais.cmv) : '',
-                    cmc_reais: ehFat ? (totais.cmc === null ? '—' : brl(totais.cmc)) : '',
-                    cmv_pct: ehFat ? pct(totais.cmvPct) : ehCmv ? pct(totais.cmvPct) : '',
-                    cmc_pct: ehFat ? pctRazao(totais.cmcPct) : '',
-                    delta: '',
-                  }}
-                />
-              )}
-            </div>
+                    rodapePorColuna={{
+                      codprod: `TOTAL (${lista.length})`,
+                      produto: '',
+                      qtd: num(totais.qtd, 2),
+                      /**
+                       * ITEM (f) DO DONO — 14/12/2026
+                       * ==========================
+                       * "Os totais no rodapé do N3 não estão exibindo custo méd. e
+                       * venda méd. Verificar e garantir que os totais no rodapé de
+                       * N1, N2 e N3 possuam valores".
+                       *
+                       * CAUSA (medida no código): as duas colunas liam `totaisAA`
+                       * — a janela do ANO ANTERIOR. Quando A.A. não tem quantidade
+                       * para o recorte, a divisão caía no `: '—'` e o rodapé saía
+                       * vazio, mesmo com o mês cheio na tela.
+                       *
+                       * AGORA: usam `totais` (a janela do MÊS, a mesma do rodapé de
+                       * N1 e N2): custo méd. = R$ CMV ÷ qtd, venda méd. = R$ Mês ÷ qtd.
+                       */
+                      custo_medio: totais.qtd ? brl(totais.cmv / totais.qtd) : '—',
+                      venda_media: totais.qtd ? brl(totais.mes / totais.qtd) : '—',
+                      partic: '100,00%',
+                      cmv_reais: brl(totais.cmv),
+                      /**
+                       * R$ CMC E % CMC NO RODAPE DO N3 — TAREFA CFAT e, 23/12/2026.
+                       * =====================================================
+                       * Mesma regra do N1/N2: R$ CMC é grandeza aditiva (soma);
+                       * % CMC é soma(cmc) ÷ soma(faturamento), nunca média de
+                       * percentuais. `null` (nenhum produto com entrada) → "—".
+                       */
+                      cmc_reais: totais.cmc === null ? '—' : brl(totais.cmc),
+                      cmc_pct: pctRazao(totais.cmcPct),
+                      /**
+                       * TICKET DO SUBGRUPO NO RODAPÉ — item 3 (04/12/2026)
+                       * ==================================================
+                       * `totais.cupons` soma os cupons distintos dos produtos do
+                       * subgrupo — que é o número certo para o SUBGRUPO (a nota
+                       * pode repetir produto, não grupo).
+                       * Ticket = faturamento do subgrupo ÷ cupons do subgrupo.
+                       */
+                      mes: ehTicket
+                        ? brl(totais.cupons ? totais.mes / totais.cupons : null)
+                        : brl(totais.mes),
+                      cmv_pct: ehTicket ? '—' : pct(totais.cmvPct, 2),
+                      /**
+                       * CUPOM E TICKET NO NÍVEL 3 — item 3 (04/12/2026)
+                       * ==============================================
+                       * O DONO: "o card Ticket médio está com valores diferentes
+                       * entre nível 1, 2 e 3 além dos valores no rodapé".
+                       *
+                       * MEDIDO no BOVINO (emp4, nov/26):
+                       *   soma dos `ticket_mes` das linhas ... R$ 3.494,87
+                       *   ticket real do subgrupo ............ R$    38,66
+                       *
+                       * Somar ticket de produto é somar MÉDIAS — o resultado não
+                       * significa nada. O ticket do subgrupo é
+                       * `faturamento ÷ cupons distintos`, e esses dois números
+                       * vêm das colunas de total (que já estão no rodapé).
+                       */
+                      aa: ehTicket ? '' : brl(totaisAA.mes),
+                      vaa: ehTicket ? '' : pct(totaisAA.cmvPctBase),
+                      ma: ehTicket ? '' : brl(totaisMA.mes),
+                      vma: ehTicket ? '' : pct(totaisMA.cmvPctBase),
+                    }}
+                  />
+                ) : (
+                  <GridConfiguravel
+                    generico={null as unknown as LinhaGrupo}
+                    /**
+                     * ID ESTÁVEL DA GRADE — 02/12/2026 (item 1c)
+                     * ==========================================
+                     * O DONO: "ao sair e voltar da tela que exibe vendas por grupo
+                     * e subgrupo o nome da coluna grupo e subgrupo respectivamente
+                     * estão desaparecendo".
+                     *
+                     * CAUSA: o id carregava o código do grupo aberto
+                     * (`...-n2-110000`). Cada subgrupo aberto criava uma CHAVE DE
+                     * CONFIGURAÇÃO NOVA no localStorage. Ao sair e voltar, a tela
+                     * abria no nível 1 com outro id, e os rótulos renomeados
+                     * ficavam órfãos sob a chave do grupo que tinha sido aberto.
+                     *
+                     * AGORA o id depende só de (tipo, nível) — a personalização
+                     * vale para a TELA, não para o recorte. Renomeou "Subgrupo"
+                     * no nível 2, continua renomeado em qualquer grupo que abrir.
+                     */
+                    id={'novo-grupo-' + tipo + '-n' + nivel}
+                    /**
+                     * `key` FORÇA REMONTAGEM AO MUDAR DE NÍVEL — 02/12/2026
+                     * ====================================================
+                     * O DONO: "ao clicar num subgrupo, abrir nível 3 produtos e
+                     * voltar ao nível 2, a coluna subgrupo some; ao voltar ao
+                     * nível 1 a coluna grupo também some."
+                     *
+                     * CAUSA: os dois `GridConfiguravel` (grupos e produtos) ficam
+                     * na MESMA posição da árvore React. Ao trocar de nível, o
+                     * React REAPROVEITA a instância e muda só a prop `id`. Mas os
+                     * `useState` que guardam `ocultas`/`ordem`/`rotulos` só rodam
+                     * na MONTAGEM — então o estado do nível 3 (chaves `codprod`,
+                     * `produto`…) continuava vivo ao voltar para o nível 2, e o
+                     * efeito de salvar gravava esse estado sob a chave do nível 2.
+                     * Resultado: a coluna `grupo`, que não existe nas chaves do
+                     * nível 3, entrava em `ocultas` e sumia.
+                     *
+                     * CORREÇÃO: `key` amarrada ao nível. Mudar de nível remonta o
+                     * componente, os `useState` rodam de novo e cada nível carrega
+                     * a SUA configuração — nunca herda a do vizinho.
+                     */
+                    key={'grupo-n' + nivel + '-' + tipo}
+                    colunas={colunasGrupo}
+                    linhas={lista as LinhaGrupo[]}
+                    menuColunas={colunasAberto}
+                    onFecharColunas={() => setColunasAberto(false)}
+                    /** EXPORTAR A GRADE DOS NÍVEIS 1 E 2 — itens a/a1 (09/12/2026) */
+                    exportar
+                    tituloExport={
+                      (tipo === 'cmv' ? 'CMV' : 'Faturamento') +
+                      ' · ' +
+                      (nivel === 1 ? 'Grupos' : 'Subgrupos') +
+                      ' · ' +
+                      String(fMes).padStart(2, '0') +
+                      '/' +
+                      fAno
+                    }
+                    cabecalhoExport={[
+                      { rotulo: 'Visão', valor: tipo === 'cmv' ? 'CMV' : 'Faturamento' },
+                      { rotulo: 'Nível', valor: nivel === 1 ? 'Grupos de produtos' : 'Subgrupos' },
+                      { rotulo: 'Período', valor: String(fMes).padStart(2, '0') + '/' + fAno },
+                      { rotulo: 'Lojas', valor: fLoja.length === 0 ? 'Todas' : fLoja.join(', ') },
+                      { rotulo: 'Só sem custo', valor: fSemCusto ? 'Sim' : 'Não' },
+                    ]}
+                    chaveLinha={(g) => String(g.codgrupo)}
+                    vazio="Nenhum grupo com movimento no período."
+                    onRowClick={(g) => {
+                      if (nivel === 1) void abrirPai(g)
+                      else void abrirFilho(g)
+                    }}
+                    rodapePorColuna={{
+                      grupo: `TOTAL (${lista.length} ${nivel === 1 ? 'grupos' : 'subgrupos'})`,
+                      partic: '100,00%',
+                      /**
+                       * RODAPÉ IGUAL AO CARD — item 1.0 (02/12/2026)
+                       * ==========================================
+                       * Regra por TIPO de métrica:
+                       *
+                       *  FATURAMENTO e CMV → soma das linhas (é grandeza aditiva,
+                       *    e o total fecha com o card, medido em nov/26).
+                       *
+                       *  CUPONS, TICKET, PREÇO → o número do CARD. Não são
+                       *    somáveis: a mesma nota tem itens de vários grupos,
+                       *    então somar conta a nota várias vezes (medido:
+                       *    848.296 contra 290.221).
+                       */
+                      mes: ehCmv
+                        ? pct(totais.cmvPct)
+                        : somavel
+                          ? brl(totais.mes)
+                          : ehCupons
+                            ? num(Number(kpis?.cupons ?? 0), 0)
+                            : ehTicket
+                              ? brl(kpis?.ticket_medio)
+                              : brl(kpis?.preco_medio),
+                      aa: ehCmv
+                        ? pct(totais.cmvAAPct)
+                        : somavel
+                          ? brl(totais.aa)
+                          : ehCupons
+                            ? num(Number(kpis?.cupons_aa ?? 0), 0)
+                            : ehTicket
+                              ? brl(kpis?.ticket_aa)
+                              : brl(kpis?.preco_aa),
+                      /* no CMV a variação é diferença de taxa → p.p.; nos
+                     demais cards é variação relativa → % */
+                      vaa: ehCmv ? pp(totais.varAA) : pct(totais.varAA),
+                      ma: ehCmv
+                        ? pct(totais.cmvMAPct)
+                        : somavel
+                          ? brl(totais.ma)
+                          : ehCupons
+                            ? num(Number(kpis?.cupons_ma ?? 0), 0)
+                            : ehTicket
+                              ? brl(kpis?.ticket_ma)
+                              : brl(kpis?.preco_ma),
+                      vma: ehCmv ? pp(totais.varMA) : pct(totais.varMA),
+                      /**
+                       * R$ CMV, R$ CMC E AS DUAS % — TAREFA CFAT e, 23/12/2026.
+                       * =====================================================
+                       * MEDIDO ANTES: estas colunas nao tinham total nenhum no
+                       * rodape do N1/N2. `custo_reais` passou a existir em 21/12
+                       * (CFAT a2) e `cmc_reais`/`cmc_pct` na CFAT a1 — nenhuma
+                       * entrou no rodape, que continuava com as 4 chaves antigas.
+                       *
+                       * `cmv_pct` e `cmc_pct` sao TAXA: o total e
+                       * soma(valor)/soma(faturamento), nunca media de percentuais.
+                       * `cmc` fica "—" quando nao existe CMC no nivel (N2).
+                       */
+                      custo_reais: ehFat || ehCmv ? brl(totais.cmv) : '',
+                      cmc_reais: ehFat ? (totais.cmc === null ? '—' : brl(totais.cmc)) : '',
+                      cmv_pct: ehFat ? pct(totais.cmvPct) : ehCmv ? pct(totais.cmvPct) : '',
+                      cmc_pct: ehFat ? pctRazao(totais.cmcPct) : '',
+                      delta: '',
+                    }}
+                  />
+                )}
+              </div>
+            )}
           </>
         )}
         <div className="mt-2 text-[10px] text-gray-400">

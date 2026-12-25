@@ -1011,6 +1011,16 @@ export function PainelTodosSemCusto({
                  * tem nem CD nem frequente a linha NÃO fica travada: mostra o aviso e
                  * o campo continua editável.
                  */}
+                {/**
+                 * a1 — O PAINEL SUBSTITUI A TELA (25/12/2026).
+                 * O DONO: "A tela exibida ao clicar no botão 'corrigir custos'
+                 * deve ser exibida no mesmo nível substituindo a tela atual ao
+                 * invés de deslocar a tela 'itens sem custo' para baixo".
+                 *
+                 * ANTES: o painel vinha ANTES da grade no mesmo fluxo, então
+                 * empurrava o N2 para baixo. AGORA: com o painel aberto, a
+                 * grade do N2 não é renderizada. Os dois ocupam o MESMO lugar.
+                 */}
                 {painelCorrigir && lojaAberta && lojaAberta.codemp > 0 && (
                   <PainelCorrigirCusto
                     ano={ano}
@@ -1021,7 +1031,7 @@ export function PainelTodosSemCusto({
                   />
                 )}
 
-                {empFiltro !== null && (
+                {!painelCorrigir && empFiltro !== null && (
                   <div className="mx-4 my-1.5 flex items-center gap-2 rounded border border-blue-200 bg-blue-50 px-2 py-1 text-[11px] text-blue-800">
                     <span>
                       Filtrando por empresa: <b>{rotuloEmpresa(empFiltro)}</b>
@@ -1035,15 +1045,18 @@ export function PainelTodosSemCusto({
                     </button>
                   </div>
                 )}
-                <GridConfiguravel
-                  generico={null as unknown as Item}
-                  id="casafruti-semcusto-n2"
-                  colunas={colunasN2}
-                  linhas={itensVisiveis}
-                  chaveLinha={(it) => String(it.codprod)}
-                  rodapePorColuna={rodapeN2}
-                  vazio="Nenhum item sem custo nesta loja."
-                />
+                {/* a1: com o painel aberto, a grade do N2 sai de cena */}
+                {!painelCorrigir && (
+                  <GridConfiguravel
+                    generico={null as unknown as Item}
+                    id="casafruti-semcusto-n2"
+                    colunas={colunasN2}
+                    linhas={itensVisiveis}
+                    chaveLinha={(it) => String(it.codprod)}
+                    rodapePorColuna={rodapeN2}
+                    vazio="Nenhum item sem custo nesta loja."
+                  />
+                )}
               </div>
               {!carregandoItens && itensVisiveis.length === 0 && (
                 <div className="text-center py-12 text-[12px] text-gray-500">
