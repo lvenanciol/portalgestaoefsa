@@ -165,7 +165,56 @@ routerAdd(
     }
     const r4 = { erro: errosFaixa.length ? errosFaixa.join(' | ') : null, rows: [] }
 
+    /**
+     * GRAVAR OS NOMES na colecao `casafruti_produto_nome` — upsert por codprod.
+     * `&gravar=1` porque isso custa ~15 mil escritas e nao deve rodar a cada
+     * leitura da sonda.
+     */
+    let gravados = 0
+    let gravadosErro = 0
+    if (String(q.gravar || '') === '1') {
+      let colN = null
+      try {
+        colN = $app.findCollectionByNameOrId('casafruti_produto_nome')
+      } catch (_) {}
+      if (!colN)
+        return e.json(500, { ok: false, erro: 'Colecao casafruti_produto_nome nao existe.' })
+      /* indice em memoria do que ja existe, para nao consultar por linha */
+      const jaTem = {}
+      try {
+        let pN = 0
+        while (pN < 40) {
+          const lotesN = $app.findRecordsByFilter(
+            'casafruti_produto_nome',
+            '',
+            'codprod',
+            1000,
+            pN * 1000,
+          )
+          if (!lotesN || !lotesN.length) break
+          for (const rN of lotesN) jaTem[String(rN.getInt('codprod'))] = rN
+          if (lotesN.length < 1000) break
+          pN++
+        }
+      } catch (_) {}
+      for (const k in nomes) {
+        const nm = String(nomes[k] || '').trim()
+        if (!nm) continue
+        try {
+          const reg = jaTem[k] || new Record(colN)
+          if (!jaTem[k]) reg.set('codprod', Number(k))
+          reg.set('descrprod', nm)
+          reg.set('origem', 'TGFPRO')
+          $app.save(reg)
+          gravados++
+        } catch (_) {
+          gravadosErro++
+        }
+      }
+    }
+
     return e.json(200, {
+      gravacao: { gravados: gravados, erros: gravadosErro },
       tgfpro_descricoes: { erro: r4.erro || null, total: Object.keys(nomes).length },
       nomes: nomes,
       ok: true,
