@@ -1,38 +1,16 @@
 /**
- * NOMES DE LOJA CASAFRUTI — FONTE ÚNICA DO PGE
+ * NOMES DE LOJA CASAFRUTI — FONTE UNICA DO PGE
  * =============================================
  * TAREFA DO DONO (25/12/2026):
- *   "Nas telas e subtelas da tela 'gestão casafruti' o nome das empresas/lojas
+ *   "Nas telas e subtelas da tela 'gestao casafruti' o nome das empresas/lojas
  *    CASAFRUTI em todas as grades/telas/filtros devem exibir o nome abreviado
- *    na tela 'cadastro lojas'. Varrer todo o sistema e substituir o nome das
- *    lojas casafruti pelo nome abreviado de cada loja no 'cadastro lojas'."
+ *    na tela 'cadastro lojas'."
  *
- * O PROBLEMA QUE ESTE ENDPOINT RESOLVE
- * -----------------------------------
- * O nome da loja aparecia em TRÊS lugares diferentes, com três resultados:
- *   1. mapa fixo escrito à mão em cada hook ("LOJA 3", "LOJA 8", "MARIZ E
- *      BARROS", "CONDE DE BONFIM")
- *   2. `casafruti_loja_tipo.loja` (nome do ERP)
- *   3. `loja_abreviado.abreviado` (o apelido que o dono digita)
+ * ORDEM DO NOME: abreviado (loja_abreviado) -> nome do ERP (loja_tipo) ->
+ * 'LOJA N'. Nunca codigo solto nem 'EMPRESA N'.
  *
- * Agora (3) manda, com (2) de reserva. A ordem é:
- *   abreviado (o dono digitou) → nome do ERP → 'LOJA <codemp>'
- * NUNCA 'EMPRESA 3' nem o código solto.
- *
- * POR QUE UMA ROTA E NÃO UM MÓDULO COMPARTILHADO
- * ----------------------------------------------
- * O JSVM do PocketBase roda cada callback numa VM separada: um `module.exports`
- * no topo do arquivo NÃO existe dentro do handler. Cada rota que precisa do
- * nome lê esta coleção direto (é 1 consulta de 15 linhas, com cache em
- * memória de processo quando possível).
- *
- * A rota existe para o FRONT: assim o seletor de loja, o cabeçalho e os
- * filtros leem o mesmo nome que as grades — sem duplicar 15 nomes em 7
- * componentes.
- *
- * ROTAS
+ * ROTA
  *   GET /backend/v1/casafruti/nomes-lojas
- *     → { ok, nomes: { "1": "MARIZ", ... }, detalhe: [{codemp, abreviado, nome, tipo}] }
  */
 routerAdd(
   'GET',
