@@ -123,7 +123,25 @@ routerAdd(
         "','YYYYMMDD')",
     )
 
+    /**
+     * 4) NOME DO PRODUTO em TGFPRO — a tabela de produtos do ERP.
+     *    `casafruti_custo.descrprod` existe mas está VAZIA (0 de 1,2 M linhas)
+     *    e `produto_metricas` só tem quem VENDEU no mês — os produtos sem venda
+     *    (justamente os de qtd 0) ficam sem nome. TGFPRO cobre todos.
+     */
+    const r4 = rodar(
+      'SELECT CODPROD, DESCRPROD FROM TGFPRO WHERE CODPROD IN ' +
+        '(SELECT DISTINCT ITE.CODPROD FROM TGFCAB CAB JOIN TGFITE ITE ' +
+        ' ON ITE.NUNOTA = CAB.NUNOTA WHERE CAB.CODEMP = 1 ' +
+        " AND CAB.DTNEG >= TO_DATE('" +
+        ini +
+        "','YYYYMMDD') AND CAB.DTNEG < TO_DATE('" +
+        fim +
+        "','YYYYMMDD'))",
+    )
+
     return e.json(200, {
+      tgfpro_descricoes: { erro: r4.erro || null, rows: r4.rows || [] },
       ok: true,
       periodo: per,
       tgfcus_3produtos: { erro: r1.erro || null, rows: r1.rows || [] },
