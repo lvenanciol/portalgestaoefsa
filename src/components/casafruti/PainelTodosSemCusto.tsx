@@ -31,6 +31,7 @@ import { BarraProgresso } from '@/components/casafruti/BarraProgresso'
 import { NuvemCarregando } from '@/components/casafruti/NuvemCarregando'
 import pb from '@/lib/pocketbase/client'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
+import { PainelCorrigirCusto } from '@/components/casafruti/PainelCorrigirCusto'
 
 /** formata R$ com 2 casas, tolerando nulo */
 /**
@@ -85,18 +86,6 @@ interface Loja {
  * LINHA DO PAINEL "CORRIGIR CUSTO" — item b.
  * Traz as oito colunas pedidas + o override já existente, se houver.
  */
-interface CorrigirItem {
-  codprod: number
-  produto: string
-  empresa: number
-  empresa_nome: string
-  data_ultima_venda: string | null
-  custo_atual: number
-  custo_cd: number | null
-  custo_frequente: number | null
-  override: { custo: number; status: string; origem: string } | null
-}
-
 interface Item {
   codprod: number
   produto: string
@@ -188,17 +177,11 @@ export function PainelTodosSemCusto({
   const [empFiltro, setEmpFiltro] = useState<number | null>(null)
   /**
    * PAINEL "CORRIGIR CUSTO" — item b do dono (25/12/2026).
-   * `corrigir` guarda as linhas da rota; `escolhas` guarda o que o usuário
-   * selecionou em cada linha (por codprod), para não perder a seleção quando
-   * a lista recarrega.
+   * O painel em si vive em `PainelCorrigirCusto` (componente próprio, 25/12),
+   * porque o dono pediu o mesmo painel nas duas telas.
    */
   const [painelCorrigir, setPainelCorrigir] = useState(false)
-  const [corrigir, setCorrigir] = useState<CorrigirItem[]>([])
-  const [carregandoCorrigir, setCarregandoCorrigir] = useState(false)
-  const [erroCorrigir, setErroCorrigir] = useState('')
-  const [escolhas, setEscolhas] = useState<Record<string, string>>({})
-  const [salvando, setSalvando] = useState<number | null>(null)
-  const [msgCorrigir, setMsgCorrigir] = useState('')
+
   const [itens, setItens] = useState<Item[]>([])
   /** N1: filtra loja por nome ou código (a busca do cabeçalho). */
   const lojasVisiveis = useMemo(() => {
@@ -301,91 +284,6 @@ export function PainelTodosSemCusto({
    * ordena e oculta o cabeçalho. Era exatamente o defeito de alinhamento
    * que o dono viu em outras grades antes.
    */
-  /**
-   * CARREGA AS LINHAS DE CORREÇÃO — item b do dono (25/12/2026).
-   * Pede à rota `corrigir-custo` as linhas da empresa aberta. A rota devolve
-   * custo CD, custo frequente, data da última venda e o override existente.
-   */
-  const carregarCorrigir = async () => {
-    if (!lojaAberta || lojaAberta.codemp <= 0) return
-    setCarregandoCorrigir(true)
-    setErroCorrigir('')
-    setMsgCorrigir('')
-    try {
-      const r = await pb.send(
-        `/backend/v1/casafruti/corrigir-custo?ano=${ano}&mes=${mes}&empresa=${lojaAberta.codemp}&meses=${meses}`,
-        { method: 'GET' },
-      )
-      const lista: CorrigirItem[] = r.itens || []
-      setCorrigir(lista)
-      /**
-       * PRÉ-SELEÇÃO — a escolha automática é o CUSTO CD quando existe, senão
-       * o custo frequente. É o caminho mais curto para o caso comum (a loja
-       * não tem, o CD tem). Deixa `manual` para quem não tem nenhum dos dois.
-       */
-      const e: Record<string, string> = {}
-      for (const it of lista) {
-        const k = String(it.codprod)
-        if (it.override) {
-          e[k] = String(it.override.custo)
-        } else if (it.custo_cd !== null && it.custo_cd !== undefined && it.custo_cd > 0) {
-          e[k] = String(it.custo_cd)
-        } else if (
-          it.custo_frequente !== null &&
-          it.custo_frequente !== undefined &&
-          it.custo_frequente > 0
-        ) {
-          e[k] = String(it.custo_frequente)
-        } else {
-          e[k] = ''
-        }
-      }
-      setEscolhas(e)
-    } catch (err: any) {
-      setErroCorrigir(String((err && (err.message || err.error)) || err).slice(0, 220))
-    } finally {
-      setCarregandoCorrigir(false)
-    }
-  }
-
-  /**
-   * GRAVA A ESCOLHA — o "ao definir o novo custo" do dono.
-   * Nesta etapa grava no PGE (`casafruti_custo_override`) e deixa
-   * `pendente` de sincronização. O Sankhya só recebe pelo botão
-   * "Sincronizar", que depende da edge de escrita ainda não liberada.
-   */
-  const salvarCorrigir = async (it: CorrigirItem) => {
-    const k = String(it.codprod)
-    const valor = Number(String(escolhas[k] || '').replace(',', '.'))
-    if (!(valor > 0)) {
-      setMsgCorrigir('Informe um custo maior que zero para o produto ' + k + '.')
-      return
-    }
-    setSalvando(it.codprod)
-    setMsgCorrigir('')
-    try {
-      await pb.send('/backend/v1/casafruti/corrigir-custo', {
-        method: 'POST',
-        body: {
-          codemp: it.empresa,
-          codprod: it.codprod,
-          produto: it.produto,
-          data_ref: it.data_ultima_venda || new Date().toISOString().slice(0, 10),
-          custo_novo: valor,
-          origem: 'manual',
-        },
-      })
-      setMsgCorrigir(`Custo de ${it.produto} gravado no PGE. Sincronização com o Sankhya pendente.`)
-      await carregarCorrigir()
-    } catch (err: any) {
-      setMsgCorrigir(
-        'Falha ao gravar: ' + String((err && (err.message || err.error)) || err).slice(0, 160),
-      )
-    } finally {
-      setSalvando(null)
-    }
-  }
-
   const colunasN1: ColunaGrid<Loja>[] = [
     {
       key: 'loja',
@@ -924,10 +822,7 @@ export function PainelTodosSemCusto({
             {lojaAberta && lojaAberta.codemp > 0 && (
               <button
                 type="button"
-                onClick={() => {
-                  setPainelCorrigir(true)
-                  void carregarCorrigir()
-                }}
+                onClick={() => setPainelCorrigir(true)}
                 className="inline-flex items-center gap-1 text-[11px] font-medium text-white px-2.5 py-1 rounded shrink-0"
                 style={{ background: '#B45309' }}
                 title="Corrigir o custo dos produtos sem custo nesta empresa"
@@ -1097,203 +992,14 @@ export function PainelTodosSemCusto({
                  * tem nem CD nem frequente a linha NÃO fica travada: mostra o aviso e
                  * o campo continua editável.
                  */}
-                {painelCorrigir && (
-                  <div className="mx-4 my-2 rounded border" style={{ borderColor: '#E5E7EB' }}>
-                    <div
-                      className="flex items-center gap-2 px-3 py-2 border-b"
-                      style={{ borderColor: '#E5E7EB', background: '#FFFBEB' }}
-                    >
-                      <Wrench className="h-3.5 w-3.5" style={{ color: '#B45309' }} />
-                      <span className="text-[12px] font-semibold text-gray-800">
-                        Corrigir custo — {lojaAberta ? rotuloEmpresa(lojaAberta.codemp) : ''}
-                      </span>
-                      <span className="text-[11px] text-gray-500">
-                        {corrigir.length} produto(s) sem custo
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setPainelCorrigir(false)}
-                        className="ml-auto text-gray-400 hover:text-gray-700"
-                        aria-label="Fechar painel de correção"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-
-                    {erroCorrigir && (
-                      <div className="px-3 py-2 text-[11px] text-red-700 bg-red-50">
-                        {erroCorrigir}
-                      </div>
-                    )}
-                    {msgCorrigir && (
-                      <div className="px-3 py-2 text-[11px] text-emerald-800 bg-emerald-50">
-                        {msgCorrigir}
-                      </div>
-                    )}
-                    {carregandoCorrigir ? (
-                      <div className="px-3 py-6 text-center text-[11.5px] text-gray-500">
-                        Buscando os custos de CD e das demais empresas…
-                      </div>
-                    ) : corrigir.length === 0 ? (
-                      <div className="px-3 py-6 text-center text-[11.5px] text-gray-500">
-                        Nenhum produto sem custo nesta empresa.
-                      </div>
-                    ) : (
-                      <div className="max-h-[320px] overflow-auto">
-                        <table className="w-full text-[11.5px]">
-                          <thead className="sticky top-0 bg-white">
-                            <tr
-                              className="text-gray-500 text-[10.5px] text-left"
-                              style={{ borderBottom: '1px solid #E5E7EB' }}
-                            >
-                              <th className="px-3 py-1.5 font-medium">Cód. Produto</th>
-                              <th className="px-3 py-1.5 font-medium">Descrição do produto</th>
-                              <th className="px-3 py-1.5 font-medium">Empresa sem custo</th>
-                              <th className="px-3 py-1.5 font-medium">Data da última venda</th>
-                              <th className="px-3 py-1.5 font-medium text-right">
-                                Custo méd. atual
-                              </th>
-                              <th className="px-3 py-1.5 font-medium text-right">Custo CD</th>
-                              <th className="px-3 py-1.5 font-medium text-right">
-                                Custo frequente
-                              </th>
-                              <th className="px-3 py-1.5 font-medium">Custo corrigido</th>
-                              <th className="px-3 py-1.5 font-medium"></th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {corrigir.map((it) => {
-                              const k = String(it.codprod)
-                              const semOpcao =
-                                (it.custo_cd === null ||
-                                  it.custo_cd === undefined ||
-                                  it.custo_cd <= 0) &&
-                                (it.custo_frequente === null ||
-                                  it.custo_frequente === undefined ||
-                                  it.custo_frequente <= 0)
-                              return (
-                                <tr key={k} style={{ borderBottom: '1px solid #F3F4F6' }}>
-                                  <td className="px-3 py-1.5 tabular-nums text-gray-700">
-                                    {it.codprod}
-                                  </td>
-                                  <td className="px-3 py-1.5 text-gray-800">{it.produto}</td>
-                                  <td className="px-3 py-1.5 text-gray-600">{it.empresa_nome}</td>
-                                  <td className="px-3 py-1.5 tabular-nums text-gray-600">
-                                    {it.data_ultima_venda
-                                      ? it.data_ultima_venda.split('-').reverse().join('/')
-                                      : '—'}
-                                  </td>
-                                  <td className="px-3 py-1.5 text-right tabular-nums">
-                                    {brl(it.custo_atual)}
-                                  </td>
-                                  <td className="px-3 py-1.5 text-right tabular-nums">
-                                    {it.custo_cd === null || it.custo_cd === undefined
-                                      ? '—'
-                                      : brl(it.custo_cd)}
-                                  </td>
-                                  <td className="px-3 py-1.5 text-right tabular-nums">
-                                    {it.custo_frequente === null || it.custo_frequente === undefined
-                                      ? '—'
-                                      : brl(it.custo_frequente)}
-                                  </td>
-                                  <td className="px-3 py-1.5">
-                                    {/**
-                                     * DROPDOWN com as duas opções + campo manual.
-                                     * O `select` tem as opções que EXISTEM; o input
-                                     * aceita qualquer valor. Os dois escrevem no
-                                     * MESMO estado (`escolhas`), então não divergem.
-                                     */}
-                                    <div className="flex items-center gap-1">
-                                      <select
-                                        value={
-                                          it.custo_cd !== null &&
-                                          it.custo_cd !== undefined &&
-                                          Number(escolhas[k]) === Number(it.custo_cd)
-                                            ? 'cd'
-                                            : it.custo_frequente !== null &&
-                                                it.custo_frequente !== undefined &&
-                                                Number(escolhas[k]) === Number(it.custo_frequente)
-                                              ? 'freq'
-                                              : 'manual'
-                                        }
-                                        onChange={(ev) => {
-                                          const v = ev.target.value
-                                          if (v === 'cd' && it.custo_cd) {
-                                            setEscolhas((p) => ({ ...p, [k]: String(it.custo_cd) }))
-                                          } else if (v === 'freq' && it.custo_frequente) {
-                                            setEscolhas((p) => ({
-                                              ...p,
-                                              [k]: String(it.custo_frequente),
-                                            }))
-                                          }
-                                        }}
-                                        className="h-6 rounded border px-1 text-[11px]"
-                                        style={{ borderColor: '#E5E7EB' }}
-                                        aria-label={`Origem do custo do produto ${it.codprod}`}
-                                      >
-                                        <option value="cd">
-                                          {it.custo_cd !== null && it.custo_cd !== undefined
-                                            ? `custo cd: ${brl(it.custo_cd)}`
-                                            : 'custo cd: —'}
-                                        </option>
-                                        <option value="freq">
-                                          {it.custo_frequente !== null &&
-                                          it.custo_frequente !== undefined
-                                            ? `custo frequente: ${brl(it.custo_frequente)}`
-                                            : 'custo frequente: —'}
-                                        </option>
-                                        <option value="manual">manual</option>
-                                      </select>
-                                      <input
-                                        value={escolhas[k] ?? ''}
-                                        onChange={(ev) =>
-                                          setEscolhas((p) => ({ ...p, [k]: ev.target.value }))
-                                        }
-                                        placeholder="0,00"
-                                        inputMode="decimal"
-                                        className="h-6 w-20 rounded border px-1 text-[11px] text-right tabular-nums"
-                                        style={{ borderColor: '#E5E7EB' }}
-                                        aria-label={`Custo corrigido do produto ${it.codprod}`}
-                                      />
-                                    </div>
-                                    {semOpcao && (
-                                      <div className="mt-0.5 text-[10px] text-amber-700">
-                                        sem custo CD nem frequente — digite manualmente
-                                      </div>
-                                    )}
-                                    {it.override && (
-                                      <div className="mt-0.5 text-[10px] text-emerald-700">
-                                        já corrigido: {brl(it.override.custo)} ({it.override.status}
-                                        )
-                                      </div>
-                                    )}
-                                  </td>
-                                  <td className="px-3 py-1.5">
-                                    <button
-                                      type="button"
-                                      disabled={salvando === it.codprod}
-                                      onClick={() => void salvarCorrigir(it)}
-                                      className="rounded px-2 py-0.5 text-[11px] font-medium text-white disabled:opacity-50"
-                                      style={{ background: '#047857' }}
-                                    >
-                                      {salvando === it.codprod ? '…' : 'Gravar'}
-                                    </button>
-                                  </td>
-                                </tr>
-                              )
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                    <div
-                      className="px-3 py-1.5 text-[10.5px] text-gray-500 border-t"
-                      style={{ borderColor: '#E5E7EB' }}
-                    >
-                      O custo gravado vale imediatamente em todas as telas do PGE. A gravação no
-                      Sankhya (TGFCUS.CUSSEMICM / CUSREP) fica pendente até a sincronização.
-                    </div>
-                  </div>
+                {painelCorrigir && lojaAberta && lojaAberta.codemp > 0 && (
+                  <PainelCorrigirCusto
+                    ano={ano}
+                    mes={mes}
+                    meses={meses}
+                    empresas={[lojaAberta.codemp]}
+                    onFechar={() => setPainelCorrigir(false)}
+                  />
                 )}
 
                 {empFiltro !== null && (

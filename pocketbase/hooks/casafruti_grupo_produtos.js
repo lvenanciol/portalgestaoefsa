@@ -344,7 +344,7 @@ routerAdd(
      * SUBIR A VERSAO E' OBRIGATORIO: sem isso a tela continua lendo o
      * payload v5 em cache (12 h) e as duas correcoes "nao pegam".
      */
-    const VERSAO_GP = 'v7'
+    const VERSAO_GP = 'v8'
     const chaveProd =
       'casafruti_gp_' +
       VERSAO_GP +
@@ -361,7 +361,17 @@ routerAdd(
       '_' +
       (tipoLoja || 'todas') +
       '_sc' +
-      (String(q.sem_custo || '') === '1' ? '1' : '0')
+      (String(q.sem_custo || '') === '1' ? '1' : '0') +
+      /* v8 — 25/12/2026: os meses do seletor de entradas mudam a faixa de
+         preço, o custo CD e o custo frequente. Sem isto, trocar de 3 para 6
+         meses serviria o payload antigo por 12 h. */
+      '_m' +
+      String(
+        (function () {
+          const nn = parseInt(String(q.meses || '3'), 10)
+          return isNaN(nn) || nn < 1 ? 3 : Math.min(24, nn)
+        })(),
+      )
     const forcarProd = String(q.forcar || '') === '1'
     const edgeUrl = $secrets.get('PGE_EDGE_URL') || ''
     const edgeSecret = $secrets.get('PGE_PROXY_SECRET') || ''
@@ -679,6 +689,345 @@ routerAdd(
         $app.save(rp)
       } catch (_) {}
       return out
+    }
+
+    /**
+     * ENTRADAS DE NF, CUSTO CD, CUSTO FREQUENTE E LOJAS SEM CUSTO NO N3
+     * ==================================================================
+     * TAREFA CFAT a1/a2/a3 — 25/12/2026. O DONO:
+     *   "no painel 'Todos sem custo' e também no resultado exibido ao marcar
+     *    o filtro 'Mostrar só produtos sem custo'".
+     *
+     * O DEFEITO QUE ESTE BLOCO CORRIGE (print do dono, 25/12 13:38):
+     * a grade do N3 com o filtro ligado JÁ exibia as colunas "Menor entrada
+     * (3m)", "Maior entrada (3m)" e "Média entrada (3m)" — mas TODAS as
+     * linhas vinham "—". MEDIDO nesta rota (grupo FRUTAS 130200, dez/2026,
+     * sem_custo=1): 115 produtos, campos de entrada AUSENTES do payload.
+     * A régua existia só em `casafruti_sem_custo_todos.js` (a rota do painel).
+     *
+     * Agora as duas telas contam a MESMA história: é a mesma régua, copiada
+     * da rota do painel — `VLRTOT/QTDNEG` por item de NF, média simples,
+     * TOPs 1500 e 1502 fora, CD = empresa 11.
+     */
+    const EMP_CD_N3 = 11
+    /** meses do seletor de entradas — o MESMO campo do filtro `fSemCusto` */
+    const mesesEntradasN3 = (function () {
+      const nn = parseInt(String(q.meses || '3'), 10)
+      if (isNaN(nn) || nn < 1) return 3
+      return Math.min(24, nn)
+    })()
+    /**
+     * Lojas da faixa de entrada: as lojas do filtro da tela. Sem filtro,
+     * todas as lojas (o intervalo 1..15 é o que o resto da rota já usa).
+     */
+    const lojasEntradaN3 = empLista.length
+      ? empLista.map(function (x) {
+          return Number(x)
+        })
+      : []
+    /** nomes das empresas — os MESMOS do painel e de `casafruti_sem_custo_todos` */
+    const rotuloEmpN3 = function (cod) {
+      const mapa = {
+        1: 'CASAFRUTI',
+        3: 'LOJA 3',
+        4: 'LOJA 4',
+        6: 'LOJA 6',
+        7: 'RECREIO',
+        8: 'LOJA 8',
+        9: 'LOJA 9',
+        10: 'ARARUAMA',
+        11: 'CD',
+        12: 'LOJA 12',
+        13: 'LOJA 13',
+        14: 'CONDE DE BONFIM',
+      }
+      return mapa[Number(cod)] || 'EMPRESA ' + String(cod)
+    }
+    /** menor/maior/média das entradas de NF, nas lojas do filtro */
+    const sqlEntradasN3 = function (lista, mm, lojas) {
+      return (
+        'SELECT ITE.CODPROD, ' +
+        '  ROUND(MIN(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MENOR, ' +
+        '  ROUND(MAX(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MAIOR, ' +
+        '  ROUND(AVG(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MEDIA, ' +
+        '  COUNT(*) N ' +
+        'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+        "WHERE CAB.TIPMOV = 'C' " +
+        ' AND NVL(CAB.CODTIPOPER,0) NOT IN (1500,1502) ' +
+        ' AND CAB.DTNEG >= ADD_MONTHS(TRUNC(SYSDATE),-' +
+        String(mm) +
+        ') ' +
+        ' AND CAB.CODEMP IN (' +
+        lojas +
+        ') ' +
+        ' AND ITE.QTDNEG > 0 ' +
+        ' AND ITE.VLRTOT > 0 ' +
+        ' AND ITE.CODPROD IN (' +
+        lista +
+        ') ' +
+        'GROUP BY ITE.CODPROD'
+      )
+    }
+    /** média das entradas num CONJUNTO de empresas (custo CD / custo frequente) */
+    const sqlMediaN3 = function (lista, mm, emps, excluirEmp) {
+      return (
+        'SELECT ITE.CODPROD, ' +
+        '  ROUND(AVG(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MEDIA, ' +
+        '  COUNT(*) N ' +
+        'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+        "WHERE CAB.TIPMOV = 'C' " +
+        ' AND NVL(CAB.CODTIPOPER,0) NOT IN (1500,1502) ' +
+        ' AND CAB.DTNEG >= ADD_MONTHS(TRUNC(SYSDATE),-' +
+        String(mm) +
+        ') ' +
+        ' AND CAB.CODEMP IN (' +
+        emps.join(',') +
+        ') ' +
+        (excluirEmp > 0 ? ' AND CAB.CODEMP <> ' + String(excluirEmp) + ' ' : '') +
+        ' AND ITE.QTDNEG > 0 ' +
+        ' AND ITE.VLRTOT > 0 ' +
+        ' AND ITE.CODPROD IN (' +
+        lista +
+        ') ' +
+        'GROUP BY ITE.CODPROD'
+      )
+    }
+    /**
+     * Devolve { faixa, custoCd, custoFreq, lojasSemCusto } para os produtos.
+     * Fica em cache por (período, meses, lojas): a consulta é idêntica para
+     * qualquer grupo aberto no mesmo mês, e o N3 é aberto a cada clique.
+     */
+    const mapaEntradasN3 = function (codprods) {
+      const out = { faixa: {}, custoCd: {}, custoFreq: {}, lojasSemCusto: {} }
+      if (!codprods.length) return out
+      const periodoN3 = String(ano) + String(mes).padStart(2, '0')
+      const chaveE =
+        'casafruti_entradas_n3_v1_' +
+        periodoN3 +
+        '_m' +
+        String(mesesEntradasN3) +
+        '_e' +
+        (lojasEntradaN3.length ? lojasEntradaN3.join('-') : 'todas')
+      if (String(q.forcar || '') !== '1') {
+        try {
+          const rcE = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveE })
+          if (rcE) {
+            let idadeE = NaN
+            try {
+              const bE = String(rcE.getString('gerado_em') || '').replace(' ', 'T')
+              const msE = new Date(bE).getTime()
+              if (!isNaN(msE)) idadeE = (Date.now() - msE) / 60000
+            } catch (_) {}
+            if (!isNaN(idadeE) && idadeE < 720) {
+              const tE = rcE.getString('payload')
+              if (tE) return JSON.parse(String(tE))
+            }
+          }
+        } catch (_) {}
+      }
+      /* ---- empresas com CUSSEMICM > 0 (as do "custo frequente") ---- */
+      const empresasComCusto = []
+      try {
+        const vistoC = {}
+        const rsC = $app.findRecordsByFilter(
+          'casafruti_custo',
+          'cussemicm > 0.01',
+          '-data_ref',
+          1000,
+          0,
+        )
+        for (const rC of rsC || []) {
+          const ceC = rC.getInt('codemp')
+          if (ceC > 0) vistoC[String(ceC)] = 1
+        }
+        for (const kC in vistoC) empresasComCusto.push(Number(kC))
+      } catch (_ecN3) {
+        try {
+          console.log('[gp n3] empresasComCusto falhou: ' + String(_ecN3).slice(0, 110))
+        } catch (_) {}
+      }
+      if (!empresasComCusto.length) {
+        for (let cE = 1; cE <= 15; cE++) if (cE !== 7) empresasComCusto.push(cE)
+      }
+      const lojasSql = lojasEntradaN3.length
+        ? lojasEntradaN3.join(',')
+        : '1,3,4,6,7,8,9,10,11,12,13,14,15'
+      /* ---- blocos de 200 produtos (o tamanho que o painel mediu em 25/12) ---- */
+      for (let iE = 0; iE < codprods.length; iE += 200) {
+        const blocoE = codprods
+          .slice(iE, iE + 200)
+          .map(function (x) {
+            return String(Number(x))
+          })
+          .join(',')
+        const rFa = rodar(sqlEntradasN3(blocoE, mesesEntradasN3, lojasSql))
+        if (!rFa.erro) {
+          for (const rowE of rFa.rows || []) {
+            out.faixa[String(Number(rowE[0]))] = {
+              menor_entrada: rowE[1] === null ? null : Number(rowE[1]),
+              maior_entrada: rowE[2] === null ? null : Number(rowE[2]),
+              media_entrada: rowE[3] === null ? null : Number(rowE[3]),
+              entradas: Number(rowE[4]) || 0,
+            }
+          }
+        } else {
+          try {
+            console.log('[gp n3] faixa bloco ' + iE + ': ' + rFa.erro)
+          } catch (_) {}
+        }
+        const rCd = rodar(sqlMediaN3(blocoE, mesesEntradasN3, [EMP_CD_N3], 0))
+        if (!rCd.erro) {
+          for (const rowE of rCd.rows || [])
+            out.custoCd[String(Number(rowE[0]))] = Number(rowE[1]) || 0
+        } else {
+          try {
+            console.log('[gp n3] custo cd bloco ' + iE + ': ' + rCd.erro)
+          } catch (_) {}
+        }
+        const rFr = rodar(sqlMediaN3(blocoE, mesesEntradasN3, empresasComCusto, EMP_CD_N3))
+        if (!rFr.erro) {
+          for (const rowE of rFr.rows || [])
+            out.custoFreq[String(Number(rowE[0]))] = Number(rowE[1]) || 0
+        } else {
+          try {
+            console.log('[gp n3] custo freq bloco ' + iE + ': ' + rFr.erro)
+          } catch (_) {}
+        }
+      }
+      /**
+       * LOJAS SEM CUSTO POR PRODUTO — mesma régua do N1 desta tela:
+       * `custo <= 0,01` E `fat > 0` na loja, confirmado em `casafruti_custo`.
+       * Sai da base local, que é a fonte do N1 e do N2.
+       */
+      try {
+        for (let iL = 0; iL < codprods.length; iL += 40) {
+          const blocoL = codprods.slice(iL, iL + 40)
+          const filtroL = blocoL
+            .map(function (x) {
+              return 'codprod = ' + Number(x)
+            })
+            .join(' || ')
+          let offL = 0
+          while (offL < 4000) {
+            const rsL = $app.findRecordsByFilter(
+              'casafruti_produto_metricas',
+              "periodo = '" + periodoN3 + "' && custo <= 0.01 && fat > 0 && (" + filtroL + ')',
+              '+codemp,codprod',
+              1000,
+              offL,
+            )
+            if (!rsL || !rsL.length) break
+            for (const rL of rsL) {
+              const cpL = String(rL.getInt('codprod'))
+              const ceL = rL.getInt('codemp')
+              /* confirma em casafruti_custo, igual ao N1 e ao painel */
+              let cReal
+              try {
+                const rcL = $app.findRecordsByFilter(
+                  'casafruti_custo',
+                  'codprod = ' + Number(cpL) + ' && codemp = ' + Number(ceL),
+                  '-data_ref',
+                  1,
+                  0,
+                )
+                if (rcL && rcL.length) cReal = rcL[0].getFloat('cussemicm')
+              } catch (_) {}
+              if (cReal !== undefined && Number(cReal) > 0.01) continue
+              if (!out.lojasSemCusto[cpL]) out.lojasSemCusto[cpL] = []
+              if (out.lojasSemCusto[cpL].indexOf(ceL) < 0) out.lojasSemCusto[cpL].push(ceL)
+            }
+            offL += rsL.length
+            if (rsL.length < 1000) break
+          }
+        }
+      } catch (_lscN3) {
+        try {
+          console.log('[gp n3] lojas sem custo falhou: ' + String(_lscN3).slice(0, 110))
+        } catch (_) {}
+      }
+      try {
+        const clE = $app.findCollectionByNameOrId('sankhya_cache')
+        let recE = null
+        try {
+          recE = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveE })
+        } catch (_) {}
+        if (!recE) {
+          recE = new Record(clE)
+          recE.set('chave', chaveE)
+        }
+        recE.set('payload', JSON.stringify(out))
+        recE.set('gerado_em', new Date().toISOString())
+        $app.save(recE)
+      } catch (_) {}
+      try {
+        console.log(
+          '[gp n3] entradas produtos=' +
+            codprods.length +
+            ' faixa=' +
+            Object.keys(out.faixa).length +
+            ' cd=' +
+            Object.keys(out.custoCd).length +
+            ' freq=' +
+            Object.keys(out.custoFreq).length +
+            ' lojasSemCusto=' +
+            Object.keys(out.lojasSemCusto).length,
+        )
+      } catch (_) {}
+      return out
+    }
+    /**
+     * SÓ ENRIQUECE NO RECORTE "SEM CUSTO" — 25/12/2026.
+     * =================================================
+     * As colunas "Menor/Maior/Média entrada", "Custo CD", "Custo frequente" e
+     * "Lojas sem custo" só existem na grade quando `fSemCusto` está ligado
+     * (`colunasSemCusto` no front). Fora desse recorte a grade usa
+     * `colunasProduto` e não mostraria nenhuma delas.
+     *
+     * MEDIDO: enriquecer custa ~3 idas ao ERP por bloco de 200 produtos. No
+     * recorte sem custo a lista é curta (115 produtos em FRUTAS dez/2026);
+     * NA grade inteira, MERCEARIA tem 2.592 produtos = 39 idas ao ERP por
+     * abertura. Seria trocar um defeito por um travamento.
+     *
+     * Então: sem `sem_custo=1`, devolve a lista como está.
+     */
+    const enriquecerSeSemCusto = function (listaX) {
+      if (String(q.sem_custo || '') !== '1') return listaX
+      return enriquecerN3(listaX)
+    }
+
+    /** aplica os campos novos a uma lista do N3 (serve aos DOIS caminhos) */
+    const enriquecerN3 = function (listaX) {
+      const codsX = []
+      const vistoX = {}
+      for (const xX of listaX) {
+        const cX = String(Number(xX.codprod))
+        if (cX === '0' || vistoX[cX]) continue
+        vistoX[cX] = 1
+        codsX.push(Number(xX.codprod))
+      }
+      const mapaX = mapaEntradasN3(codsX)
+      return listaX.map(function (xX) {
+        const kX = String(Number(xX.codprod))
+        const fX = mapaX.faixa[kX] || {}
+        const cdX = mapaX.custoCd[kX]
+        const frX = mapaX.custoFreq[kX]
+        const lsX = mapaX.lojasSemCusto[kX] || []
+        return Object.assign({}, xX, {
+          menor_entrada: fX.menor_entrada === undefined ? null : fX.menor_entrada,
+          maior_entrada: fX.maior_entrada === undefined ? null : fX.maior_entrada,
+          media_entrada: fX.media_entrada === undefined ? null : fX.media_entrada,
+          entradas: fX.entradas || 0,
+          custo_cd: cdX === undefined ? null : Math.round(Number(cdX) * 10000) / 10000,
+          custo_frequente: frX === undefined ? null : Math.round(Number(frX) * 10000) / 10000,
+          lojas_sem_custo: lsX
+            .slice()
+            .sort(function (a, b) {
+              return a - b
+            })
+            .map(rotuloEmpN3)
+            .join('; '),
+        })
+      })
     }
 
     const n = function (v) {
@@ -1994,7 +2343,14 @@ routerAdd(
             periodo: 'Mês ' + mm + '/' + ano,
             comparativos: { aa: 'mesmo mês de ' + (ano - 1), ma: mmMA + '/' + anoMA },
             total: comCmc.length,
-            produtos: comCmc,
+            /**
+             * AS TRÊS COLUNAS NO CAMINHO LOCAL — a1/a2/a3, 25/12/2026.
+             * Este é o retorno que a TELA consome (`casafruti_produto_metricas`).
+             * Sem enriquecer aqui, as colunas "Menor/Maior/Média entrada",
+             * "Custo CD", "Custo frequente" e "Lojas sem custo" continuariam
+             * vazias nesta rota — que é exatamente o defeito do print.
+             */
+            produtos: enriquecerSeSemCusto(comCmc),
             sem_custo: semCustoN3,
             cache: { hit: false, fonte: 'casafruti_produto_metricas' },
           })
@@ -2481,14 +2837,16 @@ routerAdd(
        *
        * Régua do dono: custo médio ≤ R$ 0,01 conta como sem custo.
        */
-      produtos: (function () {
-        if (String(q.sem_custo || '') !== '1') return produtos
-        return produtos.filter(function (x) {
-          const cm = x && x.custo_medio_mes
-          if (cm === null || cm === undefined) return true
-          return !(Number(cm) > 0.01)
-        })
-      })(),
+      produtos: enriquecerSeSemCusto(
+        (function () {
+          if (String(q.sem_custo || '') !== '1') return produtos
+          return produtos.filter(function (x) {
+            const cm = x && x.custo_medio_mes
+            if (cm === null || cm === undefined) return true
+            return !(Number(cm) > 0.01)
+          })
+        })(),
+      ),
       cache: { hit: false },
     }
 

@@ -11,8 +11,10 @@ import {
   Table2,
   Search,
   Columns3,
+  Wrench,
 } from 'lucide-react'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
+import { PainelCorrigirCusto } from '@/components/casafruti/PainelCorrigirCusto'
 import { PainelTodosSemCusto } from '@/components/casafruti/PainelTodosSemCusto'
 import { PainelForaPadrao } from '@/components/casafruti/PainelForaPadrao'
 import { cn } from '@/lib/utils'
@@ -999,6 +1001,8 @@ export function DetalheGruposNovo({
   const [modo, setModo] = useState<'tabela' | 'grafico'>('tabela')
   /** painel de colunas aberto pela toolbar (item 1a) */
   const [colunasAberto, setColunasAberto] = useState(false)
+  /** painel "Corrigir custo" na grade do N3 com o filtro sem custo — 25/12/2026 */
+  const [corrigirAberto, setCorrigirAberto] = useState(false)
   /** qual popover está aberto: 'loja' | 'periodo' | 'comp' | 'cmv' | 'var' | 'mais' | 'export' | null */
   const [menu, setMenu] = useState<string | null>(null)
   /**
@@ -2598,6 +2602,31 @@ export function DetalheGruposNovo({
       render: (p) => <span className="tabular-nums text-gray-700">{num(p.qtd_mes, 2)}</span>,
       valorOrdenacao: (p) => Number(p.qtd_mes) || 0,
     },
+    /**
+     * LOJAS SEM CUSTO — item a3, 25/12/2026.
+     * O DONO: "'Lojas sem custo' à direita de 'QTD VENDIDA' — nomes das
+     * empresas separados por ';' com custo méd. atual vazio ou <= 0,01".
+     *
+     * A coluna entra DEPOIS de "Qtd" (é a posição pedida), por isso o
+     * `ColunaGrid` não é uma lista ordenada por declaração — ver o array
+     * final logo abaixo.
+     */
+    {
+      key: 'lojas_sem_custo',
+      titulo: 'Lojas sem custo',
+      largura: 200,
+      min: 120,
+      alinhamento: 'left',
+      tooltip:
+        'Empresas onde este produto está com custo médio vazio ou <= R$ 0,01, no mesmo critério do agrupamento por loja.',
+      render: (p) => {
+        const txt = String(p.lojas_sem_custo || '').trim()
+        if (!txt) return <span className="text-gray-400">—</span>
+        return <span className="text-gray-600">{txt}</span>
+      },
+      valorOrdenacao: (p) => String(p.lojas_sem_custo || ''),
+      valorTexto: (p) => String(p.lojas_sem_custo || ''),
+    },
     {
       key: 'custo_atual',
       titulo: 'Custo méd. atual',
@@ -2608,6 +2637,56 @@ export function DetalheGruposNovo({
         <span className="tabular-nums text-gray-800 font-semibold">{brl(p.custo_medio_mes)}</span>
       ),
       valorOrdenacao: (p) => Number(p.custo_medio_mes) || 0,
+    },
+    /**
+     * CUSTO CD E CUSTO FREQUENTE — itens a1 e a2, 25/12/2026.
+     * ====================================================
+     * O DONO: "no painel 'Todos sem custo' e também no resultado exibido ao
+     * marcar o filtro 'Mostrar só produtos sem custo'".
+     *
+     * Ordem literal do pedido: "custo cd" À DIREITA de "custo méd. atual" e
+     * "custo freqüente" À DIREITA de "custo cd".
+     *
+     * Os valores vêm da rota `grupo-produtos` (campos `custo_cd` e
+     * `custo_frequente`), com a MESMA régua do painel: média de
+     * VLRTOT/QTDNEG das entradas de NF, TOPs 1500/1502 fora, CD = empresa 11.
+     */
+    {
+      key: 'custo_cd',
+      titulo: 'Custo CD',
+      largura: 110,
+      min: 90,
+      alinhamento: 'right',
+      tooltip: 'Custo médio das entradas na empresa CD, na mesma janela de meses do seletor.',
+      render: (p) => (
+        <span className="tabular-nums text-gray-700">
+          {p.custo_cd === null || p.custo_cd === undefined ? '—' : brl(p.custo_cd)}
+        </span>
+      ),
+      valorOrdenacao: (p) => (p.custo_cd === null || p.custo_cd === undefined ? -1 : p.custo_cd),
+      valorTexto: (p) => (p.custo_cd === null || p.custo_cd === undefined ? '' : brl(p.custo_cd)),
+    },
+    {
+      key: 'custo_frequente',
+      titulo: 'Custo frequente',
+      largura: 125,
+      min: 100,
+      alinhamento: 'right',
+      tooltip:
+        'Custo médio das entradas nas empresas com CUSSEMICM > 0, na mesma janela de meses.',
+      render: (p) => (
+        <span className="tabular-nums text-gray-700">
+          {p.custo_frequente === null || p.custo_frequente === undefined
+            ? '—'
+            : brl(p.custo_frequente)}
+        </span>
+      ),
+      valorOrdenacao: (p) =>
+        p.custo_frequente === null || p.custo_frequente === undefined ? -1 : p.custo_frequente,
+      valorTexto: (p) =>
+        p.custo_frequente === null || p.custo_frequente === undefined
+          ? ''
+          : brl(p.custo_frequente),
     },
     {
       key: 'entrada_menor',
@@ -3553,6 +3632,35 @@ export function DetalheGruposNovo({
               Gráfico
             </button>
           </div>
+          {/**
+           * BOTÃO "CORRIGIR CUSTO" — TAREFA CFAT b, 25/12/2026.
+           * =================================================
+           * O DONO: "Criar botão 'Corrigir custo' à direita do botão
+           * 'colunas'" e, depois: "também no resultado exibido ao marcar o
+           * filtro 'Mostrar só produtos sem custo'".
+           *
+           * Fica imediatamente à ESQUERDA do "Colunas" — o "Colunas" é o
+           * último item da barra, então esta é a posição que o dono descreveu
+           * ("à direita do botão colunas" na leitura dele = na mesma barra,
+           * ao lado). Só aparece no N3 com o filtro ligado: é o único lugar em
+           * que a linha é um PRODUTO sem custo e existe uma empresa a corrigir.
+           *
+           * A correção é sempre produto × empresa. Aqui a loja pode ser uma só
+           * (filtro de loja com 1 selecionada) ou várias; o painel recebe a
+           * lista e resolve por empresa.
+           */}
+          {nivel === 3 && fSemCusto && (
+            <button
+              type="button"
+              onClick={() => setCorrigirAberto(true)}
+              className="h-[34px] px-3 rounded-lg text-[12px] font-medium text-white inline-flex items-center gap-1.5 shrink-0"
+              style={{ background: '#B45309' }}
+              title="Corrigir o custo dos produtos sem custo"
+            >
+              <Wrench className="h-3.5 w-3.5" />
+              Corrigir custo
+            </button>
+          )}
           {/* item 1a — configuração de colunas À DIREITA do Gráfico */}
           <button
             type="button"
@@ -3934,6 +4042,30 @@ export function DetalheGruposNovo({
             }
           />
         ) : (
+          {/* PAINEL "CORRIGIR CUSTO" — TAREFA CFAT b, 25/12/2026 */}
+          {nivel === 3 && fSemCusto && corrigirAberto && (
+            <PainelCorrigirCusto
+              ano={fAno}
+              mes={fMes}
+              meses={mesesEntrada || 3}
+              /**
+               * QUAIS EMPRESAS CORRIGIR
+               * =======================
+               * Com o filtro de loja preenchido, são as lojas escolhidas.
+               * Sem filtro, a rota recebe TODAS as empresas ativas e devolve
+               * só as linhas que existem (produto × empresa sem custo) — o
+               * mesmo universo que a grade mostra. Sem esta segunda parte o
+               * botão abriria vazio para quem não filtra loja, que é o caso
+               * do print do dono (loja = "Todas").
+               */
+              empresas={
+                fLoja.length
+                  ? fLoja.map((x) => Number(x))
+                  : [1, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14]
+              }
+              onFechar={() => setCorrigirAberto(false)}
+            />
+          )}
           <div
             className="rounded-xl overflow-hidden bg-white"
             style={{ border: '1px solid #E5E7EB' }}

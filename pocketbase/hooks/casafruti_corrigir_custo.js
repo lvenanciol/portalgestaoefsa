@@ -47,8 +47,35 @@ routerAdd(
     const q = e.requestInfo().query || {}
     const ano = parseInt(String(q.ano || ''), 10) || new Date().getFullYear()
     const mes = parseInt(String(q.mes || ''), 10) || new Date().getMonth() + 1
-    const emp = parseInt(String(q.empresa || ''), 10)
-    if (!/^\d+$/.test(String(emp))) return e.json(400, { ok: false, erro: 'Informe empresa.' })
+    /**
+     * LISTA DE EMPRESAS — 25/12/2026.
+     * =============================
+     * O painel "Todos sem custo" abre UMA loja por vez (`empresa=3`) e
+     * continua funcionando igual. A grade do N3 com o filtro "Mostrar só
+     * produtos sem custo" pode ter VÁRIAS lojas selecionadas no filtro de
+     * loja — ali o botão "Corrigir custo" precisa das empresas que estão
+     * sem custo para o produto.
+     *
+     * `empresa=3`      -> uma loja (o caminho antigo, intacto)
+     * `empresa=1,3,6`  -> várias (novo)
+     *
+     * `emp` continua existindo quando há UMA só: é o que a resposta devolve
+     * em `empresa` e o que a "custo frequente" usa para excluir a loja
+     * aberta.
+     */
+    const empListaCC = String(q.empresa || '')
+      .split(',')
+      .map(function (x) {
+        return parseInt(x.trim(), 10)
+      })
+      .filter(function (x) {
+        return !isNaN(x) && x > 0
+      })
+    if (!empListaCC.length) {
+      return e.json(400, { ok: false, erro: 'Informe empresa.' })
+    }
+    /** `emp` = a primeira; usado só no payload de resposta e na custo frequente */
+    const emp = empListaCC[0]
     const meses = Math.min(24, Math.max(1, parseInt(String(q.meses || '3'), 10) || 3))
     const periodo = String(ano) + String(mes).padStart(2, '0')
 
@@ -74,283 +101,292 @@ routerAdd(
       return NOMES[Number(c)] || 'EMPRESA ' + String(c)
     }
 
-    /** 1) candidatos: produto x empresa com custo <= 0,01 e venda > 0 */
-    const cands = []
-    try {
-      let off = 0
-      while (off < 20000) {
-        const rs = $app.findRecordsByFilter(
-          'casafruti_produto_metricas',
-          "periodo = '" + periodo + "' && codemp = " + emp + ' && custo <= 0.01 && fat > 0',
-          '+codprod',
-          1000,
-          off,
-        )
-        if (!rs || !rs.length) break
-        for (const r of rs) {
-          cands.push({
-            codprod: r.getInt('codprod'),
-            produto: r.getString('produto') || '(sem descrição)',
-          })
-        }
-        off += rs.length
-        if (rs.length < 1000) break
-      }
-    } catch (err) {
-      return e.json(502, { ok: false, erro: 'leitura: ' + String(err).slice(0, 140) })
-    }
-
     /**
-     * 2) confirma o custo em `casafruti_custo` — a metrica pode estar
-     * desatualizada e o produto ter custo lancado depois da carga.
+     * 1-5) POR EMPRESA — 25/12/2026.
+     * ===========================
+     * O caminho antigo (uma loja) e o novo (várias lojas, para a grade do N3)
+     * fazem exatamente a mesma coisa dentro do laço. `empListaCC` tem 1 item
+     * no painel e N na grade — o resultado é a lista de linhas
+     * (produto × empresa) sem custo.
      */
-    const semCusto = []
-    for (const c of cands) {
-      let real
-      try {
-        const rs = $app.findRecordsByFilter(
-          'casafruti_custo',
-          'codprod = ' + c.codprod + ' && codemp = ' + emp,
-          '-data_ref',
-          1,
-          0,
-        )
-        if (rs && rs.length) real = rs[0].getFloat('cussemicm')
-      } catch (_) {}
-      if (real !== undefined && Number(real) > 0.01) continue
-      semCusto.push({ codprod: c.codprod, produto: c.produto, custo_atual: real || 0 })
-    }
-
-    if (!semCusto.length) {
-      return e.json(200, {
-        ok: true,
-        empresa: emp,
-        empresa_nome: nomeEmp(emp),
-        periodo: periodo,
-        itens: [],
-        gerado_em: new Date().toISOString(),
-      })
-    }
-
-    /** 3) data da ULTIMA VENDA naquela empresa — é a DTATUAL do lancamento */
-    const ultimaVenda = {}
-    try {
-      const lista = semCusto.map(function (x) {
-        return String(x.codprod)
-      })
-      for (let i = 0; i < lista.length; i += 200) {
-        const bloco = lista.slice(i, i + 200)
-        const r = (function (sql) {
-          try {
-            const edge = String($secrets.get('PGE_EDGE_URL') || '')
-            const sec = String($secrets.get('PGE_PROXY_SECRET') || '')
-            let cred = null
-            try {
-              const cfg = $app.findFirstRecordByFilter(
-                'integracoes_config',
-                "integracao = 'sankhya_casafruti'",
-              )
-              if (cfg) {
-                let cc = {}
-                try {
-                  cc = JSON.parse(cfg.getString('config') || '{}')
-                } catch (_) {}
-                const limpo = function (v) {
-                  const s = String(v || '').trim()
-                  return s && s.indexOf('•') === -1 ? s : ''
-                }
-                cred = {
-                  base_url: limpo(cc.base_url) || 'https://api.sankhya.com.br',
-                  x_token: limpo(cc.x_token) || limpo(cc.token),
-                  user: String(cc.user || '').trim(),
-                  password: limpo(cc.password),
-                }
-              }
-            } catch (_) {}
-            const res = $http.send({
-              url: edge,
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': sec },
-              body: JSON.stringify({
-                op: 'dbExplorer',
-                empresa: 'casafruti',
-                credenciais: cred,
-                payload: {
-                  requestBody: {
-                    serviceName: 'DbExplorerSP.executeQuery',
-                    requestBody: { sql: sql },
-                  },
-                },
-              }),
-              timeout: 175,
-            })
-            const dd = res.json || {}
-            const rb = (dd.data && dd.data.responseBody) || {}
-            return rb.rows || []
-          } catch (_) {
-            return []
-          }
-        })(
-          ' SELECT ITE.CODPROD, TO_CHAR(MAX(CAB.DTNEG),' +
-            "'YYYY-MM-DD'" +
-            ') D FROM TGFCAB CAB ' +
-            ' JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
-            " WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER IN (1101,1154,1156) " +
-            ' AND CAB.CODEMP = ' +
-            String(emp) +
-            ' AND ITE.CODPROD IN (' +
-            bloco.join(',') +
-            ') GROUP BY ITE.CODPROD',
-        )
-        for (const row of r) {
-          if (row[1]) ultimaVenda[String(Number(row[0]))] = String(row[1])
-        }
-      }
-    } catch (_uv) {
-      try {
-        console.log('[corrigir] ultima venda falhou: ' + String(_uv).slice(0, 110))
-      } catch (_) {}
-    }
-
-    /**
-     * 4) custo CD e custo frequente — MESMA regua do painel sem custo
-     * (AVG(VLRTOT/QTDNEG) das entradas, janela `meses`).
-     */
-    const cd = {}
-    const freq = {}
-    try {
-      const lista = semCusto.map(function (x) {
-        return String(x.codprod)
-      })
-      const EMP_CD = 11
-      for (let i = 0; i < lista.length; i += 200) {
-        const bloco = lista.slice(i, i + 200)
-        const sqlE = function (emps, excluir) {
-          return (
-            ' SELECT ITE.CODPROD, ROUND(AVG(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MEDIA ' +
-            ' FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
-            " WHERE CAB.TIPMOV = 'C' AND NVL(CAB.CODTIPOPER,0) NOT IN (1500,1502) " +
-            ' AND CAB.DTNEG >= ADD_MONTHS(TRUNC(SYSDATE),-' +
-            String(meses) +
-            ') AND CAB.CODEMP IN (' +
-            emps.join(',') +
-            ') ' +
-            (excluir > 0 ? ' AND CAB.CODEMP <> ' + String(excluir) + ' ' : '') +
-            ' AND ITE.QTDNEG > 0 AND ITE.VLRTOT > 0 ' +
-            ' AND ITE.CODPROD IN (' +
-            bloco.join(',') +
-            ') GROUP BY ITE.CODPROD'
-          )
-        }
-        const ler = function (sql) {
-          try {
-            const edge = String($secrets.get('PGE_EDGE_URL') || '')
-            const sec = String($secrets.get('PGE_PROXY_SECRET') || '')
-            let cred = null
-            try {
-              const cfg = $app.findFirstRecordByFilter(
-                'integracoes_config',
-                "integracao = 'sankhya_casafruti'",
-              )
-              if (cfg) {
-                let cc = {}
-                try {
-                  cc = JSON.parse(cfg.getString('config') || '{}')
-                } catch (_) {}
-                const limpo = function (v) {
-                  const s = String(v || '').trim()
-                  return s && s.indexOf('•') === -1 ? s : ''
-                }
-                cred = {
-                  base_url: limpo(cc.base_url) || 'https://api.sankhya.com.br',
-                  x_token: limpo(cc.x_token) || limpo(cc.token),
-                  user: String(cc.user || '').trim(),
-                  password: limpo(cc.password),
-                }
-              }
-            } catch (_) {}
-            const res = $http.send({
-              url: edge,
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': sec },
-              body: JSON.stringify({
-                op: 'dbExplorer',
-                empresa: 'casafruti',
-                credenciais: cred,
-                payload: {
-                  requestBody: {
-                    serviceName: 'DbExplorerSP.executeQuery',
-                    requestBody: { sql: sql },
-                  },
-                },
-              }),
-              timeout: 175,
-            })
-            const dd = res.json || {}
-            const rb = (dd.data && dd.data.responseBody) || {}
-            return rb.rows || []
-          } catch (_) {
-            return []
-          }
-        }
-        for (const row of ler(sqlE([EMP_CD], 0))) {
-          cd[String(Number(row[0]))] = Number(row[1]) || 0
-        }
-        for (const row of ler(sqlE([1, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14], emp))) {
-          freq[String(Number(row[0]))] = Number(row[1]) || 0
-        }
-      }
-    } catch (_cf) {
-      try {
-        console.log('[corrigir] custo cd/freq falhou: ' + String(_cf).slice(0, 110))
-      } catch (_) {}
-    }
-
-    /** 5) já existe override pendente para alguma linha? mostra o valor */
-    const jaCorrigido = {}
-    try {
-      let off = 0
-      while (off < 20000) {
-        const rs = $app.findRecordsByFilter(
-          'casafruti_custo_override',
-          'codemp = ' + emp,
-          '+codprod',
-          1000,
-          off,
-        )
-        if (!rs || !rs.length) break
-        for (const r of rs) {
-          jaCorrigido[String(r.getInt('codprod'))] = {
-            custo: r.getFloat('custo_novo'),
-            status: r.getString('status'),
-            origem: r.getString('origem'),
-          }
-        }
-        off += rs.length
-        if (rs.length < 1000) break
-      }
-    } catch (_) {}
-
     const itens = []
-    for (const s of semCusto) {
-      const k = String(s.codprod)
-      itens.push({
-        codprod: s.codprod,
-        produto: s.produto,
-        empresa: emp,
-        empresa_nome: nomeEmp(emp),
-        data_ultima_venda: ultimaVenda[k] || null,
-        custo_atual: Math.round(Number(s.custo_atual) * 10000) / 10000,
-        custo_cd: cd[k] === undefined ? null : Math.round(Number(cd[k]) * 10000) / 10000,
-        custo_frequente: freq[k] === undefined ? null : Math.round(Number(freq[k]) * 10000) / 10000,
-        override: jaCorrigido[k] || null,
-      })
+    for (const empAtual of empListaCC) {
+      /** 1) candidatos: produto x empresa com custo <= 0,01 e venda > 0 */
+      const cands = []
+      try {
+        let off = 0
+        while (off < 20000) {
+          const rs = $app.findRecordsByFilter(
+            'casafruti_produto_metricas',
+            "periodo = '" + periodo + "' && codemp = " + empAtual + ' && custo <= 0.01 && fat > 0',
+            '+codprod',
+            1000,
+            off,
+          )
+          if (!rs || !rs.length) break
+          for (const r of rs) {
+            cands.push({
+              codprod: r.getInt('codprod'),
+              produto: r.getString('produto') || '(sem descrição)',
+            })
+          }
+          off += rs.length
+          if (rs.length < 1000) break
+        }
+      } catch (err) {
+        return e.json(502, { ok: false, erro: 'leitura: ' + String(err).slice(0, 140) })
+      }
+
+      /**
+       * 2) confirma o custo em `casafruti_custo` — a metrica pode estar
+       * desatualizada e o produto ter custo lancado depois da carga.
+       */
+      const semCusto = []
+      for (const c2 of cands) {
+        let real
+        try {
+          const rs2 = $app.findRecordsByFilter(
+            'casafruti_custo',
+            'codprod = ' + c2.codprod + ' && codemp = ' + empAtual,
+            '-data_ref',
+            1,
+            0,
+          )
+          if (rs2 && rs2.length) real = rs2[0].getFloat('cussemicm')
+        } catch (_) {}
+        if (real !== undefined && Number(real) > 0.01) continue
+        semCusto.push({ codprod: c2.codprod, produto: c2.produto, custo_atual: real || 0 })
+      }
+      if (!semCusto.length) continue
+
+      /** 3) data da ULTIMA VENDA naquela empresa — é a DTATUAL do lancamento */
+      const ultimaVenda = {}
+      try {
+        const lista2 = semCusto.map(function (x) {
+          return String(x.codprod)
+        })
+        for (let i2 = 0; i2 < lista2.length; i2 += 200) {
+          const bloco2 = lista2.slice(i2, i2 + 200)
+          const r2 = (function (sql) {
+            try {
+              const edge = String($secrets.get('PGE_EDGE_URL') || '')
+              const sec = String($secrets.get('PGE_PROXY_SECRET') || '')
+              let cred = null
+              try {
+                const cfg = $app.findFirstRecordByFilter(
+                  'integracoes_config',
+                  "integracao = 'sankhya_casafruti'",
+                )
+                if (cfg) {
+                  let cc = {}
+                  try {
+                    cc = JSON.parse(cfg.getString('config') || '{}')
+                  } catch (_) {}
+                  const limpo = function (v) {
+                    const s = String(v || '').trim()
+                    return s && s.indexOf('•') === -1 ? s : ''
+                  }
+                  cred = {
+                    base_url: limpo(cc.base_url) || 'https://api.sankhya.com.br',
+                    x_token: limpo(cc.x_token) || limpo(cc.token),
+                    user: String(cc.user || '').trim(),
+                    password: limpo(cc.password),
+                  }
+                }
+              } catch (_) {}
+              const res = $http.send({
+                url: edge,
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': sec },
+                body: JSON.stringify({
+                  op: 'dbExplorer',
+                  empresa: 'casafruti',
+                  credenciais: cred,
+                  payload: {
+                    requestBody: {
+                      serviceName: 'DbExplorerSP.executeQuery',
+                      requestBody: { sql: sql },
+                    },
+                  },
+                }),
+                timeout: 175,
+              })
+              const dd = res.json || {}
+              const rb = (dd.data && dd.data.responseBody) || {}
+              return rb.rows || []
+            } catch (_) {
+              return []
+            }
+          })(
+            ' SELECT ITE.CODPROD, TO_CHAR(MAX(CAB.DTNEG),' +
+              "'YYYY-MM-DD'" +
+              ') D FROM TGFCAB CAB ' +
+              ' JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+              " WHERE CAB.TIPMOV = 'V' AND CAB.CODTIPOPER IN (1101,1154,1156) " +
+              ' AND CAB.CODEMP = ' +
+              String(empAtual) +
+              ' AND ITE.CODPROD IN (' +
+              bloco2.join(',') +
+              ') GROUP BY ITE.CODPROD',
+          )
+          for (const row2 of r2) {
+            if (row2[1]) ultimaVenda[String(Number(row2[0]))] = String(row2[1])
+          }
+        }
+      } catch (_uv) {
+        try {
+          console.log('[corrigir] ultima venda falhou: ' + String(_uv).slice(0, 110))
+        } catch (_) {}
+      }
+
+      /**
+       * 4) custo CD e custo frequente — MESMA regua do painel sem custo
+       * (AVG(VLRTOT/QTDNEG) das entradas, janela `meses`).
+       */
+      const cd = {}
+      const freq = {}
+      try {
+        const lista3 = semCusto.map(function (x) {
+          return String(x.codprod)
+        })
+        const EMP_CD = 11
+        for (let i3 = 0; i3 < lista3.length; i3 += 200) {
+          const bloco3 = lista3.slice(i3, i3 + 200)
+          const sqlE = function (emps, excluir) {
+            return (
+              ' SELECT ITE.CODPROD, ROUND(AVG(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MEDIA ' +
+              ' FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+              " WHERE CAB.TIPMOV = 'C' AND NVL(CAB.CODTIPOPER,0) NOT IN (1500,1502) " +
+              ' AND CAB.DTNEG >= ADD_MONTHS(TRUNC(SYSDATE),-' +
+              String(meses) +
+              ') AND CAB.CODEMP IN (' +
+              emps.join(',') +
+              ') ' +
+              (excluir > 0 ? ' AND CAB.CODEMP <> ' + String(excluir) + ' ' : '') +
+              ' AND ITE.QTDNEG > 0 AND ITE.VLRTOT > 0 ' +
+              ' AND ITE.CODPROD IN (' +
+              bloco3.join(',') +
+              ') GROUP BY ITE.CODPROD'
+            )
+          }
+          const ler3 = function (sql) {
+            try {
+              const edge = String($secrets.get('PGE_EDGE_URL') || '')
+              const sec = String($secrets.get('PGE_PROXY_SECRET') || '')
+              let cred = null
+              try {
+                const cfg = $app.findFirstRecordByFilter(
+                  'integracoes_config',
+                  "integracao = 'sankhya_casafruti'",
+                )
+                if (cfg) {
+                  let cc = {}
+                  try {
+                    cc = JSON.parse(cfg.getString('config') || '{}')
+                  } catch (_) {}
+                  const limpo = function (v) {
+                    const s = String(v || '').trim()
+                    return s && s.indexOf('•') === -1 ? s : ''
+                  }
+                  cred = {
+                    base_url: limpo(cc.base_url) || 'https://api.sankhya.com.br',
+                    x_token: limpo(cc.x_token) || limpo(cc.token),
+                    user: String(cc.user || '').trim(),
+                    password: limpo(cc.password),
+                  }
+                }
+              } catch (_) {}
+              const res = $http.send({
+                url: edge,
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': sec },
+                body: JSON.stringify({
+                  op: 'dbExplorer',
+                  empresa: 'casafruti',
+                  credenciais: cred,
+                  payload: {
+                    requestBody: {
+                      serviceName: 'DbExplorerSP.executeQuery',
+                      requestBody: { sql: sql },
+                    },
+                  },
+                }),
+                timeout: 175,
+              })
+              const dd = res.json || {}
+              const rb = (dd.data && dd.data.responseBody) || {}
+              return rb.rows || []
+            } catch (_) {
+              return []
+            }
+          }
+          for (const row3 of ler3(sqlE([EMP_CD], 0))) {
+            cd[String(Number(row3[0]))] = Number(row3[1]) || 0
+          }
+          for (const row3 of ler3(sqlE([1, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14], empAtual))) {
+            freq[String(Number(row3[0]))] = Number(row3[1]) || 0
+          }
+        }
+      } catch (_cf) {
+        try {
+          console.log('[corrigir] custo cd/freq falhou: ' + String(_cf).slice(0, 110))
+        } catch (_) {}
+      }
+
+      /** 5) já existe override pendente para alguma linha? mostra o valor */
+      const jaCorrigido = {}
+      try {
+        let off5 = 0
+        while (off5 < 20000) {
+          const rs5 = $app.findRecordsByFilter(
+            'casafruti_custo_override',
+            'codemp = ' + empAtual,
+            '+codprod',
+            1000,
+            off5,
+          )
+          if (!rs5 || !rs5.length) break
+          for (const r5 of rs5) {
+            jaCorrigido[String(r5.getInt('codprod'))] = {
+              custo: r5.getFloat('custo_novo'),
+              status: r5.getString('status'),
+              origem: r5.getString('origem'),
+            }
+          }
+          off5 += rs5.length
+          if (rs5.length < 1000) break
+        }
+      } catch (_) {}
+
+      for (const s of semCusto) {
+        const k = String(s.codprod)
+        itens.push({
+          codprod: s.codprod,
+          produto: s.produto,
+          empresa: empAtual,
+          empresa_nome: nomeEmp(empAtual),
+          data_ultima_venda: ultimaVenda[k] || null,
+          custo_atual: Math.round(Number(s.custo_atual) * 10000) / 10000,
+          custo_cd: cd[k] === undefined ? null : Math.round(Number(cd[k]) * 10000) / 10000,
+          custo_frequente:
+            freq[k] === undefined ? null : Math.round(Number(freq[k]) * 10000) / 10000,
+          override: jaCorrigido[k] || null,
+        })
+      }
     }
 
     return e.json(200, {
       ok: true,
       empresa: emp,
-      empresa_nome: nomeEmp(emp),
+      empresa_nome:
+        empListaCC.length === 1
+          ? nomeEmp(emp)
+          : empListaCC
+              .map(function (x) {
+                return nomeEmp(x)
+              })
+              .join('; '),
+      empresas: empListaCC,
       periodo: periodo,
       meses: meses,
       total: itens.length,
