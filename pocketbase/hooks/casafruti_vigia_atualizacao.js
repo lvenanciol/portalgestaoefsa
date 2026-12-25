@@ -1255,7 +1255,8 @@ routerAdd(
       if (!edgeC || !secC || !credC || !credC.x_token) {
         return e.json(502, { ok: false, erro: 'Proxy/credencial do ERP nao configurado.' })
       }
-      const iniC = prim.replace(/-/g, '')
+      const primR = ano + '-' + String(mes).padStart(2, '0') + '-01'
+      const iniC = primR.replace(/-/g, '')
       const fimC = new Date(Date.UTC(ano, mes, 1)).toISOString().slice(0, 10).replace(/-/g, '')
       const rodarC = function (sql) {
         try {
