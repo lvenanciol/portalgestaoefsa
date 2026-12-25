@@ -13,6 +13,7 @@ import Index from './pages/Index'
 import Login from './pages/Login'
 import ResetPassword from './pages/ResetPassword'
 import ControleAcessos from './pages/ControleAcessos'
+import CadastroLojasPage from './pages/cadastros/CadastroLojasPage'
 import FinanceiroPage from './pages/FinanceiroPage'
 import DesempenhoPage from './pages/DesempenhoPage'
 import DocumentosPage from './pages/operacional/DocumentosPage'
@@ -512,6 +513,14 @@ const AppRoutes = () => {
           element={
             <RotaProtegida>
               <ConfiguracoesPage />
+            </RotaProtegida>
+          }
+        />
+        <Route
+          path="/cadastros/lojas"
+          element={
+            <RotaProtegida>
+              <CadastroLojasPage />
             </RotaProtegida>
           }
         />

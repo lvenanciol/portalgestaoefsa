@@ -144,6 +144,27 @@ const ABAS_POR_TELA: Record<string, { key: string; label: string }[]> = {
   ],
 }
 
+/**
+ * ABAS POR TELA — CADASTRO DE LOJAS (25/12/2026).
+ * ==============================================
+ * O DONO: "Inclua as telas, abas e seções criadas na tela 'controle de
+ * acessos' para definir permissões aos grupos/usuários."
+ *
+ * Cada aba e cada subaba entra como um switch próprio, gravado em
+ * `grupos_permissao.permissoes.botoes` como `aba_<key>`. Assim o admin libera
+ * CASAFRUTI sem liberar EXTRAFRUTI, ou a aba EXTRAFRUTI sem as subabas de
+ * bandeira — que é o caso real: quem cuida de cadastro da Casafruti não
+ * precisa ver as bandeiras da Extrafruti.
+ */
+const ABAS_CADASTRO_LOJAS = [
+  { key: 'casafruti', label: 'Aba CASAFRUTI' },
+  { key: 'extrafruti', label: 'Aba EXTRAFRUTI' },
+  { key: 'carone', label: 'Subaba CARONE' },
+  { key: 'extrabom', label: 'Subaba EXTRABOM' },
+  { key: 'distribuicao', label: 'Subaba DISTRIBUIÇÃO' },
+]
+ABAS_POR_TELA['cadastro-lojas'] = ABAS_CADASTRO_LOJAS
+
 // T6b: grade CRUD — colunas por tela (cada coluna = permissão marcável)
 // 'ver'/'criar'/'editar'/'excluir'/'todas' — estado em botoes como 'crud_<tela>_<col>'
 const COLUNAS_CRUD = [

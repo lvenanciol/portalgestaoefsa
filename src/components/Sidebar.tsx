@@ -35,6 +35,7 @@ import {
   ListChecks,
   TrendingUp,
   ImageIcon,
+  Building2,
 } from 'lucide-react'
 import { useApp } from '@/context/AppContext'
 import { useAuth } from '@/hooks/use-auth'
@@ -356,11 +357,22 @@ export function SidebarContent({ onItemClick }: { onItemClick?: () => void }) {
       target: Target,
       'list-check': ListChecks,
       'trending-up': TrendingUp,
+      // 25/12/2026 — seção CADASTROS (tela Cadastro Lojas)
+      building: Building2,
     }
     // LL5 entra na frente: são assuntos pessoais do titular, separados do
     // corporativo por decisão de produto (briefing da seção).
     // 18/11/2026 — PLANO ESTRATÉGICO antes de tudo: é a direção do grupo.
     const ordemSecoes = [
+      /**
+       * CADASTROS — 25/12/2026, item (a) do dono: "Crie seção 'CADASTROS'
+       * acima da seção 'gestão'".
+       *
+       * É a PRIMEIRA porque cadastro é a base: nome de loja, bandeira e tipo
+       * (NSS/SSS) definem o que todas as outras telas mostram. Vem antes até
+       * do PLANO ESTRATÉGICO porque este é o dado de referência do grupo.
+       */
+      'CADASTROS',
       'PLANO ESTRATÉGICO',
       'LL5',
       'GESTÃO',

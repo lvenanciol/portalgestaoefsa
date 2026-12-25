@@ -243,6 +243,15 @@ const MODULOS_COM_MATRIZ: Record<string, boolean> = {
   // concessão segue a regra única do portal: linha na matriz = concedido,
   // salvo `crud_cotacoes_<acao>:off`.
   cotacoes: true,
+  /**
+   * 25/12/2026 — CADASTRO DE LOJAS (seção CADASTROS).
+   * Entra na MATRIZ (não em MODULOS_EXPLICITOS) pela mesma razão de Cotações:
+   * é na matriz que o admin marca Ver/Criar/Editar/Excluir, e a concessão
+   * segue a regra única do portal — linha na matriz = concedido, salvo
+   * `crud_cadastro-lojas_<acao>:off`. Tela nova nasce fechada porque os
+   * grupos existentes não têm `crud_cadastro-lojas_ver` gravado.
+   */
+  'cadastro-lojas': true,
 }
 
 // A matriz do grupo já foi configurada pelo admin? A chave "botoes" existe no
@@ -353,6 +362,11 @@ export const MENU_MODULOS: Record<string, string> = {
   '/contratos': 'contratos',
   '/parceiros': 'parceiros',
   '/logomarcas': 'logomarcas',
+  /**
+   * CADASTRO DE LOJAS — 25/12/2026. Módulo próprio: é cadastro de referência,
+   * não desempenho. Quem tem cadastro não precisa ter faturamento e vice-versa.
+   */
+  '/cadastros/lojas': 'cadastro-lojas',
   '/integracoes': 'integracoes',
   // Sub-rotas de Integrações: sem estas entradas o item correspondente da
   // sidebar ficava OCULTO para quem não é Admin (fail-closed), mesmo com a

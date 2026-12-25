@@ -104,6 +104,22 @@ export const BUTTON_GATES: TelaBotoes[] = [
       { key: 'exportar_csv', label: 'Exportar CSV' },
     ],
   },
+  /**
+   * CADASTRO DE LOJAS — 25/12/2026.
+   * =================================
+   * Tela nova da seção CADASTROS. Entra aqui E na matriz CRUD
+   * (`MODULOS_COM_MATRIZ` em permissoes-service) — é a matriz que decide a
+   * concessão; este registry é o que desenha a linha na tela do Controle de
+   * Acessos para o admin marcar.
+   *
+   * Nasce SEM permissão para os grupos atuais: os grupos já configurados não
+   * têm `crud_cadastro-lojas_ver` gravado. O admin libera grupo a grupo.
+   */
+  {
+    key: 'cadastro-lojas',
+    label: 'Cadastro de Lojas',
+    buttons: [{ key: 'atualizar', label: 'Atualizar (recarregar do ERP)' }],
+  },
   {
     key: 'emails',
     label: 'E-mails',
