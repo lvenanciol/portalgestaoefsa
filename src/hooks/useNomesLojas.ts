@@ -53,7 +53,10 @@ function carregar(): Promise<Record<string, string>> {
       ouvintes.forEach((f) => {
         try {
           f(m)
-        } catch (_) {}
+        } catch (_eOuvinte) {
+          /* um ouvinte quebrado (componente desmontando) não pode impedir os
+             outros de receber o nome novo */
+        }
       })
       return m
     })

@@ -32,6 +32,7 @@ import { NuvemCarregando } from '@/components/casafruti/NuvemCarregando'
 import pb from '@/lib/pocketbase/client'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
 import { PainelCorrigirCusto } from '@/components/casafruti/PainelCorrigirCusto'
+import { useNomesLojas } from '@/hooks/useNomesLojas'
 
 /** formata R$ com 2 casas, tolerando nulo */
 /**
