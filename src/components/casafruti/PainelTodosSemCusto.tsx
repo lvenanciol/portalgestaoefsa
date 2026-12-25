@@ -25,11 +25,12 @@
  *   novas, com dado que só existe nesta rota. Usar `<table>` simples deixa o
  *   código menor e não arrisca a grade de lojas que o dono já personalizou.
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ArrowLeft, AlertTriangle, Search, X } from 'lucide-react'
 import { BarraProgresso } from '@/components/casafruti/BarraProgresso'
 import { NuvemCarregando } from '@/components/casafruti/NuvemCarregando'
 import pb from '@/lib/pocketbase/client'
+import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
 
 /** formata R$ com 2 casas, tolerando nulo */
 function brl(v: number | null | undefined): string {
@@ -62,6 +63,12 @@ interface Item {
   maior_entrada: number | null
   media_entrada: number | null
   entradas: number
+  /** a1 — custo medio das entradas na empresa CD, na janela do seletor */
+  custo_cd?: number | null
+  /** a2 — custo medio das entradas nas demais empresas com CUSSEMICM > 0 */
+  custo_frequente?: number | null
+  /** a3 — empresas com custo atual vazio ou <= 0,01, separadas por ';' */
+  lojas_sem_custo?: string
 }
 
 const NOMES_LOJA: Record<number, string> = {
@@ -161,6 +168,278 @@ export function PainelTodosSemCusto({
     () => itensVisiveis.reduce((a, i) => a + (Number(i.custo_atual) || 0), 0),
     [itensVisiveis],
   )
+  /**
+   * GRADES CONFIGURÁVEIS — itens c e d do dono (25/12/2026).
+   * =====================================================
+   * O DONO:
+   *   c) "o botão 'colunas' não está funcional, verificar e corrigir"
+   *   d) "permitir redimensionar, reorganizar e renomear colunas incluindo a
+   *       coluna do rodapé da respectiva coluna da grade/tabela e persistir
+   *       por usuário"
+   *
+   * CAUSA RAIZ do item c: este painel foi escrito com `<table>` manual e o
+   * comentário no topo do arquivo dizia explicitamente que NÃO reusava o
+   * `GridConfiguravel`. Como não havia estado de colunas, o botão "Colunas"
+   * (que pertence à grade de trás) não tinha o que controlar aqui.
+   *
+   * AGORA as duas telas usam o `GridConfiguravel`: ele traz arrasto de
+   * largura, reordenação, renomeação, ocultação e PERSISTÊNCIA POR USUÁRIO
+   * (localStorage + `grade_config_padrao` no servidor). O rodapé acompanha
+   * porque é desenhado percorrendo `colunasVisiveis` — a MESMA lista que
+   * ordena e oculta o cabeçalho. Era exatamente o defeito de alinhamento
+   * que o dono viu em outras grades antes.
+   */
+  const colunasN1: ColunaGrid<Loja>[] = [
+    {
+      key: 'loja',
+      titulo: 'Loja',
+      largura: 210,
+      min: 120,
+      fixa: true,
+      alinhamento: 'left',
+      valorTexto: (l) => NOMES_LOJA[l.codemp] || `LOJA ${l.codemp}`,
+      valorOrdenacao: (l) => NOMES_LOJA[l.codemp] || `LOJA ${l.codemp}`,
+      render: (l) => (
+        <span className="font-medium text-gray-800">
+          {NOMES_LOJA[l.codemp] || `LOJA ${l.codemp}`}
+        </span>
+      ),
+    },
+    {
+      key: 'qtd_itens',
+      titulo: 'Qtd itens',
+      largura: 90,
+      alinhamento: 'right',
+      valorNumero: (l) => l.qtd_produtos,
+      valorOrdenacao: (l) => l.qtd_produtos,
+      render: (l) => <span className="tabular-nums">{num(l.qtd_produtos, 0)}</span>,
+    },
+    {
+      key: 'rs_mes',
+      titulo: 'R$ Mês',
+      largura: 120,
+      alinhamento: 'right',
+      valorNumero: (l) => l.faturamento,
+      valorOrdenacao: (l) => l.faturamento,
+      render: (l) => <span className="tabular-nums">{brl(l.faturamento)}</span>,
+    },
+    {
+      key: 'custo_atual',
+      titulo: 'Custo méd. Atual',
+      largura: 120,
+      alinhamento: 'right',
+      tooltip:
+        'Média do custo atual dos itens sem custo desta loja. Por definição é ~R$ 0,00 — o que informa é a faixa de entrada ao lado.',
+      valorNumero: (l) => 0,
+      valorOrdenacao: (l) => 0,
+      render: () => <span className="tabular-nums text-gray-400">R$ 0,00</span>,
+    },
+    {
+      key: 'menor',
+      titulo: `Menor entrada (${meses}m)`,
+      largura: 120,
+      alinhamento: 'right',
+      render: () => <span className="text-gray-400">—</span>,
+    },
+    {
+      key: 'maior',
+      titulo: `Maior entrada (${meses}m)`,
+      largura: 120,
+      alinhamento: 'right',
+      render: () => <span className="text-gray-400">—</span>,
+    },
+    {
+      key: 'media',
+      titulo: `Média entrada (${meses}m)`,
+      largura: 120,
+      alinhamento: 'right',
+      render: () => <span className="text-gray-400">—</span>,
+    },
+  ]
+
+  /**
+   * RODAPÉ DO N1, POR COLUNA — item a0 (25/12/2026).
+   * Cada chave aqui é uma `key` de coluna: ao arrastar ou ocultar a coluna,
+   * a célula do rodapé vai junto e nada desalinha.
+   */
+  const rodapeN1: Record<string, ReactNode> = {
+    loja: (
+      <>
+        TOTAL
+        <span className="ml-2 font-normal text-gray-500">{lojas.length} loja(s)</span>
+      </>
+    ),
+    qtd_itens: <span className="tabular-nums">{num(totalQtd, 0)}</span>,
+    rs_mes: <span className="tabular-nums">{brl(totalMes)}</span>,
+    custo_atual: <span className="tabular-nums text-gray-400">R$ 0,00</span>,
+    menor: <span className="text-gray-300">—</span>,
+    maior: <span className="text-gray-300">—</span>,
+    media: <span className="text-gray-300">por item</span>,
+  }
+
+  const colunasN2: ColunaGrid<Item>[] = [
+    {
+      key: 'cod',
+      titulo: 'Cód. Item',
+      largura: 100,
+      min: 70,
+      alinhamento: 'left',
+      valorTexto: (it) => String(it.codprod),
+      valorOrdenacao: (it) => it.codprod,
+      render: (it) => <span className="tabular-nums text-gray-700">{it.codprod}</span>,
+    },
+    {
+      key: 'produto',
+      titulo: 'Descrição do item',
+      largura: 300,
+      min: 160,
+      alinhamento: 'left',
+      fixa: true,
+      valorTexto: (it) => it.produto,
+      valorOrdenacao: (it) => it.produto,
+      render: (it) => <span className="text-gray-800">{it.produto}</span>,
+    },
+    {
+      /**
+       * a3 — LOJAS SEM CUSTO, à direita de "Qtd vendida" (pedido literal).
+       */
+      key: 'lojas_sem_custo',
+      titulo: 'Lojas sem custo',
+      largura: 220,
+      min: 120,
+      alinhamento: 'left',
+      tooltip:
+        'Empresas onde este produto está com custo médio vazio ou <= R$ 0,01, no mesmo critério do agrupamento por loja.',
+      valorTexto: (it) => it.lojas_sem_custo || '',
+      valorOrdenacao: (it) => it.lojas_sem_custo || '',
+      render: (it) => <span className="text-gray-600">{it.lojas_sem_custo || '—'}</span>,
+    },
+    {
+      key: 'qtd',
+      titulo: 'Qtd vendida',
+      largura: 100,
+      alinhamento: 'right',
+      valorNumero: (it) => it.qtd,
+      valorOrdenacao: (it) => it.qtd,
+      render: (it) => <span className="tabular-nums">{num(it.qtd, 3)}</span>,
+    },
+    {
+      key: 'rs_mes',
+      titulo: 'R$ Mês',
+      largura: 120,
+      alinhamento: 'right',
+      valorNumero: (it) => it.faturamento,
+      valorOrdenacao: (it) => it.faturamento,
+      render: (it) => <span className="tabular-nums">{brl(it.faturamento)}</span>,
+    },
+    {
+      key: 'custo_atual',
+      titulo: 'Custo méd. Atual',
+      largura: 120,
+      alinhamento: 'right',
+      valorNumero: (it) => it.custo_atual,
+      valorOrdenacao: (it) => it.custo_atual,
+      render: (it) => <span className="tabular-nums">{brl(it.custo_atual)}</span>,
+    },
+    {
+      /** a1 — CUSTO CD, à direita de "Custo méd. Atual" (pedido literal) */
+      key: 'custo_cd',
+      titulo: 'Custo CD',
+      largura: 110,
+      alinhamento: 'right',
+      tooltip: 'Custo médio das entradas na empresa CD, na mesma janela de meses do seletor.',
+      valorNumero: (it) => it.custo_cd ?? -1,
+      valorOrdenacao: (it) => it.custo_cd ?? -1,
+      render: (it) => (
+        <span className="tabular-nums">
+          {it.custo_cd === null || it.custo_cd === undefined ? '—' : brl(it.custo_cd)}
+        </span>
+      ),
+    },
+    {
+      /** a2 — CUSTO FREQUENTE, à direita de "Custo CD" (pedido literal) */
+      key: 'custo_frequente',
+      titulo: 'Custo frequente',
+      largura: 130,
+      alinhamento: 'right',
+      tooltip:
+        'Custo médio das entradas nas demais empresas que possuem CUSSEMICM > 0, na mesma janela de meses.',
+      valorNumero: (it) => it.custo_frequente ?? -1,
+      valorOrdenacao: (it) => it.custo_frequente ?? -1,
+      render: (it) => (
+        <span className="tabular-nums">
+          {it.custo_frequente === null || it.custo_frequente === undefined
+            ? '—'
+            : brl(it.custo_frequente)}
+        </span>
+      ),
+    },
+    {
+      key: 'menor',
+      titulo: `Menor entrada (${meses}m)`,
+      largura: 120,
+      alinhamento: 'right',
+      valorNumero: (it) => it.menor_entrada ?? -1,
+      valorOrdenacao: (it) => it.menor_entrada ?? -1,
+      render: (it) => (
+        <span className="tabular-nums">
+          {it.menor_entrada === null || it.menor_entrada === undefined
+            ? '—'
+            : brl(it.menor_entrada)}
+        </span>
+      ),
+    },
+    {
+      key: 'maior',
+      titulo: `Maior entrada (${meses}m)`,
+      largura: 120,
+      alinhamento: 'right',
+      valorNumero: (it) => it.maior_entrada ?? -1,
+      valorOrdenacao: (it) => it.maior_entrada ?? -1,
+      render: (it) => (
+        <span className="tabular-nums">
+          {it.maior_entrada === null || it.maior_entrada === undefined
+            ? '—'
+            : brl(it.maior_entrada)}
+        </span>
+      ),
+    },
+    {
+      key: 'media',
+      titulo: `Média entrada (${meses}m)`,
+      largura: 120,
+      alinhamento: 'right',
+      valorNumero: (it) => it.media_entrada ?? -1,
+      valorOrdenacao: (it) => it.media_entrada ?? -1,
+      render: (it) => (
+        <span className="tabular-nums">
+          {it.media_entrada === null || it.media_entrada === undefined
+            ? '—'
+            : brl(it.media_entrada)}
+        </span>
+      ),
+    },
+  ]
+
+  const rodapeN2: Record<string, ReactNode> = {
+    cod: (
+      <>
+        TOTAL
+        <span className="ml-2 font-normal text-gray-500">{itensVisiveis.length} item(ns)</span>
+      </>
+    ),
+    produto: '',
+    lojas_sem_custo: '',
+    qtd: <span className="tabular-nums">{num(totalQtdItens, 3)}</span>,
+    rs_mes: <span className="tabular-nums">{brl(totalFatItens)}</span>,
+    custo_atual: <span className="tabular-nums">{brl(totalCustoItens)}</span>,
+    custo_cd: '',
+    custo_frequente: '',
+    menor: <span className="text-gray-300">—</span>,
+    maior: <span className="text-gray-300">—</span>,
+    media: <span className="text-gray-300">—</span>,
+  }
+
   /** menor das menores / maior das maiores — somar não significaria nada */
   const menorDasMenores = useMemo(() => {
     let m: number | null = null
@@ -465,87 +744,16 @@ export function PainelTodosSemCusto({
                 <span className="font-semibold text-gray-700">{totalDistintos}</span> produto(s)
                 distinto(s) no consolidado. Clique na loja para ver os itens.
               </div>
-              <table className="w-full text-[11.5px]">
-                <thead className="sticky top-0 bg-white">
-                  <tr
-                    className="text-gray-500 text-[10.5px]"
-                    style={{ borderBottom: '1px solid #E5E7EB' }}
-                  >
-                    <th className="text-left px-4 py-2 font-medium">Loja</th>
-                    <th className="text-right px-3 py-2 font-medium">Qtd itens</th>
-                    <th className="text-right px-3 py-2 font-medium">R$ Mês</th>
-                    <th className="text-right px-3 py-2 font-medium">Custo méd. Atual</th>
-                    <th className="text-right px-3 py-2 font-medium">Menor entrada ({meses}m)</th>
-                    <th className="text-right px-3 py-2 font-medium">Maior entrada ({meses}m)</th>
-                    <th className="text-right px-4 py-2 font-medium">Média entrada ({meses}m)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {lojasVisiveis.map((l) => (
-                    <tr
-                      key={l.codemp}
-                      onClick={() => void abrirLoja(l)}
-                      className="cursor-pointer hover:bg-gray-50"
-                      style={{ borderBottom: '1px solid #F3F4F6' }}
-                    >
-                      <td className="px-4 py-1.5">
-                        <span className="tabular-nums text-gray-400 mr-1.5">{l.codemp}</span>
-                        <span className="text-gray-800">{NOMES_LOJA[l.codemp] || '—'}</span>
-                      </td>
-                      <td className="text-right px-3 py-1.5 tabular-nums">
-                        {num(l.qtd_produtos, 0)}
-                      </td>
-                      <td className="text-right px-3 py-1.5 tabular-nums text-gray-800">
-                        {brl(l.faturamento)}
-                      </td>
-                      {/*
-                        N1 — o custo médio do CONJUNTO sem custo é ~0 por
-                        definição. Exibo R$ 0,00 e deixo claro que o número
-                        útil aqui é a faixa de entrada, à direita.
-                      */}
-                      <td className="text-right px-3 py-1.5 tabular-nums text-gray-400">R$ 0,00</td>
-                      <td className="text-right px-3 py-1.5 tabular-nums text-gray-400" colSpan={3}>
-                        veja por item
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-                {/**
-                 * RODAPÉ TOTALIZADOR DO N1 — TAREFA SEMCUSTO (a), 19/12/2026.
-                 * =======================================================
-                 * O DONO: "a) rodapé totalizador em N1 e N2".
-                 *
-                 * Antes o N1 não tinha rodapé nenhum: o total de itens e o de
-                 * R$ Mês só existiam no texto acima da tabela, e o R$ Mês não
-                 * aparecia em lugar algum. Agora a última linha soma o que a
-                 * grade mostra e fica FIXA no pé da tabela.
-                 *
-                 * As colunas de faixa de entrada ficam com "—" no rodapé de
-                 * propósito: somar menor + maior não significa nada. O que se
-                 * soma é quantidade e R$ Mês.
-                 */}
-                {lojas.length > 0 && (
-                  <tfoot className="sticky bottom-0 bg-white">
-                    <tr
-                      className="font-semibold text-[11.5px]"
-                      style={{ borderTop: '2px solid #E5E7EB', background: '#F9FAFB' }}
-                    >
-                      <td className="px-4 py-2">
-                        TOTAL
-                        <span className="ml-2 font-normal text-gray-500">
-                          {lojas.length} loja(s)
-                        </span>
-                      </td>
-                      <td className="text-right px-3 py-2 tabular-nums">{num(totalQtd, 0)}</td>
-                      <td className="text-right px-3 py-2 tabular-nums">{brl(totalMes)}</td>
-                      <td className="text-right px-3 py-2 text-gray-400">R$ 0,00</td>
-                      <td className="text-right px-3 py-2 text-gray-300" colSpan={3}>
-                        por item
-                      </td>
-                    </tr>
-                  </tfoot>
-                )}
-              </table>
+              <GridConfiguravel<Loja>
+                generico={null as unknown as Loja}
+                id="casafruti-semcusto-n1"
+                colunas={colunasN1}
+                linhas={lojasVisiveis}
+                chaveLinha={(l) => String(l.codemp)}
+                onRowClick={(l) => abrirLoja(l)}
+                rodapePorColuna={rodapeN1}
+                vazio="Nenhum produto sem custo com venda neste período."
+              />
               {lojas.length === 0 && (
                 <div className="text-center py-12 text-[12px] text-gray-500">
                   Nenhum produto sem custo com venda neste período.
@@ -600,94 +808,17 @@ export function PainelTodosSemCusto({
                   </div>
                 </BarraProgresso>
               )}
-              <table className={`w-full text-[11.5px] ${carregandoItens ? 'hidden' : ''}`}>
-                <thead className="sticky top-0 bg-white">
-                  <tr
-                    className="text-gray-500 text-[10.5px]"
-                    style={{ borderBottom: '1px solid #E5E7EB' }}
-                  >
-                    <th className="text-left px-4 py-2 font-medium">Cód. Item</th>
-                    <th className="text-left px-3 py-2 font-medium">Descrição do item</th>
-                    <th className="text-right px-3 py-2 font-medium">Qtd vendida</th>
-                    <th className="text-right px-3 py-2 font-medium">R$ Mês</th>
-                    <th className="text-right px-3 py-2 font-medium">Custo méd. Atual</th>
-                    <th className="text-right px-3 py-2 font-medium">Menor entrada ({meses}m)</th>
-                    <th className="text-right px-3 py-2 font-medium">Maior entrada ({meses}m)</th>
-                    <th className="text-right px-4 py-2 font-medium">Média entrada ({meses}m)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {itensVisiveis.map((it) => (
-                    <tr key={it.codprod} style={{ borderBottom: '1px solid #F3F4F6' }}>
-                      <td className="px-4 py-1.5 tabular-nums text-gray-500">{it.codprod}</td>
-                      <td className="px-3 py-1.5 text-gray-800">{it.produto}</td>
-                      <td className="text-right px-3 py-1.5 tabular-nums">{num(it.qtd, 3)}</td>
-                      <td className="text-right px-3 py-1.5 tabular-nums text-gray-800">
-                        {brl(it.faturamento)}
-                      </td>
-                      <td className="text-right px-3 py-1.5 tabular-nums text-amber-700">
-                        {brl(it.custo_atual)}
-                      </td>
-                      <td className="text-right px-3 py-1.5 tabular-nums">
-                        {brl(it.menor_entrada)}
-                      </td>
-                      <td className="text-right px-3 py-1.5 tabular-nums">
-                        {brl(it.maior_entrada)}
-                      </td>
-                      <td className="text-right px-4 py-1.5 tabular-nums">
-                        {brl(it.media_entrada)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-                {/**
-                 * RODAPÉ TOTALIZADOR DO N2 — TAREFA SEMCUSTO (a), 19/12/2026.
-                 * =======================================================
-                 * O DONO: "inserir rodapé totalizador das colunas no nível N2".
-                 *
-                 * Antes o N2 não tinha rodapé: a contagem de produtos estava
-                 * só no texto acima da tabela e as colunas de R$ nunca eram
-                 * somadas — o usuário tinha de somar na mão para saber quanto
-                 * de faturamento está preso em produto sem custo.
-                 *
-                 * O que se soma e o que não se soma:
-                 *   · Qtd vendida e R$ Mês: SOMAM (são grandezas).
-                 *   · Custo méd. Atual: soma, porque neste conjunto ele é ~0
-                 *     por definição — somar mostra "R$ 0,00" e é a verdade.
-                 *   · Menor/Maior entrada: NÃO somam (somar mínimo com máximo
-                 *     não significa nada). O rodapé mostra a MENOR das
-                 *     menores e a MAIOR das maiores, que é o que interessa.
-                 *   · Média entrada: média PONDERADA pelo R$ Mês — média de
-                 *     médias mentiria quando um produto pesa muito mais.
-                 */}
-                {itensVisiveis.length > 0 && (
-                  <tfoot className="sticky bottom-0 bg-white">
-                    <tr
-                      className="font-semibold text-[11.5px]"
-                      style={{ borderTop: '2px solid #E5E7EB', background: '#F9FAFB' }}
-                    >
-                      <td className="px-4 py-2" colSpan={2}>
-                        TOTAL
-                        <span className="ml-2 font-normal text-gray-500">
-                          {itensVisiveis.length} produto(s)
-                        </span>
-                      </td>
-                      <td className="text-right px-3 py-2 tabular-nums">{num(totalQtdItens, 0)}</td>
-                      <td className="text-right px-3 py-2 tabular-nums">{brl(totalFatItens)}</td>
-                      <td className="text-right px-3 py-2 tabular-nums">{brl(totalCustoItens)}</td>
-                      <td className="text-right px-3 py-2 tabular-nums text-gray-600">
-                        {menorDasMenores === null ? '—' : brl(menorDasMenores)}
-                      </td>
-                      <td className="text-right px-3 py-2 tabular-nums text-gray-600">
-                        {maiorDasMaiores === null ? '—' : brl(maiorDasMaiores)}
-                      </td>
-                      <td className="text-right px-4 py-2 tabular-nums">
-                        {mediaPonderada === null ? '—' : brl(mediaPonderada)}
-                      </td>
-                    </tr>
-                  </tfoot>
-                )}
-              </table>
+              <div className={carregandoItens ? 'hidden' : ''}>
+                <GridConfiguravel<Item>
+                  generico={null as unknown as Item}
+                  id="casafruti-semcusto-n2"
+                  colunas={colunasN2}
+                  linhas={itensVisiveis}
+                  chaveLinha={(it) => String(it.codprod)}
+                  rodapePorColuna={rodapeN2}
+                  vazio="Nenhum item sem custo nesta loja."
+                />
+              </div>
               {!carregandoItens && itensVisiveis.length === 0 && (
                 <div className="text-center py-12 text-[12px] text-gray-500">
                   Nenhum item sem custo nesta loja.
