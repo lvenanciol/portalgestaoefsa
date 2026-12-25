@@ -344,7 +344,7 @@ routerAdd(
      * SUBIR A VERSAO E' OBRIGATORIO: sem isso a tela continua lendo o
      * payload v5 em cache (12 h) e as duas correcoes "nao pegam".
      */
-    const VERSAO_GP = 'v8'
+    const VERSAO_GP = 'v9'
     const chaveProd =
       'casafruti_gp_' +
       VERSAO_GP +
@@ -830,7 +830,7 @@ routerAdd(
         )
       })()
       const chaveE =
-        'casafruti_entradas_n3_v3_' +
+        'casafruti_entradas_n3_v4_' +
         periodoN3 +
         '_m' +
         String(mesesEntradasN3) +
@@ -947,9 +947,24 @@ routerAdd(
         for (const xA of codprods) alvoLojas[String(Number(xA))] = 1
         let offL = 0
         while (offL < 60000) {
+          /**
+           * `custo <= 0.01` NÃO PODE IR NO FILTRO — DEFEITO MEDIDO 25/12/2026.
+           * =================================================================
+           * `casafruti_produto_metricas.custo` é o custo TOTAL do produto
+           * naquela loja no mês, não o unitário. MEDIDO no produto 21:
+           *     emp 1: qtd 16,61 · custo 1.165,18 · fat 2.471,14  (unit 70,15)
+           *     emp 14: qtd 6,045 · custo 0,00    · fat   855,28  (unit 0,00)
+           * Filtrar `custo <= 0.01` compara o TOTAL com 1 centavo, e por isso
+           * só casava a loja com custo literalmente zerado — foi o que fez a
+           * coluna mostrar "CONDE DE BONFIM" e mais nada.
+           *
+           * A régua do dono é por unidade: custo méd. atual <= R$ 0,01.
+           * Então: filtra `fat > 0` no banco (barato) e testa o UNITÁRIO em
+           * memória, exatamente como o laço de acumulação já faz.
+           */
           const rsL = $app.findRecordsByFilter(
             'casafruti_produto_metricas',
-            "periodo = '" + periodoN3 + "' && custo <= 0.01 && fat > 0",
+            "periodo = '" + periodoN3 + "' && fat > 0",
             '+codemp,codprod',
             1000,
             offL,
@@ -959,6 +974,11 @@ routerAdd(
             const cpL = String(rL.getInt('codprod'))
             if (!alvoLojas[cpL]) continue
             const ceL = rL.getInt('codemp')
+            /* custo UNITÁRIO da loja, a mesma régua do N1 e do laço acima */
+            const qL = Number(rL.getFloat('qtd')) || 0
+            const cL = Number(rL.getFloat('custo')) || 0
+            const unitL = qL > 0 ? cL / qL : null
+            if (unitL !== null && unitL > 0.01) continue
             /* confirma em casafruti_custo, igual ao N1 e ao painel */
             let cReal
             try {
@@ -2248,16 +2268,36 @@ routerAdd(
            */
           let listaN3 = (function () {
             if (!semCustoN3) return produtosLocais
-            return produtosLocais.filter(function (x) {
-              const q2 = Number(x.qtd_mes) || 0
-              const c2 = Number(x.custo_mes) || 0
-              const unit = q2 > 0 ? Math.round((c2 / q2) * 100) / 100 : null
-              if (unit !== null && unit > 0.01) return false
-              /* RÉGUA "C" DO DONO (13/12): só a LOJA com fat_mes > 0 E
-                 custo <= R$ 0,01 entra no acumulado. M.A e A.A NÃO valem
-                 aqui — era o que produzia as linhas de R$ 0,00. */
-              return (Number(x.faturamento_mes) || 0) > 0
-            })
+            /**
+             * A RÉGUA POR LOJA JÁ FOI APLICADA — NÃO REFILTRAR O AGREGADO
+             * =========================================================
+             * DEFEITO MEDIDO, 25/12/2026 (print do dono, 14:47):
+             * a tela mostrava 41 produtos em FRUTAS e a rota devolvia 25.
+             * Os 30 que sumiam eram exatamente os que esta filtragem cortava.
+             *
+             * CAUSA: o laço de leitura JÁ aplica a régua do dono no REGISTRO
+             * (loja × produto), em `semCustoReg`:
+             *     unitReg = custo ÷ qtd daquela loja  →  tem de ser <= R$ 0,01
+             *     vendeuNoMes = fat daquela loja > 0
+             * Só acumula o registro que passa. Portanto, ao chegar aqui,
+             * `produtosLocais` já contém SÓ registros de lojas sem custo — e
+             * `custo_mes / qtd_mes` do produto é a média dessas lojas, que é
+             * pequena por construção.
+             *
+             * Esta segunda filtragem recalculava o unitário sobre o PRODUTO
+             * INTEIRO (as 11 lojas somadas) e cortava quem tem custo em outra
+             * loja. Exemplos medidos:
+             *   21    CASTANHA: qtd 114,691 · custo 7.621,49 → unit 66,45 ✗
+             *   21156 LIMÃO   : qtd  50,100 · custo    26,67 → unit  0,53 ✗
+             * A loja 14 (CONDE DE BONFIM) tem custo ZERO nesses produtos — é
+             * justamente a linha que a tela precisa mostrar.
+             *
+             * É a mesma família de defeito que o projeto já corrigiu em
+             * 13/12 ("a média ponderada de 11 lojas vencia o teste e o
+             * produto inteiro passava"). Agora não há segunda régua: uma
+             * régua só, aplicada onde o dado nasce (a loja).
+             */
+            return produtosLocais
           })()
           /**
            * R$ CMC NO CAMINHO LOCAL — TAREFA CFAT c1/c2, 23/12/2026.
