@@ -31,7 +31,13 @@ interface Loja {
   codigo: number
   codparc: number | null
   nome: string
+  /** NOMEPARC completo do ERP (na Casafruti traz o código na frente) */
+  nome_sankhya?: string
   cnpj: string
+  /** AD_NOMEPARCSMJ — só a base Extrafruti tem a coluna (medido) */
+  nome_fantasia?: string
+  /** apelido definido pelo dono nesta tela; vazio = usa o nome do ERP */
+  abreviado?: string
   bandeira: string
   tipo: string
   ativo: boolean
@@ -46,6 +52,23 @@ const SUBABAS = [
   { key: 'extrabom', label: 'EXTRABOM' },
   { key: 'distribuicao', label: 'DISTRIBUIÇÃO' },
 ] as const
+
+/** 51011145000129 -> 51.011.145/0001-29 */
+function formatarCnpj(v: any): string {
+  const d = String(v || '').replace(/\D/g, '')
+  if (d.length !== 14) return d || '—'
+  return (
+    d.slice(0, 2) +
+    '.' +
+    d.slice(2, 5) +
+    '.' +
+    d.slice(5, 8) +
+    '/' +
+    d.slice(8, 12) +
+    '-' +
+    d.slice(12)
+  )
+}
 
 function brlMi(v: any): string {
   const x = Number(v)
@@ -72,6 +95,15 @@ export default function CadastroLojasPage() {
   const [erro, setErro] = useState('')
   const [avisos, setAvisos] = useState<string[]>([])
   const [busca, setBusca] = useState('')
+  /**
+   * NOME ABREVIADO — item (a) do dono, 25/12/2026.
+   * `edicoes` guarda o que está sendo digitado (chave bandeira|código);
+   * `salvando` marca a linha em gravação. O valor só vai ao servidor no blur
+   * ou no Enter — digitar não dispara uma requisição por tecla.
+   */
+  const [edicoes, setEdicoes] = useState<Record<string, string>>({})
+  const [salvando, setSalvando] = useState<string | null>(null)
+  const [msg, setMsg] = useState('')
 
   const carregar = async (forcar = false) => {
     setCarregando(true)
@@ -94,6 +126,41 @@ export default function CadastroLojasPage() {
       setLojas([])
     } finally {
       setCarregando(false)
+    }
+  }
+
+  const chaveLoja = (l: Loja) => String(l.bandeira) + '|' + String(l.codigo)
+
+  const salvarAbreviado = async (l: Loja) => {
+    const k = chaveLoja(l)
+    const valor = String(edicoes[k] !== undefined ? edicoes[k] : l.abreviado || '').trim()
+    if (!valor) {
+      setMsg('Informe o nome abreviado.')
+      return
+    }
+    if (valor === (l.abreviado || '')) return
+    setSalvando(k)
+    setMsg('')
+    try {
+      await pb.send('/backend/v1/cadastros/loja-abreviado', {
+        method: 'POST',
+        body: {
+          empresa: aba,
+          bandeira: l.bandeira,
+          codigo: l.codigo,
+          abreviado: valor,
+          nome_sankhya: l.nome_sankhya || l.nome,
+        },
+      })
+      setLojas((prev) => prev.map((x) => (chaveLoja(x) === k ? { ...x, abreviado: valor } : x)))
+      setMsg('Nome abreviado de ' + (l.nome || l.codigo) + ' gravado: ' + valor)
+    } catch (err: any) {
+      setMsg(
+        'Falha ao gravar o abreviado: ' +
+          String((err && (err.message || err.error)) || err).slice(0, 160),
+      )
+    } finally {
+      setSalvando(null)
     }
   }
 
@@ -225,6 +292,14 @@ export default function CadastroLojasPage() {
           <span>{erro}</span>
         </div>
       )}
+      {msg && (
+        <div
+          className="mb-2 rounded-lg p-2.5 text-[11.5px]"
+          style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', color: '#166534' }}
+        >
+          {msg}
+        </div>
+      )}
       {avisos.map((a, i) => (
         <div
           key={i}
@@ -255,6 +330,15 @@ export default function CadastroLojasPage() {
               >
                 <th className="px-3 py-2 font-medium text-right w-16">Cód.</th>
                 <th className="px-3 py-2 font-medium">Loja</th>
+                {/**
+                 * CNPJ e NOME FANTASIA — item (a) do dono.
+                 * CNPJ vem de TGFPAR.CGC_CPF (as duas bases) com fallback em
+                 * TSIEMP.CGC; fantasia de TGFPAR.AD_NOMEPARCSMJ, que SÓ
+                 * existe na base Extrafruti.
+                 */}
+                <th className="px-3 py-2 font-medium w-40">CNPJ</th>
+                <th className="px-3 py-2 font-medium w-44">Nome fantasia</th>
+                <th className="px-3 py-2 font-medium w-44">Abreviado</th>
                 <th className="px-3 py-2 font-medium w-28">Bandeira</th>
                 {aba === 'extrafruti' && subaba !== 'distribuicao' && (
                   <th className="px-3 py-2 font-medium w-24">Centro custo</th>
@@ -276,7 +360,48 @@ export default function CadastroLojasPage() {
                   style={{ borderBottom: '1px solid #F3F4F6' }}
                 >
                   <td className="px-3 py-1.5 text-right tabular-nums text-gray-500">{l.codigo}</td>
-                  <td className="px-3 py-1.5 text-gray-900 font-medium">{l.nome}</td>
+                  <td className="px-3 py-1.5 text-gray-900 font-medium">
+                    {l.nome}
+                    {l.nome_sankhya && l.nome_sankhya !== l.nome && (
+                      <span className="block text-[10px] text-gray-400 truncate max-w-[280px]">
+                        {l.nome_sankhya}
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-3 py-1.5 tabular-nums text-gray-600 text-[11px]">
+                    {formatarCnpj(l.cnpj)}
+                  </td>
+                  <td className="px-3 py-1.5 text-gray-600 text-[11px]">
+                    {l.nome_fantasia || <span className="text-gray-300">—</span>}
+                  </td>
+                  {/**
+                   * CAMPO ABREVIADO — editável na própria linha.
+                   * O nome abreviado é APELIDO DO PGE, não cadastro do ERP:
+                   * é ele que aparece na coluna "EMPRESA SEM CUSTO" (tela
+                   * Corrigir custo) e em "Lojas sem custo" (itens sem custo).
+                   */}
+                  <td className="px-3 py-1">
+                    <input
+                      value={
+                        edicoes[chaveLoja(l)] !== undefined
+                          ? edicoes[chaveLoja(l)]
+                          : l.abreviado || ''
+                      }
+                      onChange={(ev) =>
+                        setEdicoes((p) => ({ ...p, [chaveLoja(l)]: ev.target.value }))
+                      }
+                      onBlur={() => void salvarAbreviado(l)}
+                      onKeyDown={(ev) => {
+                        if (ev.key === 'Enter') (ev.target as HTMLInputElement).blur()
+                      }}
+                      placeholder={l.nome ? l.nome.slice(0, 14) : 'abreviado'}
+                      maxLength={40}
+                      disabled={salvando === chaveLoja(l)}
+                      className="h-6 w-full rounded border px-1.5 text-[11.5px] disabled:opacity-50"
+                      style={{ borderColor: l.abreviado ? '#1F7A4D' : '#E5E7EB' }}
+                      aria-label={'Nome abreviado de ' + (l.nome || l.codigo)}
+                    />
+                  </td>
                   <td className="px-3 py-1.5 text-gray-600">{l.bandeira}</td>
                   {aba === 'extrafruti' && subaba !== 'distribuicao' && (
                     <td className="px-3 py-1.5 text-right tabular-nums text-gray-600">

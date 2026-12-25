@@ -565,7 +565,7 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-itens', (e) => {
    * a correção "não pegaria" na tela. Regra do projeto: mudou o conteúdo,
    * sobe a chave na MESMA entrega.
    */
-  const chaveC = 'semcusto_itens_v5_' + periodo + '_' + meses + '_' + emp
+  const chaveC = 'semcusto_itens_v6_' + periodo + '_' + meses + '_' + emp
   if (!forcarC) {
     try {
       const regC = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveC })
@@ -867,9 +867,35 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-itens', (e) => {
     14: 'BONFIM',
     15: 'TIJUCA',
   }
+  /**
+   * NOME ABREVIADO — item (a2) do dono, 25/12/2026:
+   * "O campo 'lojas sem custo' na tela 'itens sem custo' deve exibir o nome
+   *  da loja na coluna 'abreviado'".
+   *
+   * FONTE: coleção `loja_abreviado`, o apelido digitado em Cadastro de Lojas.
+   * Precedência: apelido → nome da loja (coleção) → nome curto de reserva.
+   * Nunca o código.
+   */
+  const apelidosEmp = {}
+  try {
+    const rsAp = $app.findRecordsByFilter(
+      'loja_abreviado',
+      "empresa = 'casafruti' && bandeira = 'CASAFRUTI'",
+      '',
+      500,
+      0,
+    )
+    for (const rAp of rsAp || []) {
+      apelidosEmp[String(rAp.getInt('codigo'))] = String(rAp.getString('abreviado') || '')
+    }
+  } catch (_eAp) {
+    try {
+      console.log('[tsc] apelidos falhou: ' + String(_eAp).slice(0, 120))
+    } catch (_) {}
+  }
   const rotuloEmp = function (cod) {
     const k = String(Number(cod))
-    return mapaNomes[Number(cod)] || nomesEmp[k] || 'EMPRESA ' + k
+    return apelidosEmp[k] || nomesEmp[k] || mapaNomes[Number(cod)] || 'EMPRESA ' + k
   }
   const lojasSemCustoPorProd = {}
   try {

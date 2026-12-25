@@ -1,52 +1,46 @@
 /**
- * CADASTRO DE LOJAS — item (b) e (c) do dono, 25/12/2026
- * ======================================================
- * O DONO:
- *   "a) Crie seção 'CADASTROS' acima da seção 'gestão'
- *    b) Dentro da seção 'cadastros' crie tela 'cadastro lojas' com 2 abas,
- *       aba CASAFRUTI com os dados das lojas CASAFRUTI e ABA EXTRAFRUTI com
- *       subabas CARONE, EXTRABOM e DISTRIBUIÇÃO
- *    c) O detalhe de cada loja/empresa CASAFRUTI existem na base do ERP
- *       SANKHYA CASAFRUTI e o detalhe de cada loja/empresa CARONE, EXTRABOM e
- *       DISTRIBUIÇÃO existem na base do ERP SANKHYA EXTRAFRUTI"
+ * CADASTRO DE LOJAS — itens (a) e (b) de 25/12/2026
+ * ==================================================
+ * O DONO (segunda rodada nesta tela):
+ *   "a) incluir/buscar no Sankhya: CNPJ, NOME FANTASIA e criar campo
+ *       'abreviado' para definir manualmente nome abreviado da loja/empresa"
+ *   "b) Remover da aba 'distribuição' lojas CARONE, EXTRABOM e CASAFRUTI
+ *       mesmo que tenham venda nas empresas 4 ou 10"
  *
- * DECISÃO DO DONO SOBRE A LEITURA DA ABA EXTRAFRUTI (25/12/2026, opção A):
- *   "Bandeira = lista de lojas (parceiros). As subabas CARONE / EXTRABOM
- *    mostram as lojas (cada CODPARC com sufixo -CR- / -EB-), e DISTRIBUIÇÃO
- *    deve exibir os parceiros (TGFPAR) com vendas nas empresas 4 e 10."
+ * FONTES MEDIDAS NO ERP (25/12/2026)
+ * ----------------------------------
+ *   CNPJ ................ TGFPAR.CGC_CPF — existe nas DUAS bases
+ *                         (`CGC` não existe em TGFPAR: ORA-00904; o campo é
+ *                          CGC_CPF. Em TSIEMP o campo é `CGC`.)
+ *   NOME FANTASIA ....... TGFPAR.AD_NOMEPARCSMJ — SÓ na base Extrafruti.
+ *                         Na Casafruti a coluna não existe (medido em
+ *                         ALL_TAB_COLUMNS).
+ *   Cadastro Casafruti .. TSIEMP.CODEMP / RAZAOABREV / CGC + TGFPAR.NOMEPARC
+ *                         (o NOMEPARC traz o código na frente:
+ *                          "001 - MARIZ E BARROS - CASAFRUTI DAS AMERICAS S/A")
  *
- * O QUE FOI MEDIDO ANTES DE ESCREVER (ERP Extrafruti, 25/12/2026)
- * ---------------------------------------------------------------
- *   TGFPAR total .......................... 23.048 parceiros
- *   Faixa de bandeira (AD_CODCENCUS) ...... 10105000..10106999
- *   Contagem por bandeira, pelo sufixo do NOMEPARC:
- *       EB 48 · CR 11 · ST 11 · AT 9
- *   FORMATO REAL DO NOME — importante: é "NN-EB - XXX", com DOIS caracteres
- *   entre hífens. O filtro `LIKE '%-EB-%'` devolve ZERO (medido: 0 linhas);
- *   o critério que funciona é a faixa de `AD_CODCENCUS`, que é o que a tela
- *   Extrafruti Gestão já usa.
- *       EB = AD_CODCENCUS 10105000..10105999
- *       CR = AD_CODCENCUS 10106000..10106999
- *   DISTRIBUIÇÃO — empresas 4 e 10 (EXTRAFRUTI SMJ / EXTRAFRUTI ARE):
- *       261 parceiros com venda no último mês; empresa 10 = 5.018 parceiros
- *       distintos no histórico, empresa 4 = 1.434.
+ * NOME ABREVIADO — POR QUE É COLECAO PROPRIA
+ * ------------------------------------------
+ * Vale para as duas empresas e as quatro bandeiras. `casafruti_loja_tipo` só
+ * cobre a Casafruti. Chave (empresa, bandeira, codigo) porque o mesmo CODPARC
+ * aparece em bandeiras diferentes (62 = 04-CR - ITP) e abreviar numa não pode
+ * renomear a outra.
  *
- * DE ONDE VEM CADA ABA
- * --------------------
- *   CASAFRUTI    → `casafruti_loja_tipo` (espelho de TSIEMP/TGFPAR da base
- *                  Casafruti). É a MESMA fonte que o card Faturamento usa
- *                  para nomear loja — se divergir, os dois números contam
- *                  histórias diferentes.
- *   EXTRAFRUTI   → ERP Extrafruti AO VIVO, via edge (DbExplorerSP). Não há
- *                  espelho local dessas bandeiras; consultar ao vivo é a
- *                  única leitura fiel. Cache de 30 min em `sankhya_cache`
- *                  porque são 3 consultas e o cadastro muda raramente.
+ * DISTRIBUIÇÃO SEM AS BANDEIRAS — item (b)
+ * ----------------------------------------
+ * A regra anterior (v1) listava todo parceiro com venda em CODEMP 4 ou 10.
+ * O dono viu que isso trazia de volta as próprias lojas Carone/Extrabom (que
+ * VENDEM para a distribuição, portanto aparecem em TGFCAB) e até CASAFRUTI.
+ * Agora as três faixas saem:
+ *   CR = AD_CODCENCUS 10106000..10106999
+ *   EB = AD_CODCENCUS 10105000..10105999
+ *   CASAFRUTI = NOMEPARC contendo 'CASAFRUTI'
  *
- * SOBRE O QUE A TELA EXIBE
- * ------------------------
- * Só o CADASTRO (código, nome, CNPJ, bandeira, tipo, ativo) — não números de
- * venda. O dono não pediu números nesta tela, e misturar cadastro com
- * faturamento criaria uma quarta visão de um dado que já tem três telas.
+ * ROTAS
+ *   GET  /backend/v1/cadastros/lojas?aba=&subaba=&forcar=1
+ *   POST /backend/v1/cadastros/loja-abreviado   { empresa, bandeira, codigo, abreviado }
+ *        → grava o apelido; só admin/superuser (regra do projeto: escrita
+ *          restrita a admin, com autor no registro)
  */
 
 routerAdd(
@@ -59,10 +53,6 @@ routerAdd(
     const aba = String(q.aba || 'casafruti').toLowerCase()
     const forcar = String(q.forcar || '') === '1'
 
-    /**
-     * NOME DA EMPRESA — mesma tabela da Sidebar e do Controle de Acessos
-     * (não existe "Casafruti" como projeto: são EMPRESAS dentro do PGE).
-     */
     const out = {
       ok: true,
       aba: aba,
@@ -71,40 +61,166 @@ routerAdd(
       avisos: [],
     }
 
+    /**
+     * ABREVIADOS — lidos UMA vez e aplicados nas duas abas.
+     * O apelido é do PGE; se não existir, `abreviado` vem vazio e a tela
+     * mostra o nome do ERP.
+     */
+    const abreviados = {}
+    try {
+      const rsA = $app.findRecordsByFilter('loja_abreviado', "empresa = '" + aba + "'", '', 2000, 0)
+      for (const rA of rsA || []) {
+        const k = String(rA.getString('bandeira')) + '|' + String(rA.getInt('codigo'))
+        abreviados[k] = String(rA.getString('abreviado') || '')
+      }
+    } catch (_eA) {
+      try {
+        console.log('[cadastro-lojas] abreviados falhou: ' + String(_eA).slice(0, 130))
+      } catch (_) {}
+    }
+    const apelido = function (bandeira, codigo) {
+      return abreviados[String(bandeira) + '|' + String(codigo)] || ''
+    }
+
     /* ================================================================
-     * ABA CASAFRUTI — base local (espelho do ERP Casafruti)
+     * ABA CASAFRUTI — ERP Sankhya Casafruti (credenciais no corpo)
      * ================================================================ */
     if (aba === 'casafruti') {
+      const edgeUrl = $secrets.get('PGE_EDGE_URL') || ''
+      const edgeSecret = $secrets.get('PGE_PROXY_SECRET') || ''
+      let cred = null
       try {
-        const rs = $app.findRecordsByFilter('casafruti_loja_tipo', 'codemp > 0', 'codemp', 500, 0)
-        for (const r of rs || []) {
-          out.lojas.push({
-            codigo: r.getInt('codemp'),
-            codparc: r.getInt('codparc') || null,
-            nome: String(r.getString('loja') || ''),
-            cnpj: '',
-            bandeira: 'CASAFRUTI',
-            tipo: r.getBool('loja_nova') === true ? 'NSS' : 'SSS',
-            ativo: true,
-            origem: 'ERP SANKHYA CASAFRUTI',
-          })
+        const cfg = $app.findFirstRecordByFilter(
+          'integracoes_config',
+          "integracao = 'sankhya_casafruti'",
+        )
+        if (cfg) {
+          let cc = {}
+          try {
+            cc = JSON.parse(cfg.getString('config') || '{}')
+          } catch (_) {}
+          const limpo = function (v) {
+            const s = String(v || '').trim()
+            return s && s.indexOf('•') === -1 ? s : ''
+          }
+          cred = {
+            base_url: limpo(cc.base_url) || 'https://api.sankhya.com.br',
+            x_token: limpo(cc.x_token) || limpo(cc.token),
+            user: String(cc.user || '').trim(),
+            password: limpo(cc.password),
+          }
         }
-      } catch (errC) {
-        out.ok = false
-        out.avisos.push('Falha ao ler casafruti_loja_tipo: ' + String(errC).slice(0, 160))
+      } catch (_) {}
+
+      if (edgeUrl && edgeSecret && cred && cred.x_token) {
+        try {
+          const res = $http.send({
+            url: edgeUrl,
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': edgeSecret },
+            body: JSON.stringify({
+              op: 'dbExplorer',
+              empresa: 'casafruti',
+              credenciais: cred,
+              payload: {
+                requestBody: {
+                  serviceName: 'DbExplorerSP.executeQuery',
+                  requestBody: {
+                    sql:
+                      'SELECT E.CODEMP, E.RAZAOABREV, E.CGC, ' +
+                      ' (SELECT MAX(P.NOMEPARC) FROM TGFPAR P WHERE P.CODPARC = E.CODPARC) NOMEPARC, ' +
+                      ' (SELECT MAX(P.CGC_CPF) FROM TGFPAR P WHERE P.CODPARC = E.CODPARC) CGC_CPF ' +
+                      'FROM TSIEMP E WHERE E.CODEMP BETWEEN 1 AND 99 ORDER BY E.CODEMP',
+                  },
+                },
+              },
+            }),
+            timeout: 150,
+          })
+          const d = res.json || {}
+          const rb = (d.data && d.data.responseBody) || {}
+          if (res.statusCode === 200 && rb.rows) {
+            for (const row of rb.rows) {
+              const ce = Number(row[0])
+              const nomeAbrev = String(row[1] || '')
+              const cnpjEmp = String(row[2] || '')
+              const cnpjPar = String(row[4] || '')
+              out.lojas.push({
+                codigo: ce,
+                codparc: null,
+                nome: nomeAbrev,
+                nome_sankhya: String(row[3] || ''),
+                cnpj: cnpjEmp || cnpjPar,
+                nome_fantasia: '',
+                abreviado: apelido('CASAFRUTI', ce),
+                bandeira: 'CASAFRUTI',
+                tipo: '',
+                ativo: true,
+                origem: 'ERP SANKHYA CASAFRUTI',
+              })
+            }
+          } else {
+            out.avisos.push(
+              'ERP Casafruti: ' +
+                String((d.data && (d.data.statusMessage || d.data.erro)) || 'sem rows'),
+            )
+          }
+        } catch (errC) {
+          out.avisos.push('Falha ao consultar o ERP Casafruti: ' + String(errC).slice(0, 160))
+        }
+      } else {
+        out.avisos.push('Conector Sankhya Casafruti não configurado (x_token ausente).')
       }
+
+      /**
+       * TIPO NSS/SSS e NOME CURTO vêm da base local, que já é o espelho usado
+       * pelo card Faturamento. Sem este cruzamento o nome sairia do ERP e
+       * poderia divergir do que a tela de faturamento mostra.
+       */
+      try {
+        const rsL = $app.findRecordsByFilter('casafruti_loja_tipo', 'codemp > 0', 'codemp', 500, 0)
+        const porCod = {}
+        for (const rL of rsL || []) porCod[String(rL.getInt('codemp'))] = rL
+        for (const l of out.lojas) {
+          const rl = porCod[String(l.codigo)]
+          if (!rl) continue
+          const nomeLocal = String(rl.getString('loja') || '')
+          if (nomeLocal) l.nome = nomeLocal
+          l.tipo = rl.getBool('loja_nova') === true ? 'NSS' : 'SSS'
+          l.codparc = rl.getInt('codparc') || null
+        }
+      } catch (_eL) {
+        try {
+          console.log('[cadastro-lojas] loja_tipo falhou: ' + String(_eL).slice(0, 130))
+        } catch (_) {}
+      }
+
+      out.total = out.lojas.length
+      if (!out.lojas.length) out.ok = false
       return e.json(200, out)
     }
 
     /* ================================================================
-     * ABA EXTRAFRUTI — ERP Extrafruti AO VIVO
+     * ABA EXTRAFRUTI — ERP Sankhya Extrafruti (credenciais na edge)
      * ================================================================ */
     if (aba !== 'extrafruti') {
       return e.json(400, { ok: false, erro: "aba deve ser 'casafruti' ou 'extrafruti'." })
     }
 
     const subaba = String(q.subaba || 'carone').toLowerCase()
-    const chaveCache = 'cadastro_lojas_extra_' + subaba + '_v1'
+    if (['carone', 'extrabom', 'distribuicao'].indexOf(subaba) < 0) {
+      return e.json(400, {
+        ok: false,
+        erro: "subaba deve ser 'carone', 'extrabom' ou 'distribuicao'.",
+      })
+    }
+
+    /**
+     * A CHAVE DO CACHE CARREGA A VERSÃO: v1 → v2 porque o payload mudou
+     * (CNPJ, fantasia, abreviado e o recorte da distribuição). Sem subir, a
+     * tela serviria a lista antiga por 30 min.
+     */
+    const chaveCache = 'cadastro_lojas_extra_v2_' + subaba
 
     if (!forcar) {
       try {
@@ -118,6 +234,9 @@ routerAdd(
           } catch (_) {}
           if (!isNaN(idade) && idade < 30) {
             const p = JSON.parse(String(rc.getString('payload') || '{}'))
+            /* REAPLICA os apelidos: o cache guarda a lista, mas o abreviado
+               muda quando o dono digita — e ele não pode esperar 30 min. */
+            for (const l of p.lojas || []) l.abreviado = apelido(l.bandeira, l.codigo)
             p.cache = { hit: true, idade_min: Math.round(idade) }
             return e.json(200, p)
           }
@@ -134,14 +253,6 @@ routerAdd(
       })
     }
 
-    /**
-     * A EDGE GUARDA AS CREDENCIAIS DA EXTRAFRUTI
-     * ==========================================
-     * Diferente das rotas da Casafruti (que mandam `credenciais`), a rota da
-     * Extrafruti não envia nada — a edge resolve a empresa pelo seu próprio
-     * cadastro. Foi assim que `varejo_desempenho` (a tela Extrafruti Gestão)
-     * sempre funcionou, e é o caminho que já está validado em produção.
-     */
     const rodar = function (sql) {
       try {
         const res = $http.send({
@@ -172,51 +283,46 @@ routerAdd(
       }
     }
 
-    const sub = subaba
-    if (['carone', 'extrabom', 'distribuicao'].indexOf(sub) < 0) {
-      return e.json(400, {
-        ok: false,
-        erro: "subaba deve ser 'carone', 'extrabom' ou 'distribuicao'.",
-      })
-    }
+    /**
+     * CAMPOS PADRÃO DAS BANDEIRAS — CNPJ e NOME FANTASIA vêm do ERP.
+     * `AD_NOMEPARCSMJ` só existe na base Extrafruti (medido).
+     */
+    const selBand =
+      'SELECT P.CODPARC, P.NOMEPARC, P.CGC_CPF, ' +
+      " NVL(P.AD_NOMEPARCSMJ, '') FANTASIA, " +
+      ' P.AD_CODCENCUS, ' +
+      " NVL(P.AD_LOJANOVA, 'N') LOJANOVA "
+
+    /**
+     * O QUE SAI DA DISTRIBUIÇÃO — item (b) do dono: "Remover da aba
+     * 'distribuição' lojas CARONE, EXTRABOM e CASAFRUTI mesmo que tenham
+     * venda nas empresas 4 ou 10".
+     */
+    const FORA_DISTRIB =
+      ' AND (P.AD_CODCENCUS IS NULL OR P.AD_CODCENCUS < 10105000 OR P.AD_CODCENCUS >= 10107000) ' +
+      " AND P.NOMEPARC NOT LIKE '%CASAFRUTI%' "
 
     let sql = ''
-    if (sub === 'carone') {
-      /* CR = faixa 10106000.. — medido: 11 parceiros */
+    if (subaba === 'carone') {
       sql =
-        'SELECT CODPARC, NOMEPARC, AD_CODCENCUS, NVL(AD_LOJANOVA, ' +
-        "'N'" +
-        ') LOJANOVA FROM TGFPAR ' +
-        ' WHERE AD_CODCENCUS >= 10106000 AND AD_CODCENCUS < 10107000 ' +
-        ' ORDER BY NOMEPARC'
-    } else if (sub === 'extrabom') {
-      /* EB = faixa 10105000.. — medido: 48 parceiros */
+        selBand +
+        'FROM TGFPAR P WHERE P.AD_CODCENCUS >= 10106000 AND P.AD_CODCENCUS < 10107000 ORDER BY P.NOMEPARC'
+    } else if (subaba === 'extrabom') {
       sql =
-        'SELECT CODPARC, NOMEPARC, AD_CODCENCUS, NVL(AD_LOJANOVA, ' +
-        "'N'" +
-        ') LOJANOVA FROM TGFPAR ' +
-        ' WHERE AD_CODCENCUS >= 10105000 AND AD_CODCENCUS < 10106000 ' +
-        ' ORDER BY NOMEPARC'
+        selBand +
+        'FROM TGFPAR P WHERE P.AD_CODCENCUS >= 10105000 AND P.AD_CODCENCUS < 10106000 ORDER BY P.NOMEPARC'
     } else {
-      /**
-       * DISTRIBUIÇÃO — parceiros COM VENDA nas empresas 4 e 10 (decisão do
-       * dono de 25/12). `VLRNOTA` somado no período dá a ordem natural da
-       * lista; sem venda o parceiro não é loja de distribuição.
-       *
-       * Janela: 12 meses. Um mês só esconderia parceiro sazonal; o histórico
-       * inteiro traria quem já saiu. 12 meses é o meio-termo e devolve 261
-       * parceiros (medido).
-       */
       sql =
-        'SELECT P.CODPARC, P.NOMEPARC, ' +
+        'SELECT P.CODPARC, P.NOMEPARC, P.CGC_CPF, ' +
+        " NVL(P.AD_NOMEPARCSMJ, '') FANTASIA, " +
         ' ROUND(SUM(C.VLRNOTA),2) VENDA_12M, ' +
-        ' COUNT(DISTINCT C.CODEMP) EMPRESAS, ' +
-        ' MAX(C.CODEMP) ULTIMA_EMP ' +
-        ' FROM TGFCAB C JOIN TGFPAR P ON P.CODPARC = C.CODPARC ' +
-        " WHERE C.CODEMP IN (4,10) AND C.TIPMOV = 'V' " +
-        ' AND C.DTNEG >= ADD_MONTHS(TRUNC(SYSDATE),-12) ' +
-        ' GROUP BY P.CODPARC, P.NOMEPARC ' +
-        ' ORDER BY 3 DESC'
+        ' COUNT(DISTINCT C.CODEMP) EMPRESAS ' +
+        'FROM TGFCAB C JOIN TGFPAR P ON P.CODPARC = C.CODPARC ' +
+        "WHERE C.CODEMP IN (4,10) AND C.TIPMOV = 'V' " +
+        'AND C.DTNEG >= ADD_MONTHS(TRUNC(SYSDATE),-12) ' +
+        FORA_DISTRIB +
+        'GROUP BY P.CODPARC, P.NOMEPARC, P.CGC_CPF, P.AD_NOMEPARCSMJ ' +
+        'ORDER BY 5 DESC'
     }
 
     const r = rodar(sql)
@@ -227,35 +333,46 @@ routerAdd(
     }
 
     for (const row of r.rows || []) {
-      if (sub === 'distribuicao') {
+      const cod = Number(row[0])
+      const nome = String(row[1] || '')
+      const cnpj = String(row[2] || '')
+      const fant = String(row[3] || '')
+      if (subaba === 'distribuicao') {
         out.lojas.push({
-          codigo: Number(row[0]),
-          codparc: Number(row[0]),
-          nome: String(row[1] || ''),
-          cnpj: '',
+          codigo: cod,
+          codparc: cod,
+          nome: nome,
+          nome_sankhya: nome,
+          cnpj: cnpj,
+          nome_fantasia: fant,
+          abreviado: apelido('DISTRIBUIÇÃO', cod),
           bandeira: 'DISTRIBUIÇÃO',
-          tipo: '—',
+          tipo: '',
           ativo: true,
-          venda_12m: row[2] === null ? null : Number(row[2]),
-          empresas: row[3] === null ? null : Number(row[3]),
+          venda_12m: row[4] === null ? null : Number(row[4]),
+          empresas: row[5] === null ? null : Number(row[5]),
           origem: 'ERP SANKHYA EXTRAFRUTI',
         })
       } else {
+        const band = subaba === 'carone' ? 'CARONE' : 'EXTRABOM'
         out.lojas.push({
-          codigo: Number(row[0]),
-          codparc: Number(row[0]),
-          nome: String(row[1] || ''),
-          cnpj: '',
-          bandeira: sub === 'carone' ? 'CARONE' : 'EXTRABOM',
-          tipo: String(row[3] || 'N') === 'S' ? 'NSS' : 'SSS',
+          codigo: cod,
+          codparc: cod,
+          nome: nome,
+          nome_sankhya: nome,
+          cnpj: cnpj,
+          nome_fantasia: fant,
+          abreviado: apelido(band, cod),
+          bandeira: band,
+          tipo: String(row[5] || 'N') === 'S' ? 'NSS' : 'SSS',
           ativo: true,
-          centro_custo: row[2] === null ? null : Number(row[2]),
+          centro_custo: row[4] === null ? null : Number(row[4]),
           origem: 'ERP SANKHYA EXTRAFRUTI',
         })
       }
     }
 
-    out.subaba = sub
+    out.subaba = subaba
     out.total = out.lojas.length
     out.cache = { hit: false }
 
@@ -269,13 +386,18 @@ routerAdd(
         rec = new Record(col)
         rec.set('chave', chaveCache)
       }
+      /* o abreviado NÃO vai para o cache: ele é aplicado na leitura, para o
+         apelido recém-gravado valer na hora */
+      const semApelido = (out.lojas || []).map(function (l) {
+        return Object.assign({}, l, { abreviado: '' })
+      })
       rec.set(
         'payload',
         JSON.stringify({
           ok: out.ok,
           aba: out.aba,
           subaba: out.subaba,
-          lojas: out.lojas,
+          lojas: semApelido,
           total: out.total,
           avisos: out.avisos,
         }),
@@ -285,10 +407,89 @@ routerAdd(
     } catch (_) {}
 
     try {
-      console.log('[cadastro-lojas] ' + sub + ' -> ' + out.lojas.length + ' linhas')
+      console.log('[cadastro-lojas] ' + subaba + ' -> ' + out.lojas.length + ' linhas')
     } catch (_) {}
 
     return e.json(200, out)
+  },
+  $apis.requireAuth(),
+)
+
+/**
+ * GRAVA O NOME ABREVIADO — item (a) do dono.
+ * Escrita restrita a admin/superuser (regra do projeto). Guarda o nome do
+ * ERP junto, para a tela poder mostrar de onde veio, e o autor.
+ */
+routerAdd(
+  'POST',
+  '/backend/v1/cadastros/loja-abreviado',
+  (e) => {
+    const auth = e.auth
+    if (!auth) return e.unauthorizedError('Autenticação obrigatória.')
+
+    /**
+     * ADMIN — mesma régua de `botoes_salvar.js` (o padrão já provado neste
+     * projeto): busca o GRUPO do usuário e compara o nome. `grupo_id` não é
+     * expandido em `@request.auth`, então o id literal não serve de teste.
+     */
+    let ehAdmin = false
+    try {
+      const g = $app.findRecordById('grupos_permissao', auth.getString('grupo_id'))
+      ehAdmin = g.getString('nome') === 'Admin'
+    } catch (_) {}
+    if (!ehAdmin && !e.hasSuperuserAuth()) {
+      throw new ForbiddenError('Somente administradores podem definir o nome abreviado.')
+    }
+
+    const body = e.requestInfo().body || {}
+    const empresa = String(body.empresa || '')
+      .trim()
+      .toLowerCase()
+    const bandeira = String(body.bandeira || '')
+      .trim()
+      .toUpperCase()
+    const codigo = parseInt(String(body.codigo || ''), 10)
+    const abreviado = String(body.abreviado || '').trim()
+    const nomeSankhya = String(body.nome_sankhya || '').slice(0, 200)
+
+    if (['casafruti', 'extrafruti'].indexOf(empresa) < 0) {
+      return e.json(400, { ok: false, erro: "empresa deve ser 'casafruti' ou 'extrafruti'." })
+    }
+    if (['CASAFRUTI', 'CARONE', 'EXTRABOM', 'DISTRIBUIÇÃO'].indexOf(bandeira) < 0) {
+      return e.json(400, { ok: false, erro: 'bandeira inválida.' })
+    }
+    if (isNaN(codigo)) return e.json(400, { ok: false, erro: 'Informe o código.' })
+    if (!abreviado) return e.json(400, { ok: false, erro: 'Informe o nome abreviado.' })
+    if (abreviado.length > 40) {
+      return e.json(400, { ok: false, erro: 'O nome abreviado aceita no máximo 40 caracteres.' })
+    }
+
+    let reg = null
+    try {
+      reg = $app.findFirstRecordByFilter(
+        'loja_abreviado',
+        'empresa = {:e} && bandeira = {:b} && codigo = {:c}',
+        { e: empresa, b: bandeira, c: codigo },
+      )
+    } catch (_) {}
+    const col = $app.findCollectionByNameOrId('loja_abreviado')
+    const alvo = reg || new Record(col)
+    alvo.set('empresa', empresa)
+    alvo.set('bandeira', bandeira)
+    alvo.set('codigo', codigo)
+    alvo.set('nome_sankhya', nomeSankhya)
+    alvo.set('abreviado', abreviado)
+    alvo.set('atualizado_por', String(auth.getString('email') || auth.id))
+    $app.save(alvo)
+
+    return e.json(200, {
+      ok: true,
+      id: alvo.id,
+      empresa: empresa,
+      bandeira: bandeira,
+      codigo: codigo,
+      abreviado: abreviado,
+    })
   },
   $apis.requireAuth(),
 )

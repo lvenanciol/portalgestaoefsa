@@ -344,7 +344,7 @@ routerAdd(
      * SUBIR A VERSAO E' OBRIGATORIO: sem isso a tela continua lendo o
      * payload v5 em cache (12 h) e as duas correcoes "nao pegam".
      */
-    const VERSAO_GP = 'v10'
+    const VERSAO_GP = 'v11'
     const chaveProd =
       'casafruti_gp_' +
       VERSAO_GP +
@@ -776,9 +776,33 @@ routerAdd(
       14: 'BONFIM',
       15: 'TIJUCA',
     }
+    /**
+     * APELIDO DO DONO — item (a2), 25/12/2026. Mesma fonte do Cadastro de
+     * Lojas: `loja_abreviado`. Precedência apelido → nome da loja → reserva.
+     */
+    const apelidosN3 = (function () {
+      const m = {}
+      try {
+        const rsAp = $app.findRecordsByFilter(
+          'loja_abreviado',
+          "empresa = 'casafruti' && bandeira = 'CASAFRUTI'",
+          '',
+          500,
+          0,
+        )
+        for (const rAp of rsAp || []) {
+          m[String(rAp.getInt('codigo'))] = String(rAp.getString('abreviado') || '')
+        }
+      } catch (_eAp) {
+        try {
+          console.log('[gp n3] apelidos falhou: ' + String(_eAp).slice(0, 120))
+        } catch (_) {}
+      }
+      return m
+    })()
     const rotuloEmpN3 = function (cod) {
       const k = String(Number(cod))
-      return mapaNomesN3[Number(cod)] || nomesEmpN3[k] || 'EMPRESA ' + k
+      return apelidosN3[k] || mapaNomesN3[Number(cod)] || nomesEmpN3[k] || 'EMPRESA ' + k
     }
     /** menor/maior/média das entradas de NF, nas lojas do filtro */
     const sqlEntradasN3 = function (lista, mm, lojas) {
@@ -867,7 +891,7 @@ routerAdd(
         )
       })()
       const chaveE =
-        'casafruti_entradas_n3_v5_' +
+        'casafruti_entradas_n3_v6_' +
         periodoN3 +
         '_m' +
         String(mesesEntradasN3) +

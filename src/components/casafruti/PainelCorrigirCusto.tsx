@@ -31,7 +31,7 @@
  * zero risco ao ERP, tudo reversível e com autor.
  */
 import { useEffect, useState } from 'react'
-import { AlertTriangle, Wrench, X } from 'lucide-react'
+import { AlertTriangle, Loader2, Wrench, X } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 
 /**
@@ -106,6 +106,17 @@ export function PainelCorrigirCusto({
   const [itens, setItens] = useState<CorrigirItem[]>([])
   const [escolhas, setEscolhas] = useState<Record<string, string>>({})
   const [salvando, setSalvando] = useState<string | null>(null)
+  /**
+   * "GRAVAR TODOS" — item (a1) do dono, 25/12/2026:
+   * "Criar botão 'gravar todos' no cabeçalho/coluna que exibe gravar por item,
+   *  para gravar todos os custos corrigidos item/loja".
+   *
+   * Grava em SEQUÊNCIA (não em paralelo): cada POST é um registro em
+   * `casafruti_custo_override`. Em paralelo, 300 requisições de uma vez
+   * saturam o PocketBase — foi o que já derrubou a tela em 05/12.
+   */
+  const [gravandoTodos, setGravandoTodos] = useState(false)
+  const [progresso, setProgresso] = useState<{ feito: number; total: number } | null>(null)
 
   const chave = empresas.join(',')
 
@@ -193,6 +204,60 @@ export function PainelCorrigirCusto({
     }
   }
 
+  /**
+   * GRAVA TODAS as linhas que têm valor — item (a1).
+   * Regra: só entra quem tem valor > 0 (as linhas vazias são puladas, não
+   * viram erro) e quem já foi corrigido é REGRAVADO, porque o dono pode ter
+   * mudado o valor. Ao fim, recarrega a lista para refletir o que foi gravado.
+   */
+  const gravarTodos = async () => {
+    const alvos: { it: CorrigirItem; valor: number }[] = []
+    for (const it of itens) {
+      const k = String(it.codprod) + '|' + String(it.empresa)
+      const v = Number(String(escolhas[k] || '').replace(',', '.'))
+      if (v > 0) alvos.push({ it: it, valor: v })
+    }
+    if (!alvos.length) {
+      setMsg('Nenhuma linha tem custo preenchido para gravar.')
+      return
+    }
+    setGravandoTodos(true)
+    setMsg('')
+    setProgresso({ feito: 0, total: alvos.length })
+    let ok = 0
+    let falhou = 0
+    for (let i = 0; i < alvos.length; i++) {
+      const { it, valor } = alvos[i]
+      try {
+        await pb.send('/backend/v1/casafruti/corrigir-custo', {
+          method: 'POST',
+          body: {
+            codemp: it.empresa,
+            codprod: it.codprod,
+            produto: it.produto,
+            data_ref: it.data_ultima_venda || new Date().toISOString().slice(0, 10),
+            custo_novo: valor,
+            origem: 'manual',
+          },
+        })
+        ok++
+      } catch (_) {
+        falhou++
+      }
+      setProgresso({ feito: i + 1, total: alvos.length })
+    }
+    setGravandoTodos(false)
+    setMsg(
+      'Gravação concluída: ' +
+        ok +
+        ' produto(s) gravado(s)' +
+        (falhou ? ' · ' + falhou + ' falha(s)' : '') +
+        '. Sincronização com o Sankhya pendente.',
+    )
+    await carregar()
+    setProgresso(null)
+  }
+
   return (
     <div className="mx-4 my-2 rounded border" style={{ borderColor: '#E5E7EB' }}>
       <div
@@ -202,10 +267,33 @@ export function PainelCorrigirCusto({
         <Wrench className="h-3.5 w-3.5" style={{ color: '#B45309' }} />
         <span className="text-[12px] font-semibold text-gray-800">Corrigir custo</span>
         <span className="text-[11px] text-gray-500">{itens.length} produto(s) sem custo</span>
+        {/**
+         * BOTÃO "GRAVAR TODOS" — item (a1) do dono, 25/12/2026.
+         * Fica no cabeçalho do painel, à esquerda do X, e não na coluna:
+         * a coluna já tem o "Gravar" por linha, e o dono pediu o geral no
+         * cabeçalho. Fica desabilitado quando não há nenhuma linha com valor.
+         */}
+        <button
+          type="button"
+          onClick={() => void gravarTodos()}
+          disabled={gravandoTodos || carregando || itens.length === 0}
+          className="ml-auto mr-2 inline-flex items-center gap-1 rounded px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-50"
+          style={{ background: '#047857' }}
+          title="Gravar todos os custos corrigidos desta lista"
+        >
+          {gravandoTodos ? (
+            <>
+              <Loader2 className="h-3 w-3 animate-spin" />
+              Gravando {progresso ? progresso.feito + '/' + progresso.total : '…'}
+            </>
+          ) : (
+            'Gravar todos'
+          )}
+        </button>
         <button
           type="button"
           onClick={onFechar}
-          className="ml-auto text-gray-400 hover:text-gray-700"
+          className="text-gray-400 hover:text-gray-700"
           aria-label="Fechar painel de correção"
         >
           <X className="h-3.5 w-3.5" />
@@ -240,7 +328,25 @@ export function PainelCorrigirCusto({
                 <th className="px-3 py-1.5 font-medium text-right">Custo CD</th>
                 <th className="px-3 py-1.5 font-medium text-right">Custo frequente</th>
                 <th className="px-3 py-1.5 font-medium">Custo corrigido</th>
-                <th className="px-3 py-1.5 font-medium"></th>
+                <th className="px-3 py-1.5 font-medium">
+                  {/**
+                   * O DONO pediu o "gravar todos" "no cabeçalho/coluna que
+                   * exibe gravar por item" — os dois caminhos apontam para o
+                   * mesmo lugar. Este botão no TH cobre a leitura "na coluna";
+                   * o do cabeçalho do painel cobre a leitura "no cabeçalho".
+                   * Ambos chamam `gravarTodos`, então não há divergência.
+                   */}
+                  <button
+                    type="button"
+                    onClick={() => void gravarTodos()}
+                    disabled={gravandoTodos || carregando || itens.length === 0}
+                    className="rounded px-1.5 py-0.5 text-[10px] font-semibold text-white disabled:opacity-50"
+                    style={{ background: '#047857' }}
+                    title="Gravar todos"
+                  >
+                    {gravandoTodos ? '…' : 'Gravar todos'}
+                  </button>
+                </th>
               </tr>
             </thead>
             <tbody>

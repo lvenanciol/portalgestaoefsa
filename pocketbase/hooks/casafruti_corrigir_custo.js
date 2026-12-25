@@ -83,22 +83,64 @@ routerAdd(
      * NOMES DAS EMPRESAS — a tela mostra o nome, nao o codigo.
      * Mesma tabela da rota `sem-custo-itens` e do painel.
      */
-    const NOMES = {
-      1: 'CASAFRUTI',
-      3: 'LOJA 3',
-      4: 'LOJA 4',
-      6: 'LOJA 6',
+    /**
+     * NOME ABREVIADO — item (a) do dono, 25/12/2026:
+     * "A coluna 'EMPRESA SEM CUSTO' exibida na tela gerada após clicar em
+     *  'corrigir custo' deve exibir o mesmo nome do campo 'ABREVIADO' na tela
+     *  'cadastro lojas'".
+     *
+     * FONTE ÚNICA: coleção `loja_abreviado` (o apelido que o dono digita em
+     * Cadastro de Lojas). Sem apelido, cai no nome da coleção
+     * `casafruti_loja_tipo` (o mesmo do card Faturamento) e, por último, no
+     * nome curto de reserva — nunca no código.
+     *
+     * ESTE ARQUIVO TINHA O MAPA ANTIGO: mostrava "LOJA 3", "LOJA 8", "LOJA 12"
+     * porque foi o primeiro a receber nome de empresa e não acompanhou a
+     * correção das outras duas rotas. Era a razão de a coluna continuar com
+     * código depois de as outras telas já estarem certas.
+     */
+    const apelidos = {}
+    try {
+      const rsAp = $app.findRecordsByFilter(
+        'loja_abreviado',
+        "empresa = 'casafruti' && bandeira = 'CASAFRUTI'",
+        '',
+        500,
+        0,
+      )
+      for (const rAp of rsAp || []) {
+        apelidos[String(rAp.getInt('codigo'))] = String(rAp.getString('abreviado') || '')
+      }
+    } catch (_eAp) {
+      try {
+        console.log('[corrigir] apelidos falhou: ' + String(_eAp).slice(0, 120))
+      } catch (_) {}
+    }
+    const nomesBase = {}
+    try {
+      const rsNm = $app.findRecordsByFilter('casafruti_loja_tipo', 'codemp > 0', 'codemp', 200, 0)
+      for (const rNm of rsNm || []) {
+        const no = String(rNm.getString('loja') || '').trim()
+        if (no) nomesBase[String(rNm.getInt('codemp'))] = no
+      }
+    } catch (_) {}
+    const mapaReserva = {
+      1: 'MARIZ E BARROS',
+      3: 'BARRA DA TIJUCA',
+      4: 'SIQUEIRA CAMPOS',
+      6: 'ITAPARICA',
       7: 'RECREIO',
-      8: 'LOJA 8',
-      9: 'LOJA 9',
+      8: 'RIO 2',
+      9: 'CAMPOS',
       10: 'ARARUAMA',
-      11: 'CD',
-      12: 'LOJA 12',
-      13: 'LOJA 13',
-      14: 'CONDE DE BONFIM',
+      11: 'CD RJ',
+      12: 'ICARAI',
+      13: 'FREGUESIA',
+      14: 'BONFIM',
     }
     const nomeEmp = function (c) {
-      return NOMES[Number(c)] || 'EMPRESA ' + String(c)
+      const k = String(Number(c))
+      return apelidos[k] || nomesBase[k] || mapaReserva[Number(c)] || 'EMPRESA ' + k
     }
 
     /**
