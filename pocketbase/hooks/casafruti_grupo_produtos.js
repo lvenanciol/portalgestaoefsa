@@ -725,23 +725,53 @@ routerAdd(
           return Number(x)
         })
       : []
-    /** nomes das empresas — os MESMOS do painel e de `casafruti_sem_custo_todos` */
-    const rotuloEmpN3 = function (cod) {
-      const mapa = {
-        1: 'CASAFRUTI',
-        3: 'LOJA 3',
-        4: 'LOJA 4',
-        6: 'LOJA 6',
-        7: 'RECREIO',
-        8: 'LOJA 8',
-        9: 'LOJA 9',
-        10: 'ARARUAMA',
-        11: 'CD',
-        12: 'LOJA 12',
-        13: 'LOJA 13',
-        14: 'CONDE DE BONFIM',
+    /**
+     * NOME DA EMPRESA — VEM DA COLEÇÃO, NÃO DE MAPA FIXO (25/12/2026).
+     * ==============================================================
+     * O DONO: "'LOJA 8' deve ser RIO 2; 'LOJA 9' deve ser CAMPOS…; 'LOJA 12'
+     * deve ser ICARAÍ e assim sucessivamente".
+     *
+     * O mapa fixo repetia o CÓDIGO ("LOJA 8"). A fonte oficial é
+     * `casafruti_loja_tipo.loja`. Leio UMA vez por requisição (15 linhas) e
+     * guardo; a reserva usa os mesmos nomes reais, para o caso de falha.
+     */
+    const nomesEmpN3 = (function () {
+      const mapa = {}
+      try {
+        const rEmp = $app.findRecordsByFilter('casafruti_loja_tipo', 'codemp > 0', 'codemp', 100, 0)
+        for (const rE of rEmp || []) {
+          const ce = String(rE.getInt('codemp'))
+          const no = String(rE.getString('loja') || '').trim()
+          if (ce && no) mapa[ce] = no
+        }
+      } catch (_eNE3) {
+        try {
+          console.log('[gp n3] nomesEmp falhou: ' + String(_eNE3).slice(0, 110))
+        } catch (_) {}
       }
-      return mapa[Number(cod)] || 'EMPRESA ' + String(cod)
+      return mapa
+    })()
+    /** reserva — os MESMOS nomes da coleção */
+    const mapaNomesN3 = {
+      1: 'MARIZ E BARROS',
+      2: 'ADM RJ',
+      3: 'BARRA DA TIJUCA',
+      4: 'SIQUEIRA CAMPOS',
+      5: 'ADM ES',
+      6: 'P. ITAPARICA',
+      7: 'RECREIO',
+      8: 'RIO 2',
+      9: 'CAMPOS DOS GOYT',
+      10: 'ARARUAMA',
+      11: 'CD RJ',
+      12: 'ICARAI',
+      13: 'FREGUESIA',
+      14: 'CONDE DE BONFIM',
+      15: 'TIJUCA',
+    }
+    const rotuloEmpN3 = function (cod) {
+      const k = String(Number(cod))
+      return nomesEmpN3[k] || mapaNomesN3[Number(cod)] || 'EMPRESA ' + k
     }
     /** menor/maior/média das entradas de NF, nas lojas do filtro */
     const sqlEntradasN3 = function (lista, mm, lojas) {

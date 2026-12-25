@@ -42,19 +42,35 @@ import { PainelCorrigirCusto } from '@/components/casafruti/PainelCorrigirCusto'
  * preciso da mesma tabela de nomes aqui. É a mesma lista usada em
  * `casafruti_sem_custo_todos.js`; se uma mudar, a outra tem de acompanhar.
  */
+/**
+ * NOME DA EMPRESA — O NOME DA LOJA, NÃO O CÓDIGO (25/12/2026).
+ * ===========================================================
+ * O DONO: "'LOJA 8' deve ser RIO 2; 'LOJA 9' deve ser CAMPOS…; 'LOJA 12'
+ * deve ser ICARAÍ e assim sucessivamente".
+ *
+ * Este mapa é usado SÓ no front, para traduzir o texto que a rota devolve de
+ * volta para CÓDIGO (filtro a3 clicável). A EXIBIÇÃO usa o texto que a rota
+ * manda, que agora vem de `casafruti_loja_tipo.loja`.
+ *
+ * Os nomes abaixo são os MESMOS da coleção. Se uma loja nova aparecer, a rota
+ * manda o nome certo; aqui só é preciso incluí-la para o CLIQUE funcionar.
+ */
 const NOMES_EMPRESA: Record<number, string> = {
-  1: 'CASAFRUTI',
-  3: 'LOJA 3',
-  4: 'LOJA 4',
-  6: 'LOJA 6',
+  1: 'MARIZ E BARROS',
+  2: 'ADM RJ',
+  3: 'BARRA DA TIJUCA',
+  4: 'SIQUEIRA CAMPOS',
+  5: 'ADM ES',
+  6: 'P. ITAPARICA',
   7: 'RECREIO',
-  8: 'LOJA 8',
-  9: 'LOJA 9',
+  8: 'RIO 2',
+  9: 'CAMPOS DOS GOYT',
   10: 'ARARUAMA',
-  11: 'CD',
-  12: 'LOJA 12',
-  13: 'LOJA 13',
+  11: 'CD RJ',
+  12: 'ICARAI',
+  13: 'FREGUESIA',
   14: 'CONDE DE BONFIM',
+  15: 'TIJUCA',
 }
 
 function rotuloEmpresa(cod: number): string {

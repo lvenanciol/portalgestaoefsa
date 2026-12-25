@@ -41,18 +41,21 @@ import pb from '@/lib/pocketbase/client'
  * `PainelTodosSemCusto`; se uma mudar, as três têm de acompanhar.
  */
 export const NOMES_EMPRESA: Record<number, string> = {
-  1: 'CASAFRUTI',
-  3: 'LOJA 3',
-  4: 'LOJA 4',
-  6: 'LOJA 6',
+  1: 'MARIZ E BARROS',
+  2: 'ADM RJ',
+  3: 'BARRA DA TIJUCA',
+  4: 'SIQUEIRA CAMPOS',
+  5: 'ADM ES',
+  6: 'P. ITAPARICA',
   7: 'RECREIO',
-  8: 'LOJA 8',
-  9: 'LOJA 9',
+  8: 'RIO 2',
+  9: 'CAMPOS DOS GOYT',
   10: 'ARARUAMA',
-  11: 'CD',
-  12: 'LOJA 12',
-  13: 'LOJA 13',
+  11: 'CD RJ',
+  12: 'ICARAI',
+  13: 'FREGUESIA',
   14: 'CONDE DE BONFIM',
+  15: 'TIJUCA',
 }
 
 interface CorrigirItem {

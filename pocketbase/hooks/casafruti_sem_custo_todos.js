@@ -800,27 +800,54 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-itens', (e) => {
    * confirmada em `casafruti_custo`. Sai da base local, que e' a fonte do N1
    * e do N2 — os tres numeros contam a mesma historia.
    */
+  /**
+   * NOME DA EMPRESA — VEM DA COLEÇÃO, NÃO DE MAPA FIXO (25/12/2026).
+   * ==============================================================
+   * O DONO: "'LOJA 8' deve ser RIO 2; 'LOJA 9' deve ser CAMPOS…; 'LOJA 12'
+   * deve ser ICARAÍ e assim sucessivamente".
+   *
+   * Ele está certo: o mapa fixo que eu havia escrito repetia o CÓDIGO na
+   * frente ("LOJA 8") em vez do NOME DA LOJA. A fonte oficial é
+   * `casafruti_loja_tipo.loja`, que já era lida logo abaixo — mas o campo
+   * era guardado como string VAZIA e nunca usado.
+   *
+   * Agora o nome vem da coleção. O mapa fixo fica só como reserva, para o
+   * caso de a coleção falhar — e mesmo a reserva usa os nomes reais.
+   */
   const nomesEmp = {}
   try {
     const rEmp = $app.findRecordsByFilter('casafruti_loja_tipo', 'codemp > 0', 'codemp', 100, 0)
-    for (const rE2 of rEmp || []) nomesEmp[String(rE2.getInt('codemp'))] = ''
-  } catch (_) {}
-  const rotuloEmp = function (cod) {
-    const mapaNomes = {
-      1: 'CASAFRUTI',
-      3: 'LOJA 3',
-      4: 'LOJA 4',
-      6: 'LOJA 6',
-      7: 'RECREIO',
-      8: 'LOJA 8',
-      9: 'LOJA 9',
-      10: 'ARARUAMA',
-      11: 'CD',
-      12: 'LOJA 12',
-      13: 'LOJA 13',
-      14: 'CONDE DE BONFIM',
+    for (const rE2 of rEmp || []) {
+      const ce2 = String(rE2.getInt('codemp'))
+      const no2 = String(rE2.getString('loja') || '').trim()
+      if (ce2 && no2) nomesEmp[ce2] = no2
     }
-    return mapaNomes[Number(cod)] || 'EMPRESA ' + String(cod)
+  } catch (_eNE) {
+    try {
+      console.log('[tsc] nomesEmp falhou: ' + String(_eNE).slice(0, 110))
+    } catch (_) {}
+  }
+  /** reserva — os MESMOS nomes da coleção, para quando ela não responder */
+  const mapaNomes = {
+    1: 'MARIZ E BARROS',
+    2: 'ADM RJ',
+    3: 'BARRA DA TIJUCA',
+    4: 'SIQUEIRA CAMPOS',
+    5: 'ADM ES',
+    6: 'P. ITAPARICA',
+    7: 'RECREIO',
+    8: 'RIO 2',
+    9: 'CAMPOS DOS GOYT',
+    10: 'ARARUAMA',
+    11: 'CD RJ',
+    12: 'ICARAI',
+    13: 'FREGUESIA',
+    14: 'CONDE DE BONFIM',
+    15: 'TIJUCA',
+  }
+  const rotuloEmp = function (cod) {
+    const k = String(Number(cod))
+    return nomesEmp[k] || mapaNomes[Number(cod)] || 'EMPRESA ' + k
   }
   const lojasSemCustoPorProd = {}
   try {
