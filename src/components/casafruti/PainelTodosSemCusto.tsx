@@ -744,7 +744,7 @@ export function PainelTodosSemCusto({
                 <span className="font-semibold text-gray-700">{totalDistintos}</span> produto(s)
                 distinto(s) no consolidado. Clique na loja para ver os itens.
               </div>
-              <GridConfiguravel<Loja>
+              <GridConfiguravel
                 generico={null as unknown as Loja}
                 id="casafruti-semcusto-n1"
                 colunas={colunasN1}
@@ -809,7 +809,7 @@ export function PainelTodosSemCusto({
                 </BarraProgresso>
               )}
               <div className={carregandoItens ? 'hidden' : ''}>
-                <GridConfiguravel<Item>
+                <GridConfiguravel
                   generico={null as unknown as Item}
                   id="casafruti-semcusto-n2"
                   colunas={colunasN2}
