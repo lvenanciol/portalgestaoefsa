@@ -540,6 +540,32 @@ routerAdd(
       }
     }
 
+    /**
+     * NOME ABREVIADO DO DONO — 25/12/2026. Vem de `loja_abreviado` e tem
+     * prioridade sobre o RAZAOABREV do ERP.
+     */
+    const abreviadoInv = (function () {
+      const m = {}
+      try {
+        const rsAb = $app.findRecordsByFilter(
+          'loja_abreviado',
+          "empresa = 'casafruti' && bandeira = 'CASAFRUTI'",
+          'codigo',
+          200,
+          0,
+        )
+        for (const rAb of rsAb || []) {
+          const ceAb = String(rAb.getInt('codigo'))
+          const abAb = String(rAb.getString('abreviado') || '').trim()
+          if (ceAb && abAb) m[ceAb] = abAb
+        }
+      } catch (_eAb) {
+        try {
+          console.log('[inventario] abreviado falhou: ' + String(_eAb).slice(0, 120))
+        } catch (_) {}
+      }
+      return m
+    })()
     const empresas = []
     const admIgnoradas = []
     for (const row of rEmp.rows || []) {
@@ -555,7 +581,7 @@ routerAdd(
       if (!inv || !inv.ult_data) continue
       empresas.push({
         codemp: codemp,
-        empresa: nome,
+        empresa: abreviadoInv[String(codemp)] || nome,
         ult_data: inv.ult_data,
         itens: inv.itens,
         /**

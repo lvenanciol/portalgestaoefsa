@@ -616,9 +616,6 @@ routerAdd(
           }
         }
       } catch (_) {}
-      try {
-        console.log('[estoques] nomes carregados: ' + Object.keys(m).length)
-      } catch (_) {}
       return m
     })()
 

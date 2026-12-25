@@ -378,6 +378,29 @@ routerAdd(
       }
       nomeEmp[String(ce)] = nome
     }
+    /**
+     * NOME ABREVIADO DO DONO — 25/12/2026.
+     * O RAZAOABREV do ERP vem longo ("PRAIA DE ITAPARICA", "CAMPOS DOS
+     * GOYTACAZES"). O abreviado de Cadastro de Lojas tem prioridade.
+     */
+    try {
+      const rsAb = $app.findRecordsByFilter(
+        'loja_abreviado',
+        "empresa = 'casafruti' && bandeira = 'CASAFRUTI'",
+        'codigo',
+        200,
+        0,
+      )
+      for (const rAb of rsAb || []) {
+        const ceAb = String(rAb.getInt('codigo'))
+        const abAb = String(rAb.getString('abreviado') || '').trim()
+        if (ceAb && abAb && nomeEmp[ceAb]) nomeEmp[ceAb] = abAb
+      }
+    } catch (_eAb) {
+      try {
+        console.log('[perdas] abreviado falhou: ' + String(_eAb).slice(0, 120))
+      } catch (_) {}
+    }
 
     const montar = function (r, rAA, rMA) {
       const porEmp = {}
