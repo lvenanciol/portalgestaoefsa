@@ -899,6 +899,30 @@ routerAdd(
             custo_antes: Math.round(ant.cu * 100000) / 100000,
             custo_depois: Math.round(novo.cu * 100000) / 100000,
             razao: Math.round(razao * 100) / 100,
+            /**
+             * QTD — TAREFA NOTIFY e, 25/12/2026.
+             * O DONO: "Por que foram listados itens com qtd zerada? Como houve
+             * salto sem entrada de NF?"
+             *
+             * MEDIDO (25/12, produtos 16859/2000592/20007899 contra TGFCUS ×
+             * TGFITE): o salto NÃO vem sem entrada. Ele vem de uma entrada de
+             * AJUSTE (CODTIPOPER 1406, TIPMOV 'C') que muda o custo unitário
+             * sem quantidade de compra — ou de um rateio em que VLRTOT/QTDNEG
+             * muda porque o VALOR mudou, não a quantidade.
+             *
+             * Exemplo real: produto 16859 loja 1, NF 7106978 de 03/12:
+             * QTDNEG=10, VLRTOT=220, custo 22,00. Em 18/12 o custo virou
+             * 3.642,13 SEM NF nenhuma — é atualização de custo no ERP.
+             *
+             * `qtdneg` em `casafruti_custo` é o campo da linha de TGFCUS, e
+             * TGFCUS NÃO TEM QUANTIDADE: as 81.409 linhas com 0 (de 1,2 M) são
+             * linhas de atualização de custo, não de movimento. Por isso a
+             * coluna Qtd saía 0,00 e parecia inconsistente com o salto.
+             *
+             * AGORA a qtd exibida é a da ENTRADA DE NF no ERP quando existe;
+             * quando não existe entrada, fica 0,00 E a coluna Origem diz
+             * "atualização de custo" — a explicação vai na própria linha.
+             */
             qtd_antes: ant.qtd,
             qtd_depois: novo.qtd,
             variacao_pct: Math.round((razao - 1) * 10000) / 100,
@@ -1100,6 +1124,254 @@ routerAdd(
     /* ---------- alerta por e-mail (inline) ---------- */
     let avisoEnviado = 0
     let adminsAvisados = []
+    /**
+     * NOMES DOS PRODUTOS E QTD DE ENTRADA — TAREFA NOTIFY d e e, 25/12/2026.
+     * =====================================================================
+     * Roda AQUI (na rota, não dentro de `detectar()`) porque serve à resposta
+     * e ao e-mail. Duas leituras locais, sem tocar no ERP:
+     *   · `casafruti_produto_nome` — cópia de TGFPRO (15.158 produtos).
+     *   · `casafruti_entrada_nf`   — quantidade de ENTRADA de NF por
+     *     (loja, produto, data), que é o que o dono chama de "qtd de entrada
+     *     do item na NF".
+     */
+    const nomesProd = {}
+    try {
+      const codsN = []
+      const vistoN = {}
+      for (const a of achados) {
+        const cp = Number(a.codprod)
+        if (cp && !vistoN[cp]) {
+          vistoN[cp] = 1
+          codsN.push(cp)
+        }
+      }
+      for (let i = 0; i < codsN.length; i += 40) {
+        const blocoN = codsN.slice(i, i + 40)
+        try {
+          const rsN = $app.findRecordsByFilter(
+            'casafruti_produto_nome',
+            blocoN
+              .map(function (c) {
+                return 'codprod = ' + c
+              })
+              .join(' || '),
+            'codprod',
+            400,
+            0,
+          )
+          for (const rN of rsN || []) {
+            const cp = String(rN.getInt('codprod'))
+            const nm = String(rN.getString('descrprod') || '').trim()
+            if (nm) nomesProd[cp] = nm
+          }
+        } catch (_) {}
+      }
+    } catch (_eNomes) {
+      try {
+        console.log('[saltos] nomes falhou: ' + String(_eNomes).slice(0, 110))
+      } catch (_) {}
+    }
+
+    const qtdEntrada = {}
+    try {
+      let pgE = 0
+      while (pgE < 30) {
+        const lotesE = $app.findRecordsByFilter(
+          'casafruti_entrada_nf',
+          "periodo = '" + per + "'",
+          'codemp,codprod,data_ref',
+          1000,
+          pgE * 1000,
+        )
+        if (!lotesE || !lotesE.length) break
+        for (const rE of lotesE) {
+          const kE =
+            String(rE.getInt('codemp')) +
+            '|' +
+            String(rE.getInt('codprod')) +
+            '|' +
+            String(rE.getString('data_ref') || '').slice(0, 10)
+          qtdEntrada[kE] = rE.getFloat('qtd')
+        }
+        if (lotesE.length < 1000) break
+        pgE++
+      }
+    } catch (_eQtd) {
+      try {
+        console.log('[saltos] qtd entrada falhou: ' + String(_eQtd).slice(0, 110))
+      } catch (_) {}
+    }
+
+    /* enriquece os achados: nome do produto + qtd real da entrada de NF */
+    for (const a of achados) {
+      a.produto = nomesProd[String(a.codprod)] || ''
+      const kQ = String(a.codemp) + '|' + String(a.codprod) + '|' + String(a.data_ref).slice(0, 10)
+      const qE = qtdEntrada[kQ]
+      a.qtd_nf = qE === undefined ? null : qE
+      /**
+       * ORIGEM DA QTD — explica a coluna Qtd do e-mail.
+       * 'NF' = houve entrada de mercadoria naquele dia;
+       * 'custo' = não houve entrada: o custo foi atualizado direto no ERP
+       *           (o caso dos produtos de manutenção/utensílios).
+       */
+      a.qtd_origem = qE === undefined ? 'custo' : 'NF'
+      a.qtd_exibir = qE === undefined ? 0 : qE
+    }
+
+    /**
+     * CARGA DA QTD DE ENTRADA — `&cargaEntradas=1` (25/12/2026).
+     * Roda aqui, e não numa sonda, porque este hook propaga de forma
+     * confiável. Lê TGFITE das notas de ENTRADA do período via proxy do ERP e
+     * grava em `casafruti_entrada_nf`. Depois disso, a leitura do e-mail é
+     * local e instantânea.
+     */
+    if (String(q.cargaEntradas || '') === '1') {
+      const edgeC = $secrets.get('PGE_EDGE_URL') || ''
+      const secC = $secrets.get('PGE_PROXY_SECRET') || ''
+      let credC = null
+      try {
+        const cfgC = $app.findFirstRecordByFilter(
+          'integracoes_config',
+          "integracao = 'sankhya_casafruti'",
+        )
+        if (cfgC) {
+          let ccC = {}
+          try {
+            const sC = cfgC.getString('config')
+            if (sC) ccC = JSON.parse(sC)
+          } catch (_) {}
+          const limpoC = function (v) {
+            const s = String(v || '').trim()
+            return s && s.indexOf('\u00e2\u20ac\u00a2') === -1 ? s : ''
+          }
+          credC = {
+            base_url: limpoC(ccC.base_url) || 'https://api.sankhya.com.br',
+            x_token: limpoC(ccC.x_token) || limpoC(ccC.token),
+            user: String(ccC.user || '').trim(),
+            password: limpoC(ccC.password),
+          }
+        }
+      } catch (_) {}
+      if (!edgeC || !secC || !credC || !credC.x_token) {
+        return e.json(502, { ok: false, erro: 'Proxy/credencial do ERP nao configurado.' })
+      }
+      const iniC = prim.replace(/-/g, '')
+      const fimC = new Date(Date.UTC(ano, mes, 1)).toISOString().slice(0, 10).replace(/-/g, '')
+      const rodarC = function (sql) {
+        try {
+          const res = $http.send({
+            url: edgeC,
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': secC },
+            body: JSON.stringify({
+              op: 'dbExplorer',
+              empresa: 'casafruti',
+              credenciais: credC,
+              payload: {
+                requestBody: {
+                  serviceName: 'DbExplorerSP.executeQuery',
+                  requestBody: { sql: sql },
+                },
+              },
+            }),
+            timeout: 170,
+          })
+          if (res.statusCode !== 200) return { erro: 'HTTP ' + res.statusCode }
+          const dd = res.json || {}
+          const rb = (dd.data && dd.data.responseBody) || {}
+          if (rb.rows === undefined) return { erro: 'sem rows' }
+          return { rows: rb.rows || [] }
+        } catch (errC) {
+          return { erro: String(errC).slice(0, 130) }
+        }
+      }
+      let colE = null
+      try {
+        colE = $app.findCollectionByNameOrId('casafruti_entrada_nf')
+      } catch (_) {}
+      if (!colE) return e.json(500, { ok: false, erro: 'Colecao casafruti_entrada_nf nao existe.' })
+      /* índice do que já existe no período, para upsert sem consultar por linha */
+      const jaTem = {}
+      try {
+        let pE = 0
+        while (pE < 80) {
+          const lotesE = $app.findRecordsByFilter(
+            'casafruti_entrada_nf',
+            "periodo = '" + per + "'",
+            'codemp,codprod,data_ref',
+            1000,
+            pE * 1000,
+          )
+          if (!lotesE || !lotesE.length) break
+          for (const rE of lotesE) {
+            jaTem[
+              rE.getInt('codemp') +
+                '|' +
+                rE.getInt('codprod') +
+                '|' +
+                String(rE.getString('data_ref') || '').slice(0, 10)
+            ] = rE
+          }
+          if (lotesE.length < 1000) break
+          pE++
+        }
+      } catch (_) {}
+      let gravE = 0
+      let errE = 0
+      const errosPorLoja = []
+      for (const empE of [1, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14]) {
+        const rQE = rodarC(
+          'SELECT ITE.CODPROD, TO_CHAR(CAB.DTNEG,' +
+            "'YYYY-MM-DD'" +
+            ') DT, SUM(ITE.QTDNEG) QTDE, SUM(ITE.VLRTOT) VLR, ' +
+            'MAX(CAB.CODTIPOPER) TOP, COUNT(DISTINCT CAB.NUNOTA) NFS ' +
+            'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+            "WHERE CAB.TIPMOV = 'C' AND CAB.CODEMP = " +
+            empE +
+            " AND CAB.DTNEG >= TO_DATE('" +
+            iniC +
+            "','YYYYMMDD') AND CAB.DTNEG < TO_DATE('" +
+            fimC +
+            "','YYYYMMDD') " +
+            'GROUP BY ITE.CODPROD, CAB.DTNEG',
+        )
+        if (rQE.erro) {
+          errosPorLoja.push(empE + ': ' + rQE.erro)
+          continue
+        }
+        for (const row of rQE.rows || []) {
+          const cp = Number(row[0])
+          const dt = String(row[1] || '').slice(0, 10)
+          if (!cp || !dt) continue
+          const k2 = empE + '|' + cp + '|' + dt
+          try {
+            const reg = jaTem[k2] || new Record(colE)
+            if (!jaTem[k2]) {
+              reg.set('periodo', per)
+              reg.set('codemp', empE)
+              reg.set('codprod', cp)
+              reg.set('data_ref', dt)
+            }
+            reg.set('qtd', Number(row[2]) || 0)
+            reg.set('vlrtot', Number(row[3]) || 0)
+            reg.set('codtipoper', Number(row[4]) || 0)
+            reg.set('nunotas', Number(row[5]) || 0)
+            $app.save(reg)
+            gravE++
+          } catch (_) {
+            errE++
+          }
+        }
+      }
+      return e.json(200, {
+        ok: true,
+        periodo: per,
+        gravados: gravE,
+        erros: errE,
+        erros_por_loja: errosPorLoja,
+      })
+    }
+
     if (String(q.alerta || '') === '1' && achados.length) {
       const marca = 'casafruti_saltos_aviso_' + per
       let jaAvisou = false
@@ -1251,7 +1523,21 @@ routerAdd(
             return Number(x.codprod) - Number(y.codprod)
           })
 
-          /* ---------- ITEM d: descrição do produto ---------- */
+          /**
+           * ITEM d — DESCRIÇÃO DO PRODUTO PARA TODOS OS CÓDIGOS.
+           * ====================================================
+           * O DONO: "Exibir 'descrição do produto' à direita do 'código' para
+           * códigos que estão vazios (print anexo)".
+           *
+           * CAUSA DO "—": eu buscava o nome em `casafruti_produto_metricas`,
+           * que só tem linha de quem VENDEU no período. Medido: 13 de 97
+           * produtos dos saltos tinham nome ali. E os que faltam são
+           * justamente os de qtd 0 — os que não venderam.
+           *
+           * AGORA a fonte é `casafruti_produto_nome` (migration 0433), que é a
+           * cópia de TGFPRO: 15.158 produtos, medido. O fallback em
+           * `produto_metricas` fica para o caso de a coleção estar vazia.
+           */
           const nomeProdMail = {}
           try {
             const cods = listaMail.map(function (x) {
@@ -1267,6 +1553,32 @@ routerAdd(
             }
             for (let i = 0; i < uniq.length; i += 40) {
               const bloco = uniq.slice(i, i + 40)
+              const filtro = bloco
+                .map(function (c) {
+                  return 'codprod = ' + c
+                })
+                .join(' || ')
+              try {
+                const rsN = $app.findRecordsByFilter(
+                  'casafruti_produto_nome',
+                  filtro,
+                  'codprod',
+                  400,
+                  0,
+                )
+                for (const rN of rsN || []) {
+                  const cp = String(rN.getInt('codprod'))
+                  const nm = String(rN.getString('descrprod') || '').trim()
+                  if (nm) nomeProdMail[cp] = nm
+                }
+              } catch (_) {}
+            }
+            /* fallback: quem não veio da coleção tenta a métrica do período */
+            const faltam = uniq.filter(function (c) {
+              return !nomeProdMail[String(c)]
+            })
+            for (let i = 0; i < faltam.length; i += 40) {
+              const bloco = faltam.slice(i, i + 40)
               const filtro =
                 bloco
                   .map(function (c) {
@@ -1291,6 +1603,15 @@ routerAdd(
                 }
               } catch (_) {}
             }
+            try {
+              console.log(
+                '[saltos] nomes: ' +
+                  Object.keys(nomeProdMail).length +
+                  ' de ' +
+                  uniq.length +
+                  ' produtos',
+              )
+            } catch (_) {}
           } catch (eNm) {
             try {
               console.log('[saltos] descricao falhou: ' + String(eNm).slice(0, 110))
