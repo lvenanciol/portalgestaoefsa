@@ -94,7 +94,10 @@ routerAdd(
       // linha que chegasse primeiro podia ser de OUTRA empresa. Mudou o
       // CÁLCULO -> sobe a chave na MESMA entrega, senão o cache serve o
       // número antigo e a correção não aparece na tela.
-      'casafruti_pc9_' +
+      // pc10 (25/12/2026): o nome da empresa passou a usar o ABREVIADO de
+      // Cadastro de Lojas. Mudou o CONTEÚDO -> sobe a chave, senão a tela
+      // serve o nome longo em cache por até 12 h.
+      'casafruti_pc10_' +
       ano +
       '_' +
       mes +
