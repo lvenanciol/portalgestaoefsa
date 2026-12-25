@@ -12,7 +12,7 @@
 // bundle antigo.
 // ============================================================================
 // CUSTO DO TYPECHECK NESTE BUILD (Fase 1, 23/12/2026)
-// typecheck: 3008 ms (3.01 s) em 2026-12-25T12:53:48Z
+// typecheck: 3209 ms (3.21 s) em 2026-12-25T12:59:53Z
 // ============================================================================
-export const APP_VERSION = '0.0.3299'
-export const APP_BUILD = '12480ad'
+export const APP_VERSION = '0.0.3300'
+export const APP_BUILD = 'dab1d4c'
