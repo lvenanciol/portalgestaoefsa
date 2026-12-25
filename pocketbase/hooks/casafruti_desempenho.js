@@ -33,7 +33,10 @@ routerAdd(
     // des11 (18/12/2026): a janela do A.A estava invertida em dezembro
     // (fim caia em 01/01 do ANO ANTERIOR). Mudou o CALCULO -> sobe a chave,
     // senao o cache serve o A.A zerado e a correcao nao aparece na tela.
-    const chaveCacheDes = 'casafruti_des11_' + ano + '_' + mes + '_' + (lojaFiltro || 'todas')
+    // des12 (25/12/2026): o nome da loja passou a ser o ABREVIADO de Cadastro de
+    // Lojas. Mudou o conteúdo -> sobe a chave, senão a grade do Faturamento e
+    // o filtro do N1 servem o nome longo por até 6 h.
+    const chaveCacheDes = 'casafruti_des12_' + ano + '_' + mes + '_' + (lojaFiltro || 'todas')
 
     if (!forcar) {
       try {
@@ -281,6 +284,36 @@ routerAdd(
         continue
       }
       nomeEmp[String(ce)] = nome
+    }
+
+    /**
+     * NOME ABREVIADO DO DONO — 25/12/2026 (pedido b do Léo).
+     * =====================================================
+     * "Nome das lojas na grade de lojas da tela 'gestão casafruti' e no filtro
+     *  de lojas no N1 do card 'faturamento' não estão com o nome abreviado".
+     *
+     * A grade de lojas do card Faturamento e o seletor de loja do N1 saem
+     * DESTA rota, pelo campo `loja`/`empresa` de cada item. Ela lia só o
+     * RAZAOABREV do ERP, então vinha "MARIZ E BARROS", "P. ITAPARICA",
+     * "CAMPOS DOS GOYT". O abreviado de Cadastro de Lojas passa a mandar.
+     */
+    try {
+      const rsAb = $app.findRecordsByFilter(
+        'loja_abreviado',
+        "empresa = 'casafruti' && bandeira = 'CASAFRUTI'",
+        'codigo',
+        200,
+        0,
+      )
+      for (const rAb of rsAb || []) {
+        const ceAb = String(rAb.getInt('codigo'))
+        const abAb = String(rAb.getString('abreviado') || '').trim()
+        if (ceAb && abAb && nomeEmp[ceAb]) nomeEmp[ceAb] = abAb
+      }
+    } catch (_eAb) {
+      try {
+        console.log('[desempenho] abreviado falhou: ' + String(_eAb).slice(0, 120))
+      } catch (_) {}
     }
 
     gravaProg(15, 'faturamento do mês')
