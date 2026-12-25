@@ -108,8 +108,11 @@ routerAdd(
         (parseInt(String(q.ano || ''), 10) || _hoje.getUTCFullYear()) * 100 +
           (parseInt(String(q.mes || ''), 10) || _hoje.getUTCMonth() + 1) <
         _hoje.getUTCFullYear() * 100 + (_hoje.getUTCMonth() + 1)
+      /* v4 (25/12/2026): o nome da loja no N1 e nas despesas passou a ser o
+         ABREVIADO de Cadastro de Lojas. Mudou o conteudo -> sobe a chave,
+         senao a grade e o filtro "Loja" servem o nome longo em cache. */
       const _chave =
-        'casafruti_arv_g_v3_' +
+        'casafruti_arv_g_v4_' +
         String(q.tipo || 'faturamento') +
         '_' +
         String(q.nivel || 'pai') +
@@ -2108,6 +2111,29 @@ routerAdd(
         }
       } catch (_) {}
 
+      /* NOME ABREVIADO DO DONO - 25/12/2026 (pedido b do Leo).
+         A grade de lojas e o filtro "Loja" do N1 do card Faturamento saem
+         daqui, pelo campo loja. Vinha o RAZAOABREV do ERP. O abreviado de
+         Cadastro de Lojas manda. */
+      try {
+        const rsAbI = $app.findRecordsByFilter(
+          'loja_abreviado',
+          "empresa = 'casafruti' && bandeira = 'CASAFRUTI'",
+          'codigo',
+          200,
+          0,
+        )
+        for (const rAbI of rsAbI || []) {
+          const ceAbI = String(rAbI.getInt('codigo'))
+          const abAbI = String(rAbI.getString('abreviado') || '').trim()
+          if (ceAbI && abAbI) nomeEmpI[ceAbI] = abAbI
+        }
+      } catch (_eAbI) {
+        try {
+          console.log('[grupos] abreviado N1 falhou: ' + String(_eAbI).slice(0, 120))
+        } catch (_) {}
+      }
+
       const n1I = []
       let totI = 0
       for (const row of rN1.rows || []) {
@@ -2667,6 +2693,26 @@ routerAdd(
           }
         }
       } catch (_) {}
+
+      /* mesmo abreviado do N1 - 25/12/2026 */
+      try {
+        const rsAbD = $app.findRecordsByFilter(
+          'loja_abreviado',
+          "empresa = 'casafruti' && bandeira = 'CASAFRUTI'",
+          'codigo',
+          200,
+          0,
+        )
+        for (const rAbD of rsAbD || []) {
+          const ceAbD = String(rAbD.getInt('codigo'))
+          const abAbD = String(rAbD.getString('abreviado') || '').trim()
+          if (ceAbD && abAbD) nomeEmpD[ceAbD] = abAbD
+        }
+      } catch (_eAbD) {
+        try {
+          console.log('[grupos] abreviado despesas falhou: ' + String(_eAbD).slice(0, 120))
+        } catch (_) {}
+      }
 
       const r2 = function (v) {
         return v === null || v === undefined ? null : Math.round(v * 100) / 100
