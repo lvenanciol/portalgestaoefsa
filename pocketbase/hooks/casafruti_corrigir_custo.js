@@ -110,6 +110,9 @@ routerAdd(
      * (produto × empresa) sem custo.
      */
     const itens = []
+    try {
+      console.log('[corrigir] multi v2 empresas=' + empListaCC.join(','))
+    } catch (_) {}
     for (const empAtual of empListaCC) {
       /** 1) candidatos: produto x empresa com custo <= 0,01 e venda > 0 */
       const cands = []

@@ -802,7 +802,7 @@ routerAdd(
       if (!codprods.length) return out
       const periodoN3 = String(ano) + String(mes).padStart(2, '0')
       const chaveE =
-        'casafruti_entradas_n3_v1_' +
+        'casafruti_entradas_n3_v2_' +
         periodoN3 +
         '_m' +
         String(mesesEntradasN3) +
@@ -900,45 +900,53 @@ routerAdd(
        * Sai da base local, que é a fonte do N1 e do N2.
        */
       try {
-        for (let iL = 0; iL < codprods.length; iL += 40) {
-          const blocoL = codprods.slice(iL, iL + 40)
-          const filtroL = blocoL
-            .map(function (x) {
-              return 'codprod = ' + Number(x)
-            })
-            .join(' || ')
-          let offL = 0
-          while (offL < 4000) {
-            const rsL = $app.findRecordsByFilter(
-              'casafruti_produto_metricas',
-              "periodo = '" + periodoN3 + "' && custo <= 0.01 && fat > 0 && (" + filtroL + ')',
-              '+codemp,codprod',
-              1000,
-              offL,
-            )
-            if (!rsL || !rsL.length) break
-            for (const rL of rsL) {
-              const cpL = String(rL.getInt('codprod'))
-              const ceL = rL.getInt('codemp')
-              /* confirma em casafruti_custo, igual ao N1 e ao painel */
-              let cReal
-              try {
-                const rcL = $app.findRecordsByFilter(
-                  'casafruti_custo',
-                  'codprod = ' + Number(cpL) + ' && codemp = ' + Number(ceL),
-                  '-data_ref',
-                  1,
-                  0,
-                )
-                if (rcL && rcL.length) cReal = rcL[0].getFloat('cussemicm')
-              } catch (_) {}
-              if (cReal !== undefined && Number(cReal) > 0.01) continue
-              if (!out.lojasSemCusto[cpL]) out.lojasSemCusto[cpL] = []
-              if (out.lojasSemCusto[cpL].indexOf(ceL) < 0) out.lojasSemCusto[cpL].push(ceL)
-            }
-            offL += rsL.length
-            if (rsL.length < 1000) break
+        /**
+         * VARREDURA ÚNICA, SEM FILTRO POR LISTA — 25/12/2026.
+         * ==================================================
+         * MEDIDO: a versão anterior montava `(codprod = N || codprod = M || …)`
+         * em blocos de 40 e voltava ZERO linhas para os 115 produtos de
+         * FRUTAS — a tela mostrava "lojas sem custo" vazia em todas as linhas.
+         * O PocketBase não compõe esse OR entre parênteses com os outros
+         * termos; e o `catch` silencioso escondia o problema.
+         *
+         * Agora é uma varredura só, paginada, do período inteiro (a mesma que
+         * o painel "Todos sem custo" faz e que funciona), cruzando em memória
+         * com os produtos desta lista. `alvoLojas` evita guardar o resto.
+         */
+        const alvoLojas = {}
+        for (const xA of codprods) alvoLojas[String(Number(xA))] = 1
+        let offL = 0
+        while (offL < 60000) {
+          const rsL = $app.findRecordsByFilter(
+            'casafruti_produto_metricas',
+            "periodo = '" + periodoN3 + "' && custo <= 0.01 && fat > 0",
+            '+codemp,codprod',
+            1000,
+            offL,
+          )
+          if (!rsL || !rsL.length) break
+          for (const rL of rsL) {
+            const cpL = String(rL.getInt('codprod'))
+            if (!alvoLojas[cpL]) continue
+            const ceL = rL.getInt('codemp')
+            /* confirma em casafruti_custo, igual ao N1 e ao painel */
+            let cReal
+            try {
+              const rcL = $app.findRecordsByFilter(
+                'casafruti_custo',
+                'codprod = ' + Number(cpL) + ' && codemp = ' + Number(ceL),
+                '-data_ref',
+                1,
+                0,
+              )
+              if (rcL && rcL.length) cReal = rcL[0].getFloat('cussemicm')
+            } catch (_) {}
+            if (cReal !== undefined && Number(cReal) > 0.01) continue
+            if (!out.lojasSemCusto[cpL]) out.lojasSemCusto[cpL] = []
+            if (out.lojasSemCusto[cpL].indexOf(ceL) < 0) out.lojasSemCusto[cpL].push(ceL)
           }
+          offL += rsL.length
+          if (rsL.length < 1000) break
         }
       } catch (_lscN3) {
         try {
