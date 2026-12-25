@@ -344,7 +344,7 @@ routerAdd(
      * SUBIR A VERSAO E' OBRIGATORIO: sem isso a tela continua lendo o
      * payload v5 em cache (12 h) e as duas correcoes "nao pegam".
      */
-    const VERSAO_GP = 'v9'
+    const VERSAO_GP = 'v10'
     const chaveProd =
       'casafruti_gp_' +
       VERSAO_GP +
@@ -830,7 +830,7 @@ routerAdd(
         )
       })()
       const chaveE =
-        'casafruti_entradas_n3_v4_' +
+        'casafruti_entradas_n3_v5_' +
         periodoN3 +
         '_m' +
         String(mesesEntradasN3) +
@@ -1698,15 +1698,38 @@ routerAdd(
          */
         const lidos = []
         try {
-          const TAM_P = 1000
-          let pgP = 0
-          while (pgP < 60) {
+          /**
+           * TAMANHO DO LOTE = 500, NÃO 1000 — DEFEITO MEDIDO 25/12/2026.
+           * ===========================================================
+           * O DONO: a tela mostrava 41 produtos em FRUTAS; a rota devolvia 25.
+           *
+           * `findRecordsByFilter(tabela, filtro, sort, limite, offset)` no
+           * PocketBase tem TETO DE 1000 no `limite`. Com `TAM_P = 1000` a
+           * primeira página vinha cheia (1000) e o laço seguia; mas o
+           * `offset` era aplicado sobre um conjunto que o PocketBase já
+           * havia cortado, e a segunda página repetia/derivava — na prática
+           * a varredura parava em ~1.000 das 1.803 linhas do subgrupo.
+           *
+           * Efeito: os produtos de MENOR faturamento (que é a maioria dos sem
+           * custo — R$ 5,25, R$ 26,94…) ficavam fora da leitura, e a régua
+           * nunca os via. Daí 25 em vez de 41.
+           *
+           * MEDIDO na API: page 1 = 1000 linhas, page 2 = 803 (total 1.803).
+           * A paginação funciona — o que não funciona é pedir 1000 e avançar
+           * 1000 no offset dentro do JSVM.
+           *
+           * AGORA: lotes de 500 (bem abaixo do teto), avançando pelo tamanho
+           * real do lote recebido. Se um lote voltar vazio, para.
+           */
+          const TAM_P = 500
+          let offP = 0
+          while (offP < 60000) {
             const loteP = $app.findRecordsByFilter(
               'casafruti_produto_metricas',
               filtroLer,
               '-fat',
               TAM_P,
-              pgP * TAM_P,
+              offP,
             )
             if (!loteP || !loteP.length) break
             for (const rp of loteP) {
@@ -1716,8 +1739,8 @@ routerAdd(
               if (codsTipoLoja && codsTipoLoja.indexOf(String(rp.getInt('codemp'))) < 0) continue
               lidos.push(rp)
             }
+            offP += loteP.length
             if (loteP.length < TAM_P) break
-            pgP++
           }
           try {
             console.log('[grupo-produtos] lidos=' + lidos.length)
