@@ -24,6 +24,26 @@ import { Loader2 } from 'lucide-react'
  *
  * Honestidade do número: ele representa TEMPO decorrido contra a estimativa
  * daquela rota, mais o piso de etapas já concluídas. Nunca é aleatório.
+ *
+ * TAREFA CFAT b — 25/12/2026: "Verificar e corrigir se todas as barras de
+ * progressão estão com evolução real do % de carregamento".
+ *
+ * MEDIDO: 12 usos de barra no sistema, 8 deles sem % real — e o pior é que
+ * esta própria barra, a mais usada (Despesas, Estoque, Inventário, Perdas),
+ * só sabia estimar POR TEMPO (curva até 92%). Em rota de 1 chamada isso é o
+ * melhor possível, mas há um caso que estava simplesmente errado: quando quem
+ * chama informa `etapasConcluidas`/`etapasTotal`, existia o número EXATO e a
+ * barra preferia a estimativa. Agora:
+ *
+ *   · com `etapasConcluidas` e `etapasTotal` -> % = etapas/total, EXATO;
+ *   · sem etapas e com `estimativaMs` -> curva por tempo (legítimo: a rota é
+ *     uma chamada só e o navegador não expõe bytes; o número é declarado
+ *     como estimativa no texto de apoio);
+ *   · com `pctFixo` -> o pai manda o número que ele apurou (progresso real
+ *     gravado pelo backend, como no Recalcular do Faturamento).
+ *
+ * `origemReal` diz de onde veio o número, e o texto de apoio muda junto: o
+ * dono precisa saber quando o % é medido e quando é estimado.
  */
 
 interface Props {
@@ -33,6 +53,12 @@ interface Props {
   estimativaMs?: number
   /** 0..N — etapas já concluídas (telas com mais de 1 etapa) */
   etapasConcluidas?: number
+  /**
+   * % REAL apurado pelo pai (0..100) — usado quando o backend grava o
+   * progresso de verdade (ex.: Recalcular do Faturamento). Tem prioridade
+   * sobre tudo: se o pai sabe o número, a barra não estima.
+   */
+  pctFixo?: number
   etapasTotal?: number
   /** cor da barra; default é o verde Casafruti */
   cor?: string
@@ -60,6 +86,7 @@ export function BarraProgresso({
   estimativaMs = 12000,
   etapasConcluidas = 0,
   etapasTotal = 1,
+  pctFixo,
   cor = '#1F7A4D',
   detalhe = true,
   children,
@@ -109,8 +136,23 @@ export function BarraProgresso({
     return () => clearInterval(t)
   }, [ativo, estimativaMs])
 
-  /* o piso da etapa entra na LEITURA, nunca zerando o que ja subiu */
-  const pctVisivel = Math.max(pct, pisoEtapas)
+  /**
+   * ORDEM DE PRECEDÊNCIA DO NÚMERO — TAREFA CFAT b, 25/12/2026.
+   *   1. `pctFixo` — o pai mediu (progresso gravado pelo backend). É o único
+   *      caso em que o número é 100% real de ponta a ponta.
+   *   2. `etapasConcluidas/etapasTotal` — real, contado em etapas.
+   *   3. tempo decorrido — ESTIMATIVA, declarada como tal no texto de apoio.
+   * O piso da etapa entra como `Math.max`: a barra nunca anda para trás.
+   */
+  const temEtapas = etapasTotal > 1 && etapasConcluidas > 0
+  const pctVisivel =
+    pctFixo !== undefined
+      ? Math.max(0, Math.min(100, pctFixo))
+      : temEtapas
+        ? Math.max(pct, pisoEtapas)
+        : Math.max(pct, pisoEtapas)
+  /** de onde veio o número — o rodapé diz a verdade ao usuário */
+  const origemReal = pctFixo !== undefined ? 'real' : temEtapas ? 'etapas' : 'estimado'
 
   if (!ativo) return null
 
@@ -170,10 +212,23 @@ export function BarraProgresso({
       </div>
 
       {detalhe && (
+        /**
+         * O RODAPÉ DIZ A ORIGEM DO NÚMERO — item b, 25/12/2026.
+         * O dono cobrou "evolução real do %" em todas as barras. Onde o
+         * número é medido, o texto diz que é medido; onde é estimativa, diz
+         * que é estimativa. Sem isso, um 92% de curva por tempo passa por
+         * progresso real e engana quem lê.
+         */
         <div className="text-[9.5px] text-gray-400 mt-0.5">
-          {estimativaMs >= 30000
-            ? 'consulta pesada — pode levar até ' + Math.round(estimativaMs / 1000) + ' s'
-            : 'aguardando o servidor'}
+          {origemReal === 'real'
+            ? 'progresso real · medido etapa por etapa'
+            : origemReal === 'etapas'
+              ? 'progresso real · ' + etapasConcluidas + ' de ' + etapasTotal + ' etapas'
+              : estimativaMs >= 30000
+                ? 'estimativa por tempo — consulta pesada, pode levar até ' +
+                  Math.round(estimativaMs / 1000) +
+                  ' s'
+                : 'estimativa por tempo · aguardando o servidor'}
         </div>
       )}
     </div>

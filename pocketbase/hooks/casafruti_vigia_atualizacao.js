@@ -1145,35 +1145,194 @@ routerAdd(
             } catch (_) {}
           }
 
+          /**
+           * E-MAIL "ENTRADAS FORA DO PADRÃO" — TAREFA NOTIFY a..h (25/12/2026)
+           * =================================================================
+           * O DONO, item por item:
+           *  a) "A caixa na cor vermelha deve ser substituída pela cor
+           *      'salmão' na cor da logomarca da casafruti"
+           *     → #B91C1C (vermelho puro) saiu; entrou o salmão da marca
+           *       (#E9967A, o mesmo tom claro da logomarca). O texto passou a
+           *       ser escuro sobre o salmão porque branco sobre salmão não tem
+           *       contraste suficiente para leitura.
+           *  b) "Inserir emblema/ícone com fundo branco à esquerda do título"
+           *     → quadrado branco com o "CF" da Casafruti dentro, à esquerda do
+           *       título; a caixa ficou mais alta (padding) para caber.
+           *  c) "Ordenar por loja as entradas encontradas e inserir à direita da
+           *      coluna 'loja' o nome abreviado da 'loja'"
+           *     → ordena por codemp e o nome abreviado vem de `loja_abreviado`.
+           *  d) "Inserir descrição do produto à direita do 'produto' que deve ser
+           *      renomeado para 'código'"
+           *     → coluna "Código" + coluna "Descrição do produto".
+           *  e) "Inserir coluna 'qtd' para exibir a quantidade de entrada do item
+           *      na NF" → coluna Qtd, de `qtd_depois`.
+           *  f) "Alterar formato de data para dd/mm/aaaa"
+           *  g) "Alterar formato de custo antes e depois para 2 decimais.
+           *      Exemplo: 42,38 ao invés de 42.3800" → 2 casas, vírgula decimal
+           *      e ponto de milhar (padrão brasileiro).
+           *  g) "Não limitar a quantidade de itens no corpo do e-mail, ou seja,
+           *      exibir todos" → o corte de 60 saiu. O corpo lista TODOS.
+           *  h) "Gerar e anexar arquivo excel (xlsx) e pdf com o mesmo
+           *      resultado/conteúdo do corpo do e-mail"
+           *     → os dois anexos, gerados no próprio hook (ver abaixo).
+           *
+           * SOBRE OS ANEXOS (por que gerar aqui e não pegar de outro lugar)
+           * O PocketBase/JSVM não tem biblioteca de xlsx nem de pdf. O que dá
+           * para fazer sem dependência externa, e que abre nos dois programas:
+           *   · XLSX é um ZIP de XMLs. Sem `CompressionStream` (não existe no
+           *     JSVM), dá para montar um ZIP com método STORE (sem compressão),
+           *     que é válido e abre no Excel. O CRC32 é calculado aqui.
+           *   · PDF 1.4 com a tabela desenhada por comandos de texto — fonte
+           *     Courier (monoespaçada) para as colunas ficarem alinhadas. É
+           *     válido e abre em qualquer leitor.
+           * Nos dois casos o conteúdo é o MESMO do corpo, com as mesmas
+           * colunas, a mesma ordem e os mesmos formatos.
+           */
+
+          /* ---------- formatação brasileira ---------- */
+          const brlMail = function (v) {
+            const x = Number(v) || 0
+            return x
+              .toFixed(2)
+              .replace('.', ',')
+              .replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+          }
+          const dataMail = function (s) {
+            const t = String(s || '').slice(0, 10)
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return t || '—'
+            return t.slice(8, 10) + '/' + t.slice(5, 7) + '/' + t.slice(0, 4)
+          }
+
+          /* ---------- nome abreviado da loja (item c) ---------- */
+          const apelidoMail = {}
+          try {
+            const rsApM = $app.findRecordsByFilter(
+              'loja_abreviado',
+              "empresa = 'casafruti' && bandeira = 'CASAFRUTI'",
+              'codigo',
+              200,
+              0,
+            )
+            for (const rApM of rsApM || []) {
+              const ceM = String(rApM.getInt('codigo'))
+              const abM = String(rApM.getString('abreviado') || '').trim()
+              if (ceM && abM) apelidoMail[ceM] = abM
+            }
+          } catch (_eApM) {
+            try {
+              console.log('[saltos] abreviado no e-mail falhou: ' + String(_eApM).slice(0, 110))
+            } catch (_) {}
+          }
+          const nomeLojaMail = function (ce) {
+            const k = String(Number(ce))
+            return apelidoMail[k] || 'LOJA ' + k
+          }
+
+          /* ---------- ITEM c: ordenar por loja ---------- */
+          const listaMail = achados.slice().sort(function (x, y) {
+            const dx = String(x.data_ref || '')
+            const dy = String(y.data_ref || '')
+            if (Number(x.codemp) !== Number(y.codemp)) return Number(x.codemp) - Number(y.codemp)
+            if (dx !== dy) return dx < dy ? -1 : 1
+            return Number(x.codprod) - Number(y.codprod)
+          })
+
+          /* ---------- ITEM d: descrição do produto ---------- */
+          const nomeProdMail = {}
+          try {
+            const cods = listaMail.map(function (x) {
+              return Number(x.codprod)
+            })
+            const uniq = []
+            const visto = {}
+            for (const c of cods) {
+              if (!visto[c]) {
+                visto[c] = 1
+                uniq.push(c)
+              }
+            }
+            for (let i = 0; i < uniq.length; i += 40) {
+              const bloco = uniq.slice(i, i + 40)
+              const filtro =
+                bloco
+                  .map(function (c) {
+                    return 'codprod = ' + c
+                  })
+                  .join(' || ') +
+                " && periodo = '" +
+                per +
+                "'"
+              try {
+                const rsP = $app.findRecordsByFilter(
+                  'casafruti_produto_metricas',
+                  filtro,
+                  'codprod',
+                  400,
+                  0,
+                )
+                for (const rP of rsP || []) {
+                  const cp = String(rP.getInt('codprod'))
+                  const nm = String(rP.getString('produto') || '').trim()
+                  if (nm && !nomeProdMail[cp]) nomeProdMail[cp] = nm
+                }
+              } catch (_) {}
+            }
+          } catch (eNm) {
+            try {
+              console.log('[saltos] descricao falhou: ' + String(eNm).slice(0, 110))
+            } catch (_) {}
+          }
+
+          /* ---------- corpo em HTML (TODAS as linhas, item g) ---------- */
           let linhasHtml = ''
-          for (const a of achados.slice(0, 60)) {
+          for (const a of listaMail) {
             linhasHtml +=
               '<tr>' +
-              '<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb">' +
+              '<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;white-space:nowrap">' +
               a.codemp +
               '</td>' +
-              '<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb">' +
+              '<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;white-space:nowrap;color:#6b7280">' +
+              nomeLojaMail(a.codemp) +
+              '</td>' +
+              '<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;white-space:nowrap">' +
               a.codprod +
               '</td>' +
               '<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb">' +
-              a.data_ref +
+              (nomeProdMail[String(a.codprod)] || '—') +
               '</td>' +
-              '<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;text-align:right">' +
-              a.custo_antes.toFixed(5) +
+              '<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;white-space:nowrap">' +
+              dataMail(a.data_ref) +
               '</td>' +
-              '<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;text-align:right">' +
-              a.custo_depois.toFixed(5) +
+              '<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;text-align:right;white-space:nowrap">' +
+              brlMail(a.qtd_depois) +
               '</td>' +
-              '<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;text-align:right;color:#b91c1c"><strong>' +
-              a.razao.toFixed(2) +
+              '<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;text-align:right;white-space:nowrap">' +
+              brlMail(a.custo_antes) +
+              '</td>' +
+              '<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;text-align:right;white-space:nowrap">' +
+              brlMail(a.custo_depois) +
+              '</td>' +
+              '<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;text-align:right;white-space:nowrap;color:#9a3412"><strong>' +
+              Number(a.razao).toFixed(2) +
               'x</strong></td>' +
               '</tr>'
           }
 
+          /**
+           * ITEM a + b: caixa SALMÃO com o emblema branco à esquerda.
+           * O salmão é o da logomarca (#E9967A). Texto escuro (#7C2D12) para
+           * manter contraste — branco sobre salmão fica abaixo do mínimo de
+           * leitura em tela e em impressão.
+           */
           const html =
-            '<div style="font-family:Arial,Helvetica,sans-serif;max-width:720px;margin:0 auto;color:#1f2937">' +
-            '<div style="background:#B91C1C;color:#fff;padding:14px 20px;border-radius:8px 8px 0 0">' +
-            '<strong style="font-size:15px">Gestão Casafruti — entrada fora do padrão de preço/unidade</strong></div>' +
+            '<div style="font-family:Arial,Helvetica,sans-serif;max-width:980px;margin:0 auto;color:#1f2937">' +
+            '<div style="background:#E9967A;padding:16px 20px;border-radius:8px 8px 0 0;display:flex;align-items:center;gap:12px">' +
+            /* emblema: quadrado branco com o CF da marca */
+            '<div style="width:38px;height:38px;min-width:38px;background:#FFFFFF;border-radius:8px;text-align:center;line-height:38px;font-weight:bold;font-size:15px;color:#C2410C;letter-spacing:-1px">CF</div>' +
+            '<div style="color:#7C2D12;font-size:15px;font-weight:bold;line-height:1.25">' +
+            'Gestão Casafruti — entrada fora do padrão de preço/unidade' +
+            '</div>' +
+            '</div>' +
             '<div style="padding:20px;border:1px solid #e5e7eb;border-top:0;border-radius:0 0 8px 8px">' +
             '<p style="margin:0 0 14px;font-size:14px">Foram encontradas <strong>' +
             achados.length +
@@ -1183,44 +1342,501 @@ routerAdd(
             LIMITE_SALTO +
             'x em relação ao lançamento anterior. Isso normalmente indica <strong>troca de unidade (caixa \u2192 unidade)</strong> ou erro de digitação da nota.</p>' +
             '<table style="width:100%;border-collapse:collapse;font-size:12px">' +
-            '<thead><tr style="background:#F9FAFB">' +
+            '<thead><tr style="background:#FDF2EC">' +
             '<th style="text-align:left;padding:6px 10px;border-bottom:2px solid #e5e7eb">Loja</th>' +
-            '<th style="text-align:left;padding:6px 10px;border-bottom:2px solid #e5e7eb">Produto</th>' +
+            '<th style="text-align:left;padding:6px 10px;border-bottom:2px solid #e5e7eb">Nome</th>' +
+            '<th style="text-align:left;padding:6px 10px;border-bottom:2px solid #e5e7eb">Código</th>' +
+            '<th style="text-align:left;padding:6px 10px;border-bottom:2px solid #e5e7eb">Descrição do produto</th>' +
             '<th style="text-align:left;padding:6px 10px;border-bottom:2px solid #e5e7eb">Data</th>' +
+            '<th style="text-align:right;padding:6px 10px;border-bottom:2px solid #e5e7eb">Qtd</th>' +
             '<th style="text-align:right;padding:6px 10px;border-bottom:2px solid #e5e7eb">Custo antes</th>' +
             '<th style="text-align:right;padding:6px 10px;border-bottom:2px solid #e5e7eb">Custo depois</th>' +
             '<th style="text-align:right;padding:6px 10px;border-bottom:2px solid #e5e7eb">Salto</th>' +
             '</tr></thead><tbody>' +
             linhasHtml +
             '</tbody></table>' +
-            (achados.length > 60
-              ? '<p style="font-size:12px;color:#6b7280">… e mais ' +
-                (achados.length - 60) +
-                ' entradas.</p>'
-              : '') +
             '<p style="margin:18px 0 0;font-size:13px">Para ver na tela: <strong>Gestão Casafruti \u2192 CMV \u2192 filtro "Faixa de CMV" \u2192 seção "Entradas fora do padrão"</strong>.</p>' +
-            '<p style="margin-top:20px;font-size:11px;color:#9ca3af">Portal de Gestão Executivo \u00b7 detec\u00e7\u00e3o autom\u00e1tica \u00b7 ' +
+            '<p style="margin-top:20px;font-size:11px;color:#9ca3af">Portal de Gestão Executivo \u00b7 detecção automática \u00b7 ' +
             new Date().toISOString().slice(0, 16).replace('T', ' ') +
             ' UTC</p></div></div>'
 
+          /**
+           * ANEXOS — ITEM h (xlsx e pdf com o MESMO conteúdo do corpo).
+           * Sem biblioteca no JSVM: as duas funções abaixo montam os arquivos
+           * byte a byte. O conteúdo vem de `listaMail`, a mesma lista do
+           * corpo e na mesma ordem.
+           */
+          const cabMail = [
+            'Loja',
+            'Nome',
+            'Código',
+            'Descrição do produto',
+            'Data',
+            'Qtd',
+            'Custo antes',
+            'Custo depois',
+            'Salto',
+          ]
+          const linhasMail = listaMail.map(function (a) {
+            return [
+              String(a.codemp),
+              nomeLojaMail(a.codemp),
+              String(a.codprod),
+              nomeProdMail[String(a.codprod)] || '—',
+              dataMail(a.data_ref),
+              brlMail(a.qtd_depois),
+              brlMail(a.custo_antes),
+              brlMail(a.custo_depois),
+              Number(a.razao).toFixed(2) + 'x',
+            ]
+          })
+
+          /* ---------- CRC32 (o ZIP precisa dele) ---------- */
+          const crc32 = function (bytes) {
+            let crc = 0xffffffff
+            for (let i = 0; i < bytes.length; i++) {
+              crc ^= bytes[i]
+              for (let j = 0; j < 8; j++) {
+                crc = crc & 1 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1
+              }
+            }
+            crc = (crc ^ 0xffffffff) >>> 0
+            return crc
+          }
+          const utf8 = function (s) {
+            const out = []
+            for (let i = 0; i < s.length; i++) {
+              let c = s.charCodeAt(i)
+              if (c < 0x80) out.push(c)
+              else if (c < 0x800) {
+                out.push(0xc0 | (c >> 6), 0x80 | (c & 63))
+              } else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+                const c2 = s.charCodeAt(i + 1)
+                const cp = 0x10000 + ((c - 0xd800) << 10) + (c2 - 0xdc00)
+                out.push(
+                  0xf0 | (cp >> 18),
+                  0x80 | ((cp >> 12) & 63),
+                  0x80 | ((cp >> 6) & 63),
+                  0x80 | (cp & 63),
+                )
+                i++
+              } else {
+                out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63))
+              }
+            }
+            return out
+          }
+          const xmlEsc = function (s) {
+            return String(s)
+              .replace(/&/g, '&amp;')
+              .replace(/</g, '&lt;')
+              .replace(/>/g, '&gt;')
+              .replace(/"/g, '&quot;')
+          }
+          const colLetra = function (n) {
+            let s = ''
+            let x = n
+            while (x > 0) {
+              const m = (x - 1) % 26
+              s = String.fromCharCode(65 + m) + s
+              x = Math.floor((x - 1) / 26)
+            }
+            return s
+          }
+
+          /**
+           * ZIP com método STORE (sem compressão). É válido e abre no Excel.
+           * Um ZIP = para cada arquivo, cabeçalho local + dados; no fim o
+           * diretório central e o "end of central directory".
+           */
+          const montarZip = function (arquivos) {
+            const partes = []
+            const central = []
+            let offset = 0
+            for (const arq of arquivos) {
+              const nomeB = utf8(arq.nome)
+              const dados = arq.dados
+              const crc = crc32(dados)
+              const tam = dados.length
+
+              const local = []
+              const push16 = function (a, v) {
+                a.push(v & 255, (v >> 8) & 255)
+              }
+              const push32 = function (a, v) {
+                a.push(v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >> 24) & 255)
+              }
+              push32(local, 0x04034b50)
+              push16(local, 20)
+              push16(local, 0x0800) /* nomes em UTF-8 */
+              push16(local, 0) /* STORE */
+              push16(local, 0)
+              push16(local, 0)
+              push32(local, crc)
+              push32(local, tam)
+              push32(local, tam)
+              push16(local, nomeB.length)
+              push16(local, 0)
+              for (const b of nomeB) local.push(b)
+              for (const b of dados) local.push(b)
+              partes.push(local)
+
+              const cdir = []
+              push32(cdir, 0x02014b50)
+              push16(cdir, 20)
+              push16(cdir, 20)
+              push16(cdir, 0x0800)
+              push16(cdir, 0)
+              push16(cdir, 0)
+              push16(cdir, 0)
+              push32(cdir, crc)
+              push32(cdir, tam)
+              push32(cdir, tam)
+              push16(cdir, nomeB.length)
+              push16(cdir, 0)
+              push16(cdir, 0)
+              push16(cdir, 0)
+              push16(cdir, 0)
+              push32(cdir, 0)
+              push32(cdir, offset)
+              for (const b of nomeB) cdir.push(b)
+              central.push(cdir)
+
+              offset += local.length
+            }
+            const fim = []
+            const push16 = function (a, v) {
+              a.push(v & 255, (v >> 8) & 255)
+            }
+            const push32 = function (a, v) {
+              a.push(v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >> 24) & 255)
+            }
+            let tamCentral = 0
+            for (const cd of central) tamCentral += cd.length
+            push32(fim, 0x06054b50)
+            push16(fim, 0)
+            push16(fim, 0)
+            push16(fim, arquivos.length)
+            push16(fim, arquivos.length)
+            push32(fim, tamCentral)
+            push32(fim, offset)
+            push16(fim, 0)
+            const tudo = []
+            for (const p of partes) for (const b of p) tudo.push(b)
+            for (const p of central) for (const b of p) tudo.push(b)
+            for (const b of fim) tudo.push(b)
+            return tudo
+          }
+
+          /**
+           * XLSX mínimo válido: [Content_Types].xml, _rels/.rels,
+           * xl/workbook.xml, xl/_rels/workbook.xml.rels e xl/worksheets/sheet1.xml.
+           * Todas as células são texto (`t="inlineStr"`) para não depender de
+           * styles.xml — números como "42,38" ficam como o dono pediu.
+           */
+          const gerarXlsx = function () {
+            const ct =
+              '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+              '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+              '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+              '<Default Extension="xml" ContentType="application/xml"/>' +
+              '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+              '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+              '</Types>'
+            const rels =
+              '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+              '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+              '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>' +
+              '</Relationships>'
+            const wb =
+              '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+              '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +
+              'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+              '<sheets><sheet name="Entradas" sheetId="1" r:id="rId1"/></sheets></workbook>'
+            const wbRels =
+              '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+              '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+              '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>' +
+              '</Relationships>'
+
+            let rows = ''
+            const todas = [cabMail].concat(linhasMail)
+            for (let r = 0; r < todas.length; r++) {
+              let cells = ''
+              for (let c = 0; c < todas[r].length; c++) {
+                const ref = colLetra(c + 1) + String(r + 1)
+                cells +=
+                  '<c r="' + ref + '" t="inlineStr"><is><t>' + xmlEsc(todas[r][c]) + '</t></is></c>'
+              }
+              rows += '<row r="' + (r + 1) + '">' + cells + '</row>'
+            }
+            const sheet =
+              '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+              '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+              '<sheetData>' +
+              rows +
+              '</sheetData></worksheet>'
+
+            return montarZip([
+              { nome: '[Content_Types].xml', dados: utf8(ct) },
+              { nome: '_rels/.rels', dados: utf8(rels) },
+              { nome: 'xl/workbook.xml', dados: utf8(wb) },
+              { nome: 'xl/_rels/workbook.xml.rels', dados: utf8(wbRels) },
+              { nome: 'xl/worksheets/sheet1.xml', dados: utf8(sheet) },
+            ])
+          }
+
+          /**
+           * PDF 1.4 com a tabela. Courier 7pt para as colunas alinharem por
+           * caractere; cabeçalho repetido a cada página. A4 retrato,
+           * margem 28pt. O texto é latin1 (os acentos do português cabem).
+           */
+          const gerarPdf = function () {
+            /**
+             * WinAnsiEncoding — a fonte do PDF é declarada com /WinAnsiEncoding,
+             * então cada caractere tem de sair como o BYTE daquela tabela, não
+             * como o code point Unicode. Acima de 127 os dois divergem: "ç" é
+             * U+00E7 mas o byte é 0xE7; "ã" é U+00E3, byte 0xE3; e as aspas
+             * tipográficas e o travessão só existem em 0x91..0x97.
+             * Sem esta tabela o texto abre como "DescriÃ§Ã£o" — medido.
+             */
+            const WINANSI = {
+              0x20ac: 0x80,
+              0x201a: 0x82,
+              0x0192: 0x83,
+              0x201e: 0x84,
+              0x2026: 0x85,
+              0x2020: 0x86,
+              0x2021: 0x87,
+              0x02c6: 0x88,
+              0x2030: 0x89,
+              0x0160: 0x8a,
+              0x2039: 0x8b,
+              0x0152: 0x8c,
+              0x017d: 0x8e,
+              0x2018: 0x91,
+              0x2019: 0x92,
+              0x201c: 0x93,
+              0x201d: 0x94,
+              0x2022: 0x95,
+              0x2013: 0x96,
+              0x2014: 0x97,
+              0x02dc: 0x98,
+              0x2122: 0x99,
+              0x0161: 0x9a,
+              0x203a: 0x9b,
+              0x0153: 0x9c,
+              0x017e: 0x9e,
+              0x0178: 0x9f,
+              0x2192: 0x3e,
+            }
+            const lat1 = function (s) {
+              let out = ''
+              for (let i = 0; i < s.length; i++) {
+                const c = s.charCodeAt(i)
+                if (c < 128) out += s.charAt(i)
+                else if (WINANSI[c] !== undefined) out += String.fromCharCode(WINANSI[c])
+                else if (c >= 0xa0 && c <= 0xff) out += String.fromCharCode(c)
+                else out += '?'
+              }
+              return out
+            }
+            const escPdf = function (s) {
+              return lat1(s).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)')
+            }
+            /* larguras em pt: 9 colunas somando ~540 (A4 595 - margens) */
+            const larg = [26, 52, 44, 190, 54, 40, 48, 48, 38]
+            const x0 = 28
+            const yTopo = 800
+            const alt = 11
+
+            const pagina = function (linhas, primeira, nPag, nTot) {
+              let ops = ''
+              let y = yTopo
+              if (primeira) {
+                ops +=
+                  'BT /F2 11 Tf 28 826 Td (' +
+                  escPdf('Gestao Casafruti - entrada fora do padrao de preco/unidade') +
+                  ') Tj ET\n'
+                ops +=
+                  'BT /F1 8 Tf 28 812 Td (' +
+                  escPdf(
+                    'Periodo ' +
+                      per +
+                      ' - ' +
+                      achados.length +
+                      ' entrada(s) com salto acima de ' +
+                      LIMITE_SALTO +
+                      'x',
+                  ) +
+                  ') Tj ET\n'
+                y = yTopo
+              }
+              /* cabeçalho da tabela */
+              let xh = x0
+              const alinh = ['L', 'L', 'L', 'L', 'L', 'R', 'R', 'R', 'R']
+              for (let i = 0; i < cabMail.length; i++) {
+                const txt = cabMail[i]
+                const px = alinh[i] === 'R' ? xh + larg[i] - 3 - txt.length * 4.2 : xh + 2
+                ops +=
+                  'BT /F3 7 Tf ' +
+                  px.toFixed(1) +
+                  ' ' +
+                  y.toFixed(1) +
+                  ' Td (' +
+                  escPdf(txt) +
+                  ') Tj ET\n'
+                xh += larg[i]
+              }
+              ops +=
+                '0.6 w ' +
+                x0 +
+                ' ' +
+                (y - 3).toFixed(1) +
+                ' m ' +
+                (x0 + 540) +
+                ' ' +
+                (y - 3).toFixed(1) +
+                ' l S\n'
+              y -= alt
+              for (const linha of linhas) {
+                let xc = x0
+                for (let i = 0; i < linha.length; i++) {
+                  let txt = String(linha[i] || '')
+                  const maxC = Math.max(3, Math.floor(larg[i] / 4.2))
+                  if (txt.length > maxC) txt = txt.slice(0, maxC - 1) + '.'
+                  const px = alinh[i] === 'R' ? xc + larg[i] - 3 - txt.length * 4.2 : xc + 2
+                  ops +=
+                    'BT /F1 7 Tf ' +
+                    px.toFixed(1) +
+                    ' ' +
+                    y.toFixed(1) +
+                    ' Td (' +
+                    escPdf(txt) +
+                    ') Tj ET\n'
+                  xc += larg[i]
+                }
+                y -= alt
+              }
+              ops +=
+                'BT /F1 7 Tf 28 24 Td (' + escPdf('Pagina ' + nPag + ' de ' + nTot) + ') Tj ET\n'
+              return ops
+            }
+
+            /* quantas linhas cabem por página: (800-40)/11 ~ 69; uso 64 */
+            const porPag = 64
+            const blocos = []
+            for (let i = 0; i < linhasMail.length; i += porPag) {
+              blocos.push(linhasMail.slice(i, i + porPag))
+            }
+            if (!blocos.length) blocos.push([])
+            const conteudos = []
+            for (let i = 0; i < blocos.length; i++) {
+              conteudos.push(pagina(blocos[i], i === 0, i + 1, blocos.length))
+            }
+
+            /* monta o PDF: 1 objeto catalogo, 2 pages, 3.. fontes, depois paginas */
+            const objs = []
+            const nPag = conteudos.length
+            const idFonte1 = 3
+            const idFonte2 = 4
+            const idFonte3 = 5
+            const idPrimeiraPag = 6
+
+            objs.push('<< /Type /Catalog /Pages 2 0 R >>')
+            let kids = ''
+            for (let i = 0; i < nPag; i++) kids += idPrimeiraPag + i + ' 0 R '
+            objs.push('<< /Type /Pages /Count ' + nPag + ' /Kids [' + kids + '] >>')
+            objs.push(
+              '<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>',
+            )
+            objs.push(
+              '<< /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold /Encoding /WinAnsiEncoding >>',
+            )
+            objs.push(
+              '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+            )
+            for (let i = 0; i < nPag; i++) {
+              const idConteudo = idPrimeiraPag + nPag + i
+              objs.push(
+                '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] ' +
+                  '/Resources << /Font << /F1 ' +
+                  idFonte1 +
+                  ' 0 R /F2 ' +
+                  idFonte2 +
+                  ' 0 R /F3 ' +
+                  idFonte3 +
+                  ' 0 R >> >> /Contents ' +
+                  idConteudo +
+                  ' 0 R >>',
+              )
+            }
+            for (let i = 0; i < nPag; i++) {
+              const fluxo = conteudos[i]
+              objs.push('<< /Length ' + fluxo.length + ' >>\nstream\n' + fluxo + 'endstream')
+            }
+
+            let pdf = '%PDF-1.4\n'
+            const pos = []
+            for (let i = 0; i < objs.length; i++) {
+              pos.push(pdf.length)
+              pdf += i + 1 + ' 0 obj\n' + objs[i] + '\nendobj\n'
+            }
+            const inicioXref = pdf.length
+            pdf += 'xref\n0 ' + (objs.length + 1) + '\n0000000000 65535 f \n'
+            for (const p of pos) {
+              pdf += ('0000000000' + p).slice(-10) + ' 00000 n \n'
+            }
+            pdf +=
+              'trailer\n<< /Size ' +
+              (objs.length + 1) +
+              ' /Root 1 0 R >>\nstartxref\n' +
+              inicioXref +
+              '\n%%EOF\n'
+            /* PDF: cada char já é um BYTE da WinAnsi — nada de utf8 aqui */
+            const bytesPdf = []
+            for (let i = 0; i < pdf.length; i++) bytesPdf.push(pdf.charCodeAt(i) & 0xff)
+            return bytesPdf
+          }
+
+          const anexoXlsx = gerarXlsx()
+          const anexoPdf = gerarPdf()
+          const nomeBase = 'entradas-fora-do-padrao-' + per + '-' + achados.length + '-itens'
+
+          /**
+           * VERSÃO TEXTO — mesma lista do corpo e dos anexos (item g: sem
+           * limite). Antes cortava em 60 e usava 5 decimais com ponto.
+           */
           const texto =
             'Gestão Casafruti — entrada fora do padrão de preço/unidade (' +
             per +
             ')\n\n' +
-            achados
-              .slice(0, 60)
+            'Foram encontradas ' +
+            achados.length +
+            ' entradas de NF em ' +
+            per +
+            ' com salto de custo acima de ' +
+            LIMITE_SALTO +
+            'x em relação ao lançamento anterior.\n\n' +
+            listaMail
               .map(function (a) {
                 return (
                   '- loja ' +
                   a.codemp +
-                  ' produto ' +
+                  ' (' +
+                  nomeLojaMail(a.codemp) +
+                  ') código ' +
                   a.codprod +
+                  ' ' +
+                  (nomeProdMail[String(a.codprod)] || '') +
                   ' em ' +
-                  a.data_ref +
+                  dataMail(a.data_ref) +
+                  ' qtd ' +
+                  brlMail(a.qtd_depois) +
                   ': R$ ' +
-                  a.custo_antes.toFixed(5) +
+                  brlMail(a.custo_antes) +
                   ' -> R$ ' +
-                  a.custo_depois.toFixed(5) +
+                  brlMail(a.custo_depois) +
                   ' (' +
                   a.razao.toFixed(2) +
                   'x)'
@@ -1229,7 +1845,22 @@ routerAdd(
               .join('\n')
 
           for (const email of destinos) {
+            /**
+             * ANEXOS — ITEM h. Os bytes já estão em memória; o `$filesystem`
+             * transforma em `io.Reader`, que é o que o MailerMessage aceita.
+             * Os readers são fechados no `finally`, como manda a doc do
+             * PocketBase — sem isso o processo guarda o descritor.
+             */
+            let rXlsx = null
+            let rPdf = null
             try {
+              const fXlsx = $filesystem.fileFromBytes(anexoXlsx, nomeBase + '.xlsx')
+              const fPdf = $filesystem.fileFromBytes(anexoPdf, nomeBase + '.pdf')
+              rXlsx = fXlsx.reader.open()
+              rPdf = fPdf.reader.open()
+              const anexos = {}
+              anexos[nomeBase + '.xlsx'] = rXlsx
+              anexos[nomeBase + '.pdf'] = rPdf
               const msg = new MailerMessage({
                 from: { address: remetente, name: 'Portal de Gestão Executivo' },
                 to: [{ address: email }],
@@ -1240,6 +1871,7 @@ routerAdd(
                   per,
                 html: html,
                 text: texto,
+                attachments: anexos,
               })
               $app.newMailClient().send(msg)
               avisoEnviado++
@@ -1255,6 +1887,14 @@ routerAdd(
                 rec.set('status', 'pendente')
                 rec.set('tentativas', 0)
                 $app.save(rec)
+              } catch (_) {}
+            } finally {
+              /* fecha os readers dos anexos — exigencia da doc do PocketBase */
+              try {
+                if (rXlsx) rXlsx.close()
+              } catch (_) {}
+              try {
+                if (rPdf) rPdf.close()
               } catch (_) {}
             }
           }

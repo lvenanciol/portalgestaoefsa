@@ -39,6 +39,7 @@ import { useEffect, useState } from 'react'
 import { AlertTriangle, Loader2, X } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { GridConfiguravel, type ColunaGrid } from '@/components/common/GridConfiguravel'
+import { BarraProgresso } from '@/components/casafruti/BarraProgresso'
 import { useNomesLojas } from '@/hooks/useNomesLojas'
 
 /**
@@ -121,10 +122,61 @@ export function PainelCorrigirCusto({
    * `casafruti_custo_override`. Em paralelo, 300 requisições de uma vez
    * saturam o PocketBase — foi o que já derrubou a tela em 05/12.
    */
+  /**
+   * PROGRESSO REAL DO CARREGAMENTO — TAREFA CFAT a, 25/12/2026.
+   * O backend grava a etapa concluída em `sankhya_cache`
+   * (`casafruti_cc_prog_<periodo>_<empresas>`) e este efeito lê a cada 700 ms.
+   * O % da barra é etapa/total, nunca animação por tempo.
+   */
+  const [progPct, setProgPct] = useState(0)
+  const [progEtapa, setProgEtapa] = useState('iniciando…')
   const [gravandoTodos, setGravandoTodos] = useState(false)
   const [progresso, setProgresso] = useState<{ feito: number; total: number } | null>(null)
 
   const chave = empresas.join(',')
+  const periodo = String(ano) + String(mes).padStart(2, '0')
+
+  /**
+   * LEITOR DO PROGRESSO — lê a chave que o backend grava, a cada 700 ms,
+   * enquanto o carregamento está em andamento. Best-effort: se a leitura
+   * falhar, o carregamento continua e a barra fica na última etapa lida.
+   */
+  useEffect(() => {
+    if (!carregando) return
+    let vivo = true
+    const chaveProg = 'casafruti_cc_prog_' + periodo + '_' + (chave || '0')
+    const ler = async () => {
+      try {
+        const r = (await pb.send(
+          `/api/collections/sankhya_cache/records?filter=${encodeURIComponent(
+            `chave='${chaveProg}'`,
+          )}&perPage=1`,
+          { method: 'GET' },
+        )) as any
+        const reg = r?.items?.[0]
+        if (!vivo || !reg) return
+        let p: any = {}
+        try {
+          p = JSON.parse(reg.payload || '{}')
+        } catch (_) {
+          /* payload corrompido: segue sem progresso, o carregamento nao para */
+        }
+        if (typeof p.pct === 'number') {
+          /* nunca anda para trás: o backend grava em ordem crescente */
+          setProgPct((prev) => Math.max(prev, Math.min(100, p.pct)))
+        }
+        if (p.etapa) setProgEtapa(String(p.etapa))
+      } catch (_) {
+        /* leitura de progresso e best-effort */
+      }
+    }
+    void ler()
+    const t = setInterval(() => void ler(), 700)
+    return () => {
+      vivo = false
+      clearInterval(t)
+    }
+  }, [carregando, periodo, chave])
 
   const carregar = async () => {
     if (!empresas.length) {
@@ -134,9 +186,11 @@ export function PainelCorrigirCusto({
     }
     setCarregando(true)
     setErro('')
+    setProgPct(0)
+    setProgEtapa('iniciando…')
     try {
       const r = await pb.send(
-        `/backend/v1/casafruti/corrigir-custo?ano=${ano}&mes=${mes}&empresa=${chave}&meses=${meses}`,
+        `/backend/v1/casafruti/corrigir-custo?ano=${ano}&mes=${mes}&empresa=${chave}&meses=${meses}&progresso=1`,
         { method: 'GET' },
       )
       const lista: CorrigirItem[] = r.itens || []
@@ -517,9 +571,21 @@ export function PainelCorrigirCusto({
       )}
 
       {carregando ? (
-        <div className="px-3 py-6 text-center text-[11.5px] text-gray-500 flex items-center justify-center gap-2">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          Buscando os custos de CD e das demais empresas…
+        /**
+         * BARRA DE PROGRESSO REAL — item a, 25/12/2026.
+         * Antes havia um spinner girando sem número. Agora a barra mostra o
+         * % de ETAPAS CONCLUÍDAS que o backend grava em `sankhya_cache`, no
+         * mesmo padrão do card Faturamento (etapa/total, não animação).
+         * O percentual fica DENTRO da barra, como o dono pediu.
+         */
+        <div className="flex-1 min-h-0 overflow-auto px-4 py-6">
+          <BarraProgresso
+            rotulo="Corrigir custo"
+            etapa={progPct}
+            total={100}
+            detalhe={progEtapa}
+            alturaMin={220}
+          />
         </div>
       ) : itens.length === 0 ? (
         <div className="px-3 py-6 text-center text-[11.5px] text-gray-500 flex items-center justify-center gap-2">

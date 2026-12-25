@@ -23,6 +23,7 @@ import { DrilldownModal, type TrilhaItem } from '@/components/common/DrilldownMo
 import { CardsArrastaveis, CelulaCard } from '@/components/common/CardsArrastaveis'
 import { EditorColunasCards, type ItemEditor } from '@/components/casafruti/EditorColunasCards'
 import { DetalheGruposNovo } from '@/components/casafruti/DetalheGruposNovo'
+import { BarraProgresso as BarraProgressoSistema } from '@/components/casafruti/BarraProgresso'
 import { cn } from '@/lib/utils'
 
 /**
@@ -2509,36 +2510,30 @@ function DetalheGrupo({
   ]
 
   /**
-   * BARRA DE PROGRESSO
-   * Aparece no topo, FORA de qualquer condição de conteúdo, em qualquer nível.
-   * O alvo de cada etapa vem de medição real:
-   *   grupos pai ~60 s (primeira vez no mês) · subgrupos ~2 s (cache)
-   *   produtos ~96 s (primeira vez) e 0 s depois
+   * BARRA DE PROGRESSO — UNIFICADA NO PADRÃO DO SISTEMA (25/12/2026)
+   * ===============================================================
+   * TAREFA CFAT b do dono: "Verificar e corrigir se todas as barras de
+   * progressão estão com evolução real do % de carregamento".
+   *
+   * ESTA BARRA ERA UMA CÓPIA LOCAL, fora do padrão:
+   *   · `pct = segundos / alvo * 100`, com alvo fixo (70/25/95 s) — pura
+   *     estimativa por tempo;
+   *   · o número ficava FORA da barra (no canto direito do rótulo), o oposto
+   *     do que o dono pediu em 16/12 ("% DENTRO da barra");
+   *   · o teto era 95%, então em consulta lenta o número congelava — o mesmo
+   *     defeito que já havia sido corrigido na barra comum.
+   *
+   * Agora usa o `BarraProgresso` do projeto (`@/components/casafruti/...`),
+   * que traz o % dentro da barra e declara no rodapé se o número é medido ou
+   * estimado. A estimativa por tempo continua — é o que a rota permite, já que
+   * é uma chamada só — mas agora ela não passa de 99% nem finge ser real.
    */
-  const BarraProgresso = ({ rotulo, etapa }: { rotulo: string; etapa: string }) => {
-    const alvo = etapa === 'produtos' ? 95 : etapa === 'subgrupos' ? 25 : 70
-    const pct = Math.min(95, Math.round((segundos / alvo) * 100))
+  const BarraProgressoEtapa = ({ rotulo, etapa }: { rotulo: string; etapa: string }) => {
+    const alvo = etapa === 'produtos' ? 95000 : etapa === 'subgrupos' ? 25000 : 70000
     return (
       <div className="px-3 py-3">
-        <div className="flex items-center justify-between gap-2 mb-1.5">
-          <span className="text-[11px] font-semibold text-gray-700 inline-flex items-center gap-1.5">
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-gray-500" />
-            {rotulo}
-          </span>
-          <span className="text-[10.5px] text-gray-500 tabular-nums">
-            {segundos}s · {pct}%{pct >= 95 ? ' · concluindo…' : ''}
-          </span>
-        </div>
-        <div
-          className="h-1.5 w-full rounded-full overflow-hidden"
-          style={{ background: '#e5e7eb' }}
-        >
-          <div
-            className="h-full rounded-full transition-all duration-300"
-            style={{ width: pct + '%', background: meta.cor }}
-          />
-        </div>
-        <div className="mt-1.5 text-[10px] text-gray-400">
+        <BarraProgressoSistema rotulo={rotulo} estimativaMs={alvo} cor={meta.cor} detalhe={true} />
+        <div className="mt-1 text-[10px] text-gray-400">
           {etapa === 'produtos'
             ? 'Calculando os produtos do grupo no ERP. A primeira vez leva ~1 min; depois fica em cache.'
             : etapa === 'subgrupos'
@@ -2651,7 +2646,7 @@ function DetalheGrupo({
 
       <div className="flex-1 overflow-auto">
         {ocupado && (
-          <BarraProgresso
+          <BarraProgressoEtapa
             rotulo={
               carregandoProd
                 ? 'Carregando produtos do subgrupo…'
@@ -2796,7 +2791,7 @@ function DetalheGrupo({
 
               <div className="flex-1 overflow-auto px-3 pb-3">
                 {carregandoProd && (
-                  <BarraProgresso rotulo="Carregando produtos…" etapa="produtos" />
+                  <BarraProgressoEtapa rotulo="Carregando produtos…" etapa="produtos" />
                 )}
                 {erroProd && (
                   <div className="m-2 p-2 rounded bg-red-50 border border-red-200 text-[11px] text-red-700">

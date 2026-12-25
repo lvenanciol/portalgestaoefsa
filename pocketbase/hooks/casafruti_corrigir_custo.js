@@ -80,6 +80,52 @@ routerAdd(
     const periodo = String(ano) + String(mes).padStart(2, '0')
 
     /**
+     * PROGRESSO REAL DO CARREGAMENTO — TAREFA CFAT a, 25/12/2026
+     * =========================================================
+     * O DONO: "Após clicar no botão 'corrigir custos' e durante o carregamento
+     * da tela corrigir custos, exibir barra de progressão real com % de
+     * evolução dentro da barra, no padrão das telas que possuem barra de
+     * progressão."
+     *
+     * "REAL" aqui tem um sentido preciso, e é o mesmo que o card Faturamento
+     * já usa no Recalcular: cada ETAPA concluída grava seu peso em
+     * `sankhya_cache`, na chave `casafruti_cc_prog_<periodo>_<empresas>`, e o
+     * front lê essa chave a cada 700 ms. O número que aparece na barra é
+     * etapa concluída / total de etapas — não uma animação por tempo.
+     *
+     * PESOS (o que custa caro é a ida ao ERP, não a leitura local):
+     *    5  lendo os candidatos da base
+     *   25  confirmando o custo real de cada produto
+     *   45  última venda (ERP)
+     *   65  custo médio das entradas (ERP)
+     *   85  custo do CD e custo frequente (ERP)
+     *   95  overrides já gravados
+     *  100  pronto
+     *
+     * Só grava quando o front pede (`&progresso=1`), para não custar nada na
+     * abertura normal da tela.
+     */
+    const chaveProgCC = 'casafruti_cc_prog_' + periodo + '_' + (empListaCC.join('-') || '0')
+    const gravaProgCC = function (pct, etapa) {
+      if (String(q.progresso || '') !== '1') return
+      try {
+        const colP = $app.findCollectionByNameOrId('sankhya_cache')
+        let recP = null
+        try {
+          recP = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveProgCC })
+        } catch (_) {}
+        if (!recP) {
+          recP = new Record(colP)
+          recP.set('chave', chaveProgCC)
+        }
+        recP.set('payload', JSON.stringify({ pct: pct, etapa: etapa }))
+        recP.set('gerado_em', new Date().toISOString())
+        $app.save(recP)
+      } catch (_) {}
+    }
+    gravaProgCC(2, 'iniciando…')
+
+    /**
      * NOMES DAS EMPRESAS — a tela mostra o nome, nao o codigo.
      * Mesma tabela da rota `sem-custo-itens` e do painel.
      */
@@ -157,6 +203,7 @@ routerAdd(
     } catch (_) {}
     for (const empAtual of empListaCC) {
       /** 1) candidatos: produto x empresa com custo <= 0,01 e venda > 0 */
+      gravaProgCC(5, 'lendo os candidatos da base')
       const cands = []
       try {
         let off = 0
@@ -186,6 +233,7 @@ routerAdd(
        * 2) confirma o custo em `casafruti_custo` — a metrica pode estar
        * desatualizada e o produto ter custo lancado depois da carga.
        */
+      gravaProgCC(25, 'confirmando o custo real')
       const semCusto = []
       for (const c2 of cands) {
         let real
@@ -205,6 +253,7 @@ routerAdd(
       if (!semCusto.length) continue
 
       /** 3) data da ULTIMA VENDA naquela empresa — é a DTATUAL do lancamento */
+      gravaProgCC(45, 'última venda (ERP)')
       const ultimaVenda = {}
       try {
         const lista2 = semCusto.map(function (x) {
@@ -288,6 +337,7 @@ routerAdd(
        * 4) custo CD e custo frequente — MESMA regua do painel sem custo
        * (AVG(VLRTOT/QTDNEG) das entradas, janela `meses`).
        */
+      gravaProgCC(65, 'custo do CD e custo frequente (ERP)')
       const cd = {}
       const freq = {}
       try {
@@ -379,6 +429,7 @@ routerAdd(
       }
 
       /** 5) já existe override pendente para alguma linha? mostra o valor */
+      gravaProgCC(85, 'lendo as correções já gravadas')
       const jaCorrigido = {}
       try {
         let off5 = 0
@@ -420,6 +471,7 @@ routerAdd(
       }
     }
 
+    gravaProgCC(100, 'pronto')
     return e.json(200, {
       ok: true,
       empresa: emp,
