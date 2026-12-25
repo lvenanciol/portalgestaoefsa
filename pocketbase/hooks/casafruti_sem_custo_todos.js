@@ -558,7 +558,14 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-itens', (e) => {
    * Guardo 30 min; `?forcar=1` ignora.
    */
   const forcarC = String(q.forcar || '') === '1'
-  const chaveC = 'semcusto_itens_v4_' + periodo + '_' + meses + '_' + emp
+  /**
+   * v4 -> v5 — 25/12/2026: o CONTEÚDO mudou (o rótulo da empresa passou a ser
+   * o nome curto da loja). Sem subir a versão, o payload antigo — gravado com
+   * "LOJA 8", "LOJA 12" e "CASAFRUTI" — continuaria sendo servido por 30 min e
+   * a correção "não pegaria" na tela. Regra do projeto: mudou o conteúdo,
+   * sobe a chave na MESMA entrega.
+   */
+  const chaveC = 'semcusto_itens_v5_' + periodo + '_' + meses + '_' + emp
   if (!forcarC) {
     try {
       const regC = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveC })
