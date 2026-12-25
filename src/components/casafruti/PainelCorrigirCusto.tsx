@@ -536,7 +536,7 @@ export function PainelCorrigirCusto({
             colunas={colunas}
             linhas={itens}
             chaveLinha={(it) => String(it.codprod) + '|' + String(it.empresa)}
-            alturaMax="calc(100vh - 260px)"
+            alturaMax={520}
             vazio="Nenhum produto sem custo nesta seleção."
             /**
              * a3 — O ÚNICO "Gravar todos" do painel.
