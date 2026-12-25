@@ -124,9 +124,6 @@ routerAdd(
       } catch (_) {}
     }
     gravaProgCC(2, 'iniciando…')
-    try {
-      console.log('[corrigir] progresso ativo=' + (String(q.progresso || '') === '1'))
-    } catch (_) {}
 
     /**
      * NOMES DAS EMPRESAS — a tela mostra o nome, nao o codigo.
