@@ -961,7 +961,7 @@ routerAdd(
       } catch (_) {}
       try {
         console.log(
-          '[gp n3] entradas produtos=' +
+          '[gp n3] ENTRADAS produtos=' +
             codprods.length +
             ' faixa=' +
             Object.keys(out.faixa).length +
