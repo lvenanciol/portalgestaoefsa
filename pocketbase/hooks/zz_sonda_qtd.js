@@ -1,4 +1,37 @@
 /**
+ * 5) QTD DE ENTRADA POR (LOJA, PRODUTO, DATA) NO PERIODO — a coluna Qtd
+ *    do e-mail. Vem de TGFITE das notas de ENTRADA (TIPMOV='C'), que é o
+ *    que o dono chama de "quantidade de entrada do item na NF".
+ */
+const entradas = {}
+const errosEnt = []
+for (const empQ of [1, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14]) {
+  const rQ = rodar(
+    'SELECT ITE.CODPROD, TO_CHAR(CAB.DTNEG,' +
+      "'YYYY-MM-DD'" +
+      ') DT, SUM(ITE.QTDNEG) QTDE, MAX(CAB.CODTIPOPER) TOP ' +
+      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+      "WHERE CAB.TIPMOV = 'C' AND CAB.CODEMP = " +
+      empQ +
+      ' AND CAB.DTNEG >= TO_DATE(' +
+      "'" +
+      ini +
+      "','YYYYMMDD') AND CAB.DTNEG < TO_DATE('" +
+      fim +
+      "','YYYYMMDD') " +
+      'GROUP BY ITE.CODPROD, CAB.DTNEG',
+  )
+  if (rQ.erro) {
+    errosEnt.push(empQ + ': ' + rQ.erro)
+    continue
+  }
+  for (const row of rQ.rows || []) {
+    const k = String(empQ) + '|' + String(Number(row[0])) + '|' + String(row[1])
+    entradas[k] = { qtd: Number(row[2]) || 0, top: Number(row[3]) || 0 }
+  }
+}
+
+/**
  * SONDA TEMPORARIA - apagar depois.
  * Responde por que existem linhas de custo com qtdneg = 0 nos saltos.
  * GET /backend/v1/zz-sonda-qtd?periodo=202612
@@ -215,8 +248,8 @@ routerAdd(
 
     return e.json(200, {
       gravacao: { gravados: gravados, erros: gravadosErro },
-      tgfpro_descricoes: { erro: r4.erro || null, total: Object.keys(nomes).length },
-      nomes: nomes,
+      entradas: { total: Object.keys(entradas).length, erros: errosEnt },
+      mapaEntradas: entradas,
       ok: true,
       periodo: per,
       tgfcus_3produtos: { erro: r1.erro || null, rows: r1.rows || [] },
