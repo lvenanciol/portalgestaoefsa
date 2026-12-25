@@ -129,18 +129,45 @@ routerAdd(
      *    e `produto_metricas` só tem quem VENDEU no mês — os produtos sem venda
      *    (justamente os de qtd 0) ficam sem nome. TGFPRO cobre todos.
      */
-    const r4 = rodar(
-      'SELECT CODPROD, DESCRPROD FROM TGFPRO WHERE CODPROD IN (' +
-        'SELECT DISTINCT CODPROD FROM TGFCUS WHERE DTATUAL >= TO_DATE(' +
-        "'" +
-        ini +
-        "','YYYYMMDD') AND DTATUAL < TO_DATE('" +
-        fim +
-        "','YYYYMMDD')) ORDER BY CODPROD",
-    )
+    /**
+     * 4) NOME DO PRODUTO em TGFPRO, POR FAIXAS DE CODPROD.
+     *    O DbExplorerSP corta a resposta em 5.000 LINHAS (medido 24/12) — com
+     *    um SELECT só, os produtos de código alto ficavam de fora sem erro.
+     *    Faixas de 4.000 cobrem cada bloco com folga.
+     */
+    const nomes = {}
+    const faixas = [
+      [0, 4000],
+      [4001, 8000],
+      [8001, 12000],
+      [12001, 16000],
+      [16001, 20000],
+      [20001, 24000],
+      [24000, 99999999],
+    ]
+    const errosFaixa = []
+    for (const fx of faixas) {
+      const rF = rodar(
+        'SELECT CODPROD, DESCRPROD FROM TGFPRO WHERE CODPROD >= ' +
+          fx[0] +
+          ' AND CODPROD <= ' +
+          fx[1] +
+          ' ORDER BY CODPROD',
+      )
+      if (rF.erro) {
+        errosFaixa.push(fx[0] + '-' + fx[1] + ': ' + rF.erro)
+        continue
+      }
+      for (const row of rF.rows || []) {
+        const cp = Number(row[0])
+        if (cp) nomes[cp] = String(row[1] || '').trim()
+      }
+    }
+    const r4 = { erro: errosFaixa.length ? errosFaixa.join(' | ') : null, rows: [] }
 
     return e.json(200, {
-      tgfpro_descricoes: { erro: r4.erro || null, rows: r4.rows || [] },
+      tgfpro_descricoes: { erro: r4.erro || null, total: Object.keys(nomes).length },
+      nomes: nomes,
       ok: true,
       periodo: per,
       tgfcus_3produtos: { erro: r1.erro || null, rows: r1.rows || [] },
