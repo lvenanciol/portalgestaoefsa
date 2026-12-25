@@ -801,13 +801,43 @@ routerAdd(
       const out = { faixa: {}, custoCd: {}, custoFreq: {}, lojasSemCusto: {} }
       if (!codprods.length) return out
       const periodoN3 = String(ano) + String(mes).padStart(2, '0')
+      /**
+       * A CHAVE PRECISA CARREGAR A LISTA — DEFEITO MEDIDO, 25/12/2026.
+       * ============================================================
+       * A v1 gravava `casafruti_entradas_n3_<periodo>_m<meses>_e<lojas>` —
+       * SEM o grupo. Consequência medida nesta mesma sessão: a abertura de
+       * FRUTAS (130200, 115 produtos) gravou o mapa; a de FLORES (10100, 25
+       * produtos) SOBRESCREVEU a mesma chave; ao reabrir FRUTAS a tela voltou
+       * a mostrar "—" em todas as linhas, porque o mapa guardado só tinha os
+       * 25 códigos de FLORES.
+       *
+       * Era o mesmo defeito de família que já custou rodadas neste projeto:
+       * chave de cache que não contém tudo que o payload depende.
+       *
+       * A assinatura usa contagem + primeiro + último código (ordenados): é
+       * barata e distingue os grupos de forma estável.
+       */
+      const assinaturaN3 = (function () {
+        const ordenados = codprods.slice().sort(function (a, b) {
+          return a - b
+        })
+        return (
+          String(ordenados.length) +
+          '-' +
+          String(ordenados[0] || 0) +
+          '-' +
+          String(ordenados[ordenados.length - 1] || 0)
+        )
+      })()
       const chaveE =
-        'casafruti_entradas_n3_v2_' +
+        'casafruti_entradas_n3_v3_' +
         periodoN3 +
         '_m' +
         String(mesesEntradasN3) +
         '_e' +
-        (lojasEntradaN3.length ? lojasEntradaN3.join('-') : 'todas')
+        (lojasEntradaN3.length ? lojasEntradaN3.join('-') : 'todas') +
+        '_l' +
+        assinaturaN3
       if (String(q.forcar || '') !== '1') {
         try {
           const rcE = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveE })
