@@ -2534,9 +2534,7 @@ function DetalheGrupo({
       <div className="px-3 py-3">
         <BarraProgressoSistema
           rotulo={rotulo}
-          estimativaMs={alvo}
-          cor={meta.cor}
-          detalhe={'medindo o tempo da consulta'}
+          detalhe={'calculando · ~' + Math.round(alvo / 1000) + ' s na primeira vez'}
         />
         <div className="mt-1 text-[10px] text-gray-400">
           {etapa === 'produtos'
