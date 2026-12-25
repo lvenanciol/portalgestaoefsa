@@ -1103,6 +1103,14 @@ routerAdd(
     if (String(q.alerta || '') === '1' && achados.length) {
       const marca = 'casafruti_saltos_aviso_' + per
       let jaAvisou = false
+      /**
+       * GATILHO DE TESTE — `&teste=1` (25/12/2026).
+       * Sem isso não há como provar que o e-mail sai com os anexos: a marca
+       * diária bloqueia o reenvio e o registro de controle não é apagável
+       * pela API (403). Com `teste=1` o envio acontece uma vez, para o
+       * e-mail de teste do projeto, e a marca NÃO é tocada.
+       */
+      const ehTeste = String(q.teste || '') === '1'
       try {
         const m = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: marca })
         if (m) {
@@ -1111,7 +1119,7 @@ routerAdd(
         }
       } catch (_) {}
 
-      if (!jaAvisou) {
+      if (!jaAvisou || ehTeste) {
         const destinos = []
         try {
           let gid = ''
@@ -1132,6 +1140,12 @@ routerAdd(
           }
         } catch (eD) {
           console.log('[saltos] admins falhou: ' + String(eD).slice(0, 120))
+        }
+
+        if (ehTeste) {
+          /* e-mail de teste do projeto (regra do dono): sempre leo@extrafruti */
+          destinos.length = 0
+          destinos.push('leo@extrafruti.com.br')
         }
 
         if (destinos.length) {
@@ -1865,7 +1879,7 @@ routerAdd(
                 from: { address: remetente, name: 'Portal de Gestão Executivo' },
                 to: [{ address: email }],
                 subject:
-                  '[PGE] ' +
+                  (ehTeste ? '[TESTE] ' : '[PGE] ') +
                   achados.length +
                   ' entrada(s) fora do padrão de preço/unidade — ' +
                   per,
