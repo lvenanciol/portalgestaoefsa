@@ -41,6 +41,9 @@ routerAdd(
   '/backend/v1/zz-sonda-qtd',
   (e) => {
     if (!e.auth) return e.unauthorizedError('Autenticacao obrigatoria.')
+    try {
+      console.log('[zz-sonda] versao entradas v2')
+    } catch (_) {}
     const q = e.requestInfo().query || {}
     const per = String(q.periodo || '202612')
     const ano = parseInt(per.slice(0, 4), 10)
