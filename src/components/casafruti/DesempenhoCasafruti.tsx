@@ -2532,7 +2532,12 @@ function DetalheGrupo({
     const alvo = etapa === 'produtos' ? 95000 : etapa === 'subgrupos' ? 25000 : 70000
     return (
       <div className="px-3 py-3">
-        <BarraProgressoSistema rotulo={rotulo} estimativaMs={alvo} cor={meta.cor} detalhe={true} />
+        <BarraProgressoSistema
+          rotulo={rotulo}
+          estimativaMs={alvo}
+          cor={meta.cor}
+          detalhe={'medindo o tempo da consulta'}
+        />
         <div className="mt-1 text-[10px] text-gray-400">
           {etapa === 'produtos'
             ? 'Calculando os produtos do grupo no ERP. A primeira vez leva ~1 min; depois fica em cache.'

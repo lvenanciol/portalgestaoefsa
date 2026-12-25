@@ -901,7 +901,7 @@ export function PainelTodosSemCusto({
                a barra usa o tempo decorrido contra a estimativa da rota e o
                rodapé declara que é estimativa. A rota `sem-custo-lojas` é uma
                chamada só — não há etapa intermediária para medir. */
-            <BarraProgresso rotulo="Todos sem custo" estimativaMs={20000} alturaMin={300}>
+            <BarraProgresso rotulo="Todos sem custo" alturaMin={300}>
               <div className="px-4 pt-2">
                 <NuvemCarregando
                   ativo={carregando}
@@ -975,7 +975,7 @@ export function PainelTodosSemCusto({
                * que não seguia o padrão de barra e nuvem.
                */}
               {carregandoItens && (
-                <BarraProgresso rotulo="Todos sem custo" estimativaMs={15000} alturaMin={300}>
+                <BarraProgresso rotulo="Todos sem custo" alturaMin={300}>
                   <div className="px-4 pt-2">
                     <NuvemCarregando
                       ativo={carregandoItens}
