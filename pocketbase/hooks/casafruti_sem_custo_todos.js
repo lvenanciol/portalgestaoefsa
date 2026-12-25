@@ -466,6 +466,49 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-itens', (e) => {
     return { mapa: mapa, temCusto: temCusto }
   }
 
+  /**
+   * CUSTO DAS ENTRADAS POR CONJUNTO DE EMPRESAS — itens a1 e a2, 25/12/2026.
+   * ======================================================================
+   * O DONO:
+   *   a1) "Custo CD" = custo medio das entradas na empresa CD, no mesmo
+   *       periodo do seletor "meses de busca nas entradas";
+   *   a2) "Custo frequente" = custo medio das entradas nas empresas que
+   *       possuem CUSSEMICM > 0, mesmo periodo.
+   *
+   * REGUA: a MESMA da coluna "Media entrada" que ja existe (`VLRTOT/QTDNEG`
+   * por item de NF, media simples), para nao criar dois numeros para o mesmo
+   * dado. A unica diferenca e' o conjunto de empresas: aqui `CODEMP IN (...)`
+   * em vez de `CODEMP = <loja>`.
+   *
+   * Exclui as mesmas TOPs da `sqlEntradas` de uma loja: 1500 (ajuste de
+   * estoque, sem preco real) e a 1502 (decisao do dono de 24/12: ajuste de
+   * estoque nao e' compra nem venda).
+   */
+  const sqlEntradasEmpresas = function (lista, mm, emps, excluirEmp) {
+    const IN = emps.join(',')
+    return (
+      'SELECT ITE.CODPROD, ' +
+      '  ROUND(AVG(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0)),4) MEDIA, ' +
+      '  COUNT(*) N ' +
+      'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+      "WHERE CAB.TIPMOV = 'C' " +
+      ' AND NVL(CAB.CODTIPOPER,0) NOT IN (1500,1502) ' +
+      ' AND CAB.DTNEG >= ADD_MONTHS(TRUNC(SYSDATE),-' +
+      String(mm) +
+      ') ' +
+      ' AND CAB.CODEMP IN (' +
+      IN +
+      ') ' +
+      (excluirEmp > 0 ? ' AND CAB.CODEMP <> ' + String(excluirEmp) + ' ' : '') +
+      ' AND ITE.QTDNEG > 0 ' +
+      ' AND ITE.VLRTOT > 0 ' +
+      ' AND ITE.CODPROD IN (' +
+      lista +
+      ') ' +
+      'GROUP BY ITE.CODPROD'
+    )
+  }
+
   const sqlEntradas = function (lista, mm, ee) {
     return (
       'SELECT ITE.CODPROD, ' +
@@ -483,7 +526,8 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-itens', (e) => {
        * preco: o produto 18421 (emp 8) aparecia com R$ 102,7085 (NF 7144696,
        * 1.626 itens) quando o custo real e R$ 9,49033.
        */
-      ' AND NVL(CAB.CODTIPOPER,0) <> 1500 ' +
+      /* 1500 e 1502: ajuste de estoque nao tem preco real (24/12/2026) */
+      ' AND NVL(CAB.CODTIPOPER,0) NOT IN (1500,1502) ' +
       ' AND CAB.DTNEG >= ADD_MONTHS(TRUNC(SYSDATE),-' +
       String(mm) +
       ') ' +
@@ -514,7 +558,7 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-itens', (e) => {
    * Guardo 30 min; `?forcar=1` ignora.
    */
   const forcarC = String(q.forcar || '') === '1'
-  const chaveC = 'semcusto_itens_v3_' + periodo + '_' + meses + '_' + emp
+  const chaveC = 'semcusto_itens_v4_' + periodo + '_' + meses + '_' + emp
   if (!forcarC) {
     try {
       const regC = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: chaveC })
@@ -673,6 +717,151 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-itens', (e) => {
     }
   }
 
+  /**
+   * CUSTO CD E CUSTO FREQUENTE — itens a1/a2, 25/12/2026.
+   * ====================================================
+   * "Custo CD" = media das entradas na EMPRESA CD.
+   * "Custo frequente" = media das entradas nas DEMAIS empresas, restrita
+   * aquelas que tem CUSSEMICM > 0 na base.
+   *
+   * As duas usam a mesma regua da "Media entrada" (VLRTOT/QTDNEG, media
+   * simples) e a mesma janela `meses` do seletor.
+   */
+  const EMP_CD = 11
+  /**
+   * EMPRESAS COM CUSSEMICM > 0 — o dono disse "empresas que possuem
+   * CUSSEMICM > 0". Leio `casafruti_custo` (a base local, regua oficial) e
+   * considero a empresa que tem QUALQUER produto com custo > 0,01 no
+   * periodo mais recente. E' a leitura fiel da frase e nao depende do ERP.
+   */
+  const empresasComCusto = []
+  try {
+    const vistos = {}
+    const rsC = $app.findRecordsByFilter(
+      'casafruti_custo',
+      'cussemicm > 0.01',
+      '-data_ref',
+      4000,
+      0,
+    )
+    for (const rC of rsC || []) {
+      const ce = rC.getInt('codemp')
+      if (ce > 0) vistos[ce] = 1
+    }
+    for (const k of Object.keys(vistos)) empresasComCusto.push(Number(k))
+  } catch (_ec) {
+    try {
+      console.log('[tsc] empresasComCusto falhou: ' + String(_ec).slice(0, 110))
+    } catch (_) {}
+  }
+  if (!empresasComCusto.length) {
+    for (let cE = 1; cE <= 15; cE++) if (cE !== 7) empresasComCusto.push(cE)
+  }
+
+  const custoCd = {}
+  const custoFreq = {}
+  if (semCusto.length) {
+    const lista = semCusto.map(function (p) {
+      return String(p.codprod)
+    })
+    for (let i = 0; i < lista.length; i += 200) {
+      const bloco = lista.slice(i, i + 200)
+      /* custo CD: so' a empresa do CD */
+      const rCd = rodar(sqlEntradasEmpresas(bloco.join(','), meses, [EMP_CD], 0), 175)
+      if (!rCd.erro) {
+        for (const row of rCd.rows || []) custoCd[String(Number(row[0]))] = Number(row[1]) || 0
+      } else {
+        try {
+          console.log('[tsc] custo cd bloco ' + i + ': ' + rCd.erro)
+        } catch (_) {}
+      }
+      /* custo frequente: as demais empresas com custo > 0, sem o CD nem a loja aberta */
+      const rFr = rodar(
+        sqlEntradasEmpresas(bloco.join(','), meses, empresasComCusto, Number(emp)),
+        175,
+      )
+      if (!rFr.erro) {
+        for (const row of rFr.rows || []) custoFreq[String(Number(row[0]))] = Number(row[1]) || 0
+      } else {
+        try {
+          console.log('[tsc] custo freq bloco ' + i + ': ' + rFr.erro)
+        } catch (_) {}
+      }
+    }
+  }
+
+  /**
+   * LOJAS SEM CUSTO POR PRODUTO — item a3, 25/12/2026.
+   * =================================================
+   * O DONO: "nome das empresas (separadas por ';') com custo med. atual
+   * vazio ou <= 0,01".
+   *
+   * REGUA: a MESMA do N1 desta tela (`custo <= 0.01` E `fat > 0` na loja),
+   * confirmada em `casafruti_custo`. Sai da base local, que e' a fonte do N1
+   * e do N2 — os tres numeros contam a mesma historia.
+   */
+  const nomesEmp = {}
+  try {
+    const rEmp = $app.findRecordsByFilter('casafruti_loja_tipo', 'codemp > 0', 'codemp', 100, 0)
+    for (const rE2 of rEmp || []) nomesEmp[String(rE2.getInt('codemp'))] = ''
+  } catch (_) {}
+  const rotuloEmp = function (cod) {
+    const mapaNomes = {
+      1: 'CASAFRUTI',
+      3: 'LOJA 3',
+      4: 'LOJA 4',
+      6: 'LOJA 6',
+      7: 'RECREIO',
+      8: 'LOJA 8',
+      9: 'LOJA 9',
+      10: 'ARARUAMA',
+      11: 'CD',
+      12: 'LOJA 12',
+      13: 'LOJA 13',
+      14: 'CONDE DE BONFIM',
+    }
+    return mapaNomes[Number(cod)] || 'EMPRESA ' + String(cod)
+  }
+  const lojasSemCustoPorProd = {}
+  try {
+    let offL = 0
+    while (offL < 60000) {
+      const rsL = $app.findRecordsByFilter(
+        'casafruti_produto_metricas',
+        "periodo = '" + periodo + "' && custo <= 0.01 && fat > 0",
+        '+codemp,codprod',
+        1000,
+        offL,
+      )
+      if (!rsL || !rsL.length) break
+      for (const rL of rsL) {
+        const cpL = String(rL.getInt('codprod'))
+        const ceL = rL.getInt('codemp')
+        /* confirma em casafruti_custo, igual ao N1 */
+        let cReal
+        try {
+          const rcL = $app.findRecordsByFilter(
+            'casafruti_custo',
+            'codprod = ' + Number(cpL) + ' && codemp = ' + Number(ceL),
+            '-data_ref',
+            1,
+            0,
+          )
+          if (rcL && rcL.length) cReal = rcL[0].getFloat('cussemicm')
+        } catch (_) {}
+        if (cReal !== undefined && Number(cReal) > 0.01) continue
+        if (!lojasSemCustoPorProd[cpL]) lojasSemCustoPorProd[cpL] = []
+        if (lojasSemCustoPorProd[cpL].indexOf(ceL) < 0) lojasSemCustoPorProd[cpL].push(ceL)
+      }
+      offL += rsL.length
+      if (rsL.length < 1000) break
+    }
+  } catch (_lsc) {
+    try {
+      console.log('[tsc] lojas sem custo falhou: ' + String(_lsc).slice(0, 110))
+    } catch (_) {}
+  }
+
   const itens = []
   for (const p of semCusto) {
     const f = faixa[String(p.codprod)] || {}
@@ -687,6 +876,24 @@ routerAdd('GET', '/backend/v1/casafruti/sem-custo-itens', (e) => {
       maior_entrada: f.maior_entrada === undefined ? null : f.maior_entrada,
       media_entrada: f.media_entrada === undefined ? null : f.media_entrada,
       entradas: f.entradas || 0,
+      /**
+       * COLUNAS NOVAS — itens a1, a2 e a3 do dono (25/12/2026).
+       */
+      custo_cd:
+        custoCd[String(p.codprod)] === undefined
+          ? null
+          : Math.round(Number(custoCd[String(p.codprod)]) * 10000) / 10000,
+      custo_frequente:
+        custoFreq[String(p.codprod)] === undefined
+          ? null
+          : Math.round(Number(custoFreq[String(p.codprod)]) * 10000) / 10000,
+      lojas_sem_custo: (lojasSemCustoPorProd[String(p.codprod)] || [])
+        .slice()
+        .sort(function (a, b) {
+          return a - b
+        })
+        .map(rotuloEmp)
+        .join('; '),
     })
   }
   itens.sort(function (a, b) {
