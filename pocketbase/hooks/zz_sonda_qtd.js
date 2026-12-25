@@ -1,0 +1,135 @@
+/**
+ * SONDA TEMPORARIA - apagar depois.
+ * Responde por que existem linhas de custo com qtdneg = 0 nos saltos.
+ * GET /backend/v1/zz-sonda-qtd?periodo=202612
+ */
+routerAdd(
+  'GET',
+  '/backend/v1/zz-sonda-qtd',
+  (e) => {
+    if (!e.auth) return e.unauthorizedError('Autenticacao obrigatoria.')
+    const q = e.requestInfo().query || {}
+    const per = String(q.periodo || '202612')
+    const ano = parseInt(per.slice(0, 4), 10)
+    const mes = parseInt(per.slice(4, 6), 10)
+    const ini = String(ano) + String(mes).padStart(2, '0') + '01'
+    const fim =
+      mes === 12 ? String(ano + 1) + '0101' : String(ano) + String(mes + 1).padStart(2, '0') + '01'
+
+    const edgeP = $secrets.get('PGE_EDGE_URL') || ''
+    const secP = $secrets.get('PGE_PROXY_SECRET') || ''
+    if (!edgeP || !secP) return e.json(502, { ok: false, erro: 'Proxy nao configurado.' })
+
+    let credP = null
+    try {
+      const cfgP = $app.findFirstRecordByFilter(
+        'integracoes_config',
+        "integracao = 'sankhya_casafruti'",
+      )
+      if (cfgP) {
+        let ccP = {}
+        try {
+          const sP = cfgP.getString('config')
+          if (sP) ccP = JSON.parse(sP)
+        } catch (_) {}
+        const limpoP = function (v) {
+          const s = String(v || '').trim()
+          return s && s.indexOf('\u00e2\u20ac\u00a2') === -1 ? s : ''
+        }
+        credP = {
+          base_url: limpoP(ccP.base_url) || 'https://api.sankhya.com.br',
+          x_token: limpoP(ccP.x_token) || limpoP(ccP.token),
+          user: String(ccP.user || '').trim(),
+          password: limpoP(ccP.password),
+        }
+      }
+    } catch (_) {}
+    if (!credP || !credP.x_token) return e.json(400, { ok: false, erro: 'X-Token ausente.' })
+
+    const rodar = function (sql) {
+      try {
+        const res = $http.send({
+          url: edgeP,
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': secP },
+          body: JSON.stringify({
+            op: 'dbExplorer',
+            empresa: 'casafruti',
+            credenciais: credP,
+            payload: {
+              requestBody: {
+                serviceName: 'DbExplorerSP.executeQuery',
+                requestBody: { sql: sql },
+              },
+            },
+          }),
+          timeout: 170,
+        })
+        if (res.statusCode !== 200) return { erro: 'HTTP ' + res.statusCode }
+        const dd = res.json || {}
+        const rb = (dd.data && dd.data.responseBody) || {}
+        if (rb.rows === undefined) return { erro: 'sem rows' }
+        return { rows: rb.rows || [] }
+      } catch (errP) {
+        return { erro: String(errP).slice(0, 140) }
+      }
+    }
+
+    /**
+     * 1) O que ha em TGFCUS para os 3 produtos de qtd 0 do print.
+     *    TGFCUS tem uma linha por dia em que o custo mudou.
+     */
+    const r1 = rodar(
+      'SELECT CODEMP, CODPROD, TO_CHAR(DTATUAL,' +
+        "'YYYY-MM-DD'" +
+        ') DT, CUSSEMICM, CUSMED ' +
+        'FROM TGFCUS WHERE CODEMP IN (1,6) AND CODPROD IN (16859,2000592,20007899) ' +
+        "AND DTATUAL >= TO_DATE('" +
+        ini +
+        "','YYYYMMDD') AND DTATUAL < TO_DATE('" +
+        fim +
+        "','YYYYMMDD') ORDER BY CODEMP, CODPROD, DTATUAL",
+    )
+
+    /**
+     * 2) O que ha em TGFITE/TGFCAB (entradas) para esses produtos no mes.
+     *    Responde: houve entrada de NF? de que TOP? com que quantidade?
+     */
+    const r2 = rodar(
+      'SELECT CAB.CODEMP, CAB.NUNOTA, CAB.CODTIPOPER, CAB.TIPMOV, ' +
+        "TO_CHAR(CAB.DTNEG,'YYYY-MM-DD') DT, ITE.CODPROD, ITE.QTDNEG, ITE.VLRTOT, " +
+        'ROUND(ITE.VLRTOT / NULLIF(ITE.QTDNEG,0),4) VLRUNIT ' +
+        'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+        'WHERE CAB.CODEMP IN (1,6) AND ITE.CODPROD IN (16859,2000592,20007899) ' +
+        "AND CAB.DTNEG >= TO_DATE('" +
+        ini +
+        "','YYYYMMDD') AND CAB.DTNEG < TO_DATE('" +
+        fim +
+        "','YYYYMMDD') " +
+        'ORDER BY CAB.CODEMP, ITE.CODPROD, CAB.DTNEG',
+    )
+
+    /**
+     * 3) Quantas linhas de TGFCUS no mes tem qtd "zero" por natureza:
+     *    TGFCUS nunca tem QTDNEG. Isto prova a origem do 0.
+     */
+    const r3 = rodar(
+      'SELECT COUNT(*) TOTAL, SUM(CASE WHEN CUSSEMICM IS NULL OR CUSSEMICM = 0 THEN 1 ELSE 0 END) ZERADOS ' +
+        'FROM TGFCUS WHERE DTATUAL >= TO_DATE(' +
+        "'" +
+        ini +
+        "','YYYYMMDD') AND DTATUAL < TO_DATE('" +
+        fim +
+        "','YYYYMMDD')",
+    )
+
+    return e.json(200, {
+      ok: true,
+      periodo: per,
+      tgfcus_3produtos: { erro: r1.erro || null, rows: r1.rows || [] },
+      tgfite_entradas_3produtos: { erro: r2.erro || null, rows: r2.rows || [] },
+      tgfcus_resumo_mes: { erro: r3.erro || null, rows: r3.rows || [] },
+    })
+  },
+  $apis.requireAuth(),
+)
