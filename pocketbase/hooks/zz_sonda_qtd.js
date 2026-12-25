@@ -130,14 +130,13 @@ routerAdd(
      *    (justamente os de qtd 0) ficam sem nome. TGFPRO cobre todos.
      */
     const r4 = rodar(
-      'SELECT CODPROD, DESCRPROD FROM TGFPRO WHERE CODPROD IN ' +
-        '(SELECT DISTINCT ITE.CODPROD FROM TGFCAB CAB JOIN TGFITE ITE ' +
-        ' ON ITE.NUNOTA = CAB.NUNOTA WHERE CAB.CODEMP = 1 ' +
-        " AND CAB.DTNEG >= TO_DATE('" +
+      'SELECT CODPROD, DESCRPROD FROM TGFPRO WHERE CODPROD IN (' +
+        'SELECT DISTINCT CODPROD FROM TGFCUS WHERE DTATUAL >= TO_DATE(' +
+        "'" +
         ini +
-        "','YYYYMMDD') AND CAB.DTNEG < TO_DATE('" +
+        "','YYYYMMDD') AND DTATUAL < TO_DATE('" +
         fim +
-        "','YYYYMMDD'))",
+        "','YYYYMMDD')) ORDER BY CODPROD",
     )
 
     return e.json(200, {
