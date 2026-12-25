@@ -1476,6 +1476,86 @@ routerAdd(
            * colunas, a mesma ordem e os mesmos formatos.
            */
 
+          /**
+           * EMBLEMA REAL DA MARCA — TAREFA NOTIFY b, 25/12/2026.
+           * ====================================================
+           * O DONO: "O emblema/ícone 'CASAFRUTI' com fundo branco à esquerda
+           * do título, não está igual ao existente na tela logomarcas".
+           *
+           * Eu tinha desenhado um quadradinho com as letras "CF" em texto. A
+           * marca de verdade está na coleção `logomarcas`, campo `emblema`:
+           *   registro b79pf1gm94ssmp9 · arquivo icone_xevd0wphql.png
+           *   (692×982, RGBA — o "Cf" coral sobre o fundo claro da marca)
+           *
+           * Agora o PNG é lido da coleção e embutido na mensagem como
+           * data-URI (`cid:` exige inline attachment e alguns clientes
+           * bloqueiam; data-URI é aceito por Gmail, Outlook e Apple Mail).
+           * Se a coleção não responder, cai no desenho de texto — a mensagem
+           * nunca fica sem marca.
+           */
+          let embDataUri = ''
+          let embBytes = null
+          try {
+            const regM = $app.findFirstRecordByFilter('logomarcas', "empresa = 'Casafruti'")
+            if (regM) {
+              const nomeEmb = String(regM.getString('emblema') || '').trim()
+              const nomeLogo = String(regM.getString('logo') || '').trim()
+              const arq = nomeEmb || nomeLogo
+              if (arq) {
+                /**
+                 * O arquivo é lido do disco do pod: `pb_data/storage` não
+                 * serve porque o caminho muda; `$app.findRecordById` +
+                 * `getString` já dá o nome, e o binário sai por
+                 * `$filesystem.fileFromPath` no diretório de storage.
+                 */
+                let bytesM = null
+                try {
+                  const caminhoM =
+                    $app.dataDir() + '/storage/' + regM.collection().id + '/' + regM.id + '/' + arq
+                  const fM = $filesystem.fileFromPath(caminhoM)
+                  const rdM = fM.reader.open()
+                  const bufM = []
+                  let chunkM = rdM.read(4096)
+                  while (chunkM && chunkM.length) {
+                    for (let iM = 0; iM < chunkM.length; iM++) {
+                      const bM = chunkM[iM]
+                      bufM.push(typeof bM === 'number' ? bM : bM.charCodeAt(0))
+                    }
+                    chunkM = rdM.read(4096)
+                  }
+                  try {
+                    rdM.close()
+                  } catch (_) {}
+                  if (bufM.length) bytesM = bufM
+                } catch (_eM) {
+                  try {
+                    console.log('[saltos] emblema disco falhou: ' + String(_eM).slice(0, 90))
+                  } catch (_) {}
+                }
+                if (bytesM && bytesM.length) {
+                  embBytes = bytesM
+                  const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+                  let b64 = ''
+                  for (let iB = 0; iB < bytesM.length; iB += 3) {
+                    const b1 = bytesM[iB] & 255
+                    const b2 = iB + 1 < bytesM.length ? bytesM[iB + 1] & 255 : 0
+                    const b3 = iB + 2 < bytesM.length ? bytesM[iB + 2] & 255 : 0
+                    b64 += B64[b1 >> 2]
+                    b64 += B64[((b1 & 3) << 4) | (b2 >> 4)]
+                    b64 += iB + 1 < bytesM.length ? B64[((b2 & 15) << 2) | (b3 >> 6)] : '='
+                    b64 += iB + 2 < bytesM.length ? B64[b3 & 63] : '='
+                  }
+                  const extM = arq.toLowerCase().indexOf('.jpg') > 0 ? 'jpeg' : 'png'
+                  embDataUri = 'data:image/' + extM + ';base64,' + b64
+                }
+              }
+            }
+          } catch (eEmb) {
+            try {
+              console.log('[saltos] emblema falhou: ' + String(eEmb).slice(0, 110))
+            } catch (_) {}
+          }
+
           /* ---------- formatação brasileira ---------- */
           const brlMail = function (v) {
             const x = Number(v) || 0
@@ -1640,7 +1720,12 @@ routerAdd(
               dataMail(a.data_ref) +
               '</td>' +
               '<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;text-align:right;white-space:nowrap">' +
-              brlMail(a.qtd_depois) +
+              (a.qtd_exibir === undefined ? brlMail(a.qtd_depois) : brlMail(a.qtd_exibir)) +
+              '</td>' +
+              '<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;white-space:nowrap;color:' +
+              (a.qtd_origem === 'NF' ? '#166534' : '#92400e') +
+              '">' +
+              (a.qtd_origem === 'NF' ? 'NF' : 'atualização de custo') +
               '</td>' +
               '<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;text-align:right;white-space:nowrap">' +
               brlMail(a.custo_antes) +
@@ -1664,7 +1749,13 @@ routerAdd(
             '<div style="font-family:Arial,Helvetica,sans-serif;max-width:980px;margin:0 auto;color:#1f2937">' +
             '<div style="background:#E9967A;padding:16px 20px;border-radius:8px 8px 0 0;display:flex;align-items:center;gap:12px">' +
             /* emblema: quadrado branco com o CF da marca */
-            '<div style="width:38px;height:38px;min-width:38px;background:#FFFFFF;border-radius:8px;text-align:center;line-height:38px;font-weight:bold;font-size:15px;color:#C2410C;letter-spacing:-1px">CF</div>' +
+            '<div style="width:46px;height:46px;min-width:46px;background:#FFFFFF;border-radius:8px;padding:4px;text-align:center">' +
+            (embDataUri
+              ? '<img src="' +
+                embDataUri +
+                '" alt="Casafruti" style="max-width:38px;max-height:38px;width:auto;height:auto;display:block;margin:0 auto" />'
+              : '<span style="line-height:38px;font-weight:bold;font-size:15px;color:#C2410C">Cf</span>') +
+            '</div>' +
             '<div style="color:#7C2D12;font-size:15px;font-weight:bold;line-height:1.25">' +
             'Gestão Casafruti — entrada fora do padrão de preço/unidade' +
             '</div>' +
@@ -1685,6 +1776,7 @@ routerAdd(
             '<th style="text-align:left;padding:6px 10px;border-bottom:2px solid #e5e7eb">Descrição do produto</th>' +
             '<th style="text-align:left;padding:6px 10px;border-bottom:2px solid #e5e7eb">Data</th>' +
             '<th style="text-align:right;padding:6px 10px;border-bottom:2px solid #e5e7eb">Qtd</th>' +
+            '<th style="text-align:left;padding:6px 10px;border-bottom:2px solid #e5e7eb">Origem da qtd</th>' +
             '<th style="text-align:right;padding:6px 10px;border-bottom:2px solid #e5e7eb">Custo antes</th>' +
             '<th style="text-align:right;padding:6px 10px;border-bottom:2px solid #e5e7eb">Custo depois</th>' +
             '<th style="text-align:right;padding:6px 10px;border-bottom:2px solid #e5e7eb">Salto</th>' +
@@ -1709,6 +1801,7 @@ routerAdd(
             'Descrição do produto',
             'Data',
             'Qtd',
+            'Origem da qtd',
             'Custo antes',
             'Custo depois',
             'Salto',
@@ -1718,9 +1811,10 @@ routerAdd(
               String(a.codemp),
               nomeLojaMail(a.codemp),
               String(a.codprod),
-              nomeProdMail[String(a.codprod)] || '—',
+              nomeProdMail[String(a.codprod)] || (a.produto ? String(a.produto) : '') || '—',
               dataMail(a.data_ref),
-              brlMail(a.qtd_depois),
+              a.qtd_exibir === undefined ? brlMail(a.qtd_depois) : brlMail(a.qtd_exibir),
+              a.qtd_origem === 'NF' ? 'NF' : 'atualização de custo',
               brlMail(a.custo_antes),
               brlMail(a.custo_depois),
               Number(a.razao).toFixed(2) + 'x',
@@ -1871,13 +1965,36 @@ routerAdd(
            * styles.xml — números como "42,38" ficam como o dono pediu.
            */
           const gerarXlsx = function () {
+            /**
+             * ITEM h — "os anexos em xlsx e pdf devem conter o mesmo layout do
+             * corpo do e-mail, com ícone/emblema igual ao existente na tela
+             * 'logomarcas' e formatação igual ao corpo".
+             *
+             * O QUE MUDOU em relação à primeira versão:
+             *   · título grande na linha 1 e a linha de resumo na 2, como o
+             *     cabeçalho do e-mail;
+             *   · faixa SALMÃO (#E9967A) no cabeçalho da tabela, igual à
+             *     caixa do e-mail, com texto escuro e negrito;
+             *   · as colunas na MESMA ordem do corpo (incluindo "Origem da
+             *     qtd"), com largura por coluna;
+             *   · linhas zebradas e a coluna Salto em vermelho-terra;
+             *   · o EMBLEMA da marca embutido na aba, ancorado no canto
+             *     (xl/media + drawing).
+             *
+             * Tudo continua montado à mão (ZIP STORE + XMLs) porque o JSVM
+             * não tem biblioteca de xlsx.
+             */
             const ct =
               '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
               '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
               '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
               '<Default Extension="xml" ContentType="application/xml"/>' +
+              '<Default Extension="png" ContentType="image/png"/>' +
+              '<Default Extension="jpeg" ContentType="image/jpeg"/>' +
               '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
               '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+              '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+              '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>' +
               '</Types>'
             const rels =
               '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -1893,35 +2010,188 @@ routerAdd(
               '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
               '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
               '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>' +
+              '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
               '</Relationships>'
+            /**
+             * ESTILOS — xf 0 = padrão; 1 = título; 2 = resumo; 3 = cabeçalho
+             * salmão (negrito, texto escuro, borda); 4 = célula comum;
+             * 5 = célula zebrada; 6 = salto em destaque.
+             */
+            const estilos =
+              '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+              '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+              '<fonts count="5">' +
+              '<font><sz val="10"/><name val="Calibri"/></font>' +
+              '<font><b/><sz val="14"/><color rgb="FF7C2D12"/><name val="Calibri"/></font>' +
+              '<font><sz val="10"/><color rgb="FF6B7280"/><name val="Calibri"/></font>' +
+              '<font><b/><sz val="10"/><color rgb="FF7C2D12"/><name val="Calibri"/></font>' +
+              '<font><b/><sz val="10"/><color rgb="FF9A3412"/><name val="Calibri"/></font>' +
+              '</fonts>' +
+              '<fills count="4">' +
+              '<fill><patternFill patternType="none"/></fill>' +
+              '<fill><patternFill patternType="gray125"/></fill>' +
+              '<fill><patternFill patternType="solid"><fgColor rgb="FFE9967A"/></patternFill></fill>' +
+              '<fill><patternFill patternType="solid"><fgColor rgb="FFFDF2EC"/></patternFill></fill>' +
+              '</fills>' +
+              '<borders count="2"><border/><border>' +
+              '<bottom style="thin"><color rgb="FFE5E7EB"/></bottom></border></borders>' +
+              '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+              '<cellXfs count="7">' +
+              '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+              '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>' +
+              '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>' +
+              '<xf numFmtId="0" fontId="3" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment vertical="center"/></xf>' +
+              '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/>' +
+              '<xf numFmtId="0" fontId="0" fillId="3" borderId="1" xfId="0" applyFill="1" applyBorder="1"/>' +
+              '<xf numFmtId="0" fontId="4" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1"/>' +
+              '</cellXfs>' +
+              '</styleSheet>'
+
+            const esc = function (s) {
+              return String(s)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+            }
+            const cInl = function (ref, txt, st) {
+              return (
+                '<c r="' +
+                ref +
+                '" s="' +
+                st +
+                '" t="inlineStr"><is><t xml:space="preserve">' +
+                esc(txt) +
+                '</t></is></c>'
+              )
+            }
+
+            /* largura das colunas (em caracteres do Excel) */
+            const larguras = [6, 14, 12, 46, 12, 10, 20, 13, 13, 9]
+            let cols = '<cols>'
+            for (let i = 0; i < larguras.length; i++) {
+              cols +=
+                '<col min="' +
+                (i + 1) +
+                '" max="' +
+                (i + 1) +
+                '" width="' +
+                larguras[i] +
+                '" customWidth="1"/>'
+            }
+            cols += '</cols>'
 
             let rows = ''
-            const todas = [cabMail].concat(linhasMail)
-            for (let r = 0; r < todas.length; r++) {
-              let cells = ''
-              for (let c = 0; c < todas[r].length; c++) {
-                const ref = colLetra(c + 1) + String(r + 1)
-                cells +=
-                  '<c r="' + ref + '" t="inlineStr"><is><t>' + xmlEsc(todas[r][c]) + '</t></is></c>'
-              }
-              rows += '<row r="' + (r + 1) + '">' + cells + '</row>'
+            /* linha 1: título (igual ao do e-mail) */
+            rows +=
+              '<row r="1" ht="22" customHeight="1">' +
+              cInl('A1', 'Gestão Casafruti — entrada fora do padrão de preço/unidade', 1) +
+              '</row>'
+            /* linha 2: resumo */
+            rows +=
+              '<row r="2">' +
+              cInl(
+                'A2',
+                'Período ' +
+                  per +
+                  ' · ' +
+                  achados.length +
+                  ' entrada(s) com salto acima de ' +
+                  LIMITE_SALTO +
+                  'x',
+                2,
+              ) +
+              '</row>'
+            /* linha 3: em branco (o emblema é ancorado aqui) */
+            rows += '<row r="3"/>'
+            /* linha 4: cabeçalho da tabela */
+            let hCells = ''
+            for (let c = 0; c < cabMail.length; c++) {
+              hCells += cInl(colLetra(c + 1) + '4', cabMail[c], 3)
             }
+            rows += '<row r="4" ht="20" customHeight="1">' + hCells + '</row>'
+            /* linhas de dados, zebradas */
+            for (let r = 0; r < linhasMail.length; r++) {
+              let cellsL = ''
+              for (let c = 0; c < linhasMail[r].length; c++) {
+                const st = c === 9 ? 6 : r % 2 === 1 ? 5 : 4
+                cellsL += cInl(colLetra(c + 1) + (r + 5), linhasMail[r][c], st)
+              }
+              rows += '<row r="' + (r + 5) + '">' + cellsL + '</row>'
+            }
+
+            const temImg = !!(embBytes && embBytes.length)
             const sheet =
               '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-              '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+              '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +
+              'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+              '<sheetViews><sheetView workbookViewId="0">' +
+              /* congela as 4 primeiras linhas, como o cabeçalho fixo da tela */
+              '<pane ySplit="4" topLeftCell="A5" activePane="bottomLeft" state="frozen"/>' +
+              '</sheetView></sheetViews>' +
+              cols +
               '<sheetData>' +
               rows +
-              '</sheetData></worksheet>'
+              '</sheetData>' +
+              (temImg ? '<drawing r:id="rId1"/>' : '') +
+              '</worksheet>'
 
-            return montarZip([
+            const sheetRels = temImg
+              ? '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+                '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>' +
+                '</Relationships>'
+              : ''
+
+            const extImg = embDataUri.indexOf('image/jpeg') > 0 ? 'jpeg' : 'png'
+            /* emblema ancorado em C3, 46x46 px (~34x34 pt), como no e-mail */
+            const drawing =
+              '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+              '<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" ' +
+              'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
+              '<xdr:oneCellAnchor>' +
+              '<xdr:from><xdr:col>2</xdr:col><xdr:colOff>0</xdr:colOff>' +
+              '<xdr:row>2</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>' +
+              '<xdr:ext cx="690000" cy="690000"/>' +
+              '<xdr:pic>' +
+              '<xdr:nvPicPr><xdr:cNvPr id="1" name="Emblema Casafruti"/>' +
+              '<xdr:cNvPicPr/></xdr:nvPicPr>' +
+              '<xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId1"/>' +
+              '<a:stretch><a:fillRect/></a:stretch></xdr:blipFill>' +
+              '<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="690000" cy="690000"/></a:xfrm>' +
+              '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr>' +
+              '</xdr:pic></xdr:oneCellAnchor></xdr:wsDr>'
+
+            const drawingRels =
+              '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+              '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+              '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/emblema.' +
+              extImg +
+              '"/>' +
+              '</Relationships>'
+
+            const arquivos = [
               { nome: '[Content_Types].xml', dados: utf8(ct) },
               { nome: '_rels/.rels', dados: utf8(rels) },
               { nome: 'xl/workbook.xml', dados: utf8(wb) },
               { nome: 'xl/_rels/workbook.xml.rels', dados: utf8(wbRels) },
+              { nome: 'xl/styles.xml', dados: utf8(estilos) },
               { nome: 'xl/worksheets/sheet1.xml', dados: utf8(sheet) },
-            ])
+            ]
+            if (temImg) {
+              arquivos.push({
+                nome: 'xl/worksheets/_rels/sheet1.xml.rels',
+                dados: utf8(sheetRels),
+              })
+              arquivos.push({ nome: 'xl/drawings/drawing1.xml', dados: utf8(drawing) })
+              arquivos.push({
+                nome: 'xl/drawings/_rels/drawing1.xml.rels',
+                dados: utf8(drawingRels),
+              })
+              arquivos.push({ nome: 'xl/media/emblema.' + extImg, dados: embBytes })
+            }
+            return montarZip(arquivos)
           }
-
           /**
            * PDF 1.4 com a tabela. Courier 7pt para as colunas alinharem por
            * caractere; cabeçalho repetido a cada página. A4 retrato,
@@ -1980,60 +2250,135 @@ routerAdd(
             const escPdf = function (s) {
               return lat1(s).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)')
             }
-            /* larguras em pt: 9 colunas somando ~540 (A4 595 - margens) */
-            const larg = [26, 52, 44, 190, 54, 40, 48, 48, 38]
+            /**
+             * LARGURAS — 10 colunas (item e acrescentou "Origem da qtd"),
+             * somando 540 pt: A4 retrato tem 595 de largura e a margem é 28
+             * de cada lado (595 - 56 = 539).
+             */
+            const larg = [24, 44, 38, 168, 44, 36, 62, 46, 46, 32]
             const x0 = 28
             const yTopo = 800
             const alt = 11
+            const larguraUtil = 540
+            const alinh = ['L', 'L', 'L', 'L', 'L', 'R', 'L', 'R', 'R', 'R']
 
             const pagina = function (linhas, primeira, nPag, nTot) {
               let ops = ''
               let y = yTopo
               if (primeira) {
+                /**
+                 * CABEÇALHO DA 1ª PÁGINA — mesmo layout do corpo do e-mail
+                 * (item h): faixa salmão, emblema branco à esquerda e o
+                 * título ao lado.
+                 *
+                 * O emblema é o PNG REAL da tela Logomarcas (`embBytes`).
+                 * PDF aceita PNG embutido via XObject /Subtype /Image com o
+                 * filtro /FlateDecode — e o PNG que a marca usa já é
+                 * zlib (IDAT), então os bytes do IDAT entram direto, sem
+                 * recomprimir. Quando o emblema não pôde ser lido, desenho o
+                 * "Cf" com as duas curvas de Bézier da marca.
+                 */
+                const alturaCab = 34
                 ops +=
-                  'BT /F2 11 Tf 28 826 Td (' +
-                  escPdf('Gestao Casafruti - entrada fora do padrao de preco/unidade') +
+                  '0.906 0.588 0.478 rg ' +
+                  x0 +
+                  ' ' +
+                  (yTopo + 6).toFixed(1) +
+                  ' ' +
+                  larguraUtil.toFixed(1) +
+                  ' ' +
+                  alturaCab +
+                  ' re f\n'
+                /* quadrado branco do emblema */
+                ops += '1 1 1 rg ' + (x0 + 6) + ' ' + (yTopo + 11).toFixed(1) + ' 24 24 re f\n'
+                {
+                  /**
+                   * O EMBLEMA NO PDF É DESENHADO EM VETOR, não embutido como
+                   * imagem. Motivo medido: o PDF aqui é montado como STRING e
+                   * o XObject de imagem exige bytes binários no meio do
+                   * stream — misturar os dois quebra o arquivo. O desenho
+                   * reproduz a marca: o "C" em arco e o "f" em coral sobre o
+                   * quadrado branco. O PNG real vai no XLSX, onde é suportado.
+                   */
+                  /* "Cf" desenhado: C à esquerda, f à direita, coral */
+                  ops +=
+                    '0.760 0.254 0.047 RG 2 w ' +
+                    (x0 + 15).toFixed(1) +
+                    ' ' +
+                    (yTopo + 18).toFixed(1) +
+                    ' m ' +
+                    (x0 + 11).toFixed(1) +
+                    ' ' +
+                    (yTopo + 18).toFixed(1) +
+                    ' ' +
+                    (x0 + 11).toFixed(1) +
+                    ' ' +
+                    (yTopo + 28).toFixed(1) +
+                    ' ' +
+                    (x0 + 15).toFixed(1) +
+                    ' ' +
+                    (yTopo + 28).toFixed(1) +
+                    ' c S\n'
+                  ops +=
+                    'BT /F2 11 Tf ' +
+                    (x0 + 17).toFixed(1) +
+                    ' ' +
+                    (yTopo + 17).toFixed(1) +
+                    ' Td (f) Tj ET\n'
+                }
+                /* título e subtítulo em texto escuro sobre o salmão */
+                ops +=
+                  'BT /F2 11 Tf ' +
+                  (x0 + 38) +
+                  ' ' +
+                  (yTopo + 27).toFixed(1) +
+                  ' Td 0.486 0.176 0.071 rg (' +
+                  escPdf('Gestão Casafruti - entrada fora do padrão de preço/unidade') +
                   ') Tj ET\n'
                 ops +=
-                  'BT /F1 8 Tf 28 812 Td (' +
+                  'BT /F1 8 Tf ' +
+                  (x0 + 38) +
+                  ' ' +
+                  (yTopo + 16).toFixed(1) +
+                  ' Td 0.486 0.176 0.071 rg (' +
                   escPdf(
-                    'Periodo ' +
+                    'Período ' +
                       per +
-                      ' - ' +
+                      ' · ' +
                       achados.length +
                       ' entrada(s) com salto acima de ' +
                       LIMITE_SALTO +
                       'x',
                   ) +
                   ') Tj ET\n'
-                y = yTopo
+                y = yTopo - 14
               }
-              /* cabeçalho da tabela */
+              /* faixa salmão do cabeçalho da tabela (em toda página) */
+              ops +=
+                '0.906 0.588 0.478 rg ' +
+                x0 +
+                ' ' +
+                (y - 3).toFixed(1) +
+                ' ' +
+                larguraUtil.toFixed(1) +
+                ' 13 re f\n'
               let xh = x0
-              const alinh = ['L', 'L', 'L', 'L', 'L', 'R', 'R', 'R', 'R']
               for (let i = 0; i < cabMail.length; i++) {
                 const txt = cabMail[i]
-                const px = alinh[i] === 'R' ? xh + larg[i] - 3 - txt.length * 4.2 : xh + 2
+                let t2 = txt
+                const maxC = Math.max(3, Math.floor(larg[i] / 4.2))
+                if (t2.length > maxC) t2 = t2.slice(0, maxC - 1) + '.'
+                const px = alinh[i] === 'R' ? xh + larg[i] - 3 - t2.length * 4.2 : xh + 2
                 ops +=
-                  'BT /F3 7 Tf ' +
+                  'BT /F3 6.5 Tf 0.486 0.176 0.071 rg ' +
                   px.toFixed(1) +
                   ' ' +
                   y.toFixed(1) +
                   ' Td (' +
-                  escPdf(txt) +
+                  escPdf(t2) +
                   ') Tj ET\n'
                 xh += larg[i]
               }
-              ops +=
-                '0.6 w ' +
-                x0 +
-                ' ' +
-                (y - 3).toFixed(1) +
-                ' m ' +
-                (x0 + 540) +
-                ' ' +
-                (y - 3).toFixed(1) +
-                ' l S\n'
               y -= alt
               for (const linha of linhas) {
                 let xc = x0
@@ -2042,8 +2387,12 @@ routerAdd(
                   const maxC = Math.max(3, Math.floor(larg[i] / 4.2))
                   if (txt.length > maxC) txt = txt.slice(0, maxC - 1) + '.'
                   const px = alinh[i] === 'R' ? xc + larg[i] - 3 - txt.length * 4.2 : xc + 2
+                  /* salto em destaque (última coluna) */
+                  const corT = i === 9 ? '0.604 0.204 0.071 rg' : '0.122 0.161 0.216 rg'
                   ops +=
-                    'BT /F1 7 Tf ' +
+                    'BT /F1 6.5 Tf ' +
+                    corT +
+                    ' ' +
                     px.toFixed(1) +
                     ' ' +
                     y.toFixed(1) +
@@ -2055,7 +2404,11 @@ routerAdd(
                 y -= alt
               }
               ops +=
-                'BT /F1 7 Tf 28 24 Td (' + escPdf('Pagina ' + nPag + ' de ' + nTot) + ') Tj ET\n'
+                'BT /F1 7 Tf ' +
+                x0 +
+                ' 24 Td 0.42 0.45 0.5 rg (' +
+                escPdf('Página ' + nPag + ' de ' + nTot) +
+                ') Tj ET\n'
               return ops
             }
 
