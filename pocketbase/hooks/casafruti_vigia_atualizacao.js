@@ -1220,6 +1220,12 @@ routerAdd(
       return Math.round((d2 - d1) / 86400000)
     }
     const soEntrada = String(q.soEntrada || '1') !== '0'
+    /**
+     * JANELA DE DIAS da entrada — declarada AQUI, no escopo da rota, e não
+     * dentro do laço: o texto do e-mail também usa este valor, e um `const`
+     * de bloco não existiria lá (foi o que dava HTTP 400 ao montar a mensagem).
+     */
+    const JANELA_ENTRADA = 3
     let semEntrada = 0
 
     const qtdEntrada = {}
@@ -1560,7 +1566,6 @@ routerAdd(
        *
        * `&soEntrada=0` desliga (para conferência).
        */
-      const JANELA_ENTRADA = 3
       if (soEntrada) {
         const kE = String(a.codemp) + '|' + String(a.codprod)
         const dtC = String(a.data_ref || '').slice(0, 10)
