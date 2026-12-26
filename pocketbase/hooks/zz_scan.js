@@ -13,6 +13,10 @@ routerAdd(
     } catch (err) {
       return e.json(500, { erro: String(err).slice(0, 160) })
     }
+    let amostraNomes = []
+    for (const ent of nomes || []) {
+      if (amostraNomes.length < 12) amostraNomes.push(String(ent.name ? ent.name() : ent))
+    }
     const crons = []
     const estoqueRotas = []
     const arquivos = []
@@ -32,7 +36,7 @@ routerAdd(
       }
       lidos++
       /* crons */
-      const reC = /cronAdd\s*\(\s*(['"])([^'"]+)\1\s*,\s*(['"])([^'"]+)\3/g
+      const reC = /cronAdd\s*\(/g
       let m
       while ((m = reC.exec(txt)) !== null) {
         crons.push({ arquivo: nm, nome: m[2], agenda: m[4] })
@@ -56,6 +60,8 @@ routerAdd(
       ok: true,
       arquivos: arquivos.length,
       lidos: lidos,
+      amostra_nomes: amostraNomes,
+      amostra_arquivos: arquivos.slice(0, 10),
       crons: crons,
       estoque_rotas: estoqueRotas,
     })
