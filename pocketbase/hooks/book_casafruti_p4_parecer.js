@@ -194,7 +194,15 @@ routerAdd(
         'capex',
       ])
         add(vals, redes[k])
+      /**
+       * TODO PERCENTUAL VAI PARA `pcts`, NÃO SÓ O CMV.
+       * MEDIDO em 26/12/2026, primeiro parecer real: `perdas_pct` entrava
+       * apenas em `vals`, e o conferidor de percentuais consulta só `pcts` —
+       * então 4,54% (o valor CERTO da rede) era recusado e a IA reescrevia
+       * sem poder citar perdas. Um percentual é percentual em qualquer KPI.
+       */
       add(pcts, redes.cmv_pct)
+      add(pcts, redes.perdas_pct)
       for (const l of dia.lojas || []) {
         for (const k of [
           'faturamento',
@@ -209,6 +217,7 @@ routerAdd(
         ])
           add(vals, l[k])
         add(pcts, l.cmv_pct)
+        add(pcts, l.perdas_pct)
       }
       // limiares também podem ser citados (são dado, não cálculo)
       for (const k of [
