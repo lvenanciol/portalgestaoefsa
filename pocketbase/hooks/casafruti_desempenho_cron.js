@@ -790,7 +790,30 @@ cronAdd('casafruti_custo_manter', '*/5 * * * *', () => {
    * vez de seis — e a varredura completa de domingo continua pegando o
    * retroativo com 2 lojas de 400 dias, porque ali a janela é larga.
    */
-  const POR_RODADA = varreduraCompleta ? 2 : 6
+  /**
+   * ORÇAMENTO DE TEMPO DO CRON — 26/12/2026
+   * =======================================
+   * A NOTIFICAÇÃO DO SKIP: "Carga diária de custos não termina e CMV fica
+   * desatualizado". MEDIDO em 26/12, e ela está certa.
+   *
+   * O DEFEITO: `$http.send` com `timeout: 120` POR LOJA e SEIS lojas por
+   * rodada = até 720 s de trabalho. O PocketBase encerra o job de cron bem
+   * antes disso, então a rodada morria no meio da fila; e como o ponteiro só
+   * avançava no FIM, ele ficava parado e as MESMAS lojas eram tentadas toda
+   * noite.
+   *
+   * PROVA na base em 26/12: o ponteiro `cfat_custo_ponteiro` estava em **3**
+   * (`FILA[3]` = emp 6) e as lojas **3, 8 e 9 estavam a 4 dias** sem custo
+   * novo, enquanto a 1 — que eu carreguei à mão — saltou para 24/12.
+   *
+   * Cada loja leva de 11 a 19 s medidos nesta sessão (emp 3: 13,4 s ·
+   * emp 8: 18,2 s · emp 9: 11,3 s · emp 1: 19,1 s). TRÊS lojas cabem em
+   * ~55 s, com folga real.
+   *
+   * CUSTO/BENEFÍCIO: melhor 3 lojas ATUALIZADAS por noite do que 6 começadas
+   * e nenhuma terminada. As 11 da fila fecham em 4 noites.
+   */
+  const POR_RODADA = varreduraCompleta ? 1 : 3
 
   /* ponteiro em `sankhya_cache`: qual posição da fila atacar hoje */
   const CHAVE = 'cfat_custo_ponteiro'
@@ -844,10 +867,10 @@ cronAdd('casafruti_custo_manter', '*/5 * * * *', () => {
           emp +
           '&dias=' +
           janelaDias +
-          '&orcamento=55',
+          '&orcamento=45',
         method: 'GET',
         headers: { Authorization: pbTok },
-        timeout: 120,
+        timeout: 90,
       })
       if (r.statusCode === 200) {
         ok++
