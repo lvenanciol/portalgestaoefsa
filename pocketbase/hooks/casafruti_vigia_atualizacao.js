@@ -1285,7 +1285,7 @@ routerAdd(
        * mostra o caso "sem nota naquele dia".
        */
       const eq2 = a.entrada_qual
-      if (soEntrada && eq2) {
+      if (a.soEntradaOk && eq2) {
         a.qtd_nf = eq2.qtd
         a.qtd_origem = 'NF'
         a.qtd_exibir = eq2.qtd
@@ -1658,6 +1658,8 @@ routerAdd(
           semEntrada++
           continue
         }
+        /* marca que passou pelo filtro de entrada, para a qtd vir de entQual */
+        a.soEntradaOk = true
       }
       if (classe === 'fora') {
         const kG = g ? String(g.folha) : 'sem-grupo'
