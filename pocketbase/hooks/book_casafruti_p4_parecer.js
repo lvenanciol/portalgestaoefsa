@@ -234,6 +234,37 @@ routerAdd(
       const reAbrev = /\d[\d.,]*\s*(mil|mi|milh(?:ão|ões|ao|oes))\b/gi
       while ((m = reAbrev.exec(t)) !== null)
         problemas.push('número abreviado (escreva o valor completo): ' + m[0])
+      /**
+       * 0b) NÚMERO POR EXTENSO É INVERIFICÁVEL — recusar.
+       * MEDIDO em 26/12/2026, primeiro parecer real: a IA escreveu
+       * "seiscentos e setenta e cinco mil, seiscentos e dez reais e noventa e
+       * dois centavos" em vez de R$ 675.610,92. O texto estava CERTO, mas a
+       * conferência numérica não tinha o que comparar e aprovou sem provar
+       * nada — o oposto da regra "100% dos números conferidos". Agora texto
+       * com valor escrito em palavras é rejeitado e a IA reescreve em
+       * algarismos, que é o que a conferência sabe medir.
+       */
+      const POR_EXTENSO =
+        /\b(um|uma|dois|duas|tr[eê]s|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|catorze|quatorze|quinze|dezesseis|dezessete|dezoito|dezenove|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|duzentos|duzentas|trezentos|trezentas|quatrocentos|quatrocentas|quinhentos|quinhentas|seiscentos|seiscentas|setecentos|setecentas|oitocentos|oitocentas|novecentos|novecentas|mil|milh[aã]o|milh[oõ]es)\b/i
+      const UNIDADE = /\b(reais|real|centavos|centavo|por cento)\b/i
+      {
+        const partes = t.split(/[.;\n]/)
+        for (const parte of partes) {
+          if (UNIDADE.test(parte) && POR_EXTENSO.test(parte)) {
+            // "um"/"uma" isolado é artigo, não número: exige outro numeral junto
+            const temNumeralForte =
+              /\b(dois|duas|tr[eê]s|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|catorze|quatorze|quinze|dezesseis|dezessete|dezoito|dezenove|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|duzentos|trezentos|quatrocentos|quinhentos|seiscentos|setecentos|oitocentos|novecentos|mil|milh[aã]o|milh[oõ]es)\b/i.test(
+                parte,
+              )
+            if (temNumeralForte) {
+              problemas.push(
+                'número escrito por extenso (use algarismos, ex.: R$ 675.610,92): ' +
+                  parte.trim().slice(0, 70),
+              )
+            }
+          }
+        }
+      }
       // 1) percentuais
       const rePct = /(\d{1,3}(?:\.\d{3})*(?:,\d+)?)\s*%/g
       while ((m = rePct.exec(t)) !== null) {
@@ -400,7 +431,8 @@ routerAdd(
     const system =
       'Você é analista de varejo de alimentos do grupo Casafruti e escreve o parecer executivo de UM dia de operação para o CEO. ' +
       'Regras invioláveis: (1) use SOMENTE números que aparecem no bloco DADOS — nunca calcule, nunca estime, nunca converta; ' +
-      '(2) escreva todo valor por extenso em reais, com centavos, sem abreviar ("R$ 675.610,92", nunca "R$ 675 mil" ou "R$ 1,2 mi"); ' +
+      '(2) escreva TODO número em ALGARISMOS, no formato brasileiro com separador de milhar e vírgula decimal (R$ 675.610,92; 4,54%), ' +
+      'nunca por extenso ("seiscentos e setenta e cinco mil" é proibido), nunca abreviado ("R$ 675 mil" é proibido); ' +
       '(3) não afirme QUANTAS empresas estão em cada situação — fale das empresas pelo nome, com o número delas; ' +
       '(4) se um indicador estiver ausente ou "nd", diga que falta o dado e por que importa, sem inventar; ' +
       '(5) no máximo 220 palavras, em português do Brasil, em quatro blocos com título: "Leitura do dia", "Onde dói", ' +
