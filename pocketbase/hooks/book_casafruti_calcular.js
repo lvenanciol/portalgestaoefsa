@@ -358,22 +358,29 @@ routerAdd(
     for (const ce of Object.keys(lojas)) {
       const f = fat[ce] || { cupons: 0, fat: 0 }
       const cu = custo[ce] === undefined ? null : custo[ce]
-      const fatDia = r2(f.fat) || 0
+      const fatDia = f.fat || 0
       // Loja sem venda no dia não tem CMV %: é N/D, nunca 0%.
       const cmvPct = fatDia > 0 && cu !== null ? r2((cu / fatDia) * 100) : null
       linhas.push({
         data_ref: data,
         codemp: Number(ce),
         loja: nomes[ce] || 'LOJA ' + ce,
-        faturamento: fatDia,
+        /**
+         * VALOR EXATO, SEM ARREDONDAR NO DIA — 26/12/2026.
+         * MEDIDO: arredondar por (dia × loja) fazia a soma do mês divergir
+         * R$ 0,21 do card, que arredonda por (mês × loja). Guardando o exato e
+         * arredondando só na leitura, a soma fecha no centavo. O percentual
+         * (cmv_pct) continua arredondado porque é exibição, não soma.
+         */
+        faturamento: f.fat,
         cupons: f.cupons,
-        qtd: r2(qtd[ce] || 0),
-        cmv_custo: cu === null ? null : r2(cu),
+        qtd: qtd[ce] || 0,
+        cmv_custo: cu,
         cmv_pct: cmvPct,
-        perdas: r2(perdas[ce] || 0),
-        consumo: r2(consumo[ce] || 0),
-        despesas: r2(despesas[ce] || 0),
-        capex: r2(capex[ce] || 0),
+        perdas: perdas[ce] || 0,
+        consumo: consumo[ce] || 0,
+        despesas: despesas[ce] || 0,
+        capex: capex[ce] || 0,
         eh_loja: ehLoja[ce] === true,
         fonte: 'TGFCAB/TGFITE/TGFCUS/TGFFIN · mesma régua da tela Gestão Casafruti',
         calculado_em: fecha,

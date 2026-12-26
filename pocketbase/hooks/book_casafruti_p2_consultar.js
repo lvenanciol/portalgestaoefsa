@@ -139,8 +139,16 @@ routerAdd(
             tot.cmv_custo += custo
             temCusto = true
           }
-          tot.perdas += perdas
         }
+        /**
+         * PERDAS E CONSUMO SOMAM TODAS AS EMPRESAS — régua da tela de Perdas.
+         * MEDIDO em nov/2026: restringir a perdas/consumo às lojas do
+         * faturamento deixava R$ 939,25 de fora (CD RJ e CONDE), e o card da
+         * tela soma 567.537,56 — o total com todas as empresas. Faturamento,
+         * cupons, quantidade e CMV continuam só de loja, porque é assim que a
+         * tela de Desempenho os calcula.
+         */
+        tot.perdas += perdas
         tot.consumo += r.getFloat('consumo') || 0
         tot.despesas += r.getFloat('despesas') || 0
         tot.capex += r.getFloat('capex') || 0
