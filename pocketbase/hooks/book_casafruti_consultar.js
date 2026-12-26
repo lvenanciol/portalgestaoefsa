@@ -117,40 +117,34 @@ routerAdd(
       destinos,
       destinatarios_efetivos: efetivos.size,
       admins_padrao: padrao.size,
-      livros: lista
-        .slice(0, 25)
-        .map((r) => ({
-          id: r.id,
-          data_referencia: r.getString('data_referencia'),
-          versao: r.getInt('versao'),
-          status: r.getString('status'),
-          modo: r.getString('modo'),
-          destinatarios: r.getInt('destinatarios'),
-          enviado_em: r.getString('enviado_em'),
-        })),
+      livros: lista.slice(0, 25).map((r) => ({
+        id: r.id,
+        data_referencia: r.getString('data_referencia'),
+        versao: r.getInt('versao'),
+        status: r.getString('status'),
+        modo: r.getString('modo'),
+        destinatarios: r.getInt('destinatarios'),
+        enviado_em: r.getString('enviado_em'),
+      })),
       mais_livros: lista.length > 25,
-      envios: envios
-        .slice(0, 25)
-        .map((r) => ({
-          id: r.id,
-          ocorrido_em: r.getString('ocorrido_em'),
-          destinatario: r.getString('destinatario'),
-          provedor: r.getString('provedor'),
-          modo: r.getString('modo'),
-          resultado: r.getString('resultado'),
-          mensagem: r.getString('mensagem'),
-        })),
+      envios: envios.slice(0, 25).map((r) => ({
+        id: r.id,
+        ocorrido_em: r.getString('ocorrido_em'),
+        destinatario: r.getString('destinatario'),
+        provedor: r.getString('provedor'),
+        modo: r.getString('modo'),
+        resultado: r.getString('resultado'),
+        mensagem: r.getString('mensagem'),
+      })),
       mais_envios: envios.length > 25,
-      auditoria: auditoria
-        .slice(0, 50)
-        .map((r) => ({
-          id: r.id,
-          quando: r.getString('created'),
-          usuario: nomes[r.getString('usuario')] || r.getString('usuario'),
-          acao: r.getString('acao'),
-          justificativa: r.getString('justificativa'),
-          alteracoes: JSON.parse(r.getString('alteracoes')),
-        })),
+      auditoria: auditoria.slice(0, 50).map((r) => ({
+        id: r.id,
+        quando: r.getString('created'),
+        usuario: nomes[r.getString('usuario')] || r.getString('usuario'),
+        acao: r.getString('acao'),
+        justificativa: r.getString('justificativa'),
+        alteracoes: JSON.parse(r.getString('alteracoes')),
+      })),
       mais_auditoria: auditoria.length > 50,
     })
   },

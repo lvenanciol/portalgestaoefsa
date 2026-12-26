@@ -22,13 +22,6 @@ migrate(
     }
     const text = (name, max, required = false) => ({ name, type: 'text', max, required })
     const number = (name, min, max) => ({ name, type: 'number', min, max, onlyInt: true })
-    const select = (name, values) => ({
-      name,
-      type: 'select',
-      required: true,
-      maxSelect: 1,
-      values,
-    })
     const relation = (name, collectionId, required = true) => ({
       name,
       type: 'relation',
@@ -43,11 +36,29 @@ migrate(
       'book_casafruti_config',
       [
         text('chave', 40, true),
-        select('modo', ['link_assinado', 'anexo']),
+        {
+          name: 'modo',
+          type: 'select',
+          required: true,
+          maxSelect: 1,
+          values: ['link_assinado', 'anexo'],
+        },
         number('validade_dias', 1, 365),
-        select('provedor', ['smtp', 'outlook']),
+        {
+          name: 'provedor',
+          type: 'select',
+          required: true,
+          maxSelect: 1,
+          values: ['smtp', 'outlook'],
+        },
         text('horario', 5, true),
-        select('referencia', ['d_1_fechado']),
+        {
+          name: 'referencia',
+          type: 'select',
+          required: true,
+          maxSelect: 1,
+          values: ['d_1_fechado'],
+        },
         { name: 'ativo', type: 'bool' },
         { name: 'parametros', type: 'json', required: true, maxSize: 8192 },
         number('revisao', 0, 2147483647),
@@ -57,7 +68,13 @@ migrate(
     add(
       'book_casafruti_destinatario',
       [
-        select('tipo', ['usuario', 'grupo']),
+        {
+          name: 'tipo',
+          type: 'select',
+          required: true,
+          maxSelect: 1,
+          values: ['usuario', 'grupo'],
+        },
         relation('usuario', '_pb_users_auth_', false),
         relation('grupo', grupos.id, false),
         { name: 'ativo', type: 'bool' },
@@ -71,8 +88,20 @@ migrate(
       [
         { ...text('data_referencia', 10, true), pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' },
         number('versao', 1, 2147483647),
-        select('status', ['gerando', 'gerado', 'enviado', 'falhou', 'parcial']),
-        select('modo', ['link_assinado', 'anexo']),
+        {
+          name: 'status',
+          type: 'select',
+          required: true,
+          maxSelect: 1,
+          values: ['gerando', 'gerado', 'enviado', 'falhou', 'parcial'],
+        },
+        {
+          name: 'modo',
+          type: 'select',
+          required: true,
+          maxSelect: 1,
+          values: ['link_assinado', 'anexo'],
+        },
         number('destinatarios', 0, 2147483647),
         { name: 'enviado_em', type: 'date' },
       ],
@@ -86,9 +115,27 @@ migrate(
       [
         relation('book', book.id),
         text('destinatario', 254, true),
-        select('provedor', ['smtp', 'outlook']),
-        select('modo', ['link_assinado', 'anexo']),
-        select('resultado', ['enviado', 'falhou']),
+        {
+          name: 'provedor',
+          type: 'select',
+          required: true,
+          maxSelect: 1,
+          values: ['smtp', 'outlook'],
+        },
+        {
+          name: 'modo',
+          type: 'select',
+          required: true,
+          maxSelect: 1,
+          values: ['link_assinado', 'anexo'],
+        },
+        {
+          name: 'resultado',
+          type: 'select',
+          required: true,
+          maxSelect: 1,
+          values: ['enviado', 'falhou'],
+        },
         text('mensagem', 600),
         { name: 'ocorrido_em', type: 'date', required: true },
       ],
