@@ -2017,10 +2017,22 @@ routerAdd(
           }
 
           /* ---------- ITEM c: ordenar por loja ---------- */
+          /**
+           * ORDEM DO E-MAIL — POR LOJA (item c, reforçado no item h).
+           * ==========================================================
+           * `detectar()` devolve a lista ordenada por RAZÃO (do maior salto
+           * para o menor), que é o que a TELA usa. Para o e-mail isso quebra a
+           * zebra: as lojas apareciam intercaladas (12, 3, 13, 3, 8, 8, 11,
+           * 8...) e o fundo trocava a cada linha, sem agrupar nada.
+           *
+           * Aqui a ordem é LOJA → data → código, para a zebra por loja fazer
+           * sentido e o leitor ver a loja inteira junta.
+           */
           const listaMail = achados.slice().sort(function (x, y) {
+            const ce = Number(x.codemp) - Number(y.codemp)
+            if (ce !== 0) return ce
             const dx = String(x.data_ref || '')
             const dy = String(y.data_ref || '')
-            if (Number(x.codemp) !== Number(y.codemp)) return Number(x.codemp) - Number(y.codemp)
             if (dx !== dy) return dx < dy ? -1 : 1
             return Number(x.codprod) - Number(y.codprod)
           })
