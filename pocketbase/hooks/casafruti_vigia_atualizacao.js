@@ -1415,7 +1415,21 @@ routerAdd(
       110000: 1,
       120000: 1,
     }
-    const EMBALAGEM_FOLHA = { 120200: 1, 130200: 1, 150200: 1, 150300: 1 }
+    /**
+     * INCLUSÃO DOS INSUMOS — DECISÃO DO DONO, 25/12/2026.
+     * ===================================================
+     * Ele pediu: "Inclua INSUMOS E MATÉRIA-PRIMA (130.100)".
+     *
+     * Os 16 avisos de 130.100 são insumos de padaria/confeitaria — CROISSANT
+     * BIT (5 sabores), PÃO BRIOCHE, PÃO ITALIANO, PÃO FERMENTAÇÃO NATURAL (5),
+     * CALDA PARA PUDIM, VINAGRE, UNTA FORMA, ARROZ TAKUMI, LOMBO SUÍNO ASSADO.
+     * São comprados para produzir o que se vende, então o custo deles importa
+     * tanto quanto o de um produto de revenda: se o custo salta, o CMV do
+     * produto final distorce sem ninguém ver.
+     *
+     * Efeito medido: 82 -> 98 avisos em dez/2026.
+     */
+    const EMBALAGEM_FOLHA = { 120200: 1, 130100: 1, 130200: 1, 150200: 1, 150300: 1 }
     const grupoDeProd = {}
     try {
       let pgG = 0
@@ -1589,7 +1603,8 @@ routerAdd(
         110000: 1,
         120000: 1,
       }
-      const EMB = { 120200: 1, 130200: 1, 150200: 1, 150300: 1 }
+      /* 130100 INSUMOS E MATERIA PRIMA incluido por decisao do dono em 25/12/2026 */
+      const EMB = { 120200: 1, 130100: 1, 130200: 1, 150200: 1, 150300: 1 }
       let gravG = 0
       let errG = 0
       const errosFaixa = []
