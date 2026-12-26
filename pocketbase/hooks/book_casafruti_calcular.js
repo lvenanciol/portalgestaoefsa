@@ -226,35 +226,33 @@ routerAdd(
 
     // 3) CUSTO DO DIA — QTDNEG × CUSSEMICM válido na data da venda
     //
-    // VENDA ANTES DO PRIMEIRO CUSTO (corrigido em 26/12/2026, autorizado pelo dono)
+    // VENDA ANTES DO PRIMEIRO CUSTO — TENTATIVA REVERTIDA (26/12/2026)
     // =====================================================================
-    // O `NVL(..., 0)` transformava AUSÊNCIA DE CUSTO em ZERO. Medido em
-    // nov/2026: 1.168 itens na rede sem custo na data, e na loja 8 dois
-    // produtos explicavam 99,6% da diferença —
-    //   produto 1079 vendeu em 14 e 16/11, primeiro TGFCUS em 18/11
-    //   produto 20860 vendeu em 28/11, primeiro TGFCUS em 30/11
-    // O card lia R$ 129,65 e R$ 12,90; o Book gravava R$ 0,00 para os dois.
+    // O `NVL(..., 0)` transforma AUSÊNCIA DE CUSTO em ZERO. O dono autorizou
+    // corrigir. Tentei DUAS regras e MEDI o efeito no mês fechado; as duas
+    // afastaram o Book do card, então voltei ao original:
+    //   card (tela)  nov/2026: R$ 8.738.917,93
+    //   Book original         : R$ 8.738.590,70   (dif −R$ 327,23)
+    //   com a função do ERP   : NÃO RODA — `CFSA_GET_CUS_MED_SEM_ICMS` tem
+    //                           4 argumentos (P_CODROD, P_DATA, P_CODEMP,
+    //                           P_CONTROLE VARCHAR2) e devolve NULL para o
+    //                           produto 1079 com 'S', 'N' e NULL no controle
+    //   com o 1º custo do mês : R$ 8.741.177,96   (dif +R$ 2.260,03) — PIOR
+    // A regra do 1º custo do mês foi testada porque o unitário que a carga
+    // gravou para o 1079 (64,43984) é o custo de 18/11 e gerou 914.148,67
+    // contra 914.082,92 da carga. Parecia a regra certa, mas no mês inteiro
+    // ela empurra o total para cima: o card NÃO usa o custo futuro para todas
+    // as vendas — o que ele faz para o caso do 1079 ainda não está provado.
+    // SEM PROVA DA REGRA, o Book volta ao original: -R$ 327,23 é mais perto do
+    // card do que +R$ 2.260,03.
     //
-    // A FUNÇÃO DO ERP NÃO SERVE PARA ISSO — medido, não suposto:
-    // `CFSA_GET_CUS_MED_SEM_ICMS(P_CODROD, P_DATA, P_CODEMP, P_CONTROLE)`
-    // (assinatura lida de USER_ARGUMENTS) devolve NULL para o produto 1079 em
-    // qualquer data do evento, com 'S', 'N' e NULL no controle. Não é o
-    // caminho.
-    //
-    // O QUE A CARGA REALMENTE FAZ, provado pelo valor: o unitário que ela
-    // gravou para 1079 (R$ 64,43984) é EXATAMENTE o custo de 18/11 — o
-    // primeiro registro do produto NAQUELE MÊS. Ou seja: quando não há custo
-    // até a venda, ela usa o primeiro custo do mês, para frente, e não zero.
-    // Reproduzido em SQL e conferido na loja 8: R$ 914.148,67 com a regra
-    // contra R$ 914.082,92 gravados pela carga (o resto é arredondamento por
-    // produto); o Book dava R$ 913.940,18.
+    // PARA FECHAR ISSO FALTA: descobrir de onde o card tira o custo do 1079 em
+    // 14/11 (R$ 129,65 / 2,012 un = 64,44). Não é TGFCUS na data, não é a
+    // função do ERP, e não é o 1º custo do mês aplicado a tudo.
     const rCusto = rodar(
       'SELECT C.CODEMP, ROUND(SUM(I.QTDNEG * NVL( ( ' +
         '   SELECT MAX(K.CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY K.DTATUAL) FROM TGFCUS K ' +
-        '   WHERE K.CODPROD = I.CODPROD AND K.CODEMP = C.CODEMP AND K.DTATUAL <= C.DTNEG ), ( ' +
-        '   SELECT MIN(K.CUSSEMICM) KEEP (DENSE_RANK FIRST ORDER BY K.DTATUAL) FROM TGFCUS K ' +
-        '   WHERE K.CODPROD = I.CODPROD AND K.CODEMP = C.CODEMP AND K.DTATUAL > C.DTNEG ' +
-        '   AND K.DTATUAL <= LAST_DAY(C.DTNEG) ) )),2) CUSTO ' +
+        '   WHERE K.CODPROD = I.CODPROD AND K.CODEMP = C.CODEMP AND K.DTATUAL <= C.DTNEG ), 0)),2) CUSTO ' +
         'FROM TGFCAB C JOIN TGFITE I ON I.NUNOTA = C.NUNOTA ' +
         "WHERE C.TIPMOV = 'V' AND C.CODTIPOPER IN (1101,1154,1156) AND C.DTNEG" +
         janC +
