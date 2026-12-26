@@ -27,9 +27,7 @@ routerAdd(
       password: limpo(cc.password),
     }
     const sql =
-      'SELECT T.CODTIPOPER, T.DESCORTIPOPER, T.TIPMOV, T.ATIVO ' +
-      'FROM TGFTOP T WHERE T.CODTIPOPER IN (1200,1301,1350,1401,1403,1405,1406,1408,' +
-      '1450,1459,1500,1502,1557,1558,1645,1646,1950,2003) ORDER BY T.CODTIPOPER'
+      'SELECT COLUMN_NAME FROM ALL_TAB_COLUMNS ' + "WHERE TABLE_NAME = 'TGFTOP' ORDER BY COLUMN_ID"
     let rows = []
     try {
       const res = $http.send({
@@ -54,7 +52,7 @@ routerAdd(
     } catch (err) {
       return e.json(502, { ok: false, erro: String(err).slice(0, 140) })
     }
-    return e.json(200, { ok: true, rows: rows })
+    return e.json(200, { ok: true, rows: rows, erro: null })
   },
   $apis.requireAuth(),
 )
