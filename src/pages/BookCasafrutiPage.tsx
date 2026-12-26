@@ -111,6 +111,30 @@ type LinhaDia = {
   capex: number | null
   semaforo: { cmv: Semaforo; perdas: Semaforo }
 }
+type StatusEnvio = {
+  ok: boolean
+  data_ref: string
+  calculado: boolean
+  status_dia: string
+  sem_custo: string[]
+  faturamento: number
+  enviado: boolean
+  destinatarios_enviados: number
+  envios: number
+  teste: number
+  config: { ativo: boolean; modo: string; provedor: string; horario: string } | null
+}
+type ResultadoEnvio = {
+  ok: boolean
+  data_ref: string
+  status_dia: string
+  anexo_bytes: number
+  enviados: number
+  pulados: number
+  falharam: number
+  erro?: string
+  detalhes: { destinatario: string; resultado: string; motivo: string }[]
+}
 type Parecer = {
   ok: boolean
   data_ref: string
@@ -303,6 +327,10 @@ export default function BookCasafrutiPage() {
   const [parecer, setParecer] = useState<Parecer | null>(null)
   const [parecerRodando, setParecerRodando] = useState(false)
   const [parecerErro, setParecerErro] = useState('')
+  const [statusEnvio, setStatusEnvio] = useState<StatusEnvio | null>(null)
+  const [enviando, setEnviando] = useState(false)
+  const [envioErro, setEnvioErro] = useState('')
+  const [envioOk, setEnvioOk] = useState<ResultadoEnvio | null>(null)
   const [aviso, setAviso] = useState('')
 
   const carregar = useCallback(async () => {
@@ -371,6 +399,44 @@ export default function BookCasafrutiPage() {
     [carregarParecer],
   )
 
+  const carregarStatusEnvio = useCallback(async (data: string) => {
+    try {
+      const r = await pb.send(
+        `/backend/v1/casafruti/book-p5/status?data=${encodeURIComponent(data)}`,
+        { method: 'GET' },
+      )
+      setStatusEnvio(r as StatusEnvio)
+    } catch {
+      setStatusEnvio(null)
+    }
+  }, [])
+
+  const enviarBook = useCallback(
+    async (data: string, teste: boolean) => {
+      setEnviando(true)
+      setEnvioErro('')
+      setEnvioOk(null)
+      try {
+        const r = await pb.send('/backend/v1/casafruti/book-p5/enviar', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: { data, teste },
+        })
+        const res = r as ResultadoEnvio
+        setEnvioOk(res)
+        if (!res.ok) setEnvioErro(`${res.falharam} envio(s) falharam — veja o motivo abaixo.`)
+      } catch (e: any) {
+        const det = e?.response?.erro || e?.response?.message
+        setEnvioErro(String(det || e?.message || e).slice(0, 220))
+      } finally {
+        setEnviando(false)
+        void carregarStatusEnvio(data)
+        void carregar()
+      }
+    },
+    [carregarStatusEnvio, carregar],
+  )
+
   const carregarDia = useCallback(
     async (data: string) => {
       setDiaCarregando(true)
@@ -381,6 +447,7 @@ export default function BookCasafrutiPage() {
         })
         setDiaDados(r as DiaBook)
         void carregarParecer(data)
+        void carregarStatusEnvio(data)
       } catch (e: any) {
         setDiaDados(null)
         setDiaErro(String(e?.message || e).slice(0, 180))
@@ -507,15 +574,24 @@ export default function BookCasafrutiPage() {
               <Download className="h-3.5 w-3.5 mr-1" />
               Baixar
             </Button>
-            <Button size="sm" variant="outline" disabled title="Disponível na P5 (envio)">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setDia(l.data_referencia)
+                void enviarBook(l.data_referencia, false)
+              }}
+              disabled={enviando}
+              title="Enviar este book de novo (só para quem ainda não recebeu)"
+            >
               <Send className="h-3.5 w-3.5 mr-1" />
-              Reenviar
+              Enviar
             </Button>
           </div>
         ),
       },
     ],
-    [],
+    [enviarBook, enviando],
   )
 
   const colunasDia = useMemo<ColunaGrid<LinhaDia>[]>(
@@ -1061,6 +1137,108 @@ export default function BookCasafrutiPage() {
         )}
       </section>
 
+      {/* BLOCO 3C — envio do dia (P5) */}
+      <section className="rounded-xl border border-gray-200 bg-white">
+        <header className="px-4 py-3 border-b border-gray-100 flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 text-sm font-semibold text-gray-900">
+            <Send className="h-4 w-4" />
+            Envio do book
+          </div>
+          {statusEnvio && (
+            <Badge
+              variant="outline"
+              className={
+                statusEnvio.status_dia === 'gerado'
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : statusEnvio.status_dia === 'parcial'
+                    ? 'bg-amber-50 text-amber-700 border-amber-200'
+                    : 'bg-gray-50 text-gray-600 border-gray-200'
+              }
+            >
+              {statusEnvio.status_dia === 'gerado'
+                ? 'dia completo'
+                : statusEnvio.status_dia === 'parcial'
+                  ? 'dia parcial · N/D no que falta'
+                  : 'dia sem cálculo'}
+            </Badge>
+          )}
+          {statusEnvio?.enviado && (
+            <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200">
+              enviado para {statusEnvio.destinatarios_enviados}
+            </Badge>
+          )}
+          <div className="ml-auto flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void enviarBook(dia, true)}
+              disabled={enviando || !diaDados?.calculado}
+            >
+              Enviar teste
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => void enviarBook(dia, false)}
+              disabled={enviando || !diaDados?.calculado}
+            >
+              <Send className={`h-3.5 w-3.5 mr-1 ${enviando ? 'animate-pulse' : ''}`} />
+              {enviando ? 'Enviando…' : 'Enviar para os destinatários'}
+            </Button>
+          </div>
+        </header>
+        <div className="px-4 py-3 space-y-2">
+          {!diaDados?.calculado ? (
+            <p className="text-xs text-gray-500">Calcule o dia para poder enviar.</p>
+          ) : statusEnvio?.config && !statusEnvio.config.ativo ? (
+            <p className="text-xs text-amber-700">
+              O envio está <strong>desligado</strong> na configuração. Ligue em Configuração ou use
+              "Enviar teste", que vai só para leo@extrafruti.com.br.
+            </p>
+          ) : null}
+          {statusEnvio && statusEnvio.status_dia === 'parcial' && (
+            <p className="text-[11px] text-amber-700">
+              Dia classificado como <strong>parcial</strong>: {(statusEnvio.sem_custo || []).length}{' '}
+              loja(s) com venda e sem custo na data (
+              {(statusEnvio.sem_custo || []).join(', ') || '—'}). O custo sai como N/D no e-mail —
+              nunca 0%, e o envio não é abortado por isso.
+            </p>
+          )}
+          {statusEnvio?.config && (
+            <p className="text-[11px] text-gray-500">
+              Modo{' '}
+              <strong>
+                {statusEnvio.config.modo === 'anexo' ? 'PDF em anexo' : 'link assinado'}
+              </strong>{' '}
+              · provedor {statusEnvio.config.provedor} · cron diário às {statusEnvio.config.horario}{' '}
+              (BRT) · {statusEnvio.envios} registro(s) de envio, {statusEnvio.teste} de teste
+            </p>
+          )}
+          {envioErro && <p className="text-[11px] text-red-600">{envioErro}</p>}
+          {envioOk && (
+            <div className="text-[11px] text-gray-700">
+              <div className="font-medium">
+                Envio de {envioOk.data_ref}: {envioOk.enviados} enviado(s), {envioOk.pulados}{' '}
+                pulado(s) (já tinham recebido), {envioOk.falharam} falha(s) · anexo{' '}
+                {Math.round(envioOk.anexo_bytes / 1024)} KB
+              </div>
+              {(envioOk.detalhes || []).some((d) => d.resultado !== 'enviado') && (
+                <ul className="mt-1 space-y-0.5">
+                  {(envioOk.detalhes || [])
+                    .filter((d) => d.resultado !== 'enviado')
+                    .slice(0, 6)
+                    .map((d, i) => (
+                      <li key={i} className="text-red-600">
+                        {d.destinatario}: {d.resultado}
+                        {d.motivo ? ' — ' + d.motivo.slice(0, 120) : ''}
+                      </li>
+                    ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+
       {/* BLOCO 4 — log de envios */}
       <section className="rounded-xl border border-gray-200 bg-white">
         <header className="px-4 py-3 border-b border-gray-100 flex items-center gap-2">
@@ -1069,7 +1247,7 @@ export default function BookCasafrutiPage() {
             Log de envios
           </div>
           <span className="text-[11px] text-gray-500">
-            um registro por destinatário · preenchido pela P5
+            um registro por destinatário, com o motivo quando falha
           </span>
         </header>
         <div className="p-2">
@@ -1080,7 +1258,7 @@ export default function BookCasafrutiPage() {
             linhas={dados?.envios || []}
             chaveLinha={(e) => e.id}
             alturaMax={280}
-            vazio="Nenhum envio registrado. O envio entra na P5."
+            vazio="Nenhum envio registrado para este período."
           />
         </div>
         <footer className="px-4 py-2 border-t border-gray-100 flex items-center justify-end gap-2 text-[11px] text-gray-500">
