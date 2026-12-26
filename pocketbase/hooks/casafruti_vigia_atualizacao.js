@@ -1798,13 +1798,22 @@ routerAdd(
                   const fM = $filesystem.fileFromPath(caminhoM)
                   const rdM = fM.reader.open()
                   const bufM = []
-                  let chunkM = rdM.read(4096)
-                  while (chunkM && chunkM.length) {
-                    for (let iM = 0; iM < chunkM.length; iM++) {
-                      const bM = chunkM[iM]
-                      bufM.push(typeof bM === 'number' ? bM : bM.charCodeAt(0))
-                    }
-                    chunkM = rdM.read(4096)
+                  /**
+                   * COMO LER O BINÁRIO — MEDIDO em 25/12/2026, com sonda:
+                   *   `reader.read(Uint8Array)` devolve o NÚMERO de bytes
+                   *   lidos e PREENCHE a view. (Passar um número dá
+                   *   `could not convert 4096 to []uint8`; passar ArrayBuffer
+                   *   "funciona" mas devolve o número sem preencher, e o buffer
+                   *   fica zerado — foi por isso que a 1ª tentativa leu 0 byte
+                   *   e o e-mail caiu no desenho de texto.)
+                   * Prova: 19.416 bytes, primeiros [255,216,255,224] = FFD8 = JPEG.
+                   */
+                  const baldeM = new Uint8Array(8192)
+                  while (true) {
+                    const nL = rdM.read(baldeM)
+                    if (!nL || nL <= 0) break
+                    for (let iM = 0; iM < nL; iM++) bufM.push(baldeM[iM])
+                    if (nL < 8192) break
                   }
                   try {
                     rdM.close()
@@ -2547,6 +2556,51 @@ routerAdd(
             const larguraUtil = 540
             const alinh = ['L', 'L', 'L', 'L', 'L', 'R', 'L', 'R', 'R', 'R']
 
+            /**
+             * EMBLEMA NO PDF — AGORA É O JPEG REAL (item h, 25/12/2026).
+             * ==========================================================
+             * Na 1ª entrega eu desenhei um "Cf" em vetor e disse que embutir
+             * imagem num PDF montado como string não dava. Não era verdade:
+             * JPEG entra como XObject `/Subtype /Image /Filter /DCTDecode` e os
+             * bytes do arquivo vão CRUS no stream — o JPEG já é comprimido, o
+             * PDF só o embrulha. Só o PNG daria trabalho (exigiria recomprimir
+             * o zlib). Como o dono quer o JPEG, esse é o caminho certo.
+             *
+             * As dimensões saem do próprio cabeçalho do JPEG (marcador SOF0,
+             * 0xFFC0..0xFFCF), então a proporção fica sempre correta.
+             */
+            const dimJpeg = function (b) {
+              let i = 2
+              while (i < b.length - 9) {
+                if (b[i] !== 0xff) {
+                  i++
+                  continue
+                }
+                const mk = b[i + 1]
+                if (mk >= 0xc0 && mk <= 0xcf && mk !== 0xc4 && mk !== 0xc8 && mk !== 0xcc) {
+                  return { h: (b[i + 5] << 8) | b[i + 6], w: (b[i + 7] << 8) | b[i + 8] }
+                }
+                const tam = (b[i + 2] << 8) | b[i + 3]
+                i += 2 + tam
+              }
+              return { w: 361, h: 512 }
+            }
+            const ehJpegEmb = !!(
+              embBytes &&
+              embBytes.length > 3 &&
+              embBytes[0] === 0xff &&
+              embBytes[1] === 0xd8
+            )
+            let embLarg = 0
+            let embAlt = 0
+            if (ehJpegEmb) {
+              const dd = dimJpeg(embBytes)
+              const alvoPt = 26
+              const escala = alvoPt / Math.max(dd.w, dd.h)
+              embLarg = Math.round(dd.w * escala)
+              embAlt = Math.round(dd.h * escala)
+            }
+
             const pagina = function (linhas, primeira, nPag, nTot) {
               let ops = ''
               let y = yTopo
@@ -2576,15 +2630,13 @@ routerAdd(
                   ' re f\n'
                 /* quadrado branco do emblema */
                 ops += '1 1 1 rg ' + (x0 + 6) + ' ' + (yTopo + 11).toFixed(1) + ' 24 24 re f\n'
-                {
-                  /**
-                   * O EMBLEMA NO PDF É DESENHADO EM VETOR, não embutido como
-                   * imagem. Motivo medido: o PDF aqui é montado como STRING e
-                   * o XObject de imagem exige bytes binários no meio do
-                   * stream — misturar os dois quebra o arquivo. O desenho
-                   * reproduz a marca: o "C" em arco e o "f" em coral sobre o
-                   * quadrado branco. O PNG real vai no XLSX, onde é suportado.
-                   */
+                if (ehJpegEmb && embLarg > 0) {
+                  /* o JPEG real, como XObject /DCTDecode */
+                  const posX = x0 + 7 + Math.round((24 - embLarg) / 2)
+                  const posY = yTopo + 11 + Math.round((24 - embAlt) / 2)
+                  ops +=
+                    'q ' + embLarg + ' 0 0 ' + embAlt + ' ' + posX + ' ' + posY + ' cm /Emb Do Q\n'
+                } else {
                   /* "Cf" desenhado: C à esquerda, f à direita, coral */
                   ops +=
                     '0.760 0.254 0.047 RG 2 w ' +
@@ -2717,6 +2769,21 @@ routerAdd(
             const idFonte3 = 5
             const idPrimeiraPag = 6
 
+            /**
+             * O XOBJECT DO EMBLEMA (quando é JPEG).
+             * `/DCTDecode` = "este stream é um JPEG"; os bytes entram crus.
+             * `/ColorSpace /DeviceRGB`, 8 bits por componente.
+             * O objeto fica no FIM da lista para não deslocar os IDs fixos
+             * (catálogo, páginas, fontes, páginas de conteúdo).
+             */
+            /**
+             * ID DO XOBJECT DO EMBLEMA.
+             * A ordem dos objetos é: 1 catálogo, 2 páginas, 3-5 fontes,
+             * 6..(5+nPag) as páginas, depois nPag conteúdos. O emblema vem
+             * logo após o último conteúdo: 5 + nPag + nPag + 1.
+             */
+            const idEmb = 5 + nPag + nPag + 1
+
             objs.push('<< /Type /Catalog /Pages 2 0 R >>')
             let kids = ''
             for (let i = 0; i < nPag; i++) kids += idPrimeiraPag + i + ' 0 R '
@@ -2740,7 +2807,9 @@ routerAdd(
                   idFonte2 +
                   ' 0 R /F3 ' +
                   idFonte3 +
-                  ' 0 R >> >> /Contents ' +
+                  ' 0 R >> ' +
+                  (ehJpegEmb && embLarg > 0 ? '/XObject << /Emb ' + idEmb + ' 0 R >> ' : '') +
+                  '>> /Contents ' +
                   idConteudo +
                   ' 0 R >>',
               )
@@ -2750,27 +2819,52 @@ routerAdd(
               objs.push('<< /Length ' + fluxo.length + ' >>\nstream\n' + fluxo + 'endstream')
             }
 
-            let pdf = '%PDF-1.4\n'
+            /**
+             * CORPO DO PDF — CONSTRUÍDO COMO BYTES, NÃO STRING.
+             * O XObject do emblema precisa dos bytes do JPEG crus. Cada parte
+             * textual é convertida em bytes WinAnsi e concatenada a um array,
+             * então binário e texto convivem sem corromper o arquivo.
+             */
+            const bytes = []
+            const pushTxt = function (s) {
+              const l = lat1(s)
+              for (let i = 0; i < l.length; i++) bytes.push(l.charCodeAt(i) & 0xff)
+            }
+            pushTxt('%PDF-1.4\n')
             const pos = []
             for (let i = 0; i < objs.length; i++) {
-              pos.push(pdf.length)
-              pdf += i + 1 + ' 0 obj\n' + objs[i] + '\nendobj\n'
+              pos.push(bytes.length)
+              pushTxt(i + 1 + ' 0 obj\n' + objs[i] + '\nendobj\n')
             }
-            const inicioXref = pdf.length
-            pdf += 'xref\n0 ' + (objs.length + 1) + '\n0000000000 65535 f \n'
+            let idReal = objs.length + 1
+            if (ehJpegEmb && embLarg > 0) {
+              pos.push(bytes.length)
+              pushTxt(
+                idReal +
+                  ' 0 obj\n<< /Type /XObject /Subtype /Image /Width ' +
+                  dimJpeg(embBytes).w +
+                  ' /Height ' +
+                  dimJpeg(embBytes).h +
+                  ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' +
+                  embBytes.length +
+                  ' >>\nstream\n',
+              )
+              for (let i = 0; i < embBytes.length; i++) bytes.push(embBytes[i] & 0xff)
+              pushTxt('\nendstream\nendobj\n')
+            }
+            const inicioXref = bytes.length
+            pushTxt('xref\n0 ' + (pos.length + 1) + '\n0000000000 65535 f \n')
             for (const p of pos) {
-              pdf += ('0000000000' + p).slice(-10) + ' 00000 n \n'
+              pushTxt(('0000000000' + p).slice(-10) + ' 00000 n \n')
             }
-            pdf +=
+            pushTxt(
               'trailer\n<< /Size ' +
-              (objs.length + 1) +
-              ' /Root 1 0 R >>\nstartxref\n' +
-              inicioXref +
-              '\n%%EOF\n'
-            /* PDF: cada char já é um BYTE da WinAnsi — nada de utf8 aqui */
-            const bytesPdf = []
-            for (let i = 0; i < pdf.length; i++) bytesPdf.push(pdf.charCodeAt(i) & 0xff)
-            return bytesPdf
+                (pos.length + 1) +
+                ' /Root 1 0 R >>\nstartxref\n' +
+                inicioXref +
+                '\n%%EOF\n',
+            )
+            return bytes
           }
 
           const anexoXlsx = gerarXlsx()
