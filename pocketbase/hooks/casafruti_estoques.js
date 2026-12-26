@@ -9,6 +9,40 @@ routerAdd(
   'GET',
   '/backend/v1/casafruti/estoque-carga',
   (e) => {
+    /**
+     * SÓ ADMIN — 26/12/2026 (notificação "Atualização de estoque pode ser
+     * disparada por qualquer usuário").
+     * ===================================================================
+     * ESTA ROTA ESTAVA ABERTA. Ela lê o ERP e GRAVA/APAGA em
+     * `casafruti_estoque_periodo` (2 `$app.save` e 1 `$app.delete` no
+     * handler), e não tinha uma única verificação de permissão: qualquer
+     * sessão autenticada — inclusive um grupo sem nenhum módulo do Casafruti —
+     * conseguia disparar a carga inteira. O `/api_gate` não cobre rota
+     * `/backend/v1`: ele age em `onRecordsListRequest` /
+     * `onRecordCreateRequest`, que são eventos de COLEÇÃO.
+     *
+     * MEDIDO em 26/12: 401 sem token (o PocketBase exige sessão para rotas do
+     * app), mas com QUALQUER sessão válida passava.
+     *
+     * A régua é a mesma das rotas irmãs já protegidas (`/estoque-limpar`,
+     * `/estoque-resumo`, `/estoque-agregado-backfill`): Admin do grupo ou
+     * superusuário.
+     */
+    let ehAdmin = e.hasSuperuserAuth()
+    if (!ehAdmin && e.auth) {
+      try {
+        const gid = e.auth.getString('grupo_id')
+        if (gid) {
+          const grupos = $app.findRecordsByFilter('grupos_permissao', 'id = {:gid}', '', 1, 0, {
+            gid: gid,
+          })
+          if (grupos && grupos.length)
+            ehAdmin = String(grupos[0].getString('nome')).trim() === 'Admin'
+        }
+      } catch (_) {}
+    }
+    if (!ehAdmin) throw new ForbiddenError('Acesso restrito ao Admin.')
+
     const q = e.requestInfo().query || {}
     const n = (v) => (v === null || v === undefined || v === '' ? 0 : Number(v) || 0)
     const anoC = n(q.ano) || new Date().getFullYear()
@@ -5425,6 +5459,21 @@ routerAdd(
   'GET',
   '/backend/v1/casafruti/estoque-agregado-reconstruir',
   (e) => {
+    /* SÓ ADMIN — reconstrói o agregado (grava) e não tinha verificação. */
+    let ehAdminR = e.hasSuperuserAuth()
+    if (!ehAdminR && e.auth) {
+      try {
+        const gidR = e.auth.getString('grupo_id')
+        if (gidR) {
+          const gR = $app.findRecordsByFilter('grupos_permissao', 'id = {:gid}', '', 1, 0, {
+            gid: gidR,
+          })
+          if (gR && gR.length) ehAdminR = String(gR[0].getString('nome')).trim() === 'Admin'
+        }
+      } catch (_) {}
+    }
+    if (!ehAdminR) throw new ForbiddenError('Acesso restrito ao Admin.')
+
     const q = e.requestInfo().query || {}
     const n = (v) => (v === null || v === undefined || v === '' ? 0 : Number(v) || 0)
     const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100
