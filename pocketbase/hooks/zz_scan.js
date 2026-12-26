@@ -1,5 +1,5 @@
 /**
- * SONDA TEMPORARIA - mapeia hooks: crons registrados e rotas de carga de estoque.
+ * SONDA TEMPORARIA - scan textual: cronAdd e rotas de estoque.
  */
 routerAdd(
   'GET',
@@ -13,57 +13,50 @@ routerAdd(
     } catch (err) {
       return e.json(500, { erro: String(err).slice(0, 160) })
     }
-    let amostraNomes = []
-    for (const ent of nomes || []) {
-      if (amostraNomes.length < 12) amostraNomes.push(String(ent.name ? ent.name() : ent))
-    }
     const crons = []
-    const estoqueRotas = []
-    const arquivos = []
+    const rotas = []
     for (const ent of nomes || []) {
       const nm = String(ent.name ? ent.name() : ent)
       if (nm.indexOf('.pb.src.js') < 0) continue
-      arquivos.push(nm)
-    }
-    /* le cada hook e procura cronAdd e rotas de estoque */
-    let lidos = 0
-    for (const nm of arquivos) {
       let txt = ''
       try {
         txt = String($os.readFile(base + '/' + nm))
       } catch (_) {
         continue
       }
-      lidos++
-      /* crons */
-      const reC = /cronAdd\s*\(/g
-      let m
-      while ((m = reC.exec(txt)) !== null) {
-        crons.push({ arquivo: nm, nome: m[2], agenda: m[4] })
+      /* CRON: acha "cronAdd" e pega a linha inteira */
+      let pos = 0
+      while (true) {
+        const i = txt.indexOf('cronAdd', pos)
+        if (i < 0) break
+        pos = i + 7
+        const fim = txt.indexOf('\n', i)
+        /* a chamada pode ter quebra de linha: pega 260 chars */
+        const trecho = txt.slice(i, Math.min(i + 260, txt.length))
+        crons.push({ arquivo: nm.replace('.pb.src.js', ''), trecho: trecho.slice(0, 200) })
       }
-      /* rotas de estoque: guarda o path e se exige admin */
-      const reR = /routerAdd\s*\(\s*['"](GET|POST)['"]\s*,\s*['"]([^'"]*estoque[^'"]*)['"]\s*,/gi
-      while ((m = reR.exec(txt)) !== null) {
-        const ini = m.index
-        const trecho = txt.slice(ini, ini + 900)
-        estoqueRotas.push({
-          arquivo: nm,
-          metodo: m[1],
-          rota: m[2],
-          exigeAdmin: trecho.indexOf('requireAdmin') >= 0,
-          exigeAuth: trecho.indexOf('requireAuth') >= 0,
-          temForcar: trecho.indexOf('forcar') >= 0,
-        })
+      /* ROTAS: procura "routerAdd" seguido de 'estoque' nos 400 chars seguintes */
+      let p2 = 0
+      while (true) {
+        const i = txt.indexOf('routerAdd', p2)
+        if (i < 0) break
+        p2 = i + 9
+        const trecho = txt.slice(i, Math.min(i + 400, txt.length))
+        const low = trecho.toLowerCase()
+        if (low.indexOf('estoque') >= 0 || low.indexOf('custo') >= 0) {
+          rotas.push({
+            arquivo: nm.replace('.pb.src.js', ''),
+            trecho: trecho.replace(/\s+/g, ' ').slice(0, 230),
+          })
+        }
       }
     }
     return e.json(200, {
       ok: true,
-      arquivos: arquivos.length,
-      lidos: lidos,
-      amostra_nomes: amostraNomes,
-      amostra_arquivos: arquivos.slice(0, 10),
-      crons: crons,
-      estoque_rotas: estoqueRotas,
+      crons: crons.slice(0, 60),
+      crons_total: crons.length,
+      rotas: rotas.slice(0, 50),
+      rotas_total: rotas.length,
     })
   },
   $apis.requireAuth(),
