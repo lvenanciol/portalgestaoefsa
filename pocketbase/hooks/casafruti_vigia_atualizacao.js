@@ -775,6 +775,70 @@ routerAdd(
     const mes = parseInt(per.slice(4, 6), 10)
 
     /* ---------- detecção (inline) ---------- */
+    /**
+     * ENTRADAS DE MERCADORIA POR (LOJA, PRODUTO) — base do item a.
+     * `casafruti_entrada_nf` guarda a qtd por (periodo, codemp, codprod,
+     * data_ref), mas só das notas de COMPRA. O item a precisa também das de
+     * PRODUÇÃO ('P') e 'E', porque são elas que carregam custo em padaria e
+     * rotisseria. A carga passou a gravar `tipomov`; aqui leio os três.
+     */
+    const entradasPorPar = {}
+    {
+      let pgE2 = 0
+      while (pgE2 < 60) {
+        let loteE2 = []
+        try {
+          loteE2 = $app.findRecordsByFilter(
+            'casafruti_entrada_nf',
+            "periodo = '" + per + "'",
+            'codemp,codprod,data_ref',
+            1000,
+            pgE2 * 1000,
+          )
+        } catch (_) {
+          break
+        }
+        if (!loteE2 || !loteE2.length) break
+        for (const rE2 of loteE2) {
+          const tm = String(rE2.getString('tipomov') || 'C')
+          if (tm !== 'C' && tm !== 'P' && tm !== 'E') continue
+          /**
+           * SÓ NOTA FISCAL. `tiponf` foi gravado na carga: 'N' para as TOPs
+           * 1200 e 1500, que são AJUSTE DE ESTOQUE digitado no ERP e não
+           * entrada de nota. Registro antigo (sem o campo) passa como nota
+           * para não sumir do cálculo sem aviso — a carga repõe o valor.
+           */
+          if (String(rE2.getString('tiponf') || 'S') === 'N') continue
+          const kE2 = String(rE2.getInt('codemp')) + '|' + String(rE2.getInt('codprod'))
+          if (!entradasPorPar[kE2]) entradasPorPar[kE2] = []
+          entradasPorPar[kE2].push({
+            dt: String(rE2.getString('data_ref') || '').slice(0, 10),
+            tipo: tm,
+            qtd: Number(rE2.getFloat('qtd')) || 0,
+            top: rE2.getInt('codtipoper'),
+          })
+        }
+        if (loteE2.length < 1000) break
+        pgE2++
+      }
+    }
+    /** diferença em dias entre duas datas AAAA-MM-DD */
+    const diasEntre = function (de, ate) {
+      const a1 = de.split('-')
+      const a2 = ate.split('-')
+      const d1 = Date.UTC(Number(a1[0]), Number(a1[1]) - 1, Number(a1[2]))
+      const d2 = Date.UTC(Number(a2[0]), Number(a2[1]) - 1, Number(a2[2]))
+      return Math.round((d2 - d1) / 86400000)
+    }
+    const soEntrada = String(q.soEntrada || '1') !== '0'
+    /**
+     * JANELA DE DIAS da entrada — declarada AQUI, no escopo da rota, e não
+     * dentro do laço: o texto do e-mail também usa este valor, e um `const`
+     * de bloco não existiria lá (foi o que dava HTTP 400 ao montar a mensagem).
+     */
+    const JANELA_ENTRADA = 3
+    let semEntrada = 0
+
     const detectar = function () {
       const ult = new Date(Date.UTC(ano, mes, 0)).toISOString().slice(0, 10)
       const prim = ano + '-' + String(mes).padStart(2, '0') + '-01'
@@ -1171,70 +1235,6 @@ routerAdd(
         console.log('[saltos] nomes falhou: ' + String(_eNomes).slice(0, 110))
       } catch (_) {}
     }
-
-    /**
-     * ENTRADAS DE MERCADORIA POR (LOJA, PRODUTO) — base do item a.
-     * `casafruti_entrada_nf` guarda a qtd por (periodo, codemp, codprod,
-     * data_ref), mas só das notas de COMPRA. O item a precisa também das de
-     * PRODUÇÃO ('P') e 'E', porque são elas que carregam custo em padaria e
-     * rotisseria. A carga passou a gravar `tipomov`; aqui leio os três.
-     */
-    const entradasPorPar = {}
-    {
-      let pgE2 = 0
-      while (pgE2 < 60) {
-        let loteE2 = []
-        try {
-          loteE2 = $app.findRecordsByFilter(
-            'casafruti_entrada_nf',
-            "periodo = '" + per + "'",
-            'codemp,codprod,data_ref',
-            1000,
-            pgE2 * 1000,
-          )
-        } catch (_) {
-          break
-        }
-        if (!loteE2 || !loteE2.length) break
-        for (const rE2 of loteE2) {
-          const tm = String(rE2.getString('tipomov') || 'C')
-          if (tm !== 'C' && tm !== 'P' && tm !== 'E') continue
-          /**
-           * SÓ NOTA FISCAL. `tiponf` foi gravado na carga: 'N' para as TOPs
-           * 1200 e 1500, que são AJUSTE DE ESTOQUE digitado no ERP e não
-           * entrada de nota. Registro antigo (sem o campo) passa como nota
-           * para não sumir do cálculo sem aviso — a carga repõe o valor.
-           */
-          if (String(rE2.getString('tiponf') || 'S') === 'N') continue
-          const kE2 = String(rE2.getInt('codemp')) + '|' + String(rE2.getInt('codprod'))
-          if (!entradasPorPar[kE2]) entradasPorPar[kE2] = []
-          entradasPorPar[kE2].push({
-            dt: String(rE2.getString('data_ref') || '').slice(0, 10),
-            tipo: tm,
-            qtd: Number(rE2.getFloat('qtd')) || 0,
-            top: rE2.getInt('codtipoper'),
-          })
-        }
-        if (loteE2.length < 1000) break
-        pgE2++
-      }
-    }
-    /** diferença em dias entre duas datas AAAA-MM-DD */
-    const diasEntre = function (de, ate) {
-      const a1 = de.split('-')
-      const a2 = ate.split('-')
-      const d1 = Date.UTC(Number(a1[0]), Number(a1[1]) - 1, Number(a1[2]))
-      const d2 = Date.UTC(Number(a2[0]), Number(a2[1]) - 1, Number(a2[2]))
-      return Math.round((d2 - d1) / 86400000)
-    }
-    const soEntrada = String(q.soEntrada || '1') !== '0'
-    /**
-     * JANELA DE DIAS da entrada — declarada AQUI, no escopo da rota, e não
-     * dentro do laço: o texto do e-mail também usa este valor, e um `const`
-     * de bloco não existiria lá (foi o que dava HTTP 400 ao montar a mensagem).
-     */
-    const JANELA_ENTRADA = 3
-    let semEntrada = 0
 
     const qtdEntrada = {}
     try {
