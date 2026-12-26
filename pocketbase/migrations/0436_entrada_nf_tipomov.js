@@ -24,11 +24,22 @@ migrate(
   (app) => {
     const col = app.findCollectionByNameOrId('casafruti_entrada_nf')
     if (!col) return
-    /* idempotente: se o campo já existe, não faz nada */
+    /**
+     * ATENÇÃO: `col.fields.getByName()` NÃO lança quando o campo não existe —
+     * devolve undefined. O guard com try/catch dava `return` silencioso e a
+     * coluna nunca era criada, com a migration marcada `applied`. Medido em
+     * 25/12: campos = [id, periodo, codemp, codprod, data_ref, qtd, vlrtot,
+     * codtipoper, nunotas, created, updated] — sem tipomov.
+     *
+     * Agora confiro o RESULTADO da busca e sigo com a criação quando não achar.
+     */
+    let existe = false
     try {
-      col.fields.getByName('tipomov')
-      return
-    } catch (_) {}
+      existe = !!col.fields.getByName('tipomov')
+    } catch (_) {
+      existe = false
+    }
+    if (existe) return
     col.fields.add(new TextField({ name: 'tipomov', required: false, max: 2 }))
     app.save(col)
   },
