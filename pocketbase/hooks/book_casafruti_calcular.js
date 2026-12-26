@@ -121,6 +121,11 @@ routerAdd(
       return e.json(400, { ok: false, erro: 'X-Token da Casafruti não configurado.' })
     }
 
+    const nTipo = function (v) {
+      if (v === null || v === undefined || v === '') return null
+      const x = Number(v)
+      return isNaN(x) ? null : x
+    }
     const t0 = Date.now()
     const rodar = function (sql) {
       try {
@@ -181,6 +186,30 @@ routerAdd(
         'GROUP BY C.CODEMP ORDER BY C.CODEMP',
     )
     if (rFat.erro) return e.json(502, { ok: false, erro: 'faturamento do dia: ' + rFat.erro })
+
+    // 1b) TIPO DA EMPRESA — a tela separa LOJA de CD por este critério:
+    //     LOJA = emitiu nota de venda (TOP 1101/1154/1156) no mês;
+    //     CD   = fatura, mas não vende. O CD NUNCA entra no denominador do
+    //            CMV nem no total de lojas — na tela ele tem bloco próprio.
+    //     (desempenho.js: `ehLoja = !!tem1154[k]`, medido 26/12.)
+    const mesRef = data.slice(0, 7)
+    const rLoja = rodar(
+      'SELECT DISTINCT C.CODEMP FROM TGFCAB C ' +
+        "WHERE C.TIPMOV = 'V' AND C.CODTIPOPER IN (1101,1154,1156) " +
+        "  AND C.DTNEG >= TO_DATE('" +
+        mesRef +
+        "-01','YYYY-MM-DD') " +
+        "  AND C.DTNEG < ADD_MONTHS(TO_DATE('" +
+        mesRef +
+        "-01','YYYY-MM-DD'),1) " +
+        'ORDER BY 1',
+    )
+    if (rLoja.erro) return e.json(502, { ok: false, erro: 'tipo da empresa: ' + rLoja.erro })
+    const ehLoja = {}
+    for (const row of rLoja.rows || []) {
+      const ce = nTipo(row[0])
+      if (ce !== null) ehLoja[String(ce)] = true
+    }
 
     // 2) QUANTIDADE — mesma régua, agora com TGFITE (só QTDNEG é somado)
     const rQtd = rodar(
@@ -345,6 +374,7 @@ routerAdd(
         consumo: r2(consumo[ce] || 0),
         despesas: r2(despesas[ce] || 0),
         capex: r2(capex[ce] || 0),
+        eh_loja: ehLoja[ce] === true,
         fonte: 'TGFCAB/TGFITE/TGFCUS/TGFFIN · mesma régua da tela Gestão Casafruti',
         calculado_em: fecha,
       })

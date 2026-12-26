@@ -97,6 +97,7 @@ type Semaforo = 'verde' | 'amarelo' | 'vermelho' | 'nd'
 type LinhaDia = {
   codemp: number
   loja: string
+  eh_loja: boolean
   faturamento: number
   cupons: number
   ticket: number | null
@@ -392,9 +393,21 @@ export default function BookCasafrutiPage() {
       {
         key: 'loja',
         titulo: 'Loja',
-        largura: 150,
+        largura: 170,
         fixa: true,
-        render: (l) => l.loja,
+        render: (l) => (
+          <span className="flex items-center gap-1">
+            {l.loja}
+            {!l.eh_loja && (
+              <Badge
+                variant="outline"
+                className="text-[9px] px-1 py-0 border-slate-300 text-slate-500"
+              >
+                CD
+              </Badge>
+            )}
+          </span>
+        ),
         valorTexto: (l) => l.loja,
       },
       {
@@ -819,8 +832,9 @@ export default function BookCasafrutiPage() {
               vazio="Nenhuma loja com movimento neste dia."
             />
             <p className="text-[11px] text-gray-500">
-              Semáforo do CMV usa a meta configurada em “Parâmetros de alerta”; sem meta o CMV fica
-              N/D. Perdas verde &lt; {pct((diaDados.limiares.perdas_pct_amarelo ?? 0) as number)} ·
+              Totais da rede somam só lojas; o CD aparece na lista, marcado, e não entra no CMV. O
+              semáforo do CMV depende da meta de CMV (Parâmetros de alerta): sem meta, fica N/D.
+              Perdas: verde abaixo de {pct((diaDados.limiares.perdas_pct_amarelo ?? 0) as number)} ·
               amarelo até {pct((diaDados.limiares.perdas_pct_vermelho ?? 0) as number)}.
             </p>
           </div>

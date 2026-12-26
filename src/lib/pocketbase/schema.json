@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-26T18:35:46.274Z",
+  "generatedAt": "2026-12-26T18:40:14.190Z",
   "collections": [
     {
       "name": "users",
@@ -10761,6 +10761,12 @@
             "onCreate",
             "onUpdate"
           ]
+        },
+        {
+          "name": "eh_loja",
+          "type": "bool",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [

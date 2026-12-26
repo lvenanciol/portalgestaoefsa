@@ -124,14 +124,23 @@ routerAdd(
         const fat = r.getFloat('faturamento') || 0
         const custo = nv(r, 'cmv_custo')
         const perdas = r.getFloat('perdas') || 0
-        tot.faturamento += fat
-        tot.cupons += r.getInt('cupons') || 0
-        tot.qtd += r.getFloat('qtd') || 0
-        if (custo !== null) {
-          tot.cmv_custo += custo
-          temCusto = true
+        /**
+         * CD FORA DOS TOTAIS DE LOJA — o mesmo critério da tela: o CD fatura
+         * mas não vende, então o custo dele é zero e, somado ao denominador,
+         * derrubava o CMV da rede (medido 10/11/2026: 34,59% em vez de ~47,8%).
+         * Ele continua na lista, identificado, e com os próprios números.
+         */
+        const ehLoja = r.getBool('eh_loja')
+        if (ehLoja) {
+          tot.faturamento += fat
+          tot.cupons += r.getInt('cupons') || 0
+          tot.qtd += r.getFloat('qtd') || 0
+          if (custo !== null) {
+            tot.cmv_custo += custo
+            temCusto = true
+          }
+          tot.perdas += perdas
         }
-        tot.perdas += perdas
         tot.consumo += r.getFloat('consumo') || 0
         tot.despesas += r.getFloat('despesas') || 0
         tot.capex += r.getFloat('capex') || 0
@@ -140,6 +149,7 @@ routerAdd(
         lojas.push({
           codemp: r.getInt('codemp'),
           loja: r.getString('loja'),
+          eh_loja: ehLoja,
           faturamento: r2(fat),
           cupons: r.getInt('cupons') || 0,
           ticket: r.getInt('cupons') > 0 ? r2(fat / r.getInt('cupons')) : null,
@@ -214,6 +224,7 @@ routerAdd(
     }
     const porDia = {}
     for (const r of linhas) {
+      if (!r.getBool('eh_loja')) continue
       const d = r.getString('data_ref')
       if (!porDia[d])
         porDia[d] = {
