@@ -12,6 +12,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   PlayCircle,
+  Sparkles,
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { usePermissoes } from '@/hooks/use-permissoes'
@@ -109,6 +110,18 @@ type LinhaDia = {
   despesas: number | null
   capex: number | null
   semaforo: { cmv: Semaforo; perdas: Semaforo }
+}
+type Parecer = {
+  ok: boolean
+  data_ref: string
+  existe?: boolean
+  reaproveitado?: boolean
+  texto?: string
+  criado_em?: string
+  tentativas?: number
+  conferencia?: { ok: boolean; numeros_conferidos: boolean; problemas: string[] }
+  erro?: string
+  problemas?: string[]
 }
 type DiaBook = {
   ok: boolean
@@ -287,6 +300,9 @@ export default function BookCasafrutiPage() {
   const [diaErro, setDiaErro] = useState('')
   const [diaCarregando, setDiaCarregando] = useState(false)
   const [pdfRodando, setPdfRodando] = useState(false)
+  const [parecer, setParecer] = useState<Parecer | null>(null)
+  const [parecerRodando, setParecerRodando] = useState(false)
+  const [parecerErro, setParecerErro] = useState('')
   const [aviso, setAviso] = useState('')
 
   const carregar = useCallback(async () => {
@@ -312,21 +328,68 @@ export default function BookCasafrutiPage() {
     if (isAdmin) carregar()
   }, [isAdmin, carregar])
 
-  const carregarDia = useCallback(async (data: string) => {
-    setDiaCarregando(true)
-    setDiaErro('')
+  const carregarParecer = useCallback(async (data: string) => {
+    setParecerErro('')
     try {
-      const r = await pb.send(`/backend/v1/casafruti/book-p2?data=${encodeURIComponent(data)}`, {
-        method: 'GET',
-      })
-      setDiaDados(r as DiaBook)
+      const r = await pb.send(
+        `/backend/v1/casafruti/book-p4/parecer?data=${encodeURIComponent(data)}`,
+        { method: 'GET' },
+      )
+      setParecer(r as Parecer)
     } catch (e: any) {
-      setDiaDados(null)
-      setDiaErro(String(e?.message || e).slice(0, 180))
-    } finally {
-      setDiaCarregando(false)
+      setParecer(null)
+      // 404 aqui é "dia sem parecer", não erro de tela
+      const msg = String(e?.message || e)
+      if (!/404/.test(msg)) setParecerErro(msg.slice(0, 180))
     }
   }, [])
+
+  const gerarParecer = useCallback(
+    async (data: string) => {
+      setParecerRodando(true)
+      setParecerErro('')
+      try {
+        const r = await pb.send('/backend/v1/casafruti/book-p4/parecer', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: { data, forcar: true },
+        })
+        setParecer(r as Parecer)
+      } catch (e: any) {
+        // 422 = a IA citou número fora dos dados: o texto NÃO é gravado
+        const det = e?.response?.problemas || e?.response?.erro
+        setParecerErro(
+          det
+            ? String(Array.isArray(det) ? det.join(' · ') : det).slice(0, 220)
+            : String(e?.message || e).slice(0, 180),
+        )
+        await carregarParecer(data)
+      } finally {
+        setParecerRodando(false)
+      }
+    },
+    [carregarParecer],
+  )
+
+  const carregarDia = useCallback(
+    async (data: string) => {
+      setDiaCarregando(true)
+      setDiaErro('')
+      try {
+        const r = await pb.send(`/backend/v1/casafruti/book-p2?data=${encodeURIComponent(data)}`, {
+          method: 'GET',
+        })
+        setDiaDados(r as DiaBook)
+        void carregarParecer(data)
+      } catch (e: any) {
+        setDiaDados(null)
+        setDiaErro(String(e?.message || e).slice(0, 180))
+      } finally {
+        setDiaCarregando(false)
+      }
+    },
+    [carregarParecer],
+  )
 
   useEffect(() => {
     if (isAdmin) void carregarDia(dia)
@@ -922,6 +985,77 @@ export default function BookCasafrutiPage() {
               CD. O semáforo do CMV depende da meta (Parâmetros de alerta): sem meta, fica N/D.
               Perdas: verde abaixo de {pct((diaDados.limiares.perdas_pct_amarelo ?? 0) as number)} ·
               amarelo até {pct((diaDados.limiares.perdas_pct_vermelho ?? 0) as number)}.
+            </p>
+          </div>
+        )}
+      </section>
+
+      {/* BLOCO 3B — parecer da IA sobre o dia (P4) */}
+      <section className="rounded-xl border border-gray-200 bg-white">
+        <header className="px-4 py-3 border-b border-gray-100 flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 text-sm font-semibold text-gray-900">
+            <Sparkles className="h-4 w-4" />
+            Parecer do dia
+          </div>
+          {parecer?.conferencia?.numeros_conferidos && (
+            <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200">
+              números conferidos
+            </Badge>
+          )}
+          {parecer?.criado_em && (
+            <span className="text-[11px] text-gray-500">gerado em {horaBR(parecer.criado_em)}</span>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            className="ml-auto"
+            onClick={() => void gerarParecer(dia)}
+            disabled={parecerRodando || !diaDados?.calculado}
+          >
+            <Sparkles className={`h-3.5 w-3.5 mr-1 ${parecerRodando ? 'animate-pulse' : ''}`} />
+            {parecerRodando ? 'Escrevendo…' : parecer?.texto ? 'Gerar de novo' : 'Gerar parecer'}
+          </Button>
+        </header>
+        {parecerErro && (
+          <div className="px-4 pt-3 text-[11px] text-red-600">
+            Parecer não gravado: {parecerErro}
+          </div>
+        )}
+        {!diaDados?.calculado ? (
+          <p className="p-4 text-xs text-gray-500">Calcule o dia para gerar o parecer.</p>
+        ) : !parecer?.texto ? (
+          <p className="p-4 text-xs text-gray-500">
+            Ainda sem parecer para esta data. A IA escreve só com os números da tabela acima e o
+            texto é recusado se citar qualquer número que não esteja neles.
+          </p>
+        ) : (
+          <div className="p-4 space-y-2">
+            {String(parecer.texto)
+              .split(/\n+/)
+              .filter((l) => l.trim())
+              .map((linha, i) => {
+                const m = linha.match(/^\s*(?:\*\*)?([^:*]{3,60}?)(?:\*\*)?:\s*(.*)$/)
+                if (m) {
+                  return (
+                    <div key={i}>
+                      <div className="text-[11px] font-semibold uppercase tracking-wide text-[#c9755c]">
+                        {m[1].replace(/\*/g, '')}
+                      </div>
+                      <p className="text-[12.5px] leading-relaxed text-gray-700">
+                        {m[2].replace(/\*\*/g, '')}
+                      </p>
+                    </div>
+                  )
+                }
+                return (
+                  <p key={i} className="text-[12.5px] leading-relaxed text-gray-700">
+                    {linha.replace(/\*\*/g, '').replace(/^#+\s*/, '')}
+                  </p>
+                )
+              })}
+            <p className="text-[10.5px] text-gray-400 pt-1">
+              Texto gerado por IA a partir do JSON do dia. Todo número citado foi conferido contra
+              os dados; o parecer não é gravado quando algum não existe neles.
             </p>
           </div>
         )}
