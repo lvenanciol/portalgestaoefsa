@@ -1,5 +1,5 @@
 /**
- * SONDA TEMPORARIA - por que o custo para em 22/12: a rota corta em SYSDATE? qual o MAX(DTATUAL) real?
+ * SONDA TEMPORARIA - as datas impossiveis ocupam o topo do ORDER BY DTATUAL DESC?
  */
 routerAdd(
   'GET',
@@ -52,20 +52,27 @@ routerAdd(
         return [{ e: String(err).slice(0, 120) }]
       }
     }
-    /* MAX(DTATUAL) por empresa, e a data de hoje do ERP */
-    const r1 = rodar(
-      'SELECT CODEMP, ' +
-        "TO_CHAR(MAX(DTATUAL),'YYYY-MM-DD') MAXDT, COUNT(*) QTD " +
-        'FROM TGFCUS WHERE CODEMP IN (1,3,4,6,7,8,9,10,11,12,13,14) ' +
-        'AND DTATUAL >= TRUNC(SYSDATE) - 31 GROUP BY CODEMP ORDER BY CODEMP',
+    /* a MESMA consulta da rota, sem filtro de data, para ver o topo */
+    const topo = rodar(
+      'SELECT * FROM ( SELECT CODPROD, CODEMP, ' +
+        "TO_CHAR(DTATUAL,'YYYY-MM-DD') D FROM TGFCUS " +
+        'WHERE CODEMP = 1 AND DHALTER >= TRUNC(SYSDATE) - 45 AND DHALTER IS NOT NULL ' +
+        'AND DTATUAL <= TRUNC(SYSDATE) ' +
+        'ORDER BY DTATUAL DESC, CODPROD DESC ) WHERE ROWNUM <= 12',
     )
-    const r2 = rodar("SELECT TO_CHAR(SYSDATE,'YYYY-MM-DD HH24:MI') AGORA FROM DUAL")
-    /* quantos dias para tras o ERP tem custo */
-    const r3 = rodar(
-      "SELECT CODEMP, TO_CHAR(MAX(DTATUAL),'YYYY-MM-DD') MAXDT FROM TGFCUS " +
-        'WHERE CODEMP IN (1,3,10,12) GROUP BY CODEMP ORDER BY CODEMP',
+    /* quantas linhas de emp 1 estao no FUTURO ou em data impossivel */
+    const futuras = rodar(
+      'SELECT COUNT(*) QTD FROM TGFCUS WHERE CODEMP = 1 ' +
+        'AND DHALTER >= TRUNC(SYSDATE) - 45 AND DHALTER IS NOT NULL ' +
+        "AND (DTATUAL > TRUNC(SYSDATE) OR DTATUAL < TO_DATE('2000-01-01','YYYY-MM-DD'))",
     )
-    return e.json(200, { ok: true, ultimos_31d: r1, agora_erp: r2, max_geral: r3 })
+    /* e as datas suspeitas por loja */
+    const suspeitas = rodar(
+      "SELECT CODEMP, TO_CHAR(DTATUAL,'YYYY-MM-DD') D, COUNT(*) QTD FROM TGFCUS " +
+        "WHERE DTATUAL > TRUNC(SYSDATE) OR DTATUAL < TO_DATE('2000-01-01','YYYY-MM-DD') " +
+        'GROUP BY CODEMP, DTATUAL ORDER BY CODEMP, 3 DESC',
+    )
+    return e.json(200, { ok: true, topo_emp1: topo, futuras_emp1: futuras, suspeitas: suspeitas })
   },
   $apis.requireAuth(),
 )
