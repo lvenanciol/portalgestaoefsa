@@ -813,6 +813,13 @@ cronAdd('casafruti_custo_manter', '*/5 * * * *', () => {
    * CUSTO/BENEFÍCIO: melhor 3 lojas ATUALIZADAS por noite do que 6 começadas
    * e nenhuma terminada. As 11 da fila fecham em 4 noites.
    */
+  /* ORDEM DE DECLARACAO — 26/12/2026: `varreduraCompleta` era usada AQUI
+   * antes de ser declarada (mais abaixo, junto da janela) e o JSVM derrubava
+   * o cron com `ReferenceError: Cannot access a variable before initialization`
+   * (TDZ) nas rodadas de 24, 25 e 26/12. As tres constantes de data sobem
+   * para ANTES do primeiro uso. */
+  const hojeC = new Date()
+  const varreduraCompleta = hojeC.getUTCDay() === 0
   const POR_RODADA = varreduraCompleta ? 1 : 3
 
   /* ponteiro em `sankhya_cache`: qual posição da fila atacar hoje */
@@ -849,8 +856,6 @@ cronAdd('casafruti_custo_manter', '*/5 * * * *', () => {
    * A janela larga continua disponível para chamada manual
    * (`?custo=carga&dias=400`), que é como eu audito.
    */
-  const hojeC = new Date()
-  const varreduraCompleta = hojeC.getUTCDay() === 0
   const janelaDias = varreduraCompleta ? 400 : 45
 
   let ok = 0
