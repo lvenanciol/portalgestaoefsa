@@ -1,3 +1,4 @@
+// P5 · STATUS E LOG — v2 (redeploy 26/12/2026)
 // ============================================================================
 // P5 · STATUS E LOG DO ENVIO — o que a tela mostra
 // GET /backend/v1/casafruti/book-p5/status?data=AAAA-MM-DD
