@@ -18,8 +18,7 @@ routerAdd(
     const arquivos = []
     for (const ent of nomes || []) {
       const nm = String(ent.name ? ent.name() : ent)
-      if (!nm.endsWith('.js')) continue
-      if (nm.indexOf('.pb.src.js') < 0 && nm.indexOf('.js') !== nm.length - 3) continue
+      if (nm.indexOf('.pb.src.js') < 0) continue
       arquivos.push(nm)
     }
     /* le cada hook e procura cronAdd e rotas de estoque */
