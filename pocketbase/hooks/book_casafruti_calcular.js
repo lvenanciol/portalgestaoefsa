@@ -16,8 +16,10 @@
 //                   contra 17.871.539,76 do card (diferença de arredondamento
 //                   por loja, 0,21 no total);
 //      cupons       COUNT(*) das notas da mesma régua — MEDIDO: 290.221 = card;
-//      custo        SUM(QTDNEG × CUSSEMICM na data da venda) — MEDIDO: 48,90%
-//                   contra 48,90% do card;
+//      custo        SUM(QTDNEG × CUSSEMICM na data da venda), com
+//                   CFSA_GET_CUS_MED_SEM_ICMS quando não há registro até a
+//                   data (venda antes do 1º custo) — MEDIDO: 48,90% contra
+//                   48,90% do card;
 //      perdas       1111 · SUM(TGFITE.VLRTOT) — MEDIDO: 567.537,56 = card;
 //      consumo      1109 · SUM(TGFITE.VLRTOT) — MEDIDO: 131.601,27 = card;
 //      despesas     TGFFIN RECDESP=-1, fora 3.00 e receitas 101/103 —
@@ -223,10 +225,24 @@ routerAdd(
     if (rQtd.erro) return e.json(502, { ok: false, erro: 'quantidade do dia: ' + rQtd.erro })
 
     // 3) CUSTO DO DIA — QTDNEG × CUSSEMICM válido na data da venda
+    //
+    // VENDA ANTES DO PRIMEIRO CUSTO (corrigido em 26/12/2026, autorizado pelo dono)
+    // =====================================================================
+    // O `NVL(..., 0)` transformava AUSÊNCIA DE CUSTO em ZERO. Medido em
+    // nov/2026 na loja 8: 1.168 itens em toda a rede, e dois produtos
+    // explicavam 99,6% da diferença da loja —
+    //   produto 1079 vendeu em 14 e 16/11, primeiro TGFCUS em 18/11
+    //   produto 20860 vendeu em 28/11, primeiro TGFCUS em 30/11
+    // O card lia R$ 129,65 e R$ 12,90; o Book gravava R$ 0,00 para os dois.
+    // Agora, quando não há registro de custo até a data da venda, o Book usa a
+    // MESMA função que alimenta `casafruti_custo` (CFSA_GET_CUS_MED_SEM_ICMS),
+    // que é a régua da carga e do card. Sem isso a venda antes do custo fica
+    // sem custo nenhum — e zero não é custo.
     const rCusto = rodar(
       'SELECT C.CODEMP, ROUND(SUM(I.QTDNEG * NVL( ( ' +
         '   SELECT MAX(K.CUSSEMICM) KEEP (DENSE_RANK LAST ORDER BY K.DTATUAL) FROM TGFCUS K ' +
-        '   WHERE K.CODPROD = I.CODPROD AND K.CODEMP = C.CODEMP AND K.DTATUAL <= C.DTNEG ),0)),2) CUSTO ' +
+        '   WHERE K.CODPROD = I.CODPROD AND K.CODEMP = C.CODEMP AND K.DTATUAL <= C.DTNEG ), ' +
+        '   CFSA_GET_CUS_MED_SEM_ICMS(I.CODPROD, C.DTNEG, C.CODEMP) )),2) CUSTO ' +
         'FROM TGFCAB C JOIN TGFITE I ON I.NUNOTA = C.NUNOTA ' +
         "WHERE C.TIPMOV = 'V' AND C.CODTIPOPER IN (1101,1154,1156) AND C.DTNEG" +
         janC +
