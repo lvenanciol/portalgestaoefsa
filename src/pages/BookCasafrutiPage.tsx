@@ -209,6 +209,45 @@ const num = (v: number | null | undefined) =>
   v === null || v === undefined ? 'N/D' : v.toLocaleString('pt-BR')
 const pct = (v: number | null | undefined) =>
   v === null || v === undefined ? 'N/D' : v.toFixed(2).replace('.', ',') + '%'
+/**
+ * PDF DO DIA — P3.
+ * O endpoint devolve bytes com `Content-Type: application/pdf`, não JSON, então
+ * NÃO dá para usar `pb.send` (que desserializa). Vai por `fetch` com o token da
+ * sessão; a resposta vira blob e daí um link temporário: `inline` abre em outra
+ * aba, `attachment` baixa. O token não vai na URL — vai no cabeçalho.
+ */
+const abrirPdf = async (data: string, baixar: boolean) => {
+  const base = (import.meta.env.VITE_POCKETBASE_URL || '').replace(/\/$/, '')
+  const url = `${base}/backend/v1/casafruti/book-p3/pdf?data=${encodeURIComponent(data)}${baixar ? '&baixar=1' : ''}`
+  const resp = await fetch(url, {
+    headers: { Authorization: pb.authStore.token || '' },
+  })
+  if (!resp.ok) {
+    let msg = `HTTP ${resp.status}`
+    try {
+      const j = await resp.json()
+      msg = j?.message || j?.erro || msg
+    } catch {
+      /* corpo não-JSON: fica o status */
+    }
+    throw new Error(msg)
+  }
+  const blob = await resp.blob()
+  const objUrl = URL.createObjectURL(blob)
+  if (baixar) {
+    const a = document.createElement('a')
+    a.href = objUrl
+    a.download = `book-casafruti-${data}.pdf`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+  } else {
+    window.open(objUrl, '_blank', 'noopener')
+  }
+  // o link vive o suficiente para o download/aba abrir; depois é liberado
+  setTimeout(() => URL.revokeObjectURL(objUrl), 60000)
+}
+
 const COR: Record<Semaforo, { fundo: string; texto: string; rotulo: string }> = {
   verde: {
     fundo: 'bg-emerald-50 border-emerald-200',
@@ -247,6 +286,7 @@ export default function BookCasafrutiPage() {
   const [diaDados, setDiaDados] = useState<DiaBook | null>(null)
   const [diaErro, setDiaErro] = useState('')
   const [diaCarregando, setDiaCarregando] = useState(false)
+  const [pdfRodando, setPdfRodando] = useState(false)
   const [aviso, setAviso] = useState('')
 
   const carregar = useCallback(async () => {
@@ -291,6 +331,18 @@ export default function BookCasafrutiPage() {
   useEffect(() => {
     if (isAdmin) void carregarDia(dia)
   }, [isAdmin, dia, carregarDia])
+
+  const pedirPdf = useCallback(async (data: string, baixar: boolean) => {
+    setPdfRodando(true)
+    setDiaErro('')
+    try {
+      await abrirPdf(data, baixar)
+    } catch (e: any) {
+      setDiaErro(String(e?.message || e).slice(0, 200))
+    } finally {
+      setPdfRodando(false)
+    }
+  }, [])
 
   const salvar = useCallback(
     async (secao: string, corpo: any) => {
@@ -367,13 +419,28 @@ export default function BookCasafrutiPage() {
         key: 'acoes',
         titulo: 'Ações',
         largura: 250,
-        render: () => (
+        render: (l) => (
           <div className="flex gap-1">
-            <Button size="sm" variant="outline" disabled title="Disponível na P3 (PDF)">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={pdfRodando || !l.data_referencia}
+              title={
+                l.data_referencia
+                  ? 'PDF do dia ' + dataBR(l.data_referencia)
+                  : 'Book sem data de referência'
+              }
+              onClick={() => void pedirPdf(l.data_referencia, false)}
+            >
               <FileText className="h-3.5 w-3.5 mr-1" />
               Ver PDF
             </Button>
-            <Button size="sm" variant="outline" disabled title="Disponível na P3 (PDF)">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={pdfRodando || !l.data_referencia}
+              onClick={() => void pedirPdf(l.data_referencia, true)}
+            >
               <Download className="h-3.5 w-3.5 mr-1" />
               Baixar
             </Button>
@@ -778,6 +845,24 @@ export default function BookCasafrutiPage() {
           <Button size="sm" onClick={() => setDialogo('calcular')} disabled={!dados || carregando}>
             <PlayCircle className="h-3.5 w-3.5 mr-1" />
             Calcular dia
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void pedirPdf(dia, false)}
+            disabled={pdfRodando || !diaDados?.calculado}
+          >
+            <FileText className="h-3.5 w-3.5 mr-1" />
+            Ver PDF
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void pedirPdf(dia, true)}
+            disabled={pdfRodando || !diaDados?.calculado}
+          >
+            <Download className="h-3.5 w-3.5 mr-1" />
+            Baixar
           </Button>
           <span className="ml-auto text-[11px] text-gray-500">
             números da mesma régua da Gestão Casafruti · nada é estimado
