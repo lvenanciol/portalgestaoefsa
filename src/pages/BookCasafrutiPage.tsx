@@ -832,8 +832,9 @@ export default function BookCasafrutiPage() {
               vazio="Nenhuma loja com movimento neste dia."
             />
             <p className="text-[11px] text-gray-500">
-              Totais da rede somam só lojas; o CD aparece na lista, marcado, e não entra no CMV. O
-              semáforo do CMV depende da meta de CMV (Parâmetros de alerta): sem meta, fica N/D.
+              Faturamento, cupons, quantidade, CMV e perdas somam só lojas; o CD aparece na lista,
+              marcado, e não entra no CMV. Despesas e CapEx seguem a régua da tela e incluem ADM e
+              CD. O semáforo do CMV depende da meta (Parâmetros de alerta): sem meta, fica N/D.
               Perdas: verde abaixo de {pct((diaDados.limiares.perdas_pct_amarelo ?? 0) as number)} ·
               amarelo até {pct((diaDados.limiares.perdas_pct_vermelho ?? 0) as number)}.
             </p>

@@ -256,7 +256,11 @@ routerAdd(
           data_ref: d,
           faturamento: r2(o.faturamento),
           cupons: o.cupons,
+          // valores brutos junto dos percentuais: a soma do mês tem de poder
+          // ser refeita no centavo, não a partir de percentuais arredondados
+          cmv_custo: o.temCusto ? r2(o.cmv_custo) : null,
           cmv_pct: o.temCusto && o.faturamento > 0 ? r2((o.cmv_custo / o.faturamento) * 100) : null,
+          perdas: r2(o.perdas),
           perdas_pct: o.faturamento > 0 ? r2((o.perdas / o.faturamento) * 100) : null,
           despesas: r2(o.despesas),
           capex: r2(o.capex),
