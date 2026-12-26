@@ -36,13 +36,15 @@ routerAdd(
       const f = $filesystem.fileFromPath(caminho)
       const rd = f.reader.open()
       const buf = []
-      let ch = rd.read(4096)
-      while (ch && ch.length) {
-        for (let i = 0; i < ch.length; i++) {
-          const b = ch[i]
-          buf.push(typeof b === 'number' ? b : b.charCodeAt(0))
-        }
-        ch = rd.read(4096)
+      /* o parâmetro do read é BUFFER, não número (medido 25/12) */
+      const balde = new ArrayBuffer(8192)
+      let rr = rd.read(balde)
+      while (rr && rr[0] > 0) {
+        const n = rr[0]
+        const v = new Uint8Array(balde, 0, n)
+        for (let i = 0; i < n; i++) buf.push(v[i])
+        if (n < 8192) break
+        rr = rd.read(balde)
       }
       try {
         rd.close()
