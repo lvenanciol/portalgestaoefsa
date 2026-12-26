@@ -1266,40 +1266,6 @@ routerAdd(
       } catch (_) {}
     }
 
-    /* enriquece os achados: nome do produto + qtd real da entrada de NF */
-    for (const a of achados) {
-      a.produto = nomesProd[String(a.codprod)] || ''
-      const kQ = String(a.codemp) + '|' + String(a.codprod) + '|' + String(a.data_ref).slice(0, 10)
-      const qE = qtdEntrada[kQ]
-      a.qtd_nf = qE === undefined ? null : qE
-      /**
-       * ORIGEM DA QTD — explica a coluna Qtd do e-mail.
-       * 'NF' = houve entrada de mercadoria naquele dia;
-       * 'custo' = não houve entrada: o custo foi atualizado direto no ERP
-       *           (o caso dos produtos de manutenção/utensílios).
-       */
-      /**
-       * ORIGEM DA QTD — quando o filtro de entrada está ligado, a qtd e a
-       * origem vêm da ENTRADA QUE QUALIFICOU (`a.entrada_qual`), não da busca
-       * por data exata. Com `&soEntrada=0` vale a busca por data, que é o que
-       * mostra o caso "sem nota naquele dia".
-       */
-      const eq2 = a.entrada_qual
-      if (a.soEntradaOk && eq2) {
-        a.qtd_nf = eq2.qtd
-        a.qtd_origem = 'NF'
-        a.qtd_exibir = eq2.qtd
-        a.entrada_data = eq2.dt
-        a.entrada_top = eq2.top
-      } else {
-        a.qtd_nf = qE === undefined ? null : qE
-        a.qtd_origem = qE === undefined ? 'custo' : 'NF'
-        a.qtd_exibir = qE === undefined ? 0 : qE
-        a.entrada_data = qE === undefined ? '' : String(a.data_ref).slice(0, 10)
-        a.entrada_top = 0
-      }
-    }
-
     /**
      * CARGA DA QTD DE ENTRADA — `&cargaEntradas=1` (25/12/2026).
      * Roda aqui, e não numa sonda, porque este hook propaga de forma
@@ -1680,6 +1646,40 @@ routerAdd(
     const achadosAntesDoFiltro = achados.length
     /* daqui para baixo, `achados` é o conjunto exibido */
     achados = achadosFiltrados
+
+    /* enriquece os achados: nome do produto + qtd real da entrada de NF */
+    for (const a of achados) {
+      a.produto = nomesProd[String(a.codprod)] || ''
+      const kQ = String(a.codemp) + '|' + String(a.codprod) + '|' + String(a.data_ref).slice(0, 10)
+      const qE = qtdEntrada[kQ]
+      a.qtd_nf = qE === undefined ? null : qE
+      /**
+       * ORIGEM DA QTD — explica a coluna Qtd do e-mail.
+       * 'NF' = houve entrada de mercadoria naquele dia;
+       * 'custo' = não houve entrada: o custo foi atualizado direto no ERP
+       *           (o caso dos produtos de manutenção/utensílios).
+       */
+      /**
+       * ORIGEM DA QTD — quando o filtro de entrada está ligado, a qtd e a
+       * origem vêm da ENTRADA QUE QUALIFICOU (`a.entrada_qual`), não da busca
+       * por data exata. Com `&soEntrada=0` vale a busca por data, que é o que
+       * mostra o caso "sem nota naquele dia".
+       */
+      const eq2 = a.entrada_qual
+      if (a.soEntradaOk && eq2) {
+        a.qtd_nf = eq2.qtd
+        a.qtd_origem = 'NF'
+        a.qtd_exibir = eq2.qtd
+        a.entrada_data = eq2.dt
+        a.entrada_top = eq2.top
+      } else {
+        a.qtd_nf = qE === undefined ? null : qE
+        a.qtd_origem = qE === undefined ? 'custo' : 'NF'
+        a.qtd_exibir = qE === undefined ? 0 : qE
+        a.entrada_data = qE === undefined ? '' : String(a.data_ref).slice(0, 10)
+        a.entrada_top = 0
+      }
+    }
 
     /**
      * CARGA DOS GRUPOS — `&cargaGrupos=1` (25/12/2026).
