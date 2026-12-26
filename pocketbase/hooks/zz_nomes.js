@@ -9,8 +9,14 @@ routerAdd(
     /* abreviados oficiais (mesma fonte das telas) */
     const abre = {}
     try {
-      const rs = $app.findRecordsByFilter('loja_abreviado', 'id != ""', '', 40, 0)
-      for (const r of rs || []) abre[r.getInt('codemp')] = String(r.getString('abreviado') || '')
+      const rs = $app.findRecordsByFilter(
+        'loja_abreviado',
+        "empresa = 'casafruti' && bandeira = 'CASAFRUTI'",
+        'codigo',
+        200,
+        0,
+      )
+      for (const r of rs || []) abre[r.getInt('codigo')] = String(r.getString('abreviado') || '')
     } catch (err) {
       return e.json(500, { erro: String(err).slice(0, 120) })
     }
