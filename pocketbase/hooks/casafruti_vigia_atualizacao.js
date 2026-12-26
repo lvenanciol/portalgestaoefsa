@@ -779,7 +779,7 @@ routerAdd(
       const ult = new Date(Date.UTC(ano, mes, 0)).toISOString().slice(0, 10)
       const prim = ano + '-' + String(mes).padStart(2, '0') + '-01'
       const piso = new Date(Date.UTC(ano - 1, mes - 1, 1)).toISOString().slice(0, 10)
-      const achados = []
+      let achados = []
 
       for (const emp of [1, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14]) {
         /**
@@ -1373,6 +1373,279 @@ routerAdd(
       })
     }
 
+    /**
+     * FILTRO "SÓ REVENDA E EMBALAGENS" — TAREFA NOTIFY e (25/12/2026).
+     * ==============================================================
+     * O DONO: "Somente listar/considerar produtos para revenda e embalagens".
+     *
+     * ELE ESTÁ CERTO, e o print de 20:12 mostrava o defeito: 120 dos 126
+     * avisos eram de MANUTENCAO PREDIAL, UTENSÍLIOS DIVERSOS, Alimentação de
+     * colaboradores, MATERIAL DE ESCRITÓRIO — despesa e ativo, não mercadoria.
+     *
+     * A RÉGUA (árvore de grupos do ERP, TGFGRU):
+     *   REVENDA      = grupo pai em {10.000 HORTIFRUTI, 20.000 PRÁTICOS,
+     *                  30.000 JARDIM, 40.000 LANCHONETE, 50.000 PADARIA,
+     *                  60.000 PAS CONGELADOS, 70.000 PAS REFRIGERADOS,
+     *                  80.000 ROTISSERIA, 100.000 AÇOUGUE, 110.000 MERCEARIA,
+     *                  120.000 NAO ALIMENTAR}
+     *   EMBALAGEM    = 130.200 EMBALAGENS DE PRODUÇÃO, 150.200 EMBALAGENS DE
+     *                  CONSUMO, 150.300 DESCARTAVEIS, 120.200 DESCARTAVEIS
+     *   FORA         = DESPESAS (150.000), ATIVO FIXO (160.000), SERVIÇOS
+     *                  (140.000), INSUMOS E MATÉRIA PRIMA (130.100) e os
+     *                  produtos sem grupo (as "despesas diversas", 200xxxx).
+     *
+     * MEDIDO nos 126 saltos de dez/2026, item por item:
+     *   REVENDA .... 51    EMBALAGEM ... 31    FORA ... 44
+     *   (dos FORA, 28 são DESPESAS GERAIS e 16 são INSUMOS E MATÉRIA PRIMA)
+     *
+     * O grupo vem de `casafruti_produto_grupo` (migration 0435), cópia local de
+     * TGFPRO + TGFGRU — 15.159 produtos e 135 grupos. Sem ela, o e-mail
+     * precisaria consultar o ERP a cada linha.
+     */
+    const REVENDA_PAI = {
+      10000: 1,
+      20000: 1,
+      30000: 1,
+      40000: 1,
+      50000: 1,
+      60000: 1,
+      70000: 1,
+      80000: 1,
+      100000: 1,
+      110000: 1,
+      120000: 1,
+    }
+    const EMBALAGEM_FOLHA = { 120200: 1, 130200: 1, 150200: 1, 150300: 1 }
+    const grupoDeProd = {}
+    try {
+      let pgG = 0
+      while (pgG < 40) {
+        const loteG = $app.findRecordsByFilter(
+          'casafruti_produto_grupo',
+          '',
+          'codprod',
+          1000,
+          pgG * 1000,
+        )
+        if (!loteG || !loteG.length) break
+        for (const rG of loteG) {
+          grupoDeProd[String(rG.getInt('codprod'))] = {
+            folha: rG.getInt('codgrupo'),
+            pai: rG.getInt('codgrupai'),
+          }
+        }
+        if (loteG.length < 1000) break
+        pgG++
+      }
+    } catch (_eG) {
+      try {
+        console.log('[saltos] grupos falhou: ' + String(_eG).slice(0, 110))
+      } catch (_) {}
+    }
+
+    /**
+     * Classifica e, se `&soRevenda=1` (padrão 1), FILTRA.
+     * `&soRevenda=0` devolve tudo — serve para conferência e para o dono ver
+     * o que ficou de fora se quiser.
+     */
+    const sóRevenda = String(q.soRevenda || '1') !== '0'
+    const foraPorGrupo = {}
+    const achadosFiltrados = []
+    for (const a of achados) {
+      const g = grupoDeProd[String(a.codprod)]
+      let classe = 'fora'
+      if (g) {
+        if (REVENDA_PAI[g.pai]) classe = 'revenda'
+        else if (EMBALAGEM_FOLHA[g.folha]) classe = 'embalagem'
+      }
+      a.classe = classe
+      if (classe === 'fora') {
+        const kG = g ? String(g.folha) : 'sem-grupo'
+        foraPorGrupo[kG] = (foraPorGrupo[kG] || 0) + 1
+      }
+      if (!sóRevenda || classe !== 'fora') achadosFiltrados.push(a)
+    }
+    try {
+      console.log(
+        '[saltos] filtro revenda/embalagem: total=' +
+          achados.length +
+          ' ficaram=' +
+          achadosFiltrados.length +
+          ' fora=' +
+          (achados.length - achadosFiltrados.length),
+      )
+    } catch (_) {}
+    const achadosAntesDoFiltro = achados.length
+    /* daqui para baixo, `achados` é o conjunto exibido */
+    achados = achadosFiltrados
+
+    /**
+     * CARGA DOS GRUPOS — `&cargaGrupos=1` (25/12/2026).
+     * Lê TGFPRO + TGFGRU pelo proxy do ERP e grava em
+     * `casafruti_produto_grupo` com a classe já calculada.
+     */
+    if (String(q.cargaGrupos || '') === '1') {
+      const edgeG = $secrets.get('PGE_EDGE_URL') || ''
+      const secG = $secrets.get('PGE_PROXY_SECRET') || ''
+      let credG = null
+      try {
+        const cfgG = $app.findFirstRecordByFilter(
+          'integracoes_config',
+          "integracao = 'sankhya_casafruti'",
+        )
+        if (cfgG) {
+          let ccG = {}
+          try {
+            const sG = cfgG.getString('config')
+            if (sG) ccG = JSON.parse(sG)
+          } catch (_) {}
+          const limpoG = function (v) {
+            const s = String(v || '').trim()
+            return s && s.indexOf('\u00e2\u20ac\u00a2') === -1 ? s : ''
+          }
+          credG = {
+            base_url: limpoG(ccG.base_url) || 'https://api.sankhya.com.br',
+            x_token: limpoG(ccG.x_token) || limpoG(ccG.token),
+            user: String(ccG.user || '').trim(),
+            password: limpoG(ccG.password),
+          }
+        }
+      } catch (_) {}
+      if (!edgeG || !secG || !credG || !credG.x_token) {
+        return e.json(502, { ok: false, erro: 'Proxy/credencial do ERP nao configurado.' })
+      }
+      const rodarG = function (sql) {
+        try {
+          const res = $http.send({
+            url: edgeG,
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-PGE-Secret': secG },
+            body: JSON.stringify({
+              op: 'dbExplorer',
+              empresa: 'casafruti',
+              credenciais: credG,
+              payload: {
+                requestBody: {
+                  serviceName: 'DbExplorerSP.executeQuery',
+                  requestBody: { sql: sql },
+                },
+              },
+            }),
+            timeout: 170,
+          })
+          if (res.statusCode !== 200) return { erro: 'HTTP ' + res.statusCode }
+          const dd = res.json || {}
+          const rb = (dd.data && dd.data.responseBody) || {}
+          if (rb.rows === undefined) return { erro: 'sem rows' }
+          return { rows: rb.rows || [] }
+        } catch (errG) {
+          return { erro: String(errG).slice(0, 130) }
+        }
+      }
+      /* 1) a árvore de grupos: cod, nome, pai */
+      const rGr = rodarG('SELECT * FROM TGFGRU')
+      if (rGr.erro) return e.json(502, { ok: false, erro: 'TGFGRU: ' + rGr.erro })
+      const nomeG = {}
+      const paiG = {}
+      for (const row of rGr.rows || []) {
+        const cod = Number(row[0])
+        if (!cod && cod !== 0) continue
+        nomeG[cod] = String(row[1] || '').trim()
+        paiG[cod] = Number(row[2])
+      }
+      let colG = null
+      try {
+        colG = $app.findCollectionByNameOrId('casafruti_produto_grupo')
+      } catch (_) {}
+      if (!colG)
+        return e.json(500, { ok: false, erro: 'Colecao casafruti_produto_grupo nao existe.' })
+      const jaG = {}
+      try {
+        let pG = 0
+        while (pG < 40) {
+          const loteG = $app.findRecordsByFilter(
+            'casafruti_produto_grupo',
+            '',
+            'codprod',
+            1000,
+            pG * 1000,
+          )
+          if (!loteG || !loteG.length) break
+          for (const rG of loteG) jaG[String(rG.getInt('codprod'))] = rG
+          if (loteG.length < 1000) break
+          pG++
+        }
+      } catch (_) {}
+      const REV = {
+        10000: 1,
+        20000: 1,
+        30000: 1,
+        40000: 1,
+        50000: 1,
+        60000: 1,
+        70000: 1,
+        80000: 1,
+        100000: 1,
+        110000: 1,
+        120000: 1,
+      }
+      const EMB = { 120200: 1, 130200: 1, 150200: 1, 150300: 1 }
+      let gravG = 0
+      let errG = 0
+      const errosFaixa = []
+      /* 2) o grupo de cada produto — por faixas, para não estourar 5.000 linhas */
+      const faixas = [
+        [0, 4000],
+        [4001, 8000],
+        [8001, 12000],
+        [12001, 16000],
+        [16001, 20000],
+        [20001, 24000],
+        [24000, 99999999],
+      ]
+      for (const fx of faixas) {
+        const rP = rodarG(
+          'SELECT CODPROD, CODGRUPOPROD FROM TGFPRO WHERE CODPROD >= ' +
+            fx[0] +
+            ' AND CODPROD <= ' +
+            fx[1],
+        )
+        if (rP.erro) {
+          errosFaixa.push(fx[0] + '-' + fx[1] + ': ' + rP.erro)
+          continue
+        }
+        for (const row of rP.rows || []) {
+          const cp = Number(row[0])
+          const folha = row[1] === null ? 0 : Number(row[1])
+          if (!cp) continue
+          const pai = paiG[folha] === undefined ? 0 : paiG[folha]
+          let cls = 'fora'
+          if (REV[pai]) cls = 'revenda'
+          else if (EMB[folha]) cls = 'embalagem'
+          try {
+            const reg = jaG[String(cp)] || new Record(colG)
+            if (!jaG[String(cp)]) reg.set('codprod', cp)
+            reg.set('codgrupo', folha)
+            reg.set('grupo', nomeG[folha] || '')
+            reg.set('codgrupai', pai)
+            reg.set('grupo_pai', nomeG[pai] || '')
+            reg.set('classe', cls)
+            $app.save(reg)
+            gravG++
+          } catch (_) {
+            errG++
+          }
+        }
+      }
+      return e.json(200, {
+        ok: true,
+        gravados: gravG,
+        erros: errG,
+        grupos: Object.keys(nomeG).length,
+        erros_faixa: errosFaixa,
+      })
+    }
+
     if (String(q.alerta || '') === '1' && achados.length) {
       const marca = 'casafruti_saltos_aviso_' + per
       let jaAvisou = false
@@ -1498,9 +1771,19 @@ routerAdd(
           try {
             const regM = $app.findFirstRecordByFilter('logomarcas', "empresa = 'Casafruti'")
             if (regM) {
+              /**
+               * O DONO, 2ª rodada (25/12/2026): "não está igual ao JPEG
+               * existente e pronto na tela logomarcas".
+               *
+               * A tela Logomarcas tem DOIS arquivos: `logo` (PNG) e
+               * `logo_jpeg` — este último é o "JPEG pronto (PDF)" que ele
+               * preparou justamente para documento. Ele quer ESSE. Ordem:
+               * logo_jpeg -> logo -> emblema.
+               */
+              const nomeJpg = String(regM.getString('logo_jpeg') || '').trim()
               const nomeEmb = String(regM.getString('emblema') || '').trim()
               const nomeLogo = String(regM.getString('logo') || '').trim()
-              const arq = nomeEmb || nomeLogo
+              const arq = nomeJpg || nomeLogo || nomeEmb
               if (arq) {
                 /**
                  * O arquivo é lido do disco do pod: `pb_data/storage` não
@@ -1545,7 +1828,9 @@ routerAdd(
                     b64 += iB + 1 < bytesM.length ? B64[((b2 & 15) << 2) | (b3 >> 6)] : '='
                     b64 += iB + 2 < bytesM.length ? B64[b3 & 63] : '='
                   }
-                  const extM = arq.toLowerCase().indexOf('.jpg') > 0 ? 'jpeg' : 'png'
+                  const baixo = arq.toLowerCase()
+                  const extM =
+                    baixo.indexOf('.jpg') > 0 || baixo.indexOf('.jpeg') > 0 ? 'jpeg' : 'png'
                   embDataUri = 'data:image/' + extM + ';base64,' + b64
                 }
               }
