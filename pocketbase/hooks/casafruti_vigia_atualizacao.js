@@ -1343,29 +1343,76 @@ routerAdd(
       } catch (_) {}
       if (!colE) return e.json(500, { ok: false, erro: 'Colecao casafruti_entrada_nf nao existe.' })
       /* índice do que já existe no período, para upsert sem consultar por linha */
+      /**
+       * CARGA RECONSTRÓI O PERÍODO — 26/12/2026.
+       * ========================================
+       * Antes, `jaTem` casava só por (loja, produto, data). Consequência: os
+       * registros gravados pela versão ANTIGA (sem parceiro, com `nunotas`
+       * sendo CONTAGEM de notas = 1 e `chavenf` vazio) NUNCA eram atualizados,
+       * porque a chave já existia. Sobravam linhas órfãs na tabela e o e-mail
+       * mostrava "nota 1" e parceiro em branco nos 5 casos em que a carga
+       * antiga tinha criado a linha primeiro.
+       *
+       * MEDIDO no print de 08:03: 17861/18101 loja 12, 17923/18450 loja 8,
+       * 14607 loja 11 — todos com `n=1`, `chavenf=''` e `codparc=0`.
+       *
+       * Agora a carga APAGA o período e regrava do zero, em lotes, de dentro
+       * da rota (sem laço de exclusão durante a paginação — coleta tudo em
+       * memória e apaga depois, que é a regra da casa contra pular item).
+       */
+      /**
+       * Limpa APENAS o que está no formato ANTIGO (`chavenf` vazio). É o
+       * suficiente e é seguro: a carga antiga não tem como ser atualizada —
+       * ela nem sabia qual nota gerou a linha. O que já está no formato novo
+       * fica e é atualizado pela chave `chavenf`.
+       *
+       * APAGA EM LOTES de 200, coletando os ids antes (a regra da casa: nunca
+       * apagar DENTRO do laço de paginação, que pula item).
+       */
+      let apagados = 0
+      for (let volta = 0; volta < 400; volta++) {
+        let velhos = []
+        try {
+          velhos = $app.findRecordsByFilter(
+            'casafruti_entrada_nf',
+            "periodo = '" + per + "' && (chavenf = '' || chavenf = null)",
+            'id',
+            200,
+            0,
+          )
+        } catch (_) {
+          break
+        }
+        if (!velhos || !velhos.length) break
+        /* sempre offset 0: cada volta apaga os 200 mais antigos que restam */
+        let nesta = 0
+        for (const rE of velhos) {
+          try {
+            $app.delete(rE)
+            nesta++
+            apagados++
+          } catch (_) {}
+        }
+        if (nesta === 0) break
+      }
       const jaTem = {}
       try {
-        let pE = 0
-        while (pE < 80) {
-          const lotesE = $app.findRecordsByFilter(
+        let pJ = 0
+        while (pJ < 120) {
+          const lotesJ = $app.findRecordsByFilter(
             'casafruti_entrada_nf',
             "periodo = '" + per + "'",
-            'codemp,codprod,data_ref',
+            'id',
             1000,
-            pE * 1000,
+            pJ * 1000,
           )
-          if (!lotesE || !lotesE.length) break
-          for (const rE of lotesE) {
-            jaTem[
-              rE.getInt('codemp') +
-                '|' +
-                rE.getInt('codprod') +
-                '|' +
-                String(rE.getString('data_ref') || '').slice(0, 10)
-            ] = rE
+          if (!lotesJ || !lotesJ.length) break
+          for (const rJ of lotesJ) {
+            const chJ = String(rJ.getString('chavenf') || '')
+            if (chJ) jaTem[chJ] = rJ
           }
-          if (lotesE.length < 1000) break
-          pE++
+          if (lotesJ.length < 1000) break
+          pJ++
         }
       } catch (_) {}
       let gravE = 0
@@ -1420,7 +1467,14 @@ routerAdd(
           const cp = Number(row[0])
           const dt = String(row[1] || '').slice(0, 10)
           if (!cp || !dt) continue
-          const k2 = empE + '|' + cp + '|' + dt
+          /**
+           * CHAVE = `chavenf` (loja|produto|data|NUNOTA), não mais
+           * (loja|produto|data). Com a chave antiga, o mesmo produto com DUAS
+           * NOTAS no mesmo dia fazia a segunda sobrescrever a primeira: uma das
+           * entradas ficava com quantidade e parceiro da outra.
+           */
+          const nunota = Number(row[9]) || 0
+          const k2 = empE + '|' + cp + '|' + dt + '|' + nunota
           try {
             const reg = jaTem[k2] || new Record(colE)
             if (!jaTem[k2]) {
@@ -1448,7 +1502,7 @@ routerAdd(
              * NUNOTA sozinho já distingue, mas a carga também grava por data,
              * então a chave inclui produto e loja para o índice em memória.
              */
-            reg.set('chavenf', empE + '|' + cp + '|' + dt + '|' + String(Number(row[9]) || 0))
+            reg.set('chavenf', k2)
             /**
              * `tiponf` — A ENTRADA É NOTA FISCAL? (item a, 25/12/2026)
              * ========================================================
@@ -1483,6 +1537,7 @@ routerAdd(
         ok: true,
         periodo: per,
         gravados: gravE,
+        apagados: apagados,
         erros: errE,
         erros_por_loja: errosPorLoja,
       })
