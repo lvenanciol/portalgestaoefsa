@@ -895,7 +895,8 @@ routerAdd(
              * `findFirstRecordByFilter` por chave, entao aqui faco o laco das
              * empresas com ele — 12 consultas indexadas, custo desprezivel.
              */
-            const EMPS_AG = [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+            /* RECREIO (7) fora — encerrou em 31/03/2026 (dono, 26/12/2026) */
+            const EMPS_AG = [1, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14]
             /* ultimo dia da competencia pedida — teto da reserva do historico */
             const fimDoMesHist = new Date(Date.UTC(ano, mes, 0)).toISOString().slice(0, 10)
             const linhasAg = []
@@ -4485,7 +4486,8 @@ routerAdd(
 
     const tok = String($secrets.get('PB_SUPERUSER_TOKEN') || '')
     const url = String($secrets.get('PB_INSTANCE_URL') || '')
-    const EMPS = [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+    /* RECREIO (7) fora — encerrou em 31/03/2026 (dono, 26/12/2026) */
+    const EMPS = [1, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14]
     const porEmp = {}
     let lidas = 0
     for (const em of EMPS) {
@@ -4884,7 +4886,8 @@ cronAdd('casafruti_estoque_inventario_diario', '*/5 * * * *', () => {
       { ano: anoMAI, mes: mesMAI },
       { ano: anoI - 1, mes: mesI },
     ]
-    const EMPSI = [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+    /* RECREIO (7) fora — encerrou em 31/03/2026 (dono, 26/12/2026) */
+    const EMPSI = [1, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14]
     /**
      * Faixas de CODPROD — mesmas do cron mensal. Cada faixa é uma requisição
      * ao gateway, que corta em 5.000 linhas. Faixas menores que o corte.
@@ -5048,7 +5051,8 @@ cronAdd('casafruti_estoque_mensal', '*/5 * * * *', () => {
       { ano: anoMA, mes: mesMA },
       { ano: ano - 1, mes: mes },
     ]
-    const EMPS = [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+    /* RECREIO (7) fora — encerrou em 31/03/2026 (dono, 26/12/2026) */
+    const EMPS = [1, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14]
     const FAIXAS = [
       [0, 5000],
       [5000, 10000],

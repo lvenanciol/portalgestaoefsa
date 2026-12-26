@@ -940,9 +940,10 @@ routerAdd(
       if (!empresasComCusto.length) {
         for (let cE = 1; cE <= 15; cE++) if (cE !== 7) empresasComCusto.push(cE)
       }
+      /* RECREIO (7) fora — encerrou em 31/03/2026 (dono, 26/12/2026) */
       const lojasSql = lojasEntradaN3.length
         ? lojasEntradaN3.join(',')
-        : '1,3,4,6,7,8,9,10,11,12,13,14,15'
+        : '1,3,4,6,8,9,10,11,12,13,14,15'
       /* ---- blocos de 200 produtos (o tamanho que o painel mediu em 25/12) ---- */
       for (let iE = 0; iE < codprods.length; iE += 200) {
         const blocoE = codprods

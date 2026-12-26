@@ -60,6 +60,44 @@ routerAdd(
     const recarregar = String(q.recarregar || '') === '1'
 
     // ------------------------------------------------------------------
+    // LOJAS ENCERRADAS — 26/12/2026
+    // ------------------------------------------------------------------
+    // O dono informou: "Recreio encerrou operações em 31/03/2026".
+    // Loja encerrada NÃO entra na lista de lojas ativas: ela não tem
+    // movimento, não tem custo novo e distorcia o filtro NSS/SSS e a régua
+    // de lojas. O registro em `casafruti_loja_tipo` é MANTIDO (o histórico
+    // até 31/03/2026 continua consultável) — sai apenas da lista ATIVA.
+    // Para reabrir: apagar o código daqui.
+    // A marca oficial mora em `casafruti_loja_tipo.encerrada` (migração 0440).
+    // A lista fixa é só REDE DE SEGURANÇA: se a migração ainda não aplicou ou
+    // o campo vier vazio, a 7 continua fora do mesmo jeito.
+    const ENCERRADAS_FIXAS = [7]
+    let _encerradasDoBanco = null
+    const carregarEncerradas = function () {
+      if (_encerradasDoBanco) return _encerradasDoBanco
+      const s = {}
+      try {
+        const rs = $app.findRecordsByFilter(
+          'casafruti_loja_tipo',
+          'encerrada = true',
+          'codemp',
+          200,
+          0,
+        )
+        for (const r of rs || []) s[Number(r.getInt('codemp'))] = true
+      } catch (_) {
+        /* campo ainda não existe (migração pendente): fica só a lista fixa */
+      }
+      _encerradasDoBanco = s
+      return s
+    }
+    const ehEncerrada = function (ce) {
+      const n = Number(ce)
+      for (let i = 0; i < ENCERRADAS_FIXAS.length; i++) if (ENCERRADAS_FIXAS[i] === n) return true
+      return carregarEncerradas()[n] === true
+    }
+
+    // ------------------------------------------------------------------
     // 1. CLASSIFICAÇÃO — do espelho local; busca no ERP se vazio/forçado
     // ------------------------------------------------------------------
     function lerEspelho() {
@@ -76,6 +114,7 @@ routerAdd(
           )
           if (!lote || !lote.length) break
           for (const r of lote) {
+            if (ehEncerrada(r.getInt('codemp'))) continue
             out.push({
               codemp: r.getInt('codemp'),
               loja: r.getString('loja'),
@@ -161,6 +200,7 @@ routerAdd(
               for (const row of rows) {
                 const ce = Number(row[0])
                 if (!ce) continue
+                if (ehEncerrada(ce)) continue
                 const marcaBruta = row[4]
                 const marca =
                   marcaBruta === null || marcaBruta === undefined

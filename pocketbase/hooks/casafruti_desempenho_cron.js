@@ -164,7 +164,14 @@ cronAdd('casafruti_desempenho_aquecer', '*/5 * * * *', () => {
    * Agora roda todo dia às 22h para o mês corrente e o anterior, em todas as
    * empresas. Custo: ~50 s por empresa, em série, dentro do orçamento.
    */
-  const cfEmpresasMetrica = [1, 3, 4, 6, 7, 8, 9, 10, 12, 13, 14]
+  /**
+   * RECREIO (emp 7) FORA — 26/12/2026. O dono informou: "Recreio encerrou
+   * operações em 31/03/2026". Loja encerrada não tem custo novo no ERP;
+   * mantê-la na lista gastava uma rodada de carga por nada e ainda a exibia
+   * zerada nas telas. O histórico até 31/03/2026 continua intacto em
+   * `casafruti_custo` — o que sai é a BUSCA, não o dado.
+   */
+  const cfEmpresasMetrica = [1, 3, 4, 6, 8, 9, 10, 12, 13, 14]
   let metricasOk = 0
   let metricasFalha = 0
   for (const a of alvos) {
@@ -563,7 +570,7 @@ cronAdd('casafruti_carga_out_nov_2026', '*/5 * * * *', () => {
    * defeito neste projeto (a primeira foi `cfEmpresasMetrica`), por isso o
    * comentário fica colado na lista: toda lista de empresas inclui a 14.
    */
-  const empresas = [1, 3, 4, 6, 7, 8, 9, 10, 12, 13, 14]
+  const empresas = [1, 3, 4, 6, 8, 9, 10, 12, 13, 14]
   const alvos = [
     { ano: 2026, mes: 10 },
     { ano: 2026, mes: 11 },
@@ -779,8 +786,9 @@ cronAdd('casafruti_custo_manter', '*/5 * * * *', () => {
     return
   }
 
-  /* as quatro lojas que NUNCA tiveram custo entram primeiro */
-  const FILA = [10, 12, 13, 14, 1, 3, 4, 6, 7, 8, 9]
+  /* as quatro lojas que NUNCA tiveram custo entram primeiro; a 7 (RECREIO)
+     saiu em 26/12/2026 — encerrou operações em 31/03/2026 (informado pelo dono) */
+  const FILA = [10, 12, 13, 14, 1, 3, 4, 6, 8, 9]
   /**
    * LOJAS POR RODADA — 2 -> 6 em 23/12/2026.
    * ========================================
@@ -1984,8 +1992,8 @@ cronAdd('casafruti_semcusto_aquecer', '*/5 * * * *', () => {
 
   const MESES = 3
   const CHAVE = 'cfat_semcusto_ponteiro'
-  /* as 11 lojas com inventário; a 7 entra porque o painel a exibe */
-  const FILA = [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+  /* 10 lojas ativas; a 7 (RECREIO) saiu em 26/12/2026 — encerrou em 31/03/2026 */
+  const FILA = [1, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14]
   let pos = 0
   try {
     const p = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', { c: CHAVE })
