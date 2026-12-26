@@ -816,6 +816,9 @@ routerAdd(
             tipo: tm,
             qtd: Number(rE2.getFloat('qtd')) || 0,
             top: rE2.getInt('codtipoper'),
+            vlrtot: Number(rE2.getFloat('vlrtot')) || 0,
+            parceiro: String(rE2.getString('nomeparc') || '').trim(),
+            nota: rE2.getInt('nunotas') || 0,
           })
         }
         if (loteE2.length < 1000) break
@@ -1377,12 +1380,29 @@ routerAdd(
            * devolução/entrada ('E') não estavam na tabela. Agora as três
            * entram, e a coluna `tipomov` guarda de qual veio.
            */
+          /**
+           * O SQL agora traz TAMBÉM o PARCEIRO e a NOTA (26/12/2026).
+           * O dono pediu: "No campo 'origem da qtd' exibir nome do parceiro
+           * reduzido + número da nota fiscal". Para isso o alerta precisa
+           * saber de QUEM e de QUAL nota veio cada entrada, e isso não estava
+           * gravado.
+           *
+           * `NOMEPARC` do Sankhya vem assim na Casafruti:
+           *   "008 - RIO 2 -CASAFRUTI DAS AMERICAS S/A"   (loja própria)
+           *   "SELLPACK DISTRIBUIDORA LTDA"               (fornecedor)
+           * O nome reduzido é extraído na hora de exibir (ver `parceiroReduzido`).
+           *
+           * Uma linha por (produto, data, parceiro, nota): a mesma entrada
+           * pode ter mais de uma nota, e a coluna mostra a de maior valor.
+           */
           'SELECT ITE.CODPROD, TO_CHAR(CAB.DTNEG,' +
             "'YYYY-MM-DD'" +
             ') DT, SUM(ITE.QTDNEG) QTDE, SUM(ITE.VLRTOT) VLR, ' +
-            'MAX(CAB.CODTIPOPER) TOP, COUNT(DISTINCT CAB.NUNOTA) NFS, ' +
-            'MAX(CAB.TIPMOV) TIPOMOV ' +
+            'CAB.CODTIPOPER TOP, CAB.NUMNOTA NUMNOTA, ' +
+            'MAX(CAB.TIPMOV) TIPOMOV, MAX(CAB.CODPARC) CODPARC, ' +
+            'MAX(P.NOMEPARC) NOMEPARC, MAX(CAB.NUNOTA) NUNOTA ' +
             'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
+            'LEFT JOIN TGFPAR P ON P.CODPARC = CAB.CODPARC ' +
             "WHERE CAB.TIPMOV IN ('C','P','E') AND CAB.CODEMP = " +
             empE +
             " AND CAB.DTNEG >= TO_DATE('" +
@@ -1390,7 +1410,7 @@ routerAdd(
             "','YYYYMMDD') AND CAB.DTNEG < TO_DATE('" +
             fimC +
             "','YYYYMMDD') " +
-            'GROUP BY ITE.CODPROD, CAB.DTNEG',
+            'GROUP BY ITE.CODPROD, CAB.DTNEG, CAB.CODTIPOPER, CAB.NUMNOTA',
         )
         if (rQE.erro) {
           errosPorLoja.push(empE + ': ' + rQE.erro)
@@ -1412,8 +1432,23 @@ routerAdd(
             reg.set('qtd', Number(row[2]) || 0)
             reg.set('vlrtot', Number(row[3]) || 0)
             reg.set('codtipoper', Number(row[4]) || 0)
+            /**
+             * `nunotas` passa a ser o NÚMERO DA NOTA (CAB.NUMNOTA), que é o
+             * que o dono lê na tela do ERP e pediu no e-mail. Antes guardava a
+             * CONTAGEM de notas distintas (`COUNT(DISTINCT NUNOTA)`), que não
+             * serve para identificar a entrada.
+             */
             reg.set('nunotas', Number(row[5]) || 0)
             reg.set('tipomov', String(row[6] || 'C').slice(0, 2))
+            reg.set('codparc', Number(row[7]) || 0)
+            reg.set('nomeparc', String(row[8] || '').slice(0, 120))
+            /**
+             * `chavenf` — identidade da linha para não duplicar quando a mesma
+             * (loja, produto, data) tiver duas notas: NUNOTA + sequência.
+             * NUNOTA sozinho já distingue, mas a carga também grava por data,
+             * então a chave inclui produto e loja para o índice em memória.
+             */
+            reg.set('chavenf', empE + '|' + cp + '|' + dt + '|' + String(Number(row[9]) || 0))
             /**
              * `tiponf` — A ENTRADA É NOTA FISCAL? (item a, 25/12/2026)
              * ========================================================
@@ -1616,7 +1651,13 @@ routerAdd(
           if (eE.dt > dtC) continue
           const diasE = diasEntre(eE.dt, dtC)
           if (diasE >= 0 && diasE <= JANELA_ENTRADA) {
-            if (!entQual || eE.dt > entQual.dt) entQual = eE
+            /**
+             * Escolhe a entrada MAIS RECENTE na janela e, entre as do mesmo
+             * dia, a de MAIOR VALOR — é a nota que de fato puxou o custo.
+             */
+            if (!entQual) entQual = eE
+            else if (eE.dt > entQual.dt) entQual = eE
+            else if (eE.dt === entQual.dt && (eE.vlrtot || 0) > (entQual.vlrtot || 0)) entQual = eE
           }
         }
         a.entrada_qual = entQual
@@ -1672,6 +1713,8 @@ routerAdd(
         a.qtd_exibir = eq2.qtd
         a.entrada_data = eq2.dt
         a.entrada_top = eq2.top
+        a.parceiro_nome = eq2.parceiro || ''
+        a.nota_num = eq2.nota || 0
       } else {
         a.qtd_nf = qE === undefined ? null : qE
         a.qtd_origem = qE === undefined ? 'custo' : 'NF'
@@ -2128,6 +2171,64 @@ routerAdd(
            * cópia de TGFPRO: 15.158 produtos, medido. O fallback em
            * `produto_metricas` fica para o caso de a coleção estar vazia.
            */
+          /**
+           * NOME REDUZIDO DO PARCEIRO — pedido do dono, 26/12/2026.
+           * =====================================================
+           * "No campo 'origem da qtd' exibir nome do parceiro reduzido +
+           * número da nota fiscal".
+           *
+           * O `NOMEPARC` do Sankhya vem em dois formatos na Casafruti:
+           *
+           *   FILIAL:  "008 - RIO 2 -CASAFRUTI DAS AMERICAS S/A"
+           *            "012 - ICARAÍ - CASAFRUTI DAS AMERICAS S/A"
+           *     → o que identifica é o prefixo "008 - RIO 2" / "012 - ICARAÍ".
+           *       O nome jurídico "CASAFRUTI DAS AMERICAS S/A" é igual em
+           *       todas e não distingue nada. E o número do prefixo é o CODEMP
+           *       da loja, então uso o ABREVIADO do cadastro de lojas (a mesma
+           *       fonte de todas as telas): "008 - RIO 2" → "RIO 2".
+           *
+           *   FORNECEDOR: "SELLPACK DISTRIBUIDORA LTDA"
+           *     → não há formato a cortar; uso o nome como está, limitado a
+           *       22 caracteres, que é o que cabe na coluna sem quebrar a
+           *       linha. Corte em limite de palavra, nunca no meio.
+           *
+           * Devolve '' quando não há parceiro — a coluna cai no texto antigo.
+           */
+          const parceiroReduzido = function (nome) {
+            const s = String(nome || '').trim()
+            if (!s) return ''
+            /* FILIAL: "NNN - APELIDO - CASAFRUTI DAS AMERICAS S/A" */
+            if (s.indexOf('CASAFRUTI') >= 0) {
+              const m = s.match(/^\s*(\d{1,3})\s*-\s*(.+?)\s*-\s*CASAFRUTI/i)
+              if (m) {
+                const ce = Number(m[1])
+                /* o cadastro de lojas manda: abreviado oficial da loja */
+                const oficial = nomeLojaMail(ce)
+                if (oficial && String(oficial).toUpperCase().indexOf('LOJA ') !== 0) return oficial
+                return String(m[2]).trim().toUpperCase()
+              }
+            }
+            /* FORNECEDOR: corta em 22 sem quebrar palavra */
+            if (s.length <= 22) return s
+            const corte = s.slice(0, 22)
+            const esp = corte.lastIndexOf(' ')
+            return (esp > 10 ? corte.slice(0, esp) : corte).trim()
+          }
+
+          /**
+           * TEXTO DA COLUNA "Origem da qtd": parceiro reduzido + número da nota.
+           * Sem parceiro/nota, mantém o texto antigo — assim uma linha antiga
+           * do cache não aparece com um traço solto.
+           */
+          const origemQtdMail = function (a) {
+            const p = parceiroReduzido(a.parceiro_nome)
+            const n = Number(a.nota_num) || 0
+            if (p && n) return p + ' · NF ' + n
+            if (p) return p
+            if (n) return 'NF ' + n
+            return a.qtd_origem === 'NF' ? 'NF' : 'atualização de custo'
+          }
+
           const nomeProdMail = {}
           try {
             const cods = listaMail.map(function (x) {
@@ -2260,7 +2361,7 @@ routerAdd(
               '<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;white-space:nowrap;color:' +
               (a.qtd_origem === 'NF' ? '#166534' : '#92400e') +
               '">' +
-              (a.qtd_origem === 'NF' ? 'NF' : 'atualização de custo') +
+              origemQtdMail(a) +
               '</td>' +
               '<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;text-align:right;white-space:nowrap">' +
               brlMail(a.custo_antes) +
@@ -2371,7 +2472,7 @@ routerAdd(
               nomeProdMail[String(a.codprod)] || (a.produto ? String(a.produto) : '') || '—',
               dataMail(a.data_ref),
               a.qtd_exibir === undefined ? brlMail(a.qtd_depois) : brlMail(a.qtd_exibir),
-              a.qtd_origem === 'NF' ? 'NF' : 'atualização de custo',
+              origemQtdMail(a),
               brlMail(a.custo_antes),
               brlMail(a.custo_depois),
               Number(a.razao).toFixed(2) + 'x',
