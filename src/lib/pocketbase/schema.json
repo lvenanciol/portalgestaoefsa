@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-26T17:58:22.377Z",
+  "generatedAt": "2026-12-26T18:35:46.274Z",
   "collections": [
     {
       "name": "users",
@@ -10646,6 +10646,126 @@
       ],
       "indexes": [
         "CREATE INDEX idx_book_cf_auditoria_data ON book_casafruti_auditoria (created)"
+      ]
+    },
+    {
+      "name": "book_casafruti_diario",
+      "type": "base",
+      "apiRules": {
+        "list": null,
+        "view": null,
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "data_ref",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "codemp",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "loja",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "faturamento",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cupons",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "qtd",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cmv_custo",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cmv_pct",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "perdas",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "consumo",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "despesas",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "capex",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "fonte",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "calculado_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate"
+          ]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_book_cf_diario_data_emp ON book_casafruti_diario (data_ref, codemp)",
+        "CREATE INDEX idx_book_cf_diario_data ON book_casafruti_diario (data_ref)"
       ]
     }
   ]

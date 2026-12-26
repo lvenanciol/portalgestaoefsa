@@ -26,6 +26,7 @@ routerAdd(
       perdas_pct_vermelho: 100,
       perdas_pct_amarelo: 100,
       inventario_pct_vermelho: 100,
+      cmv_meta_pct: 100,
       cobertura_ruptura_dias: 365,
       cobertura_excesso_dias: 365,
       ticket_queda_pct_amarelo: 100,

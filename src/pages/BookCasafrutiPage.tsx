@@ -77,6 +77,7 @@ type Parametros = {
   perdas_pct_vermelho: number
   perdas_pct_amarelo: number
   inventario_pct_vermelho: number
+  cmv_meta_pct: number
   cobertura_ruptura_dias: number
   cobertura_excesso_dias: number
   ticket_queda_pct_amarelo: number
@@ -92,6 +93,43 @@ type Config = {
   parametros: Parametros
 }
 type Destino = { tipo: 'usuario' | 'grupo'; id: string; ativo: boolean }
+type Semaforo = 'verde' | 'amarelo' | 'vermelho' | 'nd'
+type LinhaDia = {
+  codemp: number
+  loja: string
+  faturamento: number
+  cupons: number
+  ticket: number | null
+  cmv_custo: number | null
+  cmv_pct: number | null
+  perdas: number
+  perdas_pct: number | null
+  consumo: number | null
+  despesas: number | null
+  capex: number | null
+  semaforo: { cmv: Semaforo; perdas: Semaforo }
+}
+type DiaBook = {
+  ok: boolean
+  data_ref: string
+  calculado: boolean
+  lojas: LinhaDia[]
+  rede: {
+    faturamento: number
+    cupons: number
+    qtd: number
+    ticket: number | null
+    cmv_custo: number | null
+    cmv_pct: number | null
+    perdas: number
+    perdas_pct: number | null
+    consumo: number
+    despesas: number
+    capex: number
+  }
+  semaforo: { cmv: Semaforo; perdas: Semaforo }
+  limiares: Record<string, number>
+}
 type Dados = {
   configuracao: Config
   catalogo: { usuarios: { id: string; nome: string }[]; grupos: { id: string; nome: string }[] }
@@ -136,6 +174,12 @@ const PARAM_ROTULO: Record<
     passo: '0.1',
     max: 100,
   },
+  cmv_meta_pct: {
+    rotulo: 'Meta de CMV da rede (sem ela o CMV fica N/D)',
+    unidade: '%',
+    passo: '0.1',
+    max: 100,
+  },
   cobertura_ruptura_dias: {
     rotulo: 'Cobertura — ruptura abaixo de',
     unidade: 'dias',
@@ -156,6 +200,24 @@ const PARAM_ROTULO: Record<
   },
 }
 
+const brl = (v: number | null | undefined) =>
+  v === null || v === undefined
+    ? 'N/D'
+    : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+const num = (v: number | null | undefined) =>
+  v === null || v === undefined ? 'N/D' : v.toLocaleString('pt-BR')
+const pct = (v: number | null | undefined) =>
+  v === null || v === undefined ? 'N/D' : v.toFixed(2).replace('.', ',') + '%'
+const COR: Record<Semaforo, { fundo: string; texto: string; rotulo: string }> = {
+  verde: {
+    fundo: 'bg-emerald-50 border-emerald-200',
+    texto: 'text-emerald-700',
+    rotulo: 'No alvo',
+  },
+  amarelo: { fundo: 'bg-amber-50 border-amber-200', texto: 'text-amber-700', rotulo: 'Atenção' },
+  vermelho: { fundo: 'bg-red-50 border-red-200', texto: 'text-red-700', rotulo: 'Fora do limite' },
+  nd: { fundo: 'bg-gray-50 border-gray-200', texto: 'text-gray-500', rotulo: 'N/D' },
+}
 const diaBrasilia = (diasAtras = 0) =>
   new Date(Date.now() - (3 + diasAtras * 24) * 3600000).toISOString().slice(0, 10)
 const mesAtual = () => diaBrasilia().slice(0, 7)
@@ -178,8 +240,12 @@ export default function BookCasafrutiPage() {
   const [pagina, setPagina] = useState(1)
   const [paginaLog, setPaginaLog] = useState(1)
   const [dialogo, setDialogo] = useState<
-    null | 'configuracao' | 'parametros' | 'destinatarios' | 'gerar'
+    null | 'configuracao' | 'parametros' | 'destinatarios' | 'gerar' | 'calcular'
   >(null)
+  const [dia, setDia] = useState<string>(diaBrasilia(1))
+  const [diaDados, setDiaDados] = useState<DiaBook | null>(null)
+  const [diaErro, setDiaErro] = useState('')
+  const [diaCarregando, setDiaCarregando] = useState(false)
   const [aviso, setAviso] = useState('')
 
   const carregar = useCallback(async () => {
@@ -204,6 +270,26 @@ export default function BookCasafrutiPage() {
   useEffect(() => {
     if (isAdmin) carregar()
   }, [isAdmin, carregar])
+
+  const carregarDia = useCallback(async (data: string) => {
+    setDiaCarregando(true)
+    setDiaErro('')
+    try {
+      const r = await pb.send(`/backend/v1/casafruti/book-p2?data=${encodeURIComponent(data)}`, {
+        method: 'GET',
+      })
+      setDiaDados(r as DiaBook)
+    } catch (e: any) {
+      setDiaDados(null)
+      setDiaErro(String(e?.message || e).slice(0, 180))
+    } finally {
+      setDiaCarregando(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (isAdmin) void carregarDia(dia)
+  }, [isAdmin, dia, carregarDia])
 
   const salvar = useCallback(
     async (secao: string, corpo: any) => {
@@ -296,6 +382,90 @@ export default function BookCasafrutiPage() {
             </Button>
           </div>
         ),
+      },
+    ],
+    [],
+  )
+
+  const colunasDia = useMemo<ColunaGrid<LinhaDia>[]>(
+    () => [
+      {
+        key: 'loja',
+        titulo: 'Loja',
+        largura: 150,
+        fixa: true,
+        render: (l) => l.loja,
+        valorTexto: (l) => l.loja,
+      },
+      {
+        key: 'fat',
+        titulo: 'Faturamento',
+        largura: 130,
+        alinhamento: 'right',
+        render: (l) => brl(l.faturamento),
+        valorOrdenacao: (l) => l.faturamento,
+      },
+      {
+        key: 'cup',
+        titulo: 'Cupons',
+        largura: 90,
+        alinhamento: 'right',
+        render: (l) => num(l.cupons),
+        valorOrdenacao: (l) => l.cupons,
+      },
+      {
+        key: 'ticket',
+        titulo: 'Ticket',
+        largura: 100,
+        alinhamento: 'right',
+        render: (l) => brl(l.ticket),
+        valorOrdenacao: (l) => l.ticket ?? -1,
+      },
+      {
+        key: 'cmv',
+        titulo: 'CMV %',
+        largura: 100,
+        alinhamento: 'right',
+        render: (l) => (
+          <span className={COR[l.semaforo.cmv].texto + ' font-semibold'}>{pct(l.cmv_pct)}</span>
+        ),
+        valorOrdenacao: (l) => l.cmv_pct ?? -1,
+      },
+      {
+        key: 'perdas',
+        titulo: 'Perdas',
+        largura: 110,
+        alinhamento: 'right',
+        render: (l) => brl(l.perdas),
+        valorOrdenacao: (l) => l.perdas,
+      },
+      {
+        key: 'perdaspct',
+        titulo: 'Perdas %',
+        largura: 100,
+        alinhamento: 'right',
+        render: (l) => (
+          <span className={COR[l.semaforo.perdas].texto + ' font-semibold'}>
+            {pct(l.perdas_pct)}
+          </span>
+        ),
+        valorOrdenacao: (l) => l.perdas_pct ?? -1,
+      },
+      {
+        key: 'desp',
+        titulo: 'Despesas',
+        largura: 120,
+        alinhamento: 'right',
+        render: (l) => brl(l.despesas),
+        valorOrdenacao: (l) => l.despesas ?? -1,
+      },
+      {
+        key: 'capex',
+        titulo: 'CapEx',
+        largura: 110,
+        alinhamento: 'right',
+        render: (l) => brl(l.capex),
+        valorOrdenacao: (l) => l.capex ?? -1,
       },
     ],
     [],
@@ -569,17 +739,92 @@ export default function BookCasafrutiPage() {
         </div>
       </section>
 
-      {/* BLOCO 3 — a prévia depende do cálculo diário do Book */}
+      {/* BLOCO 3 — prévia do dia, calculada pelo backend da P2 */}
       <section className="rounded-xl border border-gray-200 bg-white">
-        <header className="px-4 py-3 border-b border-gray-100 flex items-center gap-2">
+        <header className="px-4 py-3 border-b border-gray-100 flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-2 text-sm font-semibold text-gray-900">
             <FileText className="h-4 w-4" />
-            Prévia da data
+            Prévia do dia
           </div>
+          <Input
+            type="date"
+            max={diaBrasilia(1)}
+            value={dia}
+            onChange={(e) => setDia(e.target.value)}
+            className="h-8 w-[150px] text-xs"
+          />
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void carregarDia(dia)}
+            disabled={diaCarregando}
+          >
+            <RefreshCw className={`h-3.5 w-3.5 mr-1 ${diaCarregando ? 'animate-spin' : ''}`} />
+            Atualizar
+          </Button>
+          <Button size="sm" onClick={() => setDialogo('calcular')} disabled={!dados || carregando}>
+            <PlayCircle className="h-3.5 w-3.5 mr-1" />
+            Calcular dia
+          </Button>
+          <span className="ml-auto text-[11px] text-gray-500">
+            números da mesma régua da Gestão Casafruti · nada é estimado
+          </span>
         </header>
-        <p className="p-4 text-xs text-gray-500">
-          Disponível na P2, após a validação dos indicadores diários por loja.
-        </p>
+
+        {diaErro && <div className="px-4 pt-3 text-[11px] text-red-600">{diaErro}</div>}
+
+        {!diaDados?.calculado ? (
+          <p className="p-4 text-xs text-gray-500">
+            {diaCarregando
+              ? 'Carregando…'
+              : 'Este dia ainda não foi calculado. Use “Calcular dia” para gerar as linhas por loja.'}
+          </p>
+        ) : (
+          <div className="p-4 space-y-3">
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {[
+                ['Faturamento', brl(diaDados.rede.faturamento), null],
+                ['Cupons', num(diaDados.rede.cupons), null],
+                ['Ticket médio', brl(diaDados.rede.ticket), null],
+                ['CMV', pct(diaDados.rede.cmv_pct), diaDados.semaforo.cmv],
+                ['Perdas', brl(diaDados.rede.perdas), diaDados.semaforo.perdas],
+                ['Perdas %', pct(diaDados.rede.perdas_pct), diaDados.semaforo.perdas],
+                ['Despesas', brl(diaDados.rede.despesas), null],
+                ['CapEx', brl(diaDados.rede.capex), null],
+              ].map(([rotulo, valor, sinal]) => {
+                const c = COR[(sinal as Semaforo) || 'nd']
+                return (
+                  <div
+                    key={String(rotulo)}
+                    className={`rounded-lg border px-3 py-2 ${sinal ? c.fundo : 'border-gray-200'}`}
+                  >
+                    <div className="text-[10px] uppercase tracking-wide text-gray-400 font-semibold">
+                      {rotulo}
+                    </div>
+                    <div className="text-[15px] font-bold text-gray-900 tabular-nums">{valor}</div>
+                    {sinal && (
+                      <div className={`text-[10px] font-semibold ${c.texto}`}>{c.rotulo}</div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+            <GridConfiguravel
+              id="book-casafruti-dia"
+              generico={null as unknown as LinhaDia}
+              colunas={colunasDia}
+              linhas={diaDados.lojas}
+              chaveLinha={(l) => String(l.codemp)}
+              alturaMax={420}
+              vazio="Nenhuma loja com movimento neste dia."
+            />
+            <p className="text-[11px] text-gray-500">
+              Semáforo do CMV usa a meta configurada em “Parâmetros de alerta”; sem meta o CMV fica
+              N/D. Perdas verde &lt; {pct((diaDados.limiares.perdas_pct_amarelo ?? 0) as number)} ·
+              amarelo até {pct((diaDados.limiares.perdas_pct_vermelho ?? 0) as number)}.
+            </p>
+          </div>
+        )}
       </section>
 
       {/* BLOCO 4 — log de envios */}
@@ -633,6 +878,18 @@ export default function BookCasafrutiPage() {
       )}
       {dialogo === 'destinatarios' && dados && (
         <DialogoDestinatarios dados={dados} aoFechar={() => setDialogo(null)} aoSalvar={salvar} />
+      )}
+      {dialogo === 'calcular' && (
+        <DialogoCalcular
+          dataInicial={dia}
+          aoFechar={() => setDialogo(null)}
+          aoConcluir={async (msg) => {
+            setDialogo(null)
+            setAviso(msg)
+            await carregarDia(dia)
+            await carregar()
+          }}
+        />
       )}
       {dialogo === 'gerar' && (
         <DialogoGerar
@@ -975,6 +1232,74 @@ function DialogoDestinatarios({
           </Button>
           <Button size="sm" disabled={salvando || just.trim().length === 0} onClick={salvar}>
             {salvando ? 'Salvando…' : 'Salvar'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function DialogoCalcular({
+  dataInicial,
+  aoFechar,
+  aoConcluir,
+}: {
+  dataInicial: string
+  aoFechar: () => void
+  aoConcluir: (msg: string) => Promise<void>
+}) {
+  const [data, setData] = useState(dataInicial)
+  const [just, setJust] = useState('')
+  const [erro, setErro] = useState('')
+  const [rodando, setRodando] = useState(false)
+  const calcular = async () => {
+    setErro('')
+    setRodando(true)
+    try {
+      const r = await pb.send('/backend/v1/casafruti/book-p2/calcular', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: { data, justificativa: just, forcar: true },
+      })
+      await aoConcluir(
+        `Dia ${dataBR(data)} calculado: ${r.linhas} loja(s) em ${(r.tempo_ms / 1000).toFixed(1)} s.`,
+      )
+    } catch (e: any) {
+      setErro(String(e?.message || e).slice(0, 200))
+    } finally {
+      setRodando(false)
+    }
+  }
+  return (
+    <Dialog open onOpenChange={aoFechar}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle className="text-base">Calcular dia</DialogTitle>
+          <DialogDescription className="text-xs">
+            Lê o ERP e grava a linha de cada loja em book_casafruti_diario. Se uma consulta falhar,
+            nada é gravado.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
+          <div className="space-y-1">
+            <Label className="text-xs">Data</Label>
+            <Input
+              type="date"
+              max={diaBrasilia(1)}
+              value={data}
+              onChange={(e) => setData(e.target.value)}
+              className="h-8 text-xs"
+            />
+          </div>
+          <CampoJustificativa valor={just} set={setJust} />
+          {erro && <div className="text-[11px] text-red-600">{erro}</div>}
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" size="sm" onClick={aoFechar}>
+            Cancelar
+          </Button>
+          <Button size="sm" disabled={rodando || !just.trim() || !data} onClick={calcular}>
+            {rodando ? 'Calculando…' : 'Calcular'}
           </Button>
         </DialogFooter>
       </DialogContent>
