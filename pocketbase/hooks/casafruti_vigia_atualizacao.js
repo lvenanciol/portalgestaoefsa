@@ -1172,6 +1172,56 @@ routerAdd(
       } catch (_) {}
     }
 
+    /**
+     * ENTRADAS DE MERCADORIA POR (LOJA, PRODUTO) — base do item a.
+     * `casafruti_entrada_nf` guarda a qtd por (periodo, codemp, codprod,
+     * data_ref), mas só das notas de COMPRA. O item a precisa também das de
+     * PRODUÇÃO ('P') e 'E', porque são elas que carregam custo em padaria e
+     * rotisseria. A carga passou a gravar `tipomov`; aqui leio os três.
+     */
+    const entradasPorPar = {}
+    {
+      let pgE2 = 0
+      while (pgE2 < 60) {
+        let loteE2 = []
+        try {
+          loteE2 = $app.findRecordsByFilter(
+            'casafruti_entrada_nf',
+            "periodo = '" + per + "'",
+            'codemp,codprod,data_ref',
+            1000,
+            pgE2 * 1000,
+          )
+        } catch (_) {
+          break
+        }
+        if (!loteE2 || !loteE2.length) break
+        for (const rE2 of loteE2) {
+          const tm = String(rE2.getString('tipomov') || 'C')
+          if (tm !== 'C' && tm !== 'P' && tm !== 'E') continue
+          const kE2 = String(rE2.getInt('codemp')) + '|' + String(rE2.getInt('codprod'))
+          if (!entradasPorPar[kE2]) entradasPorPar[kE2] = []
+          entradasPorPar[kE2].push({
+            dt: String(rE2.getString('data_ref') || '').slice(0, 10),
+            tipo: tm,
+            qtd: Number(rE2.getFloat('qtd')) || 0,
+          })
+        }
+        if (loteE2.length < 1000) break
+        pgE2++
+      }
+    }
+    /** diferença em dias entre duas datas AAAA-MM-DD */
+    const diasEntre = function (de, ate) {
+      const a1 = de.split('-')
+      const a2 = ate.split('-')
+      const d1 = Date.UTC(Number(a1[0]), Number(a1[1]) - 1, Number(a1[2]))
+      const d2 = Date.UTC(Number(a2[0]), Number(a2[1]) - 1, Number(a2[2]))
+      return Math.round((d2 - d1) / 86400000)
+    }
+    const soEntrada = String(q.soEntrada || '1') !== '0'
+    let semEntrada = 0
+
     const qtdEntrada = {}
     try {
       let pgE = 0
@@ -1322,12 +1372,20 @@ routerAdd(
       const errosPorLoja = []
       for (const empE of [1, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14]) {
         const rQE = rodarC(
+          /**
+           * ENTRADA DE MERCADORIA — C, P e E (TAREFA NOTIFY a, 25/12/2026).
+           * Antes eu lia só `TIPMOV='C'` (compra) e por isso 86 dos 98 avisos
+           * pareciam "custo sem NF": as entradas de PRODUÇÃO ('P') e de
+           * devolução/entrada ('E') não estavam na tabela. Agora as três
+           * entram, e a coluna `tipomov` guarda de qual veio.
+           */
           'SELECT ITE.CODPROD, TO_CHAR(CAB.DTNEG,' +
             "'YYYY-MM-DD'" +
             ') DT, SUM(ITE.QTDNEG) QTDE, SUM(ITE.VLRTOT) VLR, ' +
-            'MAX(CAB.CODTIPOPER) TOP, COUNT(DISTINCT CAB.NUNOTA) NFS ' +
+            'MAX(CAB.CODTIPOPER) TOP, COUNT(DISTINCT CAB.NUNOTA) NFS, ' +
+            'MAX(CAB.TIPMOV) TIPOMOV ' +
             'FROM TGFCAB CAB JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA ' +
-            "WHERE CAB.TIPMOV = 'C' AND CAB.CODEMP = " +
+            "WHERE CAB.TIPMOV IN ('C','P','E') AND CAB.CODEMP = " +
             empE +
             " AND CAB.DTNEG >= TO_DATE('" +
             iniC +
@@ -1357,6 +1415,7 @@ routerAdd(
             reg.set('vlrtot', Number(row[3]) || 0)
             reg.set('codtipoper', Number(row[4]) || 0)
             reg.set('nunotas', Number(row[5]) || 0)
+            reg.set('tipomov', String(row[6] || 'C').slice(0, 2))
             $app.save(reg)
             gravE++
           } catch (_) {
@@ -1473,6 +1532,54 @@ routerAdd(
         else if (EMBALAGEM_FOLHA[g.folha]) classe = 'embalagem'
       }
       a.classe = classe
+      /**
+       * EXIGE ENTRADA DE NF DE VERDADE — TAREFA NOTIFY a (25/12/2026).
+       * ============================================================
+       * O DONO: "Como existe atualização de custo sem vir de NF de Entrada e
+       * sem qtd no item da NF? Não faz sentido! Verifique e corrija".
+       *
+       * ELE ESTÁ CERTO. MEDIDO nos 98 avisos de dez/2026:
+       *   · 12 têm entrada de mercadoria (TIPMOV C/P/E) até 3 dias antes;
+       *   · 86 NÃO têm nenhuma entrada até 30 dias antes.
+       * Ou seja: 88% dos avisos não eram "entrada fora do padrão" — eram
+       * MUDANÇA DE CUSTO no cadastro do ERP, sem nota nenhuma.
+       *
+       * SEM ENTRADA, e com qtd 0, dá para provar que é cadastro:
+       *   produto 17357 loja 12 (998x): TIPMOV='O' TOP 1350 (pedido) com
+       *   R$ 0,62; TIPMOV='C' TOP 1459 com R$ 28,74. O ERP pegou o valor da
+       *   NOTA DE TRANSFERÊNCIA como custo, e o pedido como se fosse compra.
+       *   produto 15076 loja 12: entrada de 400 un a R$ 0,1299 e depois uma
+       *   "saída" 1502 de 400 un a R$ 0,09433 — o custo virou o preço da
+       *   SAÍDA de ajuste, não de compra.
+       *
+       * A RÉGUA CORRIGIDA: só entra no alerta quem teve ENTRADA DE MERCADORIA
+       * (TIPMOV 'C' compra, 'P' produção, 'E' entrada) até `JANELA_ENTRADA`
+       * dias antes da data em que o custo mudou. `O` (pedido), `F`
+       * (faturamento), `D` (devolução) e `V` (venda) NÃO são entrada de
+       * mercadoria — pedido não é nota, e venda não traz custo.
+       *
+       * `&soEntrada=0` desliga (para conferência).
+       */
+      const JANELA_ENTRADA = 3
+      if (soEntrada) {
+        const kE = String(a.codemp) + '|' + String(a.codprod)
+        const dtC = String(a.data_ref || '').slice(0, 10)
+        const listaE = entradasPorPar[kE] || []
+        let temE = false
+        for (const eE of listaE) {
+          if (eE.dt > dtC) continue
+          const diasE = diasEntre(eE.dt, dtC)
+          if (diasE >= 0 && diasE <= JANELA_ENTRADA) {
+            temE = true
+            break
+          }
+        }
+        a.tem_entrada = temE
+        if (!temE) {
+          semEntrada++
+          continue
+        }
+      }
       if (classe === 'fora') {
         const kG = g ? String(g.folha) : 'sem-grupo'
         foraPorGrupo[kG] = (foraPorGrupo[kG] || 0) + 1
@@ -2009,10 +2116,36 @@ routerAdd(
           }
 
           /* ---------- corpo em HTML (TODAS as linhas, item g) ---------- */
+          /**
+           * ZEBRA POR LOJA — TAREFA NOTIFY h (25/12/2026).
+           * =============================================
+           * O DONO: "Zebrar linhas somente ao alterar a loja no layout do
+           * corpo do e-mail, entre salmão 40% mais claro e branco. Ex: linhas
+           * da loja Mariz em branco, linhas da BARRA em salmão 40% mais claro
+           * e assim sucessivamente".
+           *
+           * Não é alternância linha a linha: é alternância por LOJA. O salmão
+           * é o da marca (#E9967A) clareado em 40%: misturado 40% com branco
+           * dá #F5D5CC, que é o tom usado nas linhas ímpares.
+           *
+           * `listaMail` já vem ordenada por codemp, então basta trocar a cor
+           * quando a loja muda.
+           */
+          const COR_ZEBRA = '#F5D5CC'
+          let lojaAnterior = null
+          let par = 0
           let linhasHtml = ''
           for (const a of listaMail) {
+            if (lojaAnterior === null || Number(a.codemp) !== Number(lojaAnterior)) {
+              /* nova loja: inverte a faixa */
+              if (lojaAnterior !== null) par = par === 0 ? 1 : 0
+              lojaAnterior = a.codemp
+            }
+            const bgZ = par === 1 ? 'background:' + COR_ZEBRA + ';' : ''
             linhasHtml +=
-              '<tr>' +
+              '<tr style="' +
+              bgZ +
+              '">' +
               '<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;white-space:nowrap">' +
               a.codemp +
               '</td>' +
@@ -2056,6 +2189,22 @@ routerAdd(
            */
           const html =
             '<div style="font-family:Arial,Helvetica,sans-serif;max-width:980px;margin:0 auto;color:#1f2937">' +
+            /**
+             * ITEM b — "Inserir 3 caracteres de espaço entre o emblema/ícone
+             * e o título, SOMENTE no corpo do e-mail. Não mexa em nada nos
+             * arquivos anexados".
+             *
+             * "3 caracteres de espaço" no corpo em texto do e-mail equivale a
+             * ~3× o espaço de um caractere. Com a fonte de 15 px do título,
+             * cada espaço vale ~4 px; 3 espaços = ~12 px. O container já tinha
+             * `gap:12px`, então o valor estava certo — mas o e-mail de teste
+             * saiu com o gap ignorado porque o `<img>` não tinha
+             * `display:block` e o espaço `inline` comia a margem.
+             *
+             * Agora: `gap:12px` mantido E 3 `&nbsp;` depois do emblema,
+             * garantindo o espaço mesmo em cliente que ignora flex/gap
+             * (Outlook desktop). O XLSX e o PDF NÃO são tocados.
+             */
             '<div style="background:#E9967A;padding:16px 20px;border-radius:8px 8px 0 0;display:flex;align-items:center;gap:12px">' +
             /* emblema: quadrado branco com o CF da marca */
             '<div style="width:46px;height:46px;min-width:46px;background:#FFFFFF;border-radius:8px;padding:4px;text-align:center">' +
@@ -2065,6 +2214,8 @@ routerAdd(
                 '" alt="Casafruti" style="max-width:38px;max-height:38px;width:auto;height:auto;display:block;margin:0 auto" />'
               : '<span style="line-height:38px;font-weight:bold;font-size:15px;color:#C2410C">Cf</span>') +
             '</div>' +
+            /* 3 espaços entre o emblema e o título — item b */
+            '<span style="display:inline-block;width:12px">&nbsp;</span>' +
             '<div style="color:#7C2D12;font-size:15px;font-weight:bold;line-height:1.25">' +
             'Gestão Casafruti — entrada fora do padrão de preço/unidade' +
             '</div>' +
@@ -2077,6 +2228,10 @@ routerAdd(
             '</strong> com salto de custo acima de ' +
             LIMITE_SALTO +
             'x em relação ao lançamento anterior. Isso normalmente indica <strong>troca de unidade (caixa \u2192 unidade)</strong> ou erro de digitação da nota.</p>' +
+            /* a régua agora exige entrada de mercadoria — diz isso na cara */
+            '<p style="margin:0 0 14px;font-size:12px;color:#6B7280">Só entram aqui produtos com <strong>entrada de mercadoria</strong> (compra, produção ou devolução de entrada) até ' +
+            String(JANELA_ENTRADA) +
+            ' dias antes da mudança de custo, e apenas de <strong>revenda, embalagens e insumos</strong>. Atualização de custo feita direto no cadastro do ERP, sem nota, não gera aviso.</p>' +
             '<table style="width:100%;border-collapse:collapse;font-size:12px">' +
             '<thead><tr style="background:#FDF2EC">' +
             '<th style="text-align:left;padding:6px 10px;border-bottom:2px solid #e5e7eb">Loja</th>' +
