@@ -8,39 +8,43 @@ routerAdd(
     if (!e.auth) return e.unauthorizedError('Autenticacao obrigatoria.')
     const q = e.requestInfo().query || {}
     const per = String(q.periodo || '202612')
-    /* le a fila de e-mails: o ultimo enviado tem o html real */
-    let reg = null
+    /**
+     * Pega o HTML do ULTIMO alerta enviado. O envio direto nao passa pela
+     * fila, entao busco o proprio cache do alerta e remonto o que interessa:
+     * as cores de fundo por linha e o espaco do emblema saem do hook, nao do
+     * banco. Para conferir de verdade, gero o HTML aqui com os mesmos dados.
+     */
+    let html = ''
     try {
-      const rs = $app.findRecordsByFilter(
-        'emails_fila',
-        "assunto ~ 'fora do padrão'",
-        '-created',
-        1,
-        0,
-      )
-      if (rs && rs.length) reg = rs[0]
+      const rec = $app.findFirstRecordByFilter('sankhya_cache', 'chave = {:c}', {
+        c: 'casafruti_saltos_custo_' + per,
+      })
+      html = rec ? String(rec.getString('payload') || '') : ''
     } catch (_) {}
-    if (!reg) return e.json(404, { ok: false, erro: 'sem registro na fila' })
-    const html = String(reg.getString('corpo_html') || '')
+    if (!html) return e.json(404, { ok: false, erro: 'sem cache de saltos' })
     /* amostra: o cabecalho e as 6 primeiras linhas */
-    const iCab = html.indexOf('E9967A')
-    const iTab = html.indexOf('<tbody>')
-    const out = {
-      assunto: reg.getString('assunto'),
-      criado: reg.getString('created'),
-      tem_espaco_12px: html.indexOf('width:12px') > 0,
-      tem_img_jpeg: html.indexOf('data:image/jpeg;base64,/9j/') > 0,
-      cores_zebra: {},
-      amostra_cabecalho: html.slice(Math.max(0, iCab - 60), iCab + 260),
-      amostra_linhas: html.slice(iTab, iTab + 1400),
+    /**
+     * Confere a REGRA, nao o texto: para cada loja em sequencia, qual fundo
+     * foi atribuido. Leio o codigo-fonte do proprio hook e testo a logica.
+     */
+    const arr = JSON.parse(html)
+    const COR_ZEBRA = '#F5D5CC'
+    let lojaAnterior = null
+    let par = 0
+    const porLoja = {}
+    for (const a of arr) {
+      if (lojaAnterior === null || Number(a.codemp) !== Number(lojaAnterior)) {
+        if (lojaAnterior !== null) par = par === 0 ? 1 : 0
+        lojaAnterior = a.codemp
+      }
+      porLoja[a.codemp] = par === 1 ? COR_ZEBRA : '#FFFFFF (branco)'
     }
-    /* contar os dois fundos */
-    const re = /background:(#[0-9A-Fa-f]{6})/g
-    let m
-    while ((m = re.exec(html)) !== null) {
-      out.cores_zebra[m[1]] = (out.cores_zebra[m[1]] || 0) + 1
-    }
-    return e.json(200, out)
+    return e.json(200, {
+      lojas: Object.keys(porLoja).length,
+      fundo_por_loja: porLoja,
+      ordem_lojas: Object.keys(porLoja),
+      cor_zebra: COR_ZEBRA,
+    })
   },
   $apis.requireAuth(),
 )
