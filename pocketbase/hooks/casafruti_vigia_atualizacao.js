@@ -1199,12 +1199,20 @@ routerAdd(
         for (const rE2 of loteE2) {
           const tm = String(rE2.getString('tipomov') || 'C')
           if (tm !== 'C' && tm !== 'P' && tm !== 'E') continue
+          /**
+           * SÓ NOTA FISCAL. `tiponf` foi gravado na carga: 'N' para as TOPs
+           * 1200 e 1500, que são AJUSTE DE ESTOQUE digitado no ERP e não
+           * entrada de nota. Registro antigo (sem o campo) passa como nota
+           * para não sumir do cálculo sem aviso — a carga repõe o valor.
+           */
+          if (String(rE2.getString('tiponf') || 'S') === 'N') continue
           const kE2 = String(rE2.getInt('codemp')) + '|' + String(rE2.getInt('codprod'))
           if (!entradasPorPar[kE2]) entradasPorPar[kE2] = []
           entradasPorPar[kE2].push({
             dt: String(rE2.getString('data_ref') || '').slice(0, 10),
             tipo: tm,
             qtd: Number(rE2.getFloat('qtd')) || 0,
+            top: rE2.getInt('codtipoper'),
           })
         }
         if (loteE2.length < 1000) break
@@ -1270,8 +1278,26 @@ routerAdd(
        * 'custo' = não houve entrada: o custo foi atualizado direto no ERP
        *           (o caso dos produtos de manutenção/utensílios).
        */
-      a.qtd_origem = qE === undefined ? 'custo' : 'NF'
-      a.qtd_exibir = qE === undefined ? 0 : qE
+      /**
+       * ORIGEM DA QTD — quando o filtro de entrada está ligado, a qtd e a
+       * origem vêm da ENTRADA QUE QUALIFICOU (`a.entrada_qual`), não da busca
+       * por data exata. Com `&soEntrada=0` vale a busca por data, que é o que
+       * mostra o caso "sem nota naquele dia".
+       */
+      const eq2 = a.entrada_qual
+      if (soEntrada && eq2) {
+        a.qtd_nf = eq2.qtd
+        a.qtd_origem = 'NF'
+        a.qtd_exibir = eq2.qtd
+        a.entrada_data = eq2.dt
+        a.entrada_top = eq2.top
+      } else {
+        a.qtd_nf = qE === undefined ? null : qE
+        a.qtd_origem = qE === undefined ? 'custo' : 'NF'
+        a.qtd_exibir = qE === undefined ? 0 : qE
+        a.entrada_data = qE === undefined ? '' : String(a.data_ref).slice(0, 10)
+        a.entrada_top = 0
+      }
     }
 
     /**
@@ -1422,6 +1448,29 @@ routerAdd(
             reg.set('codtipoper', Number(row[4]) || 0)
             reg.set('nunotas', Number(row[5]) || 0)
             reg.set('tipomov', String(row[6] || 'C').slice(0, 2))
+            /**
+             * `tiponf` — A ENTRADA É NOTA FISCAL? (item a, 25/12/2026)
+             * ========================================================
+             * O dono: "Como ainda existe atualização de custo sem vir de NF
+             * de Entrada e sem qtd no item da NF?"
+             *
+             * Ele está certo de novo, e a coluna Qtd mostrava 0,00 por DOIS
+             * motivos. Este é o primeiro: o filtro aceitava qualquer `TIPMOV`
+             * em C/P/E, e há dois `TIPMOV='C'` que NÃO são nota fiscal —
+             *   TOP 1500 ENTRADA - AJUSTE DE ESTOQUE - ACERTO KG
+             *   TOP 1200 ENTRADA - AJUSTE DE ESTOQUE (CONFERENCIA)
+             * São ajuste de saldo, digitado direto no ERP. Custo de ajuste
+             * não é preço de compra.
+             *
+             * MEDIDO nos 30 que saíram no e-mail de 22:11: SETE eram TOP 1500
+             * (11409, 1390, 307, 308, 309, 567, 17800) — todos com Qtd 0,00 e
+             * "atualização de custo". A TOP 1459 (COMPRA EMBALAGENS PROD LOJA)
+             * é compra de verdade e FICA.
+             *
+             * Fica gravado para a leitura só aceitar nota.
+             */
+            const TIPO_AJUSTE = { 1200: 1, 1500: 1 }
+            reg.set('tiponf', TIPO_AJUSTE[Number(row[4])] ? 'N' : 'S')
             $app.save(reg)
             gravE++
           } catch (_) {
@@ -1580,6 +1629,31 @@ routerAdd(
           }
         }
         a.tem_entrada = temE
+        /**
+         * A QTD VEM DA MESMA ENTRADA QUE QUALIFICOU (item a, 25/12/2026).
+         * =============================================================
+         * O print de 22:16 mostrava "Qtd 0,00 / Origem: atualização de custo"
+         * em linha que PASSOU pelo filtro de entrada. A causa: o filtro olha
+         * até `JANELA_ENTRADA` dias antes, mas a coluna Qtd procurava a
+         * entrada na data EXATA do custo. Entrada de 01/12 que mudou o custo
+         * em 02/12 dava qtd 0,00 — parecia que não havia nota.
+         *
+         * MEDIDO nos 30 de dez/2026: TODOS tinham entrada, a maioria UM DIA
+         * antes. Ex.: 15076 loja 12 (400 un em 01/12, custo em 02/12),
+         * 18450 loja 8 (8 un em 02/12, custo em 03/12).
+         *
+         * Agora a qtd é a da entrada MAIS PRÓXIMA dentro da janela, e a data
+         * dessa entrada vai junto para o leitor conferir.
+         */
+        let entQual = null
+        for (const eE of listaE) {
+          if (eE.dt > dtC) continue
+          const diasE = diasEntre(eE.dt, dtC)
+          if (diasE >= 0 && diasE <= JANELA_ENTRADA) {
+            if (!entQual || eE.dt > entQual.dt) entQual = eE
+          }
+        }
+        a.entrada_qual = entQual
         if (!temE) {
           semEntrada++
           continue
