@@ -150,7 +150,8 @@
 // v82: gate de listagem da API (api_gate.js) passa a espelhar a can() do frontend — concessão explícita permissoes[modulo].ver e matriz com revogação; cache trocado para forçar atualização.
 // v83: GET /backend/v1/alertas/catalogo (alertas_gestao.js) passa a exigir grupo permitido (shq5ts4dhscdvhx) ou Admin, ou superusuário; demais grupos recebem 403.
 // v84: POST /alertas/config, POST /alertas/executar e GET /alertas/historico (alertas_gestao.js) passam a exigir o mesmo grupo permitido ou Admin, ou superusuário; demais grupos recebem 403.
-const CACHE_NAME = 'pge-pwa-v84'
+// v85: carga de estoque atual da Casafruti (casafruti_estoque_atual.js) passa a exigir grupo Admin ou superusuário; demais usuários recebem 403 antes de qualquer consulta ao ERP.
+const CACHE_NAME = 'pge-pwa-v85'
 
 self.addEventListener('install', (event) => {
   // Ativação imediata da nova versão sem esperar fechamento das abas

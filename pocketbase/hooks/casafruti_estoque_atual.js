@@ -27,6 +27,26 @@ routerAdd(
   'GET',
   '/backend/v1/casafruti/estoque-atual-carga',
   (e) => {
+    /**
+     * PERMISSÃO — antes de qualquer consulta ao ERP ou gravação.
+     * Superusuário passa. Usuário comum passa só se o grupo for o permitido
+     * ('shq5ts4dhscdvhx') ou se o grupo se chamar 'Admin' em grupos_permissao.
+     * Sem permissão: ForbiddenError e a carga não roda.
+     */
+    let ehPermitido = e.hasSuperuserAuth()
+    if (!ehPermitido && e.auth) {
+      try {
+        const gid = e.auth.getString('grupo_id')
+        if (gid === 'shq5ts4dhscdvhx') {
+          ehPermitido = true
+        } else if (gid) {
+          const g = $app.findRecordById('grupos_permissao', gid)
+          ehPermitido = String(g.getString('nome')).trim() === 'Admin'
+        }
+      } catch (_) {}
+    }
+    if (!ehPermitido) throw new ForbiddenError('Seu grupo nao tem acesso a este modulo do portal.')
+
     const q = e.requestInfo().query || {}
     const empC = String(q.empresa || '').trim()
     if (!/^\d+$/.test(empC)) {
